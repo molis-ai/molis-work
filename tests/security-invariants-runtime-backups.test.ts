@@ -3,13 +3,13 @@ import { spawnSync } from "node:child_process";
 import { chmod, link, lstat, readFile, rename, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import * as localHost from "@molis-ai/molis-work-app-local-host";
+import * as installer from "@molis-ai/molis-work-service-installer";
 import { createLazyFileSecretStore, readExistingSecret } from "@molis-ai/molis-work-storage";
 import { runtimeBackupFixture } from "./fixtures/runtime-config-backups.js";
 import { assertRefusedPromptly, fifoChildren } from "./fixtures/runtime-backup-fifo.js";
 
 function reader() {
-  const read = Reflect.get(localHost, "readRuntimeConfigBackup");
+  const read = Reflect.get(installer, "readRuntimeConfigBackup");
   assert.equal(typeof read, "function", "original configurations are read through their public owner");
   return read as (home: string, runtime: string, plan: string) => Promise<{ contents: string; mode: number }>;
 }
@@ -25,7 +25,7 @@ test("RAC-104: a real Runtime integration retains only a sealed reference and re
   const first = await reader()(f.home, "codex", plan.plan_id);
   assert.deepEqual(first, { contents: f.contents, mode: 0o640 });
   const restarted = spawnSync(process.execPath, ["--input-type=module", "-e",
-    "import {readRuntimeConfigBackup} from '@molis-ai/molis-work-app-local-host';process.stdout.write(JSON.stringify(await readRuntimeConfigBackup(process.argv[1],'codex',process.argv[2])));",
+    "import {readRuntimeConfigBackup} from '@molis-ai/molis-work-service-installer';process.stdout.write(JSON.stringify(await readRuntimeConfigBackup(process.argv[1],'codex',process.argv[2])));",
     f.home, plan.plan_id], { encoding: "utf8", env: process.env });
   assert.equal(restarted.status, 0, restarted.stderr); assert.deepEqual(JSON.parse(restarted.stdout), first);
   assert.equal((await f.service().detect("codex")).connection_state, "connected");
@@ -58,7 +58,7 @@ test("S-12 RAC-104: an existing empty Runtime configuration survives restart wit
   assert.equal(connected.status, "connected", connected.message); assert.ok(connected.backup_path);
   assert.deepEqual(await reader()(f.home, "codex", plan.plan_id), { contents: "", mode: 0o640 });
   const restarted = spawnSync(process.execPath, ["--input-type=module", "-e",
-    "import {readRuntimeConfigBackup} from '@molis-ai/molis-work-app-local-host';process.stdout.write(JSON.stringify(await readRuntimeConfigBackup(process.argv[1],'codex',process.argv[2])));",
+    "import {readRuntimeConfigBackup} from '@molis-ai/molis-work-service-installer';process.stdout.write(JSON.stringify(await readRuntimeConfigBackup(process.argv[1],'codex',process.argv[2])));",
     f.home, plan.plan_id], { encoding: "utf8", env: process.env });
   assert.equal(restarted.status, 0, restarted.stderr);
   const recovered = JSON.parse(restarted.stdout) as { contents: string; mode: number };

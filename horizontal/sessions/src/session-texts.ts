@@ -14,7 +14,7 @@ import {
   type ExternalSessionTextSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { redactSecrets, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, isPersonalCaller, type SessionsCaller } from "./runtime-view.js";
 import { buildSearchEntry, precheckHistoryRead, stillReadable, type ActiveSessionOperations } from "./session-queries.js";
@@ -172,7 +172,7 @@ export class SessionTexts {
     const line = this.library().prepare("SELECT position, role, at, text FROM lines WHERE session_key = ? AND instr(lower(text), lower(?)) > 0 ORDER BY ordinal DESC LIMIT 1").get(sessionKey, query) as unknown as Line | undefined;
     if (!line) return null;
     const at = Math.max(0, line.text.toLowerCase().indexOf(query.toLowerCase())), start = Math.max(0, at - EXCERPT_CHARS);
-    const shown = cutHead(line.text.slice(start).replace(/^[\uDC00-\uDFFF]/u, ""), EXCERPT_CHARS * 2 + query.length);
-    return { position: line.position, role: line.role, at: line.at, excerpt: `${start ? "…" : ""}${shown}${start + shown.length < line.text.length ? "…" : ""}` };
+    const rest = cutTail(line.text, line.text.length - start), shown = cutHead(rest, EXCERPT_CHARS * 2 + query.length);
+    return { position: line.position, role: line.role, at: line.at, excerpt: `${start ? "…" : ""}${shown}${shown.length < rest.length ? "…" : ""}` };
   }
 }

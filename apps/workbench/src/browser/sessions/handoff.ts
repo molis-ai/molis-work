@@ -66,7 +66,7 @@ export function createSessionHandoff({ paneEl, detailEl, control, refresh, stop,
   function form(): string {
     return `<div class="sessions-handoff-form"><h3>${uiText("workbench.sessions.handoff.to")}</h3><div class="sessions-handoff-to" data-handoff-slot="to"></div>
       <h3 id="sessions-handoff-next">${uiText("workbench.sessions.handoff.next")}</h3>
-      <textarea class="mw-input" rows="2" data-handoff-task aria-labelledby="sessions-handoff-next" placeholder="${uiText("workbench.sessions.handoff.next-hint")}">${escapeHtml(task)}</textarea>
+      <textarea class="mw-input" rows="2" data-fit data-handoff-task aria-labelledby="sessions-handoff-next" placeholder="${uiText("workbench.sessions.handoff.next-hint")}">${escapeHtml(task)}</textarea>
       <h3>${uiText("workbench.sessions.handoff.carry")}</h3><div data-handoff-slot="items"></div>
       <p class="sessions-handoff-note">${uiText("workbench.sessions.handoff.left-behind")}</p></div>`;
   }

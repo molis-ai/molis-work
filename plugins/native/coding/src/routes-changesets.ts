@@ -3,7 +3,8 @@ import { codingArtifacts, CODING_REPORT_TYPE, CODING_CHANGESET_TYPE } from "./ar
 import { withRound, roundTask, type CodingRunView } from "./rounds.js";
 import { codingChangeSetLine, codingChangeSetPreview, readCodingChangeSet, createCodingChangeSet, codingChangeFeedback, codingChangeStats } from "./changeset.js";
 import { codingOutputs, codingReportSteps, codingReportEntry, codingReportKept, createCodingExecutionReport, keepCodingReport, readCodingExecutionReport, type CodingSavedReport } from "./report.js";
-import { codingDraft, codingActions, type CodingBeforeWrite, bodyOf } from "./route-entry.js";
+import { codingDraft } from "./drafts.js";
+import { codingActions, type CodingBeforeWrite, bodyOf } from "./route-entry.js";
 import { runGoalContext } from "./goal-context.js";
 import { artifactReferenceOf } from "./materials.js";
 import { codingRouteActions } from "./route-actions.js";
@@ -191,7 +192,7 @@ const ROUTES: RouteMaker[] = [
       const plan = execution.sessions.plan(projectId, record.session_id);
       const selection = typeof body.provider_id === "string" && typeof body.model_id === "string" ? { provider_id: body.provider_id, model_id: body.model_id } : undefined;
       const input = commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds });
-      const draft = await codingDraft(a.context, { prompt: "coding.commit-draft", output: COMMIT_DRAFT_OUTPUT,
+      const draft = await codingDraft(a.context, { prompt: "coding.commit-draft",
         material: input.material, ...(selection ? { model_selection: selection } : {}) }, beforeWrite);
       return { message: draft.json_invalid ? draft.text : composeCommitMessage(draft.value as CommitMessageDraft), ...(draft.json_invalid ? { json_invalid: true } : {}), truncated: draft.truncated, usage: draft.usage, rounds: input.rounds };
     });
@@ -227,12 +228,6 @@ export function commitDraftMaterial(input: { planTitle?: string; rounds: Readonl
   const included = input.rounds.map(entry => ({ number: entry.number, text: round(entry) }));
   return { material: [...head, ...included.map(entry => entry.text)].join("\n\n"), rounds: included.map(entry => entry.number) };
 }
-
-export const COMMIT_DRAFT_OUTPUT = {
-  name: "coding_commit_message",
-  schema: { type: "object", additionalProperties: false, required: ["title", "bullets"],
-    properties: { title: { type: "string" }, bullets: { type: "array", items: { type: "string" } } } },
-};
 
 export interface CommitMessageDraft { title: string; bullets: string[] }
 

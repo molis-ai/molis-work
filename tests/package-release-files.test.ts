@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { runtimeDependencyReleaseEntries } from "../apps/local-host/src/installer/home-source.js";
+import { runtimeDependencyReleaseEntries } from "@molis-ai/molis-work-service-installer/testing";
 
 async function dependency(t: test.TestContext, metadata: Record<string, unknown>): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "molis-release-files-"));

@@ -9,6 +9,7 @@ import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/s
 import { homeIntegrationRegistry, sourceAccountClientFor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { driverConnector } from "./connector-control.js";
+import { openPartitionLibraryDatabase } from "./plugin-home-stores.js";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
   FEED_PLUGIN_ID, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, connectorSlotOf, integrationKeyOf, providerItemOf,
@@ -138,3 +139,15 @@ const rss = rssIntegrationManifest.integrations.find(entry => entry.integration_
 export const listTestFeedSourceCatalog = () => rss.setup.presets.map(item => ({
   id: item.id, name: item.label, feed_url: item.values.feed_url, limitations: item.limitations ?? [],
 }));
+
+/** Feed's run records as stored. What a page reads says a run without a pull is interrupted; a refused pull must not have written that. */
+export function storedFeedRuns(home: string, partition: string): unknown[] {
+  const db = openPartitionLibraryDatabase(home, partition, FEED_PLUGIN_ID);
+  try { return db.prepare("SELECT * FROM feed_source_runs ORDER BY run_id").all(); } finally { db.close(); }
+}
+/**
+ * Runs as a page reads them once no pull is left: one without its own end reads as interrupted. A Feed that has started again since may have
+ * settled it by then, which its error code and time show, so those two are left out.
+ */
+export const endedFeedRuns = <Run extends { phase: string }>(runs: readonly Run[]) =>
+  runs.map(run => run.phase === "terminal" ? run : { ...run, phase: "interrupted", error_code: null, updated_at: null });

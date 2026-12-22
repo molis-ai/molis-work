@@ -238,8 +238,8 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
     assert.match(packedChineseReadme, /docs\/screenshots\/showcase\/web-workspace-zh-dark\.jpg/);
     assert.doesNotMatch(packedChineseReadme, /(?:-en\.jpg|-en\.png|light\.jpg|codex-internal)/);
     assert.match(packedReadme, /pnpm install:local/);
-    assert.match(packedReadme, /service install/);
-    assert.match(packedReadme, /http:\/\/127\.0\.0\.1:4173/);
+    assert.match(packedReadme, /\.\/Start\.sh --env dev/);
+    assert.match(packedReadme, /http:\/\/127\.0\.0\.1:4207/);
     assert.match(packedReadme, /docs\/installation\.en\.md/);
     assert.match(packedReadme, /docs\/runtime\.en\.md/);
     assert.match(packedReadme, /docs\/mcp\.en\.md/);

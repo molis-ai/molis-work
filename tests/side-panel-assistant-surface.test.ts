@@ -413,7 +413,12 @@ test("Stop in the Computer panel ends the round that holds the computer, an Assi
     const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/computer/control`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "stop" }) });
     assert.equal(response.status, 200, await response.clone().text());
   };
-  const held = () => until(() => desk.state().record_id, "the round to take the computer");
+  // The model's answers are taken in order, so the round has to have asked for its last one before it is stopped.
+  const held = async (asked: number) => {
+    const record = await until(() => desk.state().record_id, "the round to take the computer");
+    await until(() => f.requests.length === asked, "the round to wait on the model");
+    return record;
+  };
   const freed = async (record: string) => {
     await until(() => desk.state().record_id === null, "the round to let go");
     assert.deepEqual([desk.state().control.mode, desk.state().control.session_id], ["idle", null], "nothing is left to hand back");
@@ -421,7 +426,7 @@ test("Stop in the Computer panel ends the round that holds the computer, an Assi
   };
   try {
     const { work } = await f.send("看看备忘录");
-    const first = await held(), session = f.service.memorySessionBinding(work.work_id).session_id!;
+    const first = await held(3), session = f.service.memorySessionBinding(work.work_id).session_id!;
     assert.equal(desk.state().control.session_id, session);
     await stop(); await freed(first);
     assert.equal((await f.service.read(work.work_id)).work.state, "stopped", "the work itself is stopped, not only paused on the desk");
@@ -431,7 +436,7 @@ test("Stop in the Computer panel ends the round that holds the computer, an Assi
     const other = await f.adapter.createSession({ ...owner, role_id: "helper", title: "Another Agent" });
     const run = await f.adapter.start({ ...owner, session: other, role_id: "helper", task: "Look at the notes.", budget: { max_turns: 8 },
       role: { role_id: "helper", execution: "operate", prompts: [], host_tools: ["context-remaining"], side_panel: true } });
-    const second = await held();
+    const second = await held(6);
     assert.equal(desk.state().control.session_id, other.session_id);
     await stop(); await freed(second);
     await until(async () => (await f.adapter.read(run.ref)).phase === "stopped", "the other round to end");

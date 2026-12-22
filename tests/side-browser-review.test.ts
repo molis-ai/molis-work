@@ -42,7 +42,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   let asks = 0;
   let reads = 0, hold: Promise<void> | undefined;
   runInNewContext(SIDE_BROWSER_SCRIPT, {
-    document, window: { molisCraft: { ask(node: unknown) { assert.equal(node, approval); asks++; } } }, location: {}, CustomEvent, setTimeout, clearTimeout,
+    document, window: { molisCraft: { ask(node: unknown) { assert.equal(node, approval); asks++; } } }, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder,
     WebSocket: EventTarget, ResizeObserver: class { observe() {} },
     t: { text: (key: string) => key }, say: { text: () => "Unavailable" },
     async molisWorkRequest(path: string) {

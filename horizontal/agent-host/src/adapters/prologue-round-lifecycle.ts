@@ -10,7 +10,8 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { isTerminalAgentPhase, type AgentRunInstructions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
-import { executionReminders, projectReminder } from "./prologue-execution-reminders.js";
+import { executionReminders } from "./prologue-execution-reminders.js";
+import { projectHostInput } from "./prologue-inputs.js";
 import { type PrologueHostStop, sameRef } from "./prologue-node-kit.js";
 import { workPaths } from "./prologue-conversation-board.js";
 import { withInteractionRepairLimit } from "./prologue-questions.js";
@@ -316,7 +317,7 @@ export function roundReminders(deps: RunDeps, input: PrologueStartInput, switche
       .filter(checkpoint => ids.includes(checkpoint.checkpointId)).flatMap(checkpoint => checkpoint.paths),
     // A manifest's texts are previewed within the model-material buffer the Host already keeps (L5-16): never cut, refused over it.
     previewRewind: (checkpointId, contents) => deps.effects.host.previewRewind({ rootRef: root.ref, checkpointId, ...(contents ? { includeContents: true, maxBytes: RUN_MATERIAL_BYTES.item } : {}) }),
-    steer: (text, prompt, reminder) => active().steer(text, prompt, reminder),
+    steer: (text, prompt, reminder) => active().steer(text, prompt, { reminder }),
     // Only "withdrawn" settles it: a note that went into a call the round never got the answer to is "already-applied" here, yet goes
     // back to the session's queue when the round ends, as does one the ended round no longer holds ("not-found").
     withdraw: async steerId => {
@@ -354,7 +355,7 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
           } else if (event.type === "failed" && (event.error.reason === "idle-timeout" || (event.error.code === "MODEL_NETWORK_FAILED" && at.idleRun() === started.run.ref.id))) {
             listener({ ...event, error: { ...event.error, stop_category: "model-idle" } });
           } else {
-            listener(projectReminder(deps.index, input.session_id, projectPeerNotice(deps.runtime, at.session.ref, event)));
+            listener(projectHostInput(deps.index, input.session_id, projectPeerNotice(deps.runtime, at.session.ref, event)));
           }
         }),
       cancel: () => {

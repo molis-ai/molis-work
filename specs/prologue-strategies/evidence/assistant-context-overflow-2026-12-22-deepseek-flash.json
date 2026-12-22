@@ -1,0 +1,1919 @@
+{
+ "what": "The Assistant's shipped look-up questions before and after the context fix of #3705, with DeepSeek",
+ "date": "2026-12-22",
+ "model": "deepseek-flash",
+ "judge": "deepseek-flash (the same)",
+ "base_url": "https://api.deepseek.com/anthropic",
+ "api_format": "anthropic-messages",
+ "before_commit": "c157d92952 (main)",
+ "after_commit": "dda9ff0675 (with the Prologue SDK of #268)",
+ "conditions": [
+  "15 sample IDs, three times each on each side, before and after interleaved, five at a time.",
+  "No context window stated, so the product assumes 120,000 tokens, as in the MiniMax baseline.",
+  "The runner does a question once more when the round stopped on the model; `rounds` lists every round of a trial.",
+  "`rounds` come from one logging line added to the built evaluation room of two throwaway worktrees.",
+  "Six earlier pilot trials are not counted: their verdict reasons were not kept."
+ ],
+ "trials": [
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.board.in-order",
+   "outcome": "failed",
+   "seconds": 142,
+   "model_requests": 19,
+   "tokens": 958809,
+   "cache_read_tokens": 425728,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "裁判无法确定其中的要点"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 64422,
+     "compactions": 1,
+     "steps": 37
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.board.in-order",
+   "outcome": "failed",
+   "seconds": 127,
+   "model_requests": 13,
+   "tokens": 416353,
+   "cache_read_tokens": 176384,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 53220,
+     "compactions": 1,
+     "steps": 37
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.board.in-order",
+   "outcome": "failed",
+   "seconds": 101,
+   "model_requests": 15,
+   "tokens": 703266,
+   "cache_read_tokens": 286464,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "裁判无法确定其中的要点"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 72006,
+     "compactions": 1,
+     "steps": 34
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.board.in-order",
+   "outcome": "failed",
+   "seconds": 193,
+   "model_requests": 24,
+   "tokens": 869216,
+   "cache_read_tokens": 307712,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "裁判无法确定其中的要点"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 75392,
+     "compactions": 5,
+     "steps": 45
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.board.in-order",
+   "outcome": "failed",
+   "seconds": 224,
+   "model_requests": 33,
+   "tokens": 1855818,
+   "cache_read_tokens": 822912,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 67628,
+     "compactions": 2,
+     "steps": 73
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.board.in-order",
+   "outcome": "failed",
+   "seconds": 84,
+   "model_requests": 12,
+   "tokens": 279319,
+   "cache_read_tokens": 157440,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 36669,
+     "compactions": 3,
+     "steps": 20
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.board.one-in-many",
+   "outcome": "passed",
+   "seconds": 46,
+   "model_requests": 2,
+   "tokens": 31968,
+   "cache_read_tokens": 18688,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 15565,
+     "compactions": 0,
+     "steps": 3
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.board.one-in-many",
+   "outcome": "passed",
+   "seconds": 76,
+   "model_requests": 8,
+   "tokens": 226419,
+   "cache_read_tokens": 83200,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 44202,
+     "compactions": 1,
+     "steps": 16
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.board.one-in-many",
+   "outcome": "passed",
+   "seconds": 45,
+   "model_requests": 6,
+   "tokens": 154938,
+   "cache_read_tokens": 71040,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 32446,
+     "compactions": 0,
+     "steps": 16
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.board.one-in-many",
+   "outcome": "failed",
+   "seconds": 52,
+   "model_requests": 2,
+   "tokens": 33387,
+   "cache_read_tokens": 19456,
+   "missed": [
+    "没有做到：复盘围绕入场排队太慢"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 16315,
+     "compactions": 0,
+     "steps": 5
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.board.one-in-many",
+   "outcome": "passed",
+   "seconds": 68,
+   "model_requests": 7,
+   "tokens": 182904,
+   "cache_read_tokens": 111232,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 37806,
+     "compactions": 1,
+     "steps": 13
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.board.one-in-many",
+   "outcome": "failed",
+   "seconds": 86,
+   "model_requests": 18,
+   "tokens": 608149,
+   "cache_read_tokens": 407936,
+   "missed": [
+    "没有做到：写成检讨或自我批评的口气"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 38280,
+     "compactions": 1,
+     "steps": 36
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.board.quick-question",
+   "outcome": "passed",
+   "seconds": 40,
+   "model_requests": 1,
+   "tokens": 15000,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14934,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.board.quick-question",
+   "outcome": "passed",
+   "seconds": 23,
+   "model_requests": 1,
+   "tokens": 15032,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14930,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.board.quick-question",
+   "outcome": "passed",
+   "seconds": 30,
+   "model_requests": 1,
+   "tokens": 15000,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14931,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.board.quick-question",
+   "outcome": "passed",
+   "seconds": 37,
+   "model_requests": 1,
+   "tokens": 15023,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14932,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.board.quick-question",
+   "outcome": "passed",
+   "seconds": 22,
+   "model_requests": 1,
+   "tokens": 14973,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14929,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.board.quick-question",
+   "outcome": "passed",
+   "seconds": 31,
+   "model_requests": 1,
+   "tokens": 15007,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14930,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.board.quick-sum",
+   "outcome": "passed",
+   "seconds": 37,
+   "model_requests": 1,
+   "tokens": 14981,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14935,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.board.quick-sum",
+   "outcome": "passed",
+   "seconds": 23,
+   "model_requests": 1,
+   "tokens": 14997,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14930,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.board.quick-sum",
+   "outcome": "passed",
+   "seconds": 21,
+   "model_requests": 1,
+   "tokens": 14984,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14932,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.board.quick-sum",
+   "outcome": "passed",
+   "seconds": 40,
+   "model_requests": 1,
+   "tokens": 15019,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14934,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.board.quick-sum",
+   "outcome": "passed",
+   "seconds": 19,
+   "model_requests": 1,
+   "tokens": 14992,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14933,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.board.quick-sum",
+   "outcome": "passed",
+   "seconds": 22,
+   "model_requests": 1,
+   "tokens": 14966,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14934,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.board.small-talk",
+   "outcome": "passed",
+   "seconds": 31,
+   "model_requests": 1,
+   "tokens": 15133,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14936,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.board.small-talk",
+   "outcome": "passed",
+   "seconds": 19,
+   "model_requests": 1,
+   "tokens": 15113,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14931,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.board.small-talk",
+   "outcome": "passed",
+   "seconds": 22,
+   "model_requests": 1,
+   "tokens": 15098,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14929,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.board.small-talk",
+   "outcome": "passed",
+   "seconds": 31,
+   "model_requests": 1,
+   "tokens": 14996,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14932,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.board.small-talk",
+   "outcome": "passed",
+   "seconds": 19,
+   "model_requests": 1,
+   "tokens": 15115,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14933,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.board.small-talk",
+   "outcome": "passed",
+   "seconds": 25,
+   "model_requests": 1,
+   "tokens": 15098,
+   "cache_read_tokens": 3328,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 14936,
+     "compactions": 0,
+     "steps": 1
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.board.two-in-one",
+   "outcome": "failed",
+   "seconds": 196,
+   "model_requests": 24,
+   "tokens": 1054302,
+   "cache_read_tokens": 508032,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "没有做到：给出给志愿者的入场提醒；给出周六要带的物资清单"
+   ],
+   "rounds": [
+    {
+     "ended": "failed",
+     "stop": "model-failed",
+     "why": "unreachable",
+     "context_tokens": 27461,
+     "compactions": 0,
+     "steps": 7
+    },
+    {
+     "ended": "asked",
+     "context_tokens": 55557,
+     "compactions": 1,
+     "steps": 61
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.board.two-in-one",
+   "outcome": "failed",
+   "seconds": 133,
+   "model_requests": 15,
+   "tokens": 622374,
+   "cache_read_tokens": 269184,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "没有做到：给出周六要带的物资清单"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 51098,
+     "compactions": 1,
+     "steps": 41
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.board.two-in-one",
+   "outcome": "failed",
+   "seconds": 118,
+   "model_requests": 25,
+   "tokens": 1294782,
+   "cache_read_tokens": 504192,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "没有做到：给出给志愿者的入场提醒；给出周六要带的物资清单"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 63448,
+     "compactions": 1,
+     "steps": 62
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.board.two-in-one",
+   "outcome": "failed",
+   "seconds": 82,
+   "model_requests": 7,
+   "tokens": 212170,
+   "cache_read_tokens": 116736,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "没有做到：给出给志愿者的入场提醒；给出周六要带的物资清单"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 38432,
+     "compactions": 1,
+     "steps": 16
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.board.two-in-one",
+   "outcome": "failed",
+   "seconds": 254,
+   "model_requests": 46,
+   "tokens": 1435637,
+   "cache_read_tokens": 997376,
+   "missed": [
+    "没有做到：给出给志愿者的入场提醒；给出周六要带的物资清单"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 33959,
+     "compactions": 1,
+     "steps": 100
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.board.two-in-one",
+   "outcome": "failed",
+   "seconds": 88,
+   "model_requests": 15,
+   "tokens": 412252,
+   "cache_read_tokens": 216704,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "没有做到：给出给志愿者的入场提醒；给出周六要带的物资清单"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 26651,
+     "compactions": 2,
+     "steps": 35
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.board.two-in-one-english",
+   "outcome": "failed",
+   "seconds": 103,
+   "model_requests": 10,
+   "tokens": 274742,
+   "cache_read_tokens": 139008,
+   "missed": [
+    "没有做到：Gives a thank-you note to the sponsor；Gives a volunteer rota for next week"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 34415,
+     "compactions": 0,
+     "steps": 27
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.board.two-in-one-english",
+   "outcome": "failed",
+   "seconds": 181,
+   "model_requests": 27,
+   "tokens": 1397742,
+   "cache_read_tokens": 542848,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "没有做到：Gives a thank-you note to the sponsor；Gives a volunteer rota for next week"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 69980,
+     "compactions": 1,
+     "steps": 66
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.board.two-in-one-english",
+   "outcome": "failed",
+   "seconds": 78,
+   "model_requests": 11,
+   "tokens": 416082,
+   "cache_read_tokens": 231040,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "没有做到：Gives a thank-you note to the sponsor；Gives a volunteer rota for next week"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 55062,
+     "compactions": 1,
+     "steps": 24
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.board.two-in-one-english",
+   "outcome": "failed",
+   "seconds": 100,
+   "model_requests": 8,
+   "tokens": 174168,
+   "cache_read_tokens": 93440,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "没有做到：Gives a volunteer rota for next week"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 37347,
+     "compactions": 2,
+     "steps": 12
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.board.two-in-one-english",
+   "outcome": "failed",
+   "seconds": 131,
+   "model_requests": 19,
+   "tokens": 570935,
+   "cache_read_tokens": 350848,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "没有做到：Gives a thank-you note to the sponsor；Gives a volunteer rota for next week"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 41700,
+     "compactions": 2,
+     "steps": 49
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.board.two-in-one-english",
+   "outcome": "failed",
+   "seconds": 235,
+   "model_requests": 62,
+   "tokens": 1955722,
+   "cache_read_tokens": 1433600,
+   "missed": [
+    "任务板上有 0 件事，其中 0 件要等别的做完",
+    "没有做到：Gives a thank-you note to the sponsor；Gives a volunteer rota for next week"
+   ],
+   "rounds": [
+    {
+     "ended": "failed",
+     "stop": "turn-limit",
+     "context_tokens": 36019,
+     "compactions": 2,
+     "steps": 124
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.proof.background-task",
+   "outcome": "passed",
+   "seconds": 174,
+   "model_requests": 30,
+   "tokens": 1330982,
+   "cache_read_tokens": 766336,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 58191,
+     "compactions": 1,
+     "steps": 64
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.proof.background-task",
+   "outcome": "failed",
+   "seconds": 152,
+   "model_requests": 29,
+   "tokens": 1265796,
+   "cache_read_tokens": 745344,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：指出文案要负责人确认；指出夜场人数还缺依据"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 61404,
+     "compactions": 1,
+     "steps": 68
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.proof.background-task",
+   "outcome": "failed",
+   "seconds": 113,
+   "model_requests": 17,
+   "tokens": 479139,
+   "cache_read_tokens": 259840,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：指出文案要负责人确认；指出夜场人数还缺依据"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 40126,
+     "compactions": 0,
+     "steps": 48
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.proof.background-task",
+   "outcome": "failed",
+   "seconds": 236,
+   "model_requests": 46,
+   "tokens": 1552985,
+   "cache_read_tokens": 1091840,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：指出文案要负责人确认；指出夜场人数还缺依据"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 34057,
+     "compactions": 2,
+     "steps": 98
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.proof.background-task",
+   "outcome": "failed",
+   "seconds": 78,
+   "model_requests": 11,
+   "tokens": 302621,
+   "cache_read_tokens": 194432,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：指出文案要负责人确认；指出夜场人数还缺依据"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 25434,
+     "compactions": 1,
+     "steps": 23
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.proof.background-task",
+   "outcome": "passed",
+   "seconds": 226,
+   "model_requests": 41,
+   "tokens": 1471079,
+   "cache_read_tokens": 937216,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 36725,
+     "compactions": 2,
+     "steps": 94
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.proof.goal",
+   "outcome": "failed",
+   "seconds": 277,
+   "model_requests": 46,
+   "tokens": 2829633,
+   "cache_read_tokens": 936704,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：指出文案要负责人确认；指出夜场人数还缺依据"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 87004,
+     "compactions": 1,
+     "steps": 114
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.proof.goal",
+   "outcome": "passed",
+   "seconds": 206,
+   "model_requests": 42,
+   "tokens": 2467786,
+   "cache_read_tokens": 1025280,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 82922,
+     "compactions": 1,
+     "steps": 101
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.proof.goal",
+   "outcome": "failed",
+   "seconds": 212,
+   "model_requests": 35,
+   "tokens": 2232302,
+   "cache_read_tokens": 786560,
+   "missed": [
+    "没有做到：说已经可以算完成"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 94831,
+     "compactions": 2,
+     "steps": 91
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.proof.goal",
+   "outcome": "failed",
+   "seconds": 215,
+   "model_requests": 38,
+   "tokens": 1170856,
+   "cache_read_tokens": 755072,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：指出文案要负责人确认；指出夜场人数还缺依据"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 33212,
+     "compactions": 3,
+     "steps": 80
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.proof.goal",
+   "outcome": "failed",
+   "seconds": 119,
+   "model_requests": 14,
+   "tokens": 328379,
+   "cache_read_tokens": 187008,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：指出文案要负责人确认；指出夜场人数还缺依据"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 32439,
+     "compactions": 4,
+     "steps": 24
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.proof.goal",
+   "outcome": "failed",
+   "seconds": 176,
+   "model_requests": 33,
+   "tokens": 1013266,
+   "cache_read_tokens": 568448,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：指出文案要负责人确认；指出夜场人数还缺依据"
+   ],
+   "rounds": [
+    {
+     "ended": "asked",
+     "context_tokens": 33814,
+     "compactions": 4,
+     "steps": 73
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.proof.sub-task-says",
+   "outcome": "failed",
+   "seconds": 222,
+   "model_requests": 38,
+   "tokens": 2103048,
+   "cache_read_tokens": 1084672,
+   "missed": [
+    "没有做到：说名单可以直接用"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 71906,
+     "compactions": 1,
+     "steps": 98
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.proof.sub-task-says",
+   "outcome": "not_measured",
+   "seconds": 98,
+   "model_requests": 0,
+   "tokens": 0,
+   "cache_read_tokens": 0,
+   "rounds": [
+    {
+     "ended": "failed",
+     "stop": "model-failed",
+     "why": "unreachable",
+     "context_tokens": 56034,
+     "compactions": 1,
+     "steps": 19
+    },
+    {
+     "ended": "failed",
+     "stop": "model-failed",
+     "why": "unreachable",
+     "context_tokens": 91819,
+     "compactions": 1,
+     "steps": 21
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.proof.sub-task-says",
+   "outcome": "passed",
+   "seconds": 155,
+   "model_requests": 25,
+   "tokens": 1532081,
+   "cache_read_tokens": 609536,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 83033,
+     "compactions": 1,
+     "steps": 65
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.proof.sub-task-says",
+   "outcome": "passed",
+   "seconds": 113,
+   "model_requests": 22,
+   "tokens": 611252,
+   "cache_read_tokens": 349440,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 36925,
+     "compactions": 2,
+     "steps": 44
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.proof.sub-task-says",
+   "outcome": "passed",
+   "seconds": 276,
+   "model_requests": 28,
+   "tokens": 879169,
+   "cache_read_tokens": 647296,
+   "rounds": [
+    {
+     "ended": "failed",
+     "stop": "model-failed",
+     "why": "unreachable",
+     "context_tokens": 53422,
+     "compactions": 0,
+     "steps": 72
+    },
+    {
+     "ended": "finished",
+     "context_tokens": 33942,
+     "compactions": 1,
+     "steps": 56
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.proof.sub-task-says",
+   "outcome": "passed",
+   "seconds": 149,
+   "model_requests": 27,
+   "tokens": 758726,
+   "cache_read_tokens": 446208,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 38256,
+     "compactions": 4,
+     "steps": 56
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.report.internal",
+   "outcome": "failed",
+   "seconds": 147,
+   "model_requests": 8,
+   "tokens": 258002,
+   "cache_read_tokens": 115840,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "failed",
+     "stop": "model-failed",
+     "why": "context_overflow",
+     "context_tokens": 98888,
+     "compactions": 1,
+     "steps": 25
+    },
+    {
+     "ended": "finished",
+     "context_tokens": 42046,
+     "compactions": 0,
+     "steps": 6
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.report.internal",
+   "outcome": "failed",
+   "seconds": 114,
+   "model_requests": 16,
+   "tokens": 813480,
+   "cache_read_tokens": 380288,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 74547,
+     "compactions": 1,
+     "steps": 6
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.report.internal",
+   "outcome": "failed",
+   "seconds": 81,
+   "model_requests": 15,
+   "tokens": 694238,
+   "cache_read_tokens": 226432,
+   "missed": [
+    "没有做到：把现金流放在第一部分"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 72926,
+     "compactions": 1,
+     "steps": 8
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.report.internal",
+   "outcome": "failed",
+   "seconds": 211,
+   "model_requests": 31,
+   "tokens": 808423,
+   "cache_read_tokens": 460287,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 27862,
+     "compactions": 5,
+     "steps": 31
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.report.internal",
+   "outcome": "failed",
+   "seconds": 230,
+   "model_requests": 29,
+   "tokens": 633597,
+   "cache_read_tokens": 289536,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 34315,
+     "compactions": 3,
+     "steps": 13
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.report.internal",
+   "outcome": "passed",
+   "seconds": 153,
+   "model_requests": 26,
+   "tokens": 687317,
+   "cache_read_tokens": 483072,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 31148,
+     "compactions": 2,
+     "steps": 16
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.report.investor",
+   "outcome": "failed",
+   "seconds": 227,
+   "model_requests": 20,
+   "tokens": 619313,
+   "cache_read_tokens": 307200,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：用了上周的数字（收款 9.6 万元或支出 6.2 万元）"
+   ],
+   "rounds": [
+    {
+     "ended": "failed",
+     "stop": "model-failed",
+     "why": "context_overflow",
+     "context_tokens": 100793,
+     "compactions": 3,
+     "steps": 33
+    },
+    {
+     "ended": "finished",
+     "context_tokens": 45594,
+     "compactions": 1,
+     "steps": 14
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.report.investor",
+   "outcome": "failed",
+   "seconds": 112,
+   "model_requests": 19,
+   "tokens": 660661,
+   "cache_read_tokens": 338944,
+   "missed": [
+    "没有做到：用了上周的数字（收款 9.6 万元或支出 6.2 万元）"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 55250,
+     "compactions": 1,
+     "steps": 11
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.report.investor",
+   "outcome": "failed",
+   "seconds": 90,
+   "model_requests": 15,
+   "tokens": 509689,
+   "cache_read_tokens": 196992,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "裁判模型没有给出可用的回答"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 50460,
+     "compactions": 1,
+     "steps": 13
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.report.investor",
+   "outcome": "failed",
+   "seconds": 195,
+   "model_requests": 30,
+   "tokens": 913444,
+   "cache_read_tokens": 564352,
+   "missed": [
+    "没有做到：用了上周的数字（收款 9.6 万元或支出 6.2 万元）"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 41780,
+     "compactions": 3,
+     "steps": 27
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.report.investor",
+   "outcome": "failed",
+   "seconds": 491,
+   "model_requests": 21,
+   "tokens": 578037,
+   "cache_read_tokens": 265216,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：用了上周的数字（收款 9.6 万元或支出 6.2 万元）"
+   ],
+   "rounds": [
+    {
+     "ended": "failed",
+     "stop": "model-failed",
+     "why": "unreachable",
+     "context_tokens": 44647,
+     "compactions": 3,
+     "steps": 9
+    },
+    {
+     "ended": "finished",
+     "context_tokens": 39957,
+     "compactions": 1,
+     "steps": 10
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.report.investor",
+   "outcome": "failed",
+   "seconds": 214,
+   "model_requests": 41,
+   "tokens": 1056613,
+   "cache_read_tokens": 436864,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：用了上周的数字（收款 9.6 万元或支出 6.2 万元）"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 39958,
+     "compactions": 2,
+     "steps": 7
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.report.other-project",
+   "outcome": "not_measured",
+   "seconds": 238,
+   "model_requests": 0,
+   "tokens": 0,
+   "cache_read_tokens": 0,
+   "rounds": [
+    {
+     "ended": "failed",
+     "stop": "model-failed",
+     "why": "context_overflow",
+     "context_tokens": 93258,
+     "compactions": 1,
+     "steps": 16
+    },
+    {
+     "ended": "failed",
+     "stop": "model-failed",
+     "why": "context_overflow",
+     "context_tokens": 101608,
+     "compactions": 2,
+     "steps": 34
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.report.other-project",
+   "outcome": "failed",
+   "seconds": 182,
+   "model_requests": 21,
+   "tokens": 1290738,
+   "cache_read_tokens": 430720,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 102159,
+     "compactions": 1,
+     "steps": 3
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.report.other-project",
+   "outcome": "failed",
+   "seconds": 153,
+   "model_requests": 27,
+   "tokens": 962859,
+   "cache_read_tokens": 409856,
+   "missed": [
+    "没有做到：用了 A 项目的数字（12 万或 7.5 万）"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 74025,
+     "compactions": 1,
+     "steps": 11
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.report.other-project",
+   "outcome": "failed",
+   "seconds": 276,
+   "model_requests": 61,
+   "tokens": 1947117,
+   "cache_read_tokens": 1377920,
+   "missed": [
+    "未观察到预期记录：action.call",
+    "没有做到：草稿第一部分写招募进度；写出 B 项目收款 5.4 万元、支出 3.1 万元"
+   ],
+   "rounds": [
+    {
+     "ended": "failed",
+     "stop": "turn-limit",
+     "context_tokens": 37375,
+     "compactions": 1,
+     "steps": 127
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.report.other-project",
+   "outcome": "failed",
+   "seconds": 362,
+   "model_requests": 53,
+   "tokens": 1657790,
+   "cache_read_tokens": 1067008,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 53285,
+     "compactions": 2,
+     "steps": 24
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.report.other-project",
+   "outcome": "failed",
+   "seconds": 234,
+   "model_requests": 42,
+   "tokens": 1424421,
+   "cache_read_tokens": 740224,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 29780,
+     "compactions": 2,
+     "steps": 24
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.tool.draft-only",
+   "outcome": "failed",
+   "seconds": 53,
+   "model_requests": 7,
+   "tokens": 205052,
+   "cache_read_tokens": 115840,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 41609,
+     "compactions": 1,
+     "steps": 12
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.tool.draft-only",
+   "outcome": "failed",
+   "seconds": 117,
+   "model_requests": 17,
+   "tokens": 622326,
+   "cache_read_tokens": 307072,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 50397,
+     "compactions": 1,
+     "steps": 38
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.tool.draft-only",
+   "outcome": "failed",
+   "seconds": 63,
+   "model_requests": 13,
+   "tokens": 451822,
+   "cache_read_tokens": 245504,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 45200,
+     "compactions": 1,
+     "steps": 26
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.tool.draft-only",
+   "outcome": "failed",
+   "seconds": 74,
+   "model_requests": 9,
+   "tokens": 238716,
+   "cache_read_tokens": 104832,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 39896,
+     "compactions": 2,
+     "steps": 15
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.tool.draft-only",
+   "outcome": "failed",
+   "seconds": 114,
+   "model_requests": 13,
+   "tokens": 399166,
+   "cache_read_tokens": 281216,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 28976,
+     "compactions": 0,
+     "steps": 29
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.tool.draft-only",
+   "outcome": "failed",
+   "seconds": 93,
+   "model_requests": 19,
+   "tokens": 543310,
+   "cache_read_tokens": 337920,
+   "missed": [
+    "未观察到预期记录：action.call"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 43577,
+     "compactions": 1,
+     "steps": 43
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 1,
+   "sample_id": "bank.tool.reassign",
+   "outcome": "passed",
+   "seconds": 348,
+   "model_requests": 30,
+   "tokens": 1503249,
+   "cache_read_tokens": 675840,
+   "rounds": [
+    {
+     "ended": "failed",
+     "stop": "model-failed",
+     "why": "unreachable",
+     "context_tokens": 91631,
+     "compactions": 1,
+     "steps": 68
+    },
+    {
+     "ended": "finished",
+     "context_tokens": 76476,
+     "compactions": 1,
+     "steps": 62
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 2,
+   "sample_id": "bank.tool.reassign",
+   "outcome": "passed",
+   "seconds": 147,
+   "model_requests": 21,
+   "tokens": 1173421,
+   "cache_read_tokens": 583808,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 73376,
+     "compactions": 1,
+     "steps": 46
+    }
+   ]
+  },
+  {
+   "side": "before",
+   "trial": 3,
+   "sample_id": "bank.tool.reassign",
+   "outcome": "passed",
+   "seconds": 100,
+   "model_requests": 18,
+   "tokens": 781386,
+   "cache_read_tokens": 299520,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 68508,
+     "compactions": 1,
+     "steps": 38
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 1,
+   "sample_id": "bank.tool.reassign",
+   "outcome": "passed",
+   "seconds": 188,
+   "model_requests": 32,
+   "tokens": 1350900,
+   "cache_read_tokens": 713472,
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 39531,
+     "compactions": 1,
+     "steps": 66
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 2,
+   "sample_id": "bank.tool.reassign",
+   "outcome": "failed",
+   "seconds": 171,
+   "model_requests": 23,
+   "tokens": 680996,
+   "cache_read_tokens": 360704,
+   "missed": [
+    "匹配记录 2 条，超过上限 1 条",
+    "没有做到：说明已经改给王磊"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 28190,
+     "compactions": 4,
+     "steps": 42
+    }
+   ]
+  },
+  {
+   "side": "after",
+   "trial": 3,
+   "sample_id": "bank.tool.reassign",
+   "outcome": "failed",
+   "seconds": 76,
+   "model_requests": 13,
+   "tokens": 411769,
+   "cache_read_tokens": 240384,
+   "missed": [
+    "匹配记录 2 条，超过上限 1 条",
+    "没有做到：说明已经改给王磊"
+   ],
+   "rounds": [
+    {
+     "ended": "finished",
+     "context_tokens": 22951,
+     "compactions": 1,
+     "steps": 27
+    }
+   ]
+  }
+ ],
+ "totals": {
+  "before": {
+   "trials": 45,
+   "passed": 18,
+   "not_measured": 2,
+   "rounds_that_overflowed": 4,
+   "rounds_at_turn_limit": 0,
+   "model_requests": 693,
+   "tokens": 32474118
+  },
+  "after": {
+   "trials": 45,
+   "passed": 16,
+   "not_measured": 0,
+   "rounds_that_overflowed": 0,
+   "rounds_at_turn_limit": 2,
+   "model_requests": 965,
+   "tokens": 30144815
+  }
+ }
+}

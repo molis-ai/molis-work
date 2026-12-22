@@ -3,12 +3,12 @@ import type {
   ImMember,
   ImMessage,
   ImMessagePage,
-  ImReadState,
   ImRoom,
   ImRoomState,
   ImThread,
   ImThreadState,
 } from "@molis-ai/molis-work-contracts/services/im";
+import type { Reading } from "./reading.js";
 import type { DiscussionView } from "./view.js";
 
 export interface DiscussionState {
@@ -20,9 +20,21 @@ export interface DiscussionState {
   members: ImMember[];
   threads: ImThread[];
   unread: Record<string, boolean | number>;
+  /** How far this member has read each conversation, the main one under ""; null until the service has said. */
+  positions: Record<string, number> | null;
   target: { kind: "main" | "thread"; threadId: string };
+  /** One unbroken stretch of the open conversation. */
   messages: ImMessage[];
+  /** The open conversation has been read; until then an empty list says nothing. */
+  loaded: boolean;
+  /** Earlier messages exist before the first one here. */
+  older: boolean;
+  /** They could not be read, and wait for a retry or the next successful read. */
+  olderFailed: boolean;
+  /** Where a stretch of history ends; null when the stretch runs up to the newest message. */
   before: number | null;
+  /** The next read replaces the stretch instead of extending it. */
+  stale: boolean;
   locate: string;
   sourceMessage: ImMessage | null;
   quote: { id: string; author: string; body: string } | null;
@@ -44,9 +56,14 @@ export function createState(): DiscussionState {
     members: [],
     threads: [],
     unread: {},
+    positions: null,
     target: { kind: "main", threadId: "" },
     messages: [],
+    loaded: false,
+    older: false,
+    olderFailed: false,
     before: null,
+    stale: false,
     locate: "",
     sourceMessage: null,
     quote: null,
@@ -73,6 +90,10 @@ export const imApi = <T>(path: string, body?: unknown) =>
     ...(body === undefined ? {} : { body }),
     fallback: globalThis.t.text("workbench.discussion.request-failed"),
   });
+
+/** One conversation as one member sees it: account, project, room and topic. */
+export const conversationKey = (state: DiscussionState) =>
+  JSON.stringify([projectId(), state.member?.id ?? "", state.room?.id ?? "", state.target.threadId]);
 
 type Draft = Pick<DiscussionState, "subjects"> & { text: string };
 
@@ -155,37 +176,47 @@ function highlightMessage(id: string): void {
     '.mw-disc-scroll > [data-message="' + CSS.escape(id) + '"]',
   )) {
     node.dataset.highlight = "true";
-    if (node.checkVisibility()) node.scrollIntoView({ block: "center" });
     setTimeout(() => {
       delete node.dataset.highlight;
     }, 1800);
   }
 }
 
-function resetStateForProject(state: DiscussionState, clearSubmissions: () => void): void {
+/** Takes everything read from the room off the page. The person's own draft is kept apart and stays. */
+function forgetRoom(state: DiscussionState): void {
   state.booted = false;
-  state.booting = null;
-  state.member = null;
-  state.room = null;
   state.members = [];
   state.threads = [];
   state.unread = {};
+  state.positions = null;
   state.seq++;
   state.before = null;
+  state.stale = false;
+  state.loaded = false;
+  state.older = false;
+  state.olderFailed = false;
   state.locate = "";
   state.messages = [];
   state.sourceMessage = null;
   state.quote = null;
-  state.subjects = [];
-  state.error = "";
-  state.retryRefresh = null;
-  clearSubmissions();
   for (const input of document.querySelectorAll<HTMLInputElement>(
     "[data-discussion-search], [data-discussion-dock-search]",
   )) {
     input.value = "";
     input.dispatchEvent(new Event("input"));
   }
+}
+
+function resetStateForProject(state: DiscussionState, clearSubmissions: () => void): void {
+  forgetRoom(state);
+  state.booting = null;
+  state.member = null;
+  state.room = null;
+  state.target = { kind: "main", threadId: "" };
+  state.subjects = [];
+  state.error = "";
+  state.retryRefresh = null;
+  clearSubmissions();
 }
 
 function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { close(): void } {
@@ -215,49 +246,85 @@ function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { clo
   return src;
 }
 
+const accessEnded = (error: unknown) =>
+  [401, 403].includes((error as { status?: number } | null)?.status ?? 0);
+const pageReader = (path: string) => (before: number | null) =>
+  imApi<ImMessagePage>(
+    path + "/messages?limit=50" + (before === null ? "" : "&before=" + encodeURIComponent(before)),
+  );
+
+/** Reads the page that holds a message, walking back from `initial`. */
+async function readPageOf(
+  id: string,
+  initial: { page: ImMessagePage; before: number | null },
+  read: ReturnType<typeof pageReader>,
+  current: () => boolean,
+): Promise<typeof initial | null> {
+  let { page, before } = initial;
+  while (!page.messages.some((message) => message.id === id)) {
+    const next = page.has_more ? page.next_before : null;
+    if (next == null || (before !== null && next >= before)) return null;
+    before = next;
+    page = await read(before);
+    if (!current()) return null;
+  }
+  return { page, before };
+}
+
 async function fetchRoomMessages(
   state: DiscussionState,
-  draftKey: Drafts["draftKey"],
   roomPath: (threadId?: string) => string,
   view: DiscussionView,
-  markRead: () => Promise<void>,
+  reading: Reading,
 ): Promise<void> {
   if (!state.room) return;
   const mine = ++state.seq,
-    key = draftKey();
-  const current = () => mine === state.seq && key === draftKey();
+    key = conversationKey(state);
+  const current = () => mine === state.seq && key === conversationKey(state);
   const threadId = state.target.threadId,
-    locate = state.locate;
-  const path = roomPath(threadId) + "/messages?limit=50";
-  const read = (before: number | null) =>
-    imApi<ImMessagePage>(path + (before === null ? "" : "&before=" + encodeURIComponent(before)));
-  let before = state.before;
+    { locate, before } = state;
+  const read = pageReader(roomPath(threadId));
   try {
-    const [initial, readState, threadState] = await Promise.all([
+    const [initial, , threadState] = await Promise.all([
       read(before),
-      imApi<ImReadState>("/rooms/" + encodeURIComponent(state.room.id) + "/read").catch(() => null),
+      reading.refresh().catch(() => {}),
       threadId ? imApi<ImThreadState>(roomPath(threadId)).catch(() => null) : Promise.resolve(null),
     ]);
     if (!current()) return;
-    let page = initial;
-    while (locate && !page.messages.some((m) => m.id === locate) && page.has_more) {
-      const next = page.next_before;
-      if (next == null || (before !== null && next >= before)) break;
-      before = next;
-      page = await read(before);
-      if (!current()) return;
+    const replace = state.stale || !state.loaded,
+      away = Boolean(locate) && (replace || !state.messages.some((message) => message.id === locate));
+    const visit = away ? await readPageOf(locate, { page: initial, before }, read, current) : null;
+    if (!current()) return;
+    if (visit) {
+      state.messages = visit.page.messages;
+      state.older = visit.page.has_more;
+      state.before = visit.before;
+    } else {
+      let { messages, has_more: older } = initial;
+      // Join what is already here, or go back to where the person stopped, so nothing in between is missing.
+      const back = replace ? reading.reach() : (state.messages.at(-1)?.sequence ?? reading.reach());
+      while (back !== null && older && messages[0]!.sequence > back) {
+        const page = await read(messages[0]!.sequence);
+        if (!current()) return;
+        messages = [...page.messages, ...messages];
+        older = page.has_more && page.messages.length > 0;
+      }
+      const kept = replace ? [] : state.messages.filter((m) => !messages.length || m.sequence < messages[0]!.sequence);
+      state.messages = [...kept, ...messages];
+      if (!kept.length) state.older = older;
     }
-    const missing = locate && !page.messages.some((m) => m.id === locate);
+    const missing = away && !visit;
     state.locate = "";
-    state.before = missing ? null : before;
-    state.messages = (missing ? initial : page).messages;
+    state.stale = false;
+    state.loaded = true;
     state.error = missing ? globalThis.t.text("workbench.discussion.message-unavailable") : "";
     state.retryRefresh = null;
-    if (readState?.unread) state.unread = readState.unread;
+    state.olderFailed = false;
     state.sourceMessage = threadState?.context?.at(-1) || null;
+    if (replace || locate) reading.arrive(missing ? "" : locate);
+    reading.count();
     view.paintAll();
     if (locate && !missing) highlightMessage(locate);
-    if ((state.bottomActive || view.visibleInSide()) && state.before === null && state.messages.length) void markRead();
   } catch (error) {
     if (current()) throw error;
   }
@@ -272,7 +339,8 @@ async function bootRoom(
     closeEvents: () => void;
     refreshRoom: () => Promise<void>;
     subscribe: () => void;
-    retryRead: () => Promise<void>;
+    left: () => void;
+    readFailed: (error: unknown) => void;
   },
 ): Promise<boolean> {
   const pid = projectId();
@@ -283,6 +351,9 @@ async function bootRoom(
   if (state.projectId && state.projectId !== pid) {
     ops.closeEvents();
     resetStateForProject(state, ops.clearSubmissions);
+    // Nothing of the project just left stays on screen while the next one opens.
+    ops.left();
+    view.paintAll();
   }
   if (state.projectId !== pid) {
     state.projectId = pid;
@@ -292,68 +363,46 @@ async function bootRoom(
   }
   if (state.booted && state.room) return true;
   if (state.booting) return state.booting;
-  state.booting = (async () => {
+  // An answer for a project the person has left since is dropped, and never fills the one they are in now.
+  const mine = () => state.booting === booting,
+    here = () => mine() && projectId() === pid;
+  const booting = (async () => {
     try {
       await molisWorkRequest("/projects/" + encodeURIComponent(pid) + "/api/im/connect", { body: {} }).catch(
         () => null,
       );
       const sess = await imApi<{ member: ImMember | null }>("/session");
+      if (!here()) return false;
       state.member = sess?.member || null;
       state.booted = true;
       state.error = "";
       if (state.member) {
         const opened = await imApi<{ room: ImRoom | null }>("/projects/" + encodeURIComponent(pid) + "/room", {});
+        if (!here()) return false;
         state.room = opened?.room || null;
         if (state.room) {
           await ops.refreshRoom();
+          if (!here()) return false;
           ops.subscribe();
         } else view.paintAll();
       } else view.paintAll();
       return Boolean(state.room);
     } catch (error) {
-      view.setError({ cause: error }, ops.retryRead);
-      view.paintAll();
+      if (here()) ops.readFailed(error);
       return false;
     } finally {
-      state.booting = null;
+      if (mine()) state.booting = null;
     }
   })();
-  return state.booting;
-}
-
-async function markRoomRead(
-  state: DiscussionState,
-  lastRead: Map<string, string>,
-  draftKey: Drafts["draftKey"],
-  view: DiscussionView,
-): Promise<void> {
-  if (!state.room || !state.messages.length) return;
-  const last = state.messages.at(-1),
-    room = state.room.id,
-    key = draftKey();
-  if (!last || lastRead.get(key) === last.id) return;
-  lastRead.set(key, last.id);
-  try {
-    const readState = await imApi<ImReadState>("/rooms/" + encodeURIComponent(room) + "/read", {
-      client_id: crypto.randomUUID(),
-      message_id: last.id,
-    });
-    if (draftKey() !== key || lastRead.get(key) !== last.id) return;
-    if (readState?.unread) {
-      const wasUnread = state.unread[state.target.threadId];
-      state.unread = readState.unread;
-      if (wasUnread) view.paintTopics();
-    }
-    view.emitState();
-  } catch {
-    if (lastRead.get(key) === last.id) lastRead.delete(key);
-  }
+  state.booting = booting;
+  return booting;
 }
 
 export function createRoom(
   state: DiscussionState,
   { draftKey, readDraft }: Drafts,
   view: DiscussionView,
+  reading: Reading,
   clearSubmissions: () => void,
 ) {
   const { setError, paintAll } = view;
@@ -362,7 +411,7 @@ export function createRoom(
   let refreshTimer: ReturnType<typeof setTimeout> | undefined,
     refreshInFlight = false,
     refreshPending = false;
-  const lastRead = new Map<string, string>();
+  let olderLoading = ""; // the conversation whose earlier messages are being read
 
   const closeEvents = () => {
     if (refreshTimer) {
@@ -384,8 +433,48 @@ export function createRoom(
 
   const roomPath = (threadId = state.target.threadId) =>
     "/rooms/" + encodeURIComponent(state.room!.id) + (threadId ? "/threads/" + encodeURIComponent(threadId) : "");
-  const markRead = () => markRoomRead(state, lastRead, draftKey, view);
-  const refreshMessages = () => fetchRoomMessages(state, draftKey, roomPath, view, markRead);
+  const refreshMessages = () => fetchRoomMessages(state, roomPath, view, reading);
+  /** Adds the page before the first message here. After a failure it waits for the person to retry. */
+  const loadOlder = async () => {
+    const first = state.messages[0],
+      key = conversationKey(state);
+    if (!first || !state.room || !state.older || state.olderFailed || olderLoading === key) return;
+    olderLoading = key;
+    const current = () => key === conversationKey(state) && state.messages[0]?.id === first.id;
+    try {
+      const page = await pageReader(roomPath())(first.sequence);
+      if (olderLoading === key) olderLoading = "";
+      if (!current()) return;
+      state.messages = [...page.messages, ...state.messages];
+      state.older = page.has_more && page.messages.length > 0;
+      paintAll();
+    } catch (error) {
+      if (olderLoading === key) olderLoading = "";
+      if (!current()) return;
+      if (accessEnded(error)) return readFailed(error);
+      state.olderFailed = true;
+      setError({ cause: error }, () => {
+        state.olderFailed = false;
+        setError("");
+        void loadOlder();
+      });
+    }
+  };
+  const openLatest = () => {
+    state.before = null;
+    state.locate = "";
+    state.stale = true;
+    void refreshMessages().catch(readFailed);
+  };
+  const readFailed = (error: unknown) => {
+    // Access ended: what it let the person see goes with it, and the next try connects again.
+    if (accessEnded(error)) {
+      forgetRoom(state);
+      reading.reset();
+    }
+    setError({ cause: error }, retryRead);
+    paintAll();
+  };
   const refreshRoom = async () => {
     if (!state.room) return;
     const room = state.room.id,
@@ -396,6 +485,15 @@ export function createRoom(
     state.members = info.members || [];
     state.threads = info.threads || [];
     await refreshMessages();
+  };
+  /** After a write that landed: its own failure is a failed read, not a failed write. */
+  const reread = async () => {
+    const room = state.room?.id;
+    try {
+      await refreshRoom();
+    } catch (error) {
+      if (room === state.room?.id) readFailed(error);
+    }
   };
   const scheduleRefresh = () => {
     if (refreshTimer || !state.room) return;
@@ -412,10 +510,7 @@ export function createRoom(
     }
     refreshInFlight = true;
     try {
-      await refreshRoom();
-    } catch (error) {
-      setError({ cause: error }, retryRead);
-      paintAll();
+      await reread();
     } finally {
       refreshInFlight = false;
       if (refreshPending && state.room) {
@@ -437,29 +532,42 @@ export function createRoom(
     eventsRoomId = state.room.id;
   };
   const retryRead = async () => {
-    if (!state.room) await ensureReady();
+    if (!state.room || !state.booted) await ensureReady();
     else await runCoalescedRefresh();
   };
   const ensureReady = () =>
-    bootRoom(state, readDraft, view, { clearSubmissions, closeEvents, refreshRoom, subscribe, retryRead });
+    bootRoom(state, readDraft, view, {
+      clearSubmissions,
+      closeEvents,
+      refreshRoom,
+      subscribe,
+      left: reading.reset,
+      readFailed,
+    });
 
   const selectTarget = async (threadId: string, messageId = "") => {
     const nextId = threadId || "",
       changed = state.target.threadId !== nextId;
-    state.target = { kind: nextId ? "thread" : "main", threadId: nextId };
+    // Asking for the conversation that is open already, from the other place or its own row, leaves the person where they are.
+    if (changed || messageId) {
+      state.target = { kind: nextId ? "thread" : "main", threadId: nextId };
+      state.seq++;
+      state.locate = messageId;
+      reading.leave();
+      if (state.before !== null && (changed || !state.messages.some((message) => message.id === messageId))) {
+        state.before = null;
+        state.stale = true;
+      }
+    }
     const target = state.target;
-    state.seq++;
-    state.before = null;
-    state.locate = messageId;
-    for (const stream of document.querySelectorAll<HTMLElement>(
-      "[data-discussion-messages], [data-discussion-dock-messages]",
-    ))
-      stream.dataset.follow = "following";
     if (changed) {
       state.subjects = readDraft().subjects;
       state.quote = null;
       state.messages = [];
+      state.loaded = false;
+      state.older = false;
       state.sourceMessage = null;
+      state.olderFailed = false;
       paintAll();
     }
     try {
@@ -468,20 +576,31 @@ export function createRoom(
       if (ready) await refreshMessages();
       else paintAll();
     } catch (error) {
-      setError({ cause: error }, retryRead);
-      paintAll();
+      if (target === state.target) readFailed(error);
     }
   };
   const reloadAfterSend = () => {
     const key = draftKey(),
       loading = refreshMessages(),
       request = state.seq;
-    void loading.catch(() => {
-      if (key === draftKey() && request === state.seq)
-        setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), reloadAfterSend);
+    void loading.catch((error) => {
+      if (key !== draftKey() || request !== state.seq) return;
+      if (accessEnded(error)) readFailed(error);
+      else setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), reloadAfterSend);
     });
   };
-  return { roomPath, refreshRoom, retryRead, refreshMessages, selectTarget, ensureReady, closeEvents, reloadAfterSend };
+  return {
+    roomPath,
+    reread,
+    refreshMessages,
+    readFailed,
+    loadOlder,
+    openLatest,
+    selectTarget,
+    ensureReady,
+    closeEvents,
+    reloadAfterSend,
+  };
 }
 export type Room = ReturnType<typeof createRoom>;
 
@@ -492,7 +611,13 @@ interface Submission {
   pending?: Promise<SendResult> | null;
 }
 
-export function createSender(state: DiscussionState, drafts: Drafts, view: DiscussionView, roomSession: Room) {
+export function createSender(
+  state: DiscussionState,
+  drafts: Drafts,
+  view: DiscussionView,
+  reading: Reading,
+  roomSession: Room,
+) {
   const { draftKey, submissionKey, readDraft, writeDraft, syncDockDraft } = drafts;
   const { setError, paintAll } = view;
   const { ensureReady, reloadAfterSend, roomPath } = roomSession;
@@ -548,6 +673,7 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
     } catch {
       /* in-memory id still shared */
     }
+    const staying = reading.staying();
     entry.pending = (async (): Promise<SendResult> => {
       try {
         await imApi(roomPath() + "/messages", { ...payload, client_id: entry.id });
@@ -582,7 +708,12 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
         if (target === state.target) {
           setError("");
           state.locate = "";
-          state.before = null;
+          // Their message is in: take them to it, unless they have gone on reading somewhere else meanwhile.
+          if (staying()) {
+            reading.end();
+            state.stale ||= state.before !== null;
+            state.before = null;
+          }
         }
         paintAll();
         if (!state.locate) reloadAfterSend();

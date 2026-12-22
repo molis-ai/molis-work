@@ -9,7 +9,7 @@ import {
   emptyPrologueStreamState,
   type PrologueEvent,
   executionReminders,
-  projectReminder,
+  projectHostInput,
   supplementIdentity,
   withoutQueuedReminders,
   type SessionIndex,
@@ -323,7 +323,7 @@ test("62-4B-1f: the run view shows a reminder by which one it is and its facts, 
   let staged = true;
   const index = { supplement: () => ({ clauses: [], named: [], categories: [], ...(staged ? { reminder } : {}) }) };
   const event: PrologueEvent = { type: "prompt", role: "user", source: "app", key: "host.1", text: "Platform notice, not from the person. …", steerId: "steer-1" };
-  const shown = projectReminder(index, "session", event);
+  const shown = projectHostInput(index, "session", event);
   const state = emptyPrologueStreamState();
   applyRunEvent(state, shown, "2026-12-18T00:00:00.000Z");
   applyRunEvent(state, { type: "repeat-noticed", kind: "repeated-calls", count: 3, tool: "read" } as PrologueEvent, "2026-12-18T00:00:01.000Z");
@@ -332,9 +332,11 @@ test("62-4B-1f: the run view shows a reminder by which one it is and its facts, 
   assert.equal(note!.steer?.id, "steer-1", "its receipt is the supplement's, as for any input");
   assert.deepEqual([repeat!.kind, repeat!.text, repeat!.notice, repeat!.repeat], ["notice", "", "repeat", { kind: "repeated-calls", count: 3 }]);
   assert.ok(!JSON.stringify(repeat).includes("read"), "no tool name");
-  // A note of the Host's that is not a reminder keeps its text.
+  // A note of the Host's with nothing kept for people says only that there was one (134-2).
   staged = false;
-  assert.equal(projectReminder(index, "session", event), event);
+  const other = emptyPrologueStreamState();
+  applyRunEvent(other, projectHostInput(index, "session", event), null);
+  assert.deepEqual([other.turns[0]!.text, other.turns[0]!.notice], ["", "host-note"]);
 });
 
 test("62-4B-1f: the session's queue is read without the platform's reminders, each taken back by the Host's record of it, never by its words", async () => {

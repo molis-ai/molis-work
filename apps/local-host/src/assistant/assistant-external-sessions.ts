@@ -35,6 +35,11 @@ export function carriesExternalSessionInput(materials: readonly AssistantMateria
     || Boolean(context && (isExternalSessionObject(context.object) || (isExternalSessionSurface(context.source) && Boolean(context.selection))));
 }
 
+/** A plugin gets external content only when the person handed that session to it; a mention or a selection stays with the Assistant. */
+export function carriesPrivateSessionInput(materials: readonly ReadMaterial[], context: AssistantContextSnapshot | null | undefined): boolean {
+  return carriesExternalSessionInput(materials.filter(material => !material.handed_over), context);
+}
+
 /** Keep chip metadata for the round header without persisting external session conversation text or directory paths in `assistant.db`. */
 export function stripExternalSessionPersistence(materials: readonly AssistantMaterial[], context: AssistantContextSnapshot | null): {
   materials: AssistantMaterial[];
@@ -63,7 +68,10 @@ export function formatPageContextLines(context: AssistantContextSnapshot): { tit
  * Only the Host records how a selected source was actually read. checkMaterials ignores any such claim from a page. A pick the person
  * brought with “+” keeps the platform's own record of its read (`readPickedMaterials`), without its text (that is `text`).
  */
-export type ReadMaterial = AssistantMaterial & { reading?:
+export type ReadMaterial = AssistantMaterial & {
+  /** The Host's own mark: the person handed this session over to whoever carries the work (sessions.handoff.begin), a plugin included. */
+  handed_over?: true;
+  reading?:
   | { source: "picked"; read: AgentPickRead; excerpt: boolean }
   | { source: "subject-owner"; reader: AgentSubjectReader; excerpt: boolean }
   | { source: "search-snippet"; excerpt: boolean }

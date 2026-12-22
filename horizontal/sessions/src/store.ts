@@ -6,6 +6,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type {
   ExternalSessionActivity,
+  ExternalSessionControlMessage,
+  ExternalSessionHandoffView,
   ExternalSessionListInput,
   ExternalSessionSourceReason,
   ExternalSessionSourceState,
@@ -66,22 +68,21 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     ON external_sessions (reported_project_id, last_activity_at DESC, session_key ASC);
   CREATE INDEX IF NOT EXISTS external_sessions_source_idx
     ON external_sessions (entry_id, location_key);
-  CREATE TABLE IF NOT EXISTS session_directories (
+  CREATE TABLE IF NOT EXISTS session_folders (
     directory_key TEXT PRIMARY KEY,
     path TEXT NOT NULL,
     kind TEXT NOT NULL,
     realpath_verified INTEGER NOT NULL,
     repository_key TEXT,
     worktree_relative TEXT,
-    derived_state TEXT NOT NULL,
     derived_project_id TEXT,
     evidence_kind TEXT,
     evidence_path TEXT,
     candidates TEXT NOT NULL,
     directory_digest TEXT NOT NULL
   );
-  CREATE INDEX IF NOT EXISTS session_directories_project_idx
-    ON session_directories (derived_project_id);
+  CREATE INDEX IF NOT EXISTS session_folders_project_idx
+    ON session_folders (derived_project_id);
   CREATE TABLE IF NOT EXISTS session_sources (
     entry_id TEXT NOT NULL,
     location_key TEXT NOT NULL,
@@ -100,17 +101,15 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     session_key TEXT PRIMARY KEY,
     decision TEXT NOT NULL,
     project_id TEXT,
-    basis TEXT,
     previous_decision TEXT NOT NULL DEFAULT 'clear',
     previous_project_id TEXT,
-    previous_basis TEXT,
     revision INTEGER NOT NULL,
     decided_by TEXT NOT NULL,
     decided_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS session_attributions_project_idx
     ON session_attributions (project_id);
-  CREATE TABLE IF NOT EXISTS session_suggestions (
+  CREATE TABLE IF NOT EXISTS session_filing_suggestions (
     session_key TEXT PRIMARY KEY,
     status TEXT NOT NULL,
     project_id TEXT,
@@ -119,9 +118,26 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     reason_code TEXT,
     evidence TEXT NOT NULL,
     input_digest TEXT NOT NULL,
-    prompt_fingerprint TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS session_control_messages (
+    message_id TEXT PRIMARY KEY,
+    session_key TEXT NOT NULL,
+    text TEXT NOT NULL,
+    state TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS session_control_messages_session_idx
+    ON session_control_messages (session_key, created_at);
+  CREATE TABLE IF NOT EXISTS session_handoffs (
+    handoff_id TEXT PRIMARY KEY,
+    session_key TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    record TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS session_handoffs_session_idx
+    ON session_handoffs (session_key, created_at DESC);
   CREATE TABLE IF NOT EXISTS session_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -142,15 +158,16 @@ export const EXTERNAL_SESSIONS_HOME_TABLES: HomeTables = {
 };
 
 /**
- * Deletes suggestions pointing at a removed project (contract-design §8.5).
+ * Deletes suggestions pointing at a removed project (contract-design §8.5) and the handoffs made in it, with what they carried.
  * Project AI read grants live in `UnifiedPermissionService` (`permission_grants`, cleared via UPS); `session_attributions` is
- * deliberately preserved so sessions the person filed there show `project_gone` and can be refiled.
+ * deliberately preserved so a session the person filed there waits for them to file it again, and no rule does it.
  * Callers must invoke inside an active transaction (`store.inTransaction` or `clearExternalSessionsProjectFile`).
  */
 export function clearExternalSessionsProjectRows(db: DatabaseSync, projectId: string): void {
-  db.prepare("DELETE FROM session_suggestions WHERE project_id = ?").run(projectId);
-  const rows = db.prepare("SELECT session_key, alternatives FROM session_suggestions").all() as Array<{ session_key: string; alternatives: string }>;
-  const remove = db.prepare("DELETE FROM session_suggestions WHERE session_key = ?");
+  db.prepare("DELETE FROM session_handoffs WHERE json_extract(record, '$.project_id') = ?").run(projectId);
+  db.prepare("DELETE FROM session_filing_suggestions WHERE project_id = ?").run(projectId);
+  const rows = db.prepare("SELECT session_key, alternatives FROM session_filing_suggestions").all() as Array<{ session_key: string; alternatives: string }>;
+  const remove = db.prepare("DELETE FROM session_filing_suggestions WHERE session_key = ?");
   for (const row of rows) {
     try {
       const alternatives = JSON.parse(row.alternatives) as unknown;
@@ -204,7 +221,6 @@ export interface StoredDirectoryRow {
   realpath_verified: boolean;
   repository_key: string | null;
   worktree_relative: string | null;
-  derived_state: DerivedDirectoryEvaluation["derived_state"];
   derived_project_id: string | null;
   evidence_kind: "directory" | "repository" | null;
   evidence_path: string | null;
@@ -256,7 +272,6 @@ function parseDirectoryRow(raw: Record<string, unknown>): StoredDirectoryRow {
     realpath_verified: Number(raw.realpath_verified) === 1,
     repository_key: typeof raw.repository_key === "string" ? raw.repository_key : null,
     worktree_relative: typeof raw.worktree_relative === "string" ? raw.worktree_relative : null,
-    derived_state: (raw.derived_state as StoredDirectoryRow["derived_state"]) ?? "no_relation",
     derived_project_id: typeof raw.derived_project_id === "string" ? raw.derived_project_id : null,
     evidence_kind: raw.evidence_kind === "directory" || raw.evidence_kind === "repository" ? raw.evidence_kind : null,
     evidence_path: typeof raw.evidence_path === "string" ? raw.evidence_path : null,
@@ -287,7 +302,7 @@ function normalizeWorkspacePath(filePath: string, normHome: string, realHome: st
 }
 
 function readWorkspaceCache(db: DatabaseSync, normHome: string, realHome: string): Map<string, SessionDirectoryIdentity | null> {
-  const rows = db.prepare("SELECT * FROM session_directories WHERE kind = 'workspace'").all() as Record<string, unknown>[];
+  const rows = db.prepare("SELECT * FROM session_folders WHERE kind = 'workspace'").all() as Record<string, unknown>[];
   const map = new Map<string, SessionDirectoryIdentity | null>();
   for (const raw of rows) {
     const parsed = parseDirectoryRow(raw);
@@ -318,8 +333,8 @@ const ATTRIBUTION_CTE = `
   attributed AS (
     SELECT s.*, CASE WHEN a.decision = 'project' THEN (SELECT id FROM catalog_project_ids WHERE id = a.project_id)
       WHEN a.decision = 'leave_unfiled' THEN NULL
-      WHEN d.derived_state = 'automatic' THEN (SELECT id FROM catalog_project_ids WHERE id = d.derived_project_id) END AS filed,
-      CASE WHEN COALESCE(a.decision, 'clear') = 'clear' AND COALESCE(d.derived_state, '') <> 'ambiguous'
+      WHEN d.derived_project_id IS NOT NULL THEN (SELECT id FROM catalog_project_ids WHERE id = d.derived_project_id) END AS filed,
+      CASE WHEN COALESCE(a.decision, 'clear') = 'clear' AND json_array_length(COALESCE(d.candidates, '[]')) < 2
         AND s.location_key GLOB 'local:*' THEN (
         SELECT b.project_id FROM bindings b WHERE b.native_id = s.native_id
           AND (b.runtime_id = s.entry_id OR b.runtime_id IN (SELECT value FROM json_each(s.seen_via)))
@@ -329,7 +344,7 @@ const ATTRIBUTION_CTE = `
         ORDER BY b.updated_at DESC, b.ordinal LIMIT 1
       ) END AS binding_project
     FROM external_sessions s LEFT JOIN session_attributions a USING (session_key)
-      LEFT JOIN session_directories d USING (directory_key)
+      LEFT JOIN session_folders d USING (directory_key)
     WHERE s.gone_at IS NULL
   )`;
 
@@ -368,16 +383,16 @@ export function readSessionPage(db: DatabaseSync, snapshot: SessionProjectSnapsh
       WHERE allowed.entry = a.entry_id AND allowed.location = a.location_key AND a.subagent = 0 AND (allowed.all_dirs OR a.directory_key IN (SELECT value FROM json_each($directories))))`;
   const params = { ...attributionParams(snapshot), $sources: JSON.stringify(options.sources), $directories: JSON.stringify(options.linkedDirectories) };
   const counts = db.prepare(`${visible} SELECT entry_id, location_key, count(*) AS total,
-    count(*) FILTER (WHERE filed IS NULL AND binding_project IS NULL) AS unfiled,
+    count(*) FILTER (WHERE filed IS NULL) AS unfiled,
     count(*) FILTER (WHERE filed = $project) AS own FROM visible GROUP BY entry_id, location_key`)
     .all({ ...params, $project: options.project }) as { entry_id: string; location_key: string; total: number; unfiled: number; own: number }[];
   const where: string[] = [];
   const filters: Record<string, string | number | null> = {};
   if (options.view === "project") {
-    where.push(options.person ? "coalesce(filed, binding_project) = $project" : "filed = $project");
+    where.push("filed = $project");
     filters.$project = options.project;
   }
-  if (options.view === "unfiled") where.push("filed IS NULL AND binding_project IS NULL");
+  if (options.view === "unfiled") where.push("filed IS NULL");
   if (options.entries.length) {
     where.push("(entry_id IN (SELECT value FROM json_each($entries)) OR EXISTS (SELECT 1 FROM json_each(seen_via) WHERE value IN (SELECT value FROM json_each($entries))))");
     filters.$entries = JSON.stringify(options.entries);
@@ -438,6 +453,54 @@ export class SessionsStore {
     }
   }
 
+  /** What the person sent that the tool's own record does not show yet. A delivered message is the tool's to keep, so its row goes. */
+  controlMessages(sessionKey: string): ExternalSessionControlMessage[] {
+    return this.db.prepare("SELECT message_id, text, state, created_at FROM session_control_messages WHERE session_key = ? ORDER BY created_at, rowid").all(sessionKey) as unknown as ExternalSessionControlMessage[];
+  }
+
+  addControlMessage(sessionKey: string, message: ExternalSessionControlMessage): void {
+    this.db.prepare("INSERT INTO session_control_messages (message_id, session_key, text, state, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(message.message_id, sessionKey, message.text, message.state, message.created_at);
+  }
+
+  setControlMessage(messageId: string, state: ExternalSessionControlMessage["state"]): void {
+    this.db.prepare("UPDATE session_control_messages SET state = ? WHERE message_id = ?").run(state, messageId);
+  }
+
+  removeControlMessage(messageId: string): void {
+    this.db.prepare("DELETE FROM session_control_messages WHERE message_id = ?").run(messageId);
+  }
+
+  handoff(handoffId: string): ExternalSessionHandoffView | null {
+    const row = this.db.prepare("SELECT stage, record FROM session_handoffs WHERE handoff_id = ?").get(handoffId) as { stage: string; record: string } | undefined;
+    return row ? { ...JSON.parse(row.record), stage: row.stage } as ExternalSessionHandoffView : null;
+  }
+
+  handoffs(): ExternalSessionHandoffView[] {
+    const rows = this.db.prepare("SELECT stage, record FROM session_handoffs").all() as Array<{ stage: string; record: string }>;
+    return rows.map(row => ({ ...JSON.parse(row.record), stage: row.stage }) as ExternalSessionHandoffView);
+  }
+
+  latestHandoff(sessionKey: string): ExternalSessionHandoffView | null {
+    const row = this.db.prepare("SELECT handoff_id FROM session_handoffs WHERE session_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(sessionKey) as { handoff_id: string } | undefined;
+    return row ? this.handoff(row.handoff_id) : null;
+  }
+
+  saveHandoff(handoff: ExternalSessionHandoffView): void {
+    const { stage, ...record } = handoff;
+    this.db.prepare("INSERT INTO session_handoffs (handoff_id, session_key, stage, record, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(handoff_id) DO UPDATE SET stage = excluded.stage, record = excluded.record")
+      .run(handoff.handoff_id, handoff.session_key, stage, JSON.stringify(record), handoff.created_at);
+  }
+
+  removeHandoff(handoffId: string): void {
+    this.db.prepare("DELETE FROM session_handoffs WHERE handoff_id = ?").run(handoffId);
+  }
+
+  /** Whatever was on its way when the last Host stopped lost its receipt: it is checked, never sent again on its own. */
+  loseControlReceipts(): void {
+    this.db.prepare("UPDATE session_control_messages SET state = 'unconfirmed' WHERE state = 'sending'").run();
+  }
+
   getMeta(key: string): string | null {
     const row = this.db.prepare("SELECT value FROM session_meta WHERE key = ?").get(key) as { value: string } | undefined;
     return row ? row.value : null;
@@ -490,13 +553,13 @@ export class SessionsStore {
   }
 
   getDirectory(directoryKey: string): StoredDirectoryRow | null {
-    const raw = this.db.prepare("SELECT * FROM session_directories WHERE directory_key = ?").get(directoryKey) as Record<string, unknown> | undefined;
+    const raw = this.db.prepare("SELECT * FROM session_folders WHERE directory_key = ?").get(directoryKey) as Record<string, unknown> | undefined;
     return raw ? parseDirectoryRow(raw) : null;
   }
 
   allDirectories(): Map<string, StoredDirectoryRow> {
     const map = new Map<string, StoredDirectoryRow>();
-    for (const raw of this.db.prepare("SELECT * FROM session_directories").all() as Record<string, unknown>[]) {
+    for (const raw of this.db.prepare("SELECT * FROM session_folders").all() as Record<string, unknown>[]) {
       const parsed = parseDirectoryRow(raw);
       map.set(parsed.directory_key, parsed);
     }
@@ -522,12 +585,12 @@ export class SessionsStore {
         this.upsertDirectory({
           directory_key: directoryKey, path: storedReal, kind: "workspace",
           identity: identity ? { ...identity, real_path: storedReal } : null,
-          derived: { derived_state: "no_relation", derived_project_id: null, evidence_kind: null, evidence_path: storedCanonical, candidates: [] },
+          derived: { derived_project_id: null, evidence_kind: null, evidence_path: storedCanonical, candidates: [] },
           directory_digest: directoryDigest,
         });
       }
-      const remove = this.db.prepare("DELETE FROM session_directories WHERE directory_key = ? AND kind = 'workspace'");
-      for (const row of this.db.prepare("SELECT directory_key FROM session_directories WHERE kind = 'workspace'").all() as Array<{ directory_key: string }>) {
+      const remove = this.db.prepare("DELETE FROM session_folders WHERE directory_key = ? AND kind = 'workspace'");
+      for (const row of this.db.prepare("SELECT directory_key FROM session_folders WHERE kind = 'workspace'").all() as Array<{ directory_key: string }>) {
         if (!keepKeys.has(row.directory_key)) remove.run(row.directory_key);
       }
     };
@@ -542,20 +605,20 @@ export class SessionsStore {
     identity: SessionDirectoryIdentity | null; derived: DerivedDirectoryEvaluation; directory_digest: string;
   }): void {
     this.db.prepare(`
-      INSERT INTO session_directories (
+      INSERT INTO session_folders (
         directory_key, path, kind, realpath_verified, repository_key, worktree_relative,
-        derived_state, derived_project_id, evidence_kind, evidence_path, candidates, directory_digest
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        derived_project_id, evidence_kind, evidence_path, candidates, directory_digest
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(directory_key) DO UPDATE SET
         path = excluded.path, kind = excluded.kind, realpath_verified = excluded.realpath_verified,
         repository_key = excluded.repository_key, worktree_relative = excluded.worktree_relative,
-        derived_state = excluded.derived_state, derived_project_id = excluded.derived_project_id,
+        derived_project_id = excluded.derived_project_id,
         evidence_kind = excluded.evidence_kind, evidence_path = excluded.evidence_path,
         candidates = excluded.candidates, directory_digest = excluded.directory_digest
     `).run(
       input.directory_key, input.identity?.real_path ?? input.path, input.kind,
       input.identity ? 1 : 0, input.identity?.repository_key ?? null, input.identity?.worktree_relative ?? null,
-      input.derived.derived_state, input.derived.derived_project_id, input.derived.evidence_kind,
+      input.derived.derived_project_id, input.derived.evidence_kind,
       input.derived.evidence_path, JSON.stringify(input.derived.candidates), input.directory_digest,
     );
   }

@@ -74,7 +74,7 @@ export { COORDINATION_PROMPTS } from "./run-prompts.js";
 export { SURFACE_PROMPTS } from "./run-prompts.js";
 export { rolePromptDelivery } from "./adapters/prologue-model-switch.js";
 export { promptBody, promptReadResult } from "./material-instructions.js";
-export { hostSupplement, supplementMaterial } from "./material-instructions.js";
+export { hostSupplement, supplementMaterial, type RelayedWords } from "./material-instructions.js";
 export { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment } from "./inference.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { reviewText } from "./review-decisions.js";

@@ -334,14 +334,12 @@ export interface PreparedLinkedWorkspace {
   real_path: string;
   repository_key: string | null;
   worktree_relative: string | null;
-  person_project_ids: string[];
-  tool_only_project_ids: string[];
+  /** Projects the person linked this folder to. One only a tool brought in says nothing about where a session belongs. */
+  project_ids: string[];
 }
 
-export type DerivedDirectoryStateKind = "automatic" | "ambiguous" | "tool_linked" | "relation_gone" | "no_relation";
-
+/** Where a folder puts its sessions: in the one project that holds it, or nowhere, with the projects that all do as `candidates`. */
 export interface DerivedDirectoryEvaluation {
-  derived_state: DerivedDirectoryStateKind;
   derived_project_id: string | null;
   evidence_kind: "directory" | "repository" | null;
   evidence_path: string | null;
@@ -359,10 +357,8 @@ export function prepareLinkedWorkspaces(
   const workspaces: PreparedLinkedWorkspace[] = [];
   for (const record of snapshot.directories) {
     if (!record.realpath_verified) continue;
-    const personIds = record.person_project_ids.filter(id => projectMap.has(id));
-    const personSet = new Set(personIds);
-    const toolOnlyIds = record.project_ids.filter(id => projectMap.has(id) && !personSet.has(id));
-    if (personIds.length === 0 && toolOnlyIds.length === 0) continue;
+    const projectIds = record.person_project_ids.filter(id => projectMap.has(id));
+    if (!projectIds.length) continue;
     const identity = identifyDir(record.canonical_path);
     if (!identity) continue;
     workspaces.push({
@@ -371,8 +367,7 @@ export function prepareLinkedWorkspaces(
       real_path: identity.real_path,
       repository_key: identity.repository_key,
       worktree_relative: identity.worktree_relative,
-      person_project_ids: personIds,
-      tool_only_project_ids: toolOnlyIds,
+      project_ids: projectIds,
     });
   }
   return { projectMap, workspaces };
@@ -404,7 +399,7 @@ export function isDirectoryInLinkedProjectsScope(
   workspaces: readonly PreparedLinkedWorkspace[],
 ): boolean {
   if (!sessionIdentity) return false;
-  return workspaces.some(ws => ws.person_project_ids.length > 0 && matchWorkspaceRelation(sessionIdentity, ws) !== null);
+  return workspaces.some(ws => matchWorkspaceRelation(sessionIdentity, ws) !== null);
 }
 
 export function isSessionDirectoryAllowedByScope(
@@ -415,29 +410,18 @@ export function isSessionDirectoryAllowedByScope(
   return scope.mode === "all" || isDirectoryInLinkedProjectsScope(sessionIdentity, workspaces);
 }
 
-const PREVIOUSLY_MATCHED = new Set<string>(["automatic", "ambiguous", "tool_linked", "relation_gone"]);
-
 export function evaluateDerivedDirectory(
   sessionIdentity: SessionDirectoryIdentity | null,
   workspaces: readonly PreparedLinkedWorkspace[],
-  previousState?: string | null,
 ): DerivedDirectoryEvaluation {
-  const empty = (derived_state: DerivedDirectoryStateKind, candidates: string[] = []): DerivedDirectoryEvaluation => ({
-    derived_state,
-    derived_project_id: null,
-    evidence_kind: null,
-    evidence_path: null,
-    candidates,
-  });
-  const unmatchedState: DerivedDirectoryStateKind = previousState && PREVIOUSLY_MATCHED.has(previousState) ? "relation_gone" : "no_relation";
-  if (!sessionIdentity) return empty(unmatchedState);
+  const nowhere = (candidates: string[] = []): DerivedDirectoryEvaluation => ({ derived_project_id: null, evidence_kind: null, evidence_path: null, candidates });
+  if (!sessionIdentity) return nowhere();
 
   const matchedPerson = new Map<string, { kind: "directory" | "repository"; path: string }>();
   for (const workspace of workspaces) {
-    if (workspace.person_project_ids.length === 0) continue;
     const matchKind = matchWorkspaceRelation(sessionIdentity, workspace);
     if (!matchKind) continue;
-    for (const projectId of workspace.person_project_ids) {
+    for (const projectId of workspace.project_ids) {
       const existing = matchedPerson.get(projectId);
       if (!existing || (existing.kind === "repository" && matchKind === "directory")) {
         matchedPerson.set(projectId, { kind: matchKind, path: workspace.canonical_path });
@@ -445,42 +429,30 @@ export function evaluateDerivedDirectory(
     }
   }
 
-  if (matchedPerson.size > 0) {
-    const candidateIds = new Set<string>(matchedPerson.keys());
-    if (sessionIdentity.repository_key !== null) {
-      for (const workspace of workspaces) {
-        if (workspace.repository_key === sessionIdentity.repository_key) {
-          for (const projectId of workspace.person_project_ids) candidateIds.add(projectId);
-        }
+  if (!matchedPerson.size) return nowhere();
+  const candidateIds = new Set<string>(matchedPerson.keys());
+  if (sessionIdentity.repository_key !== null) {
+    for (const workspace of workspaces) {
+      if (workspace.repository_key === sessionIdentity.repository_key) {
+        for (const projectId of workspace.project_ids) candidateIds.add(projectId);
       }
     }
-    if (candidateIds.size === 1) {
-      const [projectId, evidence] = [...matchedPerson.entries()][0]!;
-      return {
-        derived_state: "automatic",
-        derived_project_id: projectId,
-        evidence_kind: evidence.kind,
-        evidence_path: evidence.path,
-        candidates: [projectId],
-      };
-    }
-    return empty("ambiguous", [...candidateIds]);
   }
-
-  const toolProjectIds = new Set<string>();
-  for (const workspace of workspaces) {
-    if (workspace.tool_only_project_ids.length === 0) continue;
-    if (matchWorkspaceRelation(sessionIdentity, workspace) !== null) {
-      for (const projectId of workspace.tool_only_project_ids) toolProjectIds.add(projectId);
-    }
+  if (candidateIds.size === 1) {
+    const [projectId, evidence] = [...matchedPerson.entries()][0]!;
+    return {
+      derived_project_id: projectId,
+      evidence_kind: evidence.kind,
+      evidence_path: evidence.path,
+      candidates: [projectId],
+    };
   }
-  return toolProjectIds.size > 0 ? empty("tool_linked", [...toolProjectIds]) : empty(unmatchedState);
+  return nowhere([...candidateIds]);
 }
 
 export interface StoredAttributionDecision {
   decision: "project" | "leave_unfiled" | "clear";
   project_id: string | null;
-  basis: "user_chose" | "suggestion_accepted" | null;
   revision: number;
   decided_at: string;
 }
@@ -506,18 +478,14 @@ export function matchRuntimeBindingForSession(
 
 export interface ResolvedAttribution {
   attribution: ExternalSessionAttribution;
-  /** Project ID when filed as `confirmed` or `automatic` (eligible for project AI read when permitted). */
+  /** Project ID when filed, by the person or by their folder (eligible for project AI read when permitted). */
   effective_project_id: string | null;
-  /** Project ID when and only when at level 6 (`reported`). */
+  /** The project a tool reports for a session that is filed nowhere. */
   reported_project_id: string | null;
 }
 
-function unfiled(
-  reason: Extract<ExternalSessionAttribution, { state: "unfiled" }>["reason"],
-  candidates: ProjectSelection[],
-  suggestion: ExternalSessionSuggestion | null,
-): ResolvedAttribution {
-  return { attribution: { state: "unfiled", reason, candidates, suggestion }, effective_project_id: null, reported_project_id: null };
+function unfiled(more: Omit<Extract<ExternalSessionAttribution, { state: "unfiled" }>, "state">): ResolvedAttribution {
+  return { attribution: { state: "unfiled", ...more }, effective_project_id: null, reported_project_id: more.reported?.project.project_id ?? null };
 }
 
 export function resolveSessionAttribution(input: {
@@ -532,33 +500,26 @@ export function resolveSessionAttribution(input: {
     .map(id => projectMap.get(id))
     .filter((item): item is ProjectSelection => item !== undefined);
 
-  if (decision && decision.decision !== "clear") {
-    if (decision.decision === "leave_unfiled") return unfiled("left_unfiled", [], null);
-    if (decision.decision === "project") {
-      const chosen = decision.project_id ? projectMap.get(decision.project_id) : undefined;
-      if (!chosen) return unfiled("project_gone", derivedCandidates, suggestion);
-      const later = suggestion && suggestion.created_at > decision.decided_at ? suggestion : undefined;
-      return {
-        attribution: {
-          state: "confirmed",
-          project: chosen,
-          basis: decision.basis ?? "user_chose",
-          decided_at: decision.decided_at,
-          ...(later ? { later_suggestion: later } : {}),
-        },
-        effective_project_id: chosen.project_id,
-        reported_project_id: null,
-      };
-    }
+  if (decision?.decision === "leave_unfiled") return unfiled({ candidates: [], left: true, suggestion: null });
+  if (decision?.decision === "project") {
+    const chosen = decision.project_id ? projectMap.get(decision.project_id) : undefined;
+    // The project is gone: the choice stays the person's to make again, and no rule makes it for them.
+    if (!chosen) return unfiled({ candidates: derivedCandidates, suggestion });
+    const later = suggestion && suggestion.created_at > decision.decided_at ? suggestion : undefined;
+    return {
+      attribution: { state: "manual", project: chosen, decided_at: decision.decided_at, ...(later ? { later_suggestion: later } : {}) },
+      effective_project_id: chosen.project_id,
+      reported_project_id: null,
+    };
   }
 
-  if (derived.derived_state === "automatic" && derived.derived_project_id) {
+  if (derived.derived_project_id) {
     const automaticProject = projectMap.get(derived.derived_project_id);
     if (automaticProject) {
       const otherProject = binding && binding.project_id !== automaticProject.project_id ? projectMap.get(binding.project_id) : undefined;
       return {
         attribution: {
-          state: "automatic",
+          state: "auto",
           project: automaticProject,
           evidence: { kind: derived.evidence_kind ?? "directory", path: derived.evidence_path ?? "" },
           ...(otherProject && binding ? { tool_reported_other: { project: otherProject, runtime_id: binding.runtime_id } } : {}),
@@ -569,32 +530,16 @@ export function resolveSessionAttribution(input: {
     }
   }
 
-  if (derived.derived_state === "ambiguous") return unfiled("ambiguous", derivedCandidates, suggestion);
-  if (binding) {
-    const reportedProject = projectMap.get(binding.project_id);
-    if (reportedProject) {
-      return {
-        attribution: {
-          state: "reported",
-          project: reportedProject,
-          source: { kind: "runtime_binding", runtime_id: binding.runtime_id },
-          reported_at: binding.updated_at,
-        },
-        effective_project_id: null,
-        reported_project_id: reportedProject.project_id,
-      };
-    }
-  }
-  if (derived.derived_state === "tool_linked" && derivedCandidates.length > 0) return unfiled("tool_linked", derivedCandidates, suggestion);
-  return unfiled(derived.derived_state === "relation_gone" ? "relation_gone" : "no_relation", [], suggestion);
+  const candidates = derivedCandidates.length > 1 ? derivedCandidates : [], reported = !candidates.length && binding ? projectMap.get(binding.project_id) : undefined;
+  return unfiled({ candidates, ...(reported ? { reported: { project: reported, runtime_id: binding!.runtime_id } } : {}), suggestion });
 }
 
 export function toRowSummary(row: ExternalSessionRow): ExternalSessionRowSummary {
   let filedAttribution: ExternalSessionFiledAttribution;
-  if (row.attribution.state === "confirmed") {
+  if (row.attribution.state === "manual") {
     const { later_suggestion: _later, ...rest } = row.attribution;
     filedAttribution = rest;
-  } else if (row.attribution.state === "automatic") {
+  } else if (row.attribution.state === "auto") {
     const { tool_reported_other: _other, ...rest } = row.attribution;
     filedAttribution = rest;
   } else {

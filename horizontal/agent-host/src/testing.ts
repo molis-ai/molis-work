@@ -2,8 +2,10 @@
 export { createNodeRuntime } from "./adapters/prologue-node-port.js";
 export { createConversationBoards } from "./adapters/prologue-conversation-board.js";
 export { boardFocus, boardFocusText } from "./adapters/prologue-plan-progress.js";
-export { executionReminders, projectReminder, withoutQueuedReminders } from "./adapters/prologue-execution-reminders.js";
-export { supplementIdentity } from "./material-instructions.js";
+export { executionReminders, withoutQueuedReminders } from "./adapters/prologue-execution-reminders.js";
+export { projectHostInput } from "./adapters/prologue-inputs.js";
+export { queuedInput } from "./adapters/prologue-recovery.js";
+export { supplementContext, supplementIdentity, type SupplementContext } from "./material-instructions.js";
 export { createRoundState, type NodeHost } from "./adapters/prologue-node-kit.js";
 export { createPendingPort } from "./adapters/prologue-review-documents.js";
 export { createSessionMessages, sessionsReach } from "./adapters/prologue-messages.js";

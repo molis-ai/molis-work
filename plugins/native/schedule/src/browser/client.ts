@@ -6,7 +6,7 @@ import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import { addLocalDays, localDate, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleItem } from "../actions.js";
-import { renderDetail, renderForm, renderList, type Draft, type ScheduleState } from "./views.js";
+import { renderDetail, renderForm, renderHead, renderList, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 const PAGE = 100;
@@ -36,8 +36,8 @@ function draftOf(item: ScheduleItem | null): Draft {
 export function scheduleClient(host: ScheduleHost): void {
   const { root, scope } = host;
   root.dataset.stageCustomLayout = "";
-  mountPluginStage(root, { dataset: "schedule", label: uiText.text("schedule.directory.name"), body: `<div class="sch" data-schedule-page><div class="sch-main" data-schedule-list></div><aside class="sch-side" data-schedule-side></aside></div>` });
-  const page = root.querySelector<HTMLElement>("[data-schedule-page]")!, list = page.querySelector<HTMLElement>("[data-schedule-list]")!, side = page.querySelector<HTMLElement>("[data-schedule-side]")!;
+  mountPluginStage(root, { dataset: "schedule", label: uiText.text("schedule.directory.name"), body: `<div class="sch" data-schedule-page><div class="sch-main" data-schedule-main><header class="sch-head"><div class="sch-title" data-schedule-head></div><span data-help-slot></span></header><div data-schedule-list></div></div><aside class="sch-side" data-schedule-side></aside></div>` });
+  const page = root.querySelector<HTMLElement>("[data-schedule-page]")!, main = page.querySelector<HTMLElement>("[data-schedule-main]")!, head = page.querySelector<HTMLElement>("[data-schedule-head]")!, list = page.querySelector<HTMLElement>("[data-schedule-list]")!, side = page.querySelector<HTMLElement>("[data-schedule-side]")!;
   const state: ScheduleState = { load: "loading", error: null, items: [], next: null, modelReady: true, open: null, detail: null, draft: null };
   const work = createPageWork(root), ime = createImeGuard(), toastFailure = createFailureToast(root, scope);
   ime.bind(page, scope.signal);
@@ -62,7 +62,7 @@ export function scheduleClient(host: ScheduleHost): void {
     if (drawn.get(box) === html) return false;
     const active = document.activeElement instanceof HTMLElement && box.contains(document.activeElement) ? document.activeElement : null;
     const key = active && ["data-schedule-row", "data-schedule-act", "data-schedule-mode", "name"].map(name => active.hasAttribute(name) ? `[${name}="${CSS.escape(active.getAttribute(name)!)}"]` : "").find(Boolean);
-    const scroller = () => box === list ? list : box.querySelector<HTMLElement>(".sch-side-body"), top = scroller()?.scrollTop ?? 0;
+    const scroller = () => box === list ? main : box.querySelector<HTMLElement>(".sch-side-body"), top = scroller()?.scrollTop ?? 0;
     box.innerHTML = html;
     drawn.set(box, html);
     window.molisEnhanceDateInputs?.(box);
@@ -76,6 +76,7 @@ export function scheduleClient(host: ScheduleHost): void {
     if (error) molisWorkRequest.show(slot, error, fallback, retry ? { retry, retry_save: retry } : undefined);
   }
   function paint(): void {
+    draw(head, renderHead(state));
     draw(list, renderList(state));
     if (state.load === "failed") showError(list.querySelector("[data-schedule-load-error]"), state.error, uiText.text("schedule.error.load"), () => run(load));
     paintSide();

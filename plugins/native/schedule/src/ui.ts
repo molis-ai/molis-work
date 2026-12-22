@@ -3,10 +3,11 @@ export const SCHEDULE_STYLES = `
   .sch { container-type: inline-size; display: flex; height: 100%; min-height: 0; background: var(--paper); color: var(--ink); }
   .sch-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 24px; }
   .sch-main > * { max-width: var(--measure-form, 874px); margin-inline: auto; }
-  .sch-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; h1 { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.3; span { color: var(--muted); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; } } }
+  .sch-head { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+  .sch-title { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; h1 { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.3; span { color: var(--muted); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; } } }
   .sch-lede { margin-block: 4px 0; color: var(--muted); font-size: 13px; line-height: 1.6; text-wrap: pretty; }
-  .sch-nomodel { margin-block: 16px 0; }
-  .sch-rows { display: grid; gap: 2px; margin-block: 16px 0; padding: 0; list-style: none; }
+  .sch-nomodel { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-block: 16px 0; padding: 14px 18px; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-2); > div { flex: 1 1 240px; min-width: 0; } b { font-size: 14px; font-weight: 600; } p { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; } }
+  .sch-rows { display: grid; margin-block: 16px 0; padding: 0; list-style: none; li + li { border-top: 1px solid var(--line); } }
   .sch-row {
     display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 8px 12px; border: 0; border-radius: var(--r-row, 8px); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
     &:hover { background: var(--nav-hover); } &[aria-pressed="true"] { background: var(--nav-active); } &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -2px); }
@@ -14,7 +15,7 @@ export const SCHEDULE_STYLES = `
   }
   .sch-lead { display: grid; flex: none; place-items: center; width: 20px; color: var(--muted); svg { width: 16px; height: 16px; } }
   .sch-name { display: flex; flex: 1; align-items: baseline; gap: 2px 12px; min-width: 0; b { flex: none; max-width: 60%; overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; } small { min-width: 0; overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; } }
-  .sch-last { display: flex; flex: none; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; > svg { width: 14px; height: 14px; } [data-warn] { color: var(--ink); } }
+  .sch-last { display: flex; flex: none; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; > svg { width: 14px; height: 14px; } [data-warn] { color: var(--amber); } }
   .sch-next { flex: none; width: 116px; color: var(--ink-soft); font-size: 13px; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
   .sch-more { margin-block: 12px; text-align: center; }
 

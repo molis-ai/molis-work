@@ -219,6 +219,8 @@ export const JELLY_STYLES = `
   }
   .jelly-listing { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; .jelly-main { flex: 1; } .mw-selection-bar { width: 100%; max-width: var(--measure-form, 760px); margin-inline: auto; } }
   .jelly-pick { flex: none; width: 16px; height: 16px; margin: 0; opacity: 0; :is(.jelly-row:hover, .jelly-row:focus-within, [aria-selected="true"], [data-picking]) > &, [data-picking] & { opacity: 1; } }
+  /* While rows are being picked, the box to tick off steps aside: two empty boxes in a row read as one question twice. */
+  [data-picking] .jelly-check[aria-checked="false"] { visibility: hidden; }
   .jelly-row[role="option"] { cursor: pointer; &[aria-selected="true"] { background: var(--nav-active); } }
   .jelly-batch-move { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); font-size: 12px; white-space: nowrap; }
   .jelly-form-error { flex: none; margin: 0; padding: 8px 24px 0; color: var(--red); font-size: 12px; }

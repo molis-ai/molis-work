@@ -55,22 +55,25 @@ function renderRow(item: ScheduleItem, state: ScheduleState): string {
   </button></li>`;
 }
 
+const addButton = (state: ScheduleState): string => renderButton({ label: uiText.text("schedule.action.new"), icon: "plus", variant: state.items.length ? "secondary" : "primary", attrs: { "data-schedule-act": "new" } });
+/** The title line. It stays while the table under it is drawn again, and the platform puts its Help beside it. */
+export const renderHead = (state: ScheduleState): string =>
+  `<h1>${uiText("schedule.page.title")}${state.items.length ? `<span>${state.next ? `${state.items.length}+` : state.items.length}</span>` : ""}</h1>${state.items.length ? addButton(state) : ""}`;
+
 /** Above the table while no model is chosen: how many of the Assistant's cannot run, which comes first, and the one way on. */
 function renderNoModel(state: ScheduleState): string {
   const waiting = state.items.filter(item => needsModel(item, state));
   if (!waiting.length) return "";
-  return `<div class="sch-nomodel">${renderAlert({ tone: "warning", title: uiText.text("schedule.no-model.title", { count: waiting.length }),
-    body: uiText.text("schedule.no-model.next", { time: whenLabel(waiting[0]!.next_at!), title: uiText.text("common.punctuation.quoted", { value: waiting[0]!.title }) }),
-    actions: [{ label: uiText.text("schedule.no-model.choose"), variant: "primary", attrs: { "data-schedule-act": "model" } }] })}</div>`;
+  return `<section class="sch-nomodel" role="status"><div><b>${uiText("schedule.no-model.title", { count: waiting.length })}</b>
+    <p>${uiText("schedule.no-model.next", { time: whenLabel(waiting[0]!.next_at!), title: uiText.text("common.punctuation.quoted", { value: waiting[0]!.title }) })}</p></div>
+    ${renderButton({ label: uiText.text("schedule.no-model.choose"), variant: "primary", attrs: { "data-schedule-act": "model" } })}</section>`;
 }
 
 export function renderList(state: ScheduleState): string {
-  const add = renderButton({ label: uiText.text("schedule.action.new"), icon: "plus", variant: state.items.length ? "secondary" : "primary", attrs: { "data-schedule-act": "new" } });
-  const head = `<header class="sch-head"><h1>${uiText("schedule.page.title")}${state.items.length ? `<span>${state.next ? `${state.items.length}+` : state.items.length}</span>` : ""}</h1>${state.items.length ? add : ""}</header>`;
-  if (state.load === "loading") return `${head}${renderSkeleton()}`;
-  if (state.load === "failed") return `${head}<p class="mw-action-status" role="alert" data-schedule-load-error></p>`;
-  if (!state.items.length) return `${head}${renderEmpty({ icon: "timer", title: uiText.text("schedule.list.empty-title"), body: uiText.text("schedule.list.empty-body"), action: add })}`;
-  return `${head}<p class="sch-lede">${uiText("schedule.page.lede")}</p>${renderNoModel(state)}
+  if (state.load === "loading") return renderSkeleton();
+  if (state.load === "failed") return `<p class="mw-action-status" role="alert" data-schedule-load-error></p>`;
+  if (!state.items.length) return renderEmpty({ icon: "timer", title: uiText.text("schedule.list.empty-title"), body: uiText.text("schedule.list.empty-body"), action: addButton(state) });
+  return `<p class="sch-lede">${uiText("schedule.page.lede")}</p>${renderNoModel(state)}
     <ul class="sch-rows">${state.items.map(item => renderRow(item, state)).join("")}</ul>
     ${state.next ? `<div class="sch-more">${renderButton({ label: uiText.text("schedule.list.more"), variant: "ghost", attrs: { "data-schedule-act": "more" } })}</div>` : ""}`;
 }
@@ -120,7 +123,7 @@ export function renderForm(draft: Draft): string {
   const when = draft.mode === "repeat" ? `<div data-schedule-recurrence></div>`
     : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "data-mw-time": true, "aria-label": uiText.text("schedule.form.time") } })}</div>`;
   return `${sideHead(uiText.text(draft.id ? "schedule.form.edit-title" : "schedule.form.new-title"))}<form class="sch-side-body" data-schedule-form novalidate>
-    <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="5" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea><small>${uiText("schedule.form.instructions-hint")}</small></label>
+    <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea><small>${uiText("schedule.form.instructions-hint")}</small></label>
     <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, placeholder: uiText.text("schedule.form.name-placeholder"), attrs: { name: "title", autocomplete: "off" } })}</label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>
     ${when}

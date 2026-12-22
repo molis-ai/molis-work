@@ -743,6 +743,7 @@
     "workbench.catalog-board.ds.pfb-danger-confirm": "Delete permanently",
     "workbench.catalog-board.ds.pfb-danger-title": "Permanently delete demo project?",
     "workbench.catalog-board.ds.pfb-date-aria": "Date example",
+    "workbench.catalog-board.ds.pfb-spec-repeat": "Repeat: the one editor for to-dos, the calendar and Schedule",
     "workbench.catalog-board.ds.pfb-opt-fail": "Simulate failure (rolls back + toast)",
     "workbench.catalog-board.ds.pfb-opt-ok": "Normal toggle (stays on success)",
     "workbench.catalog-board.ds.pfb-ring-next": "Next state",

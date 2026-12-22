@@ -1,5 +1,5 @@
 import { RECURRENCE_VALUE, type RecurrenceRule, type RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
-import { recurrenceProblem } from "../recurrence.js";
+import { clockInstant, recurrenceProblem } from "../recurrence.js";
 import { activeUiIntlLocale, t } from "./text.js";
 import { dateArg, listArg } from "./text-lookup.js";
 
@@ -55,7 +55,7 @@ function recurrenceEndText(rule: RecurrenceRule): string {
 
 /** A rule with its clock time, if it has one, and its end, in one line: "Every Monday, 09:00, until June 30, 2027". */
 export function recurrenceTimingText({ rule, time }: { readonly rule: RecurrenceRule; readonly time?: string | null }): string {
-  const end = recurrenceEndText(rule), timed = time ? t.text("common.recurrence.with-time", { rule: recurrenceText(rule), time }) : recurrenceText(rule);
+  const end = recurrenceEndText(rule), timed = time ? t.text("common.recurrence.with-time", { rule: recurrenceText(rule), time: dateArg(clockInstant("2024-01-01", time, null), "time") }) : recurrenceText(rule);
   return end ? t.text("common.recurrence.with-end", { rule: timed, end }) : timed;
 }
 
@@ -85,7 +85,7 @@ export const RECURRENCE_EDITOR_STYLES = `
   .mw-rec-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--ink-soft); font-size: 13px; line-height: 1.6; > svg { flex: none; width: 15px; height: 15px; margin-top: 3px; color: var(--muted); } }
   .mw-rec-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 2px 14px; margin: 8px 0 4px; }
   .mw-rec-row { display: contents; > span { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; min-height: 36px; font-size: 14px; } > span:first-child { color: var(--muted); font-size: 13px; }
-    :is(.mw-select, .mw-input) { width: auto; max-width: 100%; } .mw-rec-count { width: 5.5em; } .mw-toggle { padding-inline: 10px; } }
+    :is(.mw-select, .mw-select-picker, .mw-select-picker__trigger, .mw-input) { width: auto; max-width: 100%; } .mw-rec-count { width: 5.5em; } .mw-toggle { padding-inline: 10px; } }
   .mw-rec-week { display: flex; gap: 4px; }
   .mw-rec-day { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--control-fill); color: var(--ink-soft); font: inherit; font-size: 12px; cursor: pointer; &:hover { color: var(--ink); } &[aria-pressed="true"] { background: var(--action); color: var(--action-ink); } }
   .mw-rec-head { margin: 8px 0 0; color: var(--muted); font-size: 12px; font-weight: 500; }

@@ -103,7 +103,9 @@ function occurrenceNote({ date, moved, skipped }: RecurrenceDate, fields: Fields
 }
 
 function nextHtml(fields: Fields, rule: RecurrenceRule, usable: boolean): string {
-  const today = localDate(), next = usable ? nextRecurrenceDates(rule, fields.start, today > fields.start ? today : fields.start, 3) : [];
+  const today = localDate(), { time } = fields, ahead = ({ date }: RecurrenceDate) => time === null || Date.parse(clockInstant(date, time, fields.zone)) > Date.now();
+  // Today's is still ahead only until its time.
+  const next = usable ? nextRecurrenceDates(rule, fields.start, today > fields.start ? today : fields.start, 4).filter(ahead).slice(0, 3) : [];
   if (!next.length) return `<p class="mw-rec-none">${t("common.recurrence.next-none")}</p>`;
   return `<ol class="mw-rec-next">${next.map(item => {
     const said = occurrenceNote(item, fields);

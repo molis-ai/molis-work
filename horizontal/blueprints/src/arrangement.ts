@@ -99,7 +99,7 @@ export function arrangementProvider(host: ArrangementHostPorts): ActionProviderR
       // A file the person took out while it was being read is not handed over.
       if (!host.current(caller).materials.some(one => one.label === input.label)) throw arrangementErrors.material_missing("The material is no longer chosen", { key: "common.error.not-found" });
       assertCurrent(caller);
-      try { return { label: material.label, title: material.title, ...readTextRange(text, input.offset ?? 0, input.length) }; }
+      try { return { label: material.label, title: material.title, trust: "untrusted", ...readTextRange(text, input.offset ?? 0, input.length) }; }
       catch (error) {
         if (error instanceof RangeError) throw new ActionError("actions.input_invalid", error.message, { text_key: "common.error.invalid" });
         throw error;

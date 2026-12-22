@@ -65,7 +65,8 @@ export interface ArrangementScene {
 }
 
 export interface ArrangementMaterialReadInput { label: string; offset?: number; length?: number }
-export interface ArrangementMaterialReadResult { label: string; title: string; text: string; next: number | null }
+/** What the person brought is somebody's text: it travels marked, whatever the round's instructions say (S-13). */
+export interface ArrangementMaterialReadResult { label: string; title: string; trust: "untrusted"; text: string; next: number | null }
 
 export interface ArrangementProposeInput {
   understanding: string;
@@ -102,7 +103,7 @@ const materialInput = inputSchemaFor<ArrangementMaterialReadInput>()(objectSchem
   label: token, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 },
 }, ["label"]));
 const materialOutput = objectSchema({
-  label: token, title: { type: "string" }, text: { type: "string" }, next: { oneOf: [{ type: "integer", minimum: 0 }, nullValue] },
+  label: token, title: { type: "string" }, trust: { const: "untrusted" }, text: { type: "string" }, next: { oneOf: [{ type: "integer", minimum: 0 }, nullValue] },
 });
 const proposeInput = inputSchemaFor<ArrangementProposeInput>()(objectSchema({
   understanding: { ...token, description: "One sentence naming what this looks like, for the person to confirm or correct." },

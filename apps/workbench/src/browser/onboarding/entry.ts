@@ -54,7 +54,7 @@ function mount() {
   const skip = document.getElementById("cx-skip");
   const render = createStage({ frame, app, bar, arrival }, steps, step, () => page.busy, drawn => {
     if (drawn.view === "opening") welcome.startOpening();
-    if (skip) skip.hidden = drawn.view === "opening" || host.adopting().state === "done";
+    if (skip) skip.hidden = drawn.view === "opening" || host.adopting().state === "done" || !!host.adopting().leaving;
   });
   const directories = createDirectories(selection, progress, render, saves.save), uploads = createUploads(selection, progress, page, render, saves.save, store);
   const flow = createFlow({ selection, page, progress, choices, render, requests, sources, sessions, directories, saves, store, firstRun, installWords: draftWords(selection, requests.endpoint) });
@@ -63,8 +63,6 @@ function mount() {
   bindActions({ ...host, frame, app, render, flow, welcome, directories, uploads, store, sessions, saves });
   // The page's language changes in place: every sentence here is drawn again in the new one.
   new MutationObserver(() => render()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-ui-language-tag", "data-theme", "data-resolved-theme"] });
-  // A model connected in the settings while this round is open lets it go on.
-  try { new BroadcastChannel("molis-work:model-ready").onmessage = () => void flow.modelChanged(); } catch { /* The page asks again when it is shown. */ }
 
   arrival.mountCaption(document.querySelector(".arrival-titlebar > [data-caption]"));
   const mark = document.querySelector(".arrival-titlebar [data-wordmark]");

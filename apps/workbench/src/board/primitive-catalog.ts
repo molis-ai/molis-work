@@ -152,7 +152,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
     { chapter: "platform", id: "connection-need", title: boardSay("workbench.connection-need-specimens.connection-card-place-platform-area"), render: () => renderConnectionNeedSection(boardSay) },
     { chapter: "platform", id: "install-sheet", title: boardSay("workbench.package-install-specimens.install-sheet-in-place-platform-area"), render: () => renderPackageInstallSection(say) },
     { chapter: "platform", id: "return-trips", title: boardSay("workbench.return-trip-specimens.back-where-were"), render: () => renderReturnTripSection(say) },
-    { chapter: "platform", id: "onboarding", title: boardSay("workbench.onboarding-specimens.title"), render: () => renderOnboardingSection(boardSay) },
+    { chapter: "platform", id: "onboarding", title: boardSay("workbench.catalog-onboarding.title"), render: () => renderOnboardingSection(boardSay) },
     { chapter: "platform", id: "collab", title: boardSay("workbench.collab-specimens.collaboration-parts"), render: () => renderCollabSection(boardSay) },
     { chapter: "platform", id: "session-sources", title: boardSay("workbench.session-source-specimens.title"), render: () => renderSessionSourceSection() },
     { chapter: "platform", id: "review-deck", title: boardSay("workbench.catalog-review-deck.title"), render: () => renderReviewDeckSection(boardSay) },

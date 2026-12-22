@@ -12,7 +12,7 @@ import {
   contextFailure, contextOnboardingErrors, diskFull, hasStagedText, partTitle, readStagedText, stageContextText, stageContextUpload, stagedFilePath, stagedFileSize, textParts, timedCall, withContextJourneys,
   type ContextJourney, type ContextReference, type ContextSource, type ImportFile,
 } from "./context-onboarding-store.js";
-import { prepareContextDocument } from "./context-onboarding-documents.js";
+import { deduplicateSelectedReferences, prepareContextDocument } from "./context-onboarding-documents.js";
 import { readContextSource, readOnboardingSessions, sessionReadRefusal } from "./context-onboarding-sources.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import type { ContextOnboardingPorts } from "./context-onboarding-service.js";
@@ -310,15 +310,27 @@ export function adoptedReferences(journey: ContextJourney): ContextReference[] {
 
 /**
  * The project's external sessions as an adoption may still use them: a guard that asks again before each write, or none when the round has
- * no session. When the project's AI may no longer read them, they stay out (their source says why) and the rest goes on.
+ * no session. One the project's AI may no longer read stays out by itself (the source says why when none is left) and the rest goes on.
  */
 export async function verifyAdoptedSessions(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">): Promise<SessionReadGuard | undefined> {
   if (journey.session_keys) return verifySessionReview(home, journey, ports);
   const source = journey.sources.find(one => one.selected && one.kind === "sessions" && !one.failure);
   const keys = [...new Set((source?.references ?? []).flatMap(ref => ref.session_key ?? []))];
   if (!source || !keys.length || journey.adoption?.blank) return undefined;
-  try { return await authorizeSessions(await sessionClient(home, journey, ports, new AbortController().signal), keys, () => {}); }
-  catch (error) { source.failure = sessionReadRefusal(error) ?? contextFailure(error); return undefined; }
+  try {
+    const client = await sessionClient(home, journey, ports, new AbortController().signal), allowed: string[] = [];
+    let refused: unknown;
+    for (const key of keys) {
+      try { await client.invoke(sessionsActions.historyAuthorize, { session_keys: [key] }); allowed.push(key); }
+      catch (error) { if (!(error instanceof ActionError)) throw error; refused = error; }
+    }
+    if (!allowed.length) throw refused;
+    if (refused) {
+      source.references = source.references!.filter(ref => !ref.session_key || allowed.includes(ref.session_key));
+      deduplicateSelectedReferences(journey.sources.filter(one => one.selected));
+    }
+    return await authorizeSessions(client, allowed, () => {});
+  } catch (error) { source.failure = sessionReadRefusal(error) ?? contextFailure(error); return undefined; }
 }
 
 /**

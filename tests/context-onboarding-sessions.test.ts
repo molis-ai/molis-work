@@ -1,5 +1,5 @@
 import { givenToRound } from "./fixtures/arrangement.js";
-import { adoptedReferences } from "../apps/local-host/dist/context-onboarding-adopt.js";
+import { adoptedReferences, verifyAdoptedSessions } from "../apps/local-host/dist/context-onboarding-adopt.js";
 // Batch 35 item 1 (SRB-09, specs/sessions-rebuild/spec.md; contract design §7.4 and §12 row 16): onboarding brings existing work in AI
 // tools into a project. The round reads the sessions filed to an existing project as that project's AI, so the project's AI read permit
 // decides: off, the organizing does not run and says why, and only the person turns it on. What it reads becomes sourced material the
@@ -324,6 +324,19 @@ test("onboarding reads the last session page, and sessions whose authority chang
   assert.deepEqual(await usable(), sessions.map(session => session.key));
   assert.deepEqual([...checked], sessions.map(session => session.key));
   assert.equal(reads.length, sessions.length, "reuses the already staged sources after reauthorization");
+});
+
+test("118-2 a session filed elsewhere before the adoption stays out by itself; the others go into the project", async t => {
+  const dir = await home(t), id = existingRound(dir);
+  const sessions = ["a", "b", "c"].map(key => ({ key, title: "Work " + key, entries: [entry("1", "you", null, "Decision " + key)] }));
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient(sessions, {}) });
+  const journey = await waitContextJourney(dir, id);
+  const guard = await verifyAdoptedSessions(dir, journey, { sessions: async () => sessionsClient(sessions, { authorize(keys) {
+    if (keys.includes("b")) throw new ActionError("actions.forbidden", "Filed elsewhere", { text_key: "common.error.forbidden" });
+    return "permit-1";
+  } }) });
+  assert.ok(guard, "what is left is still guarded at every write");
+  assert.deepEqual([adoptedReferences(journey).map(ref => ref.session_key), journey.sources[0]!.failure], [["a", "c"], undefined]);
 });
 
 test("resuming a partial session read follows today's order and refreshes changed transcripts", async t => {

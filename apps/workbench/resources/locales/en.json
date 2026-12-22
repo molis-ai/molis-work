@@ -6446,8 +6446,8 @@
     "workbench.arrange.materials.go": {
       "plural_arg": "n",
       "forms": {
-        "one": "Read this",
-        "other": "Read these {n}"
+        "one": "Read {n} item",
+        "other": "Read {n} items"
       }
     },
     "workbench.arrange.materials.left": "Skipped",
@@ -6529,7 +6529,7 @@
     "workbench.arrange.talk.ask": {
       "plural_arg": "n",
       "forms": {
-        "one": "One quick question:",
+        "one": "{n} quick question:",
         "other": "{n} quick questions:"
       }
     },
@@ -6623,6 +6623,13 @@
     "workbench.arrange.adopt.needs-account": "{name} isn’t connected. Connect it from inside.",
     "workbench.arrange.adopt.part-failed": "{name} didn’t work. You can turn it on from inside.",
     "workbench.arrange.adopt.not-taken": "{name} didn’t take the folder. You can open it there from inside.",
+    "workbench.arrange.adopt.leaving": "OK, going in once your material is handed over.",
+    "workbench.arrange.adopt.part-way": "It stopped part way. What is ready stays.",
+    "workbench.arrange.adopt.part-way-sub": "Trying again picks up where it stopped. You can also skip and go in.",
+    "workbench.arrange.adopt.tidied-mostly": "Most of it is done. A few things were left as they were.",
+    "workbench.arrange.adopt.undone-except": "Undone, except {names}.",
+    "workbench.arrange.adopt.undone-why": "You may have changed it since, or another scene still uses it.",
+    "workbench.arrange.adopt.undone-again": "Trying again goes on with it.",
     "workbench.arrange.adopt.enter": "Go in",
     "workbench.arrange.adopt.enter-anyway": "Go in anyway",
     "workbench.arrange.adopt.tidied": "Done. What was put away is still under Plugins at the bottom left.",

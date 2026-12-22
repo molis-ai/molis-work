@@ -134,6 +134,10 @@ const receiptOf = (step: BlueprintApplyStep): BlueprintOwnerReceipt | undefined 
 /** Not done yet, or stopped by an owner that was away: asked again on every run. The rest of what was skipped stays skipped. */
 const settled = ({ apply }: StepRecord) => apply.state === "applied" || apply.state === "skipped" && apply.reason !== "owner_unavailable";
 
+/** Where several owners take the same content, the preview the person confirmed names the one they picked. */
+const chosenOwners = ({ parts }: BlueprintAdoptionPreviewResult): PartScope["choices"] => new Map(parts.flatMap(({ part_id, proposal, candidates: [only, ...more] }) =>
+  proposal.kind === "content" && only?.kind === "owner" && !more.length ? [[part_id, only.action] as const] : []));
+
 /** One adoption's steps by kind, in the order they are adopted, each with its owner once someone asks for it. */
 class Run {
   private readonly owners = new Map<Kind, Promise<PartOwner>>();
@@ -144,7 +148,7 @@ class Run {
   part = (step: StepRecord): BlueprintPreviewPart => this.proposals.get(step.part_id)!;
   steps = (kind: Kind): StepRecord[] => this.record.steps.filter(step => this.part(step).proposal.kind === kind);
   owner(kind: Kind): Promise<PartOwner> {
-    if (!this.owners.has(kind)) this.owners.set(kind, ownerOf(kind, scopeOf(this.access, this.record.preview), this.caller));
+    if (!this.owners.has(kind)) this.owners.set(kind, ownerOf(kind, scopeOf(this.access, this.record.preview, { choices: chosenOwners(this.record.preview) }), this.caller));
     return this.owners.get(kind)!;
   }
   /** What a plugin just opened brings is only in a directory read after it opened. */
@@ -317,9 +321,9 @@ export class AdoptionExecution {
     let writing = undo?.state === "pending_verification" && undo.request_id === pending.request_id;
     try {
       return await save(await owner.undo({ plan, step, adoption_id, receipt,
-        shared: current => plan.kind === "setting"
+        shared: (current, of) => plan.kind === "setting"
           ? this.store.sharedSetting(caller.actor_id, record.row.project_id, record.row.preview_id, plan, current as Extract<EffectiveSetting, { state: "ok" }>)
-          : this.store.sharedPart(caller.actor_id, record.row.project_id, record.row.preview_id, plan, sameThing),
+          : this.store.sharedPart(caller.actor_id, record.row.project_id, record.row.preview_id, of ?? plan, sameThing),
         checkpoint: async () => { if (!writing) await this.change(caller, record, step, pending, "undo"); writing = true; } }));
     } catch (error) {
       assertCurrent(caller);

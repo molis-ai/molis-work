@@ -34,7 +34,7 @@ export function invalidateSourceForEdit(s: Source) {
 }
 
 export function createSelection(selection: Selection, native: boolean) {
-  const { grants, uploads, picked, existing } = selection;
+  const { grants, uploads, existing } = selection;
   const kinds: SourceKind[] = [...(native ? directories : (["directory"] as const)), "files", "browser", "mail", "chat", "sessions"];
   const mailboxes = () => selection.config.mailboxes || [];
   const mailProvider = (s?: Source) => {
@@ -62,28 +62,8 @@ export function createSelection(selection: Selection, native: boolean) {
               ? Boolean(s.text?.trim())
               : Boolean(s.files?.length || uploads.has(s.kind) || stagedReady(s));
   const previewReady = (s: Source) => ready(s) && (!directory(s) || Boolean(s.references?.length || s.metadata));
-  function selectionTotal() {
-    let count = 0,
-      bytes = 0;
-    for (const s of picked()) {
-      if (s.metadata) {
-        const files = included(s);
-        count += files.length;
-        bytes += files.reduce((n, f) => n + f.size, 0);
-      } else if (s.references?.length) {
-        count += s.references.length;
-        bytes += s.references.reduce((n, r) => n + (r.original?.size_bytes || 0), 0);
-      } else if (s.kind === "browser" && s.text?.trim()) {
-        count++;
-        bytes += new TextEncoder().encode(s.text).length;
-      } else if (s.kind === "sessions") {
-        count += selection.sessions?.readable || 0;
-      }
-    }
-    return { count, bytes };
-  }
 
-  return { kinds, ready, previewReady, selectionTotal, mailProvider, mailConnections, mailConfigured, mailTitle, mailAccountTitle };
+  return { kinds, ready, previewReady, mailProvider, mailConnections, mailConfigured, mailTitle, mailAccountTitle };
 }
 export type Sources = ReturnType<typeof createSelection>;
 

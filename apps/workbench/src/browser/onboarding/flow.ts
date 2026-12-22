@@ -1,15 +1,15 @@
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionTarget, BlueprintApplyStep, BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
+import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionTarget, BlueprintAdoptionUndoResult, BlueprintApplyStep, BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { readEventStream } from "../browser-utils.js";
 import { keepFirstTask } from "../first-task.js";
 import type { AskHost, Pack } from "./ask.js";
 import { heldOf } from "./materials.js";
 import { say, type Render } from "./parts.js";
-import { chosenParts, folderTaker, keptDrafts, type Adopting, type PlanHost } from "./plan.js";
+import { chosenParts, documentsKeeper, folderTaker, keptDrafts, type Adopting, type PlanHost } from "./plan.js";
 import { directory, included, invalidateSource, type Sessions } from "./selection.js";
-import { api, contextPath, keepFailure, native, type Journey, type Requests, type Saves, type SourceKind, type Space, type Talk } from "./state.js";
+import { api, contextPath, keepFailure, native, type Journey, type Problem, type Requests, type Saves, type SourceKind, type Space, type Talk } from "./state.js";
 import { answersOf, canGoOn, lastRound, questionOf, type TalkHost } from "./talk.js";
 import { stageFiles, type Directories, type UploadStore } from "./uploads.js";
 
@@ -37,6 +37,9 @@ export function createFlow(host: FlowHost) {
   let adopting: Adopting = { state: "idle", steps: new Map() }, made: BlueprintAdoptionApplyResult | null = null, adopted: BlueprintAdoptionApplyResult | null = null, sending = false, planned = "", timer = 0, turn = 0, applyRequest = crypto.randomUUID();
   const replies: TalkHost["replies"] = new Map();
   const journeyOf = () => selection.journey!;
+  /** What the person said and the Host has not taken yet; and, once it has, the round that was the last one before it, until the new one is read. */
+  let unsent = "", before: string | null = null, missed: Problem = "", leaving = false;
+  const awaited = () => before !== null && (lastRound(talk)?.run_id ?? "") === before;
   const inProject = (id: string) => "/projects/" + encodeURIComponent(id);
   /** Where the scene is previewed and adopted: in the space the person has, or outside every project while its project is not made. */
   const scenes = () => (selection.existing() ? inProject(journeyOf().project_id) : choices.personal ? inProject(PERSONAL_SPACE_PROJECT_ID) : "") + "/api/blueprints/";
@@ -44,6 +47,8 @@ export function createFlow(host: FlowHost) {
   const running = () => { const round = lastRound(talk); return Boolean(round && !isTerminalAgentPhase(round.phase) && !questionOf(talk)); };
   const proposal = () => journeyOf().arrangement?.proposal ?? null;
   const proposalAt = () => { const source = proposal()?.source; return source?.kind === "draft" ? source.draft_id + "@" + source.revision : ""; };
+  /** Which plan it is: another one starts from what it says itself, the same one keeps what the person changed in it. */
+  const planAt = () => journeyOf().pick ? "pack:" + journeyOf().pick!.plugin_id : proposalAt();
   const pack = () => packs.find(one => one.source.plugin_id === journeyOf().pick?.plugin_id);
   const saidWish = () => talk?.rounds.some(round => round.text === journeyOf().wish?.trim()) ?? false;
 
@@ -52,39 +57,47 @@ export function createFlow(host: FlowHost) {
     clearTimeout(timer);
     if (!document.hidden) timer = window.setTimeout(() => void look(), ms);
   }
-  const unsettled = () => { const journey = journeyOf(); return journey.phase === "reading" || journey.phase === "adopting" || journey.oauth_status === "pending" || running() || journey.phase === "arranging" && journey.drafts?.status === "pending"; };
+  const unsettled = () => { const journey = journeyOf(); return awaited() || journey.phase === "reading" || journey.phase === "adopting" || journey.oauth_status === "pending" || running() || journey.phase === "arranging" && journey.drafts?.status === "pending"; };
   async function look() {
     const id = selection.journey?.id, mine = ++turn;
     if (!id) return;
     try {
       const latest = await requests.readJourney(id), view = latest.arrangement?.work_id ? await api<Talk>((latest.existing ? inProject(latest.project_id) : "") + "/api/assistant/works/" + encodeURIComponent(latest.arrangement.work_id)) : null;
       if (mine !== turn || selection.journey?.id !== id) return;
-      const before = selection.journey.phase;
-      // The person's own selection is newer than what was read of it, until it is saved.
-      selection.journey = before === "selecting" && latest.phase === "selecting" ? { ...latest, sources: selection.journey.sources, wish: selection.journey.wish, pick: selection.journey.pick } : latest;
+      const { phase, wish, sources: chosen, pick, oauth_status } = selection.journey;
+      // The person's own words are newer than what was read of them, and so is their selection until it is saved.
+      selection.journey = { ...latest, wish: wish ?? latest.wish, ...(phase === "selecting" && latest.phase === "selecting" ? { sources: chosen, pick } : {}) };
       talk = view;
-      await settle(before);
+      if (missed && page.error === missed) page.error = "";
+      missed = "";
+      if (oauth_status === "pending" && latest.oauth_status !== "pending") await signedIn(latest);
+      await settle(phase);
     } catch (error) {
       if (mine !== turn) return;
-      page.error = keepFailure(error);
+      page.error = missed = keepFailure(error);
     }
     render();
     if (selection.journey && unsettled()) watch(1200);
     if (selection.journey?.drafts?.batches.length && await host.installWords(selection.journey)) render();
   }
-  document.addEventListener("visibilitychange", () => { if (document.hidden) clearTimeout(timer); else if (selection.journey && unsettled()) watch(0); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { clearTimeout(timer); return; }
+    if (selection.journey && unsettled()) watch(0);
+    // A model connected in another window lets the round go on.
+    if (page.at === "model") void modelChanged();
+  });
   window.addEventListener("pageshow", event => { if (event.persisted) void modelChanged(); });
 
   /** What the new state calls for, when it is the next step and not a choice. */
-  async function settle(before: Journey["phase"]) {
+  async function settle(was: Journey["phase"]) {
     const journey = journeyOf();
-    if (before === "reading" && journey.phase === "arranging") return afterReading();
+    if (was === "reading" && journey.phase === "arranging") return afterReading();
     // Adopted before this page was opened: the Host went on by itself, and there is no plan here to show it on.
-    if (before === "adopting" && !preview) { if (journey.phase === "complete") return land(); if (journey.phase === "failed") adopting = { ...adopting, state: "failed" }; }
+    if (was === "adopting" && !preview) { if (journey.phase === "complete") return land(); if (journey.phase === "failed") adopting = { ...adopting, state: "failed" }; }
     if (page.at !== "talk") return;
     const question = questionOf(talk);
     if (question && page.decide && canGoOn(question.questions!, new Map())) { replies.clear(); return answer(); }
-    if (proposal() && proposalAt() !== planned && !running() && !question) await openPlan();
+    if (proposal() && planAt() !== planned && !running() && !question) await openPlan();
   }
   async function afterReading() {
     if (heldOf({ ...host, packs: () => packs, space: () => space, words: () => "" }).length) { page.at = "materials"; return; }
@@ -95,8 +108,9 @@ export function createFlow(host: FlowHost) {
 
   /* ───────── The conversation ───────── */
   async function tell(text: string) {
-    sending = true; page.error = ""; page.decide = false; replies.clear(); render();
-    try { selection.journey = { ...await api<Journey>(requests.endpoint("say"), { text, request_id: crypto.randomUUID() }), project_title: journeyOf().project_title }; watch(300); }
+    sending = true; unsent = text; page.error = ""; page.decide = false; replies.clear(); render();
+    const last = lastRound(talk)?.run_id ?? "", { project_title, wish } = journeyOf();
+    try { selection.journey = { ...await api<Journey>(requests.endpoint("say"), { text, request_id: crypto.randomUUID() }), project_title, wish }; unsent = ""; before = last; watch(300); }
     catch (error) { page.error = keepFailure(error); }
     finally { sending = false; }
   }
@@ -112,8 +126,9 @@ export function createFlow(host: FlowHost) {
 
   /* ───────── From the first step to the plan ───────── */
   async function begin() {
-    const journey = journeyOf();
     page.error = "";
+    if (journeyOf().phase === "failed") await reopen();
+    const journey = journeyOf();
     if (journey.phase !== "selecting") {
       if (proposal() && saidWish()) return openPlan();
       page.at = "talk";
@@ -151,7 +166,7 @@ export function createFlow(host: FlowHost) {
     await tell(journey.wish?.trim() && !saidWish() ? journey.wish : say("workbench.arrange.from-materials"));
   }
   async function read() {
-    page.at = "talk"; render();
+    page.at = "talk"; unsent = ""; render();
     if (journeyOf().phase === "selecting") {
       if (selection.picked().some(source => !sources.previewReady(source))) throw new Error(say("workbench.context-onboarding.complete-sources-skip-what-don-t-need-time"));
       for (const source of selection.picked()) if (source.metadata && !included(source).length) source.selected = false;
@@ -188,7 +203,8 @@ export function createFlow(host: FlowHost) {
     applyRequest = crypto.randomUUID();
   }
   async function openPlan() {
-    page.at = "plan"; planned = proposalAt(); preview = null; choices.left.clear(); choices.title = null; choices.firstTask = null; render();
+    if (planAt() !== planned) { choices.left.clear(); choices.title = null; choices.firstTask = null; }
+    page.at = "plan"; planned = planAt(); preview = null; render();
     await showPlan();
   }
   async function showPlan() {
@@ -224,37 +240,63 @@ export function createFlow(host: FlowHost) {
     try {
       const kept = JSON.parse(sessionStorage.getItem(UNDERWAY + journeyOf().id) ?? "null");
       if (!kept) return false;
-      preview = kept.preview; applyRequest = kept.request; planned = proposalAt();
+      preview = kept.preview; applyRequest = kept.request; planned = planAt();
       Object.assign(choices, kept.choices, { left: new Set(kept.choices.left), drafts: kept.choices.drafts && new Set(kept.choices.drafts) });
       return true;
     } catch { return false; }
   }
+  const setting = (state: Adopting["state"], steps = adopting.steps) => { adopting = { state, steps, ...(leaving ? { leaving } : {}) }; };
   async function adopt() {
     page.error = "";
     if (!adopted) {
       const target = targetOf();
       if (!made && target.kind === "new_project" && preview!.target.kind === "new_project" && preview!.target.display_name !== target.display_name) await readPreview();
-      adopting = { state: "scene", steps: new Map() }; keepUnderway(); render();
-      try { adopted = await applyScene(); } catch (error) { adopting = { state: "idle", steps: new Map() }; dropUnderway(); throw error; }
+      setting("scene", new Map()); keepUnderway(); render();
+      try { adopted = await applyScene(); }
+      catch (error) {
+        leaving = false;
+        // Its project is there: only the same request goes on with it. Anywhere else the plan is looked at again as things are now.
+        if (made) { setting("stopped"); throw error; }
+        setting("idle", new Map()); dropUnderway();
+        await readPreview().catch(() => { /* The first refusal is the one that is said. */ });
+        throw error;
+      }
+      putFirstTask();
     }
-    adopting = { state: "materials", steps: new Map(adopted.steps.map(step => [step.part_id, step])) }; render();
-    const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title } satisfies PlanHost, take = preview ? folderTaker(planHost) : "";
+    setting("materials", new Map(adopted.steps.map(step => [step.part_id, step]))); render();
+    const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title } satisfies PlanHost, take = preview ? folderTaker(planHost) : "", keeper = documentsKeeper(planHost);
+    if (leaving) void goOnceTaken();
     const done = await api<Journey>(requests.endpoint("adopt"), { adoption_id: adopted.adoption_id, keep: keptDrafts(planHost), ...(choices.personal ? { space: PERSONAL_SPACE_PROJECT_ID } : {}),
-      ...(choices.documents ? { documents_taker: choices.documents } : {}), ...(take ? { take } : {}) }).catch(error => { page.error = keepFailure(error); return null; });
-    if (done) selection.journey = { ...done, project_title: journeyOf().project_title };
-    adopting = { ...adopting, state: done?.phase === "complete" ? "done" : "failed" };
+      ...(keeper ? { documents_taker: keeper.plugin_id } : {}), ...(take ? { take } : {}) }).catch(error => { page.error = keepFailure(error); return null; });
+    if (done) selection.journey = { ...done, project_title: journeyOf().project_title, takers: journeyOf().takers };
+    setting(done?.phase === "complete" ? "done" : "failed");
     if (done?.phase !== "complete") return;
     dropUnderway();
     await host.store.clearJourneyUploads(done.id);
-    if (!preview) land();
+    if (!preview || leaving) land();
+  }
+  /** Not waiting: what was started is still finished and the materials are handed over. The Host goes on with them by itself once it has them. */
+  function leave() {
+    leaving = true; setting(adopting.state); render();
+    if (adopting.state === "materials") void goOnceTaken();
+  }
+  async function goOnceTaken() {
+    const { id } = journeyOf(), taken = () => requests.readJourney(id).then(({ phase }) => phase !== "arranging" && phase !== "selecting", () => false);
+    while (leaving && adopting.state === "materials") {
+      if (await taken()) return land();
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
   }
   async function undoTidy() {
-    await api(scenes() + "revert", { adoption_id: adopted!.adoption_id, request_id: adopted!.adoption_id + ":revert" });
-    adopting = { ...adopting, state: "undone" };
+    const { undo } = await api<BlueprintAdoptionUndoResult>(scenes() + "revert", { adoption_id: adopted!.adoption_id, request_id: adopted!.adoption_id + ":revert" });
+    adopting = { ...adopting, state: "undone", stayed: undo.steps.filter(step => step.state !== "restored" && step.state !== "detached") };
   }
+  /** The space this round set up: what the adoption answered, or the round's own once the Host has filed it there. */
+  const landing = () => { const target = adopted?.target ?? made?.target; return !target ? journeyOf().project_id : target.kind === "project" ? target.project_id : PERSONAL_SPACE_PROJECT_ID; };
+  function putFirstTask() { const task = page.tidy ? "" : firstTask().trim(); if (task) keepFirstTask(landing(), task); }
   function land() {
-    const journey = journeyOf(), home = inProject(journey.project_id) + "/", task = page.tidy ? "" : firstTask().trim();
-    if (task && adopting.state !== "undone") keepFirstTask(journey.project_id, task);
+    const journey = journeyOf(), home = inProject(landing()) + "/";
+    if (adopting.state !== "undone") putFirstTask();
     const take = journey.adoption?.take, opened = journey.take_result?.open;
     location.assign(take && !journey.take_result?.not_taken ? objectLinkAt(home.slice(0, -1), opened ? { surface: take.surface, id: opened.item_id, title: opened.title } : { surface: take.surface }) : home);
   }
@@ -273,6 +315,7 @@ export function createFlow(host: FlowHost) {
     const old = selection.journey?.id;
     if (old) await host.store.clearJourneyUploads(old);
     selection.uploads.clear();
+    talk = null; before = null; unsent = "";
     const made = await api<Journey>(contextPath, { id: crypto.randomUUID(), project_id: requests.project || undefined });
     selection.journey = made.existing ? await requests.readJourney(made.id) : made;
     journeyOf().sources = sources.kinds.map(kind => ({ kind, selected: false, days: 30 }));
@@ -322,6 +365,16 @@ export function createFlow(host: FlowHost) {
     if (journey.phase === "arranging" && !talk) { if (journey.pick) await openPlan(); else page.at = selection.config.ai_available ? "ask" : "model"; return; }
     await settle(journey.phase);
   }
+  /** The sign-in is over: the account it connected is the Host's to name, and one that did not go through is said. */
+  async function signedIn({ oauth_status, error, sources: read }: Journey) {
+    selection.config = await requests.readConfig();
+    const mail = selection.source("mail"), now = read.find(source => source.kind === "mail");
+    if (oauth_status === "connected" && mail) {
+      Object.assign(mail, { selected: true, service_id: now?.service_id ?? mail.service_id, connection_id: now?.connection_id ?? mail.connection_id });
+      mailDefaults();
+      await saves.save();
+    } else page.error = error || say("workbench.context-onboarding.mail-not-connected-yet", { provider: sources.mailAccountTitle(mail) });
+  }
   function mailDefaults() {
     const mail = selection.source("mail"), provider = sources.mailProvider(mail);
     if (!mail) return;
@@ -364,11 +417,12 @@ export function createFlow(host: FlowHost) {
 
   return {
     load, start, begin, onward, choosePack, toMaterials, reopen, answer, tell, openPlan, showPlan, adopt, undoTidy, land, skip, back, connectMail, skipMail, decideSecret, modelChanged,
-    again: () => talk ? tell(say("workbench.arrange.talk.once-more")) : onward(),
+    leave, underway: () => adopting.state === "scene" || adopting.state === "materials",
+    again: () => unsent ? tell(unsent) : talk && journeyOf().phase !== "selecting" ? tell(say("workbench.arrange.talk.once-more")) : onward(),
     readAgain: read,
     decide: async () => { page.decide = true; await settle(journeyOf().phase); },
     where: async () => { choices.personal = !choices.personal; await showPlan(); },
-    waiting: () => sending || running(),
+    waiting: () => sending || awaited() || running(),
     packs: () => packs, space: () => space, talk: () => talk, preview: () => preview, adopting: () => adopting, replies, firstTask, title, words: wordsOf,
   };
 }

@@ -401,7 +401,7 @@ function mountAssistantAndSurfaces(
   });
   // A space that was just set up opens with its first task written in the input. Sending it stays the person's.
   const firstTask = takeFirstTask(project.project_id);
-  if (firstTask) refs.assistantIsland?.fill(firstTask);
+  if (firstTask) void refs.assistantIsland?.offer(firstTask);
   mountContext(
     {
       translate: readText,

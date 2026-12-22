@@ -591,6 +591,22 @@ test('RAC-617 PG-088 a real Pages body_too_large refusal is halved by the plugin
 
 // A full disk is the machine's failure, not a file's (review 2026-10-22): the round stops at that file with a plain reason instead of
 // marking it and every later file skipped, and 继续整理 goes on from it once there is room.
+test('118-2 a proposal the conversation keeps while more is read is still there when the reading is done, and drafting cut off by a restart is said', async t => {
+  const dir = await home(t), id = randomUUID();
+  withContextJourneys(dir, s => s.create(id));
+  selectContextSources(dir, id, { sources: [{ kind: 'browser', selected: true, text: 'unused: readSource answers' }] });
+  const proposal = { source: { kind: 'draft' as const, draft_id: 'd', revision: 1 }, understanding: 'x', title: 'T', first_task: 'y', put_away: [], unknown_plugins: [], gaps: [] };
+  startContextJourney(dir, id, { ...pagesPorts(dir), readSource: async () => {
+    withContextJourneys(dir, s => { const now = s.get(id); now.arrangement = { target: 'new_project', work_id: 'w', proposal }; s.save(now); });
+    return { name: 'test', locator: 'upload', files: [{ path: 'a.md', bytes: Buffer.from('# A\n\nFirst fact.') }] };
+  } });
+  const read = await waitContextJourney(dir, id);
+  assert.deepEqual([read.phase, read.arrangement], ['arranging', { target: 'new_project', work_id: 'w', proposal }]);
+  withContextJourneys(dir, s => { const now = s.get(id); now.drafts = { plugin_id: null, surface: null, status: 'pending', key: 'k', batches: [], total: 1, error: null, timing: { ms: 0, calls: 0 } }; s.save(now); });
+  const after = readContextJourney(dir, id);
+  assert.deepEqual([after.phase, after.drafts!.status], ['arranging', 'failed'], 'nothing is drafting any more, and the round goes on');
+});
+
 test('ONB-LIM-07 a full disk stops the round at the file it hit, and continuing reads on from that file with nothing skipped', async t => {
   const dir = await home(t), id = randomUUID();
   withContextJourneys(dir, s => s.create(id));

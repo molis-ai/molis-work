@@ -13,7 +13,6 @@ export interface Config {
   ai_available?: boolean;
   resume?: { id: string; title?: string } | null;
   mailboxes?: { service_id: string; title: string; account_title?: string; configured: boolean; connections: ConnectorConnectionView[] }[];
-  draft_takers?: Taker[];
   document_takers?: Taker[];
 }
 export interface Reference {

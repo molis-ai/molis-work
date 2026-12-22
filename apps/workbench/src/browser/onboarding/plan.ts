@@ -1,4 +1,4 @@
-import type { BlueprintAdoptionPreviewResult, BlueprintApplyStep, BlueprintPreviewPart } from "@molis-ai/molis-work-contracts/services/blueprints";
+import type { BlueprintAdoptionPreviewResult, BlueprintApplyStep, BlueprintPreviewPart, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { chip, editable, errorLine, esc, layer, layerHead, layerRow, miniWorkbench, opens, primary, say, secondary, sideCard, spoken, ticks, token, type Attributes, type Step, type Tick } from "./parts.js";
 import { folderName, type AskHost } from "./ask.js";
@@ -7,7 +7,15 @@ import { directory } from "./selection.js";
 import { failureText, type Choices } from "./state.js";
 
 /** How far the person's yes has come: the scene part by part, then what they brought, then ready to go in. */
-export interface Adopting { state: "idle" | "scene" | "materials" | "done" | "failed" | "undone"; steps: ReadonlyMap<string, BlueprintApplyStep> }
+export interface Adopting {
+  /** `stopped`: its project is made and the scene is not all there; `failed`: the scene is, and the materials are not. */
+  state: "idle" | "scene" | "stopped" | "materials" | "done" | "failed" | "undone";
+  steps: ReadonlyMap<string, BlueprintApplyStep>;
+  /** The person did not want to wait, and goes in as soon as what was started can go on by itself. */
+  leaving?: true;
+  /** What an undo left as it was. */
+  stayed?: readonly UndoStep[];
+}
 export interface PlanHost extends AskHost {
   choices: Choices;
   preview(): BlueprintAdoptionPreviewResult | null;
@@ -35,12 +43,15 @@ const codeFolder = ({ selection }: AskHost) => {
 };
 export const folderTaker = (host: PlanHost) => host.selection.existing() || !codeFolder(host) ? "" : host.choices.take ?? codeFolder(host)!.takers.find(taker => partsOf(host.preview()!, "plugin").some(part => part.proposal.plugin_uuid === taker.plugin_id))?.plugin_id ?? "";
 
+/** Who keeps the materials: the one the plan names, until the person presses it for the next. */
+export const documentsKeeper = ({ selection: { config: { document_takers: all = [] } }, choices }: PlanHost) => all.find(one => one.plugin_id === choices.documents) ?? all[0];
+
 function materialsLine(host: PlanHost): string {
   const { selection } = host, journey = selection.journey!, used = selection.picked();
   if (!used.length) return "";
   const drafts = draftsOf(host), kept = keptDrafts(host).length, issues = used.flatMap(source => source.issues ?? []), folder = selection.existing() ? null : codeFolder(host), taker = folder?.takers.find(one => one.plugin_id === folderTaker(host));
   const press = (attributes: Attributes) => ({ title: say("workbench.arrange.press-to-change"), ...attributes });
-  const documents = selection.config.document_takers ?? [], keeper = documents.find(one => one.plugin_id === host.choices.documents) ?? documents[0];
+  const documents = selection.config.document_takers ?? [], keeper = documentsKeeper(host);
   return `<p>${esc(say("workbench.arrange.plan.materials"))} ${drafts.length ? sentence(say("workbench.arrange.plan.found", { todos: FIRST }), token(kept ? say("workbench.arrange.plan.todos", { n: kept }) : say("workbench.arrange.plan.todos-none"), opens("ob-todos", "dialog")))
     : journey.drafts?.status === "pending" ? `<span class="ob-quiet">${esc(say("workbench.arrange.plan.looking"))}</span>` : ""}${
     documents.length > 1 && keeper ? " " + sentence(say("workbench.arrange.plan.kept-by", { plugin: FIRST }), token(keeper.name, press({ "data-documents-next": true }))) : ""}${
@@ -76,7 +87,6 @@ function todosLayer(host: PlanHost): string {
 }
 const unreadLayer = (host: PlanHost) => layer("ob-unread", say("workbench.arrange.plan.unread-title"), layerHead(say("workbench.arrange.plan.unread-title")) + host.selection.picked().flatMap(source => source.issues ?? []).map(issue => `<p class="ob-layer__text"><strong>${esc(issue.path)}</strong><small>${esc(issue.reason)}</small></p>`).join(""), "is-wide");
 
-const DONE = new Set<BlueprintApplyStep["state"]>(["applied", "skipped"]);
 function ticksOf(host: PlanHost, preview: BlueprintAdoptionPreviewResult): Tick[] {
   const { state, steps } = host.adopting(), chosen = new Set(chosenParts(preview, host.choices)), words = { waiting: say("workbench.arrange.adopt.waiting"), running: say("workbench.arrange.adopt.running"), done: say("workbench.arrange.adopt.done"), failed: say("workbench.arrange.adopt.failed") };
   const groups: [string, readonly Kind[]][] = [[say("workbench.arrange.adopt.plugins"), ["plugin"]], [say("workbench.arrange.adopt.roles"), ["role"]], [say("workbench.arrange.adopt.others"), ["skill", "setting", "content"]], [say("workbench.arrange.adopt.accounts"), ["connection"]]];
@@ -85,7 +95,7 @@ function ticksOf(host: PlanHost, preview: BlueprintAdoptionPreviewResult): Tick[
     const mine = preview.parts.filter(part => chosen.has(part.part_id) && kinds.includes(part.proposal.kind));
     if (!mine.length) return [];
     const states = mine.map(part => steps.get(part.part_id)?.state), over = state !== "scene" || states.every(one => one && one !== "not_started");
-    const now: Tick["state"] = over ? states.every(one => one && DONE.has(one)) ? "done" : "failed" : running ? "running" : "waiting";
+    const now: Tick["state"] = over ? states.every(one => one === "applied") ? "done" : "failed" : running ? "running" : "waiting";
     if (!over) running = false;
     return [{ label, state: now, words: words[now] }];
   });
@@ -96,13 +106,14 @@ function ticksOf(host: PlanHost, preview: BlueprintAdoptionPreviewResult): Tick[
   return rows;
 }
 
+const nameOf = (host: PlanHost, part: BlueprintPreviewPart) => named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : part.proposal.kind === "role" ? part.proposal.template.title : part.proposal.kind === "connection" ? part.proposal.purpose : undefined);
 /** What did not come out, in the owner's words, and what can be done about it from here. */
 function shortfalls(host: PlanHost, preview: BlueprintAdoptionPreviewResult): string[] {
   return preview.parts.flatMap(part => {
-    const step = host.adopting().steps.get(part.part_id), name = named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : part.proposal.kind === "connection" ? part.proposal.purpose : undefined);
-    if (step?.state === "needs_connection") return [say("workbench.arrange.adopt.needs-account", { name })];
-    if (step?.state === "failed" || step?.state === "pending_verification" || step?.state === "needs_install") return [say("workbench.arrange.adopt.part-failed", { name })];
-    return [];
+    const step = host.adopting().steps.get(part.part_id);
+    if (!step || step.state === "applied" || !possible(part) || host.choices.left.has(part.part_id)) return [];
+    const name = nameOf(host, part);
+    return [say(step.state === "needs_connection" ? "workbench.arrange.adopt.needs-account" : "workbench.arrange.adopt.part-failed", { name })];
   }).concat(notTaken(host));
 }
 /** The plugin that was to take the folder did not: the folder is the project's all the same, so it can be handed over from inside. */
@@ -112,21 +123,26 @@ function notTaken({ selection }: PlanHost): string[] {
 }
 
 export function planView(host: PlanHost): Step {
-  const { page, selection } = host, journey = selection.journey!, preview = host.preview(), { state } = host.adopting(), before = state === "idle" ? historyOf(host) : "", failure = errorLine(page.error ? failureText(page.error) : "");
-  if (!preview && state !== "idle") return { id: "plan", view: "adopting", left: spoken(esc(say(state === "failed" ? "workbench.arrange.adopt.stopped" : "workbench.arrange.adopt.setting")), state === "failed" ? journey.error ?? "" : say("workbench.arrange.adopt.leave"), failure),
+  const { page, selection } = host, journey = selection.journey!, preview = host.preview(), { state, leaving } = host.adopting(), before = state === "idle" ? historyOf(host) : "", failure = errorLine(page.error ? failureText(page.error) : "");
+  if (!preview && state !== "idle") return { id: "plan", view: "adopting", left: spoken(esc(say(state === "failed" ? "workbench.arrange.adopt.stopped" : "workbench.arrange.adopt.setting")), state === "failed" ? journey.error ?? "" : say(leaving ? "workbench.arrange.adopt.leaving" : "workbench.arrange.adopt.leave"), failure),
     actions: state === "failed" ? primary(say("workbench.arrange.talk.again"), "adopt") : "" };
   if (!preview) return { id: "plan", view: "plan-loading", back: !!page.error, left: before + spoken(esc(say(page.error ? "workbench.arrange.plan.failed" : "workbench.arrange.plan.preparing")), "", failure), actions: page.error ? primary(say("workbench.arrange.talk.again"), "plan-again") : "" };
-  if (state === "undone") return { id: "plan", view: "undone", left: spoken(esc(say("workbench.arrange.adopt.undone")), "", failure), actions: primary(say("workbench.arrange.adopt.back"), "land") };
+  if (state === "undone") {
+    const stayed = host.adopting().stayed ?? [], names = stayed.flatMap(step => { const part = preview.parts.find(one => one.part_id === step.part_id); return part ? [nameOf(host, part)] : []; });
+    const unsettled = stayed.some(step => step.state !== "skipped");
+    return { id: "plan", view: "undone", left: spoken(esc(names.length ? say("workbench.arrange.adopt.undone-except", { names: globalThis.format.list(names) }) : say("workbench.arrange.adopt.undone")), names.length ? say(unsettled ? "workbench.arrange.adopt.undone-again" : "workbench.arrange.adopt.undone-why") : "", failure),
+      actions: (unsettled ? secondary(say("workbench.arrange.talk.again"), "undo-tidy") : "") + primary(say("workbench.arrange.adopt.back"), "land") };
+  }
   const tidy = page.tidy, short = state === "done" ? shortfalls(host, preview) : [], busy = state === "scene" || state === "materials";
-  const heading = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy" : "workbench.arrange.plan.here") : state === "failed" ? say("workbench.arrange.adopt.stopped") : busy ? say(tidy ? "workbench.arrange.adopt.changing" : "workbench.arrange.adopt.setting")
-    : tidy ? say("workbench.arrange.adopt.tidied") : say(short.length ? "workbench.arrange.adopt.mostly" : "workbench.arrange.adopt.ready");
-  const sub = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy-sub" : "workbench.arrange.plan.press") : state === "failed" ? journey.error ?? "" : busy ? say("workbench.arrange.adopt.leave") : tidy ? say("workbench.arrange.adopt.tidied-sub") : "";
+  const heading = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy" : "workbench.arrange.plan.here") : state === "failed" ? say("workbench.arrange.adopt.stopped") : state === "stopped" ? say("workbench.arrange.adopt.part-way") : busy ? say(tidy ? "workbench.arrange.adopt.changing" : "workbench.arrange.adopt.setting")
+    : tidy ? say(short.length ? "workbench.arrange.adopt.tidied-mostly" : "workbench.arrange.adopt.tidied") : say(short.length ? "workbench.arrange.adopt.mostly" : "workbench.arrange.adopt.ready");
+  const sub = state === "idle" ? say(tidy ? "workbench.arrange.plan.tidy-sub" : "workbench.arrange.plan.press") : state === "failed" ? journey.error ?? "" : state === "stopped" ? say("workbench.arrange.adopt.part-way-sub") : busy ? say(leaving ? "workbench.arrange.adopt.leaving" : "workbench.arrange.adopt.leave") : tidy ? say("workbench.arrange.adopt.tidied-sub") : "";
   const body = (tidy ? tidyText(host, preview) : planText(host, preview)) + (state === "idle" ? "" : ticks(ticksOf(host, preview))) + (short.length ? `<p class="ob-quiet">${short.map(esc).join("<br>")}</p>` : "") + failure
     + (state === "idle" ? whatLayer(host, preview) + (draftsOf(host).length ? todosLayer(host) : "") + (selection.picked().some(source => source.issues?.length) ? unreadLayer(host) : "") : "");
   const names = partsOf(preview, "plugin").filter(part => possible(part) && !part.proposal.put_away && !host.choices.left.has(part.part_id)).map(part => named(host, part, part.proposal.name)), roles = partsOf(preview, "role").filter(possible).map(part => named(host, part, part.proposal.template.title));
   const lit = state === "idle" ? undefined : ticksOf(host, preview).filter(tick => tick.state === "done").length + (state === "done" ? 4 : 0);
   const actions = state === "done" ? (tidy ? secondary(say("workbench.arrange.adopt.undo"), "undo-tidy") : "") + primary(say(tidy ? "workbench.arrange.adopt.back" : short.length ? "workbench.arrange.adopt.enter-anyway" : "workbench.arrange.adopt.enter"), "land")
-    : state === "failed" ? primary(say("workbench.arrange.talk.again"), "adopt") : primary(say(tidy ? "workbench.arrange.plan.tidy-go" : "workbench.arrange.plan.go"), "adopt", { disabled: busy || !chosenParts(preview, host.choices).length && !selection.picked().length });
+    : state === "failed" || state === "stopped" ? primary(say("workbench.arrange.talk.again"), "adopt") : primary(say(tidy ? "workbench.arrange.plan.tidy-go" : "workbench.arrange.plan.go"), "adopt", { disabled: busy || !chosenParts(preview, host.choices).length && !selection.picked().length });
   return { id: "plan", view: state === "idle" ? "plan" : "adopting", back: state === "idle", deco: !tidy, left: before + spoken(esc(heading), sub, body),
     right: tidy ? beforeAndAfter(host, preview) : miniWorkbench({ tabs: names, title: host.title(), roles, input: host.firstTask(), ...(lit === undefined ? {} : { lit }), ready: state === "done" && !short.length }), actions };
 }

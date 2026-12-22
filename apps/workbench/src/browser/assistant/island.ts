@@ -366,6 +366,12 @@ export function createAssistant(host: Host) {
   return {
     isOpen: () => Boolean(nodes.panel && !nodes.panel.hidden),
     fill: (text: string) => { mounted.starters.setWords(text); nodes.input.focus(); },
+    /** Words put in the input for the person. What they had written there and not sent stays instead. */
+    offer: async (text: string) => {
+      const unsent = await mounted.composer.getDraft()?.read(lifetime.signal).catch(() => "");
+      if (!unsent && !nodes.input.value.trim()) mounted.starters.setWords(text);
+      nodes.input.focus();
+    },
     ask: (text: string) => mounted.composer.say(text, {}),
     openEvent: mounted.heading.openEvent,
     dialog: (open: boolean) => mounted.setPanel(open),

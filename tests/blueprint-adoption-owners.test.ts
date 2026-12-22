@@ -52,6 +52,23 @@ test("118-2 plugins: a scene opens what is closed, uses what is open, says what 
   assert.deepEqual(states((await user.invoke(a.revert, { adoption_id: closed.applied.adoption_id, request_id: "undo-fourth" })).undo.steps), { dataset: "revision_changed" });
 });
 
+test("118-2 plugins: undoing a scene leaves open each plugin another scene uses, and away each one another scene put away", async t => {
+  const { user, open } = await hostWithProject(t);
+  const has = async (id: string) => (await open()).includes(id), away = (id: string): BlueprintProposal => ({ ...plugin(id), put_away: true } as BlueprintProposal);
+  await user.invoke(partitionPluginActions.set, { changes: [{ plugin_id: risk, enabled: false }, { plugin_id: dataset, enabled: false }] });
+  const first = await adopt(user, scene({ risk: plugin(risk), dataset: plugin(dataset) }), "both");
+  await adopt(user, scene({ risk: plugin(risk) }), "one");
+  const undone = await user.invoke(a.revert, { adoption_id: first.applied.adoption_id, request_id: "undo-both" });
+  assert.deepEqual([states(undone.undo.steps), await has(risk), await has(dataset)], [{ risk: "shared", dataset: "restored" }, true, false]);
+
+  await user.invoke(partitionPluginActions.set, { changes: [{ plugin_id: risk, enabled: true }, { plugin_id: dataset, enabled: true }] });
+  const tidied = await adopt(user, scene({ pages: plugin(pages), risk: away(risk), dataset: away(dataset) }), "away-both");
+  assert.deepEqual([await has(risk), await has(dataset)], [false, false]);
+  await adopt(user, scene({ pages: plugin(pages), risk: away(risk) }), "away-one");
+  await user.invoke(a.revert, { adoption_id: tidied.applied.adoption_id, request_id: "undo-away" });
+  assert.deepEqual([await has(risk), await has(dataset)], [false, true], "the second scene wanted it away too");
+});
+
 test("118-2 the usual three come with the application as one scene and open in a new project", async t => {
   const { user, host, home, withCatalog } = await hostWithProject(t);
   const { packs } = await user.invoke(a.library, {});

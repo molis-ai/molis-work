@@ -82,7 +82,8 @@ export function bindActions(host: ActionHost) {
     adopt: () => run(() => flow.adopt()),
     "undo-tidy": () => run(() => flow.undoTidy()),
     land: () => flow.land(),
-    skip: () => run(() => flow.skip()),
+    // While the space is being set up nothing else can be pressed, but this can: it is said on that very step.
+    skip: () => flow.underway() ? flow.leave() : run(() => flow.skip()),
     "empty-project": () => run(() => flow.skip()),
     back: () => welcome.at === "appearance" ? (welcome.go("language"), render()) : page.at === "ask" ? (welcome.go("appearance"), render()) : run(() => flow.back()),
     "to-packs": () => run(async () => { page.at = "ask"; }),
@@ -187,9 +188,14 @@ export function bindActions(host: ActionHost) {
     if (list.id === "ob-files" && list.open !== page.listing) { page.listing = list.open; render(); }
   }, true);
 
+  // Return after a click goes on with the step, as its button says. Whoever came to a button with the keyboard presses that button.
+  let pointed = false;
+  document.addEventListener("pointerdown", () => { pointed = true; }, true);
   document.addEventListener("keydown", event => {
     const target = event.target as HTMLElement;
-    if (event.isComposing || event.defaultPrevented) return;
+    if (event.key === "Tab") pointed = false;
+    // keyCode 229 is the Enter that confirms an input-method candidate in WebKit, where isComposing is already false.
+    if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
     if (event.key === "Escape" && !document.querySelector(".ob-layer:popover-open")) {
       const back = document.querySelector<HTMLButtonElement>('[data-action="back"]');
       if (back && !target.matches("input, textarea, [contenteditable]")) { event.preventDefault(); back.click(); }
@@ -198,7 +204,8 @@ export function bindActions(host: ActionHost) {
     if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) { if (event.key !== "Tab") welcome.endTyping(); return; }
     if (welcome.endTyping()) { event.preventDefault(); return; }
     if (target.matches("[contenteditable]")) { event.preventDefault(); target.blur(); return; }
-    if (target.matches("button, a, summary, input[type=url], input[type=checkbox], #ob-page-text")) return;
+    if (target.matches("button") && !(pointed && !target.closest(".ob-layer"))) return;
+    if (target.matches("a, summary, input[type=url], input[type=checkbox], #ob-page-text")) return;
     const next = document.querySelector<HTMLButtonElement>(".ob-continue");
     if (next) event.preventDefault();
     if (next && !next.disabled) next.click();

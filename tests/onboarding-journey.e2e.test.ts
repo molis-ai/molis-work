@@ -392,6 +392,56 @@ test("a round that stopped while its materials went in says so on the way back, 
   assert.ok((await page.projects()).some(project => project.name === "接着放"));
 });
 
+test("118-2 writing is never interrupted: the field stays the same one through an input method, an answer and what is drawn around it", { timeout: 90_000 }, async t => {
+  const page = await openPage(t, { round: inOrder([QUESTIONS, EVENT]) });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, write, command, sessionId } = page;
+  const compose = (text: string) => command("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length }, sessionId);
+  await go(NEW); await waitFor(on("ask"));
+  await evaluate("(() => { const field = window.field = document.querySelector('#ob-wish'); field.focus(); window.ends = 0; field.addEventListener('compositionend', () => window.ends++); })()");
+  for (const text of ["f", "fang", "fang'ying"]) await compose(text);
+  assert.deepEqual(await evaluate("[window.ends, window.field.isConnected, document.activeElement === window.field, window.field.value, document.querySelector('.ob-continue').disabled]"), [0, true, true, "fang'ying", false]);
+  await command("Input.insertText", { text: "放映" }, sessionId);
+  await compose("hui"); await command("Input.insertText", { text: "会" }, sessionId);
+  assert.equal(await evaluate("window.field.value"), "放映会");
+  // The Enter that confirms a candidate in WebKit comes with no composition under way, and sends nothing.
+  await evaluate("window.field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }))");
+  assert.equal(await evaluate(on("ask")), true);
+  await press("Enter");
+  await waitFor(on("asking"), 20_000);
+  await click("[data-own-open]"); await waitFor("!!document.querySelector('.ob-own')");
+  await evaluate("window.field = document.querySelector('.ob-own')");
+  await write(".ob-own", "十二月"); await compose("mo");
+  assert.deepEqual(await evaluate("[window.field.isConnected, document.activeElement === window.field, window.field.value]"), [true, true, "十二月mo"]);
+});
+
+test("118-2 a scene that stops part way keeps its project and goes on in it; whoever does not wait still lands there", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, navigate } = page;
+  const named = async (name: string) => { await evaluate("(() => { const node = document.querySelector('#ob-title-word'); node.focus(); getSelection().selectAllChildren(node); })()"); await page.command("Input.insertText", { text: name }, page.sessionId); await press("Enter"); };
+  const plan = async (name: string, hold: string) => {
+    await go(NEW); await waitFor(on("ask")); await click("[data-pack]"); await waitFor(on("plan")); await named(name);
+    await evaluate(`(() => { const send = window.fetch; let once = true; window.fetch = (at, ...rest) => once && /projects\\/.*blueprints\\/apply/.test(String(at?.url ?? at)) ? (once = false, ${hold}) : send(at, ...rest); })()`);
+    await press("Enter");
+  };
+  const made = async (name: string) => (await page.projects()).filter(project => project.name === name);
+  await plan("停了再接", "Promise.reject(new TypeError('lost'))");
+  await waitFor(`${text("#ob-title")} === '摆到一半停了，已经弄好的都留着。'`, 20_000);
+  assert.equal((await made("停了再接")).length, 1);
+  await page.everyWidth("part-way");
+  await press("Enter"); await enter(page);
+  assert.equal((await made("停了再接")).length, 1, "the same project, set up the rest of the way");
+  assert.equal(await evaluate("location.pathname"), `/projects/${(await made("停了再接"))[0]!.id}/`);
+
+  await plan("不等了", "new Promise(go => { window.release = () => go(send(at, ...rest)); })");
+  await waitFor("typeof window.release === 'function'", 20_000);
+  await click("#cx-skip");
+  await waitFor(`${text(".ob-sub")} === '好，资料放进去就带你走。' && document.querySelector('#cx-skip').hidden`);
+  await navigate(() => evaluate("window.release()"));
+  assert.equal(await evaluate("location.pathname"), `/projects/${(await made("不等了"))[0]!.id}/`);
+});
+
 test("the page says it cannot open and tries again in place", { timeout: 60_000 }, async t => {
   const page = await openPage(t);
   if (!page) return;

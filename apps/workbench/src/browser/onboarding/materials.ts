@@ -75,12 +75,14 @@ const heldView = (host: AskHost): Step => {
     actions: "" };
 };
 
-const folderFailure = ({ page }: AskHost): Step => {
+const folderFailure = ({ page, selection }: AskHost): Step => {
   const { state, name, kind } = page.folder!, closed = state === "closed";
   return { id: "materials", view: "folder-" + state, back: true,
     left: spoken(esc(say(closed ? "workbench.arrange.folder.closed" : "workbench.arrange.folder.empty", { name })), say(closed ? "workbench.arrange.folder.closed-sub" : "workbench.arrange.folder.empty-sub", { name }), errorLine(page.error ? failureText(page.error) : "")),
-    actions: secondary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
-      + (closed ? primary(say("workbench.arrange.folder.again"), "folder-again") : primary(say("workbench.arrange.folder.anyway"), "empty-project")) };
+    // Only the way to a new project can end in an empty one.
+    actions: !closed && (selection.existing() || document.body.dataset.onboardingMode === "first_run") ? primary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
+      : secondary(say("workbench.arrange.folder.other"), "other-folder", { attrs: { "data-kind": kind } })
+        + (closed ? primary(say("workbench.arrange.folder.again"), "folder-again") : primary(say("workbench.arrange.folder.anyway"), "empty-project")) };
 };
 
 export function materialsView(host: AskHost, before: string): Step {

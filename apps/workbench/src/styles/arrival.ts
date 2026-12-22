@@ -41,8 +41,8 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-compose[data-dropping] { outline: 2px dashed var(--accent); outline-offset: 2px; }
   .ob-compose textarea { width: 100%; min-height: 72px; max-height: 32vh; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.6; resize: none; }
   /* The keyboard's place is a thin neutral line a step away from the control. A writing field says it with its own card's edge. */
-  body.immersive-workbench.arrival-page .arrival[data-screen="onboard"] :is(button, a, summary, input, .ob-token):focus-visible { outline: 1.5px solid color-mix(in srgb, var(--ink) 62%, transparent); outline-offset: 2px; box-shadow: none; }
-  body.immersive-workbench.arrival-page .arrival[data-screen="onboard"] .ob-pick:not([aria-pressed="true"], [aria-current="true"]):focus-visible, body.immersive-workbench.arrival-page .arrival[data-screen="onboard"] .ob-pack:focus-visible { box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
+  body.immersive-workbench.arrival-page[data-onboarding-mode] .arrival :is(button, a, summary, input, .ob-token):focus-visible { outline: 1.5px solid color-mix(in srgb, var(--ink) 62%, transparent); outline-offset: 2px; box-shadow: none; }
+  body.immersive-workbench.arrival-page[data-onboarding-mode] .arrival .ob-pick:not([aria-pressed="true"], [aria-current="true"]):focus-visible, body.immersive-workbench.arrival-page[data-onboarding-mode] .arrival .ob-pack:focus-visible { box-shadow: 0 0 0 1px var(--line), var(--lift-1); }
   body.immersive-workbench.arrival-page .ob-compose textarea:focus-visible { outline: none; box-shadow: none; }
   .ob-compose textarea::placeholder { color: var(--faint); }
   .ob-compose__foot { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -92,7 +92,7 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-questions { display: grid; gap: 22px; }
   .ob-questions h2 { margin-bottom: 10px; font-size: 15px; font-weight: var(--weight-title, 600); }
   .ob-own { max-width: 360px; min-height: 44px; margin-top: 10px; padding-inline: 14px; border-radius: var(--r-card, 12px); }
-  body.immersive-workbench.arrival-page .arrival[data-screen="onboard"] .ob-own:is(:focus, :focus-visible) { border-color: var(--line-strong); outline: none; box-shadow: var(--lift-1); }
+  body.immersive-workbench.arrival-page[data-onboarding-mode] .arrival .ob-own:is(:focus, :focus-visible) { border-color: var(--line-strong); outline: none; box-shadow: var(--lift-1); }
   .ob-reply { font-size: 15px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
   .ob-spoken > h1 > .mw-spinner { margin-left: 10px; vertical-align: middle; }
   .ob-plan { padding: 16px 20px; border-radius: 16px; background: var(--paper); box-shadow: 0 0 0 1px var(--line), var(--lift-1); font-size: 15px; line-height: 1.95; overflow-wrap: anywhere; }
@@ -303,9 +303,6 @@ export const ARRIVAL_STYLES = String.raw`
   .ob-error[hidden] { display: none; }
   .ob-error svg { width: 14px; height: 14px; flex: none; }
   .ob-quiet { color: var(--muted); font-size: 13px; }
-  .ob-sources { display: flex; flex-direction: column; max-width: 480px; padding: 4px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-1); }
-  /* Files dragged over the sources (BLIND-16): the list says it takes them. */
-  .ob-sources[data-dropping] { outline: 2px dashed var(--accent); outline-offset: 2px; }
   /* A source is a choice with its explanation, like an option card: its words stay under its name. */
   @media (pointer: coarse) {
     .chooser-dir .mw-dir-row--meta, .arrival .chooser-search, .arrival .chooser-search input,

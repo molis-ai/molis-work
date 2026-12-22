@@ -55,7 +55,8 @@ export function hostArrangement(home: string, host: ArrangementHost): ActionProv
   const open = (journey: ContextJourney | null) => journey?.arrangement && journey.phase !== "adopting" && journey.phase !== "complete" ? journey : null;
   const recordOf = (journey: ContextJourney): ArrangementRecord => {
     const { target, proposal, replaced } = journey.arrangement!;
-    const materials: ArrangementMaterial[] = adoptedReferences(journey).map(({ label, title, text }) => ({ label, title, chars: text.chars }));
+    // One just read has no label until the whole reading is done, and nothing can ask for it before that.
+    const materials: ArrangementMaterial[] = adoptedReferences(journey).filter(ref => ref.label).map(({ label, title, text }) => ({ label, title, chars: text.chars }));
     return { id: journey.id, target, project_id: target === "new_project" ? null : journey.project_id, materials, proposal, ...(replaced ? { replaced } : {}) };
   };
   return arrangementProvider({

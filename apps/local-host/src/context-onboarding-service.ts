@@ -111,10 +111,11 @@ function loadContextJourney(home: string, id: string, expectedProject?: string |
     journey.failure = { code: "actions.reauthorize", text_key: "common.error.connection-required" };
     withContextJourneys(home, store => store.save(journey));
   }
-  if (["reading", "adopting"].includes(journey.phase) && !jobs.has(key(home, id))) {
-    journey.phase = "failed";
-    journey.failure = { code: "actions.stopped", text_key: "common.error.unavailable" };
-    withContextJourneys(home, store => store.save(journey));
+  if (!jobs.has(key(home, id))) {
+    const stopped = { code: "actions.stopped", text_key: "common.error.unavailable" }, reading = ["reading", "adopting"].includes(journey.phase), drafting = journey.drafts?.status === "pending";
+    if (reading) { journey.phase = "failed"; journey.failure = stopped; }
+    if (drafting) { journey.drafts!.status = "failed"; journey.drafts!.failure = stopped; }
+    if (reading || drafting) withContextJourneys(home, store => store.save(journey));
   }
   return journey;
 }
@@ -381,7 +382,13 @@ export async function waitContextJourney(home: string, id: string): Promise<Cont
 
 async function readRound(home: string, journey: ContextJourney, signal: AbortSignal, ports: ContextOnboardingPorts): Promise<void> {
   const assertCurrent = () => signal.throwIfAborted();
-  const save = () => { assertCurrent(); return withContextJourneys(home, store => store.save(journey)); };
+  // The round's conversation may go on while more is read, and `arrangement` is its own: what it kept there is never written over.
+  const keep = () => withContextJourneys(home, store => {
+    const { arrangement } = store.get(journey.id);
+    if (arrangement) journey.arrangement = arrangement;
+    return store.save(journey);
+  });
+  const save = () => { assertCurrent(); return keep(); };
   const sessionSource = journey.existing ? journey.sources.find(source => source.selected && source.kind === "sessions") : undefined;
   try {
     const sessionGuard = await readContextMaterials(home, journey, sessionSource, signal, ports, save, assertCurrent);
@@ -408,7 +415,13 @@ async function readRound(home: string, journey: ContextJourney, signal: AbortSig
       save();
       // The conversation is open from here on and writes the round too: drafting keeps its own field and nothing else.
       const saveDrafts = () => { assertCurrent(); withContextJourneys(home, store => { const now = store.get(journey.id); now.drafts = journey.drafts; store.save(now); }); };
-      await draftFromMaterials(home, journey, unique, signal, ports, chosenTaker(ports, "drafts", journey.drafts_taker), saveDrafts, sessionGuard);
+      try { await draftFromMaterials(home, journey, unique, signal, ports, chosenTaker(ports, "drafts", journey.drafts_taker), saveDrafts, sessionGuard); }
+      catch (error) {
+        // To-dos that could not be drafted are said in the plan. The round itself is read, and its conversation may already be under way.
+        if (signal.aborted) return;
+        journey.drafts = { plugin_id: null, surface: null, key: "", batches: [], total: 0, error: null, timing: { ms: 0, calls: 0 }, ...journey.drafts, status: "failed", failure: contextFailure(error) };
+        saveDrafts();
+      }
     }
   } catch (error) {
     if (signal.aborted) return;
@@ -420,7 +433,7 @@ async function readRound(home: string, journey: ContextJourney, signal: AbortSig
     journey.phase = "failed";
     journey.failure_kind = classifyContextModelFailure(error, journey.needs_model === true);
     journey.failure = sessionError ?? contextFailure(error);
-    withContextJourneys(home, store => store.save(journey));
+    keep();
   }
 }
 
@@ -539,7 +552,8 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
           }
         }
       });
-      await passFolders(home, journey, ports);
+      // An empty start takes nothing the person brought: a folder they had opened to the personal space stays there.
+      if (!adoption.blank) await passFolders(home, journey, ports);
       // The chooser introduces the new project in the words the person accepted (a blank start has none). Safe to repeat.
       if (adoption.body && made && journey.project_id !== PERSONAL_SPACE_PROJECT_ID) setProjectDescription(home, journey.project_id, descriptionFromSummary(adoption.body));
       if (!ports.actions) throw new ActionError("actions.service_unavailable", "Adoption requires the action service", { text_key: "common.error.unavailable" });

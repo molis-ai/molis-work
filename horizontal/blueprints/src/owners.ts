@@ -24,6 +24,7 @@ export type PendingOwnerStatus = Extract<BlueprintApplyStep, { state: "pending_v
 type LostStep = "revision_changed" | "owner_unavailable";
 type AppliedStatus = Extract<BlueprintApplyStep, { state: "applied" }>["current"];
 
+/** `before` is what was open as far as this step answers for it: every other plugin the same adoption opens or puts away has a step of its own. */
 export interface PluginPlan { kind: "plugin"; plugin_uuid: string; before: string[]; opened?: string[]; put_away?: true; closed?: string[] }
 export interface SkillPlan { kind: "skill"; layer: BlueprintPart["layer"]; install_id: string; skill_id: string; state: SkillState; previous: SkillState | "inherit" }
 export interface RolePlan { kind: "role"; layer: BlueprintPart["layer"]; origin: BlueprintPartOrigin; template: ProposalOf<"role">["template"]; role?: PersonalCharacterRef | ProjectCharacterMemberRef }
@@ -81,8 +82,8 @@ export interface UndoContext<Plan> {
   readonly adoption_id: string;
   /** The write being undone; absent while that write was never confirmed. */
   readonly receipt: BlueprintOwnerReceipt | undefined;
-  /** Whether another scene adopted here still uses the same thing. */
-  shared(current?: unknown): boolean;
+  /** Whether another scene adopted here still uses the same thing, or what `of` names instead of this step's own. */
+  shared(current?: unknown, of?: Plan): boolean;
   /** Records that the owner is about to be written: from here a lost answer is unsettled, not failed. */
   checkpoint(): Promise<void>;
 }
@@ -139,20 +140,22 @@ export function pluginOwner({ access, personal, unmade }: PartScope): PartOwner<
   const subject = (plan: PluginPlan): ActionSubject => ({ kind: "plugin", id: plan.plugin_uuid });
   return {
     async plan(parts) {
-      const installed = access.installedPlugins(), before = personal || unmade ? [] : await open();
+      const installed = access.installedPlugins(), now = personal || unmade ? [] : await open();
+      const uuids = (away: boolean) => parts.flatMap(({ proposal }) => proposal.kind === "plugin" && !!proposal.put_away === away ? [proposal.plugin_uuid] : []);
+      const opens = uuids(false), away = uuids(true);
       return planEach(parts, "plugin", (_part, { plugin_uuid, name, put_away }) => {
         if (personal) return { decision: "skip", reason: "scope_mismatch" };
         const plugin = installed.get(plugin_uuid), at = { kind: "plugin", id: plugin_uuid };
         if (put_away) {
           // Nothing to put away where it is not open, installed or not.
-          const isOpen = before.includes(plugin_uuid), title = plugin?.title ?? ("literal" in name ? name : undefined);
+          const isOpen = now.includes(plugin_uuid), before = now.filter(id => id === plugin_uuid || !away.includes(id)), title = plugin?.title ?? ("literal" in name ? name : undefined);
           return { decision: isOpen ? "update" : "reuse", ...title && { title }, candidates: [candidate(action, present(isOpen), at)],
             ...(!unmade && { plan: { kind: "plugin", plugin_uuid, before, put_away } }) };
         }
         if (!plugin) return { decision: "skip", reason: "not_installed", ..."literal" in name && { title: name } };
         // Only the person turns it back on: a scene neither does that nor claims the plugin is in use.
         if (plugin.switched_off) return { decision: "skip", reason: "owner_disabled", title: plugin.title };
-        const isOpen = before.includes(plugin_uuid);
+        const isOpen = now.includes(plugin_uuid), before = [...new Set([...now, ...opens.filter(id => id !== plugin_uuid)])];
         return { decision: isOpen ? "reuse" : "create", title: plugin.title, ...plugin.summary && { summary: plugin.summary }, candidates: [candidate(action, present(isOpen), at)],
           ...(!unmade && { plan: { kind: "plugin", plugin_uuid, before } }) };
       });
@@ -167,19 +170,14 @@ export function pluginOwner({ access, personal, unmade }: PartScope): PartOwner<
     lost: (plan, now) => !now ? "owner_unavailable" : now.has(plan.plugin_uuid) !== !!plan.put_away ? undefined : "revision_changed",
     since: (plan, now) => !now ? "owner_unavailable" : now.has(plan.plugin_uuid) !== !!plan.put_away ? undefined : "changed",
     async undo({ plan, step, shared, checkpoint }) {
-      if (plan.put_away) {
-        const now = await open(), own = (plan.closed ?? [plan.plugin_uuid]).filter(id => !now.includes(id) && plan.before.includes(id));
-        if (!own.includes(plan.plugin_uuid)) return skipped(step.part_id, "revision_changed");
-        if (shared()) return skipped(step.part_id, "shared");
-        await checkpoint();
-        const after = await access.invoke(members.set, { changes: own.map(plugin_id => ({ plugin_id, enabled: true })) });
-        return { part_id: step.part_id, state: "restored", receipt: { action, subject: subject(plan), revision: after.revision } };
-      }
-      const now = await open(), own = (plan.opened ?? [plan.plugin_uuid]).filter(id => now.includes(id) && !plan.before.includes(id));
+      const now = await open(), own = plan.put_away ? (plan.closed ?? [plan.plugin_uuid]).filter(id => !now.includes(id) && plan.before.includes(id))
+        : (plan.opened ?? [plan.plugin_uuid]).filter(id => now.includes(id) && !plan.before.includes(id));
       if (!own.includes(plan.plugin_uuid)) return skipped(step.part_id, "revision_changed");
       if (shared()) return skipped(step.part_id, "shared");
       await checkpoint();
-      const after = await access.invoke(members.set, { changes: own.map(plugin_id => ({ plugin_id, enabled: false })) });
+      // What came along with this plugin goes back with it, unless another scene names it.
+      const back = own.filter(id => id === plan.plugin_uuid || !shared(undefined, { ...plan, plugin_uuid: id }));
+      const after = await access.invoke(members.set, { changes: back.map(plugin_id => ({ plugin_id, enabled: !!plan.put_away })) });
       return { part_id: step.part_id, state: "restored", receipt: { action, subject: subject(plan), revision: after.revision } };
     },
   };
@@ -322,8 +320,8 @@ export function contentOwner({ access, origin, opening, choices }: PartScope, as
   };
   return {
     plan: parts => planEach(parts, "content", async ({ part_id }, { type, body }) => {
-      const declared = access.contentOwners(type), chosen = choices.get(part_id);
-      const owners = chosen ? declared.filter(({ binding }) => same(binding.adopt, chosen)) : declared;
+      const declared = access.contentOwners(type), chosen = choices.get(part_id), picked = declared.filter(({ binding }) => chosen && same(binding.adopt, chosen));
+      const owners = picked.length ? picked : declared;
       if (!owners.length) return { decision: "skip", reason: "undeclared" };
       const reachable = owners.filter(owner => !owner.unavailable || opening.has(owner.binding.text_owner));
       if (!reachable.length) return { decision: "skip", title: owners[0]!.title, reason: owners[0]!.unavailable! };

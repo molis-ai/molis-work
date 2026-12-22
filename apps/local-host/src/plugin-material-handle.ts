@@ -28,7 +28,8 @@ function opened(blob: BlobSource): AsyncIterator<Uint8Array> {
  * refused there.
  */
 export function pluginMaterialSource(source: MaterialSource): MaterialSource {
-  const blob = source.blob;
+  // The value is a plugin's: what is no source at all is refused by the service as well, not here.
+  const blob = (source as MaterialSource | null | undefined)?.blob;
   if (typeof blob?.stream !== "function") return source;
   return { file_name: source.file_name, blob: { info: blob.info, stream: () => ({ [Symbol.asyncIterator]: () => opened(blob) }) } };
 }

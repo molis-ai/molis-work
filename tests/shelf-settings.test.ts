@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

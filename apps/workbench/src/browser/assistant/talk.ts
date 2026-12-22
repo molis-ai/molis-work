@@ -67,7 +67,7 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     hello.toggleAttribute("data-tight", start && hello.getBoundingClientRect().top < panel.getBoundingClientRect().top);
     // The bar's own keys step back where the input needs their place. They return with the space or the floating sheet.
     const box = slot.getBoundingClientRect();
-    for (const side of sides) side.toggleAttribute("data-talk-crowded", !start && [...side.children].some(key => {
+    for (const side of sides) side.toggleAttribute("data-talk-crowded", !start && [...side.querySelectorAll("button, a")].some(key => {
       const at = key.getBoundingClientRect();
       return at.width > 0 && at.right + 8 > box.left && at.left - 8 < box.right && at.bottom > box.top && at.top < box.bottom;
     }));
@@ -147,6 +147,8 @@ export function createTalk({ island, panel, workspace, session, display, signal,
       unsent.hidden = !shownProblem; unsent.setAttribute("role", "alert");
       island.append(hello, offers, unsent); for (const node of [island, unsent, main]) watcher.observe(node);
       rows.observe(island.parentElement!, { childList: true });
+      // The bar settles which of its tools show after the window has its new size.
+      for (const side of sides) { watcher.observe(side); rows.observe(side, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] }); }
       sending.observe(thread, { attributes: true, attributeFilter: ["data-posting"] });
       panel.toggleAttribute("data-posting", thread.hasAttribute("data-posting")); thread.dataset.overflowFade = "block";
       paint(true); fit();

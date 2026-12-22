@@ -38,8 +38,8 @@ html body.immersive-workbench[data-assistant-max] {
   &[data-assistant-attention] [data-assistant-info-toggle][aria-expanded=false]::after { content:""; position:absolute; top:4px; right:4px; width:6px; height:6px; border-radius:50%; background:var(--amber) }
   & :is(.arrival-stage,[data-plugin-stage],.side-panel-divider,.tree-resizer,.titlebar-layout) { visibility:hidden }
   & .workbench-header.immersive-titlebar>.titlebar-layout { display:none }
-  & .workbench-bar[data-work-bar] .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools) { opacity:1; visibility:visible }
-  & .workbench-bar:is(*,[data-work-bar]) :is(.mw-bar-circles,.mw-bar-tools,.bar-start,.bar-end)[data-talk-crowded] { opacity:0; visibility:hidden }
+  & .workbench-bar[data-work-bar] .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools):not([data-talk-crowded]) { opacity:1; visibility:visible }
+  & .workbench-bar :is(.mw-bar-circles,.mw-bar-tools,.bar-start,.bar-end)[data-talk-crowded] { opacity:0; visibility:hidden }
   & :is(.workbench-header,.workbench-directory) { opacity:1; pointer-events:auto }
   & [data-assistant-chrome] { display:inline-flex; flex:none; align-items:center; justify-content:center; width:32px; height:32px; padding:0; color:var(--muted); border:0; background:none; border-radius:9px; cursor:pointer }
   & [data-assistant-chrome]:is(:hover,[aria-expanded=true]) { background:var(--nav-hover); color:var(--ink) }

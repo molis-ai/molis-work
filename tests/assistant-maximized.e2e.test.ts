@@ -563,6 +563,9 @@ test("WLN-41/42: one input greets in the middle, keeps its place until the first
     await page.setViewport(width, height, width < 700);
     await waitFor(`${aligned} && ${atFoot} && bounds(capsule).left >= 0 && bounds(capsule).right <= innerWidth`);
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, `${width}px has no sideways scroll`);
+    // The bar's own keys give the input its place.
+    await waitFor(`["[data-composer-add]", "[data-composer-send]"].every(key => { const { x, y, width, height } = bounds("[data-assistant-composer] " + key);
+      return document.elementFromPoint(x + width / 2, y + height / 2)?.closest("[data-assistant-composer]"); })`);
     await shot(page, "chat-" + width);
   }
   await page.setViewport(1440, 900);

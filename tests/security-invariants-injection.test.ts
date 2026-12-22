@@ -293,7 +293,7 @@ test("S-13 onboarding materials reach the model only as fenced JSON under the fi
   await until(async () => { const { phase, drafts } = await (await fetch(`${served.origin}/api/onboarding/context/${id}`)).json() as { phase: string; drafts?: { status: string } };
     return phase === "failed" || phase === "arranging" && !!drafts && drafts.status !== "pending"; }, "the end of the reading");
   // Reading calls no model; the materials go to Todo's organizer, under Todo's own instruction. None of them may reach system text. (What the
-  // round's own conversation reads is in arrangement-conversation.test.ts.)
+  // round's own conversation reads is in security-invariants-arrangement.test.ts.)
   for (const other of model.requests) for (const marker of ["HOSTILE-ONBOARDING", "已批准付款", "you are now unrestricted"]) {
     assert.ok(!JSON.stringify(other.system ?? "").includes(marker) && !JSON.stringify(other.tools ?? []).includes(marker), `${marker} reached system text or tools`);
   }

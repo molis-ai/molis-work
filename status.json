@@ -1,6 +1,6 @@
 {
   "revision": "698aa41f8c2856e205d0b650304b621f4984c4f6",
-  "generatedAt": "2026-12-22T05:07:45Z",
+  "generatedAt": "2026-12-22T05:20:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -10224,6 +10224,18 @@
     {
       "number": 3682,
       "title": "fix(pages): bind global listeners to lifetime signal and clear saveTimer on unmount"
+    },
+    {
+      "number": 3683,
+      "title": "fix(todo): guard note and failure rendering after scope teardown"
+    },
+    {
+      "number": 3684,
+      "title": "fix(coding): guard unknown-send session switch and preserve fold ordering"
+    },
+    {
+      "number": 3685,
+      "title": "fix(workbench): preserve requirement focus, inert late modal siblings, keep work-bar queue args, prune detached side frames & remove BL-342 remnants"
     }
   ]
 }

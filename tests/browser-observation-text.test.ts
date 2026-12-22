@@ -1,4 +1,4 @@
-import "./fixtures/host-text-tools.js";
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

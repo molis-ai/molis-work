@@ -15,7 +15,7 @@ import test from "node:test";
 import {
   pluginMarketCards, railEntries,
 } from "@molis-ai/molis-work-app-workbench";
-import { datasetActions, mergeDatasetDraftRows, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { datasetActions, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
 import { FORM_STYLES, formActions } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
@@ -120,42 +120,6 @@ test("工作台客户端脚本在挂上三个创作插件后仍能解析", () =>
   assert.match(bundle, /form\.fill\.missing-required/);
   assert.match(bundle, /form\.result\.loading/);
   assert.match(bundle, /mw-stage-entry directory-list-row/);
-});
-
-test("Dataset：画出来又删掉的行丢掉，没画出来的行（筛掉的、长表还没画到的）原样留下", () => {
-  const deleted = mergeDatasetDraftRows(
-    [
-      { id: "keep-hidden", cells: { name: "苹果" } },
-      { id: "deleted", cells: { name: "香蕉" } },
-      { id: "visible", cells: { name: "香蕉派" } },
-    ],
-    [{ id: "visible", cells: { name: "香蕉派改" } }],
-    new Set(["deleted", "visible"]),
-  );
-  assert.deepEqual(deleted.map((row) => row.id), ["keep-hidden", "visible"]);
-  assert.equal(deleted.find((row) => row.id === "visible")?.cells?.name, "香蕉派改");
-  assert.equal(deleted.find((row) => row.id === "keep-hidden")?.cells?.name, "苹果");
-
-  const appended = mergeDatasetDraftRows(
-    [{ id: "old", cells: { name: "一" } }],
-    [
-      { id: "old", cells: { name: "一" } },
-      { id: "new", cells: { name: "二" } },
-    ],
-    new Set(["old"]),
-  );
-  assert.deepEqual(appended.map((row) => row.id), ["old", "new"]);
-
-  // A long table drawn a window at a time: rows past the window are kept, in place, with what they held.
-  const selected = Array.from({ length: 1000 }, (_, index) => ({ id: `r${index}`, cells: { name: String(index) } }));
-  const drawn = new Set(selected.slice(0, 200).map((row) => row.id));
-  const onScreen = selected.slice(0, 200).filter((row) => row.id !== "r5").map((row) => row.id === "r7" ? { ...row, cells: { name: "改" } } : row);
-  const windowed = mergeDatasetDraftRows(selected, onScreen, drawn);
-  assert.equal(windowed.length, 999);
-  assert.equal(windowed.some((row) => row.id === "r5"), false);
-  assert.equal(windowed.find((row) => row.id === "r7")?.cells.name, "改");
-  assert.deepEqual(windowed.slice(-2).map((row) => row.cells.name), ["998", "999"]);
-
 });
 
 test("Forms：建题、预览提交、结果计数，重开还在；出题是本地 stub", async () => {

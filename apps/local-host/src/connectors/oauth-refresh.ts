@@ -8,6 +8,7 @@ import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/servic
 import { actionErrorKind, controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { isDeclaredOAuth } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
+import { untilAborted } from "@molis-ai/molis-work-host-base";
 import { builtinIntegrationDeclarations, type OAuthServiceOwner, homeIntegrationRegistry, syncIntegrationRegistry } from "../integration-registry.js";
 import {
   type OAuthCallback,
@@ -41,7 +42,6 @@ import {
   createSerializedQueue,
   rememberVerifiedAccount,
   tokenEndpointRefused,
-  untilAborted,
   withConnectorConnections,
   withConnectorProtocols,
   withConnectorRequest,

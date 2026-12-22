@@ -21,7 +21,7 @@ import {
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { isReviewDocumentReadable, projectReviewForTask } from "./agent-review-http.js";
-import type { ComputerRoundHolder } from "./computer/computer-policy.js";
+import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";

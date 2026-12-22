@@ -621,6 +621,7 @@ test("dataset: listFailed uses molisWorkRequest.show with retry and both listFai
     "data-dataset-title", "data-dataset-description", "data-dataset-table", "data-dataset-filter",
     "data-dataset-ai-prompt", "data-dataset-csv", "data-dataset-note", "data-dataset-versions",
     "data-dataset-version-note", "data-dataset-generate-ai", "data-dataset-ai-reason",
+    "data-dataset-views", "data-dataset-group-by", "data-dataset-groups", "data-dataset-pager", "data-dataset-rows-empty",
   ]) {
     const [k, v = ""] = attr.split("=");
     const el = doc.createElement("div");

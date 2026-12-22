@@ -26,8 +26,9 @@ import { homePrompts, installHostUiText, LocalHost, AssistantStore, AssistantSer
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { answeringTitles } from "./fixtures/background-calls.js";
-import { roundParts, roundEvent } from "./fixtures/round-parts.js";
+import { roundMaterial, roundParts, roundEvent } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { write as noteWrite } from "./fixtures/assistant-gateway.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
@@ -110,6 +111,9 @@ test("P1AH4-01 stopping the parent during a board read creates and dispatches no
     authority: async () => assert.fail("a child reached dispatch"), projectTitle: async () => "" }, "person");
   const work = store.create({ actor_id: "person", scope: personalPartition.project_id, project_ref: personalPartition, title: "Parent", origin: null });
   const parent = store.update("person", work.work_id, null, { session_id: "parent-session", taskboard_id: "parent-board" });
+  await adapter.delegations.ensureWork({ kind: "work", work: { owner_id: ASSISTANT_PLUGIN_ID, id: work.work_id }, actor_id: work.actor_id,
+    project_id: personalPartition.project_id, executor: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
+      installation_generation: ASSISTANT_INSTALL_ID, role_id: "assistant" } }, { beforeEffect() {}, assertCurrent() {} });
   const create = t.mock.method(store, "create"), start = t.mock.method(host, "start");
   const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   t.mock.method(adapter.collaboration!.boards!, "read", async () => { reading.resolve(); await release.promise; return []; });
@@ -186,7 +190,8 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     // The side panel is a grant the Assistant gives its own conversation's round; a delegated work's round is not given it.
     assert.equal(starts[0]!.sidePanel, true, "the person's own work may use the side panel browser");
     assert.ok(starts.length > 1 && starts.slice(1).every(input => input.sidePanel === undefined), "the delegated work starts without it");
-    assert.ok(starts.every(input => input.queued === "carry"), "RC-06: each round takes the words its session kept from a round that had just ended");
+    assert.equal(starts[0]!.queued, "carry", "RC-06: the person's Send carries words kept by that session");
+    assert.ok(starts.slice(1).every(input => input.queued === "leave"), "automatic assignments cannot send the person's queued words");
     await service.list();
     assert.deepEqual(service.notices.notices(null).filter(notice => notice.work_id === child.work.work_id), [], "a delegated work reports to its parent, not to the person");
 
@@ -459,11 +464,14 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
       return { ...base, beforeStart: async () => { await base.beforeStart?.(); await (work.delegated_by ? flags.partBeforeStart : flags.beforeStart)?.(); }, assertBeforeStart: () => { base.assertBeforeStart?.(); if(!work.delegated_by)flags.assertBeforeStart?.(); } };
     }, projectTitle: async () => "项目" }, "web-user");
   // The fixture holds the work owner's port. The protected grant action is exercised separately by the Pages journey.
-  const grantAgain = async (workId: string) => {
+  const subjectOf = (workId: string) => {
     const original = store.get("web-user", workId);
-    const subject = { kind: "work" as const, work: { owner_id: ASSISTANT_PLUGIN_ID, id: workId }, actor_id: original.actor_id,
+    return { kind: "work" as const, work: { owner_id: ASSISTANT_PLUGIN_ID, id: workId }, actor_id: original.actor_id,
       project_id: project.project_id, executor: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
         installation_generation: ASSISTANT_INSTALL_ID, role_id: original.delegated_by ? "assistant-delegated" : "assistant" } };
+  };
+  const grantAgain = async (workId: string) => {
+    const subject = subjectOf(workId);
     const state = await adapter.delegations.read(subject);
     assert.equal(state?.lifecycle, "ended");
     const assertCurrent = () => assert.equal(store.get("web-user", workId).archived, false);
@@ -478,7 +486,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
   open();
   return { get service() { return service; }, restart: () => { service.continuations.close(); open(); service.subtaskReports.attach(); },
     restartHost: async () => { service.continuations.close(); await adapter.close(); ({ host, adapter } = await openHost()); open(); },
-    grantAgain, store, project, flags, get adapter() { return adapter; }, queue, home, parentBodies, close: async () => { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
+    subjectOf, grantAgain, store, project, flags, local, get adapter() { return adapter; }, queue, home, parentBodies, close: async () => { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
 test("a sub-task the person put away still counts for the work that handed it out: its tokens and its place among the limit; it takes no follow-up until the person restores it, then the stop reaches it", { timeout: 60_000 }, async t => {
@@ -543,26 +551,1222 @@ test("a sub-task the person put away still counts for the work that handed it ou
   } finally { release(); await f.close(); }
 });
 
-// PWA-128: no room for another sub-task is said as refused, not shown as running.
-test("W2-18-A4-LIMITS-01 the personal active delegation budget counts only open sub-tasks", { timeout: 60_000 }, async t => {
-  const f = await delegationFixture(t, [() => reply({ name: "delegate-work", input: { title: "起草", brief: "起草一段话。", acceptance: "一段话" } }), () => reply(undefined, "已交给子任务。")],
-    async () => reply(undefined, "草稿。"));
+async function replaceDelegation(f: Awaited<ReturnType<typeof delegationFixture>>, work: string) {
+  const owner = f.adapter.delegations, subject = f.subjectOf(work);
+  const control = { assertCurrent() {}, beforeEffect() {} };
+  const change = { mode: "confirm" as const, scopes: [], expires_at: null };
+  const current = (await owner.read(subject))!;
+  const grant = await owner.grant(subject, { ...change, expected_version: current.storage_version }, control);
+  const revoked = await owner.revoke(subject, { id: grant.selection_id!, expected_version: grant.storage_version }, control);
+  await owner.grant(subject, { ...change, expected_version: revoked.storage_version }, control);
+}
+
+function delegationLimit(f: Awaited<ReturnType<typeof delegationFixture>>, activeDelegations: number) {
+  f.store.preferences.set("web-user", "budgets", JSON.stringify({ ...f.store.preferences.budgets("web-user"), activeDelegations }));
+}
+const survey = (title: string) => () => reply({ name: "delegate-work", input: { title, brief: "核查" + title, acceptance: "给出结论和依据" } });
+
+const sdkSurvey = (last: () => string, id: string, background = true) => () => {
+  const character = last().match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0];
+  assert.ok(character);
+  return reply({ name: "delegate-work", input: { subagent: { instruction: "NATIVE_SURVEY: 核对" + id, tools: ["ask-user"], character, idempotencyKey: id, background } } });
+};
+
+const surveyChild = (body: { messages: Array<{ role: string; content?: unknown }> }) =>
+  roundEvent(JSON.stringify(body.messages))?.source === "delegation" || JSON.stringify(body.messages.find(one => one.role === "user")?.content).includes("NATIVE_SURVEY");
+
+test("the shared dispatch rejects misplaced child restrictions before accepting a Work assignment", { timeout: 60_000 }, async t => {
+  let executions = 0;
+  const f = await delegationFixture(t, [
+    () => reply({ name: "delegate-work", input: { title: "查报价", brief: "核对报价", acceptance: "给出依据", tools: ["read"], network: { web: false } } }),
+    () => reply(undefined, "尚未派出。"),
+  ], async () => { executions++; return reply(undefined, "不应执行"); }, surveyChild);
   try {
-    const sent = await f.service.send({ text: "分给子任务起草", request_id: "req-delegation-active" }, { project_ref: f.project });
-    await until(async () => { const view = await f.service.read(sent.work.work_id); return view.work.state === "completed" && view.rounds.length === 2 && view.delegated?.[0]?.state === "completed" ? view : undefined; }, "child done, handed back");
-    const parent = f.store.get("web-user", sent.work.work_id), works = f.adapter.collaboration!.boards!;
-    const activeDelegations = 2;
-    f.store.preferences.set("web-user", "budgets", JSON.stringify({ ...f.store.preferences.budgets("web-user"), activeDelegations }));
-    for (let index = 0; index < activeDelegations; index++) {
-      const node_id = `p-going-${index}`;
-      await works.add({ taskboard_id: parent.taskboard_id!, node_id, session_id: parent.session_id!, title: `子任务 ${index}` });
-      f.store.create({ actor_id: "web-user", title: `子任务 ${index}`, scope: "board", origin: null, project_ref: f.project,
-        delegated_by: { taskboard_id: parent.taskboard_id!, node_id, title: parent.title, acceptance: "完成" } });
-    }
-    await assert.rejects(f.service.delegation(f.store.get("web-user", sent.work.work_id))!.start({ title: "再来一个", brief: "再来一个。", acceptance: "完成" }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.limit");
-    assert.equal(f.store.delegatedBy("web-user", parent).length, activeDelegations + 1, "the refused one left no work behind");
+    delegationLimit(f, 0);
+    const { work } = await f.service.send({ text: "核对报价", request_id: "invalid-mixed-fields" }, { project_ref: f.project });
+    const first = await until(async () => {
+      const view = await f.service.read(work.work_id);
+      return view.rounds[0]?.phase === "completed" ? view.rounds[0] : undefined;
+    }, "dispatch rejected");
+    assert.deepEqual(f.store.delegatedBy("web-user", f.store.get("web-user", work.work_id)).map(one => one.work_id), []);
+    assert.deepEqual(await f.service.sdkSubtasks.list(work.work_id), []);
+    assert.ok(first.activity.some(item => item.verb === "delegate" && item.state === "failed"), JSON.stringify(first.activity));
+    assert.equal(executions, 0);
   } finally { await f.close(); }
+});
+
+test("native slot: a Work assignment and a synchronous native dispatch wait together at zero and share the same slot", { timeout: 60_000 }, async t => {
+  const calls: number[] = [], held = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [survey("甲"), sdkSurvey(() => f.parentBodies.at(-1)!, "second", false), () => reply(undefined, "已安排核对两份报价。")],
+    async num => { calls.push(num); if (num === 0) await held.promise; return reply(undefined, num === 0 ? "甲 1250" : "乙 1280"); }, surveyChild);
+  try {
+    delegationLimit(f, 0);
+    const { work } = await f.service.send({ text: "请核查两份报价", request_id: "native-work-shared" }, { project_ref: f.project });
+    const first = await until(async () => { const view = await f.service.read(work.work_id); return view.rounds[0]?.phase === "completed" ? view : undefined; }, "parent returned");
+    assert.equal(first.delegated?.[0]?.state, "queued");
+    const child = async () => (await f.service.sdkSubtasks.list(work.work_id))[0];
+    assert.equal((await child())?.queued, true);
+    assert.deepEqual(calls, []);
+    delegationLimit(f, 1);
+    await until(() => calls.length === 1, "first dispatch");
+    assert.equal((await child())?.queued, true);
+    assert.equal((await f.service.read(first.delegated![0]!.work_id)).work.state, "running");
+    held.resolve();
+    await until(async () => (await child())?.state === "completed", "native dispatch after the Work result");
+    assert.equal((await child())?.queued, undefined);
+    assert.deepEqual(calls, [0, 1]);
+  } finally { held.resolve(); await f.close(); }
+});
+
+test("native slot: nine queued children in separate conversations do not exhaust the SDK default concurrency", { timeout: 60_000 }, async t => {
+  let calls = 0;
+  const f = await delegationFixture(t, Array.from({ length: 9 }, (_, i) =>
+    [sdkSurvey(() => f.parentBodies.at(-1)!, "held-" + i), () => reply(undefined, "等有名额再核对。")]).flat(),
+  async () => { calls++; return reply(undefined, "结果"); }, surveyChild);
+  try {
+    delegationLimit(f, 0);
+    const jobs = [];
+    for (let i = 0; i < 9; i++) {
+      const { work } = await f.service.send({ text: "核对单号 " + i, request_id: "sdk-limit-" + i }, { project_ref: f.project });
+      await until(async () => (await f.service.read(work.work_id)).rounds[0]?.phase === "completed", "queued receipt");
+      const first = (await f.service.sdkSubtasks.list(work.work_id))[0]!;
+      assert.equal(first?.queued, true);
+      jobs.push({ work, first });
+    }
+    for (const { work, first } of jobs) {
+      const result = await f.service.sdkSubtasks.command(work.work_id, first.parent_run.run_id, first.subagent_id,
+        { kind: "stop", child_run: first.child_run!, request_id: "cancel-" + first.subagent_id }, { async beforeEffect() {}, assertCurrent() {} });
+      assert.equal(result.state, "applied");
+    }
+    delegationLimit(f, 999);
+    assert.equal(calls, 0);
+  } finally { await f.close(); }
+});
+
+test("native slot: five mixed assignments across projects share a live 2 to 3 to 2 budget", { timeout: 60_000 }, async t => {
+  const holds = Array.from({ length: 4 }, () => Promise.withResolvers<void>()), calls: number[] = [];
+  const f = await delegationFixture(t, [survey("甲"), sdkSurvey(() => f.parentBodies.at(-1)!, "second"), () => reply(undefined, "正在核查甲乙。"),
+    sdkSurvey(() => f.parentBodies.at(-1)!, "third"), survey("丁"), survey("戊"), () => reply(undefined, "还要核查丙丁戊。")],
+  async i => { calls.push(i); await holds[i]!.promise; return reply(undefined, "完成 " + i); }, surveyChild);
+  try {
+    delegationLimit(f, 2);
+    const send = async (title: string, project_ref: typeof f.project) => {
+      const { work } = await f.service.send({ text: title, request_id: "five-" + title }, { project_ref });
+      return until(async () => {
+        const result = await f.service.read(work.work_id);
+        return result.rounds[0]?.phase === "completed" ? result : undefined;
+      }, "foreground returned");
+    };
+    const first = await send("first", f.project);
+    await until(() => calls.length === 2, "both in use");
+    const other = await send("other", { project_id: "other", storage_key: "memory:other" });
+    const native = async (id: string) => (await f.service.sdkSubtasks.list(id))[0]!;
+    const part = (name: string) => other.delegated!.find(row => row.title === name)!.work_id;
+    const last = async () => (await f.service.read(part("戊"))).work.state;
+    assert.equal((await native(other.work.work_id)).queued, true);
+    assert.deepEqual(other.delegated!.map(one => one.state), ["queued", "queued"]);
+    const third = await native(other.work.work_id);
+    await assert.rejects(f.service.sdkSubtasks.read(first.work.work_id, third.parent_run.run_id, third.subagent_id), { code: "assistant.scope" });
+    await f.service.control(part("丁"), { kind: "stop" });
+    delegationLimit(f, 3);
+    await until(() => calls.length === 3, "oldest eligible child admitted");
+    assert.equal((await native(other.work.work_id)).queued, undefined);
+    delegationLimit(f, 2);
+    assert.equal(await last(), "queued");
+    holds[0]!.resolve();
+    await until(async () => (await f.service.read(first.delegated![0]!.work_id)).work.state === "completed" ||
+      (await native(first.work.work_id)).state === "completed", "one finished");
+    assert.equal(await last(), "queued");
+    holds[1]!.resolve();
+    await until(async () => calls.length === 4 && await last() === "running", "slot refilled");
+    holds[2]!.resolve(); holds[3]!.resolve();
+    await until(async () => await last() === "completed" && (await native(other.work.work_id)).state === "completed", "all four results");
+    assert.equal(f.store.rounds(part("丁")).length, 0);
+    assert.equal(calls.length, 4);
+  } finally { for (const hold of holds) hold.resolve(); await f.close(); }
+});
+
+for (const narrower of [false, true]) {
+  test("native slot: an earlier stop and a narrower grant guard a queued retry " + narrower, { timeout: 60_000 }, async t => {
+    let calls = 0;
+    const f = await delegationFixture(t, [sdkSurvey(() => f.parentBodies.at(-1)!, "fresh"), () => reply(undefined, "已排队核价。")],
+      async () => { calls++; return reply({ name: "ask-user", input: { purpose: "information", why: "核对哪个地区？" } }); }, surveyChild);
+    try {
+      delegationLimit(f, 0);
+      const { work } = await f.service.send({ text: "核对乙", request_id: "native-replay-stop" }, { project_ref: f.project });
+      const id = work.work_id, child = async () => (await f.service.sdkSubtasks.list(id))[0]!;
+      await until(async () => (await f.service.read(id)).rounds[0]?.phase === "completed", "parent finished");
+      const initial = await child();
+      assert.ok(initial.queued && initial.child_run);
+      const caller = { assertCurrent() {}, async beforeEffect() {} };
+      const stop = () => f.service.sdkSubtasks.command(id, initial.parent_run.run_id, initial.subagent_id,
+        { kind: "stop", request_id: "native-initial-stop", child_run: initial.child_run! }, caller);
+      assert.equal((await stop()).state, "applied");
+      await until(async () => (await child()).state === "cancelled", "first attempt stopped");
+      const retry = () => f.service.sdkSubtasks.command(id, initial.parent_run.run_id, initial.subagent_id,
+        { kind: "retry", request_id: "native-retry", child_run: initial.child_run! }, caller);
+      if (narrower) {
+        await replaceDelegation(f, id);
+        await assert.rejects(retry(), { code: "agent.role_execution_exceeded" });
+        assert.equal((await child()).state, "cancelled");
+        assert.equal(f.service.delegations.capacity.reserved("subagent:" + initial.child_run.session_id), false);
+        assert.equal(calls, 0);
+        return;
+      }
+      const again = await retry();
+      assert.equal(again.state, "applied");
+      const next = await child();
+      assert.notEqual(next.child_run!.run_id, initial.child_run.run_id);
+      assert.equal((await stop()).state, "applied");
+      assert.equal(f.service.delegations.capacity.waiting("subagent:" + next.child_run!.session_id), true);
+      assert.equal(calls, 0);
+      delegationLimit(f, 1);
+      const question = await until(async () => (await f.service.sdkSubtasks.questions(f.store.get("web-user", id)))[0], "question from successor");
+      assert.equal(question.child.run_id, next.child_run!.run_id);
+      assert.equal(calls, 1);
+    } finally { await f.close(); }
+  });
+}
+
+for (const action of ["complete", "stop", "stop-restart"] as const) {
+  test("native slot: reply stop keeps a newly queued child and returns its result once " + action, { timeout: 60_000 }, async t => {
+    const stop = action !== "complete";
+    const hold = Promise.withResolvers<void>(), calls: number[] = [];
+    const f = await delegationFixture(t, [sdkSurvey(() => f.parentBodies.at(-1)!, "foreground"),
+      async () => { await hold.promise; return reply(undefined, "已安排核对乙。"); },
+      () => reply(undefined, "查到乙 1280。")], async i => { calls.push(i); return reply(undefined, "乙 1280"); }, surveyChild);
+    try {
+      delegationLimit(f, 0);
+      const { work } = await f.service.send({ text: "核对乙", request_id: "stop-native-reply" }, { project_ref: f.project });
+      const read = () => f.service.read(work.work_id);
+      const child = async () => (await f.service.sdkSubtasks.list(work.work_id))[0]!;
+      await until(() => f.parentBodies.length === 2, "foreground response");
+      if (stop) await f.service.control(work.work_id, { kind: "stop", reply_run_id: (await read()).rounds[0]!.run_id });
+      else await f.service.send({ work_id: work.work_id, text: "这一条由我下轮亲自发", delivery: "after-run", request_id: "manual-after-native" }, {});
+      hold.resolve();
+      if (!stop) await until(async () => (await read()).rounds[0]?.phase === "completed", "parent finished");
+      if (action === "stop-restart") {
+        await f.restartHost();
+        await f.service.notices.attachSchedule();
+      }
+      assert.equal((await child()).queued, true);
+      delegationLimit(f, 1);
+      await until(async () => {
+        const row = await child();
+        if (row.state !== "running") assert.equal(row.state, "completed", JSON.stringify({ row, calls }));
+        return row.state === "completed";
+      }, "native child finished");
+      await until(async () => (await read()).rounds[1]?.phase === "completed", "native result in original conversation");
+      assert.deepEqual(calls, [0]);
+      assert.equal(f.parentBodies.length, 3);
+      assert.ok(f.parentBodies[2]!.includes("乙 1280"));
+      if (!stop) {
+        assert.deepEqual((await read()).queued_inputs?.map(one => one.text), ["这一条由我下轮亲自发"]);
+        assert.ok(!f.parentBodies[2]!.includes("这一条由我下轮亲自发"));
+      }
+    } finally { hold.resolve(); await f.close(); }
+  });
+}
+
+test("native slot: a synchronous result already delivered during mixed dispatch does not start another parent turn", { timeout: 60_000 }, async t => {
+  const slow = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [survey("甲"), sdkSurvey(() => f.parentBodies.at(-1)!, "sync", false),
+    () => reply(undefined, "乙的报价是 1280，甲还在核对。"), () => reply(undefined, "甲乙均已核对。")], async i => {
+    if (i === 0) { await slow.promise; return reply(undefined, "甲 1250"); }
+    return reply(undefined, "乙 1280");
+  }, surveyChild);
+  try {
+    delegationLimit(f, 2);
+    const { work } = await f.service.send({ text: "核对甲乙", request_id: "native-mixed-sync" }, { project_ref: f.project });
+    const read = () => f.service.read(work.work_id);
+    await until(async () => (await read()).rounds[0]?.phase === "completed", "parent got synchronous result");
+    assert.ok(f.parentBodies[2]!.includes("乙 1280"));
+    assert.equal((await read()).delegated![0]!.state, "running");
+    slow.resolve();
+    await until(async () => (await read()).rounds[1]?.phase === "completed", "Work result wakes parent");
+    assert.ok(f.parentBodies[3]!.includes("甲 1250"));
+    assert.equal(f.parentBodies.length, 4);
+  } finally { slow.resolve(); await f.close(); }
+});
+
+for (const mixed of [false, true]) for (const replaced of [false, true]) {
+  test(`native slot: restart with a finished report held at the step gate, mixed=${mixed} replaced=${replaced}`, { timeout: 60_000 }, async t => {
+    const end = Promise.withResolvers<void>();
+    const f = await delegationFixture(t, [sdkSurvey(() => f.parentBodies.at(-1)!, "held-result"), ...(mixed ? [survey("甲")] : []),
+      () => reply(undefined, "我会汇总报价。")], async () => { await end.promise; return reply(undefined, "乙 1280"); }, surveyChild);
+    try {
+      delegationLimit(f, 1);
+      const { work } = await f.service.send({ text: "核对报价", request_id: "sdk-revoke-finished" }, { project_ref: f.project });
+      const id = work.work_id, read = () => f.service.read(id);
+      await until(async () => (await read()).rounds[0]?.phase === "completed", "parent finished");
+      delegationLimit(f, 0);
+      f.store.update("web-user", id, null, { ask_each_step: true });
+      end.resolve();
+      const gate = await until(() => f.store.get("web-user", id).step_gate, "result held at step gate");
+      assert.equal((await f.service.sdkSubtasks.list(id))[0]?.state, "completed");
+      assert.equal(gate.path, mixed ? "hand-back" : "continuation");
+      if (replaced) await replaceDelegation(f, id);
+      await f.restartHost();
+      await f.service.notices.attachSchedule();
+      await f.service.continuations.stepGate.answer(id, gate.id, gate.request_key, "approve");
+      if (!replaced) {
+        await until(async () => (await read()).rounds[1]?.phase === "completed", "original parent received the held result");
+        assert.ok(f.parentBodies.at(-1)!.includes("乙 1280"));
+        await f.restartHost();
+        await f.service.notices.attachSchedule();
+      }
+      const other = await f.service.send({ text: "现在几点？", request_id: "unrelated-foreground" }, { project_ref: f.project });
+      await until(async () => (await f.service.read(other.work.work_id)).rounds[0]?.phase === "completed" && !f.service.delegations.isHandingBack(id), "foreground finished");
+      assert.equal((await read()).rounds.length, replaced ? 1 : 2);
+      assert.ok(!f.store.get("web-user", id).step_gate);
+      assert.equal(f.parentBodies.length, (mixed ? 4 : 3) + (replaced ? 0 : 1));
+    } finally { end.resolve(); await f.close(); }
+  });
+}
+
+test("native slot: mixed step gate still surfaces the pending question after restart", { timeout: 60_000 }, async t => {
+  const ask = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [sdkSurvey(() => f.parentBodies.at(-1)!, "region"), survey("甲"),
+    () => reply(undefined, "正在核对甲乙。"), () => reply(undefined, "需要确认地区。")], async () => {
+    await ask.promise;
+    return reply({ name: "ask-user", input: { purpose: "information", why: "核对哪个地区？" } });
+  }, surveyChild);
+  try {
+    delegationLimit(f, 1);
+    const { work } = await f.service.send({ text: "核对甲乙", request_id: "native-mixed-parked" }, { project_ref: f.project });
+    const id = work.work_id, read = () => f.service.read(id);
+    await until(async () => (await read()).rounds[0]?.phase === "completed", "parent finished");
+    delegationLimit(f, 0);
+    f.store.update("web-user", id, null, { ask_each_step: true });
+    ask.resolve();
+    const gate = await until(() => f.store.get("web-user", id).step_gate, "mixed step gate");
+    await f.restartHost();
+    await f.service.notices.attachSchedule();
+    assert.equal((await read()).delegated![0]!.state, "queued");
+    await f.service.continuations.stepGate.answer(id, gate.id, gate.request_key, "approve");
+    await until(async () => (await read()).rounds[1]?.phase === "completed", "parent considers parked question");
+    assert.equal(f.parentBodies.length, 4);
+    assert.ok(f.parentBodies[3]!.includes("核对哪个地区"));
+    assert.equal((await read()).rounds[1]!.awaiting_input.length, 1);
+  } finally { ask.resolve(); await f.close(); }
+});
+
+for (const fact of [false, true]) {
+  test("native slot: mixed question or result wakes the parent while a Work sibling is held " + fact, { timeout: 60_000 }, async t => {
+    const slow = Promise.withResolvers<void>(), fast = Promise.withResolvers<void>();
+    const f = await delegationFixture(t, [survey("甲"), sdkSurvey(() => f.parentBodies.at(-1)!, "fast"), () => reply(undefined, "正在核对甲乙。"),
+      () => reply(undefined, "先汇报乙。")], async i => {
+      if (i === 0) { await slow.promise; return reply(undefined, "甲 1250"); }
+      await fast.promise;
+      return fact ? reply({ name: "ask-user", input: { purpose: "information", why: "核对哪个地区？" } }) : reply(undefined, "乙 1280");
+    }, surveyChild);
+    try {
+      delegationLimit(f, 1);
+      const { work } = await f.service.send({ text: "核对甲乙", request_id: "native-mixed" }, { project_ref: f.project });
+      const read = () => f.service.read(work.work_id);
+      const child = async () => (await f.service.sdkSubtasks.list(work.work_id))[0]!;
+      await until(async () => (await read()).rounds[0]?.phase === "completed", "parent finished");
+      delegationLimit(f, 2);
+      fast.resolve();
+      await until(async () => fact ? (await f.service.sdkSubtasks.questions(f.store.get("web-user", work.work_id))).length : (await child()).state === "completed", "fast child returned");
+      await until(async () => (await read()).rounds[1]?.phase === "completed", "first native handback");
+      assert.ok(f.parentBodies[3]!.includes(fact ? "核对哪个地区" : "乙 1280"));
+      if (fact) {
+        const shown = (await read()).rounds[1]!.awaiting_input;
+        assert.equal(shown.length, 1);
+        assert.equal(shown[0]!.delegated_from?.run_id, (await child()).child_run!.run_id);
+      }
+      assert.equal((await read()).delegated![0]?.state, "running");
+      slow.resolve();
+      await until(async () => (await read()).rounds[2]?.phase === "completed", "second Work handback");
+      assert.equal(f.parentBodies.length, 5);
+      assert.ok(f.parentBodies[4]!.includes("甲 1250"));
+    } finally { slow.resolve(); fast.resolve(); await f.close(); }
+  });
+}
+
+for (const action of ["release", "cancel", "replace", "cancel-before-restart"] as const) {
+  test("native slot: held dispatch survives restart and rechecks authority before " + action, { timeout: 60_000 }, async t => {
+    const calls: number[] = [];
+    const f = await delegationFixture(t, [sdkSurvey(() => f.parentBodies.at(-1)!, "restart"), () => reply(undefined, "已安排核价。")],
+      async num => { calls.push(num); return reply(undefined, "乙 1280"); }, surveyChild);
+    try {
+      delegationLimit(f, 0);
+      const { work } = await f.service.send({ text: "核对乙", request_id: "native-restart-" + action }, { project_ref: f.project });
+      const child = async () => (await f.service.sdkSubtasks.list(work.work_id))[0]!;
+      await until(async () => (await f.service.read(work.work_id)).rounds[0]?.phase === "completed", "dispatch returned");
+      const initial = await child();
+      assert.equal(initial.queued, true);
+      const stop = async () => {
+        const outcome = await f.service.sdkSubtasks.command(work.work_id, initial.parent_run.run_id, initial.subagent_id,
+          { kind: "stop", request_id: "stop-native-" + action, child_run: initial.child_run! }, { assertCurrent() {}, async beforeEffect() {} });
+        assert.equal(outcome.state, "applied");
+      };
+      if (action === "cancel-before-restart") await stop();
+      if (action === "replace") await replaceDelegation(f, work.work_id);
+      await f.restartHost();
+      await f.service.notices.attachSchedule();
+      await f.service.notices.attachSchedule();
+      assert.deepEqual(calls, []);
+      const restored = await child();
+      assert.deepEqual(restored.child_run, initial.child_run);
+      if (action !== "cancel-before-restart") assert.equal(restored.queued, true);
+      if (action === "cancel") await stop();
+      delegationLimit(f, 1);
+      if (action === "release") {
+        await until(async () => (await child()).state === "completed", "recovered native child");
+        assert.equal((await child()).budget?.attempt, 1);
+        assert.deepEqual(calls, [0]);
+        await until(async () => (await f.service.read(work.work_id)).rounds[1]?.phase === "completed", "recovered result reaches parent");
+        assert.equal(f.parentBodies.length, 3);
+        assert.ok(f.parentBodies[2]!.includes("乙 1280"));
+      } else {
+        await until(() => !f.service.delegations.capacity.reserved("subagent:" + initial.child_run!.session_id), "no held capacity");
+        if (action === "replace") {
+          await until(async () => (await child()).queue_unconfirmed, "revoked reservation cannot run");
+          assert.equal((await child()).state, "reconcile-required");
+          assert.equal((await child()).queued, undefined);
+          await stop();
+        }
+        assert.equal((await child()).state, "cancelled");
+        assert.deepEqual(calls, []);
+      }
+    } finally { await f.close(); }
+  });
+}
+
+for (const source of ["known", "missing", "missing-restart", "personal", "parked", "revoked"] as const) {
+  test("native slot: scoped question releases capacity and only facts can go back from the parent " + source, { timeout: 60_000 }, async t => {
+    const ask = Promise.withResolvers<void>();
+    const restart = source === "parked" || source === "revoked";
+    const calls: number[] = [];
+    let pending: { work_id: string; information: { pending_id: string } } | undefined;
+    const f = await delegationFixture(t, [sdkSurvey(() => f.parentBodies.at(-1)!, "quote"), () => reply(undefined, "我会核对报价和适用范围。"),
+      () => {
+        pending = roundMaterial(f.parentBodies.at(-1)!, "handed-back")?.results[0];
+        if ((source === "known" || restart) && pending) return reply({ name: "follow-up-delegated-work", input: {
+          work_id: pending.work_id, pending_id: pending.information.pending_id, facts: ["华东"] } });
+        return reply(undefined, "还需要你确认。");
+      }, () => reply(undefined, "已补充华东。"), () => reply(undefined, "已核对，华东报价 1280。")],
+    async num => {
+      calls.push(num);
+      if (num === 0) { await ask.promise; return reply({ name: "ask-user", input: source === "personal"
+        ? { why: "是否购买？" } : { purpose: "information", why: "核对哪个地区？" } }); }
+      return reply(undefined, "华东报价 1280");
+    }, surveyChild);
+    try {
+      delegationLimit(f, 1);
+      const { work } = await f.service.send({ text: source === "known" || restart ? "核查华东的报价" : "核查乙的报价", request_id: "sdk-ask-" + source }, { project_ref: f.project });
+      await until(async () => (await f.service.read(work.work_id)).rounds[0]?.phase === "completed" && calls.length === 1, "initial parent complete");
+      delegationLimit(f, 0);
+      if (restart) f.store.update("web-user", work.work_id, null, { ask_each_step: true });
+      ask.resolve();
+      const child = async () => (await f.service.sdkSubtasks.list(work.work_id))[0]!;
+      if (restart) {
+        const gate = await until(() => f.store.get("web-user", work.work_id).step_gate, "native step gate");
+        if (source === "revoked") await replaceDelegation(f, work.work_id);
+        await f.restartHost();
+        await f.service.notices.attachSchedule();
+        const saved = await child(), held = f.store.get("web-user", work.work_id);
+        const q = (await f.service.sdkSubtasks.read(work.work_id, saved.parent_run.run_id, saved.subagent_id)).conversation.questions;
+        assert.equal(q.length, 1);
+        assert.ok(q[0]?.parked && q[0].answerable);
+        assert.equal((await f.service.delegations.childSlot(held, saved.child_run!.session_id, () => {})).reservation
+          === await f.adapter.subagents!.admission!(saved.parent_run, saved.child_run!), source !== "revoked");
+        if (source === "revoked") {
+          assert.equal((await f.service.sdkSubtasks.questions(f.store.get("web-user", work.work_id))).length, 0);
+          assert.deepEqual(calls, [0]);
+          return;
+        }
+        await f.service.continuations.stepGate.answer(work.work_id, gate.id, gate.request_key, "approve");
+      }
+      const view = await until(async () => {
+        const result = await f.service.read(work.work_id);
+        assert.notEqual(result.rounds[1]?.phase, "failed");
+        return result.rounds[1]?.phase === "completed" ? result : undefined;
+      }, "parent handles original child question");
+      assert.equal(Boolean(pending), source !== "personal");
+      assert.deepEqual(calls, [0]);
+      const shown = view.rounds.at(-1)!.awaiting_input;
+      if (source === "personal") {
+        assert.equal((await f.service.sdkSubtasks.read(work.work_id, (await child()).parent_run.run_id, (await child()).subagent_id)).conversation.questions.length, 1);
+        return;
+      }
+      assert.equal(pending!.work_id, (await child()).subagent_id);
+      if (source === "missing" || source === "missing-restart") {
+        if (source === "missing-restart") {
+          await f.restartHost();
+          await f.service.notices.attachSchedule();
+          const restored = await f.service.read(work.work_id);
+          assert.equal(restored.rounds.at(-1)!.awaiting_input[0]?.pending_id, pending!.information.pending_id);
+        }
+        assert.equal(shown[0]?.pending_id, pending!.information.pending_id);
+        assert.equal(shown.length, 1);
+        const input = { ...shown[0]!.delegated_from!, pending_id: shown[0]!.pending_id, pending_revision: shown[0]!.pending_revision, text: "华东" };
+        const caller = { assertCurrent() {}, async beforeEffect() {} };
+        const answer = () => f.service.sdkSubtasks.answerFromChat(work.work_id, input, caller);
+        await answer();
+        await assert.rejects(answer(), { code: "assistant.stale" });
+      } else assert.equal(shown.length, 0);
+      assert.ok((await child()).queued);
+      assert.ok(f.service.delegations.capacity.waiting("subagent:" + (await child()).child_run!.session_id));
+      delegationLimit(f, 1);
+      await until(async () => (await child()).state === "completed", "native answer consumed");
+      assert.deepEqual(calls, [0, 1]);
+    } finally { ask.resolve(); await f.close(); }
+  });
+}
+
+test("W2-18-A4-LIMITS-01 five real assignments across projects share slots and refill in order after a stop and live budget changes", { timeout: 60_000 }, async t => {
+  const holds = Array.from({ length: 5 }, () => Promise.withResolvers<void>());
+  const calls: number[] = [];
+  const f = await delegationFixture(t, [
+    survey("甲"), survey("乙"), () => reply(undefined, "正在核查甲乙。"),
+    survey("丙"), survey("丁"), survey("戊"), () => reply(undefined, "丙丁戊正在等空位。"),
+  ], async index => { calls.push(index); await holds[index]!.promise; return reply(undefined, "调研完成"); });
+  try {
+    delegationLimit(f, 2);
+    const send = async (key: string, project_ref: typeof f.project, count: number) => {
+      const sent = await f.service.send({ text: "调研" + key, request_id: "req-budget-" + key }, { project_ref });
+      return until(async () => {
+        const view = await f.service.read(sent.work.work_id);
+        return view.delegated?.length === count && view.work.state === "completed" ? view : undefined;
+      }, "parent returned while children are busy");
+    };
+    const first = await send("first", f.project, 2);
+    await until(() => calls.length === 2, "two slots in use");
+    const second = await send("second", { project_id: "second", storage_key: "memory:second" }, 3);
+    const id = (title: string) => [...first.delegated!, ...second.delegated!].find(row => row.title === title)!.work_id;
+    const state = async (title: string) => (await f.service.read(id(title))).work.state;
+    assert.deepEqual(second.delegated!.map(item => item.state), ["queued", "queued", "queued"]);
+    assert.deepEqual(f.store.pendingDelegations("web-user").map(item => item.title), ["丙", "丁", "戊"]);
+    assert.equal(calls.length, 2);
+    assert.equal(f.store.get("web-user", id("丙")).scope.project_id, "second");
+    await assert.rejects(f.service.delegation(f.store.get("web-user", first.work.work_id))!.stop(id("丙")), { code: "assistant.scope" });
+    await f.service.control(id("丁"), { kind: "stop" });
+    assert.equal(await state("丁"), "stopped");
+    delegationLimit(f, 3);
+    await until(async () => calls.length === 3 && await state("丙") === "running", "oldest eligible work started after increase");
+    assert.equal(await state("戊"), "queued");
+    delegationLimit(f, 2);
+    assert.deepEqual(await Promise.all(["甲", "乙", "丙"].map(state)), ["running", "running", "running"]);
+    holds[0]!.resolve();
+    await until(async () => await state("甲") === "completed", "first finished");
+    assert.equal(await state("戊"), "queued");
+    holds[1]!.resolve();
+    await until(async () => calls.length === 4 && await state("戊") === "running", "free slot refilled");
+    assert.equal(f.store.rounds(id("丁")).length, 0);
+    assert.equal(f.store.pendingDelegations("web-user").length, 0);
+    holds[2]!.resolve(); holds[3]!.resolve();
+    await until(async () => await state("丙") === "completed" && await state("戊") === "completed", "all finished");
+    assert.equal(calls.length, 4);
+  } finally { for (const held of holds) held.resolve(); await f.close(); }
+});
+
+test("queued work survives a Host restart and duplicate attachment, without starting at zero or after cancellation", { timeout: 60_000 }, async t => {
+  let starts = 0;
+  const f = await delegationFixture(t, [survey("甲"), survey("乙"), () => reply(undefined, "排队等空位。")],
+    async () => { starts++; return reply(undefined, "唯一交付"); });
+  try {
+    delegationLimit(f, 0);
+    const parent = (await f.service.send({ text: "调研两个对象", request_id: "req-budget-reopen" }, { project_ref: f.project })).work.work_id;
+    await until(async () => (await f.service.read(parent)).work.state === "completed" && f.store.pendingDelegations("web-user").length === 2, "queued");
+    const [first, second] = f.store.pendingDelegations("web-user");
+    await f.service.delegation(f.store.get("web-user", parent))!.stop(first!.work_id);
+    await f.restartHost();
+    await f.service.notices.attachSchedule();
+    await f.service.notices.attachSchedule();
+    assert.equal(starts, 0);
+    assert.equal((await f.service.read(second!.work_id)).work.state, "queued");
+    delegationLimit(f, 1);
+    await until(async () => (await f.service.read(second!.work_id)).work.state === "completed", "restored assignment delivered");
+    assert.equal(starts, 1);
+    assert.equal(f.store.rounds(first!.work_id).length, 0);
+    assert.equal(f.store.rounds(second!.work_id).length, 1);
+    assert.equal(f.store.pendingDelegations("web-user").length, 0);
+  } finally { await f.close(); }
+});
+
+test("two conversations compete for the same last slot before either model returns", { timeout: 60_000 }, async t => {
+  const both = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let calls = 0, live = 0, peak = 0;
+  const f = await delegationFixture(t, [
+    async () => { await both.promise; return survey("甲")(); },
+    () => { both.resolve(); return survey("乙")(); },
+  ], async () => {
+    calls++;
+    peak = Math.max(peak, ++live);
+    await release.promise;
+    live--;
+    return reply(undefined, "独立调研完成");
+  });
+  try {
+    delegationLimit(f, 1);
+    const sent = await Promise.all(["first", "second"].map(key => f.service.send({ text: key, request_id: "req-race-" + key },
+      { project_ref: { project_id: key, storage_key: "memory:" + key } })));
+    const parents = () => Promise.all(sent.map(item => f.service.read(item.work.work_id)));
+    await until(async () => calls === 1 && (await parents()).every(view => view.work.state === "completed" && view.delegated?.length === 1), "both accepted");
+    assert.deepEqual((await parents()).map(view => view.delegated![0]!.state).sort(), ["queued", "running"]);
+    release.resolve();
+    await until(async () => (await parents()).every(view => view.delegated?.[0]?.state === "completed" && view.rounds.length === 2 && view.work.state === "completed"), "both reports");
+    assert.deepEqual([calls, peak], [2, 1]);
+  } finally { both.resolve(); release.resolve(); await f.close(); }
+});
+
+for (const reason of ["parent", "child", "unknown", "committed"] as const) test(`queued recovery checks the original authority and Send before dispatch (${reason})`, { timeout: 60_000 }, async t => {
+  let calls = 0;
+  const f = await delegationFixture(t, [survey("甲"), () => reply(undefined, "排队中。")], async () => { calls++; return reply(undefined, "完成"); });
+  try {
+    delegationLimit(f, 0);
+    const parent = (await f.service.send({ text: "调研", request_id: "req-recover-" + reason }, { project_ref: f.project })).work.work_id;
+    await until(async () => (await f.service.read(parent)).work.state === "completed" && f.store.pendingDelegations("web-user").length, "queued");
+    const original = f.store.pendingDelegations("web-user")[0]!, child = original.work_id;
+    const pending = original.pending_delegation!;
+    if (reason === "committed") {
+      delegationLimit(f, 1);
+      await until(async () => (await f.service.read(parent)).work.state === "completed" && f.store.rounds(parent).length === 2, "report");
+      // Simulate interruption after the Send committed but before its pending input was removed.
+      f.store.update("web-user", child, null, { pending_delegation: pending });
+    } else if (reason === "unknown") {
+      const claim = f.store.requests.claimRequest("web-user", "delegated-" + pending.node_id.replaceAll(".", "-"), child);
+      assert.ok(claim.claimed);
+    } else {
+      await replaceDelegation(f, reason === "parent" ? parent : child);
+    }
+    delegationLimit(f, 0);
+    const before = f.store.get("web-user", child), notices = f.store.openNotices("web-user");
+    await f.restartHost();
+    await f.service.notices.attachSchedule();
+    if (reason === "parent" || reason === "child") delegationLimit(f, 1);
+    if (reason === "committed") {
+      await until(() => !f.store.pendingDelegations("web-user").length, "existing attempt reconciled");
+      assert.equal(calls, 1);
+      assert.equal(f.store.rounds(child).length, 1);
+      assert.equal(f.store.rounds(parent).length, 2);
+    } else {
+      await until(async () => (await f.service.read(child)).work.state === "needs-check", "uncertain assignment stopped");
+      assert.deepEqual(f.store.get("web-user", child), before);
+      assert.equal(calls, 0);
+      assert.equal(f.store.rounds(child).length, 0);
+      const step = (await f.adapter.collaboration!.boards!.read(original.delegated_by!.taskboard_id)).find(cell => cell.node_id === pending.node_id)!;
+      assert.equal(step.state, "ready");
+      assert.ok(!step.attempted);
+    }
+    assert.deepEqual(f.store.openNotices("web-user"), notices);
+  } finally { await f.close(); }
+});
+
+// The person stops the work at the moment its queued part starts, or after a start whose outcome was lost. Either way the part
+// may already have run, which is no reason to refuse: the stop ends what runs, and the assignment is never sent a second time.
+for (const start of ["accepted", "lost"] as const) test(`a queued part that may have started never keeps its work from being stopped and put away (${start})`, { timeout: 60_000 }, async t => {
+  let calls = 0;
+  const f = await delegationFixture(t, [survey("甲"), () => reply(undefined, "排队中。")], async (_round, signal) => {
+    calls++;
+    return new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  });
+  try {
+    delegationLimit(f, 0);
+    const parent = (await f.service.send({ text: "调研", request_id: "req-stop-start-" + start }, { project_ref: f.project })).work.work_id;
+    await until(async () => (await f.service.read(parent)).work.state === "completed" && f.store.pendingDelegations("web-user").length, "queued");
+    const queued = f.store.pendingDelegations("web-user")[0]!, child = queued.work_id;
+    if (start === "accepted") {
+      const stopping = Promise.withResolvers<unknown>();
+      const dispatch = f.service.dispatcher.dispatch;
+      t.mock.method(f.service.dispatcher, "dispatch", async (...args: Parameters<typeof dispatch>) => {
+        const result = await dispatch.apply(f.service.dispatcher, args);
+        if (args[0].work_id === child) {
+          stopping.resolve(f.service.control(parent, { kind: "stop" }));
+          await until(() => { try { f.store.permissionTransitions.assertWorkPermissionTransitionFree(child); return false; } catch { return true; } }, "the stop holds the work");
+        }
+        return result;
+      });
+      delegationLimit(f, 1);
+      await stopping.promise;
+    } else {
+      assert.ok(f.store.requests.claimRequest("web-user", "delegated-" + queued.pending_delegation!.node_id.replaceAll(".", "-"), child).claimed);
+      await f.restartHost();
+      await f.service.notices.attachSchedule();
+      await until(async () => (await f.service.read(child)).work.state === "needs-check", "an uncertain start is shown");
+      await f.service.control(parent, { kind: "stop" });
+    }
+    await until(async () => (await f.service.read(child)).work.state === "stopped", "the part is stopped");
+    assert.equal(f.store.get("web-user", child).pending_delegation, undefined);
+    delegationLimit(f, 2);
+    await f.service.archive(parent, true);
+    assert.equal(f.store.get("web-user", parent).archived, true);
+    assert.equal(calls, start === "accepted" ? calls : 0, "a lost start is not repeated");
+    assert.ok(calls <= 1);
+  } finally { await f.close(); }
+});
+
+test("putting a finished sub-task away does not end the reply that is reporting its result", { timeout: 60_000 }, async t => {
+  const reporting = Promise.withResolvers<void>(), archived = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [survey("甲"), () => reply(undefined, "已派出。"),
+    async () => { reporting.resolve(); await archived.promise; return reply({ name: "check-delegated-work", input: {} }); },
+    () => reply(undefined, "甲的结论可用。")], async () => reply(undefined, "甲的数据。"));
+  try {
+    const parent = (await f.service.send({ text: "调研", request_id: "req-archive-reported" }, { project_ref: f.project })).work.work_id;
+    await reporting.promise;
+    await f.service.archive((await f.service.read(parent)).delegated![0]!.work_id, true);
+    archived.resolve();
+    const view = await until(async () => { const now = await f.service.read(parent); return now.rounds.length === 2 && ["completed", "failed"].includes(now.work.state) ? now : undefined; }, "the report");
+    assert.equal(view.work.state, "completed");
+    assert.match(view.rounds[1]!.turns.map(turn => turn.text).join("\n"), /甲的结论可用/);
+  } finally { archived.resolve(); await f.close(); }
+});
+
+for (const stage of ["before-material", "unreadable", "after-material", "starting"] as const) test(`a child settles while the previous return is being prepared (${stage})`, { timeout: 30_000 }, async t => {
+  const signals = Array.from({ length: stage === "before-material" ? 3 : 2 }, () => Promise.withResolvers<void>());
+  const blocked = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [
+    ...signals.map((_, i) => survey("区域" + i)), () => reply(undefined, "分区核实。"),
+    async () => { await answer.promise; return reply(undefined, "已核实首批数据。"); }, () => reply(undefined, "已核实剩余数据。"),
+  ], async index => { await signals[index]!.promise; return reply(undefined, "数据" + index); });
+  try {
+    const id = (await f.service.send({ text: "分区调研", request_id: "req-overlap-" + stage }, { project_ref: f.project })).work.work_id;
+    const read = () => f.service.read(id);
+    await until(async () => { const v = await read(); return v.work.state === "completed" && v.delegated?.filter(c => c.state === "running").length === signals.length; }, "children running");
+    const hold = async () => { blocked.resolve(); await proceed.promise; };
+    if (stage === "starting") {
+      const summary = f.service.reads.summary.bind(f.service.reads);
+      t.mock.method(f.service.reads, "summary", async (...args: Parameters<typeof summary>) => {
+        if (args[0].work_id === id && f.store.rounds(id).length === 2) await hold();
+        return summary(...args);
+      });
+    } else {
+      const material = f.service.delegations.material.bind(f.service.delegations);
+      t.mock.method(f.service.delegations, "material", async (...args: Parameters<typeof material>) => {
+        if (args[0].work_id === id && (stage === "before-material" || stage === "unreadable")) await hold();
+        const result = await material(...args);
+        if (args[0].work_id === id && stage === "after-material") await hold();
+        return result;
+      });
+    }
+    const board = f.store.get("web-user", id).taskboard_id!;
+    const done = async (count: number) => (await f.adapter.collaboration!.boards!.read(board))
+      .filter(cell => cell.parent === "work" && cell.state === "succeeded" && cell.ended_at).length === count;
+    signals[0]!.resolve();
+    await blocked.promise;
+    signals[1]!.resolve();
+    await until(() => done(2), "second result ready");
+    if (stage === "unreadable") {
+      const original = f.service.reads.assistantPart.bind(f.service.reads);
+      let failed = false;
+      t.mock.method(f.service.reads, "assistantPart", async (...args: Parameters<typeof original>) => {
+        if (!failed && args[0].title === "区域1") { failed = true; throw new Error("Reply temporarily unavailable"); }
+        return original(...args);
+      });
+    }
+    answer.resolve();
+    if (stage === "starting") await until(async () => (await read()).rounds[1]?.phase === "completed", "return finished before Send receipt");
+    proceed.resolve();
+    if (signals[2]) {
+      await until(async () => (await read()).rounds[1]?.phase === "completed", "combined round");
+      signals[2].resolve();
+    }
+    await until(async () => (await read()).rounds[2]?.phase === "completed", "remaining round");
+    const returned = (round: number) => roundMaterial(f.parentBodies[signals.length + round]!, "handed-back").results
+      .map((row: { delegate_reply: string }) => row.delegate_reply).sort();
+    assert.deepEqual(returned(1), signals[2] ? ["数据0", "数据1"] : stage === "unreadable" ? ["数据0", undefined] : ["数据0"]);
+    assert.deepEqual(returned(2), [signals[2] ? "数据2" : "数据1"]);
+    await f.restartHost();
+    await f.service.notices.attachSchedule();
+    assert.equal(f.store.rounds(id).length, 3);
+    assert.equal(f.parentBodies.length, signals.length + 3);
+  } finally { for (const signal of signals) signal.resolve(); proceed.resolve(); answer.resolve(); await f.close(); }
+});
+
+test("a second result arriving across a tool during the first hand-back is reported exactly once", { timeout: 60_000 }, async t => {
+  const a = Promise.withResolvers<void>(), b = Promise.withResolvers<void>(), tool = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [
+    survey("华东"), survey("华北"), () => reply(undefined, "分两地核实。"),
+    async () => { tool.resolve(); await proceed.promise; return reply({ name: "context-remaining", input: {} }); },
+    () => reply(undefined, "华东已核实。"), () => reply(undefined, "华北也核实了。"),
+  ], async index => { await (index ? b : a).promise; return reply(undefined, index ? "华北样本" : "华东样本"); });
+  try {
+    const id = (await f.service.send({ text: "两地调研", request_id: "req-concurrent-results" }, { project_ref: f.project })).work.work_id;
+    await until(async () => (await f.service.read(id)).work.state === "completed" && f.store.rounds(id).length === 1, "initial turn");
+    a.resolve();
+    await until(() => f.parentBodies.length === 4, "first result");
+    await tool.promise;
+    b.resolve();
+    await until(async () => (await f.service.read(id)).delegated?.every(child => child.state === "completed"), "both complete");
+    proceed.resolve();
+    await until(async () => (await f.service.read(id)).work.state === "completed" && f.store.rounds(id).length === 3, "second result");
+    const results = (index: number) => roundMaterial(f.parentBodies[index]!, "handed-back").results.map((item: { delegate_reply: string }) => item.delegate_reply);
+    assert.deepEqual(results(3), ["华东样本"]);
+    assert.deepEqual(results(5), ["华北样本"]);
+    assert.equal(f.parentBodies.length, 6);
+    assert.deepEqual(f.store.rounds(id).map(row => row.written_by), [undefined, "host", "host"]);
+  } finally { a.resolve(); b.resolve(); proceed.resolve(); await f.close(); }
+});
+
+test("a later foreground turn that explicitly read this result does not receive a duplicate report", { timeout: 60_000 }, async t => {
+  const release = Promise.withResolvers<void>(), checking = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [
+    survey("华东"), () => reply(undefined, "调研中。"),
+    () => { checking.resolve(); return reply({ name: "check-delegated-work", input: { wait_seconds: 20 } }); },
+    () => reply(undefined, "华东二十份。"),
+  ], async () => { await release.promise; return reply(undefined, "华东二十份。"); });
+  try {
+    const id = (await f.service.send({ text: "调查华东", request_id: "req-read-later" }, { project_ref: f.project })).work.work_id;
+    await until(async () => (await f.service.read(id)).work.state === "completed", "initial turn");
+    await f.service.send({ work_id: id, text: "现在进展如何？", request_id: "req-check-later" }, {});
+    await checking.promise;
+    release.resolve();
+    await until(async () => (await f.service.read(id)).work.state === "completed" && (await rootOf(f, id)).continuation?.state === "started", "result read");
+    assert.ok(f.parentBodies[3]!.includes("华东二十份"));
+    await f.restartHost();
+    await f.service.notices.attachSchedule();
+    assert.equal((await f.service.read(id)).rounds.length, 2);
+    assert.equal(f.parentBodies.length, 4);
+  } finally { release.resolve(); await f.close(); }
+});
+
+test("an unavailable status read cannot consume the child's eventual text result", { timeout: 60_000 }, async t => {
+  const release = Promise.withResolvers<void>(), held = Promise.withResolvers<void>(), check = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [
+    survey("华东"), () => reply(undefined, "已派出。"),
+    async () => { held.resolve(); await check.promise; return reply({ name: "check-delegated-work", input: { wait_seconds: 0 } }); },
+    () => reply(undefined, "还要核实结果。"), () => reply(undefined, "收到原始数据。"),
+  ], async () => { await release.promise; return reply(undefined, "原始样本二十份"); });
+  try {
+    const id = (await f.service.send({ text: "调查华东", request_id: "req-read-unavailable" }, { project_ref: f.project })).work.work_id;
+    const child = await until(async () => { const view = await f.service.read(id); return view.work.state === "completed" ? view.delegated?.[0]?.work_id : undefined; });
+    await f.service.send({ work_id: id, text: "进展如何？", request_id: "req-unavailable-status" }, {});
+    await held.promise;
+    release.resolve();
+    await until(async () => (await f.service.read(child)).work.state === "completed", "child ready");
+    const read = f.service.reads.assistantPart.bind(f.service.reads);
+    let failed = false;
+    t.mock.method(f.service.reads, "assistantPart", async (...args: Parameters<typeof read>) => {
+      if (!failed && args[0].work_id === child) { failed = true; throw new Error("Result storage unavailable"); }
+      return read(...args);
+    });
+    check.resolve();
+    await until(async () => f.parentBodies.length === 5 && (await f.service.read(id)).work.state === "completed", "result after failed read");
+    assert.ok(failed);
+    assert.ok(f.parentBodies[3]!.includes("needs-check"));
+    assert.ok(!f.parentBodies[3]!.includes("原始样本二十份"));
+    assert.equal(roundMaterial(f.parentBodies[4]!, "handed-back").results[0].delegate_reply, "原始样本二十份");
+    assert.equal(f.store.rounds(id).length, 3);
+  } finally { release.resolve(); check.resolve(); await f.close(); }
+});
+
+for (const target of ["child", "parent"]) test("a replaced issuer grant cannot record a late stop of the old assignment via " + target, { timeout: 60_000 }, async t => {
+  const running = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [survey("华东"), () => reply(undefined, "核对后会给你结论。")],
+    async (_round, signal) => {
+      running.resolve();
+      await Promise.race([finish.promise, new Promise<void>(resolve => signal?.addEventListener("abort", () => resolve(), { once: true }))]);
+      return reply(undefined, "原授权的晚到结果。");
+    });
+  try {
+    const id = (await f.service.send({ text: "调研华东", request_id: "req-old-issuer-" + target }, { project_ref: f.project })).work.work_id;
+    await running.promise;
+    const child = await until(async () => { const view = await f.service.read(id); return view.work.state === "completed" ? view.delegated?.[0]?.work_id : undefined; });
+    const board = f.store.get("web-user", id).taskboard_id!;
+    const parts = async () => (await f.adapter.collaboration!.boards!.read(board)).filter(cell => cell.parent === "work");
+    const before = await parts();
+    assert.equal(before[0]?.state, "running");
+    await replaceDelegation(f, id);
+    await f.service.control(target === "child" ? child : id, { kind: "stop" });
+    await until(async () => (await f.service.read(child)).work.state === "stopped", "old child stopped");
+    await f.service.subtaskReports.idle();
+    assert.deepEqual(await parts(), before);
+    assert.equal(f.store.rounds(id).length, 1);
+    finish.resolve();
+    await f.restartHost();
+    assert.equal(await f.service.notices.attachSchedule(), true);
+    const [restored] = await parts();
+    assert.ok(restored);
+    assert.equal(restored.ended_at, undefined);
+    assert.equal(f.store.rounds(id).length, 1);
+  } finally { finish.resolve(); await f.close(); }
+});
+
+test("a second result read while the status snapshot is in flight carries its own delivery receipt", { timeout: 20_000 }, async t => {
+  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>(), checking = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [
+    survey("甲"), survey("乙"), () => reply({ name: "check-delegated-work", input: { wait_seconds: 50 } }),
+    () => reply(undefined, "两份核价都已完成。"),
+  ], async index => { await (index ? second : first).promise; return reply(undefined, index ? "核价乙" : "核价甲"); });
+  const delegation = f.service.delegation.bind(f.service);
+  t.mock.method(f.service, "delegation", (...args: Parameters<typeof delegation>) => {
+    const original = delegation(...args);
+    return original && { ...original, status: (...input: Parameters<typeof original.status>) => {
+      checking.resolve(); return original.status(...input);
+    } };
+  });
+  try {
+    const id = (await f.service.send({ text: "核价", request_id: "req-status-overlap" }, { project_ref: f.project })).work.work_id;
+    await checking.promise;
+    const board = f.store.get("web-user", id).taskboard_id!;
+    const done = async () => (await f.adapter.collaboration!.boards!.read(board)).filter(cell => cell.parent === "work" && cell.state === "succeeded");
+    const stateFor = f.service.reads.stateFor.bind(f.service.reads);
+    let crossed = false;
+    t.mock.method(f.service.reads, "stateFor", async (...args: Parameters<typeof stateFor>) => {
+      if (!crossed && args[1].title === "乙" && !args[2] && (await done()).length === 1) {
+        crossed = true;
+        second.resolve();
+        await until(async () => (await done()).length === 2, "second result while reading status");
+      }
+      return stateFor(...args);
+    });
+    first.resolve();
+    await until(async () => f.parentBodies.length >= 4 && (await f.service.read(id)).work.state === "completed", "both results read");
+    assert.ok(crossed);
+    const body = f.parentBodies[3]!;
+    for (const cell of await done()) assert.ok(cell.attempt_run && body.includes(cell.attempt_run));
+    assert.ok(body.includes("核价甲") && body.includes("核价乙"));
+    await f.restartHost();
+    await f.service.notices.attachSchedule();
+    assert.equal(f.parentBodies.length, 4);
+    assert.equal(f.store.rounds(id).length, 1);
+  } finally { first.resolve(); second.resolve(); await f.close(); }
+});
+
+test("a status wait yields the first returned result and the remaining child later wakes the parent once", { timeout: 20_000 }, async t => {
+  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>(), checking = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [
+    survey("华东"), survey("华北"),
+    () => reply({ name: "check-delegated-work", input: { wait_seconds: 50 } }),
+    () => reply(undefined, "第一份已核实。"), () => reply(undefined, "第二份已核实。"),
+  ], async index => { await (index ? second : first).promise; return reply(undefined, index ? "第二份样本" : "第一份样本"); });
+  const delegation = f.service.delegation.bind(f.service);
+  t.mock.method(f.service, "delegation", (...args: Parameters<typeof delegation>) => {
+    const original = delegation(...args);
+    return original && { ...original, status: (...input: Parameters<typeof original.status>) => {
+      const result = original.status(...input);
+      checking.resolve();
+      return result;
+    } };
+  });
+  try {
+    const id = (await f.service.send({ text: "两地调研", request_id: "req-first-return" }, { project_ref: f.project })).work.work_id;
+    await checking.promise;
+    first.resolve();
+    await until(async () => (await f.service.read(id)).work.state === "completed", "parent returned with one result");
+    assert.ok(f.parentBodies[3]?.includes("第一份样本"));
+    assert.equal(f.store.rounds(id).length, 1);
+    second.resolve();
+    await until(async () => f.store.rounds(id).length === 2 && (await f.service.read(id)).work.state === "completed", "remaining result");
+    assert.deepEqual(roundMaterial(f.parentBodies[4]!, "handed-back").results.map((row: { delegate_reply: string }) => row.delegate_reply), ["第二份样本"]);
+    await f.restartHost();
+    await f.service.notices.attachSchedule();
+    assert.equal(f.store.rounds(id).length, 2);
+    assert.equal(f.parentBodies.length, 5);
+  } finally { first.resolve(); second.resolve(); await f.close(); }
+});
+
+test("a status wait yields to a queued assignment or its pending question before the step ends", { timeout: 20_000 }, async t => {
+  const ask = Promise.withResolvers<void>(), executing = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [survey("核价"), () => reply(undefined, "等核实后再汇报。")], async () => {
+    executing.resolve();
+    await ask.promise;
+    return reply({ name: "ask-user", input: { purpose: "information", why: "送货地区是哪里？" } });
+  });
+  try {
+    delegationLimit(f, 0);
+    const id = (await f.service.send({ text: "核价，送货地区华东", request_id: "req-status-question" }, { project_ref: f.project })).work.work_id;
+    const child = await until(async () => { const v = await f.service.read(id); return v.work.state === "completed" ? v.delegated?.[0] : undefined; });
+    f.store.update("web-user", id, null, { ask_each_step: true });
+    const delegate = f.service.delegation(f.store.get("web-user", id))!;
+    const status = () => delegate.status({ work_ids: [child.work_id], wait_ms: 50_000 }, t.signal);
+    assert.equal((await status())[0]?.state, "queued");
+    delegationLimit(f, 1);
+    await executing.promise;
+    const inspecting = Promise.withResolvers<void>(), original = f.service.reads.stateFor.bind(f.service.reads);
+    t.mock.method(f.service.reads, "stateFor", async (...args: Parameters<typeof original>) => {
+      const state = await original(...args);
+      if (args[1].work_id === child.work_id && state === "running") inspecting.resolve();
+      return state;
+    });
+    const checking = status();
+    await inspecting.promise;
+    ask.resolve();
+    const [pending] = await checking;
+    assert.equal(pending?.state, "waiting-input");
+    assert.ok(pending.information?.pending_id);
+    const [again] = await status();
+    assert.equal(again?.information?.pending_id, pending.information.pending_id);
+    assert.equal(f.store.rounds(id).length, 1);
+  } finally { ask.resolve(); await f.close(); }
+});
+
+test("stopping one foreground reply preserves a running assignment and its automatic result", { timeout: 60_000 }, async t => {
+  const release = Promise.withResolvers<void>(), speaking = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [survey("华东"), () => reply(undefined, "核对后会给你结论。"),
+    async () => { speaking.resolve(); await finish.promise; return reply(undefined, "这是另一轮。"); },
+    () => reply(undefined, "华东样本比上周多五个。")],
+    async () => { await release.promise; return reply(undefined, "华东样本比上周多五个。"); });
+  try {
+    const id = (await f.service.send({ text: "帮我调研华东地区", request_id: "req-survey-start" }, { project_ref: f.project })).work.work_id;
+    const parent = await until(async () => { const view = await f.service.read(id); return view.work.state === "completed" && view.delegated?.[0]?.state === "running" ? view : undefined; });
+    const ask = await f.service.send({ text: "再给我讲个故事", work_id: id, request_id: "req-foreground-chat" }, {});
+    await speaking.promise;
+    const queued = await f.service.send({ work_id: id, text: "手动下一轮再发的消息", delivery: "after-run", request_id: "req-manual-next-turn" }, {});
+    assert.equal(queued.outcome, "queued");
+    await assert.rejects(f.service.control(id, { kind: "stop", reply_run_id: parent.rounds[0]!.run_id }), { code: "assistant.stale" });
+    await f.service.control(id, { kind: "stop", reply_run_id: ask.run_id! });
+    assert.equal((await f.service.read(parent.delegated![0]!.work_id)).work.state, "running");
+    finish.resolve();
+    release.resolve();
+    const report = await until(async () => { const view = await f.service.read(id); return view.work.state === "completed" && view.rounds.length === 3 ? view.rounds.at(-1) : undefined; }, "automatic report after a foreground cancellation");
+    assert.ok(report.turns.some(t => t.kind === "assistant" && t.text?.includes("华东样本")));
+    assert.equal(f.store.rounds(id).at(-1)!.written_by, "host");
+    assert.deepEqual((await f.service.read(id)).queued_inputs?.map(input => input.text), ["手动下一轮再发的消息"]);
+    assert.ok(!f.parentBodies.at(-1)!.includes("手动下一轮再发的消息"));
+  } finally { finish.resolve(); release.resolve(); await f.close(); }
+});
+
+for (const reason of ["pause", "question", "cancel-resume", "revoke-parent"] as const) test(`a delegated ${reason} yields its slot, rejoining behind ready work only when execution resumes`, { timeout: 60_000 }, async t => {
+  const firstTurn = Promise.withResolvers<void>(), other = Promise.withResolvers<void>();
+  let calls = 0;
+  const f = await delegationFixture(t, [survey("甲"), survey("乙"), () => reply(undefined, "我会在原对话汇总结果。")],
+    async index => {
+      calls++;
+      if (index === 0) {
+        await firstTurn.promise;
+        return reason === "pause" ? reply({ name: "find-capabilities", input: { query: "查找公开信息" } }) : reply({ name: "ask-user", input: { why: "需要几天的数据？" } });
+      }
+      if (index === 1) await other.promise;
+      return reply(undefined, "已整理。");
+    });
+  try {
+    delegationLimit(f, 1);
+    const parent = (await f.service.send({ text: "安排两项调研", request_id: "req-return-" + reason }, { project_ref: f.project })).work.work_id;
+    const view = await until(async () => {
+      const view = await f.service.read(parent);
+      return view.work.state === "completed" && view.delegated?.length === 2 && calls === 1 ? view : undefined;
+    }, "two assignments");
+    const first = view.delegated!.find(row => row.title === "甲")!.work_id;
+    const next = view.delegated!.find(row => row.title === "乙")!.work_id;
+    assert.equal((await f.service.read(next)).work.state, "queued");
+    if (reason === "pause") await f.service.control(first, { kind: "pause" });
+    firstTurn.resolve();
+    await until(async () => calls === 2 && (await f.service.read(next)).work.state === "running", "second child began");
+    const paused = await f.service.read(first);
+    assert.equal(paused.work.state, reason === "pause" ? "paused" : "waiting-input");
+    if (reason === "pause") await f.service.control(first, { kind: "resume" });
+    else {
+      const round = paused.rounds.at(-1)!, pending = round.awaiting_input[0]!;
+      await f.service.outcomes.answer(first, { run_id: round.run_id, pending_id: pending.pending_id, pending_revision: pending.pending_revision, text: "三天" });
+    }
+    await until(async () => (await f.service.read(first)).work.state === "queued", "resume waiting for another slot");
+    assert.equal(calls, 2);
+    if (reason === "cancel-resume") await f.service.control(first, { kind: "stop" });
+    if (reason === "revoke-parent") await replaceDelegation(f, parent);
+    other.resolve();
+    await until(async () => (await f.service.read(next)).work.state === "completed", "other completed");
+    if (reason === "revoke-parent") {
+      await until(async () => ["failed", "stopped", "needs-check"].includes((await f.service.read(first)).work.state), "no resume under a replaced parent grant");
+      assert.equal(calls, 2);
+      assert.equal(f.store.rounds(parent).length, 1);
+      return;
+    }
+    const expected = reason === "cancel-resume" ? "stopped" : "completed";
+    await until(async () => (await f.service.read(first)).work.state === expected, expected);
+    assert.equal(calls, reason === "cancel-resume" ? 2 : 3);
+  } finally { firstTurn.resolve(); other.resolve(); await f.close(); }
+});
+
+for (const scenario of ["approve", "reject", "approve-then-cancel", "approve-then-revoke"] as const) test(`a child waiting for a real review yields its slot (${scenario})`, { timeout: 90_000 }, async t => {
+  const request = Promise.withResolvers<void>(), other = Promise.withResolvers<void>();
+  let calls = 0, writes = 0;
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff";
+  const f = await delegationFixture(t, [survey("需确认"), survey("独立任务"), () => reply(undefined, "分别处理。")], async index => {
+    calls++;
+    if (index === 0) {
+      await request.promise;
+      return reply({ name: "change-capability", input: { provider_id, capability_id: noteWrite.capability_id, input: { text: "隔离测试笔记" } } });
+    }
+    if (index === 1) await other.promise;
+    return reply(undefined, "已核对。");
+  });
+  const unregister = f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id, kind: "plugin", title: "笔记" }, definitions: [noteWrite],
+    handlers: [{ ...noteWrite, handle() { writes++; return { saved: true }; } }] });
+  try {
+    delegationLimit(f, 1);
+    const parent = (await f.service.send({ text: "核对两件事", request_id: "req-review-slot-" + scenario }, { project_ref: f.project })).work.work_id;
+    const items = await until(async () => {
+      const view = await f.service.read(parent);
+      return view.work.state === "completed" && view.delegated?.length === 2 ? view.delegated : undefined;
+    });
+    const first = items.find(item => item.title === "需确认")!.work_id;
+    assert.equal(calls, 1);
+    request.resolve();
+    const pending = await until(async () => (await f.service.read(first)).reviews[0], "original review");
+    await until(() => calls === 2, "other child took slot");
+    assert.equal(writes, 0);
+    assert.equal(f.store.rounds(parent).length, 1);
+    const decision = scenario === "reject" ? "reject" : "approve";
+    const accepted = f.service.outcomes.decide(first, { review_id: pending.review_id, version: pending.version, decision });
+    try {
+      await until(async () => (await f.service.read(first)).work.state === "queued", "reviewed work waits for capacity");
+      assert.equal(writes, 0, "an approval is not another execution slot");
+      assert.equal(calls, 2);
+      await accepted;
+      if (scenario === "approve-then-cancel") await f.service.control(first, { kind: "stop" });
+      if (scenario === "approve-then-revoke") await replaceDelegation(f, parent);
+    } finally { other.resolve(); await accepted; }
+    if (scenario === "approve-then-cancel" || scenario === "approve-then-revoke") {
+      await until(async () => ["failed", "stopped", "needs-check"].includes((await f.service.read(first)).work.state), "withdrawn action stopped");
+      assert.equal(writes, 0);
+      assert.equal(calls, 2);
+      return;
+    }
+    await until(async () => (await f.service.read(first)).work.state === "completed", "decision applied");
+    assert.equal(writes, scenario === "approve" ? 1 : 0);
+    assert.equal(calls, 3);
+  } finally { request.resolve(); other.resolve(); unregister(); await f.close(); }
+});
+
+for (const [fact, accepted] of [
+  ["9007199254740993", false], ["1.0000000000000001", false], ["0.10000000000000001", false], ["100000000000000.01", false],
+  ["3.25", true], ["0.1", true], ["1.00", true], ["-0.0000000120", true],
+] as const) test("numeric evidence never rounds the parent's answer " + fact, { timeout: 30_000 }, async t => {
+  const ask = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  let childCalls = 0;
+  const f = await delegationFixture(t, [
+    survey("核对重量"), () => reply(undefined, "检查中。"),
+    () => {
+      const item = roundMaterial(f.parentBodies.at(-1)!, "handed-back").results[0];
+      return reply({ name: "follow-up-delegated-work", input: { work_id: item.work_id, pending_id: item.information.pending_id, facts: [fact] } });
+    }, () => reply(undefined, "已核对原文。"), () => reply(undefined, "完成。"),
+  ], async () => {
+    if (childCalls++ === 0) {
+      await ask.promise;
+      return reply({ name: "ask-user", input: { purpose: "information", why: "需要原始重量", questions: [{ type: "number", id: "weight", prompt: "重量是多少？" }] } });
+    }
+    await finish.promise;
+    return reply(undefined, "核实完毕。");
+  });
+  try {
+    const id = (await f.service.send({ text: "核实重量 " + fact, request_id: "req-authorized-weight" }, { project_ref: f.project })).work.work_id;
+    const child = await until(async () => { const v = await f.service.read(id); return v.work.state === "completed" ? v.delegated?.[0]?.work_id : undefined; });
+    ask.resolve();
+    const parent = await until(async () => { const v = await f.service.read(id); return v.rounds[1]?.phase === "completed" ? v : undefined; });
+    const view = await f.service.read(child);
+    if (accepted) {
+      await until(() => childCalls === 2, "exact number accepted");
+      assert.ok(view.rounds.at(-1)!.activity.some(item => item.answered_by_parent));
+      finish.resolve();
+      await until(async () => (await f.service.read(id)).rounds[2]?.phase === "completed", "child returned");
+    } else {
+      assert.equal(childCalls, 1);
+      assert.equal(view.work.state, "waiting-input");
+      assert.ok(parent.rounds[1]!.awaiting_input[0]?.pending_id);
+      assert.equal(parent.rounds[1]!.awaiting_input[0]!.pending_id, view.rounds.at(-1)!.awaiting_input[0]!.pending_id);
+    }
+  } finally { ask.resolve(); finish.resolve(); await f.close(); }
+});
+
+for (const path of ["brief", "material", "choice", "open-choice", "closed-choice", "missing", "paid", "step", "limit", "restart"] as const) test(`assigned question follows its original board and authority (${path})`, { timeout: 60_000 }, async t => {
+  const ask = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const childBodies: string[] = [];
+  const known = path !== "missing" && path !== "material", region = "华东";
+  let requested: { work_id: string; information: { pending_id: string; prompt: string; choices?: { allow_other: boolean }[] } } | undefined;
+  const decorated = path === "open-choice" || path === "closed-choice";
+  const respond = (fact: string) => reply({ name: "follow-up-delegated-work", input: { work_id: requested!.work_id, pending_id: requested!.information.pending_id, facts: [fact] } });
+  const deciding = Promise.withResolvers<void>();
+  const script: Array<() => Response | Promise<Response>> = [
+    () => reply({ name: "delegate-work", input: { title: "核对价格", brief: "查公开报价", acceptance: "附出处",
+      ...(path === "material" ? { materials: [{ title: "范围", text: "地区为华东。" }] } : {}) } }),
+    () => reply(undefined, "我会汇总公开报价。"),
+    () => {
+      if (path === "paid") { deciding.resolve(); return finish.promise.then(() => reply(undefined, "购买数据需要你本人确认。")); }
+      requested = roundMaterial(f.parentBodies.at(-1)!, "handed-back")?.results[0];
+      if (path === "missing") return reply(undefined, "还缺调研地区，填好下方的问题就可以继续。");
+      return respond("未经交办的内容");
+    },
+    () => respond(region),
+    () => reply(undefined, path === "closed-choice" ? "还有一项选择需要你确认。" : "已把地区补给调研任务。"),
+    () => reply(undefined, "华东公开报价为三十元。"),
+  ];
+  const f = await delegationFixture(t, script, async index => {
+    if (index === 0) {
+      await ask.promise;
+      return reply({ name: "ask-user", input: path === "paid" ? { purpose: "person", why: "是否同意购买这份付费数据？" } : { purpose: "information", why: "调研地区是哪里？",
+        ...((path === "choice" || decorated) && { questions: [{ id: "region", type: "choice", prompt: "调研地区",
+          ...(path === "closed-choice" && { allowOther: false }), options: [{ label: "华北" }, { label: decorated ? "华东（运费 50 元）" : region }] }] }) } });
+    }
+    await finish.promise;
+    return reply(undefined, "华东公开报价为三十元。");
+  }, body => {
+    if (!["delegation", "parked-answer"].includes(roundEvent(JSON.stringify(body.messages))?.source)) return false;
+    childBodies.push(JSON.stringify(body));
+    return true;
+  });
+  try {
+    const id = (await f.service.send({ text: known ? "调研华东公开报价" : "调研公开报价", request_id: "req-delegated-" + path }, { project_ref: f.project })).work.work_id;
+    const child = await until(async () => { const view = await f.service.read(id); return view.work.state === "completed" ? view.delegated?.[0]?.work_id : undefined; }, "assignment");
+    if (path === "step" || path === "restart") f.store.update("web-user", id, null, { ask_each_step: true });
+    if (path === "limit") f.store.preferences.set("web-user", "budgets", JSON.stringify({ ...f.store.preferences.budgets("web-user"), autoRounds: 0 }));
+    ask.resolve();
+    if (path === "paid" || path === "limit") {
+      const pending = await until(async () => (await f.service.read(child)).rounds.at(-1)?.awaiting_input[0], "child question");
+      assert.equal(Boolean(pending.information), path === "limit");
+      if (path === "limit") await until(() => f.store.openNotices("web-user").length, "budget notice");
+      assert.equal(f.store.rounds(id).length, 1);
+      if (path === "paid") {
+        await f.service.send({ text: "这份报告怎么样了？", work_id: id, request_id: "req-paid-status" }, {});
+        await deciding.promise;
+        assert.equal((await f.service.read(id)).work.state, "running");
+      }
+      await assert.rejects(f.service.delegation(f.store.get("web-user", id))!.inform!(child, pending.pending_id, ["华东"]), { code: "assistant.stale" });
+      assert.equal(childBodies.length, 1);
+      assert.equal((await f.service.read(child)).rounds.at(-1)?.awaiting_input[0]?.pending_id, pending.pending_id);
+      return;
+    }
+    if (path === "step" || path === "restart") {
+      const gate = await until(() => f.store.get("web-user", id).step_gate, "question at the step gate");
+      assert.equal(f.store.rounds(id).length, 1);
+      if (path === "step") return;
+      await f.restartHost();
+      await f.service.notices.attachSchedule();
+      await f.service.continuations.stepGate.answer(id, gate.id, gate.request_key, "approve");
+    }
+    if (path === "missing") {
+      script[3] = () => reply(undefined, "华东公开报价为三十元。");
+      const question = await until(async () => (await f.service.read(id)).rounds.at(-1)?.awaiting_input[0], "parent asks the person");
+      assert.equal(question.prompt, "调研地区是哪里？");
+      const same = (await f.service.read(child)).rounds.at(-1)!;
+      assert.deepEqual(question.delegated_from, { work_id: child, run_id: same.run_id });
+      assert.equal(question.pending_id, same.awaiting_input[0]!.pending_id);
+      assert.equal(question.pending_revision, same.awaiting_input[0]!.pending_revision);
+      assert.equal(f.store.rounds(id).length, 2);
+      assert.equal(childBodies.length, 1);
+      await f.service.outcomes.answer(child, { run_id: same.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision, text: region });
+    }
+    if (path === "closed-choice") {
+      const question = await until(async () => (await f.service.read(id)).rounds.at(-1)?.awaiting_input[0], "only exact labels are valid");
+      assert.equal(requested?.information.choices?.[0]?.allow_other, false);
+      assert.equal(question.pending_id, requested?.information.pending_id);
+      assert.equal(question.delegated_from?.work_id, child);
+      assert.equal(childBodies.length, 1);
+      return;
+    }
+    await until(() => childBodies.length === 2, "child resumed with the missing fact");
+    if (path === "open-choice") {
+      assert.equal(requested?.information.choices?.[0]?.allow_other, true);
+      const answer = (await f.service.read(child)).rounds.at(-1)?.activity.find(item => item.answered_by_parent)?.answer;
+      assert.equal(answer, region);
+    }
+    assert.equal(requested?.work_id, child);
+    assert.equal(requested?.information.prompt, "调研地区是哪里？");
+    assert.ok(childBodies[1]!.includes(region));
+    assert.equal(childBodies[1]!.includes("answeredBy"), path !== "missing", "answer attributed to the actual responder");
+    assert.equal((await f.service.read(id)).rounds.at(-1)?.awaiting_input.length, 0);
+    if (path !== "missing" && path !== "restart") assert.ok((await f.service.read(child)).rounds.at(-1)?.activity.some(step => step.answered_by_parent));
+    assert.ok(!childBodies[1]!.includes("未经交办的内容"));
+    await until(async () => (await f.service.read(id)).work.state === "completed", "parent finished clarification");
+    if (path === "restart") f.store.update("web-user", id, null, { ask_each_step: undefined });
+    finish.resolve();
+    await until(async () => (await f.service.read(id)).rounds.at(-1)?.turns.some(turn => turn.kind === "assistant" && turn.text.includes("三十元")), "final report");
+    assert.equal(f.store.rounds(id).length, 3);
+    assert.equal(childBodies.length, 2);
+  } finally { ask.resolve(); finish.resolve(); await f.close(); }
 });
 
 // W2-18-DELEGATION-PLACED-01: the person's own round in a finished sub-task stands on a new step under it. A round that
@@ -698,9 +1902,14 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
       };
     }
     finishChild.resolve(); await entered.promise;
+    const returned = t.mock.method(f.store.requests, "releaseRequest");
     if (stage !== "sdk-prepared-start") await f.service.archive(sent.work.work_id, true);
+    const notices = f.store.openNotices("web-user");
     release.resolve();
-    await until(() => f.service.notices.notices(null).some(notice => notice.kind === "needs-decision" && noticeText(notice).includes("没有自动接着做")), "cancelled hand-back settles");
+    if (stage === "sdk-prepared-start") await until(() => f.store.get("web-user", sent.work.work_id).archived, "archive at commit");
+    else await until(() => returned.mock.calls.some(call => call.arguments[1].startsWith("hand-back-")), "cancelled hand-back released its Send");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(f.store.openNotices("web-user"), notices, "no new notice after archive");
     const after = await f.adapter.readSession({ runtime_id: "prologue", session_id: before.session_id });
     assert.deepEqual(after.runs, beforeSession.runs, "the actual SDK accepted no hand-back run");
     assert.equal(f.store.rounds(sent.work.work_id).length, 1); assert.equal(f.store.get("web-user", sent.work.work_id).archived, true);
@@ -740,13 +1949,17 @@ for (const change of ["stop", "new-round"] as const) test(`W2-18-HANDBACK-CURREN
     const parent = f.store.get("web-user", sent.work.work_id); assert.ok(parent.session_id);
     f.flags.beforeAuthority = async () => { entered.resolve(); await release.promise; };
     childRelease.resolve(); await entered.promise; f.flags.beforeAuthority = undefined;
+    const returned = t.mock.method(f.store.requests, "releaseRequest");
     if (change === "stop") await f.service.control(parent.work_id, { kind: "stop" });
     else {
       await f.service.send({ work_id: parent.work_id, text: "按我这次新要求继续核对", request_id: "new-parent-round" }, { project_ref: f.project });
       await until(async () => (await f.service.read(parent.work_id)).work.state === "completed");
     }
+    const notices = f.store.openNotices("web-user");
     release.resolve();
-    await until(() => f.service.notices.notices(null).some(notice => noticeText(notice).includes("没有自动接着做")), "old hand-back refused");
+    await until(() => returned.mock.calls.some(call => call.arguments[1].startsWith("hand-back-")), "superseded hand-back released its Send");
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(f.store.openNotices("web-user"), notices, "no stale notice after stop or supersession");
     assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id: parent.session_id })).runs.length, change === "stop" ? 1 : 2);
     if (change === "stop") {
       // The person's stop takes what came back off the work's next round (cancelled: the SDK's board has no hold the Host can set).
@@ -1160,7 +2373,7 @@ test("SAI-01/02/04/09: the actual Assistant role dispatches SDK children and con
   const childBodies: string[] = [];
   const f = await delegationFixture(t, [() => {
     const character = f.parentBodies.at(-1)!.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
-    return reply({ name: "dispatch-subagent", input: { instruction: "SAI_SDK_CHILD: draft one sentence.", tools: [], character, idempotencyKey: "assistant-sdk-child" } });
+    return reply({ name: "delegate-work", input: { subagent: { instruction: "SAI_SDK_CHILD: draft one sentence.", tools: [], character, idempotencyKey: "assistant-sdk-child" } } });
   }, () => reply(undefined, "等待子代理结果。")], async round => reply(undefined, `SDK child answer ${round}`), body => {
     const first = body.messages.find((one: { role: string }) => one.role === "user");
     const child = JSON.stringify(first?.content).includes("SAI_SDK_CHILD");
@@ -1322,7 +2535,7 @@ for (const archived of [false, true]) test(`SAI-06/08/09: Assistant SDK child re
   const childHeld = Promise.withResolvers<void>(), deciding = Promise.withResolvers<void>(), releaseDecision = Promise.withResolvers<void>();
   const f = await delegationFixture(t, [() => {
     const character = f.parentBodies.at(-1)!.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
-    return reply({ name: "dispatch-subagent", input: { instruction: "SAI_REVIEW_CHILD: wait for the review.", tools: [], character, idempotencyKey: "sai-review-sdk-child" } });
+    return reply({ name: "delegate-work", input: { subagent: { instruction: "SAI_REVIEW_CHILD: wait for the review.", tools: [], character, idempotencyKey: "sai-review-sdk-child" } } });
   }, () => reply(undefined, "子任务处理中。")], async () => { await childHeld.promise; return reply(undefined, "完成。"); }, body => JSON.stringify(body.messages.find((one: { role: string }) => one.role === "user")?.content).includes("SAI_REVIEW_CHILD"));
   try {
     const parent = await f.service.send({ text: "派子任务核对", request_id: `sai-review-sdk-parent-${archived}` }, { project_ref: f.project });
@@ -1530,7 +2743,7 @@ test("CUI-23: a child question wakes the parent without claiming the child ended
   const ask = Promise.withResolvers<void>();
   const f = await delegationFixture(t, [() => {
     const character = f.parentBodies.at(-1)!.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
-    return reply({ name: "dispatch-subagent", input: { instruction: "CHECK_REFUNDS: 核对退款。", tools: ["ask-user"], character, idempotencyKey: "refunds", background: true } });
+    return reply({ name: "delegate-work", input: { subagent: { instruction: "CHECK_REFUNDS: 核对退款。", tools: ["ask-user"], character, idempotencyKey: "refunds", background: true } } });
   }, () => reply(undefined, "正在核对明细。"), () => reply(undefined, "日期口径会影响本周的笔数。")],
   async round => {
     await ask.promise;

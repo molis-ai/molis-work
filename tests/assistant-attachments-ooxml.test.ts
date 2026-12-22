@@ -9,15 +9,10 @@ import test from "node:test";
 import { crc32, deflateRawSync } from "node:zlib";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AssistantStore, assistantAttachments, installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import {
-  AssistantMaterialAccess,
-  ATTACHMENT_CHUNK_CHARS,
-  extractOoxmlText,
-  OFFICE_ARCHIVE_LIMITS,
-  OoxmlExtractionError,
-  splitAttachmentChunks,
-} from "../apps/local-host/dist/assistant/assistant-attachments.js";
-import { pptx as fixturePptx, xlsx as fixtureXlsx } from "./fixtures/office-files.js";
+import { extractOoxmlText, OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "@molis-ai/molis-work-service-materials/testing";
+import { AssistantMaterialAccess, ATTACHMENT_CHUNK_CHARS, splitAttachmentChunks } from "../apps/local-host/dist/assistant/assistant-attachments.js";
+import { biff, bytesOf, compoundFile, office97 } from "./fixtures/office-97.js";
+import { odp, ods, odt, pptx as fixturePptx, rtf, xlsx as fixtureXlsx } from "./fixtures/office-files.js";
 
 installHostUiText();
 
@@ -468,5 +463,36 @@ test("BLIND-20 AssistantMaterialAccess attaches .xlsx/.pptx, refuses ZIP bombs c
     );
   } finally {
     await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("Office 97, OpenDocument and RTF files attach with their text; a locked or older one says what to do and leaves nothing", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-old-office-"));
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const attachments = assistantAttachments(home), access = new AssistantMaterialAccess(store, "web-user", attachments);
+  const attach = (name: string, bytes: Uint8Array) => access.readAttachment({ name, data: Buffer.from(bytes).toString("base64") });
+  for (const [name, bytes, words, media] of [
+    ["复盘.doc", office97("report.doc"), /报价改为一万二元/u, "application/msword"],
+    ["台账.xls", office97("ledger.xls"), /2024-03-15\t上海分公司\t1234\.5/u, "application/vnd.ms-excel"],
+    ["评审.ppt", office97("deck.ppt"), /讲稿：先说结论/u, "application/vnd.ms-powerpoint"],
+    ["制度.odt", odt("值班制度", "夜班每两周轮换"), /夜班每两周轮换/u, "application/vnd.oasis.opendocument.text"],
+    ["价目.ods", ods([["型号", "价格"], ["TP-2", "1299"]]), /TP-2[^\n]*1299/u, "application/vnd.oasis.opendocument.spreadsheet"],
+    ["提案.odp", odp("第四季度重点"), /第四季度重点/u, "application/vnd.oasis.opendocument.presentation"],
+    ["说明.rtf", rtf("退款说明", "七天内退回"), /七天内退回/u, "application/rtf"],
+  ] as const) {
+    const material = await attach(name, bytes);
+    assert.match(material.text ?? "", words, name);
+    assert.equal((await attachments.read(material.file_attachment!, { as: "text" })).attachment.media_type, media);
+  }
+  const { u16 } = bytesOf, blobs = join(home, "conversation-attachments", "blobs");
+  for (const [name, bytes, text_key] of [
+    ["加密.xlsx", compoundFile({ EncryptedPackage: Buffer.alloc(65) }), "workbench.material.error.office-locked"],
+    ["加密.doc", compoundFile({ EncryptedPackage: Buffer.alloc(64) }), "workbench.material.error.office-locked"],
+    ["九五.xls", compoundFile({ Book: Buffer.concat([biff(0x0809, u16(0x0500, 5, 0, 0)), biff(0x000a)]) }), "workbench.material.error.office-too-old"],
+    ["坏了.ppt", Buffer.from("not a deck"), "workbench.assistant.error.file-unreadable"],
+  ] as const) {
+    await assert.rejects(attach(name, bytes), { code: "assistant.invalid", text_key }, name);
+    assert.equal(existsSync(join(blobs, createHash("sha256").update(bytes).digest("hex"))), false, `${name} keeps nothing`);
   }
 });

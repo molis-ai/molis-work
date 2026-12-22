@@ -8,6 +8,7 @@ import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-h
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
@@ -613,4 +614,51 @@ test("P0-33 (Dec 91): real browser preserves multiline description and multiline
   await child.waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
   assert.equal(read().submissions.length, 1);
   assert.equal(read().submissions[0]!.answers.notes, multilineAnswer, "submitted text answer preserves newlines");
+});
+
+test("123-2 Form: answers go into a table that is there or a new one, by themselves only once turned on", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["form", "dataset"], requireChrome: true });
+  assert.ok(browser);
+  const { origin, projectId, web, command, sessionId, navigate } = browser;
+  const plugins = `/projects/${projectId}/api/plugins/`, forms = `${plugins}${FORM_PLUGIN_ID}/forms`, tables = `${plugins}${DATASET_PLUGIN_ID}/datasets`;
+  const { form } = await web.post<{ form: { id: string } }>(forms, { title: "放映会报名问卷" });
+  await web.post(`${forms}/${form.id}`, { questions: [{ id: "name", type: "text", title: "姓名" }, { id: "people", type: "text", title: "人数" }] });
+  await web.post(`${forms}/${form.id}/publish`, {});
+  const answer = (name: string) => web.post(`${forms}/${form.id}/submit`, { answers: { name, people: "2" }, request_id: name, source: "fill" });
+  const { dataset } = await web.post<{ dataset: { id: string } }>(tables, { title: "报名表" });
+  await web.post(`${tables}/${dataset.id}/import-csv`, { csv: "姓名,人数\n青禾小组,6" });
+  const rows = async () => (await web.get<{ dataset: { rows: { cells: Record<string, string> }[] } }>(`${tables}/${dataset.id}`)).dataset.rows.map(row => Object.values(row.cells)[0]);
+  await answer("周宁");
+  const { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, FORM_PLUGIN_ID);
+  await browser.setViewport(1280, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}`)}` }, sessionId));
+  const open = async () => { await click(`[data-form-id="${form.id}"]`); await click("[data-form-tab=results]"); await waitFor("document.querySelector('[data-form-table]')?.checkVisibility()"); };
+  await open();
+  const words = pageText("zh", "form");
+  const line = "document.querySelector('[data-form-table-state]').textContent", choice = "document.querySelector('[data-form-table-target]')";
+  const pick = (label: string) => evaluate(`(() => { const list = ${choice}; list.value = [...list.options].find(option => option.textContent === ${JSON.stringify(label)}).value; list.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  assert.deepEqual(await evaluate(`[...${choice}.options].map(option => option.textContent)`), ["报名表", words("form.table.new", { plugin: "Dataset" })]);
+  assert.equal(await evaluate("document.querySelector('[data-form-table-new]').checkVisibility()"), true);
+
+  // The table that is there: one answer is missing from it, and goes in when asked.
+  await pick("报名表");
+  await waitFor(`${line} === ${JSON.stringify(words("form.table.waiting", { count: 1 }))}`);
+  assert.deepEqual([await rows(), await evaluate("document.querySelector('[data-form-table-automatic]').checked")], [["青禾小组"], false]);
+  await click("[data-form-table-fill]");
+  await waitFor(`${line} === ${JSON.stringify(words("form.table.complete"))}`);
+  assert.deepEqual(await rows(), ["青禾小组", "周宁"]);
+  await click(".form-table-automatic");
+  await waitFor("document.querySelector('[data-form-table-automatic]').checked");
+  await waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') !== 'true'");
+  assert.equal((await web.get<{ link: { automatic: boolean } }>(`${forms}/${form.id}/table`)).link.automatic, true);
+  await answer("何川");
+  assert.deepEqual(await rows(), ["青禾小组", "周宁", "何川"]);
+
+  // A new table takes every answer so far and leaves the other one alone.
+  await pick(words("form.table.new", { plugin: "Dataset" }));
+  await click("[data-form-table-new]");
+  await waitFor(`${choice}.selectedOptions[0].textContent === "报名表" && ${choice}.options.length === 3`, 20_000);
+  const { items } = await web.get<{ items: { id: string; row_count: number }[] }>(tables);
+  assert.deepEqual([items.length, items.find(item => item.id !== dataset.id)?.row_count, (await rows()).length], [2, 2, 3]);
+  assert.equal(await evaluate("document.querySelector('[data-form-table-automatic]').checked"), true, "the chosen table still takes new answers");
 });

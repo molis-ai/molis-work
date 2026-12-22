@@ -14,7 +14,7 @@ import {
   assistantThreadActions,
 } from "./assistant/assistant-line-actions.js";
 import { assistantSettingOwner } from "./assistant/assistant-setting-records.js";
-import { computerRecordActions } from "./computer/computer-records.js";
+import { computerRecordActions } from "./computer/computer-record-source.js";
 import { HOME_PROVIDER_DEFINITIONS, HOME_SCENES } from "./home-actions.js";
 import { PROJECT_GUIDANCE_DEFINITIONS } from "./project-guidance-actions.js";
 import { RUNTIME_SETTING_DEFINITIONS, projectRuntimeSettingOwner } from "./project-guidance-actions.js";

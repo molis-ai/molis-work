@@ -5,7 +5,7 @@ import { assistantErrors, assistantFailure } from "./assistant-errors.js";
 import { isExternalSessionMaterial, isMaterialExcerpt, type ReadMaterial, MATERIAL_PART_UNITS, materialParts } from "./assistant-external-sessions.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "../material-attachments.js";
+import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "@molis-ai/molis-work-service-materials";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { ActionError, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -17,10 +17,6 @@ import { readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, 
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
-
-export { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../directory-access.js";
-
-export { extractOoxmlText, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason } from "../ooxml-extract.js";
 
 /** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
 export const ATTACHMENT_CHUNK_CHARS = MATERIAL_PART_UNITS;
@@ -123,6 +119,8 @@ export class AssistantMaterialAccess {
       const code = (error as { code?: string })?.code;
       if (code === "material.locked_pdf") throw assistantErrors.invalid("Encrypted PDF", { key: "workbench.material-native.error.locked-pdf" });
       if (code === "material.invalid_pdf" || code === "material.extraction_failed" && materialTypeOf(name) === "pdf") throw assistantErrors.invalid("Invalid PDF", { key: "workbench.material-native.error.invalid-pdf" });
+      if (code === "material.locked_office") throw assistantErrors.invalid("Office document is locked", { key: "workbench.material.error.office-locked" });
+      if (code === "material.office_too_old") throw assistantErrors.invalid("Office document predates Office 97", { key: "workbench.material.error.office-too-old" });
       if (code === "material.attachment.unsupported") throw assistantErrors.unsupported("Unsupported attachment format", { key: "workbench.assistant.error.file-unsupported" });
       if (code === "material.attachment.too_large") throw assistantErrors.invalid("Attachment exceeds size limits", { key: "workbench.assistant.error.file-large", args: { title: name } });
       throw assistantErrors.invalid("Attachment upload failed", { key: "workbench.assistant.error.file-unreadable", args: { title: name } });

@@ -1,8 +1,9 @@
+import "./fixtures/host-provisions.js";
 import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerDriver, type DeskContext } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDriver, type DeskContext } from "@molis-ai/molis-work-service-computer/testing";
 
 const TEST_CONTEXT = surfaceContext("s");
 

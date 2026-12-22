@@ -160,12 +160,16 @@ export interface RoundState {
   readonly runRefs: Map<string, ExactRef<"run">>;
   readonly reviewEffects: Map<string, ExactRef<"effect">>;
   readonly commandEvents: Map<string, CommandEvent[]>;
+  /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
+  readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
+  readonly queueChanges: Set<(session: string) => void>;
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
   /** Each session's main round running now, for messages that should reach it at once. */
   readonly liveSessions: Map<string, string>;
   /** Each running round's own pre-dispatch check, asked again before every child it dispatches. */
   readonly dispatchChecks: Map<string, DispatchGuard>;
   /** Runs' first-dispatch bindings; invoked before the SDK freezes the child's first run. */
+  readonly childSlots: Map<string, Awaited<ReturnType<NonNullable<AgentStartExecution["childSlot"]>>>>;
   readonly childAdmissions: Map<string, NonNullable<import("./prologue-collaboration.js").DispatchChecks["onAdmitted"]>>;
   readonly subagentListeners: Set<(parentRunId: string, kind?: "delta") => void>;
   readonly childActionControllers: Map<string, AbortController>;
@@ -178,8 +182,8 @@ export function createRoundState(): RoundState {
     registeredMethods: new Map(), sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(),
-    liveSessions: new Map(), dispatchChecks: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
+    runRefs: new Map(), reviewEffects: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), queueChanges: new Set(),
+    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
   };
 }
 
@@ -345,7 +349,7 @@ export interface PrologueHostStop {
 
 export interface PrologueControlPort extends RoundInputs {
   state: PrologueControlState;
-  stop(reason: "stopped" | "cancelled"): void | Promise<void>;
+  stop(reason: "stopped" | "cancelled", replyOnly?: true): void | Promise<void>;
   /** Why the Host itself stopped this round: its category and a diagnostic; absent when the person or the runtime stopped it. */ readonly hostStop?: PrologueHostStop;
   pause(): void;
   resume(): void;
@@ -360,6 +364,8 @@ export interface PrologueStartInput {
   beforeStart?: AgentStartExecution["beforeStart"];
   assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
+  childSlot?: AgentStartExecution["childSlot"];
+  informChild?: AgentStartExecution["informChild"];
   selectPrompt?: import("../model-dispatch.js").SelectPrompt;
   materialDispatch?: import("../model-dispatch.js").MaterialDispatch;
   onModelDispatch?: import("../model-dispatch.js").Sent;
@@ -417,6 +423,7 @@ export interface PrologueStartInput {
   history?: "digest";
   /** The wait this round was queued behind; it takes that wait's cell over. */
   queued_wait_id?: string;
+  background_wait_id?: string;
   /** The supplements waiting in the session that this round takes (agent-inputs). */ queued?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInputs;
   /** The session's name as the person sees it. */
   session_title?: string;
@@ -555,7 +562,7 @@ export interface PrologueAdapterOptions extends PrologueAdapterPorts {
    */
   approvals?: PrologueApprovalBridge;
   /** Delivers an answer to one pending question the Run is stopped on; `queued` when the Run was parked and the answer waits for the session's next round. */
-  answerPending?(run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>): Promise<"delivered" | "queued">;
+  answerPending?(run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<"delivered" | "queued">;
   /**
    * Narrows the matrix further. Writes and commands stay off until the
    * approval bridge is attached for this Runtime.

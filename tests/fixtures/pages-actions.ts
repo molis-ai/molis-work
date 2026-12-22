@@ -1,5 +1,5 @@
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import { readMaterialUploads } from "../../apps/local-host/dist/material-extraction.js";
+import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesErrors, pagesManifest, createPagesActionHandlers, createPagesContentHandlers, preparePagesImport, PAGES_ACTION_PERMISSIONS,

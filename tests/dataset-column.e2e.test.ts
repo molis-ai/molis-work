@@ -247,3 +247,82 @@ test("91B-3 Dataset: the table stays open to typing while a column is being name
   assert.equal(await evaluate("document.querySelector('[data-dataset-title]').value"), "Quotes for ");
   assert.equal((await stored()).title, "Quotes for");
 });
+
+test("123-2 Dataset: a long table is edited a page at a time, its sums follow, and a save without an answer is looked up before it is sent again", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
+  assert.ok(browser, "A dedicated Chrome is required");
+  const { origin, projectId, web, command, sessionId, navigate } = browser;
+  const base = `/projects/${projectId}/api/plugins/${DATASET_PLUGIN_ID}/datasets`;
+  const { dataset } = await web.post<{ dataset: DatasetRecord }>(base, { title: "报名表" });
+  const path = `${base}/${dataset.id}`;
+  await web.post(path + "/import-csv", { csv: "报名人或团体,报名日期,人数,场次\n青禾社区放映志愿者小组联络处,2026-12-18,6,夜场\n周宁,2026-12-18,,黄昏\n"
+    + Array.from({ length: 118 }, (_, i) => `放映小组 ${i},2026-12-17,${i % 10},${i % 2 ? "夜场" : "午后"}`).join("\n") });
+  const stored = async () => (await web.get<{ dataset: DatasetRecord }>(path)).dataset;
+  const { click, waitFor, frameCommand, evaluate } = await pluginFrameBrowser(t, browser, DATASET_PLUGIN_ID);
+  const words = pageTextForPacks("zh", [shippedPagePack("dataset", "zh")]);
+  const status = "document.querySelector('[data-dataset-editor-status]')", range = "document.querySelector('[data-dataset-range]').textContent";
+  const foot = "document.querySelector('[data-dataset-table] tfoot').innerText", first = "[data-dataset-row] input[type=number]";
+  const enter = async () => { for (const type of ["keyDown", "keyUp"]) await frameCommand("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }); };
+  const write = async (text: string) => { await evaluate("document.activeElement.select()"); await frameCommand("Input.insertText", { text }); };
+  await browser.setViewport(600, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${DATASET_PLUGIN_ID}`)}` }, sessionId));
+  await click(`[data-dataset-id="${dataset.id}"]`);
+  await waitFor(`${foot}.includes('529')`);
+  assert.equal(await evaluate(range), "1–50 / 120");
+  // In a narrow pane the name, the date and the number stand side by side; an empty number is not a zero.
+  const seen = await evaluate<boolean[]>(`(() => { const box = document.querySelector('.dataset-table-wrap').getBoundingClientRect();
+    return [...document.querySelectorAll('thead th')].slice(0, 3).map((cell, i) => cell.getBoundingClientRect().right <= box.right && Math.abs(cell.getBoundingClientRect().left - document.querySelector('[data-dataset-row]').cells[i].getBoundingClientRect().left) < 1); })()`);
+  assert.deepEqual(seen, [true, true, true]);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${first}')].slice(1, 3).map(cell => [cell.value, cell.placeholder])`), [["", "—"], ["0", "—"]]);
+
+  // Enter goes from the name to the date, and past the number to the next cell; the sum follows the save.
+  await click("[data-dataset-row] [data-cell]");
+  await enter();
+  assert.equal(await evaluate("document.activeElement.type"), "date");
+  await click(first);
+  await write("8");
+  await enter();
+  assert.equal(await evaluate("document.activeElement.value"), "夜场");
+  await waitFor(`${foot}.includes('531')`);
+  await click("[data-dataset-next]");
+  await waitFor(`${range} === '51–100 / 120'`);
+  await click("[data-dataset-previous]");
+  await waitFor(`${range} === '1–50 / 120'`);
+  assert.equal(await evaluate(`document.querySelector('${first}').value`), "8");
+  await click("[data-dataset-view=groups]");
+  await waitFor("document.querySelector('[data-dataset-groups] tbody tr')");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-dataset-groups] tbody tr')].map(row => [...row.cells].map(cell => cell.textContent))"),
+    [["夜场", "60", "299"], ["黄昏", "1", ""], ["午后", "59", "232"]]);
+  await click("[data-dataset-view=rows]");
+
+  // The Host stored this save and its answer was lost: the page says so, and looking it up sends nothing twice.
+  await evaluate(`(() => { const original = window.molisWorkRequest; window.saves = 0; window.loseAnswer = true;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const save = init?.method === 'POST' && new URL(url, 'http://plugin.invalid').pathname.endsWith('/datasets/${dataset.id}');
+      if (save) window.saves++;
+      const answer = await original(url, init);
+      if (save && window.loseAnswer) throw Object.assign(new Error('no answer'), { code: 'fixture.unknown', recovery: 'check_result' });
+      return answer;
+    }, original); })()`);
+  await click(first);
+  await write("9");
+  await waitFor(`${status}.dataset.mwState === 'failed'`);
+  assert.equal(await evaluate(status + ".textContent"), words("dataset.save.unconfirmed") + words("dataset.save.check"));
+  assert.equal(await evaluate(`document.querySelector('${first}').value`), "9");
+  await click("[data-save-retry]");
+  await waitFor(`${foot}.includes('532')`);
+  assert.equal(await evaluate("window.saves"), 1);
+  await evaluate("window.loseAnswer = false");
+
+  // A filter pages through its matches; a new row goes under the last one, with nothing filtered out.
+  await click("[data-dataset-filter]");
+  await frameCommand("Input.insertText", { text: "夜场" });
+  await waitFor(`${range} === '1–50 / 60'`);
+  assert.ok(await evaluate(`${foot}.includes(${JSON.stringify(words("dataset.total.label-all", { count: "120" }))})`));
+  await click("[data-dataset-toolbar] [data-dataset-add-row]");
+  await waitFor(`${range} === '101–121 / 121' && document.activeElement.matches('[data-dataset-row]:last-child [data-cell]')`);
+  await frameCommand("Input.insertText", { text: "何川" });
+  await waitFor(`${status}.dataset.mwState === 'saved'`);
+  const table = await stored();
+  assert.deepEqual([table.rows.length, Object.values(table.rows.at(-1)!.cells), Object.values(table.rows[0]!.cells)], [121, ["何川", "", "", ""], ["青禾社区放映志愿者小组联络处", "2026-12-18", "9", "夜场"]]);
+});

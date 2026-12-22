@@ -4,7 +4,7 @@ import { extractBinaryOffice } from "./office-binary/index.js";
 import { checkOfficeArchive } from "./ooxml-extract.js";
 import { OFFICE_ARCHIVE_LIMITS } from "./directory-access.js";
 import { parentPort, workerData } from "node:worker_threads";
-import { parseOffice } from "officeparser";
+import { parseOffice, type OfficeParserConfig } from "officeparser";
 
 // Office, OpenDocument, RTF and EPUB as Markdown, through officeparser (specs/project-knowledge PMAT-47); Office 97–2003 through the
 // readers beside this file. Runs in its own worker with a memory cap, like the PDF and HTML readers: the bytes are an untrusted
@@ -21,7 +21,7 @@ function parserType(bytes: Buffer, declared: string): string {
 
 async function readOffice(bytes: Buffer, declared: string): Promise<string> {
   if (isCompoundFile(bytes)) return extractBinaryOffice(bytes);
-  const fileType = parserType(bytes, declared) as NonNullable<Parameters<typeof parseOffice>[1]>["fileType"];
+  const fileType = parserType(bytes, declared) as OfficeParserConfig["fileType"];
   // R8: RTF is the one non-ZIP format in the Office reader's declared catalog.
   if (fileType !== "rtf") checkOfficeArchive(bytes);
   const ast = await parseOffice(bytes, {

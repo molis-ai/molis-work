@@ -1,3 +1,4 @@
+import { dueClock } from "./fixtures/due-clock.js";
 import { roundMaterial } from "./fixtures/round-parts.js";
 import { roundEvent } from "./fixtures/round-parts.js";
 import { GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-prompts.js";
@@ -838,10 +839,12 @@ test("a timed round is written by the Host: it is marked, it is not among the pe
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, memory: memoryPolicy, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
+  const clock = dueClock({ live: true });
+  t.after(() => clock.close());
   const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),
       memory: (task: string) => service.memory.memoryForRound(work, task) }),
-    projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", memory: memoryForCall, memorySources: memoryPolicy.sources,
+    projectTitle: async () => "项目甲", timeZone: "Asia/Shanghai", due: clock.port, memory: memoryForCall, memorySources: memoryPolicy.sources,
     learnFromRound: input => learned.push({ work: input.work.work_id, said: input.said, run: input.run_id }) }, LOCAL_PERSON_ACTOR_ID);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui" as const, person: true };
   try {

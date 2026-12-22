@@ -6,6 +6,7 @@ import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-con
 import { FEED_PLUGIN_ID, isHandInSource } from "./constants.js";
 import { feedErrors, type FeedItemRecord as ModuleFeedItemRecord } from "./contract/feed.js";
 import type { ListenerCheckpoint, ListenerRunRecord } from "./contract/signals.js";
+import { pullSchedule } from "./source-plan.js";
 import { sourceDeletedAt, type SourceRecord, type SourcesApi } from "./contract/sources.js";
 import type { SignalCommands } from "./contract/signals.js";
 import type { FeedApi } from "./contract/feed.js";
@@ -46,10 +47,7 @@ export function createFeedChanges() {
 }
 export type FeedChanges = ReturnType<typeof createFeedChanges>;
 
-function scheduledNextPull(source?: SourceRecord) {
-  return source && !sourceDeletedAt(source) && source.enabled && source.status !== "paused" && source.status !== "disconnected"
-    && source.schedule.mode === "interval" && source.schedule.enabled ? source.schedule.next_pull_at : null;
-}
+const scheduledNextPull = (source?: SourceRecord): string | null => source ? pullSchedule(source)?.next_pull_at ?? null : null;
 
 export function sourceTopics(previous: SourceRecord | undefined, source: SourceRecord): InvalidateTopic[] {
   const topics: InvalidateTopic[] = ["self"];

@@ -64,7 +64,7 @@ tests/prompt-registration.test.ts
 tests/reply-language.test.ts
 tests/runtime-dependency-flatten.test.ts
 tests/runtime-host.test.ts
-tests/schedule-plugin.test.ts
+tests/schedule.test.ts
 tests/secret-store-format.test.ts
 tests/server-cli.test.ts
 tests/shelf-settings.test.ts

@@ -170,7 +170,7 @@ export function createInfo({
     const children = work && session.view!.delegated ? session.view!.delegated : [];
     const look = objects.some((o) => o.state !== "current") || children.some((child) => WAITING.has(child.state) && !represented(session, child.work_id))
       || Boolean(work && (session.view!.memory_candidates === null || session.view!.memory_candidates?.length));
-    sideDot.hidden = !look;
+    sideDot.hidden = !look; document.body.toggleAttribute("data-assistant-attention", look);
   };
   return { eventPlaceholder, paintSum, paintSideDot, detailsPane, setDetails };
 }
@@ -300,6 +300,7 @@ function createHeadBar(options: Pick<Options, "display" | "side" | "island" | "r
   const infoPaneEl = island.querySelector<HTMLElement>("[data-info-pane]"), infoListsEl = island.querySelector<HTMLElement>("#work-lists"), stripEl = island.querySelector<HTMLElement>("[data-assistant-strip]");
   let headShown = "";
   const drawHead = () => {
+    display.presentation?.paint();
     if (display.discussionMode) {
       const disc = globalThis.molisWorkDiscussion, title = disc?.activeTitle?.() || readText("workbench.discussion.main-title"), count = disc?.memberCount?.() || 0;
       const note = count ? readText("workbench.discussion.member-count", { count }) : (session.project?.title || readText("workbench.assistant-island.project"));
@@ -369,6 +370,7 @@ export function createHead(options: Options) {
   thread.addEventListener("scroll", () => { if (conversation.nearBottom()) session.unseen = false; paintJump(); }, { passive: true });
   const emptyList = island.querySelector<HTMLElement>("[data-assistant-empty-list]");
   function paintEmpty() {
+    options.display.presentation?.paint();
     if (!emptyList) return;
     if (session.curId || session.curEvent) { if (emptyList.dataset.signature !== undefined) { delete emptyList.dataset.signature; emptyList.replaceChildren(); } return; }
     const starters = startersFor();

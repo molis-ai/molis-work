@@ -191,17 +191,6 @@ export class FeedSourceService {
     return updated;
   }
 
-  dueSources(at: Date = this.now()): FeedSourceRecord[] {
-    const timestamp = at.getTime();
-    return this.feed.sources.list(this.projectId).filter((source) => {
-      const schedule = source.schedule;
-      if (!source.enabled || source.status === "paused" || source.status === "disconnected") return false;
-      if (schedule.mode !== "interval" || !schedule.enabled || !schedule.next_pull_at) return false;
-      const next = Date.parse(schedule.next_pull_at);
-      return Number.isFinite(next) && next <= timestamp;
-    });
-  }
-
   advanceSchedule(sourceId: string, plannedAt: string, attemptedAt: Date = this.now()): FeedSourceRecord | null {
     const source = this.feed.sources.get(this.projectId, sourceId);
     if (sourceDeletedAt(source) || source.schedule.mode !== "interval") return null;

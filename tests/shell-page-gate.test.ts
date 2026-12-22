@@ -86,7 +86,8 @@ function localLinks(html: string, base: string, origin: string): string[] {
 
 test("every local address a seeded workbench links to is the workbench, leads into it, or is on the exception list", { timeout: 300_000 }, async t => {
   const { origin, prefix } = await seededHome(t);
-  const queue = ["/", `${prefix}/`], seen = new Set(queue), violations: string[] = [];
+  // The model settings are walked from here: the last plugin that linked to them by address, Schedule, goes there through `host.returns`.
+  const queue = ["/", `${prefix}/`, "/settings/models"], seen = new Set(queue), violations: string[] = [];
   const visit = async (address: string) => {
     let response = await open(origin, address);
     let landed = address;
@@ -117,7 +118,6 @@ test("every local address a seeded workbench links to is the workbench, leads in
   // until the Experiments plugin was deleted (2026-10-10): its page linked to `/settings/connectors?connector=typesafe`, one address
   // fewer to follow.
   assert.ok(seen.has(prefix + "/settings/workspaces"));
-  assert.ok(seen.has("/settings/models"));
   assert.ok([...seen].some(address => address.startsWith("/settings/runtimes?") && address.endsWith("project=" + prefix.split("/").at(-1))));
   assert.ok(![...seen].some(address => address.startsWith("/projects/settings/")), "settings remain global from a deep link");
   assert.ok(seen.size >= 39, `the crawl reached only ${seen.size} addresses`);

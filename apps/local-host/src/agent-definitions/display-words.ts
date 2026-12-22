@@ -72,6 +72,7 @@ function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean
 const ASSISTANT_ROLES = {
   "assistant-delegated": { name: "workbench.agent-assistant-role.assistant-delegated.name", purpose: "workbench.agent-assistant-role.assistant-delegated.purpose" },
   "assistant-report": { name: "workbench.agent-assistant-role.assistant-report.name", purpose: "workbench.agent-assistant-role.assistant-report.purpose" },
+  "assistant-scheduled": { name: "workbench.agent-assistant-role.assistant-scheduled.name", purpose: "workbench.agent-assistant-role.assistant-scheduled.purpose" },
   assistant: { name: "workbench.agent-assistant-role.assistant.name", purpose: "workbench.agent-assistant-role.assistant.purpose" },
   "thread-reply": { name: "workbench.agent-assistant-role.thread-reply.name", purpose: "workbench.agent-assistant-role.thread-reply.purpose" },
 } as const;
@@ -181,7 +182,7 @@ const SOURCE_TITLES: Readonly<Record<string, string>> = {
   knowledge: "workbench.agent-knowledge.source-title",
   skills: "workbench.agent-skills.source-title",
   sessions: "workbench.agent-sessions.source-title",
-  automation: "workbench.agent-automation.source-title",
+  automation: "workbench.agent-automation.source-title", calendar: "workbench.agent-calendar.source-title",
   "agent-host": "workbench.agent-agent-host.source-title",
   assistant: "workbench.agent-assistant.source-title",
   "team-ai": "workbench.agent-team-ai.source-title",

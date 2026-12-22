@@ -16,6 +16,8 @@ import { matchingActions, type HostActionClient } from "./local-host-project-lin
 import { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID } from "./local-provider-permissions.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 
+import { recurrenceReadAction } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import { recurrenceReadHandler } from "./recurrence-reading.js";
 export { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID };
 export type { WorkEventView } from "@molis-ai/molis-work-contracts/platform/actions";
 export type HomeActionOffer = PreparedSubjectOffer;
@@ -291,6 +293,9 @@ export const homeActions = {
   recommendations: define<HomeRecommendations>()("home.recommendations.read", "当前首页建议", "Read existing recommendations and available actions for accessible home events. Return an empty list when no rule is active. No model call or reevaluation.", "query", empty, resultSchema, ["home:read"]),
 };
 
+/** Read one sentence into a repeat rule, for the editor every plugin shares. */
+const HOME_PLATFORM_ACTIONS: readonly ActionDefinition[] = [recurrenceReadAction];
+
 /** All Home provider permissions (defined in `local-provider-permissions.ts` to keep `local-owner-permissions.ts` cycle-free). */
 export const homeDockBindingId = (project: string) => `${HOME_DOCK_SCENE_ID}:${project}`;
 
@@ -316,7 +321,7 @@ const isHomeDock = (value: { scene_id: string; scene_provider_id?: string }) => 
 /** The Home Dock's usage row of one binding, the one way every Home Dock path reads it. */
 const homeDockUsage = async (scenes: ActionSceneClient, caller: ActionCallContext, bindingId: string) =>
   (await scenes.usages(caller)).find(value => isHomeDock(value) && value.binding_id === bindingId);
-export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(homeActions), ...Object.values(draftReferenceActions),
+export const HOME_PROVIDER_DEFINITIONS: readonly ActionDefinition[] = [...Object.values(homeActions), ...HOME_PLATFORM_ACTIONS, ...Object.values(draftReferenceActions),
   ...HOME_SCENES.flatMap(scene => Object.values(sceneConfigurationActions(scene)))];
 
 const HOME_MODEL_TITLE = "Home next steps";
@@ -495,11 +500,12 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
   const dock: HomeDockRuntime = { projectId, services, read, onRecorded, binding, resolve, assertSubjectFits, prepareOffers };
   return {
     provider: { provider_id: HOME_PROVIDER_ID, title: "首页", title_text: { owner: "workbench", key: "workbench.provider.home" }, kind: "system", project_id: projectId },
-    definitions: [...Object.values(homeActions), ...(services.pageDrafts ? Object.values(draftReferenceActions) : [])],
+    definitions: [...Object.values(homeActions), ...HOME_PLATFORM_ACTIONS, ...(services.pageDrafts ? Object.values(draftReferenceActions) : [])],
     scenes: HOME_SCENES,
     scene_handlers: [createHomeDockSceneHandler(dock)],
     handlers: [
       ...(services.pageDrafts?.handlers() ?? []),
+      recurrenceReadHandler(home),
       ...createHomeOfferHandlers(services.actions),
       ...createHomeEventHandlers(services.actions, homeActions.recommendations, services.projectPlugins),
       bindActionHandler(homeActions.readJudgment, async (_input, caller) => {

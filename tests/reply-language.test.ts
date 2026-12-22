@@ -1,3 +1,4 @@
+import { dueClock } from "./fixtures/due-clock.js";
 import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -71,9 +72,10 @@ async function assistantOn(t: TestContext, answer: (request: { system: unknown; 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const clock = dueClock({ live: true });
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, lastLocale: () => lastUsedLocale(home),
-    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
-  defer(async () => { service.continuations.close(); await adapter.close(); await local.close(); });
+    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user");
+  defer(async () => { service.continuations.close(); await clock.close(); await adapter.close(); await local.close(); });
   const completed = async (workId: string, rounds: number): Promise<AssistantWorkView> =>
     until(async () => { const view = await service.read(workId); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }, `${rounds} finished rounds`);
   const frozen = async (workId: string) => (await adapter.readSession({ runtime_id: "prologue", session_id: store.get("web-user", workId).session_id! })).latest_run!.frozen;

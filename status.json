@@ -1,21 +1,24 @@
 {
   "revision": "ad83503c7e7cc45319790c0bf5bf7bda3ec7347c",
-  "generatedAt": "2026-12-22T01:26:25Z",
+  "generatedAt": "2026-12-22T02:39:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 0,
-    "next": 0,
-    "ready": 18,
+    "active": 1,
+    "next": 1,
+    "ready": 17,
     "design": 1,
     "check": 0,
     "paused": 1
   },
   "groups": {
-    "active": [],
-    "next": [],
+    "active": [
+      "115-2"
+    ],
+    "next": [
+      "115-2A"
+    ],
     "ready": [
       "62-4B-2",
-      "115-2",
       "115-6",
       "116-2",
       "117-3",
@@ -6557,15 +6560,19 @@
       "batch": "115",
       "title": "联网开关、命令隔离与依赖下载",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3660"
+      ],
+      "openPrs": [
+        "3660"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3660 lane/115-2-command-policy",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7687,7 +7694,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 115-2",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

@@ -19,9 +19,10 @@ export function installRows(page: DatasetPage): void {
     return { ...dataset, rows: items, at };
   };
 
+  // With room for the rows removed and not confirmed: whether they are still there is part of the answer.
   page.readAgain = (signal) => {
     const { id, at, rows } = s.selected!;
-    return page.readRows(id, { cursor: at.cursor, size: Math.max(PAGE_ROWS, rows.length) }, s.query, signal);
+    return page.readRows(id, { cursor: at.cursor, size: Math.max(PAGE_ROWS, rows.length + s.removedRows.size) }, s.query, signal);
   };
 
   page.turnTo = async (place, query = s.query) => {

@@ -42,6 +42,7 @@ import { pluginJudgmentsFor } from "./plugin-attention-service.js";
 import type { PluginHostExecutorOptions } from "./plugin-executor.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginModelFor } from "./plugin-model-service.js";
+import { startPartitionPeer } from "./partition-plugin-hosts.js";
 import { pluginDueFor, pluginPersonSettingsFor } from "./partition-platform-services.js";
 import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 import { pluginPageFiles } from "./plugin-owner-files.js";
@@ -513,7 +514,7 @@ function vouchControlledInvoke<T>(
 
 function vouchActionDirectory(directory: PluginActionDirectory): PluginActionDirectory {
   return Object.freeze<PluginActionDirectory>({
-    discover: () => vouchHostRefusal(() => directory.discover()),
+    discover: of => vouchHostRefusal(() => directory.discover(of)),
     discoverOne: reference => vouchHostRefusal(() => directory.discoverOne(reference)),
     check: (reference, input) => vouchHostRefusal(() => directory.check(reference, input)),
     invoke: (reference, input, control) => vouchControlledInvoke(control, undefined, guarded => directory.invoke(reference, input, guarded)),
@@ -611,6 +612,7 @@ function vouchSourcePull(sourcePull: PluginSourcePullClient): PluginSourcePullCl
 function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext, parts: SessionParts): PluginStartContext {
   const { pluginCaller, artifactService, ui, assertActive, database } = parts;
   const actions = vouchActionClient(pluginHostActions(context, manifest, { ...options.actions, actor_id: options.actor_id, assertActive, pluginCaller,
+    ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(options.home?.directory, options.partitionScope!.partition_id, pluginId)) } : {}),
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) }));
   const wiring = options.wiring;
   const artifacts = platformClient(artifactService.client);

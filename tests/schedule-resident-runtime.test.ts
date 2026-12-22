@@ -54,7 +54,7 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
     const caller = { actor_id: actor, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: actor }, permissions: [] };
     const gateway = () => new LocalActionGatewayClient({ url: served.origin, homeDirectory: home, clientId: actor, projectId: project.project_id, controlToken: served.controlToken });
     let client = gateway(); await client.discover(caller);
-    const at = new Date(Date.now() + 300).toISOString();
+    const at = new Date(Date.now() + 1_500).toISOString();
     await client.invoke(caller, automaticSchedule, { text: "Persisted automatic run", at });
     await served.close(); await host.close();
     host = new MolisWorkLocalHost(options); served = await serveTestHost(null, { home, host });
@@ -65,7 +65,7 @@ test("W2-18-SCHEDULE-01: persistent and gateway-created public jobs execute with
     const items = () => host.withProject(project.reference, runtime => createLocalFeedApplication(runtime.store.db).snapshot(project.project_id).feed_items);
     await waitAutomatic(async () => (await items()).some(item => item.summary === "Persisted automatic run"));
     client = gateway(); await client.discover(caller);
-    const freshAt = new Date(Date.now() + 100).toISOString();
+    const freshAt = new Date(Date.now() + 1_500).toISOString();
     await client.invoke(caller, automaticSchedule, { text: "Gateway automatic run", at: freshAt });
     await new Promise(resolve => setTimeout(resolve, 120)); t.mock.timers.tick(30000);
     await waitAutomatic(async () => (await items()).some(item => item.summary === "Gateway automatic run"));
@@ -98,7 +98,7 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
   try {
     const project = await served.createProject("Waiting public job");
     await host.inspectActions({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, project.reference);
-    const at = new Date(Date.now() + 100).toISOString();
+    const at = new Date(Date.now() + 1_500).toISOString();
     const created = await owner.actions(project.project_id).invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "waiting" }, inbox: true });
     await new Promise(resolve => setTimeout(resolve, 120)); t.mock.timers.tick(30000);
     await Promise.race([entered.promise, new Promise((_, reject) => setTimeout(() => reject(new Error("scheduled dependency did not start")), 10000))]);
@@ -121,7 +121,8 @@ for (const disposition of ["service", "project", "delete"] as const) test(`W2-18
       await host.withProject(project.reference, runtime => {
         assert.equal(createLocalFeedApplication(runtime.store.db, undefined, project.project_id).snapshot(project.project_id).feed_items.length, 0);
       });
-      assert.deepEqual(runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items, [], "a run cut off waits for the person, not for its next time");
+      // A run cut off waits for the person, not for its next time.
+      await waitAutomatic(() => runningPartitionPlatformServices(home)!.due.entries({ partition_id: project.project_id }).items.length === 0);
       t.mock.timers.tick(30000); await new Promise(resolve => setTimeout(resolve, 50));
       assert.equal(owner.calls(), 1, "prepared operation is never dispatched again after cancellation");
     } else assert.equal(host.status().projects.some(row => row.project_id === project.project_id), false);

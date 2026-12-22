@@ -167,6 +167,8 @@ export function hostDependencyCheck(client: Pick<LocalHostProjectClient, "availa
 }
 
 type HostActionsOptions = {
+  /** Keeps another plugin of this partition running until released, starting it when it is asleep. */
+  startPeer?(pluginId: string): Promise<{ release(): void } | undefined>;
   projectReaders?: import("./action-words.js").ActionLocaleReaders;
   client: ActionClient; actor_id: string; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller;
   dependencyCheck?: PluginDependencyCheck;

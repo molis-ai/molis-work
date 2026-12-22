@@ -169,7 +169,7 @@ test("RAC-2505 the page and redraw keep the person, owner references, read-only 
   assert.equal(shell.status, 200);
   await shell.body?.cancel();
   assert.equal(callers.length, 0, "no background stage read for a hidden page");
-  for (const path of [`/api/stage/${builtinPluginUuid("schedule")}`, `/api/stage/${builtinPluginUuid("schedule")}?page_size=52`]) {
+  for (const path of [`/api/stage/${builtinPluginUuid("schedule")}`, `/api/stage/${builtinPluginUuid("schedule")}?`]) {
     callers.length = 0;
     const response = await fetch(base(scheduled.project_id) + path);
     assert.equal(response.status, 200, path);

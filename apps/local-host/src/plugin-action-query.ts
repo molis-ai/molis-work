@@ -94,7 +94,9 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
 
 /** Dynamic discovery never borrows the user's permissions or widens the plugin audience. */
 export function pluginActionDependencies(context: PluginStartContext, manifest: PluginManifest,
-  options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }): PluginActionDirectory | undefined {
+  options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller;
+    /** Keeps another plugin of this partition running until released, starting it when it is asleep. */
+    startPeer?(pluginId: string): Promise<{ release(): void } | undefined> }): PluginActionDirectory | undefined {
   const permission = "actions:invoke";
   if (!manifest.permissions.some(item => item.permission === permission)) return undefined;
   const invocation = (control?: PluginExecutionControl) => {
@@ -124,11 +126,15 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
     return { caller, check };
   };
   return Object.freeze({
-    discover: async () => {
+    discover: async (of?: { readonly plugin_id: string }) => {
       const { caller, check } = invocation();
+      const peer = of && await options.startPeer?.(of.plugin_id);
       // Reading an installation's callable contracts does not execute them. A query may show a future
       // command in a schedule; invoke below still preserves the original read-only restriction.
-      const views = await options.client.discover({ ...caller, query_only: undefined }); check(); return views;
+      try {
+        const views = await options.client.discover({ ...caller, query_only: undefined }); check();
+        return of ? views.filter(view => view.provider.plugin_id === of.plugin_id) : views;
+      } finally { peer?.release(); }
     },
     discoverOne: async (reference: ActionReference) => {
       const { caller, check } = invocation(), ref = checkedReference(reference);
@@ -140,8 +146,12 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
       const { caller, check } = invocation(control), referenceValue = checkedReference(reference);
       const request = snapshotDraftInput(referenceValue, input);
       const view = await pluginActionView(options.client, caller, referenceValue); check(referenceValue);
-      const result = await options.client.invoke(caller, { ...referenceValue, provider_id: view.provider.provider_id }, request);
-      check(referenceValue); return result as Output;
+      // It stays up for as long as this call runs, whoever else uses it.
+      const peer = view.provider.plugin_id && view.provider.plugin_id !== manifest.plugin_uuid ? await options.startPeer?.(view.provider.plugin_id) : undefined;
+      try {
+        const result = await options.client.invoke(caller, { ...referenceValue, provider_id: view.provider.provider_id }, request);
+        check(referenceValue); return result as Output;
+      } finally { peer?.release(); }
     },
     check: async (reference: ActionReference, input: unknown) => {
       const { caller, check } = invocation(), ref = checkedReference(reference);

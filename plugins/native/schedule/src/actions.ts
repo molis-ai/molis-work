@@ -198,7 +198,7 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
       return { taken: true as const };
     }),
     bind(scheduledOperationActions.add, async (input, caller) => {
-      const installation = runtime.callingPlugin(caller), action = await runtime.action(installation, input.operation);
+      const installation = runtime.callingPlugin(caller), action = runtime.action(installation, input.operation, await runtime.offered(installation.plugin_id));
       if (!action) throw scheduleErrors.invalid("Plugin does not provide the requested operation", { key: "schedule.error.operation-not-own", args: { operation: input.operation } });
       const timing = timingOf(input, runtime.clock());
       if (!timing) throw scheduleErrors.invalid("Say when it runs", { key: "schedule.error.timing-missing" });

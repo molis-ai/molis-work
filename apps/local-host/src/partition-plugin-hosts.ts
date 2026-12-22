@@ -23,6 +23,15 @@ export function existingPartitionPluginHost(home: string | undefined): Partition
   return host && !host.closed ? host : undefined;
 }
 
+/**
+ * Keeps another plugin of this partition running while one of its actions is called, starting it when it is asleep; the assembly refuses one
+ * that is not enabled there. None without a running host (a test's own partition).
+ */
+export async function startPartitionPeer(home: string | undefined, partitionId: string, pluginId: string): Promise<{ release(): void } | undefined> {
+  const host = existingPartitionPluginHost(home);
+  return host?.plugins().includes(pluginId) ? await host.assembly.acquire(pluginId, partitionId, "call") : undefined;
+}
+
 /** The host `partitionPluginHostFor` just made, in place of a closed one. */
 export function keepPartitionPluginHost(host: PartitionPluginHost): void { hosts.bind(host.home, host); }
 

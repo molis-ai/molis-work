@@ -150,7 +150,7 @@ export function readInstalledPackageEntries(
 // for an input in another.
 
 /** A membership refresh can start a plugin only in an already open partition (S-partition-wake-scope). */
-export type PartitionWakeReason = "open" | "refresh" | "due" | "push" | "sync";
+export type PartitionWakeReason = "open" | "refresh" | "due" | "call" | "push" | "sync";
 
 /** A started instance: the assembly stops it when idle, when the plugin is disabled or uninstalled there, or when the partition goes. */
 export interface PartitionPluginHandle {

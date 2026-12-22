@@ -12,7 +12,7 @@ import { ActionError, defineRunDecisionAction, defineRunsOverviewAction, PERSONA
   type RunsWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { OverviewIndexRow } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
+import { scheduleActions, scheduleManifest, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { beforeOverviewResponds, observeOverviewRows, writePartitionOverviewRows } from "./fixtures/overview-rows.js";
 import { createProject, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 
@@ -262,11 +262,11 @@ test("UPP-30 the runtime panel applies project readability to cached scheduled r
   let denied = "";
   const home = await openTestHome(t, { host: { overviewProjectAccess: (_caller, id) => id !== denied } });
   const a = await home.createProject("A"), b = await home.createProject("B");
-  const now = new Date().toISOString(), due = new Date(Date.now() + 60_000).toISOString();
+  const rows: string[] = [];
   for (const project of [a, b]) {
-    await fetch(`${home.origin}/projects/${project.project_id}/?openPlugin=${SCHEDULE_PLUGIN_ID}`);
-    await writePartitionOverviewRows(home.home, project.project_id, scheduleManifest, rows => rows.upsert("scheduled_run",
-      { row_id: project.project_id, title: project.project_id, due_at: due, updated_at: now }));
+    const { item } = await home.host.actionClient(project.reference).invoke({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"] },
+      scheduleActions.create, { title: project.project_id, instructions: "Read", at: new Date(Date.now() + 3_600_000).toISOString() }) as { item: ScheduleItem };
+    rows.push(`task:${item.id}:${item.next_at}`);
   }
   const titles = async () => {
     const result = await fetch(`${home.origin}/api/runtime/overview`);
@@ -280,7 +280,7 @@ test("UPP-30 the runtime panel applies project readability to cached scheduled r
   assert.ok(!allowed.includes(a.project_id) && allowed.includes(b.project_id));
   denied = "";
   const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
-  const projected = observeOverviewRows(t, home.home, "scheduled_run", [a.project_id, b.project_id]);
+  const projected = observeOverviewRows(t, home.home, "scheduled_run", rows);
   const query = defineRunsOverviewAction("fixture.pending.runs", "Pending source", [], "home");
   home.host.actionRegistry().registerProvider({ provider: { provider_id: "881393d0-dec8-45ef-83e8-30e9148339e1", title: "Pending", kind: "system" }, definitions: [query],
     handlers: [{ ...query, async handle() { entered.resolve(); await release.promise; return { source: { title: "Pending", surface: "pending" }, upcoming: [], missed: [], expired: 0 }; } }] });

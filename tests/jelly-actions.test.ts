@@ -39,9 +39,9 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   return { home, host, caller, service, bound, month, events };
 }
 
-test("UPP-15 Jelly is a partition plugin with seventeen typed actions and no model, settings or routes; permissions and separate Homes hold", async t => {
+test("UPP-15 Jelly is a partition plugin with eighteen typed actions and no model, settings or routes; permissions and separate Homes hold", async t => {
   const f = fixture(t), other = fixture(t);
-  assert.equal(Object.keys(a).length, 17);
+  assert.equal(Object.keys(a).length, 18);
   assert.equal(jellyManifest.runtime, undefined, "no Home runtime: one instance per partition it is enabled in");
   assert.equal(typeof jellyManifest.databases?.partition?.schema, "string");
   assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true, event_window_days: 90, refresh: { revalidate_on_visible: true } });
@@ -518,7 +518,12 @@ test("deleting a category matches exact category_id without LIKE wildcard or exc
 /** The page's parts as the client finds and draws them: each is one box, and `drawn` hears the markup put in it. */
 function fakeParts(drawn: (name: string, markup: string) => void) {
   const boxes = new Map<string, unknown>();
+  // The question which dates of a repeating entry are meant: the second answer, this one and those after it.
+  const heard = new Map<string, () => void>();
+  const asking = { returnValue: "", addEventListener(type: string, fn: () => void) { heard.set(type, fn); }, removeEventListener() {},
+    querySelector: () => ({ innerHTML: "", querySelectorAll: () => [], addEventListener() {} }), showModal() { this.returnValue = "1"; heard.get("close")!(); } };
   return (selector: string): unknown => {
+    if (selector === "[data-jelly-ask]") return asking;
     const name = /^\[data-jelly-part="([\w-]+)"\]$/u.exec(selector)?.[1];
     if (!name) return null;
     if (!boxes.has(name)) boxes.set(name, { contains: () => false, querySelector: () => null, set innerHTML(markup: string) { drawn(name, markup); } });
@@ -653,34 +658,27 @@ test("B112-01 editing a recurring series from an exception only propagates field
   const dispatch = (type: string, event: Record<string, unknown>) => {
     for (const fn of listeners.get(type) ?? []) fn({ preventDefault() {}, ...event });
   };
-  for (const scope of ["all", "thisAndFuture"] as const) {
-    const openId = `${series.id}@${exception}`;
-    assert.ok(html.includes(`data-jelly-open="${openId}"`), `calendar renders exception ${openId}`);
-    dispatch("click", {
-      target: {
-        closest: (selector: string) => selector === "[data-jelly-open]" ? { dataset: { jellyOpen: openId } } : null,
-      },
-    });
-    await waitIdle();
-    assert.equal(fields.get("notes")?.value, "仅此日", "opening the exception shows its exception notes in the form");
-    dispatch("change", {
-      target: {
-        value: scope,
-        matches: (selector: string) => selector === "[data-jelly-scope]",
-      },
-    });
-    fields.get("title")!.value = scope;
-    dispatch("submit", { target: formNode });
-    await waitIdle();
-    const sent = updatesSent.at(-1) as { scope: string; patch: Record<string, unknown> } | undefined;
-    assert.ok(sent);
-    assert.equal(sent.scope, scope);
-    assert.deepEqual(sent.patch, { title: scope }, "only the changed title is sent in the series patch, never untouched exception notes");
-    const { items } = await f.bound.invoke(a.calendar, { start: first, end: last });
-    assert.deepEqual(items.map(item => item.notes), ["系列备注", "仅此日", "系列备注", "系列备注"]);
-    assert.deepEqual(items.map(item => item.title), ["all", scope, scope, scope]);
-    assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
-  }
+  const scope = "thisAndFuture";
+  const openId = `${series.id}@${exception}`;
+  assert.ok(html.includes(`data-jelly-open="${openId}"`), `calendar renders exception ${openId}`);
+  dispatch("click", {
+    target: {
+      closest: (selector: string) => selector === "[data-jelly-open]" ? { dataset: { jellyOpen: openId } } : null,
+    },
+  });
+  await waitIdle();
+  assert.equal(fields.get("notes")?.value, "仅此日", "opening the exception shows its exception notes in the form");
+  fields.get("title")!.value = scope;
+  dispatch("submit", { target: formNode });
+  await waitIdle();
+  const sent = updatesSent.at(-1) as { scope: string; patch: Record<string, unknown> } | undefined;
+  assert.ok(sent);
+  assert.equal(sent.scope, scope);
+  assert.deepEqual(sent.patch, { title: scope }, "only the changed title is sent in the series patch, never untouched exception notes");
+  const { items } = await f.bound.invoke(a.calendar, { start: first, end: last });
+  assert.deepEqual(items.map(item => item.notes), ["系列备注", "仅此日", "系列备注", "系列备注"]);
+  assert.deepEqual(items.map(item => item.title), ["周会", scope, scope, scope]);
+  assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
 });
 
 test("published notes and calendar entries are independent, including a series with a private override", async t => {

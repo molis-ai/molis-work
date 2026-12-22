@@ -154,9 +154,10 @@ export class ScheduleRuntime {
     const found = this.services.installations!.list().filter(item => item.plugin_id === pluginId && item.state === "running");
     return found.length === 1 ? found[0]! : null;
   }
+  offered(pluginId: string): Promise<readonly ActionView[]> { return this.services.actions!.dependencies!.discover({ plugin_id: pluginId }); }
   /** The one action an installation offers under this local name now; a name two different actions share names none. */
-  async action(installation: PluginInstallationView, name: string): Promise<ActionView | null> {
-    const views = (await this.services.actions!.dependencies!.discover()).filter(view => view.provider.plugin_install_id === installation.install_id && view.availability.available && (view.action.local_id ?? view.capability_id) === name);
+  action(installation: PluginInstallationView, name: string, offered: readonly ActionView[]): ActionView | null {
+    const views = offered.filter(view => view.provider.plugin_install_id === installation.install_id && view.availability.available && (view.action.local_id ?? view.capability_id) === name);
     return new Set(views.map(view => JSON.stringify([view.capability_id, view.provider.provider_id]))).size === 1 ? views[0]! : null;
   }
 
@@ -168,7 +169,9 @@ export class ScheduleRuntime {
       await this.write(authority, (tx, touched) => { touched("operation", id); deleteOperation(tx, id); });
       return;
     }
-    const installation = this.installation(operation.plugin_id), target = installation && await this.action(installation, operation.action);
+    // Asked first: a plugin that is asleep here is started for it.
+    const offered = await this.offered(operation.plugin_id);
+    const installation = this.installation(operation.plugin_id), target = installation && this.action(installation, operation.action, offered);
     if (!target) throw scheduleErrors.plugin_unavailable("Scheduled operation has no running provider", { key: "schedule.error.plugin-not-running" });
     const own = new AbortController(), signal = AbortSignal.any([authority.signal, own.signal]);
     this.#running.set(id, own);
@@ -236,20 +239,24 @@ export class ScheduleRuntime {
     }
   }
 
-  /** What a stop left behind: runs that never ended, notices not sent, and the registry's entries. */
-  async reconcile(authority: ScheduleAuthority): Promise<void> {
-    await this.write(authority, (tx, touched) => {
+  /** What a stop left behind: runs that never ended, notices not sent, and the registry's entries. True when a page would show something else now. */
+  async reconcile(authority: ScheduleAuthority): Promise<boolean> {
+    const changed = await this.write(authority, (tx, touched) => {
       const at = new Date(this.now()).toISOString();
+      let ended = 0;
       for (const run of startingRuns(tx)) {
         if (this.#running.has(run.timer_id)) continue;
         // A conversation is opened at most once for a time, so asking again would be safe, but its time is over: it is said as it is.
         const task = getTask(tx, run.timer_id);
         endRun(tx, run.timer_id, run.due_at, { state: task ? "failed" : "unknown", problem: { text_key: "schedule.run.interrupted" } }, at);
+        ended++;
       }
       for (const task of listTasks(tx)) touched("task", task.task_id);
       for (const operation of listOperations(tx)) touched("operation", operation.operation_id);
+      return ended > 0;
     });
     const pending = this.db.all("SELECT payload_json FROM schedule_pending_notifications ORDER BY created_at, key").map(row => JSON.parse(String(row.payload_json)) as PluginNotificationInput);
     await this.#deliver(authority, pending);
+    return changed;
   }
 }

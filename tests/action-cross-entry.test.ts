@@ -258,7 +258,7 @@ test("W3-09-1-01 T6: a stopped Runtime withdraws its actions and rejects page an
   await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(home.web, project.project_id) });
   const input = subject.input("停用后不得新建", new Date(Date.now() + 3_600_000));
   const refusedPage = await own(subject.create, input);
-  assert.equal(refusedPage.status, 403); assert.equal(refusedPage.body.code, "actions.plugin_disabled");
+  assert.equal(refusedPage.status, 403); assert.equal(refusedPage.body.code, "actions.forbidden", "an open page ends with its plugin");
   assert.equal(refusedPage.callId, null); assert.equal(refusedPage.body.call_id, undefined, "the page is rejected before entering an action");
   assert.ok(typeof refusedPage.body.error === "string");
   const gatewayId = newCallId();

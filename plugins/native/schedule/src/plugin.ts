@@ -21,8 +21,8 @@ export function createSchedulePlugin(): PluginDefinition {
       }
       const runtime = active = new ScheduleRuntime(services, projectId);
       services.background.keep(SCHEDULE_RECONCILE_JOB, async control => {
-        await runtime.reconcile({ signal: control.signal, beforeEffect: control.beforeEffect, assertCurrent: control.assert_authority_current });
-        services.ui.invalidate({ topics: ["self", "overview"] });
+        const changed = await runtime.reconcile({ signal: control.signal, beforeEffect: control.beforeEffect, assertCurrent: control.assert_authority_current });
+        if (changed) services.ui.invalidate({ topics: ["self", "overview"] });
       });
       return {
         views: [scheduleUiContribution],

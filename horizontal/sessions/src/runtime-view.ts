@@ -46,6 +46,9 @@ export const sourceKey = (entryId: string, locationKey: string): string => `${en
 export const scopeMapOf = (scopes: readonly ExternalSessionReadScope[]): Map<string, ExternalSessionReadScope> =>
   new Map(scopes.map(s => [sourceKey(s.entry_id, s.location_key), s]));
 
+/** One line to call a session by: a tool that names one after its first message hands over the whole message, which the store and its rows keep as it was said (decision 91). */
+export const titleLine = (title: string | null): string | null => title?.trim().split(/\r?\n/u, 1)[0]!.trim() || null;
+
 export function groupScopesByEntry(scopes: readonly ExternalSessionReadScope[]): Map<ExternalToolId, ExternalSessionReadScope[]> {
   const map = new Map<ExternalToolId, ExternalSessionReadScope[]>();
   for (const scope of scopes) {

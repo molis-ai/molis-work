@@ -864,7 +864,9 @@ test("SRB-13 F-horiz-runtime-50: Claude Code auxiliary and unknown record types 
     await writeFile(
       path.join(claudeDir, "aux-mid.jsonl"),
       [
-        JSON.stringify({ sessionId: "aux-mid", timestamp: "2026-11-10T01:00:00Z", message: { role: "user", content: "First turn" } }),
+        JSON.stringify({ sessionId: "aux-mid", timestamp: "2026-11-10T01:00:00Z", message: { role: "user", content: "First turn\n\nwith the details below" } }),
+        JSON.stringify({ sessionId: "aux-mid", timestamp: "2026-11-10T01:01:00Z", message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] } }),
+        JSON.stringify({ sessionId: "aux-mid", timestamp: "2026-11-10T01:01:30Z", message: { role: "user", content: [{ type: "text", text: "What does [Request interrupted by user] mean?" }] } }),
         JSON.stringify({ type: "progress", data: { step: 1 } }),
         JSON.stringify({ type: "custom-title", customTitle: "Custom title" }),
         JSON.stringify({ type: "pr-link", url: "https://example.com/pr/1" }),
@@ -893,7 +895,9 @@ test("SRB-13 F-horiz-runtime-50: Claude Code auxiliary and unknown record types 
       const auxHist = await svc.historyRead({ session_key: auxRow.session_key }, PERSON);
       assert.equal(auxHist.read_state, "complete");
       assert.equal(auxHist.stopped, null);
-      assert.deepEqual(auxHist.entries.map(e => e.text), ["First turn", "Second turn after aux events"]);
+      // Claude Code writes a stop as a message of the person's: shown as a note, while the same words inside a message stay theirs.
+      assert.deepEqual(auxHist.entries.map(e => [e.role, e.text]), [["you", "First turn\n\nwith the details below"], ["note", "[Request interrupted by user]"],
+        ["you", "What does [Request interrupted by user] mean?"], ["tool", "Second turn after aux events"]]);
 
       // A file containing solely unknown record types (0 readable messages) still reports `sessions.version_unreadable`.
       await writeFile(

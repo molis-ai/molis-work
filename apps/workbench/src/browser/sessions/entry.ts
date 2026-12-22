@@ -27,7 +27,7 @@ import {
   type SessionToolMeta,
 } from "./detail-view.js";
 import { firstRead } from "./first-view.js";
-import { emptyResults, renderSessionRows, sessionMark } from "./list-view.js";
+import { emptyResults, renderSessionRows, sessionMark, sessionName } from "./list-view.js";
 import { createSessionOrganizer } from "./organize.js";
 import {
   bindSessionsClientEvents,
@@ -547,13 +547,13 @@ function mountSessionsSurface(
   const selectRow = (row: ExternalSessionRow) => {
     if (!ctx.detail && host?.openItem) {
       // An explicit row click must reopen a cleared tab, even when its last restore was for the same item.
-      host.openItem(SESSIONS_SURFACE, row.session_key, row.title ?? row.tool.display_name, undefined, { focus: true });
+      host.openItem(SESSIONS_SURFACE, row.session_key, sessionName(row), undefined, { focus: true });
     } else {
       document.dispatchEvent(new CustomEvent("molis-work:record-selected", {
         detail: {
           plugin: SESSIONS_SURFACE,
           itemId: row.session_key,
-          title: row.title ?? row.tool.display_name,
+          title: sessionName(row),
           paneId: root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane,
           paneTab: root.dataset.paneTab,
         },

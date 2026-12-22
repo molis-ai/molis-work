@@ -19,7 +19,7 @@ import {
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import type { SessionControl } from "./control.js";
 import type { SessionsPorts } from "./ports.js";
-import { assertPersonalCaller, nowIso, type SessionsCaller } from "./runtime-view.js";
+import { assertPersonalCaller, nowIso, titleLine, type SessionsCaller } from "./runtime-view.js";
 import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
 
 type ReadHistory = (input: ExternalSessionHistoryInput, caller: SessionsCaller) => Promise<ExternalSessionHistoryOutput>;
@@ -110,7 +110,7 @@ export class SessionHandoffs {
     const { session, tool } = await this.control.checked(handoff.session_key, caller);
     let conversation = handoff.whole ? "" : null;
     if (handoff.whole) for await (const page of this.conversation(handoff.session_key, caller)) conversation += `${page}\n`;
-    return { session_key: handoff.session_key, project_id: handoff.project_id, title: redactSecrets(session.title?.trim() || tool.display_name), carried: handoff.carried.map(redactSecrets), conversation };
+    return { session_key: handoff.session_key, project_id: handoff.project_id, title: redactSecrets(titleLine(session.title) ?? tool.display_name), carried: handoff.carried.map(redactSecrets), conversation };
   }
 
   async settle(input: ExternalSessionHandoffSettleInput, caller: SessionsCaller): Promise<ExternalSessionHandoffView> {

@@ -118,10 +118,10 @@ fn file_skip_reason(name: &str) -> Option<&'static str> {
 fn skipped_file(name: &str) -> bool {
     file_skip_reason(name).is_some()
 }
-/// Whether an open folder or file lies at a C-03 credential path. A name alone cannot tell for an entry of several segments, such as
-/// `credentials` in a granted `~/.config/git`.
+/// Whether an open folder or file lies at a C-03 credential path. Fails closed when the canonical parent path cannot be resolved.
+/// A name alone cannot tell for an entry of several segments, such as `credentials` in a granted `~/.config/git`.
 fn at_credential_path(folder: Option<&Path>, name: &str) -> bool {
-    folder.is_some_and(|folder| {
+    folder.is_none_or(|folder| {
         crate::sensitive_path::is_credential_path(&folder.join(name).to_string_lossy())
     })
 }
@@ -489,6 +489,14 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
                     }
                     continue;
                 }
+                // C-03: prune credential directories (e.g. `.config/gcloud`, `*.key`) before opening or recursing into them.
+                if at_credential_path(folder.as_deref(), name) {
+                    if !skipping_prior {
+                        output.skipped += 1;
+                        output.reasons.secret += 1;
+                    }
+                    continue;
+                }
                 if depth >= MAX_DEPTH {
                     if !skipping_prior {
                         output.skipped += 1;
@@ -698,6 +706,9 @@ fn open_checked_with_homes(
         .try_clone()
         .map_err(|_| text(words::FOLDER_FILES_FOLDER_ACCESS_WAS_INTERRUPTED))?;
     for component in &components[..components.len() - 1] {
+        if at_credential_path(fd_canonical_path(&parent).as_deref(), component) {
+            return Err(text(words::FOLDER_FILES_SAFETY_APP_DATA_SENSITIVE_KEY).into());
+        }
         parent = open_child(&parent, component, true)?;
         if blocked_homes.matches_file(&parent) {
             return Err(text(words::FOLDER_FILES_SAFETY_APP_DATA_SENSITIVE_KEY).into());
@@ -1363,6 +1374,132 @@ mod tests {
             Err(StreamFailure::File(_))
         ));
         assert!(sent.is_empty());
+    }
+
+    #[test]
+    fn c03_at_credential_path_fails_closed_when_parent_path_unavailable() {
+        assert!(at_credential_path(None, "notes.txt"));
+        assert!(at_credential_path(None, "attributes"));
+        assert!(!at_credential_path(
+            Some(Path::new("/tmp/workspace")),
+            "notes.txt"
+        ));
+        assert!(at_credential_path(
+            Some(Path::new("/tmp/.config")),
+            "gcloud"
+        ));
+        assert!(at_credential_path(
+            Some(Path::new("/tmp/.config/git")),
+            "credentials"
+        ));
+        assert!(!at_credential_path(
+            Some(Path::new("/tmp/.config/git")),
+            "attributes"
+        ));
+    }
+
+    #[test]
+    fn c03_scan_prunes_credential_directories_before_recursing() {
+        let fixture = Fixture::new();
+
+        // 1. Multi-segment credential directory (`.config/gcloud`) is pruned as one directory without descending.
+        let dot_config = fixture.0.join(".config");
+        let gcloud = dot_config.join("gcloud");
+        let gcloud_sub = gcloud.join("legacy");
+        let safe_sub = dot_config.join("safe");
+        std::fs::create_dir_all(&gcloud_sub).unwrap();
+        std::fs::create_dir_all(&safe_sub).unwrap();
+        for index in 0..5 {
+            std::fs::write(gcloud.join(format!("item-{index}.txt")), "token").unwrap();
+        }
+        std::fs::write(gcloud_sub.join("nested.txt"), "nested-token").unwrap();
+        std::fs::write(safe_sub.join("visible.md"), "safe content").unwrap();
+
+        let dot_config_fd = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&dot_config)
+            .unwrap();
+        let config_preview = preview(&dot_config_fd, 0).unwrap();
+        let config_paths: Vec<&str> = config_preview
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        assert_eq!(config_paths, ["safe/visible.md"]);
+        assert_eq!(config_preview.skipped, 1);
+        assert_eq!(config_preview.skipped_reasons.unwrap().secret, 1);
+        // Only `gcloud` (pruned), `safe`, and `safe/visible.md` are visited — none of the 6 entries under `gcloud/`.
+        assert_eq!(config_preview.total_entries, 3);
+
+        let secret_meta = std::fs::metadata(gcloud.join("item-0.txt")).unwrap();
+        let forged_gcloud = FilePreview {
+            path: "gcloud/item-0.txt".into(),
+            size: secret_meta.len(),
+            modified_ms: modified_ms(secret_meta.mtime(), secret_meta.mtime_nsec()),
+            identity: format!(
+                "{}:{}:{}:{}:{}:{}",
+                secret_meta.dev(),
+                secret_meta.ino(),
+                secret_meta.mtime(),
+                secret_meta.mtime_nsec(),
+                secret_meta.ctime(),
+                secret_meta.ctime_nsec()
+            ),
+        };
+        let mut sent = Vec::new();
+        assert!(matches!(
+            stream_one(&dot_config_fd, &forged_gcloud, &mut sent),
+            Err(StreamFailure::File(_))
+        ));
+        assert!(sent.is_empty());
+
+        // 2. Non-hidden credential-named directory (`tls.key/`) under an ordinary granted root is also pruned before open_child.
+        let ordinary = fixture.0.join("project");
+        let cred_dir = ordinary.join("tls.key");
+        std::fs::create_dir_all(&cred_dir).unwrap();
+        for index in 0..5 {
+            std::fs::write(cred_dir.join(format!("secret-{index}.txt")), "private").unwrap();
+        }
+        std::fs::write(ordinary.join("notes.md"), "public notes").unwrap();
+
+        let root = open_root(&ordinary).unwrap();
+        let listed = preview(&root, 0).unwrap();
+        let paths: Vec<&str> = listed.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["notes.md"]);
+        assert_eq!(listed.skipped, 1);
+        assert_eq!(listed.skipped_reasons.unwrap().secret, 1);
+        assert_eq!(listed.total_entries, 2);
+
+        // Resuming past the first entry still prunes `tls.key/` and emits nothing from inside it.
+        let resumed =
+            preview_with_progress(&root, 0, 1, &AtomicBool::new(false), |_, _, _, _| {}).unwrap();
+        assert!(resumed
+            .files
+            .iter()
+            .all(|file| !file.path.starts_with("tls.key/")));
+
+        let key_meta = std::fs::metadata(cred_dir.join("secret-0.txt")).unwrap();
+        let forged_key = FilePreview {
+            path: "tls.key/secret-0.txt".into(),
+            size: key_meta.len(),
+            modified_ms: modified_ms(key_meta.mtime(), key_meta.mtime_nsec()),
+            identity: format!(
+                "{}:{}:{}:{}:{}:{}",
+                key_meta.dev(),
+                key_meta.ino(),
+                key_meta.mtime(),
+                key_meta.mtime_nsec(),
+                key_meta.ctime(),
+                key_meta.ctime_nsec()
+            ),
+        };
+        let mut key_sent = Vec::new();
+        assert!(matches!(
+            stream_one(&root, &forged_key, &mut key_sent),
+            Err(StreamFailure::File(_))
+        ));
+        assert!(key_sent.is_empty());
     }
 
     #[test]

@@ -543,7 +543,8 @@ test("pages side by side or stacked are parted by space and one short line, and 
     const [left, right] = await bodies();
     const gap: number = (left.right + right.left) / 2, bar: number = (await b.box("[data-bar-you]")).top, ground = pixel(gap, left.top + 4);
     assert.equal(right.left - left.right, 20, "20px of space between the two");
-    const drawn: number[] = Array.from({ length: Math.floor(bar - 20 - left.top) }, (_, at) => left.top + at).filter(y => pixel(gap, y) !== ground);
+    // The input's own shadow reaches a little above the bar.
+    const drawn: number[] = Array.from({ length: Math.floor(bar - 60 - left.top) }, (_, at) => left.top + at).filter(y => pixel(gap, y) !== ground);
     assert.equal(drawn.length, 56, `${theme}: one short line, ${drawn.length}px`);
     assert.equal(drawn.at(-1)! - drawn[0]!, 55, `${theme}: in one piece`);
     assert.equal(pixel(gap - 4, drawn[0]! + 20), ground, `${theme}: one pixel wide, with nothing beside it`);

@@ -3,7 +3,6 @@ import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { selectedMailbox } from "./connectors/oauth.js";
 import { readsWholeByKind, readWholeMaterial } from "@molis-ai/molis-work-service-materials";
 import { includedContextFiles, sessionKeyOf } from "./context-onboarding-sources.js";
 import {
@@ -410,61 +409,6 @@ export function mergeSourceIncrementally(previous: ContextSource | undefined, ne
     if (matched.length > 0) return { ...withDigests, reused_references: matched };
   }
   return withDigests;
-}
-
-export function readScopePathTags(home: string, sources: readonly ContextSource[]): string[] {
-  const out: string[] = [];
-  for (const s of sources) {
-    if (!s.selected) continue;
-    if (s.kind === "mail") {
-      if (s.connection_id || s.references?.length || s.issues?.length || s.held_secrets?.length) {
-        const driver = selectedMailbox(home, s);
-        const label = driver?.title ?? s.service_id ?? readWorkbenchText("workbench.context-onboarding.scope.mailbox-fallback");
-        out.push(`mail:${readWorkbenchText("workbench.context-onboarding.scope.mail-window", undefined, textArgs({ label, days: String(s.days === 7 ? 7 : 30) }))}`);
-      }
-    } else if (s.kind === "browser") {
-      if (s.text?.trim() || s.references?.length) {
-        out.push(`browser:${readWorkbenchText("workbench.context-onboarding.source.browser-file")}`);
-      }
-    } else if (s.metadata) {
-      for (const f of includedContextFiles(s)) out.push(`${s.kind}:${f.path}`);
-    } else if (s.files?.length) {
-      for (const f of s.files) out.push(`${s.kind}:${f.path}`);
-    } else if (s.references?.length || s.held_secrets?.length || s.issues?.length) {
-      const seen = new Set<string>();
-      for (const p of [
-        ...(s.references ?? []).map(r => r.path),
-        ...(s.held_secrets ?? []).map(h => h.path),
-        ...(s.issues ?? []).map(iss => iss.path),
-      ]) {
-        if (!p || seen.has(p)) continue;
-        seen.add(p);
-        out.push(`${s.kind}:${p}`);
-      }
-    }
-  }
-  return out;
-}
-
-/** Computes the incremental scope delta card payload (`ONB-40`, `ONB-42`, `C7`). */
-export function computeScopeDelta(home: string, journey: ContextJourney): ContextJourney["scope_delta"] {
-  const prev = journey.last_read_paths;
-  if (!prev?.length) return null;
-  const prevSet = new Set(prev);
-  const current = readScopePathTags(home, journey.sources);
-  const currSet = new Set(current);
-  const stripKind = (tag: string) => tag.slice(tag.indexOf(":") + 1);
-  const added = current.filter(t => !prevSet.has(t)).map(stripKind);
-  const removed = prev.filter(t => !currSet.has(t)).map(stripKind);
-  const reused = current.filter(t => prevSet.has(t)).length;
-  if (!added.length && !removed.length && !journey.summary && !journey.stale_summary) return null;
-  return {
-    added: added.slice(0, 20),
-    added_count: added.length,
-    removed: removed.slice(0, 20),
-    removed_count: removed.length,
-    reused,
-  };
 }
 
 /** Deduplicates identical extracted text across overlapping sources while tagging duplicate copies (`ONB-35`). */

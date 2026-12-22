@@ -13,7 +13,7 @@ import { bindAccountHost, handleAccountHttp } from "./account-host.js";
 import { handleActionGatewayHttp } from "./action-gateway-http.js";
 import { localEnvironmentName } from "./active-release-profile.js";
 import { workspaceRefFor } from "./agent-host-composition.js";
-import { assistantServiceFor } from "./assistant/assistant-http.js";
+import { bindHomeAssistant, assistantServiceFor } from "./assistant/assistant-http.js";
 import { installedPagesPort } from "./assistant/assistant-http-routes.js";
 import { attachMolisWorkBrowserSocket, handleBrowserHttp } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
@@ -303,6 +303,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
       projectTitle: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null),
       pages: installedPagesPort(withCatalog, storageHome),
     }).service;
+    closed.signal.addEventListener("abort", bindHomeAssistant(storageHome, assistant), { once: true });
     attachWebAssistant(closed.signal, storageHome, assistant, agents, appearance.locale.lastUsed);
     if (!fixture && catalogAccess) finishLeftOverDeletions(closed.signal, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
     const core: SpaceWebSurface = {

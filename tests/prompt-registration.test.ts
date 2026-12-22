@@ -620,8 +620,6 @@ const RETIRING_BODIES = [
   ["125-4", "plugins/native/schedule", "schedule-base"],
   ["125-4", "plugins/native/schedule", "schedule-reader"],
   ["115-2A", "plugins/native/coding", "coding.history-summary"],
-  ["118-2", "apps/local-host", "onboarding.notes"],
-  ["118-2", "apps/local-host", "onboarding.proposal"],
   ["119-3", "modules/shelf", "shelf.shortcut"],
 ] as const;
 const RETIRING_GUARDS = [["116-2", "horizontal/memory/src/text.ts", "INSTRUCTION_SHAPES"]] as const;

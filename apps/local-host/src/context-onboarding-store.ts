@@ -26,8 +26,6 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
  * (`classifyContextModelFailure`), never by re-reading the message.
  */
 export const contextOnboardingErrors = defineErrorCodes("onboarding.context", {
-  /** A round of notes came back no shorter than what it read, so another round would not end. */
-  notes_not_shorter: "upstream",
   /** A step of onboarding the journey's state or the given input does not allow: the text key says why. */
   invalid: "invalid",
   disk_full: "unavailable",
@@ -49,14 +47,13 @@ export function contextFailure(error: unknown): ContextFailure {
   return { code: "actions.execution_failed", text_key: "common.error.internal" };
 }
 
-/** What the person chose for one held file: its staged digest, how it may be sent, and whether the round organizes again at once. */
+/** What the person chose for one held file: its staged digest, and how it may be sent. */
 export const secretDecision = {
   type: "object",
   required: ["key", "decision"],
   properties: {
     key: { type: "string", minLength: 1, maxLength: 500 },
     decision: { enum: ["strip", "exclude"] },
-    reorganize: { type: "boolean" },
   },
 } as const;
 export type SecretDecision = InferActionInput<typeof secretDecision>;
@@ -144,18 +141,11 @@ export interface ContextSource {
 }
 /** How long the model calls of a phase took so far, so the page can say how long the rest may take. */
 export interface CallTiming { ms: number; calls: number }
-export interface ContextScopeDelta {
-  added: string[];
-  added_count: number;
-  removed: string[];
-  removed_count: number;
-  reused: number;
-}
 export interface SessionSummaryItem extends Pick<ExternalSessionEntry, "position" | "at" | "role"> {
   kind: "decision" | "next"; text: string; keep: boolean; label: string; quote: string;
 }
 export interface ContextJourney {
-  id: string; phase: "selecting" | "reading" | "review" | "failed" | "adopting" | "complete";
+  id: string; phase: "selecting" | "reading" | "arranging" | "review" | "failed" | "adopting" | "complete";
   sources: ContextSource[]; model: string | null; error: string | null; failure?: ContextFailure;
   summary: { title: string; body: string; truncated: boolean; references: ContextReference[];
     items?: SessionSummaryItem[]; kept?: "structure_invalid" | "truncated" } | null;
@@ -164,6 +154,8 @@ export interface ContextJourney {
    * the proposal is a scene draft the person previews and adopts, and `replaced` what the latest one took the place of.
    */
   arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null; replaced?: ReplacedProposal };
+  /** The folders this round linked to the personal space, read-only, by their real path; adoption passes them to the project it makes. */
+  folders?: string[];
   /** Set only for a workbench selection. Its original read authorization also binds review and adoption after restart. */
   session_keys?: string[];
   session_revision?: string;
@@ -173,26 +165,18 @@ export interface ContextJourney {
   summary_open?: ContextDocumentPart["open"] | null;
   /** The round adds to a project that already exists (batch 35 item 1): adoption makes no project and writes into this one. */
   existing?: true;
-  /** Monotonic generation incremented when starting or reopening so late responses from older passes never overwrite newer scope (ONB-45, C11). */
-  epoch?: number;
   /** Classified model/service failure kind for recovery guidance independent of the displayed words (ONB-41, C9). */
   failure_kind?: ContextModelFailureKind | null;
   /** Per-file decisions (`strip` | `exclude`) keyed by `(kind, path, sha256)` digest (C2). */
   secret_decisions?: Record<string, SecretSendDecision>;
-  /** Paths included in the most recent read pass, used to compute incremental scope deltas (ONB-40, C7). */
-  last_read_paths?: string[];
-  /** Incremental work summary when scope or model changes ("这次只做这些", ONB-40, ONB-42). */
-  scope_delta?: ContextScopeDelta | null;
-  /** Previous summary kept dimmed as non-adoptable reference while re-organizing after a scope/model change (ONB-40, ONB-42). */
-  stale_summary?: { title: string; body: string; truncated: boolean; at: string; model: string | null } | null;
-  /** Recorded when an outdated pass's model response arrived late and was discarded (ONB-45, C11). */
-  late_ignored?: { at: string; model: string | null } | null;
   /**
    * `take`: the person's own code folder, made the project's output and handed to the plugin they picked among those that declare they
    * take one (ONB-44, batch12-design §7); `code_root` is the folder as this round read it, never a path from a request.
    */
   adoption?: {
     title: string; body: string; blank: boolean;
+    /** The scene adoption that made or changed the space, when the round was arranged in a conversation (118-2). */
+    scene?: string;
     /** The drafts the person kept. Kept as given once adoption starts, so a retry adds the same ones (a retry takes no new input). */
     keep?: string[];
     /** The plugin that keeps the materials and the summary as documents: installed in the new project. */
@@ -225,12 +209,6 @@ export interface ContextJourney {
   oauth_expires_at?: number;
   /** The authorization was started from the first run, where its callback returns. */
   oauth_first_run?: true;
-  /**
-   * The summary's batches: the round, its batches done and in all; `notes` are the batches whose notes are staged (by digest).
-   * `batches` counts every call of the summary, done and still to come (later rounds estimated from how much the notes shrink).
-   * `redo` are staged notes no shorter than their batch: kept, and asked for again on the next pass.
-   */
-  synthesis?: { key: string; stage: number; completed: number; total: number; notes: string[]; redo?: string[]; batches: { done: number; all: number }; timing: CallTiming };
   /** Bytes of the chosen materials read so far and in all; a source read at the start (mail, pasted text) adds its own when read. */
   reading_bytes?: { done: number; total: number };
 }
@@ -308,13 +286,14 @@ class ContextJourneyStore {
       AND (CASE WHEN ? IS NULL THEN COALESCE(json_extract(body, '$.existing'), 0) = 0
         ELSE json_extract(body, '$.existing') = 1 AND json_extract(body, '$.project_id') = ? END)
       AND (json_extract(body, '$.adoption') IS NOT NULL
+        OR json_type(body, '$.arrangement') IS NOT NULL
         OR json_extract(body, '$.phase') != 'selecting'
         OR EXISTS (SELECT 1 FROM json_each(json_extract(body, '$.sources'))
           WHERE json_extract(value, '$.selected') = 1))
       ORDER BY updated_at DESC, rowid DESC LIMIT 1`).get(projectId ?? null, projectId ?? null) as { body: string } | undefined;
     if (!row) return null;
     const j = JSON.parse(row.body) as ContextJourney;
-    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? j.summary?.title ?? null };
+    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? j.arrangement?.proposal?.title ?? j.summary?.title ?? null };
   }
   /** Only the two most recent pointers for this project. Reopened (cancelled) selections never resume on their own. */
   sessionJourneys(projectId: string) {
@@ -443,26 +422,6 @@ export async function readStagedText(home: string, id: string, text: StagedText)
 export async function hasStagedText(home: string, id: string, text: StagedText): Promise<boolean> {
   const item = await stat(staged(home, id, "texts", text.sha256)).catch(() => null);
   return !!item?.isFile() && item.size === text.bytes;
-}
-
-/** The answer and its output status are published together, including across a restart. */
-interface StagedNote { body: string; truncated: boolean }
-export async function readStagedNote(home: string, id: string, key: string): Promise<StagedNote | null> {
-  const raw = await readFile(staged(home, id, "notes", key), "utf8").catch(() => null);
-  return raw === null ? null : JSON.parse(raw) as StagedNote;
-}
-export async function stageNote(home: string, id: string, key: string, note: StagedNote, beforePublish: () => Promise<void>): Promise<void> {
-  const path = staged(home, id, "notes", key), directory = join(journeyDirectory(home, id), "notes");
-  await mkdir(directory, { recursive: true });
-  const temporary = join(directory, `.incoming-${randomUUID()}`);
-  try {
-    await writeFile(temporary, JSON.stringify(note), { flag: "wx" });
-    await beforePublish();
-    renameSync(temporary, path);
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
 }
 
 /** The rounds that have staging on disk, by journey id. */

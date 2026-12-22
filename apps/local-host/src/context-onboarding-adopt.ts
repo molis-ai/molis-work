@@ -248,7 +248,6 @@ export async function draftFromMaterials(
   ports: Pick<ContextOnboardingPorts, "withCatalog" | "take">,
   chosen: OnboardingTaker<"drafts"> | undefined,
   save: () => unknown,
-  staleEpoch: symbol,
   sessionGuard?: SessionReadGuard,
 ): Promise<void> {
   if (!ports.take) return;
@@ -295,10 +294,16 @@ export async function draftFromMaterials(
     }
     drafts.status = "ready";
   } catch (error) {
-    if (error === staleEpoch || signal.aborted) return;
+    if (signal.aborted) return;
     drafts.status = "failed"; drafts.failure = contextFailure(error);
   }
   save();
+}
+
+/** What an adoption brings into the project: a session review's kept sessions, else every material the round read once. */
+export function adoptedReferences(journey: ContextJourney): ContextReference[] {
+  if (journey.adoption?.blank) return [];
+  return journey.summary?.references ?? journey.sources.filter(source => source.selected).flatMap(source => (source.references ?? []).filter(ref => !ref.duplicate_of));
 }
 
 /**
@@ -320,9 +325,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
   const control = options.beforeEffect ? { beforeEffect: options.beforeEffect } : undefined;
   const keepDocuments = (input: OnboardingDocumentsInput) => options.documents.client.invoke(options.documents.action, input, control);
   const handed: { version: ArtifactReference; title: string }[] = [];
-  const refs = journey.adoption!.blank
-    ? []
-    : journey.summary?.references ?? journey.sources.filter(s => s.selected).flatMap(s => (s.references ?? []).filter(r => !r.duplicate_of));
+  const refs = adoptedReferences(journey);
   if (!journey.summary) refs.forEach((ref, index) => { ref.label = "S" + (index + 1); });
   journey.artifact_references = refs.flatMap(ref => ref.artifact ? [ref.artifact] : []);
   for (const ref of refs) {
@@ -366,6 +369,8 @@ export async function importAdoptedMaterialsAndSummary(options: {
     }
     if (ref.artifact) handed.push({ version: ref.artifact, title: ref.title });
   }
+  // An arranged round has no written summary: its materials are the documents, and the project's own first task goes on from them.
+  if (!journey.summary) return handed;
   // C-05: brackets in a title are escaped so it stays one link's text; the title itself is kept as given.
   const sources = refs.map(r => readWorkbenchText("workbench.context-onboarding.adopted-source-link", undefined, textArgs({
     label: r.label,

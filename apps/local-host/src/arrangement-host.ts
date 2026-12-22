@@ -8,7 +8,8 @@ import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { ASSISTANT_WORK_KIND } from "./assistant/assistant-line-actions.js";
 import { assistantRoleCatalog } from "./assistant/assistant-service-shared.js";
 import type { PersonActions } from "./assistant/assistant-executor.js";
-import { readStagedText, withContextJourneys, type ContextJourney, type ContextReference } from "./context-onboarding-store.js";
+import { adoptedReferences } from "./context-onboarding-adopt.js";
+import { readStagedText, withContextJourneys, type ContextJourney } from "./context-onboarding-store.js";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
 import { isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
 import { readPartitionReachSync } from "./partition-plugin-scope.js";
@@ -22,11 +23,6 @@ export interface ArrangementHost {
   readonly project: (projectId: string) => Promise<{ reference: LocalHostProjectReference; title: string }>;
   readonly guidance: (reference: LocalHostProjectReference) => Promise<readonly Pick<ProjectGuidanceEntryRecord, "active" | "content">[]>;
   readonly packs: (locale: string) => readonly SceneSnapshot[];
-}
-
-/** What the person chose and the round read: never a held or left-out file, and a file chosen twice once. */
-export function arrangementReferences(journey: ContextJourney): ContextReference[] {
-  return journey.sources.flatMap(source => source.selected ? (source.references ?? []).filter(ref => !ref.duplicate_of) : []);
 }
 
 /** The plugins on this computer a space can open, in the page's language. Content packages and personal Skill packs are not opened by a space. */
@@ -44,7 +40,7 @@ export function hostArrangement(home: string, host: ArrangementHost): ActionProv
   const open = (journey: ContextJourney | null) => journey?.arrangement && journey.phase !== "adopting" && journey.phase !== "complete" ? journey : null;
   const recordOf = (journey: ContextJourney): ArrangementRecord => {
     const { target, proposal, replaced } = journey.arrangement!;
-    const materials: ArrangementMaterial[] = arrangementReferences(journey).map(({ label, title, text }) => ({ label, title, chars: text.chars }));
+    const materials: ArrangementMaterial[] = adoptedReferences(journey).map(({ label, title, text }) => ({ label, title, chars: text.chars }));
     return { id: journey.id, target, project_id: target === "new_project" ? null : journey.project_id, materials, proposal, ...(replaced ? { replaced } : {}) };
   };
   return arrangementProvider({
@@ -72,7 +68,7 @@ export function hostArrangement(home: string, host: ArrangementHost): ActionProv
         roles: (roles.in_project ? roles.members : roles.originals).map(role => role.title), guidance: guidance.flatMap(entry => entry.active ? [entry.content] : []) };
     },
     material: async (record, label) => {
-      const reference = arrangementReferences(withContextJourneys(home, store => store.get(record.id))).find(one => one.label === label);
+      const reference = adoptedReferences(withContextJourneys(home, store => store.get(record.id))).find(one => one.label === label);
       return reference ? readStagedText(home, record.id, reference.text) : null;
     },
     keepProposal: (record, proposal, replaced) => withContextJourneys(home, store => {

@@ -300,6 +300,8 @@ interface AgentJudgmentQuestion {
   readonly instructions: string;
   /** The answers to pick from, by key, each with what it means; the same rule as `instructions`. */
   readonly options: Readonly<Record<string, string>>;
+  /** An answer that leaves this one out still counts for the others. */
+  readonly optional?: true;
 }
 
 interface AgentJudgmentRequest {
@@ -314,7 +316,7 @@ interface AgentJudgmentRequest {
 }
 
 /**
- * Each question's picked key; or, when the answer that came back does not pick one for every question, that answer as it is and why
+ * Each question's picked key (an optional one may be missing); or, when the answer that came back does not pick one for every other question, that answer as it is and why
  * (decision 70): it does not fit the structure, it was cut off at the output limit, or the run stopped part way.
  */
 type AgentJudgmentResult =
@@ -329,20 +331,21 @@ export const JUDGMENT_ANSWER = internalPrompt("system:agent-host", "judgment.ans
 
 /** The call's data: the questions as the caller's request, then the material inside its fence. */
 export function judgmentInput({ questions, material }: Pick<AgentJudgmentRequest, "questions" | "material">): MaterialText {
-  return promptCallData({ data: JSON.stringify({ questions }), materials: { material } });
+  const asked = Object.fromEntries(Object.entries(questions).map(([name, { optional: _optional, ...question }]) => [name, question]));
+  return promptCallData({ data: JSON.stringify({ questions: asked }), materials: { material } });
 }
 
 /** The answer asked for: every question named, each with one of its own keys. */
 export function judgmentStructure(questions: AgentJudgmentRequest["questions"]): PrologueStructuredRequest {
   const names = Object.keys(questions);
-  return { name: "judgment", schema: { type: "object", required: names,
+  return { name: "judgment", schema: { type: "object", required: names.filter(name => !questions[name]!.optional),
     properties: Object.fromEntries(names.map(name => [name, { type: "string", enum: Object.keys(questions[name]!.options) }])) } };
 }
 
-/** The answers a reply gives, one per question asked: a `structured` value has already been checked against `judgmentStructure`. */
+/** The answers a reply gives, one per question it answered: a `structured` value has already been checked against `judgmentStructure`. */
 export function judgmentResult(questions: AgentJudgmentRequest["questions"],
   reply: { readonly value: string; readonly structured?: unknown; readonly kept?: "structure_invalid" | "truncated" | "cancelled" }): AgentJudgmentResult {
   if (reply.structured === undefined) return { answers: null, kept: reply.kept ?? "structure_invalid", reply: reply.value };
   const picked = reply.structured as Record<string, string>;
-  return { answers: Object.fromEntries(Object.keys(questions).map(name => [name, picked[name]!])) };
+  return { answers: Object.fromEntries(Object.keys(questions).filter(name => picked[name] !== undefined).map(name => [name, picked[name]!])) };
 }

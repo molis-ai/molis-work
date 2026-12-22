@@ -6102,7 +6102,13 @@
     "workbench.make.need-ready": "Ready",
     "workbench.make.need-missing": "Missing",
     "workbench.make.need-blank": "Blank",
-    "workbench.make.found-n": "{n} things in this passage",
+    "workbench.make.found-n": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} thing in this passage",
+        "other": "{n} things in this passage"
+      }
+    },
     "workbench.make.include": "Include this one",
     "workbench.make.drafting": "Drafting from your words",
     "workbench.make.no-model": "No model chosen, so your own words are filled in",

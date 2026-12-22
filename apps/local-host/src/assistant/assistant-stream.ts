@@ -2,7 +2,7 @@ import { once } from "node:events";
 import type { ServerResponse } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { LOCAL_PERSON_ACTOR_ID, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isTerminalAgentPhase, type AgentConversationBoardFrame, type AgentRunView, type AgentRuntimeAdapter, agentRunPatch, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentConversationBoardFrame, type AgentConversationBoardView, type AgentRunView, type AgentRuntimeAdapter, agentRunPatch, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantStreamFrame, AssistantWorkView, AssistantRoundChange } from "@molis-ai/molis-work-contracts/services/assistant";
 import { webSurfaceSession, hostLog, readText } from "@molis-ai/molis-work-host-base";
 import { responseAbortSignal } from "../web-entry-actions.js";
@@ -70,7 +70,7 @@ export async function followAssistantWork(response: ServerResponse, ports: Assis
       try { check(); } catch { revoke(); return; }
       if (reason === "subtasks" && id === workId) state.childrenChanged();
       else if (reason !== "draft") state.invalidate(reason === "round" || reason === "objects");
-    }), () => state.stop());
+    }), ports.onPluginChanged(owner => state.jobsChanged(owner)), () => state.stop());
     check();
     state.start();
     response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
@@ -108,6 +108,9 @@ class WorkStream {
   private changes?: ReturnType<typeof streamChanges>;
   private board?: AgentConversationBoardFrame;
   private version = -1;
+  /** The board as the runtime last gave it, and which reading of its jobs is the latest: an older one that answers late is dropped. */
+  private seen?: AgentConversationBoardView;
+  private reading = 0;
   private snapshot = true;
   private sdkChanged = false;
   private objects?: Pick<AssistantWorkView, "objects" | "objects_next_cursor">;
@@ -130,10 +133,20 @@ class WorkStream {
       this.offBoard = boards.observe(sessionRef(this.work), view => {
         if (view.session_id !== this.work.session_id || view.version < this.version) return;
         this.version = view.version;
-        this.board = { type: "view", view };
-        this.wake?.();
+        this.seen = view;
+        this.showBoard();
       }, unreadable);
     } catch { unreadable(); }
+  }
+  /** A plugin whose background work this board shows said that something of its own changed. */
+  jobsChanged(provider: string) { if (this.seen?.tasks.some(task => task.job?.action.provider_id === provider)) this.showBoard(); }
+  private showBoard() {
+    const view = this.seen!, reading = ++this.reading;
+    void this.service.jobs.board(this.work, view).then(shown => {
+      if (reading !== this.reading || this.signal.aborted) return;
+      this.board = { type: "view", view: shown };
+      this.wake?.();
+    }, () => undefined);
   }
   childrenChanged() { this.sdkChanged = true; this.wake?.(); }
   related(id: string) { return this.children.has(id); }

@@ -4,7 +4,7 @@ import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/service
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import { followedOf, followedState } from "./prologue-followed-cell.js";
 import { followedSessionsPort } from "./prologue-followed-sessions.js";
-import { isWorkRoot } from "./prologue-work-graphs.js";
+import { followedJobOf, isWorkRoot } from "./prologue-work-graphs.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import type { AgentConversationState, AgentGoal, AgentGoalCheckInput, AgentGoalCheckResult, AgentGoalInput } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { GOAL_CHECK } from "../run-prompts.js";
@@ -70,12 +70,13 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
       && (holder.relation === "subtask" ? child.session.id === holder.session_id : !latest && holder.relation === "self"));
     const returned = bound && holder?.kind === "session" && holder.relation === "self" && bound;
     const queued = bound && bound.queued && bound;
+    const job = followedJobOf(runtime, board.ref.id, node);
     return {
       id: node.id, generation: node.generation, title: node.title, title_from: node.addedIn?.modelCall ? "ai" : "host",
       state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stateOf(node),
       ...(node.parent && node.parent !== root?.id ? { parent: node.parent } : {}),
       ...(node.dependsOn.length ? { after: [...node.dependsOn] } : {}),
-      ...(holder ? { holder } : {}),
+      ...(job ? { job, holder: { kind: "job" as const, plugin_id: job.action.provider_id } } : holder ? { holder } : {}),
       ...(returned ? { returned_by: { subagent_id: returned.ref.id, session_id: returned.session.id } } : {}),
       ...(from ? { handed_from: { session_id: from, task_id: node.from!.node } } : {}),
       ...(latest ? { attempt: { session_id: latest.session.id, ...(latest.run ? { run_id: latest.run.id } : {}), commands, checkpoints } } : {}),

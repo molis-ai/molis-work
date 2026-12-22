@@ -4,6 +4,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
+import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACTION_QUERY_CHECKER, jobQueryRef, jobQueryTool, FILE_PRESENT_CHECKER, matchedState } from "./prologue-checkers.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
@@ -17,6 +18,17 @@ const OVER: readonly Node["state"][] = ["succeeded", "failed", "cancelled", "nee
 
 const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as ExactRef<"task-board">;
 
+/** The Host's wait that ends a followed job's step: the latest one the step was followed by. */
+const jobWait = (runtime: Runtime, graph: string, node: string) => runtime.waits.list({ board: graph, node }).filter(one => one.by === "app" && one.afterwards === "end-step").at(-1);
+
+/** The job a step follows, as its wait asks about it: the owner's status query and its input. None for a step that is not a followed job. */
+export function followedJobOf(runtime: Runtime, graph: string, node: Node): { readonly action: ExactActionReference; readonly input: unknown } | undefined {
+  if (!node.id.startsWith(JOB) || node.assignee !== undefined) return undefined;
+  const on = jobWait(runtime, graph, node.id)?.on.find(one => one.kind === "external");
+  const params = on?.kind === "external" ? on.check.params as { readonly input?: unknown } : undefined, query = params && jobQueryRef(params);
+  return query && { action: query.action, input: params.input };
+}
+
 /**
  * The jobs a work follows (specs/prologue-adoption §6.0o): background work one of its actions started, each a step
  * `job.<key>` under the work's root that no session holds and no round runs. The Host's wait on the step (SDK
@@ -27,8 +39,7 @@ const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as Ex
 function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (graph: string) => Promise<boolean>) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
   const isJob = (node: Node) => node.id.startsWith(JOB) && node.parent === root && node.assignee === undefined;
-  /** The Host's wait that ends the job's step: the latest one, which the step was followed by. */
-  const waitOf = (graph: string, node: string) => runtime.waits.list({ board: graph, node }).filter(one => one.by === "app" && one.afterwards === "end-step").at(-1);
+  const waitOf = (graph: string, node: string) => jobWait(runtime, graph, node);
   /** A step that ended as a followed job: one a Host wait followed (a step whose wait could not be armed was never one). */
   const endedJob = (graph: string, node: Node | undefined) => node !== undefined && isJob(node) && OVER.includes(node.state) && waitOf(graph, node.id) !== undefined;
   const end = async (graph: string, node: string, note: string) => {

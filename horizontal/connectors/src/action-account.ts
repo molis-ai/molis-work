@@ -417,7 +417,8 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
     },
     open(execution) {
       if (selection.delivery && !direct) {
-        if (caller.audience !== "agent") refuse("forbidden", id);
+        // A plugin's step sends only with the Host's proof of the person's decision about this very send (`approvedSend`).
+        if (caller.audience !== "agent" && !(caller.audience === "workflow" && caller.reviewed_account)) refuse("forbidden", id);
         if (!caller.reviewed_account) {
           if (confirmedPost) refuse("review_required", id, { account: selection.account });
           refuse("forbidden", id);

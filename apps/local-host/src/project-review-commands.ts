@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionDotPathValue, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -68,6 +68,27 @@ export function projectReviewForWrite(projectId: string | undefined, instance: P
     || held.command.reference.owner.install_id !== instance.install_id) throw new ActionError("actions.forbidden", "Original approval is no longer valid", { text_key: "workbench.project.error.review-expired" });
   requireSynchronous(scope.caller.assert_authority_current?.());
   return { ...held, row: scope.definition.action.trusted_decision_row };
+}
+
+/** The decisions whose one outbound call was already let through. */
+const sentDecisions = new WeakSet<ProjectReviewCommit>();
+
+/**
+ * The one outbound call a person's protected decision approved (`trusted_send`), as the proof a connected account asks for before it sends
+ * (`ActionCallContext.reviewed_account`). Only the Host makes it: from the reservation of the very command running now, for exactly the action and
+ * input that were frozen when the person pressed, and once. Anything else the command calls, a changed word included, gets no proof
+ * (S-irreversible-callers).
+ */
+export function approvedSend(scope: { readonly definition: ActionDefinition; readonly caller: ActionExecutionContext }, target: ExactActionReference, input: unknown): ActionCallContext["reviewed_account"] {
+  const { requires_trusted_decision, trusted_send } = scope.definition.action, held = reservations.get(scope.caller);
+  if (requires_trusted_decision !== true || !trusted_send || !held || sentDecisions.has(held)) return undefined;
+  const agreed = actionDotPathValue(held.frozenChoice, trusted_send.input);
+  if (!same(actionDotPathValue(held.frozenChoice, trusted_send.action), target) || !same(agreed, input)) return undefined;
+  return (reference, sent) => {
+    if (sentDecisions.has(held) || !same(reference, target) || !same(sent, agreed))
+      throw new ActionError("actions.forbidden", "This send is not the one the person approved", { text_key: "workbench.kernel.error.approval-required" });
+    sentDecisions.add(held);
+  };
 }
 
 export function projectReviewForSystemWrite(caller: ActionExecutionContext, projectId: string, providerId: string) {

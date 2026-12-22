@@ -1,8 +1,8 @@
 import { assistantWords, assistantErrors, whenThere } from "./assistant-errors.js";
 import { createHash } from "node:crypto";
-import { ActionError, actionDotPathValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionDotPathValue, type ActionView, type BackgroundJobStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentActionClient, AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionReviewControl, AgentBoardTask, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantBackgroundJob } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
@@ -178,6 +178,19 @@ export class AssistantJobs {
     return [...keys];
   }
 
+  /**
+   * The conversation's board with each followed job as its owner reads it to a person now (`job_report`): under its own name, waiting when it waits
+   * on the person, and with its parts below it. Asked with this work's own authority each time the board is shown; an owner that says nothing
+   * more, or cannot be asked, leaves the job as the board has it.
+   */
+  async board(work: StoredWork, view: AgentConversationBoardView): Promise<AgentConversationBoardView> {
+    if (!view.tasks.some(task => task.job)) return view;
+    const client = await this.ports.actions(work).catch(() => undefined);
+    if (!client) return view;
+    const tasks = await Promise.all(view.tasks.map(async task => task.job ? reportedJob(client, task, task.job).catch(() => [task]) : [task]));
+    return { ...view, tasks: tasks.flat() };
+  }
+
   /** Delivery is part of the started round. A failed graph read leaves every unseen ending eligible. */
   async material(work: StoredWork, delivered: string[] = []): Promise<string | undefined> {
     const seen = new Set(this.ports.store.rounds(work.work_id).flatMap(round => round.delivered_jobs ?? []));
@@ -263,6 +276,24 @@ export class AssistantJobs {
   async #graphs(): Promise<AgentConversationBoardPort> {
     return requireJobBoards(await this.ports.host());
   }
+}
+
+const JOB_STEP_STATES: readonly unknown[] = ["queued", "running", "waiting", "checking", "held", "failed", "skipped", "done"] satisfies BackgroundJobStep["state"][];
+
+/** A job's task and its parts, from what its owner answers. */
+async function reportedJob(client: AgentActionClient, task: AgentBoardTask, job: NonNullable<AgentBoardTask["job"]>): Promise<AgentBoardTask[]> {
+  const query = client.discoverOne ? await client.discoverOne(job.action)
+    : (await client.discover()).find(view => view.capability_id === job.action.capability_id && view.provider.provider_id === job.action.provider_id);
+  const report = query?.action.job_report;
+  if (!report) return [task];
+  const answer = await client.invoke(job.action, job.input), at = (path?: string) => path === undefined ? undefined : actionDotPathValue(answer, path);
+  const title = at(report.title), opens = at(report.open?.id), parts = at(report.steps);
+  const holder = { kind: "job" as const, plugin_id: job.action.provider_id, ...(report.open && typeof opens === "string" && opens ? { open: { surface: report.open.surface, id: opens } } : {}) };
+  const waiting = task.state === "running" && report.waiting?.includes(String(at(report.state)));
+  const steps = Array.isArray(parts) ? parts.filter((part): part is BackgroundJobStep => !!part && typeof part === "object"
+    && typeof (part as BackgroundJobStep).id === "string" && typeof (part as BackgroundJobStep).title === "string" && JOB_STEP_STATES.includes((part as BackgroundJobStep).state)) : [];
+  return [{ ...task, holder, ...(typeof title === "string" && title.trim() ? { title } : {}), ...(waiting ? { state: "waiting" as const } : {}) },
+    ...steps.map((step): AgentBoardTask => ({ id: `${task.id}/${step.id}`, generation: task.generation, title: step.title, title_from: "host", state: step.state, parent: task.id, holder }))];
 }
 
 function requireJobBoards(host: AgentHost): AgentConversationBoardPort {

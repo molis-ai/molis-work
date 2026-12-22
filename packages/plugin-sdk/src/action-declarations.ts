@@ -123,6 +123,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...offerChoiceProblems(key, action),
     ...homeProtocolProblems(key, raw.operation, action),
     ...backgroundJobProblems(key, raw.operation, action),
+    ...jobReportProblems(key, raw.operation, action),
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
@@ -381,23 +382,26 @@ function backgroundJobProblems(key: string, operation: unknown, a: ActionBody): 
   const states = (value: unknown) => Array.isArray(value) && value.length > 0 && value.every(item => typeof item === "string" && item.length > 0);
   if (operation !== "command" || !isRecord(job) || !isRecord(job.status) || !isId(job.status.capability_id)
     || !isOutputPath(job.id) || !isOutputPath(job.input) || !isOutputPath(job.state) || !states(job.done)
-    // A job whose failures wait for the person ends only one way: it then lists no failed state, and says so with an empty list.
-    || !(states(job.failed) || Array.isArray(job.failed) && !job.failed.length && states(job.waiting))) {
+    // A job whose failures wait for the person has no failed end of its own, and says so with an empty list.
+    || !(states(job.failed) || Array.isArray(job.failed) && !job.failed.length)) {
     return [`Action ${key} background_job must be a command declaring status query, id/input/state paths, and done/failed states`];
   }
   if (job.deadline_ms !== undefined && (typeof job.deadline_ms !== "number" || !Number.isSafeInteger(job.deadline_ms) || job.deadline_ms <= 0)) {
     return [`Action ${key} background_job.deadline_ms must be a positive integer in milliseconds`];
   }
-  if (job.title !== undefined && !isOutputPath(job.title) || job.steps !== undefined && !isOutputPath(job.steps)) {
-    return [`Action ${key} background_job.title and steps must be dot paths into the status query's output`];
-  }
-  if (job.waiting !== undefined && (!states(job.waiting) || [...job.done as string[], ...job.failed as string[]].some(state => (job.waiting as string[]).includes(state)))) {
-    return [`Action ${key} background_job.waiting must list states that are neither done nor failed`];
-  }
-  if (job.open !== undefined && (!isRecord(job.open) || !isId(job.open.surface) || !isOutputPath(job.open.id))) {
-    return [`Action ${key} background_job.open must name the owner's surface and a dot path to the id it opens`];
-  }
   return [];
+}
+
+/** How a status query's answer reads to a person (`job_report`): paths into the query's own output, checked against its schema with the cross references. */
+function jobReportProblems(key: string, operation: unknown, a: ActionBody): string[] {
+  const report = a.job_report;
+  if (report === undefined) return [];
+  const problem = [`Action ${key} job_report must be on a query and give dot paths into its own output`];
+  if (operation !== "query" || !isRecord(report) || !isOutputPath(report.state)) return problem;
+  if (report.waiting !== undefined && (!Array.isArray(report.waiting) || !report.waiting.length || !report.waiting.every(state => isText(state)))) return problem;
+  if (report.open !== undefined && (!isRecord(report.open) || !isId(report.open.surface))) return problem;
+  const paths = [report.state, report.title, report.steps, isRecord(report.open) ? report.open.id : undefined].filter(path => path !== undefined);
+  return paths.every(isOutputPath) ? [] : problem;
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {

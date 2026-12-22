@@ -346,7 +346,7 @@ export interface AgentActionScenario {
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
 }
 
-export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "mcp"] as const;
+export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "workflow", "mcp"] as const;
 export const SERVICE_SEND_FAILURES = ["reauth_required", "scope_required", "forbidden", "not_found", "rate_limited", "invalid"] as const;
 
 export interface ActionAccount {
@@ -533,13 +533,18 @@ export interface ActionMetadata {
     readonly failed: readonly string[];
     /** Milliseconds from the start of follow-up. Omit to wait until the job resolves or the person stops following it. */
     readonly deadline_ms?: number;
-    /** Dot path in the status query's output to this job's own name (a workflow's title). Omitted, it is shown by its action's title. */
+  };
+  /**
+   * On a background job's status query: how its answer reads to a person, for a task board that shows the job (dot paths into this query's own
+   * output, checked against its schema). `title` is the job's own name, shown instead of the action's; `waiting` lists the states in which it
+   * waits on the person; `steps` leads to its parts, a list of `BackgroundJobStep`; `open` is where the person opens it, the owner's Workbench
+   * surface and the id there. The board asks for them when it is looked at and keeps nothing.
+   */
+  readonly job_report?: {
+    readonly state: string;
     readonly title?: string;
-    /** The states in which the job waits on the person. It has not ended: a task board shows it as theirs to act on. */
     readonly waiting?: readonly string[];
-    /** Dot path in the status query's output to the job's parts, a list of `BackgroundJobStep`, for a task board to open under it. */
     readonly steps?: string;
-    /** Where the person opens the job: the owner's Workbench surface, and the dot path in the status query's output to the id it opens. */
     readonly open?: { readonly surface: string; readonly id: string };
   };
   /**
@@ -554,7 +559,7 @@ export interface ActionMetadata {
   };
 }
 
-/** One part of a background job as its owner reports it (`background_job.steps`), in the words a person reads. */
+/** One part of a background job as its owner reports it (`job_report.steps`), in the words a person reads. */
 export interface BackgroundJobStep {
   readonly id: string;
   readonly title: string;

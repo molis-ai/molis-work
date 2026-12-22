@@ -38,7 +38,7 @@ const answerInput = object({ id, step: id, answer: { enum: ["again", "done", "re
 const sendInput = object({ id, step: id, version: { type: "integer", minimum: 1 }, action: reference, input: { type: "object" } });
 const undoInput = object({ id, step: id, again: { type: "boolean", description: "Send the undo once more after its outcome was not known. Only after checking at the destination that nothing was taken back." } }, ["id", "step"]);
 
-type Declared = Partial<Pick<ActionDefinition["action"], "audiences" | "execution" | "invalidates" | "result_subject" | "background_job" | "subject_kinds"
+type Declared = Partial<Pick<ActionDefinition["action"], "audiences" | "execution" | "invalidates" | "result_subject" | "background_job" | "job_report" | "subject_kinds"
   | "requires_trusted_decision" | "trusted_decision_request" | "trusted_send">>;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
   permissions: readonly string[], declared: Declared = {}) => createActionDefinition<InferActionInput<S>, O>(`workflows.${name}`, operation, { title, description, ...declared,
@@ -48,8 +48,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 const workflowWrite: Declared = { invalidates: ["self", "search"], result_subject: { id: "workflow.workflow_id", revision: "workflow.revision" } };
 /** A command that carries a run on answers at once; whoever started it follows the run by `workflows.runs.get`, on a task board too. */
 const carries: Declared = { result_subject: { id: "run.workflow_id" }, execution: { cost: "metered" }, background_job: {
-  status: { capability_id: "workflows.runs.get" }, id: "run.run_id", input: "id", state: "run.state", done: ["done", "ended", "stopped"], failed: [],
-  title: "run.title", waiting: ["waiting", "checking", "held"], steps: "steps", open: { surface: WORKFLOWS_PLUGIN_ID, id: "run.workflow_id" } } };
+  status: { capability_id: "workflows.runs.get" }, id: "run.run_id", input: "id", state: "run.state", done: ["done", "ended", "stopped"], failed: [] } };
 
 /** What the page needs beside a workflow: why a step cannot run as it stands. A step that can has no entry. */
 export type StepGaps = Readonly<Record<string, string>>;
@@ -79,7 +78,8 @@ export const workflowsActions = {
   delete: define<{ ok: true }>()("delete", "删除工作流", "Remove a workflow from the list and keep its past runs.", "destructive", object({ id }), object({ ok: { const: true } }), write, { invalidates: ["self", "search"] }),
   runs: define<Page<RunSummary> & { total: number }>()("runs.list", "以前跑过的", "List a workflow's runs, newest first, with each step's state.", "query", runsInput, object({ ...pageOutput(run), total: { type: "integer" } }), read),
   run: define<RunView>()("runs.get", "读取一次运行", "Read one run: where it stands, and what each step handed on.", "query", object({ id }),
-    object({ run, steps: { type: "array", items: object({ id: text, title: text, state: text }) }, imported: { type: "boolean" } }), read),
+    object({ run, steps: { type: "array", items: object({ id: text, title: text, state: text }) }, imported: { type: "boolean" } }), read,
+    { job_report: { state: "run.state", title: "run.title", waiting: ["waiting", "checking", "held"], steps: "steps", open: { surface: WORKFLOWS_PLUGIN_ID, id: "run.workflow_id" } } }),
   start: define<RunView>()("runs.start", "开始跑", "Start a workflow. It goes on by itself, step by step, and stops only for the person: to nod to a send, to read something, or when a step could not be done.",
     "local_write", object({ id }), object({ run, steps: { type: "array" }, imported: { type: "boolean" } }), carry, carries),
   // The person's own answers at a step. An Agent that started a run does not answer for them.

@@ -11,6 +11,7 @@ import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-ca
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import { checkedReference, pluginActionProvider, pluginActionView } from "./plugin-action-query.js";
 import { ACTIONS_DELEGATE_PERMISSION, setOffByPluginPage } from "./plugin-callers.js";
+import { approvedSend } from "./project-review-commands.js";
 
 type DelegatingScope = NonNullable<ReturnType<typeof currentPluginAction>>;
 
@@ -477,7 +478,9 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
         shared.leader.retained = retained;
         await retained(); shared.source();
         shared.register(pinned);
-        const result = await options.client.invoke(shared.caller, pinned, input);
+        // The one send the person's protected decision approved carries the Host's proof of it; every other call carries none.
+        const reviewed_account = approvedSend(scope, pinned, input);
+        const result = await options.client.invoke(reviewed_account ? { ...shared.caller, reviewed_account } : shared.caller, pinned, input);
         await shared.verifyPostAwait();
         return result as Output;
       } finally { shared.finish(); }

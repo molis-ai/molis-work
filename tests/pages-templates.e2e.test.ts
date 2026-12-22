@@ -194,6 +194,7 @@ test("a personal template kept from a project is published back to it, and start
   const templates = async (space: string) => (await web.get<{ items: { title: string; source: string }[] }>(api(space, "/templates"))).items.filter(item => item.source === "saved").map(item => item.title);
   assert.deepEqual(await templates(river), ["Slow"]);
   await frame.click("[data-template-store]");
-  await frame.waitFor("!document.querySelector('[data-pages-template-save]').open && ![...document.querySelectorAll('[data-pages-rows] strong')].some(row => row.textContent === 'Slow')", 20_000);
+  // The workbench says it once the move is done; the page closes its own dialog before that.
+  await b.waitFor("document.body.innerText.includes('《Slow》 · ')", 20_000);
   assert.deepEqual([(await templates(personal)).toSorted(), await templates(river)], [["Guide", "Slow"], []]);
 });

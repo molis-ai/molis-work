@@ -29,7 +29,12 @@ export interface JellyPage {
   saveEntry(): Promise<void>;
   /** Closes the entry's form; unless told not to, asks first when something was written in it. */
   closePanel(ask?: boolean): Promise<void>;
-  deleteEntry(entry: JellyOccurrence, scope?: Draft["scope"]): Promise<void>;
+  deleteEntry(entry: JellyOccurrence): Promise<void>;
+  /** Opens the repeat editor over the form; "done" keeps what it holds, "stop" leaves the entry without a repeat. */
+  openRepeat(): void;
+  closeRepeat(outcome: "back" | "done" | "stop"): void;
+  /** Changes every selected entry at once. */
+  changePicked(change: "complete" | "delete" | "move", day?: string): Promise<void>;
   toggleDone(entry: JellyOccurrence): Promise<void>;
   quickAdd(input: HTMLInputElement): Promise<void>;
   saveCategory(id: string, patch: { name?: string; color?: string }): Promise<void>;
@@ -61,8 +66,8 @@ function handleAction(page: JellyPage, act: string, target: HTMLElement, openNew
   if (act === "cancel") return run(() => closePanel(false));
   if (act === "delete-item" && state.draft?.occurrence) {
     readForm();
-    const { occurrence, scope } = state.draft;
-    return run(() => deleteEntry(occurrence, scope));
+    const { occurrence } = state.draft;
+    return run(() => deleteEntry(occurrence));
   }
   if (act === "complete-item" && state.draft?.occurrence) {
     const entry = state.draft.occurrence;
@@ -75,6 +80,8 @@ function handleAction(page: JellyPage, act: string, target: HTMLElement, openNew
     state.draft = null;
     return run(async () => { await refresh(); if (id) { await openEntry(id); page.paint(); } });
   }
+  if (act === "repeat") return page.openRepeat();
+  if (act === "repeat-back" || act === "repeat-done" || act === "repeat-stop") return page.closeRepeat(act === "repeat-back" ? "back" : act === "repeat-done" ? "done" : "stop");
   if (act === "categories") { state.categoriesOpen = true; page.paint(); return; }
   if (act === "close-categories") return closeCategories();
   if (act === "more-notes") return run(async () => { await loadNotes(true); page.paint(); });
@@ -138,6 +145,8 @@ function handleClick(page: JellyPage, target: HTMLElement, openNew: (day?: strin
     paint();
     return;
   }
+  const batch = at("[data-jelly-batch]");
+  if (batch) return run(() => page.changePicked(batch.dataset.jellyBatch as "complete" | "delete"));
   const toggle = at("[data-jelly-toggle]");
   if (toggle) {
     const entry = state.occurrences.find((occurrence) => occurrence.id === toggle.dataset.jellyToggle);
@@ -155,15 +164,6 @@ function handleClick(page: JellyPage, target: HTMLElement, openNew: (day?: strin
   if (state.draft) {
     const kind = at("[data-jelly-kind]");
     if (kind) { readForm(); state.draft.kind = kind.dataset.jellyKind as Draft["kind"]; paint(); return; }
-    const weekday = at("[data-jelly-weekday]");
-    if (weekday) {
-      readForm();
-      const value = Number(weekday.dataset.jellyWeekday);
-      state.draft.weekdays = state.draft.weekdays.includes(value)
-        ? state.draft.weekdays.filter((item) => item !== value) : [...state.draft.weekdays, value].sort();
-      paint();
-      return;
-    }
     const draftCategory = at("[data-jelly-draft-category]");
     if (draftCategory) { readForm(); state.draft.category_id = draftCategory.dataset.jellyDraftCategory!; paint(); return; }
   }
@@ -209,8 +209,7 @@ function handleChange(page: JellyPage, event: Event): void {
   const { state, readForm, paint, queueSave, run, saveCategory } = page;
   const target = event.target as HTMLInputElement;
   if (state.draft && target.matches("[data-jelly-all-day]")) { readForm(); state.draft.allDay = target.checked; paint(); }
-  else if (state.draft && target.matches("[data-jelly-repeat]")) { readForm(); state.draft.repeat = target.checked; paint(); }
-  else if (state.draft && target.matches("[data-jelly-scope]")) { readForm(); state.draft.scope = target.value as Draft["scope"]; paint(); }
+  else if (target.matches("[data-jelly-batch-move]")) { const day = target.value; if (day) run(() => page.changePicked("move", day)); }
   else if (target.matches("[data-jelly-note-day]")) { state.note.day = target.value || null; queueSave(state.note); }
   else if (target.matches("[data-jelly-category-name]")) {
     const name = target.value.trim();
@@ -220,7 +219,7 @@ function handleChange(page: JellyPage, event: Event): void {
 
 function handleSubmit(page: JellyPage, event: Event): void {
   const form = event.target as HTMLFormElement;
-  if (form.matches("[data-jelly-confirm] form")) return;
+  if (form.matches("[data-jelly-confirm] form, [data-jelly-ask] form")) return;
   event.preventDefault();
   if (form.matches("[data-jelly-category-new]")) {
     const input = form.elements.namedItem("name") as HTMLInputElement, name = input.value.trim();
@@ -252,9 +251,10 @@ function handleKeydown(page: JellyPage, event: KeyboardEvent, openNew: (day?: st
     });
   } else if (day && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); openNew(day); }
   else if (event.key === "Enter" && !ime.isActive(event) && target.matches("[data-jelly-quick]")) { event.preventDefault(); run(() => quickAdd(target as HTMLInputElement)); }
-  else if (event.key === "Escape" && !ime.isActive(event) && (state.draft || state.categoriesOpen) && !target.closest("[data-jelly-confirm]")) {
+  else if (event.key === "Escape" && !ime.isActive(event) && (state.draft || state.categoriesOpen) && !target.closest("[data-jelly-confirm], [data-jelly-ask]")) {
     event.preventDefault();
-    if (state.draft) run(() => closePanel()); else closeCategories();
+    if (state.draft?.editingRepeat) page.closeRepeat("back");
+    else if (state.draft) run(() => closePanel()); else closeCategories();
   } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
     event.preventDefault();
     run(async () => { await saveNote(state.dayNote); await saveNote(state.note); paintStatus(); });

@@ -1,10 +1,9 @@
-import type { ActionDefinition, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
 import { feedArtifactPreview, feedContentActions, feedDirectoryListAction, feedSearchEntriesAction, feedSourceSubjectAction, feedSubjectAction, feedWorkEventsAction } from "./content-actions.js";
-import { sourceDeletedAt } from "./contract/sources.js";
+import { pullSchedule } from "./source-plan.js";
 import { FEED_INBOX_ACTIONS, feedInboxActions } from "./inbox-actions.js";
 import { feedInformationPlanAction } from "./information-plan.js";
 import { feedItemActions } from "./item-actions.js";
@@ -14,42 +13,21 @@ import { feedRuleActions } from "./rule-actions.js";
 import { feedRuntimeCaptureScene } from "./scenes.js";
 import { feedSourceActions } from "./source-actions.js";
 
-const wakeText = { type: "string", minLength: 1 } as const;
-const wakeInput = { type: "object", properties: { job_id: wakeText, plugin_id: wakeText, capability_id: wakeText, object_ref: wakeText, due_at: wakeText }, required: ["job_id", "plugin_id", "capability_id", "object_ref", "due_at"] } as const;
-export const FEED_WAKE_OBJECT = "sources";
+const DUE_SOURCE = "source:";
+/** The source a due entry is for, or null when it is for something else. */
+export const dueSourceId = (entryKey: string): string | null => entryKey.startsWith(DUE_SOURCE) ? entryKey.slice(DUE_SOURCE.length) : null;
 
-export function feedWakeAction(tick: ActionDefinition) {
-  return createActionDefinition<InferActionInput<typeof wakeInput>, ScheduleWakeupReply>("feed.sources.wake", "local_write", {
-    title: "拉取到期来源", description: "平台的定时器叫醒 Feed：拉取已到期的来源，并更新各来源的下次拉取时间",
-    audiences: ["plugin"], scheduling: "concurrent", invalidates: [], permissions: tick.action.permissions,
-    ...(tick.action.explicit_plugin_permissions ? { explicit_plugin_permissions: tick.action.explicit_plugin_permissions } : {}),
-    subject_kinds: [], input_schema: wakeInput,
-    output_schema: { type: "object", properties: { status: { enum: ["ok", "failed", "plugin_unavailable"] }, detail: { type: "string" } } },
-  });
-}
-
-function earliestFeedWakeAt(feed: Pick<FeedApplication, "sources">, projectId: string): string | null {
-  let earliestMs = Number.POSITIVE_INFINITY;
-  for (const source of feed.sources.list(projectId)) {
-    if (sourceDeletedAt(source) !== null || !source.enabled || source.status === "paused" || source.status === "disconnected") continue;
-    const schedule = source.schedule;
-    if (schedule.mode !== "interval" || !schedule.enabled || !schedule.next_pull_at) continue;
-    const parsed = Date.parse(schedule.next_pull_at);
-    if (Number.isFinite(parsed) && parsed < earliestMs) earliestMs = parsed;
-  }
-  return Number.isFinite(earliestMs) ? new Date(earliestMs).toISOString() : null;
-}
-
-export function wakeTimeForInput(input: ScheduleWakeupInput, now: () => Date = () => new Date()): Date {
-  const current = now(), dueMs = Date.parse(input.due_at);
-  return Number.isFinite(dueMs) && dueMs > current.getTime() ? new Date(dueMs) : current;
-}
-
+/** One entry in the platform's due registry for each source that is pulled on its own; the platform repeats it by the source's interval. */
 export function syncFeedDue(due: PluginDueClient | undefined, feed: Pick<FeedApplication, "sources">, projectId: string): void {
   if (!due) return;
-  const dueAt = earliestFeedWakeAt(feed, projectId);
-  if (dueAt !== null) due.register({ entry_key: FEED_WAKE_OBJECT, due_at: dueAt });
-  else due.cancel(FEED_WAKE_OBJECT);
+  const wanted = new Set<string>();
+  for (const source of feed.sources.list(projectId)) {
+    const schedule = pullSchedule(source), key = DUE_SOURCE + source.source_id;
+    if (!schedule) continue;
+    wanted.add(key);
+    due.repeat(key, { every_minutes: schedule.interval_minutes, from: schedule.next_pull_at });
+  }
+  for (const { entry_key } of collectPagesSync(cursor => due.list({ cursor }))) if (!wanted.has(entry_key)) due.cancel(entry_key);
 }
 
 const FEED_PULL = "sources:pull_public_feed", QUERY_PULL = "sources:pull_query", REPOSITORY_READ = "sources:read_repository";
@@ -63,7 +41,7 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
   [feedSourceActions.add_account, [CONNECTOR_PULL]],
   [feedSourceActions.delete, [FEED_PULL, "attention:write", "context-ledger:write", CONNECTIONS, EVIDENCE_COLLECT]],
   [feedSourceActions.sync, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTIONS, CONNECTOR_PULL, "attention:write", EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
-  [feedSourceActions.tick, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, "attention:write", CONNECTIONS, CONNECTOR_PULL, EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
+  [feedSourceActions.wake, [FEED_PULL, QUERY_PULL, REPOSITORY_READ, "attention:write", CONNECTIONS, CONNECTOR_PULL, EVIDENCE_COLLECT, EVIDENCE, CAPTURE]],
   [feedSourceActions.disconnect, [CONNECTIONS]],
   [feedInboxActions.material, [CONNECTIONS, EVIDENCE]],
   [feedQueryActions.snapshot, [EVIDENCE]], [feedQueryActions.item, [EVIDENCE]], [feedInboxActions.content, [EVIDENCE]], [feedRuleActions.previewJudgment, [EVIDENCE, ...SCENE]],
@@ -79,7 +57,7 @@ const PLATFORM_NEEDS: ReadonlyMap<ActionDefinition, readonly string[]> = new Map
 
 export const SELF_COMMITTING: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([
   feedSourceActions.register, feedSourceActions.update, feedSourceActions.add_account, feedSourceActions.sync,
-  feedSourceActions.delete, feedSourceActions.tick, feedRuleActions.create, feedRuleActions.update, feedItemActions.promote,
+  feedSourceActions.delete, feedSourceActions.wake, feedRuleActions.create, feedRuleActions.update, feedItemActions.promote,
 ]);
 const CONCURRENT: ReadonlySet<ActionDefinition> = new Set<ActionDefinition>([
   ...SELF_COMMITTING, feedContentActions.receive, feedNotificationActions.receive, feedRuleActions.evaluate,
@@ -103,7 +81,6 @@ const runtimeAction = (definition: ActionDefinition): ActionDefinition => {
     };
 };
 
-export const WAKE = feedWakeAction(runtimeAction(feedSourceActions.tick));
 export const GOAL_CONTRACT = { capability_id: "goals.contract.read" };
 
 export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
@@ -113,7 +90,6 @@ export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
     feedSubjectAction, feedSourceSubjectAction, feedSearchEntriesAction, feedDirectoryListAction,
     feedWorkEventsAction, ...Object.values(feedRunsActions), feedInformationPlanAction, ...feedPresentationActions,
   ].map(runtimeAction),
-  WAKE,
 ];
 
 export const FEED_ACTIONS: ActionDefinition[] = [

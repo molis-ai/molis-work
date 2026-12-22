@@ -19,10 +19,10 @@ const CONTENT: Record<string, Shipped> = {
   workflows: { key: "workflows", plugin_id: "738c293f-f4f6-4752-9526-2580d65c2ae4", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/workflows`, { title }),
     titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/workflows`)).items) },
-  // In every new project by its plugin list; a daily task is what the person writes here.
+  // In every new project by its plugin list; a daily task is what the person writes here. Its page and the AI use its actions: it has no routes.
   schedule: { key: "schedule", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", scope: "project", stops_when_removed: true,
-    write: (web, routes, title) => web.post(`${routes}/tasks`, { title, instructions: "每天看一遍", time: "09:00" }),
-    titles: async (web, routes) => titlesOf((await web.get<{ tasks: Array<{ title: string }> }>(`${routes}/list`)).tasks) },
+    write: (_web, _routes, title, call) => call("schedule.tasks.create", 1, { title, instructions: "每天看一遍", repeat: { rule: { unit: "day", every: 1 }, start: "2026-12-01", time: "09:00", time_zone: null } }),
+    titles: async (_web, _routes, call) => titlesOf((await call<{ items: Array<{ title: string }> }>("schedule.tasks.list", 1, {})).items) },
 };
 
 const walked = "added, removed and added back in a project, revoked, upgraded and uninstalled";

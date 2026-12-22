@@ -538,7 +538,7 @@ test("UPP-32 a single Jelly event and a weekly occurrence due in a sleeping part
   const item = (await call.invoke(jellyActions.createItem,
     { item: { ...schedule, title: "Single calendar reminder" } })).item;
   const series = (await call.invoke(jellyActions.createSeries,
-    { series: { ...schedule, title: "Recurring calendar reminder", weekdays: [when.getUTCDay() || 7] } })).series;
+    { series: { ...schedule, title: "Recurring calendar reminder", rule: { unit: "week", every: 1, weekdays: [when.getUTCDay() || 7] } } })).series;
   const keys = ["event:" + item.id, "event:" + series.id + "@" + day].sort();
   const clock = assembly.services;
   const due = () => clock.due.entries({ partition_id: a.project_id }).items.filter(row => keys.includes(row.entry_key));
@@ -583,7 +583,7 @@ test("B2R-04 a dormant future series enters its reminder window after a ten-day 
   const current = Date.now(), date = new Date(current + 95 * 86_400_000), day = date.toISOString().slice(0, 10);
   const client = bindActionClient(f.host.actionClient(a.reference), () => runtimePerson(jellyActions.createSeries.action.permissions, a.project_id));
   const { series } = await client.invoke(jellyActions.createSeries, { series: { title: "Beyond the original window", start_date: day, end_date: day,
-    time_zone: "UTC", start_time: 600, end_time: 660, reminder_minutes: 5, weekdays: [date.getUTCDay() || 7] } });
+    time_zone: "UTC", start_time: 600, end_time: 660, reminder_minutes: 5, rule: { unit: "week", every: 1, weekdays: [date.getUTCDay() || 7] } } });
   const registry = assembly.services.due, key = "event:" + series.id + "@" + day;
   assert.ok(!registry.entries({ partition_id: a.project_id }).items.some(row => row.entry_key === key));
   for (const project of [a, b]) await f.host.closeProject(project.reference);
@@ -626,8 +626,8 @@ test("B2R-03 B2R-04 Jelly resumes beyond its original window, skips reminders mi
   // Day 95 was missed while shut down (not caught up under User 12-06 §5.3); Day 99 is due at 09:55 UTC when Jelly wakes on Day 99.
   for (const offset of [95, 99]) {
     const day = dayAt(offset);
-    const { series } = await client.invoke(jellyActions.createSeries, { series: { title: "Day " + offset, start_date: day, end_date: day, until: day,
-      time_zone: "UTC", start_time: 600, end_time: 660, reminder_minutes: 5, weekdays: [new Date(day).getUTCDay() || 7] } });
+    const { series } = await client.invoke(jellyActions.createSeries, { series: { title: "Day " + offset, start_date: day, end_date: day,
+      time_zone: "UTC", start_time: 600, end_time: 660, reminder_minutes: 5, rule: { unit: "week", every: 1, weekdays: [new Date(day).getUTCDay() || 7], until: day } } });
     keys.push(series.id + "@" + day);
   }
   const registry = assembly.services.due;

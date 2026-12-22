@@ -189,7 +189,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
 /** At most this many options go to the judgment (spec §5.1); the rest stay in “更多” and “全部操作” by rule order. */
 export const MAX_JUDGED_CANDIDATES = 16;
 
-/** The available candidates the judgment is asked about: all of them, or the rule-ranked first sixteen. */
+/** The available candidates the judgment is asked about: all of them, or sixteen: every destination it may see and the rule-ranked first of the actions. */
 export function judgedCandidates(candidates: readonly ContextualCandidate[], focus?: SurfaceFocus): ContextualCandidate[] {
   // Whole-object actions offered beside a part stay in their own group: nothing to rank them against the part.
   const all = candidates.filter(candidate => candidate.available && candidate.scope !== "object");
@@ -198,9 +198,11 @@ export function judgedCandidates(candidates: readonly ContextualCandidate[], foc
   const kept = destinations.length > MAX_JUDGED_DESTINATIONS ? new Set(destinations.slice(0, MAX_JUDGED_DESTINATIONS).map(candidate => candidate.key)) : null;
   const available = kept ? all.filter(candidate => !isDestination(candidate) || kept.has(candidate.key)) : all;
   if (available.length <= MAX_JUDGED_CANDIDATES || !focus) return available.slice(0, MAX_JUDGED_CANDIDATES);
-  const rules = ruleScores(available, focus);
-  const order = new Map(available.map((candidate, index) => [candidate.key, index]));
-  return [...available].sort((a, b) => rules[b.key]! - rules[a.key]! || order.get(a.key)! - order.get(b.key)!).slice(0, MAX_JUDGED_CANDIDATES);
+  // What is over the budget is taken from the actions: a place the model never sees is a place it can never choose, however well it fits.
+  const rules = ruleScores(available, focus), order = new Map(available.map((candidate, index) => [candidate.key, index]));
+  const ranked = [...available].sort((a, b) => rules[b.key]! - rules[a.key]! || order.get(a.key)! - order.get(b.key)!);
+  const actions = new Set(ranked.filter(candidate => !isDestination(candidate)).slice(0, MAX_JUDGED_CANDIDATES - Math.min(destinations.length, MAX_JUDGED_DESTINATIONS)));
+  return ranked.filter(candidate => isDestination(candidate) || actions.has(candidate));
 }
 
 /** Wording and option criteria belong to the contextual module. The Host registers each once. */
@@ -223,7 +225,9 @@ const FORMS: Record<AssistantForm, OwnedPrompt> = {
 /** The answer of a model that picks one option: nothing stands out, so the row keeps its rule order and nothing is emphasised. */
 export const UNSURE_KEY = "none";
 export const UNSURE_OPTION = rule("unsure", "None of these actions clearly stands out for this content.");
-export const CONTEXTUAL_RULES = [PASSAGE, PASSAGES, WORD, UNSURE_OPTION, ...Object.values(HINTS), ...Object.values(FORMS)];
+/** Asked beside the next action: an action on the words and a place for them do not compete for one answer (user 2026-12-22). */
+export const PLACE = rule("place", "Whatever the next action is, the person may also keep these words somewhere. Choose the place whose hint fits what the words are for. Judge by their purpose, not their length. Choose none when no place clearly fits.");
+export const CONTEXTUAL_RULES = [PASSAGE, PASSAGES, WORD, UNSURE_OPTION, PLACE, ...Object.values(HINTS), ...Object.values(FORMS)];
 
 export function judgmentFraming(focus?: SurfaceFocus) {
   const opening = (focus?.targets.length ?? 1) > 1 ? PASSAGES : PASSAGE;
@@ -236,18 +240,26 @@ export interface JudgmentWording {
   readonly surface: string;
 }
 
-export type JudgmentQuestions = Readonly<Record<"next" | "surface", { readonly type: "choice"; readonly instructions: string; readonly criteria: Readonly<Record<string, string>> }>>;
+interface JudgmentQuestion { readonly type: "choice"; readonly instructions: string; readonly criteria: Readonly<Record<string, string>> }
+export type JudgmentQuestions = Readonly<Record<"next" | "surface", JudgmentQuestion>> & { readonly place?: JudgmentQuestion };
 
-/** Two questions in a single request. Plain display titles and third-party prose do not become criteria. */
-export function judgmentQuestions(candidates: readonly ContextualCandidate[], focus: SurfaceFocus | undefined, wording: JudgmentWording): JudgmentQuestions {
+/** The creation entries a judgment chooses between for these words; none when there is nothing to choose or the words are not for putting anywhere. */
+export function placesToJudge(candidates: readonly ContextualCandidate[], focus?: SurfaceFocus): ContextualCandidate[] {
+  const entries = focus && takesPlace(focus) ? judgedCandidates(candidates, focus).filter(isPlace) : [];
+  return entries.length > 1 ? entries : [];
+}
+
+/** Two or three questions in a single request. Plain display titles and third-party prose do not become criteria. */
+export function judgmentQuestions(candidates: readonly ContextualCandidate[], focus: SurfaceFocus | undefined, wording: JudgmentWording, places = placesToJudge(candidates, focus)): JudgmentQuestions {
   const { opening, hint, forms } = judgmentFraming(focus);
+  const criterion = ({ key, intent, apply, offer_id, action }: ContextualCandidate) => [key, JSON.stringify({ intent, apply, offer_id, action })] as const;
   return {
     next: {
       type: "choice",
       instructions: [opening.body, wording.next.trim(), hint?.body].filter(Boolean).join("\n\n"),
-      criteria: Object.fromEntries(judgedCandidates(candidates, focus).map(({ key, intent, apply, offer_id, action }) =>
-        [key, JSON.stringify({ intent, apply, offer_id, action })])),
+      criteria: Object.fromEntries(judgedCandidates(candidates, focus).map(criterion)),
     },
+    ...(places.length ? { place: { type: "choice", instructions: PLACE.body, criteria: { ...Object.fromEntries(places.map(criterion)), [UNSURE_KEY]: UNSURE_OPTION.body } } } : {}),
     surface: { type: "choice", instructions: wording.surface.trim(), criteria: Object.fromEntries(ASSISTANT_FORMS.map(form => [form, forms[form].body])) },
   };
 }
@@ -267,6 +279,7 @@ export function readContextualJudgment(body: unknown, candidates: readonly Conte
   const keys = new Set(candidates.filter(candidate => candidate.available).map(candidate => candidate.key));
   const intents = new Set<string>(INTENT_ORDER);
   const next = record(answers.next), intent = record(answers.intent), surface = record(answers.surface);
+  const place = candidates.find(candidate => candidate.available && isPlace(candidate) && candidate.key === record(answers.place).choice)?.key;
   const form = typeof surface.choice === "string" && (ASSISTANT_FORMS as readonly string[]).includes(surface.choice) ? surface.choice as AssistantForm : "none";
   const nextProbabilities = probabilities(next, keys);
   if (!Object.keys(nextProbabilities).length && next.choice !== UNSURE_KEY) return null;
@@ -282,7 +295,7 @@ export function readContextualJudgment(body: unknown, candidates: readonly Conte
   }
   const surfaceProbabilities = probabilities(surface, new Set(ASSISTANT_FORMS));
   return {
-    next: nextProbabilities, intent: intentProbabilities, surface: form,
+    next: nextProbabilities, intent: intentProbabilities, ...(place ? { place } : {}), surface: form,
     surface_probability: surfaceProbabilities[form] ?? (form === "none" ? null : 1),
     confidence: typeof next.confidence === "number" ? next.confidence : null,
     latency_ms, ...(model || typeof record(body).model === "string" ? { model: model ?? String(record(body).model) } : {}),
@@ -298,6 +311,11 @@ export function severalWords(focus: SurfaceFocus): boolean {
   const text = focus.targets[0]?.text ?? "";
   return UNSPACED.test(text) && [...WORDS.segment(text)].filter(part => part.isWordLike).length > 2;
 }
+
+/** Words that can be put somewhere: a passage, or a run that may be a sentence. */
+const takesPlace = (focus: SurfaceFocus): boolean => PASSAGE_GRANULARITIES.has(focus.granularity) || (focus.granularity === "word" && severalWords(focus));
+/** An entry that makes something from the words where the person is. One that always needs a card is a proposal, not a place to keep them. */
+const isPlace = (candidate: ContextualCandidate): boolean => candidate.origin === "intake" && !candidate.always_card;
 
 export interface PlanInput {
   readonly focus: SurfaceFocus;
@@ -316,7 +334,7 @@ export function planContextualLayout(input: PlanInput): ContextualLayoutPlan {
   const wholes = input.candidates.filter(candidate => candidate.available && candidate.scope === "object");
   const judged = input.judgment && Object.keys(input.judgment.next).length ? input.judgment : null;
   const everything = input.candidates.filter(candidate => candidate.available && candidate.scope !== "object");
-  const passage = PASSAGE_GRANULARITIES.has(input.focus.granularity), placed = passage || (input.focus.granularity === "word" && severalWords(input.focus));
+  const passage = PASSAGE_GRANULARITIES.has(input.focus.granularity), placed = takesPlace(input.focus);
   // Rules alone give no slot to a destination that always needs a card (a proposal): the judgment may name it, or for a passage the person asks from 更多.
   // For what is put somewhere they also leave out the entry of the plugin the passage is in when another plugin has one: that one is already a click away there.
   const away = placed && everything.some(candidate => candidate.origin === "intake" && !candidate.own && !candidate.always_card);
@@ -357,6 +375,13 @@ export function planContextualLayout(input: PlanInput): ContextualLayoutPlan {
     primary.splice(index, 0, key);
   });
   const top = judged ? primary.find(key => key === ranked[0]) : undefined;
+  // Which entry the words fit best is asked on its own. It stands where the rules' entry stood, unless that one is under the pointer or the
+  // next action is itself a destination; nothing else on the row changes.
+  const place = placed && !(top && goes(top)) ? everything.find(candidate => isPlace(candidate) && candidate.key === input.judgment?.place)?.key : undefined;
+  if (place && !primary.includes(place)) {
+    const was = primary.filter(key => isPlace(byKey.get(key)!) && !pinned.has(key)).at(-1);
+    if (was) primary[primary.indexOf(was)] = place;
+  }
   const emphasis = judged && top && (judged.next[top] ?? 0) >= CONTEXTUAL_THRESHOLDS.emphasis && (judged.confidence ?? 1) >= CONTEXTUAL_THRESHOLDS.confidence ? top : null;
 
   const priors = intentPriors(input.focus);

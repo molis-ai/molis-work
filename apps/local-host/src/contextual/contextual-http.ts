@@ -12,7 +12,7 @@ import type {
 import { searchActions, type SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { activeLocale, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
-import { contextualCandidates, judgmentFraming, UNSURE_KEY, UNSURE_OPTION, type JudgmentWording } from "./ranking.js";
+import { contextualCandidates, judgmentFraming, PLACE, UNSURE_KEY, UNSURE_OPTION, type JudgmentWording } from "./ranking.js";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -504,11 +504,11 @@ const WORDING_CALLER = "contextual.judgment";
 export const judgmentWordingRevision = (home: string): string =>
   `${promptRevision(home, CONTEXTUAL_NEXT) ?? "-"}.${promptRevision(home, CONTEXTUAL_SURFACE) ?? "-"}`;
 
-function prepareQuestions(home: string, focus?: SurfaceFocus) {
+function prepareQuestions(home: string, focus?: SurfaceFocus, asks = { place: false }) {
   const read = (prompt: typeof CONTEXTUAL_NEXT) => platformPrompt(home, prompt, "", WORDING_CALLER);
   const next = read(CONTEXTUAL_NEXT), surface = read(CONTEXTUAL_SURFACE);
   const { opening, hint, forms } = judgmentFraming(focus);
-  const parts = [next, surface, read(opening), ...(hint ? [read(hint)] : []), ...Object.values(forms).map(read), read(MATERIALS_NOTICE)];
+  const parts = [next, surface, read(opening), ...(hint ? [read(hint)] : []), ...(asks.place ? [read(PLACE)] : []), ...Object.values(forms).map(read), read(MATERIALS_NOTICE)];
   const callId = randomUUID();
   return { words: { next: next.system, surface: surface.system }, recordUse: () => { for (const part of parts) part.recordUse(callId); } };
 }
@@ -523,7 +523,7 @@ function createJudgmentService(home: string | undefined): ContextualJudgmentServ
   return createContextualJudgmentService<Caller>({
     directory,
     ...(home ? { evaluate: contextualEvaluator(home), configured: () => contextualModelReady(home),
-      wording: { revision: () => judgmentWordingRevision(home), text: focus => prepareQuestions(home, focus) },
+      wording: { revision: () => judgmentWordingRevision(home), text: (focus, asks) => prepareQuestions(home, focus, asks) },
       locale: () => modelRoundLocale(home) } : {}),
     recall: async (focus, caller, signal) => recallForJudgment(focus, await directory(caller), caller.actions.invoke, signal),
     screen: screenModelMaterial,
@@ -531,7 +531,7 @@ function createJudgmentService(home: string | undefined): ContextualJudgmentServ
 }
 
 /**
- * Who answers the selection bar's two questions: the person's default text model, or the judgment service they connected
+ * Who answers the selection bar's questions: the person's default text model, or the judgment service they connected
  * (TypeSafe), which weighs every option instead of picking one. Both get the same wording and the same fenced material.
  */
 

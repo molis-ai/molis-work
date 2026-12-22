@@ -1,5 +1,5 @@
 /** Jelly's personal calendar and notes, one row per entry. Calendar days are YYYY-MM-DD civil dates; times are minutes after midnight. */
-import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
+import type { OtherEditMark, RecurrenceRule } from "@molis-ai/molis-work-plugin-sdk";
 
 export const JELLY_PLUGIN_ID = "180d8725-84a4-4575-b313-1b2bc156db5b";
 /**
@@ -7,8 +7,8 @@ export const JELLY_PLUGIN_ID = "180d8725-84a4-4575-b313-1b2bc156db5b";
  * (roadmap item 75). The person's name stays in `name`; this one is shown beside it until the person next saves a name.
  */
 export interface JellyCategory { id: string; name: string; color: string; sort_index: number; revision: number; other_name: string | null }
-/** An all-day entry has no times. `time_zone` is where its times were meant (an IANA name). */
-export interface JellySchedule { start_date: string; end_date: string; start_time: number | null; end_time: number | null; time_zone: string; reminder_minutes: number | null }
+/** An all-day entry has no times. `time_zone` is where its times were meant (an IANA name); `null` is the clock of whichever computer shows it. */
+export interface JellySchedule { start_date: string; end_date: string; start_time: number | null; end_time: number | null; time_zone: string | null; reminder_minutes: number | null }
 /** One calendar entry. Every write bumps `revision`; a change writes only the fields it changes, on the entry as it is now (C-12 handles devices writing at once). */
 export interface JellyItem extends JellySchedule {
   id: string; title: string; kind: "task" | "event"; category_id: string; notes: string;
@@ -16,9 +16,9 @@ export interface JellyItem extends JellySchedule {
 }
 /** What one occurrence of a series may change: everything but its identity and its repeat rule. */
 export type JellyOccurrencePatch = Partial<Pick<JellyItem, "title" | "kind" | "category_id" | "notes" | "start_date" | "end_date" | "start_time" | "end_time" | "reminder_minutes">>;
-/** A weekly repeating entry. Weekdays are 1 (Monday) to 7; `exceptions` and `completions` are keyed by an occurrence's original date. */
+/** A repeating entry. The platform's rule says when; `exceptions` and `completions` are keyed by an occurrence's original date. */
 export interface JellySeries extends Omit<JellyItem, "completed_at"> {
-  weekdays: number[]; until: string | null;
+  rule: RecurrenceRule;
   exceptions: Record<string, { deleted?: true; patch?: JellyOccurrencePatch }>;
   completions: Record<string, string>;
 }

@@ -161,7 +161,7 @@ test("C-08 jelly.item.discard refuses non-creators, cross-item tokens, and repla
 
 test("a weekly series answers each scope at one occurrence, and its occurrences come back with the series id", async t => {
   const f = fixture(t);
-  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "站会", start_date: "2026-09-07", start_time: 570, end_time: 585, weekdays: [1, 3], time_zone: zone } });
+  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "站会", start_date: "2026-09-07", start_time: 570, end_time: 585, rule: { unit: "week", every: 1, weekdays: [1, 3] }, time_zone: zone } });
   const ids = async () => (await f.month()).items.map(entry => entry.id);
   assert.equal((await ids()).length, 8);
   assert.deepEqual((await f.bound.invoke(a.item, { id: `${series.id}@2026-09-09` })).series?.id, series.id);
@@ -169,7 +169,7 @@ test("a weekly series answers each scope at one occurrence, and its occurrences 
   assert.equal((await f.month()).items.find(entry => entry.id === `${series.id}@2026-09-09`)?.start_date, "2026-09-10");
   await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "onlyThis", patch: { completed: true } });
   const split = await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-21", scope: "thisAndFuture", patch: { title: "新站会" } });
-  assert.equal(split.ended?.until, "2026-09-20"); assert.notEqual(split.series.id, series.id);
+  assert.equal(split.ended?.rule.until, "2026-09-20"); assert.notEqual(split.series.id, series.id);
   assert.deepEqual((await f.month()).items.filter(entry => entry.title === "新站会").map(entry => entry.start_date), ["2026-09-21", "2026-09-23", "2026-09-28", "2026-09-30"]);
   const { series: left, restore } = await f.bound.invoke(a.deleteSeries, { id: series.id, original_date: "2026-09-07", scope: "all" });
   assert.equal(left, null);
@@ -185,7 +185,7 @@ test("a weekly series answers each scope at one occurrence, and its occurrences 
   assert.deepEqual((await f.bound.invoke(a.restore, { rows: partial.restore })).skipped, [future.id]);
   // B112-14: a replacement can reach the old receipt's exact revision.
   const replacement = (await f.bound.invoke(a.createSeries, { series: { id: future.id, title: "新的系列",
-    start_date: future.start_date, weekdays: future.weekdays } })).series;
+    start_date: future.start_date, rule: future.rule } })).series;
   const revised = (await f.bound.invoke(a.updateSeries, { id: replacement.id,
     original_date: replacement.start_date, scope: "all", patch: { title: "保留新的系列" } })).series;
   assert.equal(revised.revision, partial.series.revision);
@@ -203,7 +203,7 @@ test("SLIM-20 calendar pages interleave single and recurring entries and resume 
   const range = { start: "2026-09-07", end: "2026-09-08", page_size: 2 };
   await bound.invoke(a.createItem, { item: { id: "trip", title: "Trip", start_date: "2026-09-06", end_date: range.end } });
   await bound.invoke(a.createItem, { item: { id: "call", title: "Call", start_date: range.start, start_time: 600, end_time: 630 } });
-  await bound.invoke(a.createSeries, { series: { id: "standup", title: "Standup", start_date: range.start, until: range.end, weekdays: [1, 2] } });
+  await bound.invoke(a.createSeries, { series: { id: "standup", title: "Standup", start_date: range.start, rule: { unit: "week", every: 1, weekdays: [1, 2], until: range.end } } });
   const first = await bound.invoke(a.calendar, range);
   assert.deepEqual(first.items.map(row => row.id), ["trip", "standup@2026-09-07"]);
   assert.ok(first.next_cursor);
@@ -250,7 +250,7 @@ test("SLIM-20 search and workflow callers can reach older records in a large Jel
           start_time: null, end_time: null, time_zone: "UTC", notes: "", reminder_minutes: null, revision: 1, created_at: old, updated_at: i ? recent : old };
         rows.insert("item", { ...entry, id: `event-${i}`, completed_at: old });
         if (i <= 500) {
-          rows.insert("series", { ...entry, id: `weekly-${i}`, weekdays: [1], until: entry.end_date, exceptions: {}, completions: {} });
+          rows.insert("series", { ...entry, id: `weekly-${i}`, rule: { unit: "week", every: 1, weekdays: [1], until: entry.end_date }, exceptions: {}, completions: {} });
           rows.insert("note", { id: `note-${i}`, title: `Diary ${i}`, body: "", day: null, other_title: null, body_marks: [],
             revision: 1, created_at: old, updated_at: entry.updated_at });
         }
@@ -304,7 +304,7 @@ test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a
     await run(a.restore, { rows: restore });
     assert.deepEqual(notices, []);
 
-    const { series } = await bound.invoke(a.createSeries, { series: { title: "Weekly", start_date: "2026-09-07", weekdays: [1] } });
+    const { series } = await bound.invoke(a.createSeries, { series: { title: "Weekly", start_date: "2026-09-07", rule: { unit: "week", every: 1, weekdays: [1] } } });
     await run(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "thisAndFuture", patch: { title: "Later" } });
     const occurrences = (await bound.invoke(a.calendar, { start: "2026-09-14", end: "2026-09-14" })).items;
     const newId = occurrences.find(entry => entry.title === "Later")?.series_id;
@@ -337,7 +337,7 @@ test("deleting a category moves its entries, including a single date's change, t
   const unchanged = (await f.bound.invoke(a.saveCategory, { id: category.id, read_revision: 5, read_name: "工作", name: "工作" })).category;
   assert.deepEqual([unchanged.name, unchanged.other_name], ["公司", null]);
   const { item } = await f.bound.invoke(a.createItem, { item: { title: "评审", start_date: "2026-09-02", category_id: category.id } });
-  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-09-07", weekdays: [1] } });
+  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-09-07", rule: { unit: "week", every: 1, weekdays: [1] } } });
   await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "onlyThis", patch: { category_id: category.id } });
   const later = (await f.bound.invoke(a.createItem, { item: { title: "随后删除", start_date: "2026-09-03", category_id: category.id } })).item;
   const changed = (await f.bound.invoke(a.createItem, { item: { title: "另一件", start_date: "2026-09-03", category_id: category.id } })).item;
@@ -375,7 +375,7 @@ test("deleting a category moves its entries, including a single date's change, t
 
 test("an occurrence moved before its series' first date still shows in the range it moved to", async t => {
   const f = fixture(t);
-  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-10-05", weekdays: [1] } });
+  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-10-05", rule: { unit: "week", every: 1, weekdays: [1] } } });
   await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-10-05", scope: "onlyThis", patch: { start_date: "2026-09-25" } });
   assert.deepEqual((await f.month()).items.map(entry => [entry.id, entry.start_date, entry.end_date]), [[`${series.id}@2026-10-05`, "2026-09-25", "2026-09-25"]]);
 });
@@ -497,13 +497,13 @@ test("deleting a category matches exact category_id without LIKE wildcard or exc
   const f = fixture(t);
   const catWild = (await f.bound.invoke(a.saveCategory, { name: "Wild", color: "#111111" })).category;
   const catOther = (await f.bound.invoke(a.saveCategory, { name: "Other", color: "#222222" })).category;
-  const unrelated = (await f.bound.invoke(a.createSeries, { series: { title: "无关重复", start_date: "2026-09-07", weekdays: [1], category_id: catOther.id, time_zone: zone } })).series;
+  const unrelated = (await f.bound.invoke(a.createSeries, { series: { title: "无关重复", start_date: "2026-09-07", rule: { unit: "week", every: 1, weekdays: [1] }, category_id: catOther.id, time_zone: zone } })).series;
   // Add an occurrence exception whose notes text mentions the deleted category's JSON pattern without targeting its category_id.
   const withNotes = (await f.bound.invoke(a.updateSeries, {
     id: unrelated.id, original_date: "2026-09-07", scope: "onlyThis",
     patch: { notes: `mentions "category_id":"${catWild.id}" inside notes` },
   })).series!;
-  const matching = (await f.bound.invoke(a.createSeries, { series: { title: "真匹配", start_date: "2026-09-07", weekdays: [1], category_id: catOther.id, time_zone: zone } })).series;
+  const matching = (await f.bound.invoke(a.createSeries, { series: { title: "真匹配", start_date: "2026-09-07", rule: { unit: "week", every: 1, weekdays: [1] }, category_id: catOther.id, time_zone: zone } })).series;
   const withCatException = (await f.bound.invoke(a.updateSeries, {
     id: matching.id, original_date: "2026-09-07", scope: "onlyThis",
     patch: { category_id: catWild.id },
@@ -537,8 +537,7 @@ test("B112-01 editing a recurring series from an exception only propagates field
       title: "周会",
       notes: "系列备注",
       start_date: first,
-      until: last,
-      weekdays: [new Date(`${first}T12:00:00Z`).getUTCDay() || 7],
+      rule: { unit: "week", every: 1, weekdays: [new Date(`${first}T12:00:00Z`).getUTCDay() || 7], until: last },
     },
   });
   await f.bound.invoke(a.updateSeries, { id: series.id, scope: "onlyThis", original_date: exception, patch: { notes: "仅此日" } });
@@ -694,11 +693,11 @@ test("published notes and calendar entries are independent, including a series w
   const { category } = await personal.invoke(a.saveCategory, { name: "Home", color: "#3366CC" });
   const event = { title: "Meet", start_date: "2026-09-07", category_id: category.id, start_time: 570, end_time: 585, reminder_minutes: 10 };
   const { item } = await personal.invoke(a.createItem, { item: event });
-  await assert.rejects(personal.invoke(a.createSeries, { series: { ...event, id: item.id, weekdays: [1] } }), { code: "jelly.invalid" });
+  await assert.rejects(personal.invoke(a.createSeries, { series: { ...event, id: item.id, rule: { unit: "week", every: 1, weekdays: [1] } } }), { code: "jelly.invalid" });
   const one = await (await publish("jelly_item", item.id)).save();
   const saved = (await project.invoke(a.item, { id: one })).item!;
   assert.deepEqual([saved.category_id, saved.reminder_minutes, saved.start_time], ["uncategorized", null, 570]);
-  const { series } = await personal.invoke(a.createSeries, { series: { ...event, weekdays: [1, 3] } });
+  const { series } = await personal.invoke(a.createSeries, { series: { ...event, rule: { unit: "week", every: 1, weekdays: [1, 3] } } });
   await assert.rejects(personal.invoke(a.createItem, { item: { ...event, id: series.id } }), { code: "jelly.invalid" });
   const day = "2026-09-09";
   await personal.invoke(a.updateSeries, { id: series.id, original_date: day, scope: "onlyThis",
@@ -706,7 +705,7 @@ test("published notes and calendar entries are independent, including a series w
   const weekly = await publish("jelly_item", series.id);
   assert.ok(!weekly.file.data.includes(category.id));
   const repeated = (await project.invoke(a.item, { id: await weekly.save() })).series!;
-  assert.deepEqual(repeated.weekdays, [1, 3]);
+  assert.deepEqual(repeated.rule, { unit: "week", every: 1, weekdays: [1, 3] });
   assert.deepEqual(repeated.exceptions[day]?.patch, { title: "Remote" });
 
   const completed = "2026-09-14";

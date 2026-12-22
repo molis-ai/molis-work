@@ -3,7 +3,7 @@
  * never spans of 24 hours, so a clock time stays the same across a daylight saving change. The calculation is the plugin SDK's
  * (`recurrenceDates`, `nextRecurrenceTimes`); no plugin does its own.
  */
-import type { InferActionInput } from "./actions.js";
+import type { ActionDefinition, InferActionInput } from "./actions.js";
 
 const weekday = { type: "integer", minimum: 1, maximum: 7 } as const;
 const civilDate = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
@@ -36,3 +36,22 @@ export const recurrenceTimingSchema = { type: "object", properties: {
   time_zone: { type: ["string", "null"], description: "An IANA time zone to keep, or null to follow the computer it runs on." },
 }, required: ["rule", "start", "time", "time_zone"], additionalProperties: false } as const;
 export type RecurrenceTiming = InferActionInput<typeof recurrenceTimingSchema>;
+
+const readInput = { type: "object", properties: {
+  text: { type: "string", minLength: 1, pattern: "\\S", description: "The person's own sentence about how something repeats." },
+  start: { ...civilDate, description: "The date it may first fall on." },
+}, required: ["text", "start"], additionalProperties: false } as const;
+const readOutput = { type: "object", properties: {
+  rule: { anyOf: [recurrenceRuleSchema, { type: "null" }], description: "The rule the sentence states, or null when it could not be told." },
+  time: { type: ["string", "null"], description: "The clock time the sentence names in HH:MM, or null when it names none." },
+  unclear: { type: ["string", "null"], description: "The words of the sentence that could not be told apart, copied exactly, or null." },
+}, required: ["rule", "time", "unclear"], additionalProperties: false } as const;
+/** What a sentence about repeating was read as. `rule` null: it could not be told, and `unclear` quotes which words when the model could say. */
+export type RecurrenceReading = InferActionInput<typeof readOutput>;
+
+/** The platform reads one sentence into a rule (`system.home`), for the shared editor. It writes nothing: the person sees the rule and keeps or changes it. */
+export const recurrenceReadAction: ActionDefinition<InferActionInput<typeof readInput>, RecurrenceReading> = { capability_id: "recurrence.read", operation: "query", action: {
+  title: "Read how something repeats", description: "Read one sentence such as \"the first Monday of every quarter at nine\" into a repeat rule. Uses the person's default text model. Changes nothing.",
+  kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: ["model:invoke"], subject_kinds: [],
+  execution: { cost: "metered" }, input_schema: readInput, output_schema: readOutput,
+} };

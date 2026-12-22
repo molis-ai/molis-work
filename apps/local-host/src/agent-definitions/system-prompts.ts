@@ -148,6 +148,14 @@ export const AUTOMATION_FIT = definePlatformPrompt({
   body: promptBody("automation.fit"),
 });
 
+/** The shared repeat editor reads one sentence into a rule (`recurrence.read`, batch 125). */
+export const RECURRENCE_READ = definePlatformPrompt({
+  owner_id: "system:calendar", prompt_id: "calendar.recurrence-read", kind: "instruction", class: "editable", reply_language: "none",
+  title: { key: "workbench.agent-calendar-prompt.recurrence-read.title" }, purpose: { key: "workbench.agent-calendar-prompt.recurrence-read.purpose" },
+  used_by: [{ key: "workbench.agent-calendar-prompt.recurrence-read.used-by-1" }],
+  body: promptBody("calendar.recurrence-read"),
+});
+
 /** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): an internal prompt: a safety gate nobody edits. */
 export const COMPUTER_OWNER = "system:computer";
 export const COMPUTER_ACTION_RISK = definePlatformPrompt({

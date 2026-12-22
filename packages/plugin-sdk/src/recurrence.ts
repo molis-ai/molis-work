@@ -12,6 +12,7 @@ const LAST_DAY = Date.UTC(9999, 11, 31) / DAY_MS;
 /** The Gregorian calendar repeats after 4,800 months, so a rule that met no day in as many periods never will. */
 const CALENDAR_CYCLE = 4_800;
 
+const inDays = (rule: RecurrenceRule): boolean => rule.unit === "day" || rule.unit === "week";
 const pad = (value: number, width = 2) => String(value).padStart(width, "0");
 /** Whole days since 1970-01-01. `setUTCFullYear` rather than `Date.UTC`, which reads the years 0 to 99 as 1900 to 1999. */
 const dayNumber = (year: number, monthIndex: number, day: number): number => new Date(0).setUTCFullYear(year, monthIndex, day) / DAY_MS;
@@ -83,12 +84,11 @@ function* occurrences(rule: RecurrenceRule, start: string, from = start): Genera
   // The first month of the period the start falls in, and the month within it that the rule names.
   const base = Math.floor(startMonth / monthsApart) * monthsApart + (rule.month ?? 1) - 1;
   const daysApart = rule.unit === "day" ? 1 : 7;
-  const inDays = rule.unit === "day" || rule.unit === "week";
   // A counted rule is counted from its start. Any other goes straight to the period `wanted` is in.
   let period = 0;
   if (rule.count === undefined) {
     const at = new Date(wanted * DAY_MS), month = at.getUTCFullYear() * 12 + at.getUTCMonth();
-    const steps = inDays ? (wanted - (rule.unit === "day" ? first : monday)) / (daysApart * rule.every) : (month - base) / (monthsApart * rule.every);
+    const steps = inDays(rule) ? (wanted - (rule.unit === "day" ? first : monday)) / (daysApart * rule.every) : (month - base) / (monthsApart * rule.every);
     period = Math.max(0, Math.floor(steps));
   }
   const weekdays = [...(rule.weekdays ?? [])].sort((a, b) => a - b);
@@ -181,4 +181,37 @@ export function nextRecurrenceTimes(timing: RecurrenceTiming, after: number, lim
     if (found.length >= limit) break;
   }
   return found;
+}
+
+const monthOf = (day: number): number => { const at = new Date(day * DAY_MS); return at.getUTCFullYear() * 12 + at.getUTCMonth(); };
+
+/** Two rules that fall on the same days, whatever their ends. */
+export function sameRecurrenceDays(a: RecurrenceRule, b: RecurrenceRule): boolean {
+  const days = ({ unit, every, month, day, missing, weekdays }: RecurrenceRule) =>
+    JSON.stringify([unit, every, month, day && [day.on, "date" in day && day.date, "nth" in day && day.nth, "weekday" in day && day.weekday], day && (missing ?? "last"), [...(weekdays ?? [])].sort()]);
+  return days(a) === days(b);
+}
+
+/**
+ * The rule after its occurrence on `from` was moved to `to`, for all of them alike. Days and weeks move by as many days (Tuesdays moved by
+ * one are Wednesdays). Months, quarters and years take the new day of the month in the same way the old one was said: a date stays a date,
+ * a second Tuesday becomes the nth weekday it now is. `dateOf` says where any other occurrence went, or null when it has no place any more.
+ */
+export function moveRecurrence(rule: RecurrenceRule, from: string, to: string): { rule: RecurrenceRule; dateOf(date: string): string | null } {
+  const source = mustDate(from), target = mustDate(to), days = target - source;
+  if (days === 0) return { rule, dateOf: date => date };
+  if (inDays(rule)) {
+    const weekdays = rule.weekdays?.map(day => ((day - 1 + days) % 7 + 7) % 7 + 1).sort((a, b) => a - b);
+    return { rule: { ...rule, ...(weekdays ? { weekdays } : {}) }, dateOf: date => dateOf(mustDate(date) + days) };
+  }
+  const month = monthOf(target), year = Math.floor(month / 12), first = dayNumber(year, month - year * 12, 1), last = dayNumber(year, month - year * 12 + 1, 0);
+  const nth = Math.floor((target - first) / 7) + 1;
+  const day: RecurrenceDay = rule.day!.on === "weekday" ? { on: "weekday", nth: (rule.day!.nth === -1 && target + 7 > last ? -1 : nth) as 1 | 2 | 3 | 4 | 5 | -1, weekday: weekdayOf(target) }
+    : rule.day!.on === "last" && target === last ? { on: "last" } : { on: "date", date: target - first + 1 };
+  const monthsApart = rule.unit === "month" ? 1 : rule.unit === "quarter" ? 3 : 12, monthsMoved = month - monthOf(source);
+  const moved: RecurrenceRule = { ...rule, day, ...(rule.month === undefined ? {} : { month: month % monthsApart + 1 }) };
+  return { rule: moved, dateOf: date => {
+    const at = monthOf(mustDate(date)) + monthsMoved, atYear = Math.floor(at / 12), found = dayInMonth(atYear, at - atYear * 12, day, rule.missing);
+    return found && dateOf(found.day);
+  } };
 }

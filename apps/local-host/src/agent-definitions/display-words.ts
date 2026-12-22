@@ -181,7 +181,7 @@ const SOURCE_TITLES: Readonly<Record<string, string>> = {
   knowledge: "workbench.agent-knowledge.source-title",
   skills: "workbench.agent-skills.source-title",
   sessions: "workbench.agent-sessions.source-title",
-  automation: "workbench.agent-automation.source-title",
+  automation: "workbench.agent-automation.source-title", calendar: "workbench.agent-calendar.source-title",
   "agent-host": "workbench.agent-agent-host.source-title",
   assistant: "workbench.agent-assistant.source-title",
   "team-ai": "workbench.agent-team-ai.source-title",

@@ -4,7 +4,8 @@ import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type Ov
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createCreationTokenStore, definePluginSyncErrors, definePublishedKind, finishMappedPage, instantIn, isIsoTimestamp, isRecord, localDate, overviewRows, parseJsonTupleCursor, sqlPlaceholders, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { clockInstant, createCreationTokenStore, definePluginSyncErrors, definePublishedKind, finishMappedPage, isIsoTimestamp, isRecord, localDate, overviewRows, parseJsonTupleCursor, sqlPlaceholders, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { JellyNotesRequest } from "./actions.js";
 import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyErrors, jellyOccurrences, occurrenceOrder, pageOf, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyNote, type JellyOccurrence, type JellySeries } from "./contract.js";
@@ -18,14 +19,14 @@ import { JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "./ui.js";
 export const JELLY_DATABASE: PartitionPluginDatabaseDeclaration = { version: 1, read_permission: "jelly:read", write_permission: "jelly:write", schema: `
   CREATE TABLE jelly_categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, sort_index INTEGER NOT NULL, revision INTEGER NOT NULL, other_name TEXT);
   CREATE TABLE jelly_items (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'event')), category_id TEXT NOT NULL,
-    start_date TEXT NOT NULL, end_date TEXT NOT NULL, start_time INTEGER, end_time INTEGER, time_zone TEXT NOT NULL, reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 10080), notes TEXT NOT NULL,
+    start_date TEXT NOT NULL, end_date TEXT NOT NULL, start_time INTEGER, end_time INTEGER, time_zone TEXT, reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 10080), notes TEXT NOT NULL,
     completed_at TEXT, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE INDEX jelly_items_dates ON jelly_items (start_date, end_date);
   -- One-time creation tokens for jelly.item.discard (C-08, Decision 88 / Ruling 28 D1): binds discard to the exact creation call and revision.
   CREATE TABLE jelly_item_creations (token TEXT PRIMARY KEY, item_id TEXT NOT NULL, created_revision INTEGER NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE jelly_series (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'event')), category_id TEXT NOT NULL,
-    start_date TEXT NOT NULL, end_date TEXT NOT NULL, start_time INTEGER, end_time INTEGER, time_zone TEXT NOT NULL, reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 10080), notes TEXT NOT NULL,
-    weekdays TEXT NOT NULL, until TEXT, exceptions TEXT NOT NULL, completions TEXT NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    start_date TEXT NOT NULL, end_date TEXT NOT NULL, start_time INTEGER, end_time INTEGER, time_zone TEXT, reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 10080), notes TEXT NOT NULL,
+    rule TEXT NOT NULL, exceptions TEXT NOT NULL, completions TEXT NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE jelly_notes (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, day TEXT, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
     other_title TEXT, body_marks TEXT NOT NULL);
   CREATE INDEX jelly_notes_day ON jelly_notes (day, updated_at DESC, id);
@@ -38,19 +39,15 @@ export const JELLY_OVERVIEW = { kinds: ["event"], rolling_window: true, event_wi
 /** Shorten only keys whose native id and delivery prefix together exceed the platform limit. User ids cannot contain @. */
 const overviewId = (id: string): string => (id.length <= 175 ? id : "@" + createHash("sha256").update(id).digest("hex"));
 const seriesPrefix = (id: string) => overviewId(id) + "@";
-/** A day and a minute of it in the entry's zone, as an instant, or null if the clock skips it. */
-function instant(date: string, minute: number, zone: string): string | null {
-  const time = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-  return instantIn(date, time, zone || undefined);
-}
+/** A day and a minute of it in the entry's zone, as an instant. A time the clock skips rings later by what was skipped, never not at all. */
+const instant = (date: string, minute: number, zone: string | null): string =>
+  clockInstant(date, `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`, zone);
 function jellyOverviewRow(item: JellyItem, rowId = overviewId(item.id)): OverviewEventRow | null {
   if (item.completed_at !== null) return null;
   const starts_at = instant(item.start_date, item.start_time ?? 0, item.time_zone);
   const ends_at = instant(item.end_date, item.end_time ?? 1439, item.time_zone);
-  // A nonexistent wall time during a clock change has no instant to put on the reminder calendar.
-  if (!starts_at || !ends_at) return null;
   return { row_id: rowId, title: item.title.trim() || item.id, updated_at: item.updated_at, starts_at, ends_at,
-    all_day: item.start_time === null, time_zone: item.time_zone || null, remind_at: item.reminder_minutes == null ? null : new Date(Date.parse(starts_at) - item.reminder_minutes * 60_000).toISOString() };
+    all_day: item.start_time === null, time_zone: item.time_zone, remind_at: item.reminder_minutes == null ? null : new Date(Date.parse(starts_at) - item.reminder_minutes * 60_000).toISOString() };
 }
 function writeJellyOverview(db: OverviewRowsWriter, item: JellyItem, id = overviewId(item.id)): void {
   const rows = overviewRows(db), row = jellyOverviewRow(item, id);
@@ -62,7 +59,7 @@ const removeJellySeriesOverview = (db: OverviewRowsWriter, id: string): void => 
 
 /** Expand in civil dates; the calendar owner already handles deleted, moved, completed and multi-day occurrences. */
 function writeJellySeriesOverview(db: OverviewRowsWriter, series: JellySeries, nowMs = Date.now()): void {
-  const start = localDate(new Date(nowMs), series.time_zone);
+  const start = localDate(new Date(nowMs), series.time_zone ?? undefined);
   const prefix = seriesPrefix(series.id);
   // User 12-06 §5.3 ("错过的定时任务不补"): project from today forward only; missed reminders during shutdown are not caught up.
   const occurrences = jellyOccurrences([], [series], start, jellyAddDays(start, JELLY_OVERVIEW.event_window_days - 1))
@@ -71,10 +68,12 @@ function writeJellySeriesOverview(db: OverviewRowsWriter, series: JellySeries, n
   for (const item of occurrences) writeJellyOverview(db, item, prefix + item.original_date);
 }
 
+/** A series' last date, when its rule has one. A counted rule is read as open: its dates are the calendar's to work out. */
+const SERIES_UNTIL = "json_extract(rule, '$.until')";
 /** Only recurring series need to advance their projection with civil time. */
 export function jellyWindowNeeded(database: Pick<OverviewRowsWriter, "get">, today: string): boolean {
   return Boolean(database.get(`SELECT 1 FROM jelly_series
-    WHERE until IS NULL OR julianday(until) + julianday(end_date) - julianday(start_date) >= julianday(?)
+    WHERE ${SERIES_UNTIL} IS NULL OR julianday(${SERIES_UNTIL}) + julianday(end_date) - julianday(start_date) >= julianday(?)
        OR EXISTS (SELECT 1 FROM json_each(exceptions) AS moved
          WHERE json_extract(moved.value, '$.patch.start_date') >= ? OR json_extract(moved.value, '$.patch.end_date') >= ?)
     LIMIT 1`, [today, today, today]));
@@ -126,10 +125,10 @@ export interface JellyRows { category: JellyCategory; item: JellyItem; series: J
 const COLUMNS = {
   category: ["id", "name", "color", "sort_index", "revision", "other_name"],
   item: ["id", "title", "kind", "category_id", "start_date", "end_date", "start_time", "end_time", "time_zone", "reminder_minutes", "notes", "completed_at", "revision", "created_at", "updated_at"],
-  series: ["id", "title", "kind", "category_id", "start_date", "end_date", "start_time", "end_time", "time_zone", "reminder_minutes", "notes", "weekdays", "until", "exceptions", "completions", "revision", "created_at", "updated_at"],
+  series: ["id", "title", "kind", "category_id", "start_date", "end_date", "start_time", "end_time", "time_zone", "reminder_minutes", "notes", "rule", "exceptions", "completions", "revision", "created_at", "updated_at"],
   note: ["id", "title", "body", "day", "revision", "created_at", "updated_at", "other_title", "body_marks"],
 } as const satisfies Record<JellyRowKind, readonly string[]>;
-const JSON_COLUMNS = new Set(["weekdays", "exceptions", "completions", "body_marks"]);
+const JSON_COLUMNS = new Set(["rule", "exceptions", "completions", "body_marks"]);
 const hasColumns = <K extends JellyRowKind>(kind: K, record: Record<string, unknown>): record is Record<string, unknown> & JellyRows[K] =>
   COLUMNS[kind].every(column => column in record);
 
@@ -242,7 +241,7 @@ export class JellyStore {
     let seriesCursor = "";
     for (;;) {
       const series = this.many("series", `SELECT * FROM jelly_series WHERE id > ? AND
-        (exceptions <> '{}' OR (start_date <= ? AND (until IS NULL OR julianday(until) + julianday(end_date) - julianday(start_date) >= julianday(?))))
+        (exceptions <> '{}' OR (start_date <= ? AND (${SERIES_UNTIL} IS NULL OR julianday(${SERIES_UNTIL}) + julianday(end_date) - julianday(start_date) >= julianday(?))))
         ORDER BY id LIMIT ?`, [seriesCursor, end, start, JELLY_PAGE_SIZE]);
       for (const entry of jellyOccurrences([], series, start, end)) {
         if (!after || compareOccurrenceOrder(occurrenceOrder(entry), after) > 0) items.push(entry);
@@ -452,7 +451,7 @@ function calendarSnapshot(row: JellyItem | JellySeries) {
       exceptions[day] = { patch };
     } else exceptions[day] = exception;
   }
-  return { ...fields, weekdays: row.weekdays, until: row.until, exceptions, completions: row.completions };
+  return { ...fields, rule: row.rule, exceptions, completions: row.completions };
 }
 const pubPermissions = { read: ["jelly:read"], write: ["jelly:write"] };
 const notePub = definePublishedKind<ReturnType<typeof noteSnapshot>>({
@@ -480,15 +479,15 @@ export function publicationHandlers(fixed: PluginFixedVersionsClient, stores: Je
     ...calendarPub.bind(fixed, {
       snapshot: id => stores.read(store => calendarSnapshot(store.get("item", id) ?? store.require("series", id))),
       preview: value => ({ media_type: "text/plain", text: [value.title, value.start_date, value.end_date, value.time_zone,
-        value.start_time, value.end_time, value.notes, ...("weekdays" in value
-          ? [value.weekdays.join(", "), value.until, ...Object.entries(value.exceptions).map(([day, change]) =>
+        value.start_time, value.end_time, value.notes, ...("rule" in value
+          ? [recurrenceText(value.rule), value.rule.until, ...Object.entries(value.exceptions).map(([day, change]) =>
               day + " " + (change.deleted ? "×" : Object.values(change.patch ?? {}).join(" "))),
             ...Object.keys(value.completions).sort().map(day => `✓ ${value.exceptions[day]?.patch?.start_date ?? day} · ${value.completions[day]}`)]
           : [value.completed_at]),
       ].filter(part => part != null).join("\n") }),
       save: (value, caller, id) => stores.write(caller, store => {
         const fields = { ...createdStamp(id), category_id: JELLY_UNCATEGORIZED_ID, reminder_minutes: null };
-        const row = "weekdays" in value
+        const row = "rule" in value
           ? store.get("series", id) ?? store.insert("series", { ...value, ...fields })
           : store.get("item", id) ?? store.insert("item", { ...value, ...fields });
         return { surface: JELLY_PLUGIN_ID, id, title: row.title };

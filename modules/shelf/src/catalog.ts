@@ -20,7 +20,7 @@ const CATALOG_FILE = "catalog.json";
 const catalogWriters = new WeakMap<CatalogFile, (writer: PluginOwnerFilesWriter, catalog: CatalogFile) => void>();
 const localCollectors = new WeakMap<
   PluginOwnerFilesClient,
-  { readonly synced: boolean; readonly collect: (writer: PluginOwnerFilesWriter, read: (writer: PluginOwnerFilesWriter) => CatalogFile) => ShelfGarbageCollectionResult }
+  (writer: PluginOwnerFilesWriter, read: (writer: PluginOwnerFilesWriter) => CatalogFile) => ShelfGarbageCollectionResult
 >();
 
 /** A local catalog uses the same envelope on its first opening and every later read. */
@@ -56,8 +56,8 @@ export const SHELF_CATALOG_FILE = {
 };
 
 /** File authority and the sync CAS protect the same catalog; the expected document is never refreshed for an old edit. */
-function createShelfFilesCatalog(files: PluginOwnerFilesClient, sync?: ShelfSyncOptions, idle?: (catalog: CatalogFile, key: string) => void, root?: string) {
-  const document = sync ? createShelfCatalog(sync, idle, root) : undefined;
+function createShelfFilesCatalog(files: PluginOwnerFilesClient, root: string, sync?: ShelfSyncOptions, idle?: (catalog: CatalogFile, key: string) => void) {
+  const document = sync ? createShelfCatalog(sync, root, idle) : undefined;
   const observed = new WeakMap<CatalogFile, string>();
   return {
     replica: document?.replica,
@@ -111,7 +111,7 @@ export interface CatalogAccess {
   readonly isSynced: boolean;
   replica(): SyncReplicaAdapter | undefined;
   collect(): (() => number) | undefined;
-  /** Runs one bounded local-mode GC pass inside an already-open write lock (`files/` + `jobs/` in local mode; `jobs/` only in sync mode so 24h sync staging stays intact). */
+  /** Runs one bounded GC pass inside an already-open write lock. A synced shelf is left to its own collector, which keeps the 24h staging intact. */
   collectLocal(writer: PluginOwnerFilesWriter): ShelfGarbageCollectionResult;
   from(reader: PluginOwnerFilesReader): CatalogFile;
   read(): CatalogFile;
@@ -126,7 +126,7 @@ export function createCatalogAccess(
   idle?: (catalog: CatalogFile, key: string) => void,
 ): CatalogAccess {
   const isSynced = Boolean(sync);
-  const document = createShelfFilesCatalog(files, sync, idle, root);
+  const document = createShelfFilesCatalog(files, root, sync, idle);
   const from = (reader: PluginOwnerFilesReader): CatalogFile => {
     const value = document.read(reader);
     catalogWriters.set(value, document.save);
@@ -139,15 +139,10 @@ export function createCatalogAccess(
     replica: () => document.replica,
     collect: () => document.collect,
     collectLocal(writer) {
+      if (isSynced) return { removed: 0, visited: 0, done: true };
       let entry = localCollectors.get(files);
-      if (!entry || entry.synced !== isSynced) {
-        entry = {
-          synced: isSynced,
-          collect: createLocalShelfCollector(root, { directories: isSynced ? ["jobs"] : ["files", "jobs"] }),
-        };
-        localCollectors.set(files, entry);
-      }
-      return entry.collect(writer, from);
+      if (!entry) localCollectors.set(files, entry = createLocalShelfCollector(root));
+      return entry(writer, from);
     },
     from,
     read: () => from(files),
@@ -267,21 +262,12 @@ export async function deleteShelfCopy(access: CatalogAccess, materials: ShelfMat
     const catalog = access.from(writer);
     const item = requireItem(catalog, itemId);
     assertNotBusy(catalog, item.item_id, access.root);
-    const itemDir = safeShelfChild("files", item.item_id);
-    const copyDir = item.relative_path ? safeInside("files", path.posix.dirname(item.relative_path)) : null;
-    const relatedJobIds = new Set<string>();
-    if (item.job_id) relatedJobIds.add(item.job_id);
-    for (const job of catalog.jobs) {
-      if (job.item_id === item.item_id || job.item_ids.includes(item.item_id) || job.result_item_id === item.item_id) {
-        relatedJobIds.add(job.job_id);
-      }
-    }
-    const jobDirs = [...relatedJobIds].map((jobId) => safeShelfChild("jobs", jobId));
+    const itemDir = safeShelfChild(item.item_id);
+    const copyDir = item.relative_path ? safeInside(path.posix.dirname(item.relative_path)) : null;
     catalog.items = catalog.items.filter((entry) => entry.item_id !== itemId);
     saveCatalog(writer, catalog);
     removeShelfTree(writer, itemDir);
     if (copyDir && copyDir !== itemDir && !copyDir.startsWith(`${itemDir}/`)) removeShelfTree(writer, copyDir);
-    for (const jobDir of jobDirs) removeShelfTree(writer, jobDir);
     access.collectLocal(writer);
   });
 }

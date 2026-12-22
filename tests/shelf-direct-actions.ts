@@ -17,7 +17,7 @@ import { shelfTestAi } from "./shelf-test-ai.js";
  * SHF-IO-S03 to S07 (tests/security-invariants-plugin-owner-files*.test.ts), not this. It keeps two of their rules, so a store change
  * that breaks them fails here too: a path stays inside the entries Shelf declares, and a writer answers only while its callback runs.
  */
-/** Shelf's own folder in a Home, `<Home>/plugin-files/<Shelf's id>/` (S-64): where its catalog, copies and jobs are. */
+/** Shelf's own folder in a Home, `<Home>/plugin-files/<Shelf's id>/` (S-64): where its catalog and copies are. */
 export const testShelfRoot = (home: string): string => join(resolve(home), "plugin-files", SHELF_PLUGIN_ID);
 
 export function openTestShelfFiles(home: string): PluginOwnerFilesClient {

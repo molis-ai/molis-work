@@ -17,6 +17,7 @@ import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantThreads } from "./assistant-threads.js";
 
 const STATE_WORD = {
+  queued: "workbench.assistant-line.state-queued",
   idle: "workbench.assistant-line.state-idle",
   running: "workbench.assistant-line.state-running",
   "waiting-input": "workbench.assistant-line.state-waiting-input",
@@ -127,7 +128,7 @@ export interface AssistantLineSource {
   stop(workId: string): Promise<void>;
 }
 
-const RING: Readonly<Record<AssistantWorkState, StateRingState>> = { idle: "idle", running: "running", "waiting-input": "answer", "waiting-review": "approval", paused: "paused",
+const RING: Readonly<Record<AssistantWorkState, StateRingState>> = { idle: "idle", queued: "queued", running: "running", "waiting-input": "answer", "waiting-review": "approval", paused: "paused",
   completed: "done", failed: "failed", stopped: "stopped", "needs-check": "verify", unreadable: "unavailable" };
 
 /** The state as one phrase, said in the reader's language when the line or the table is read (not kept). */

@@ -5,7 +5,7 @@ import { type AgentConversationAskResult, agentConversationActions as actions } 
 import { type AgentMcpLibrary, type AgentRunRef, type AgentSessionRef, type AgentSessionView, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { conversationText } from "./material-instructions.js";
 import { agentErrors } from "./errors.js";
-import { placeOf, subagentExecution } from "./run-start.js";
+import { placeOf, sessionSubagentExecution } from "./run-start.js";
 import { waitForSubagentChange, waitForRunChange } from "./run-wait.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerMessageActions, registerRecoveryActions, registerSessionActions, registerWriteCheckerActions } from "./agent-actions.js";
@@ -212,7 +212,7 @@ function registerSubagentActions<C extends Call>(register: Register<C>, ports: A
       return port.checkRequest(run, id, request, caller.actor_id);
     }),
     register(agentHostCapabilities.commandSubagent, async (context, [session, run, id, input]) => {
-      await ports.requireRun(context, session, run);
+      const view = await ports.requireRun(context, session, run);
       const caller = ports.pluginFor(context), adapter = ports.agentHost(context).adapter(session.runtime_id);
       if (!caller) throw ports.denied();
       if (!adapter.subagents?.command) throw agentErrors.capability_unavailable("Runtime cannot control subtasks", { key: "common.error.invalid" });
@@ -221,7 +221,7 @@ function registerSubagentActions<C extends Call>(register: Register<C>, ports: A
         || original.written_by !== "person" || original.input_id !== input.request_id || original.text !== input.text)) {
         throw agentErrors.capability_unavailable("Missing proof of original subtask input", { key: "common.error.invalid" });
       }
-      const execution = subagentExecution(authority, session.runtime_id, parent.frozen, caller);
+      const execution = sessionSubagentExecution(ports.agentHost(context), authority, view, parent.frozen);
       return adapter.subagents.command(run, id, input, { actor_id: caller.actor_id, original_text: original?.text,
         execution: { ...execution, beforeStart: async () => { await context.invocation.beforeEffect(); await execution.beforeStart?.(); },
           assertBeforeStart: () => { context.invocation.assertAuthorityCurrent(); execution.assertBeforeStart?.(); } } });

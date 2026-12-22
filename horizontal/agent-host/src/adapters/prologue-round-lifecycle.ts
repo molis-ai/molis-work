@@ -332,7 +332,7 @@ export function roundReminders(deps: RunDeps, input: PrologueStartInput, switche
 export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
   readonly compactionConnection: CompactionConnection;
   readonly started: Started; readonly session: Session; readonly attemptIndex: number; readonly actionController: AbortController; readonly surface: SurfaceAttachment;
-  readonly stopping: { current: Promise<void> | undefined }; readonly onAborted: () => void;
+  readonly stopping: { current: Promise<void> | undefined; replyOnly?: true }; readonly onAborted: () => void;
   readonly actionReviews: ReturnType<typeof roundGateway>["reviews"];
   readonly idleRun: () => string | undefined;
   readonly hostStop: () => PrologueHostStop | undefined;
@@ -373,16 +373,18 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
         return state;
       },
       get hostStop() { return at.hostStop(); },
-      stop(reason) {
+      stop(reason, replyOnly) {
         if (isTerminalAgentPhase(prologuePhaseOf(control.state))) return Promise.resolve();
         // Persist user intent before cancellation; the SDK still owns when
         // the run actually ends. Repeated clicks reuse the first request.
         return at.stopping.current ??= (async () => {
+          // Known before the write: a background child that asks meanwhile must not take a stopped reply for a stopped run.
+          if (replyOnly && reason === "stopped") at.stopping.replyOnly = true;
           try { await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.stop_intent = reason; }); }
           catch (error) { throw stopNotSubmitted(error); }
           // The accepted Run owns its terminal settlement after this control invocation returns.
-          deps.effects.detach(() => { actionController.abort(); void at.surface.release("stopped").catch(() => undefined); control.stop(reason); });
-        })().catch(error => { at.stopping.current = undefined; throw error; });
+          deps.effects.detach(() => { actionController.abort(); void at.surface.release("stopped").catch(() => undefined); control.stop(reason, replyOnly ? { replyOnly } : undefined); });
+        })().catch(error => { at.stopping.current = undefined; delete at.stopping.replyOnly; throw error; });
       },
       pause: () => control.pause(), resume: () => control.resume(),
       // The new model's key is exchanged first; the runtime refuses a target or frozen settings it cannot carry.

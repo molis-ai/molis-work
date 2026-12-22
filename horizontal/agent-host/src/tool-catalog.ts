@@ -201,8 +201,8 @@ export function mayWriteFiles(name: string): boolean {
 const OUTLASTING_TOOLS: ReadonlySet<string> = new Set(["start-command", "dispatch-subagent"]);
 
 /** Whether what a tool call started may still be writing files after later calls of the round, whenever it was made. */
-export function mayKeepWriting(name: string): boolean {
-  return OUTLASTING_TOOLS.has(name);
+export function mayKeepWriting(name: string, activity?: AgentActivityKind): boolean {
+  return OUTLASTING_TOOLS.has(name) || (name === DELEGATION_TOOLS.start && activity === "subagent");
 }
 
 /** The tools that work on the task board, by the names roles use and the runtime's own. */

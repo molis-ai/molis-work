@@ -20,8 +20,8 @@ const caller: ActionCallContext = { actor_id: "owner", project_id: null, audienc
 const pdf = createExtractablePdf("Preserve the original PDF and this preview.");
 
 for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"] as const) {
-  // SLIM-10: only a withdrawal stops the commit. A copy changed meanwhile keeps the result, read from the input staged when the run started.
-  const title = stop === "copy-change" ? "Shelf keeps the extraction of the staged copy when the copy changes during Host extraction, and can recover"
+  // SLIM-10: only a withdrawal stops the commit. A copy changed meanwhile keeps the result, read from the version the run started with.
+  const title = stop === "copy-change" ? "Shelf keeps the extraction of the copy the run opened when that copy changes during Host extraction, and can recover"
     : `Shelf ${stop} during Host extraction cannot commit an output or failure result and can recover`;
   test(title, { timeout: 20_000 }, async () => {
     const home = await mkdtemp(join(tmpdir(), "shelf-extraction-")), controller = new AbortController();
@@ -65,17 +65,12 @@ for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"]
       if (stop === "copy-change") {
         const kept = await pending as { job: { status: string }; result?: { preview_text?: string } };
         assert.equal(kept.job.status, "succeeded");
-        assert.match(kept.result!.preview_text!, /Preserve the original PDF/, "the result is the staged copy's text");
+        assert.match(kept.result!.preview_text!, /Preserve the original PDF/, "the result is the text of the copy the run opened");
         assert.doesNotMatch(kept.result!.preview_text!, /Edited while reading/);
       } else {
         await rejected;
         assert.deepEqual((await store.snapshot()).results, before);
-        const jobDir = join(home, "plugin-files", "system.shelf", "jobs", job.job_id);
-        if (stop === "job-cancel") {
-          assert.equal(existsSync(jobDir), false, "explicit job cancellation removes the job directory and its frozen inputs");
-        } else {
-          assert.deepEqual(await readdir(join(jobDir, "output")), []);
-        }
+        assert.deepEqual((await readdir(join(home, "plugin-files", "system.shelf", "files"))).sort(), [item.item_id, fast.item.item_id].sort(), "nothing of the stopped run was filed");
       }
       assert.deepEqual((await store.snapshot()).running_jobs, []);
       if (stop === "copy-change") await writeFile(copy, pdf);

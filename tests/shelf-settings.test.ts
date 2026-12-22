@@ -177,8 +177,7 @@ test("a folder comes in whole: children stay in place and a recipe gets the tree
 
     const outcome = await store.runJob({ recipe: "summarize", item_id: folder.item_id });
     assert.equal(outcome.result?.name, "summary.md");
-    const staged = join(home, "plugin-files", "system.shelf", "jobs", outcome.job.job_id, "input", "报价材料", "附件", "明细.md");
-    assert.equal(readFileSync(staged, "utf8"), "人力 8 万，硬件 4 万。");
+    assert.equal(store.readChild(folder.item_id, "附件/明细.md").bytes.toString("utf8"), "人力 8 万，硬件 4 万。", "the run left the folder's own files as they were");
   });
 });
 

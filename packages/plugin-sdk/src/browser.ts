@@ -582,6 +582,8 @@ export function createInteractionCredentialWallet(options: { readonly now?: () =
         held = null;
         return;
       }
+      // The answer to an earlier press, arriving after a later one claimed: the parent has replaced it by now.
+      if (pendingClaim && validClaimId(credential.claimId) && credential.claimId !== pendingClaim.claimId) return;
       if (validClaimId(credential.claimId) && pendingClaim?.claimId === credential.claimId) {
         pendingClaim = null;
       }

@@ -7,7 +7,7 @@ import { PAGES_AI_COMMANDS, PAGES_AI_STYLES } from "./schema-attrs.js";
 import type { PagesRecord } from "./contract.js";
 import { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./store-support.js";
 import { createHash } from "node:crypto";
-import type { PagesStore } from "./store.js";
+import type { DocumentDraft, PagesStore } from "./store.js";
 import { pagesErrors } from "./document.js";
 
 export const text = { type: "string" } as const;
@@ -21,7 +21,7 @@ const writeFields = { title: text,
   body: { ...body, description: "Native Pages document in ProseMirror JSON. Use Pages nodes such as paragraph, heading, bullet_list, ordered_list, list_item, table, table_row, table_header and table_cell. Prefer markdown for assistant and workflow input." },
   folder_id: text, starred: { type: "boolean" }, goal_id: goalId,
   markdown: { ...markdownInput, description: `${markdownInput.description} Supports headings, lists, tables, quotes, links, HTTPS images and code blocks. Provide either this field or body.` } } as const;
-export const createInput = object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1 } }, []);
+export const createInput = object({ ...writeFields, template_id: { ...text, description: "The id of a template from pages.templates: built in, saved here, or published to this project." }, request_id: { type: "string", minLength: 1 } }, []);
 export type PagesCreate = InferActionInput<typeof createInput>;
 export type NewDocument = Omit<PagesCreate, "request_id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;
 export const updateInput = object({ id, ...writeFields,
@@ -113,11 +113,14 @@ export interface CreatedPagesDocument {
  *
  * `creation_token` is the one-time ledger token `pages.discard` requires (Decision 88 / Ruling 28 D1, C-08): a retry returns the
  * document as it is now, possibly edited since, so a retry issues no token and offers no undo.
+ *
+ * `asked` is what the caller sent, by which a retry is known. `fields` may hold what was read for it since (a published template's words),
+ * and that may be gone by the time of the retry.
  */
-export function createPagesDocument(store: PagesStore, fields: NewDocument, requestId: string | undefined): CreatedPagesDocument {
+export function createPagesDocument(store: PagesStore, fields: DocumentDraft, requestId: string | undefined, asked: object = fields): CreatedPagesDocument {
   if (requestId === undefined) return store.createTracked(fields);
   const { folder_id, ...document } = fields;
-  const request_hash = createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+  const request_hash = createHash("sha256").update(JSON.stringify(asked)).digest("hex");
   let creation_token: string | undefined;
   const replay = {
     changed: () => pagesErrors.unavailable("Document content changed on creation replay", { key: "pages.error.creation-changed" }),

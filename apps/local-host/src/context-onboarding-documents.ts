@@ -4,7 +4,7 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { selectedMailbox } from "./connectors/oauth.js";
-import { readsWholeByKind, readWholeMaterial } from "./material-extraction.js";
+import { readsWholeByKind, readWholeMaterial } from "@molis-ai/molis-work-service-materials";
 import { includedContextFiles, sessionKeyOf } from "./context-onboarding-sources.js";
 import {
   contextFailure, contextOnboardingErrors, diskFull, readStagedFile, stageContextText, stageContextUpload, unreadableReason,

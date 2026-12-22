@@ -115,6 +115,9 @@ importers:
       '@molis-ai/molis-work-service-mainline':
         specifier: workspace:*
         version: link:horizontal/mainline
+      '@molis-ai/molis-work-service-materials':
+        specifier: workspace:*
+        version: link:horizontal/materials
       '@molis-ai/molis-work-service-memory':
         specifier: workspace:*
         version: link:horizontal/memory
@@ -387,6 +390,9 @@ importers:
       '@molis-ai/molis-work-service-mainline':
         specifier: workspace:*
         version: link:../../horizontal/mainline
+      '@molis-ai/molis-work-service-materials':
+        specifier: workspace:*
+        version: link:../../horizontal/materials
       '@molis-ai/molis-work-service-memory':
         specifier: workspace:*
         version: link:../../horizontal/memory
@@ -429,18 +435,6 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
-      fflate:
-        specifier: 0.8.3
-        version: 0.8.3
-      mammoth:
-        specifier: 1.11.0
-        version: 1.11.0
-      officeparser:
-        specifier: 8.1.1
-        version: 8.1.1
-      pdfjs-dist:
-        specifier: 6.3.289
-        version: 6.3.289
       typescript:
         specifier: ^5.8.0
         version: 5.9.3
@@ -652,6 +646,39 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+
+  horizontal/materials:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+      '@molis-ai/molis-work-plugin-runtime':
+        specifier: workspace:*
+        version: link:../../packages/plugin-runtime
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-agent-host':
+        specifier: workspace:*
+        version: link:../agent-host
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+      mammoth:
+        specifier: 1.11.0
+        version: 1.11.0
+      officeparser:
+        specifier: 8.1.1
+        version: 8.1.1
+      pdfjs-dist:
+        specifier: 6.3.289
+        version: 6.3.289
 
   horizontal/memory:
     dependencies:
@@ -1210,6 +1237,9 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../../packages/plugin-sdk
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       highlight.js:
         specifier: ^11.11.2
         version: 11.11.2

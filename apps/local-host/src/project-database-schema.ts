@@ -31,7 +31,7 @@ import {
 } from "@molis-ai/molis-work-sync-journal";
 import { catalogErrors } from "./catalog-lookup.js";
 import { assertCatalogOwner, CATALOG_BASELINE } from "./catalog-schema.js";
-import { MATERIAL_RECENT_USES_SCHEMA_SQL } from "./material-origins.js";
+import { MATERIAL_RECENT_USES_SCHEMA_SQL } from "@molis-ai/molis-work-service-materials";
 import type { PluginDatabaseConnection } from "./plugin-database-client.js";
 import { publishingLibrarySql } from "./publishing-replica.js";
 

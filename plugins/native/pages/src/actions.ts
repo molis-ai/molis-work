@@ -12,19 +12,22 @@ import { ARTIFACT_REFERENCE_SCHEMA, IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUM
 import { createPagesCommentHandlers, createPagesLandingHandlers, definePagesLandingActions, pagesCommentActions } from "./comment-actions.js";
 import { assertPagesBodySize, pagesErrors } from "./document.js";
 import { blocksFromMarkdown, nodesToMarkdown } from "./markdown.js";
-import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID } from "./contract.js";
 import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord } from "./contract.js";
+import { readPagesText } from "./schema-attrs.js";
 import type { PagesAiResult } from "./schema-attrs.js";
 import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, goalId, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
 import type { CreatedPagesDocument, PagesCreate, PagesImportFile, PagesUpdate } from "./action-schema.js";
 import { comparePagesFixedVersions, fixedPagesContent, generatePagesFromMaterials, importOnboardingDocuments, pagesContentOf, pagesOnboardingDocuments, runPagesAi } from "./operations.js";
-import type { PagesFixedVersion, PagesPinResult, PagesVersionChoice, PagesVersionDiffResult } from "./operations.js";
+import type { PagesFixedVersion, PagesPinResult, PagesVersionChoice, PagesVersionDiffResult, PublishedPagesTemplates } from "./operations.js";
+import { buildDocx, docxFilename, DOCX_MIME_TYPE } from "./docx.js";
 import { convertImportContent } from "./import-content.js";
 import type { PreparedPagesImport } from "./import-content.js";
 import type { PagesStores } from "./store.js";
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pagesTemplateSummaries } from "./templates.js";
+import type { PagesTemplateChoice, PagesTemplateChoices } from "./templates.js";
 import { nodeFromUnknown, pagesNodeJSON, pagesSchema } from "./schema.js";
 import { PAGES_FRAGMENT_CHOICES, preparePagesFragmentOffers } from "./fragment-offers.js";
 import { PAGES_DOCUMENT_INTAKE, preparePagesIntakeOffers } from "./intake-offers.js";
@@ -35,7 +38,7 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } as const;
 const pageProperties = { id, project_id: id, title: text, body, folder_id: text, starred: { type: "boolean" }, goal_id: text,
   fixed_ordinal: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: { type: "integer", minimum: 1 } };
-const page = object(pageProperties, Object.keys(pageProperties));
+const page = object({ ...pageProperties, template_key: { ...text, description: "Only on a document kept as a template." } }, Object.keys(pageProperties));
 const folder = object({ id, project_id: id, title: text, created_at: text, updated_at: text });
 const pagesLandingActions = definePagesLandingActions(page);
 /** L5-16: the Markdown converter buffers the source and parsed document together. */
@@ -47,6 +50,7 @@ const pageInput = object(pageFields, [] as const);
 const versionsInput = object({ id, ...pageFields }, ["id"] as const);
 const artifactDiffInput = object({ id, before_version: fixedVersion, after_version: fixedVersion },
   ["id", "before_version", "after_version"] as const);
+const fixedVersionInput = object({ id, version_uuid: fixedVersion });
 const nullableIndex = { type: ["integer", "null"], minimum: 1 };
 const nullableText = { type: ["string", "null"] };
 const count = { type: "integer", minimum: 0 };
@@ -128,8 +132,19 @@ export const pagesActions = {
   placementRemove: withAction(defineObjectRemoveAction("pages.placement.remove", [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
   list: define<Page<PagesRecord>>()("list", "文档列表", "List this project's documents by cursor with bodies, folders and versions.", "query", pageInput, pageOutput(page), read),
   folders: withAction(define<Page<PagesFolder>>()("folders.list", "文件夹列表", "List this project's document folders by name, one page at a time. Documents are excluded.", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  templates: define<Page<ReturnType<typeof pagesTemplateSummaries>[number]>>()("templates", "文档模板", "List built-in templates for creating documents, one page at a time.", "query", pageInput, pageOutput(object({ id, title: text, summary: text })), read),
+  templates: define<PagesTemplateChoices>()("templates", "文档模板", "List templates for creating documents, one page at a time: the ones saved in this space, the ones published to this project, then the built-in ones. Pass id to pages.create as template_id. unreadable counts published documents that could not be read now and may be templates.", "query", pageInput,
+    object({ items: array(object({ id, title: text, summary: text, source: { enum: ["builtin", "saved", "published"] }, template_key: id, ordinal: count, is_default: { type: "boolean" } })), next_cursor: { type: ["string", "null"] }, unreadable: count, default_missing: { type: "boolean" } }), read),
+  saveTemplate: define<{ document: PagesRecord }>()("templates.save", "存为模板", "Keep what a document says now as a template in this space, under its own title. Comments and block notes are left out, and the document itself does not change. Edit or delete the template like any other document.", "local_write",
+    object({ id, title: { ...text, minLength: 1, pattern: "\\S" }, request_id: { type: "string", minLength: 1, description: "Reuse it on a retry: the same request makes one template." } }, ["id", "title"]), object({ document: page }), write),
+  /** The person's own preference: it follows them to every space, so nobody else may set it (S-person-settings-private). */
+  defaultTemplate: withAction(define<{ template_key: string | null }>()("templates.default", "设置默认模板", "Choose the template the person's new documents start from, or none for a blank page.", "local_write",
+    object({ template_key: { type: ["string", "null"], minLength: 1, maxLength: 80 } }), object({ template_key: { type: ["string", "null"] } }), write), { audiences: ["user"], subject_kinds: [] }),
   versions: define<Page<PagesVersionChoice>>()("versions.list", "固定版本列表", "List fixed versions newest first, one page at a time. Use version_uuid for comparison. The ordinal is for display only.", "query", versionsInput, pageOutput(versionChoice), [...read, "artifact:read"]),
+  version: define<PagesFixedVersion & { version_uuid: string }>()("versions.get", "读取文档固定版本", "Read one fixed version of a document as it was fixed, with its title, body and number. Use version_uuid from the version list. The current draft is not read.", "query",
+    fixedVersionInput, object({ version_uuid: fixedVersion, title: text, body, ordinal: version, fixed_at: text }), [...read, "artifact:read"]),
+  docx: define<{ filename: string; mime_type: typeof DOCX_MIME_TYPE; content_base64: string; pictures_left_out: number }>()("versions.docx", "导出 Word 文件",
+    "Export one fixed version as a Base64 Word file with its title, text, lists, tables and embedded pictures. Comments, block notes and internal marks are excluded. pictures_left_out counts web pictures, which stay links, and formats Word may not open.", "query",
+    fixedVersionInput, object({ filename: text, mime_type: { const: DOCX_MIME_TYPE }, content_base64: text, pictures_left_out: count }), [...read, "artifact:read"]),
   get: withAction(define<{ document: PagesRecord }>()("get", "读取文档", "Read one document in this project, including its title, body, folder and version. Keep the returned version for later edits.", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
   // A new document can be taken back while no one has changed it using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
   // Only the call that made it receives `creation_token`: a retry under the same request id returns the document as it is now (maybe edited
@@ -198,7 +213,54 @@ export interface PagesActionPorts extends PagesStores {
   versionChoices?(id: string): PagesVersionChoice[];
   /** A version Pages keeps itself, read whole: what the 成果库's preview, compare and continue hand over by UUID. */
   kept?: KeptVersionReader;
+  /** The templates published into this project; none in the personal space. */
+  publishedTemplates?(): Promise<PublishedPagesTemplates>;
+  /** The key of the template the person's new documents start from. Read and written only in the person's own calls. */
+  readonly defaultTemplate?: { get(): string | null; set(key: string | null): void };
   promote?(id: string, goalId: string | undefined, caller: ActionExecutionContext): Promise<PagesPinResult>;
+}
+
+async function templateChoices(ports: PagesActionPorts, caller: ActionCallContext): Promise<{ all: PagesTemplateChoice[] } & Pick<PagesTemplateChoices, "unreadable" | "default_missing">> {
+  // An agent or a workflow is given the templates but not the person's preference.
+  const chosen = caller.audience === "user" ? ports.defaultTemplate?.get() ?? null : null;
+  const choice = (row: Omit<PagesTemplateChoice, "is_default">): PagesTemplateChoice => ({ ...row, is_default: row.template_key === chosen });
+  const lead = (body: PagesBody) => cutHead(String(actionFieldValue("body", body) ?? "").replace(/\s+/gu, " ").trim(), 80);
+  const { templates: published, unreadable } = await ports.publishedTemplates?.() ?? { templates: [], unreadable: 0 };
+  const all = [
+    ...ports.read(store => store.templates()).map(item => choice({ id: item.id, title: pagesDisplayTitle(item), summary: lead(item.body), source: "saved", template_key: item.template_key!, ordinal: item.fixed_ordinal })),
+    ...published.map(item => choice({ id: item.version_uuid, title: pagesDisplayTitle({ id: item.version_uuid, title: item.title }), summary: lead(item.body), source: "published", template_key: item.template_key, ordinal: item.ordinal })),
+    ...pagesTemplateSummaries().map(item => choice({ ...item, source: "builtin", template_key: item.id, ordinal: 0 })),
+  ];
+  return { all, unreadable, default_missing: chosen !== null && !all.some(row => row.is_default) };
+}
+
+/** A template published into this project is read before the write; every other one is found by the store inside it. */
+async function withPublishedTemplate<T extends { template_id?: string; title?: string; body?: PagesBody }>(ports: PagesActionPorts, input: T): Promise<T> {
+  const wanted = input.template_id;
+  if (!wanted || ports.read(store => store.hasTemplate(wanted))) return input;
+  const template = (await ports.publishedTemplates?.())?.templates.find(item => item.version_uuid === wanted);
+  if (!template) return input;
+  const { template_id: _used, ...rest } = input;
+  return { ...rest, title: input.title ?? template.title, body: input.body ?? template.body } as T;
+}
+
+async function fixedVersionOf(ports: PagesActionPorts, input: { readonly id: string; readonly version_uuid: string }): Promise<PagesFixedVersion> {
+  ports.read(store => store.get(input.id));
+  const found = await ports.readFixedVersion?.(input.id, input.version_uuid);
+  if (!found) throw pagesErrors.not_found("Fixed version not found", { key: "pages.version.missing" });
+  return found;
+}
+
+async function exportDocx(ports: PagesActionPorts, input: { readonly id: string; readonly version_uuid: string }) {
+  const found = await fixedVersionOf(ports, input), title = pagesDisplayTitle({ id: input.version_uuid, title: found.title });
+  try {
+    const file = buildDocx({ title, body: found.body, fixed_at: found.fixed_at });
+    return { filename: docxFilename(title, found.ordinal), mime_type: DOCX_MIME_TYPE, content_base64: Buffer.from(file.bytes).toString("base64"), pictures_left_out: file.pictures_left_out } as const;
+  } catch (error) {
+    // Content this version of Pages cannot read is said, never left out of the file without a word.
+    if (error instanceof RangeError) throw pagesErrors.unsupported("Fixed version has content Pages cannot write to Word", { key: "pages.note.unsupported-op" });
+    throw error;
+  }
 }
 
 async function diffFixedVersions(ports: PagesActionPorts, input: InferActionInput<typeof artifactDiffInput>): Promise<PagesVersionDiffResult> {
@@ -276,10 +338,12 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document), summary: "",
       updated_at: document.updated_at, content: "context" as const, open: { surface: PAGES_PLUGIN_ID, id: document.id } })))),
     bindDirectoryListHandler(pagesActions.directoryList, () => ports.read(store => {
-      const documents = store.list(), folders = store.listFolders(), named = new Set(folders.map(folder => folder.id));
-      const rows = (folder: string | null) => documents.filter(item => (item.folder_id && named.has(item.folder_id) ? item.folder_id : null) === folder)
-        .map(item => ({ id: item.id, title: pagesDisplayTitle(item), kind: PAGES_SUBJECT_KIND }));
-      return [{ rows: rows(null) }, ...folders.map(folder => ({ title: folder.title, rows: rows(folder.id) }))];
+      const all = store.list(), documents = all.filter(item => !item.template_key), templates = all.filter(item => item.template_key);
+      const folders = store.listFolders(), named = new Set(folders.map(folder => folder.id));
+      const row = (item: PagesRecord) => ({ id: item.id, title: pagesDisplayTitle(item), kind: PAGES_SUBJECT_KIND });
+      const rows = (folder: string | null) => documents.filter(item => (item.folder_id && named.has(item.folder_id) ? item.folder_id : null) === folder).map(row);
+      return [{ rows: rows(null) }, ...folders.map(folder => ({ title: folder.title, rows: rows(folder.id) })),
+        ...(templates.length ? [{ title: readPagesText("pages.template.group", "Templates"), rows: templates.map(row) }] : [])];
     })),
     bindFileEntriesHandler(pagesActions.fileEntries, () => ports.read(store => {
       const folders = new Map(store.listFolders().map(folder => [folder.id, folder.title]));
@@ -318,14 +382,37 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.placementRemove, (input, caller) => ports.write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
     bind(pagesActions.list, input => ports.read(store => store.list(input))),
     bind(pagesActions.folders, input => ports.read(store => store.listFolders(input))),
-    bind(pagesActions.templates, input => {
-      const items = pagesTemplateSummaries().filter(row => input.cursor == null || row.id > input.cursor).sort((a, b) => a.id < b.id ? -1 : 1);
-      const size = pageSize(input);
-      return { items: items.slice(0, size), next_cursor: items.length > size ? items[size - 1]!.id : null };
+    bind(pagesActions.templates, async (input, caller) => {
+      const { all, ...facts } = await templateChoices(ports, caller), size = pageSize(input);
+      const start = input.cursor == null ? 0 : all.findIndex(row => row.id === input.cursor) + 1;
+      if (input.cursor != null && start === 0) throw pagesErrors.invalid("Invalid template cursor", { key: "common.error.invalid" });
+      const items = all.slice(start, start + size);
+      return { items, next_cursor: start + size < all.length ? items.at(-1)!.id : null, ...facts };
+    }),
+    bind(pagesActions.saveTemplate, ({ request_id, ...asked }, caller) => ports.write(caller, store => {
+      try { return { document: createPagesDocument(store, store.templateDraft(asked.id, asked.title), request_id, asked).document }; }
+      catch (error) {
+        if (error instanceof RangeError) throw pagesErrors.unsupported("Document has content Pages cannot keep in a template", { key: "pages.note.unsupported-op" });
+        throw error;
+      }
+    })),
+    bind(pagesActions.defaultTemplate, async ({ template_key }, caller) => {
+      if (!ports.defaultTemplate) throw pagesErrors.unavailable("Person settings are unavailable", { key: "common.error.unavailable" });
+      if (template_key !== null && !(await templateChoices(ports, caller)).all.some(row => row.template_key === template_key)) {
+        throw pagesErrors.not_found("Template not found", { key: "pages.error.template-not-found" });
+      }
+      await caller.beforeEffect();
+      ports.defaultTemplate.set(template_key);
+      return { template_key };
     }),
     bind(pagesActions.versions, input => ports.read(store => store.versions(input.id, input, ports.versionChoices?.(input.id) ?? []))),
+    bind(pagesActions.version, async input => ({ version_uuid: input.version_uuid, ...await fixedVersionOf(ports, input) })),
+    bind(pagesActions.docx, input => exportDocx(ports, input)),
     bind(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
-    bind(pagesActions.create, ({ request_id, ...rest }, caller) => ports.write(caller, store => createPagesDocument(store, written(rest, caller, true), request_id))),
+    bind(pagesActions.create, async ({ request_id, ...rest }, caller) => {
+      const asked = written(rest, caller, true), fields = await withPublishedTemplate(ports, asked);
+      return ports.write(caller, store => createPagesDocument(store, fields, request_id, asked));
+    }),
     bind(pagesActions.update, (input, caller) => ports.write(caller, store => {
       // The person's own editing (the Pages page, autosave) needs no taking back; what an agent or workflow changed does.
       if (caller.audience === "user") return { document: store.update(input.id, written(input, caller)), change_id: null };
@@ -411,7 +498,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       // A document moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
       // Strip `room_checkpoint` the same way `promotePagesDocument` does so collab documents never falsely report "source changed".
       (id) => objectOrMissing(() => ports.read(store => fixedPagesContent(store.get(id)))),
-      (payload, object) => sameArtifactFields(payload, object, ["title", "body"]), undefined, ports.kept),
+      (payload, object) => sameArtifactFields(payload, object, ["title", "body", "template_key"]), undefined, ports.kept),
     bind(pagesActions.extract, (input, caller) => ports.write(caller, store => store.extract(input.id))),
   ];
 }

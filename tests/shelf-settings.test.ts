@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readMaterialLocalPage } from "@molis-ai/molis-work-app-local-host";
+import { readMaterialLocalPage } from "@molis-ai/molis-work-service-materials";
 import {
   isShelfFailure,
   defaultPanelKeys,

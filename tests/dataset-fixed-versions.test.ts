@@ -8,7 +8,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createDatasetActionHandlers, DATASET_ACTION_PERMISSIONS, DATASET_DATABASE, DATASET_PLUGIN_ID, datasetActions, datasetManifest,
   DatasetStore } from "@molis-ai/molis-work-plugin-dataset";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import { DATASET_ARTIFACT_TYPE_ID, DATASET_TABLE_BODY_BYTES, datasetSaveBodyBytes } from "@molis-ai/molis-work-plugin-dataset/contract";
+import { DATASET_ARTIFACT_TYPE_ID } from "@molis-ai/molis-work-plugin-dataset/contract";
 
 const content = { title: "", description: "  原文\n  ", columns: [{ name: "值", type: "text" }, { name: "值", type: "number" }], rows: [["A, B", "001"]] };
 
@@ -76,14 +76,19 @@ test("Dataset refuses a late save if authority changes while the fixed version i
   assert.equal(store.list()[0]?.description, content.description);
 });
 
-test("Dataset keeps a wide copy small enough to edit through the table save route", async t => {
+test("Dataset edits one cell of a wide copy without sending or touching the rest", async t => {
   const columns = Array.from({ length: 64 }, (_, i) => ({ name: String(i), type: "text" }));
   const cells = columns.map(column => column.name);
   const { store, copy } = fixture(t, async () => ({ ...content, columns, rows: Array(3000).fill(cells) }));
   await copy();
   const table = store.get(store.list()[0]!.id);
   assert.equal(table.rows[2999]!.cells[table.columns[63]!.id], "63");
-  assert.ok(datasetSaveBodyBytes({ ...table, title: "编辑后的预算" }) <= DATASET_TABLE_BODY_BYTES);
+  const row = table.rows[1500]!, column = table.columns[2]!.id;
+  const saved = store.edit(table.id, { read_version: table.version, title: "编辑后的预算", rows: [{ id: row.id, cells: { [column]: "改" } }], edited_cells: [{ row_id: row.id, column_id: column }] });
+  assert.deepEqual(saved.rows.map(changed => changed.cells), [{ ...row.cells, [column]: "改" }]);
+  const after = store.get(table.id);
+  assert.deepEqual([after.title, after.rows.length], ["编辑后的预算", 3000]);
+  assert.deepEqual(after.rows.filter((_, i) => i !== 1500), table.rows.filter((_, i) => i !== 1500));
 });
 
 test("P1-23 promoting an untitled dataset stores empty title '' instead of localized placeholder while preview still formats display title", async t => {

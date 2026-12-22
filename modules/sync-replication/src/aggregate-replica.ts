@@ -144,7 +144,7 @@ function createAggregatePortableOwner(db: ReplicaDatabase, definitions: readonly
     for (const c of d.children) {
       if (!Object.hasOwn(tables.fields, c.table)) continue;
       const given = tables.fields[c.table];
-      if (!Array.isArray(given) || given.length > 10000) invalidAsset();
+      if (!Array.isArray(given)) invalidAsset();
       const seen = new Set<string>(), kept: Record<string, Record<string, unknown>> = {};
       parsed.children[c.table] = (given as unknown[]).map(input => {
         const split = splitFields(input, c.columns, invalidAsset), result = present(split.fields);
@@ -204,10 +204,15 @@ function createAggregatePortableOwner(db: ReplicaDatabase, definitions: readonly
         return;
       }
       const { parsed, extras } = received(key, value), record = parsed.record;
-      for (const c of d.children) for (const result of parsed.children[c.table] ?? []) {
-        const identity = c.identityColumns ?? ['id'], values = identity.map(k => result[k]!);
-        const existing = db.prepare(`SELECT ${c.parent} FROM ${c.table} WHERE ${identity.map(k => `${k}=?`).join(' AND ')}`).get(...values);
-        if (existing && existing[c.parent] !== id) throw syncError('scope', 'sync.child_asset_mismatch');
+      for (const c of d.children) {
+        const identity = c.identityColumns ?? ['id'];
+        // `received` already tied every row to this parent, so an identity that names the parent cannot be another one's.
+        if (identity.includes(c.parent) || !parsed.children[c.table]?.length) continue;
+        const holder = db.prepare(`SELECT ${c.parent} FROM ${c.table} WHERE ${identity.map(k => `${k}=?`).join(' AND ')}`);
+        for (const result of parsed.children[c.table]!) {
+          const existing = holder.get(...identity.map(k => result[k]!));
+          if (existing && existing[c.parent] !== id) throw syncError('scope', 'sync.child_asset_mismatch');
+        }
       }
       if (d.timestampVersionColumn) {
         const col = d.timestampVersionColumn;
@@ -226,11 +231,28 @@ function createAggregatePortableOwner(db: ReplicaDatabase, definitions: readonly
       if (!current) db.prepare(`INSERT INTO ${d.table} (${columns.join(',')}) VALUES (${sqlPlaceholders(columns.length)})`).run(...values);
       else if (update.length) db.prepare(`UPDATE ${d.table} SET ${update.map(k => `${k}=?`).join(',')} WHERE id=?`).run(...update.map(k => values[columns.indexOf(k)]!), id);
       const given = d.children.filter(c => Object.hasOwn(parsed.children, c.table));
-      const before = new Map(given.map(c => [c.table, new Map(db.prepare(`SELECT * FROM ${c.table} WHERE ${c.parent}=?`).all(id).map(row => [identityOf(c, row), row] as const))]));
-      for (const c of [...given].reverse()) db.prepare(`DELETE FROM ${c.table} WHERE ${c.parent}=?`).run(id);
-      for (const c of given) for (const row of parsed.children[c.table]!) {
-        const kept = before.get(c.table)!.get(identityOf(c, row)), cols = c.columns.filter(k => Object.hasOwn(row, k) || kept !== undefined && Object.hasOwn(kept, k));
-        db.prepare(`INSERT INTO ${c.table} (${cols.join(',')}) VALUES (${sqlPlaceholders(cols.length)})`).run(...cols.map(k => Object.hasOwn(row, k) ? row[k]! : kept![k]!));
+      // A table's rows can be many and one of them changed: only what differs is taken out and put in. Rows kept in the order they were
+      // written (by `rowid`) are all written again, in the order the copy has them.
+      const changes = given.map(c => {
+        const before = new Map(db.prepare(`SELECT * FROM ${c.table} WHERE ${c.parent}=?`).all(id).map(row => [identityOf(c, row), row] as const)), staying = new Set<string>(), byRowid = /\browid\b/iu.test(c.orderBy);
+        const written = parsed.children[c.table]!.flatMap(row => {
+          const key = identityOf(c, row), kept = before.get(key), cols = c.columns.filter(k => Object.hasOwn(row, k) || kept !== undefined && Object.hasOwn(kept, k));
+          if (kept && !byRowid && cols.every(k => !Object.hasOwn(row, k) || row[k] === kept[k])) { staying.add(key); return []; }
+          return [{ cols, values: cols.map(k => Object.hasOwn(row, k) ? row[k]! : kept![k]!) }];
+        });
+        return { child: c, removed: [...before].filter(([key]) => !staying.has(key)).map(([, row]) => row), written };
+      });
+      for (const { child: c, removed } of [...changes].reverse()) {
+        const identity = c.identityColumns ?? ['id'], remove = db.prepare(`DELETE FROM ${c.table} WHERE ${[c.parent, ...identity].map(k => `${k}=?`).join(' AND ')}`);
+        for (const row of removed) remove.run(id, ...identity.map(k => row[k]!));
+      }
+      for (const { child: c, written } of changes) {
+        const inserts = new Map<string, ReturnType<typeof db.prepare>>();
+        for (const { cols, values } of written) {
+          const names = cols.join(','), insert = inserts.get(names) ?? db.prepare(`INSERT INTO ${c.table} (${names}) VALUES (${sqlPlaceholders(cols.length)})`);
+          inserts.set(names, insert);
+          insert.run(...values);
+        }
       }
       // The owner checks the aggregate as it now stands, whole; a refusal rolls the apply back and the copy is held.
       const completed = records(d, id, local(d, id, projectId)!);
@@ -267,7 +289,7 @@ export function createAggregateCopy(db: ReplicaDatabase, definitions: readonly A
     if (value.format !== 1 || value.spaceId !== context.spaceId || project.id !== key[0] || typeof project.title !== 'string' || record.id !== key[2] || aggregateNamesProject(definition) && record.project_id !== key[0]) mismatch();
     for (const child of definition.children) {
       const rows = given[child.table];
-      if (!Array.isArray(rows) || rows.length > 10000) throw syncError('invalid', 'sync.copy_children_invalid');
+      if (!Array.isArray(rows)) throw syncError('invalid', 'sync.copy_children_invalid');
       const seen = new Set<string>();
       children[child.table] = rows.map(input => {
         const row = readRow(input, child.columns, invalidAsset), ids = (child.identityColumns ?? ['id']).map(column => row[column]);

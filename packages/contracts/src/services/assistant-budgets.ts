@@ -4,7 +4,7 @@ export const DEFAULT_ASSISTANT_BUDGETS = {
   childTurns: 20,
   planBaseTurns: 8,
   planTurnsPerStep: 3,
-  activeDelegations: 5,
+  activeDelegations: 999,
   followUps: 2,
   autoRounds: 8,
   materialsPerSend: 20,

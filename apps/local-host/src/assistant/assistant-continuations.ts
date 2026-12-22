@@ -28,6 +28,10 @@ const SETTLED: readonly AgentCollaborationWaitState[] = ["satisfied", "failed", 
 type Ports = {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
   start(work: StoredWork, wait: AgentCollaborationWait, current: () => boolean, continuedFrom?: AgentRunRef): Promise<{ run_id?: string } | unknown>;
+  sdkReturn?: import("./assistant-work-subtasks.js").AssistantSdkSubtasks["returnGuard"];
+  delegation?: (work: StoredWork, run: string, phase: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunPhase) => void;
+  unconfirmed?: (id: string) => boolean;
+  queued?: (id: string) => boolean;
   changed(work: StoredWork, current: () => boolean): Promise<void>;
   /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
   onProgress?(): void;
@@ -206,6 +210,8 @@ export class AssistantContinuations {
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     const session = await adapter.readSession({ runtime_id: RUNTIME, session_id: request.session_id });
     if (session.recovery || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) return laterAnswer("agent.session_busy");
+    const native = view.wait.background_subtasks && await this.ports.sdkReturn?.(work, view.wait.background_subtasks);
+    if (view.wait.background_subtasks && !native) return laterAnswer("assistant.work_changed");
     // So many rounds in a row that no person wrote: the work stops here and says so; the person's next word starts the count again.
     const auto = roundsOnItsOwn(this.ports.store.rounds(work.work_id));
     const { autoRounds } = this.ports.store.preferences.budgets(this.ports.actorId);
@@ -223,7 +229,7 @@ export class AssistantContinuations {
     }
     let entered = false;
     const current = () => {
-      if (this.stopped.signal.aborted || (this.busy.get(work.work_id) ?? 0) > (entered ? 1 : 0)) return false;
+      if (this.stopped.signal.aborted || (native && !native()) || (this.busy.get(work.work_id) ?? 0) > (entered ? 1 : 0)) return false;
       const now = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
       if (!now || now.archived || now.continuation_hold || now.executor.kind !== "assistant" || now.reply_target || now.delegated_by?.taken_back_at) return false;
       if (owner(now) !== request.project_id || now.session_id !== request.session_id) return false;
@@ -258,6 +264,7 @@ async function readContinuationState(
   stopReads: ReturnType<typeof repeatingFailure>,
 ): Promise<AssistantWorkState> {
   if (work.delegated_by && work.executor.kind === "assistant" && ports.store.requests.pendingStops(ports.actorId, work.work_id).some(stop => stop.accepted)) return "needs-check";
+  if (work.pending_delegation && ports.unconfirmed?.(work.work_id)) return "needs-check";
   const hold = !inspectActual && work.executor.kind === "assistant" && work.continuation_hold;
   if (hold && pendingAssistantControl(work, fallback)) return fallback;
   if (fallback === "needs-check" || fallback === "failed") {
@@ -271,6 +278,7 @@ async function readContinuationState(
       return fallback;
     }
   }
+  if (work.delegated_by && (work.pending_delegation || ports.queued?.(work.work_id)) && hold !== "stopped") return "queued";
   if (hold === "input" && fallback === "idle" && !ports.store.rounds(work.work_id, 1).length) return "idle";
   if (hold === "input") return "paused";
   if (hold === "stopped") return "stopped";
@@ -320,6 +328,7 @@ function watchContinuationRun(
     };
     const progress = () => { if (!replaying && !ended) ports.onProgress?.(); };
     const offRun = adapter.observe(run, view => {
+      if (work.delegated_by) ports.delegation?.(work, run.run_id, view.phase);
       if (!isTerminalAgentPhase(view.phase)) { progress(); return; }
       if (!ended && view.activity.some(step => step.child_run && step.state === "started")) onSubagent(run, work.work_id);
       finish();

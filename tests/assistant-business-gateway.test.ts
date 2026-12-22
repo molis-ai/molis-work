@@ -436,7 +436,7 @@ test("a project work finds, reads and — after the person approves the exact in
     assert.equal(situation.page, "Pages");
     // The gateway and root-free tools include the board and the reader for this round's on-demand supplements.
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
-    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
+    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "delegate-work", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
     const directory = JSON.parse(capabilities(JSON.stringify(f.requests[0]))!);
     assert.ok(directory.available.some((entry: { capability_ids: string[]; provider_id: string }) => entry.capability_ids.includes("fixture.notes.write") && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");

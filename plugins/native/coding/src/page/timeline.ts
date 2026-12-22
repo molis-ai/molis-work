@@ -328,13 +328,15 @@ export function createCodingTimeline(
     return false;
   };
   /** Only side effects go through review; a read started alongside one is merely held until the round resumes. */
-  const REVIEWED = new Set(["edit", "write", "run-command", "start-command", "dispatch-subagent", "steer-subagent"]);
+  const REVIEWED = new Set(["edit", "write", "run-command", "start-command", "dispatch-subagent", "delegate-work", "steer-subagent"]);
   const outcome = (item: TimelineActivity, ended: boolean, waiting = false, items?: TimelineActivity[]) => {
     const end = commandEnd(item);
     if (item.state === "started") return ended ? { tone: "unknown", label: uiText.text("coding.timeline.no-result") }
       : waiting ? (REVIEWED.has(item.name) ? { tone: "waiting", label: uiText.text("coding.timeline.approve") } : { tone: "held", label: uiText.text("coding.timeline.held") })
       : { tone: "running", label: uiText.text("coding.filter.running") };
     if (item.name === "subagent") {
+      if (item.state === "queued") return { tone: "held", label: uiText.text("coding.timeline.queued") };
+      if (item.state === "running") return { tone: "running", label: uiText.text("coding.subtask.phase.running") };
       const tone = item.state === "completed" ? "ok" : item.state !== "failed" ? "unknown"
         : item.error_code === "CANCELLED" ? "quiet" : "failed";
       return { tone, label: childStepLabel(item) };

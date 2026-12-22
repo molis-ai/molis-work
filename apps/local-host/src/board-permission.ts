@@ -174,7 +174,7 @@ const consentOffered = (sandbox: boolean | null) => sandbox === false && process
 
 async function readTier(entry: CommandTierEntry): Promise<CommandTierState> {
   const sandbox = await entry.sandbox();
-  return { partition_id: entry.partitionId, exists: entry.exists, ...storedCommandTier(entry.permissions, entry.partitionId), sandbox: sandbox === true,
+  return { partition_id: entry.partitionId, exists: entry.exists, ...(entry.exists ? storedCommandTier(entry.permissions, entry.partitionId) : { tier: "cautious" as const, set_at: null }), sandbox: sandbox === true,
     unsandboxed: { ...storedSandboxConsent(entry.permissions), offered: consentOffered(sandbox) } };
 }
 

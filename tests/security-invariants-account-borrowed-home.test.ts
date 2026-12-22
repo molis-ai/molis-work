@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import http, { type IncomingHttpHeaders, type Server } from "node:http";
-import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -13,6 +12,7 @@ import { createMolisWorkLocalHost, PersonalAuth } from "@molis-ai/molis-work-app
 import type { AccountCallControl } from "@molis-ai/molis-work-contracts/services/account";
 import { parseAccountEnvironment } from "@molis-ai/molis-work-service-account";
 import { createTrialAuthPeer, trialAccountConfig } from "../examples/personal-trial-tools/mock-auth.mjs";
+import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";
 
 interface Reply { status: number; headers: IncomingHttpHeaders; body: Record<string, unknown> }
 function request(origin: string, path: string, headers: Record<string, string>, body?: string, method = "GET"): Promise<Reply> {
@@ -31,13 +31,6 @@ function request(origin: string, path: string, headers: Record<string, string>, 
     outgoing.end(body);
   });
 }
-async function freePort(): Promise<number> {
-  const socket = net.createServer();
-  await new Promise<void>((resolve, reject) => { socket.once("error", reject); socket.listen(0, "127.0.0.1", resolve); });
-  const address = socket.address(); assert.ok(address && typeof address === "object");
-  await new Promise<void>((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
-  return address.port;
-}
 
 /**
  * The installation session this Home borrows. It is created through the real installation owner (`PersonalAuth`
@@ -45,7 +38,8 @@ async function freePort(): Promise<number> {
  * selected Home: the Proxy in front of the active `AccountSessionManager`.
  */
 async function startBorrowingHome(t: TestContext) {
-  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const reserved = await reserveLoopbackPort(), { origin } = reserved;
+  t.after(reserved.release);
   const plain = trialAccountConfig("http://127.0.0.1:8787", origin);
   const config = parseAccountEnvironment(plain);
   const values = new Map<string, string>();
@@ -71,7 +65,7 @@ async function startBorrowingHome(t: TestContext) {
   const server: Server = factory({ homeDirectory: home, localHost: host, controlToken: hostControl,
     // This Home only borrows the installation manager; it never owns or replaces the session.
     account: { environment: config, session: auth.sessions, fetch: fetcher } });
-  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });
+  await reserved.listen(server);
   t.after(async () => {
     server.closeAllConnections();
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

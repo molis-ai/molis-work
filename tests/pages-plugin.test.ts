@@ -3109,7 +3109,9 @@ test("粘贴一段图文，图片和文字都留下，次序不变", () => {
   assert.deepEqual(kinds([{ tag: "p", children: ["前"] }, img, { tag: "p", children: ["后"] }]), ["前", src, "后"]);
   assert.deepEqual(kinds([{ tag: "p", children: ["前", { tag: "a", href: "https://molis.ai", children: [img] }, "后"] }]), ["前", src, "后"]);
   assert.deepEqual(kinds([{ tag: "ul", children: [{ tag: "li", children: ["条目", img] }] }]), ["条目", src]);
-  assert.deepEqual(kinds([{ tag: "table", children: [{ tag: "tr", children: [{ tag: "td", children: ["格", img] }] }] }]), ["格"], "a table cell holds text only");
+  assert.deepEqual(kinds([{ tag: "table", children: [{ tag: "tr", children: [{ tag: "td", children: [{ tag: "p", children: ["格一"] }, { tag: "p", children: ["格二"] }, img] }] }] }]), ["格一", "格二"], "a table cell holds text only");
+  assert.deepEqual(kinds([{ tag: "p", children: ["\n ", { tag: "b", children: ["a"] }, " ", { tag: "i", children: ["b"] }, " ", img, "\n"] }]), ["a", " ", "b", src], "the words of one line keep the space between them");
+  assert.deepEqual(kinds([{ tag: "p", children: ["前", { tag: "img", children: [] }, "后"] }]), kinds([{ tag: "p", children: ["前", "后"] }]), "an emoji or a picture nothing can show does not break its line");
 });
 
 test("图片宽度只收像素，拉到整行就恢复满宽", () => {

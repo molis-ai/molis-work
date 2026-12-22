@@ -58,7 +58,7 @@ test("a document holds several large pictures, and every way out of the library 
   assert.equal((await elsewhere.request("/pictures/" + refOf(first).slice(8))).status, 200, "and the other space has the bytes");
 });
 
-test("a deleted document's pictures go at the next start, except the ones another document shows; one taken out is kept for an undo", async t => {
+test("a picture no document shows any more is kept 14 days, whether it was taken out or its document was deleted", async t => {
   const pages = await servePages(t), { http, request } = pages;
   const shared = noisePng(30, "shared"), own = noisePng(30, "own"), removed = noisePng(30, "removed");
   const there = async (bytes: Buffer) => (await request("/pictures/" + refOf(bytes).slice(8))).status === 200;
@@ -75,11 +75,11 @@ test("a deleted document's pictures go at the next start, except the ones anothe
   const sql: Parameters<typeof sweepPictures>[0] = { get: (query, values = []) => database.prepare(query).get(...values), all: (query, values = []) => database.prepare(query).all(...values),
     run: (query, values = []) => database.prepare(query).run(...values) };
   const day = (n: number) => new Date(Date.UTC(2026, 11, n));
-  sweepPictures(sql, day(1)); assert.deepEqual([await there(removed), await there(own)], [true, true]);
+  sweepPictures(sql, day(1)); sweepPictures(sql, day(14)); assert.equal(await there(removed), true);
+  sweepPictures(sql, day(16)); assert.deepEqual([await there(removed), await there(own), await there(shared)], [false, true, true]);
   await http("/" + again.id + "/delete", {});
-  sweepPictures(sql, day(1)); assert.deepEqual([await there(shared), await there(own)], [true, false], "gone with the last document that shows it");
-  sweepPictures(sql, day(14)); assert.equal(await there(removed), true);
-  sweepPictures(sql, day(16)); assert.deepEqual([await there(removed), await there(shared)], [false, true]);
+  sweepPictures(sql, day(17)); assert.equal(await there(own), true, "not with its document");
+  sweepPictures(sql, day(32)); assert.deepEqual([await there(own), await there(shared)], [false, true]);
 });
 
 test("the text keeps its own limit whatever the pictures weigh, and a picture over the limit is refused with the reason", async t => {

@@ -27,7 +27,7 @@ import { activeUiIntlLocale, firstDayOfWeek, format } from "@molis-ai/molis-work
 import { hoverHandlePlugin } from "./editor-block-handle.js";
 import { absorbBlocks, blockIdsPlugin, withBlockIds } from "./editor-block-ids.js";
 import { createBlockForms, createEditorAi, createEditorPopup, createTextForms } from "./editor-popup.js";
-import { heldPicturesPlugin, usePictures } from "./editor-pictures.js";
+import { carriedPicturesPlugin, heldPicturesPlugin, usePictures } from "./editor-pictures.js";
 import { editorRoom } from "./realtime-room.js";
 import { peerCursorPlugin } from "./realtime-presence.js";
 
@@ -330,7 +330,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     pagesFocusPlugin({ onFocus: options.onFocus }),
     blockIdsPlugin(options.translate),
     peerCursorPlugin(options.translate),
-    ...(options.pictures ? [heldPicturesPlugin(options.pictures)] : []),
+    ...(options.pictures ? [carriedPicturesPlugin(options.pictures), heldPicturesPlugin(options.pictures)] : []),
     ...(options.plugins ?? []),
   ];
 
@@ -366,7 +366,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     handleTextInput: handlePagesTextInput,
     handleTripleClick: handlePagesTripleClick,
     handleClick: handlePagesClick,
-    handlePaste(current, event, slice) {
+    handlePaste(current, event) {
       if (event.isTrusted) {
         const plain = event.clipboardData?.getData("text/plain") ?? "";
         const html = event.clipboardData?.getData("text/html") ?? "";
@@ -374,7 +374,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
       } else {
         input = undefined;
       }
-      return handlePaste(current,event,slice);
+      return handlePaste(current,event);
     },
     handleDrop,
     handleDOMEvents: {

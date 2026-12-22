@@ -9,7 +9,6 @@ import { PAGES_CODE_LANGUAGES, bookmarkLabel, calloutIconFor, imageAlt, linkClic
 import { setColumnWidth } from "./table-edit.js";
 import { onPictureArrived } from "./editor-pictures.js";
 import type { PagesPictures } from "./editor-pictures.js";
-import { isPictureRef } from "./picture-refs.js";
 import { pagesSchema, safePagesColumnShare, safePagesColumnWidth } from "./schema.js";
 import type { CopyLabels } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { NodeSelection, Plugin, PluginKey } from "prosemirror-state";
@@ -600,13 +599,13 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
     const width = safePagesImageWidth(current.attrs.width);
     frame.style.width = width ? width + "px" : "";
     if (!src) broken(alt);
-    else if (shown !== src) {
+    else if (shown !== src && !(shown && pictures?.same(shown, src))) {
       const img = document.createElement("img");
       img.className = "pages-image";
       img.dataset.pagesImage = "1";
       media.replaceChildren(img);
       img.addEventListener("load", read, { once: true });
-      if (isPictureRef(src)) {
+      if (src.startsWith("picture:")) {
         img.addEventListener("error", () => { if (img.parentElement === media) broken(t(translate, "pages.editor.picture-not-here")); }, { once: true });
         pictures?.show(img, src);
       } else img.src = src;

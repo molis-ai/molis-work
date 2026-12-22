@@ -194,51 +194,37 @@ export function endPagesTransients(view: EditorView): void {
 type Anchor = { from: number; to: number };
 type ImageCommit = (state: EditorState, src: string, anchor: Anchor) => Transaction | null;
 
-/**
- * Runs `work` while the place it is for is held, then puts what it gives there. Nothing is put when that place was edited meanwhile; a new
- * document ends both the work and the callback.
- */
-export function atHeldPlace<T>(view: EditorView, work: (ended: AbortSignal) => Promise<T>, commit: (state: EditorState, value: T, anchor: Anchor) => Transaction | null, range?: Anchor): void {
+/** The file stays attached to its mapped insertion anchor; a new document ends both the read and the callback. */
+export function readPagesImage(view: EditorView, file: File, range?: Anchor, commit?: ImageCommit): void {
+  if (view.isDestroyed) return;
+  if (!acceptedImageFile(file)) { picturesFor(view)?.refused(file.name); return; }
   const selection = view.state.selection;
   const token = crypto.randomUUID();
   if (!freezePagesFocus(view, token, range ?? { from: selection.from, to: selection.to }, true)) return;
-  const nodeSelection = !range && selection instanceof NodeSelection, ending = new AbortController();
+  const nodeSelection = !range && selection instanceof NodeSelection;
+  const reader = new FileReader();
+  let active = true;
   const stop = ownPagesTransient(view, () => {
-    ending.abort();
+    active = false;
+    reader.onload = reader.onerror = reader.onabort = null;
+    if (reader.readyState === 1) reader.abort();
     if (!view.isDestroyed) releasePagesFrozen(view, token);
   });
-  work(ending.signal).then(value => {
-    if (ending.signal.aborted || view.isDestroyed) return;
+  reader.onload = () => {
+    if (!active || view.isDestroyed) return;
     const anchor = resolvePagesFrozen(view, token);
+    const src = safePagesImageSrc(reader.result);
     stop();
-    if (!anchor?.intact) return;
+    if (!anchor?.intact || !src) return;
     const selected = nodeSelection && view.state.doc.nodeAt(anchor.from)
       ? NodeSelection.create(view.state.doc, anchor.from)
       : TextSelection.between(view.state.doc.resolve(anchor.from), view.state.doc.resolve(anchor.to));
-    const tr = commit(view.state.apply(view.state.tr.setSelection(selected)), value, anchor);
+    const state = view.state.apply(view.state.tr.setSelection(selected));
+    const tr = commit ? commit(state, src, anchor) : insertImage(state, src);
     if (tr) { view.dispatch(tr.scrollIntoView()); view.focus(); }
-  }, (error: unknown) => {
-    if (ending.signal.aborted) return;
-    stop();
-    picturesFor(view)?.failed(error);
-  });
-}
-
-const dataUrlOf = (file: File, ended: AbortSignal) => new Promise<string>((resolve, reject) => {
-  const reader = new FileReader();
-  ended.addEventListener("abort", () => { if (reader.readyState === 1) reader.abort(); }, { once: true });
-  reader.onload = () => resolve(String(reader.result));
-  reader.onerror = reader.onabort = () => reject(reader.error ?? new Error("Picture could not be read"));
-  reader.readAsDataURL(file);
-});
-
-/** Puts a picture file in the document. Its bytes go to the library first, so the document, its saves and a shared room only ever carry the reference. */
-export function readPagesImage(view: EditorView, file: File, range?: Anchor, commit: ImageCommit = (state, src) => insertImage(state, src)): void {
-  if (view.isDestroyed) return;
-  const pictures = picturesFor(view);
-  if (!acceptedImageFile(file)) { pictures?.refused(file.name); return; }
-  atHeldPlace(view, async ended => { const given = await dataUrlOf(file, ended); return pictures ? pictures.add(given) : given; },
-    (state, given, anchor) => { const src = safePagesImageSrc(given); return src ? commit(state, src, anchor) : null; }, range);
+  };
+  reader.onerror = reader.onabort = stop;
+  try { reader.readAsDataURL(file); } catch (error) { stop(); throw error; }
 }
 
 const popovers = new WeakMap<HTMLElement, () => void>();

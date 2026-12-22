@@ -7,7 +7,7 @@ import type { PagesSql } from "./store.js";
 /** The library's own picture rows, read and written inside the caller's transaction. */
 type PictureSql = Pick<PagesSql, "get" | "all" | "run">;
 
-/** How long a picture no document shows is kept: an undo, or an edit an agent made being taken back, still finds it. */
+/** How long a picture no document shows is kept: an undo, an edit an agent made being taken back, or a document kept as a new one still finds it. */
 const UNUSED_RETENTION_DAYS = 14;
 /** L5-11: pictures carried whole go into one JSON string, and V8 holds at most 536,870,888 units in one. This leaves room for the text. */
 const MAX_WHOLE_PICTURE_CHARS = 500_000_000;
@@ -79,24 +79,9 @@ function usedPictures(db: PictureSql): Set<string> {
   return used;
 }
 
-/** The pictures of a document about to be deleted, with those of the edits kept for it. */
-export function picturesOf(db: PictureSql, id: string): string[] {
-  const bodies = [...db.all("SELECT body_json AS body FROM pages WHERE id = ?", [id]).map(row => JSON.parse(String(row.body)) as unknown),
-    ...db.all("SELECT before_json AS body FROM page_changes WHERE page_id = ?", [id]).map(row => (JSON.parse(String(row.body)) as { body?: unknown }).body)];
-  return [...new Set(bodies.flatMap(pictureSources))].filter(isPictureRef);
-}
-
 /**
- * After a document is deleted its pictures go with it at the next start, except the ones another document shows. Not at once: the document may
- * still be open somewhere with unsaved words, which the person can keep as a new document.
- */
-export function dropPictures(db: PictureSql, refs: readonly string[]): void {
-  for (const ref of refs) db.run("UPDATE page_pictures SET unused_since = '' WHERE sha256 = ?", [pictureDigest(ref)]);
-}
-
-/**
- * Once per start: deletes the pictures of deleted documents, and notes a picture taken out of its document, which is deleted when none has shown
- * it for the retention time.
+ * Once per start: notes a picture no document shows any more, and deletes it when none has shown it for the retention time. A deleted document's
+ * pictures go the same way and not with it: the document may still be open somewhere, with words the person can keep as a new one.
  */
 export function sweepPictures(db: PictureSql, now = new Date()): void {
   const kept = db.all("SELECT sha256, unused_since FROM page_pictures");

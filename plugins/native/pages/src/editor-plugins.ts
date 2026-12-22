@@ -1,14 +1,14 @@
 import { Fragment, Slice } from "prosemirror-model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "prosemirror-state";
-import type { EditorState, PluginView, Transaction } from "prosemirror-state";
+import type { PluginView } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import type { EditorView } from "prosemirror-view";
 import { dropSelectedBlock, hoverKey, hoveredGroup } from "./editor-block-menu.js";
 import { blockPos, commitGap, deleteSpan, replaceSpanWithNodes } from "./commands.js";
-import { atHeldPlace, overlayRoot, readPagesImage, t } from "./editor-ui.js";
+import { overlayRoot, readPagesImage, t } from "./editor-ui.js";
 import type { Translate } from "./editor-ui.js";
-import { carriedPictures, picturesFor, pictureArrived } from "./editor-pictures.js";
-import { dataPicture, isPictureRef, pictureAddress } from "./picture-refs.js";
+import { picturesFor } from "./editor-pictures.js";
+import { isPictureRef, pictureAddress } from "./picture-refs.js";
 import { toneFromCssColor } from "./schema-attrs.js";
 import { nodesInSpan } from "./reorder.js";
 import { markdownLooksStructured } from "./written-markdown.js";
@@ -29,6 +29,9 @@ export function clipboardImage(data: DataTransfer | null): File | null {
   return null;
 }
 
+/** An emoji, an icon or a tracking dot of a web page: part of its line, and no picture of its own. */
+const isIcon = (img: HTMLElement) => ["width", "height"].some(side => { const pixels = Number.parseFloat(img.getAttribute(side) ?? ""); return pixels <= 32; });
+
 function leafFromDom(node: globalThis.Node): PasteLeaf | string | null {
   if (node.nodeType === 3) return node.textContent || null;
   if (node.nodeType !== 1) return null;
@@ -46,8 +49,7 @@ function leafFromDom(node: globalThis.Node): PasteLeaf | string | null {
   return {
     tag,
     href: el.getAttribute("href") ?? undefined,
-    // A picture copied from a document carries its reference and, for another space, itself (`keepPastedPictures`).
-    src: pictureAddress(el) ?? undefined,
+    ...(tag === "img" && !isIcon(el) ? { src: pictureAddress(el) ?? undefined } : {}),
     ...(ink ? { ink } : {}),
     ...(wash ? { wash } : {}),
     ...(el.hasAttribute("data-pages-bookmark") ? { bookmark: true } : {}),
@@ -58,7 +60,7 @@ function leafFromDom(node: globalThis.Node): PasteLeaf | string | null {
   };
 }
 
-export function handlePaste(current: EditorView, event: ClipboardEvent, slice?: Slice): boolean {
+export function handlePaste(current: EditorView, event: ClipboardEvent): boolean {
   const file = clipboardImage(event.clipboardData);
   if (file) {
     event.preventDefault();
@@ -91,54 +93,29 @@ export function handlePaste(current: EditorView, event: ClipboardEvent, slice?: 
     return true;
   }
   const html = event.clipboardData?.getData("text/html") ?? "", body = html && typeof DOMParser !== "undefined" ? new DOMParser().parseFromString(html, "text/html").body : null;
-  if (body) keepPastedPictures(current, body);
-  const marks = /data-pages-ink|data-pages-wash|<\s*u[\s>]|<\s*mark[\s>]/i.test(html);
+  if (body) noteLeftBehind(current, body);
+  const marks = /data-pages-ink|data-pages-wash|data-pages-image|<\s*u[\s>]|<\s*mark[\s>]/i.test(html);
   if (body && (!markdownLooksStructured(text) || marks)) {
     const nodes = leavesFromDom(body);
-    if (nodes.length && putPasted(current, state => pasteHtml(state, nodes))) {
+    const rich = nodes.length ? pasteHtml(current.state, nodes) : null;
+    if (rich) {
       event.preventDefault();
+      current.dispatch(rich.scrollIntoView());
       return true;
     }
   }
-  // Anything else goes in the way the editor puts it, which is left to it unless a picture stands whole in it.
-  if (!putPasted(current, state => pasteMarkdown(state, text))
-    && !(slice && carriedPictures(slice.content).length && putPasted(current, state => state.tr.replaceSelection(slice)))) return false;
+  const pasted = pasteMarkdown(current.state, text);
+  if (!pasted) return false;
   event.preventDefault();
+  current.dispatch(pasted.scrollIntoView());
   return true;
 }
 
-/** Puts a paste in. A picture standing whole in it, from a web page or a file, is kept first, so no edit of the document carries its bytes. */
-function putPasted(view: EditorView, make: (state: EditorState) => Transaction | null): boolean {
-  const made = make(view.state);
-  if (!made) return false;
-  const pictures = picturesFor(view), before = new Set(carriedPictures(view.state.doc)), given = pictures ? carriedPictures(made.doc).filter(src => !before.has(src)) : [];
-  if (!pictures || !given.length) { view.dispatch(made.scrollIntoView()); return true; }
-  atHeldPlace(view, async () => {
-    const refs = new Map<string, string>();
-    for (const src of given) refs.set(src, await pictures.add(src));
-    return refs;
-  }, (state, refs) => {
-    const tr = make(state);
-    tr?.doc.descendants((node, pos) => { const ref = node.type.name === "image" && refs.get(node.attrs.src); if (ref) tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: ref }); });
-    return tr;
-  });
-  return true;
-}
-
-/**
- * The pictures a passage copied from a document brought along: kept here too, in case it came from another space. One that came as a reference
- * alone (copied before it was read, or too much at once) and is not here stayed behind, and the person is told.
- */
-function keepPastedPictures(view: EditorView, body: HTMLElement): void {
-  const pictures = picturesFor(view), alone = new Set<string>();
-  if (!pictures) return;
-  for (const img of body.querySelectorAll("img[data-pages-picture]")) {
-    const ref = img.getAttribute("data-pages-picture"), src = img.getAttribute("src");
-    if (!isPictureRef(ref)) continue;
-    if (dataPicture(src)) pictures.add(src!).then(kept => { if (kept === ref) pictureArrived(ref); }, error => pictures.failed(error));
-    else alone.add(ref);
-  }
-  if (alone.size) pictures.missing([...alone]).then(missing => { if (missing.length) pictures.leftBehind(missing.length); }, () => { /* The pictures say themselves that they are not here. */ });
+/** Pictures that came as a reference alone (copied before they were read, or too much at once) and are not here stayed behind: the person is told. */
+function noteLeftBehind(view: EditorView, body: HTMLElement): void {
+  const pictures = picturesFor(view), alone = [...new Set(Array.from(body.querySelectorAll("img[data-pages-picture]"), pictureAddress))].filter(isPictureRef);
+  if (!pictures || !alone.length) return;
+  pictures.missing(alone).then(missing => { if (missing.length) pictures.leftBehind(missing.length); }, () => { /* The pictures say themselves that they are not here. */ });
 }
 
 export function handleDrop(current: EditorView, event: DragEvent): boolean {

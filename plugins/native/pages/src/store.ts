@@ -8,7 +8,7 @@ import { createCreationTokenStore, isActionError, sha256Json } from "@molis-ai/m
 import type { ActionError } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { outwardDocument } from "./outward.js";
-import { dropPictures, keepPicture, keepPictures, missingPictures, picturesOf, readPicture, sweepPictures, wholePictures } from "./pictures.js";
+import { keepPicture, keepPictures, missingPictures, readPicture, sweepPictures, wholePictures } from "./pictures.js";
 import { pagesNodeJSON } from "./schema.js";
 import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -352,10 +352,8 @@ export class PagesStore extends PagesGenerationStore {
       const row = this.db.get("SELECT version FROM pages WHERE id = ?", [id]);
       if (!row) return false;
       if (String(row.version) !== revision) throw pagesErrors.conflict("Document changed before move", { key: "pages.error.move-conflict" });
-      const pictures = picturesOf(this.db, id);
       clearPageLedgers(this.db, id, true);
       const removed = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
-      dropPictures(this.db, pictures);
       if (removed) this.changed?.("document", id);
       return removed;
     });
@@ -364,10 +362,8 @@ export class PagesStore extends PagesGenerationStore {
   delete(id: string): void {
     this.atomically(() => {
       this.get(id);
-      const pictures = picturesOf(this.db, id);
       clearPageLedgers(this.db, id, false);
       this.db.run("DELETE FROM pages WHERE id = ?", [id]);
-      dropPictures(this.db, pictures);
       this.changed?.("document", id);
     });
   }
@@ -421,11 +417,9 @@ export class PagesStore extends PagesGenerationStore {
           return current.version;
         },
       });
-      const pictures = picturesOf(this.db, id);
       this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
       const result = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, createdVersion]);
       if (result.changes !== 1) throw pagesErrors.conflict("Document changed during discard", { key: "pages.error.discard-conflict" });
-      dropPictures(this.db, pictures);
       this.changed?.("document", id);
     });
   }

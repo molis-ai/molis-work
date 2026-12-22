@@ -1,5 +1,4 @@
 import { Fragment, Mark, Node, Slice } from "prosemirror-model";
-import { isPictureRef } from "./picture-refs.js";
 import { bookmarkLabel, cardText, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageSrc, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 import { pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
@@ -71,7 +70,7 @@ function blockToMarkdown(node: Node, indent: number, localImages: boolean): stri
   if (name === "image") {
     const src = safePagesImageSrc(node.attrs.src);
     const alt = String(node.attrs.alt || localized("pages.media.image", "Image"));
-    return indentLines(!src || isPictureRef(src) || (src.startsWith("data:") && !localImages) ? `![${alt}]` : `![${alt}](${src})`, indent);
+    return indentLines(!src || src.startsWith("picture:") || (src.startsWith("data:") && !localImages) ? `![${alt}]` : `![${alt}](${src})`, indent);
   }
   if (name === "bookmark") {
     const href = safePagesHref(node.attrs.href);
@@ -135,15 +134,15 @@ export interface PasteLeaf {
 const BLOCK_TAGS = new Set([
   "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li",
   "blockquote", "pre", "hr", "table", "section", "article", "header",
-  "figure", "tr", "thead", "tbody", "img",
+  "figure", "tr", "thead", "tbody",
 ]);
 
-/** A link or a span around nothing but a picture. */
-const wrapsPicture = (node: PasteLeaf): boolean => !textOf(node.children).trim()
-  && node.children.some(child => typeof child !== "string" && (child.tag === "img" || wrapsPicture(child)));
+/** A picture a document can show, alone or in a link or a span around nothing else. */
+const standsAsPicture = (node: PasteLeaf): boolean => node.tag === "img" ? safePagesImageSrc(node.src) !== ""
+  : !textOf(node.children).trim() && node.children.some(child => typeof child !== "string" && standsAsPicture(child));
 
 function isBlock(node: PasteLeaf | string): node is PasteLeaf {
-  return typeof node !== "string" && (BLOCK_TAGS.has(node.tag) || wrapsPicture(node));
+  return typeof node !== "string" && (BLOCK_TAGS.has(node.tag) || standsAsPicture(node));
 }
 
 function textOf(nodes: Array<PasteLeaf | string>): string {
@@ -206,8 +205,10 @@ function itemFrom(node: PasteLeaf, task: boolean): Node {
 
 function cellFrom(node: PasteLeaf, header: boolean): Node {
   const blocks = blocksFromPaste(node.children) ?? [];
-  const paragraphs = blocks.every((block) => block.type === pagesSchema.nodes.paragraph) && blocks.length
-    ? blocks
+  // A cell holds paragraphs only, so a picture in it is left out.
+  const words = blocks.filter((block) => block.type !== pagesSchema.nodes.image);
+  const paragraphs = words.every((block) => block.type === pagesSchema.nodes.paragraph) && words.length
+    ? words
     : [paragraphFrom(node.children) ?? pagesSchema.nodes.paragraph.create()];
   const type = header ? pagesSchema.nodes.table_header : pagesSchema.nodes.table_cell;
   return type.create(null, paragraphs);
@@ -288,6 +289,7 @@ export function blocksFromPaste(nodes: Array<PasteLeaf | string>): Node[] | null
   const blocks: Node[] = [];
   const bucket: Array<PasteLeaf | string> = [];
   const flush = () => {
+    while (typeof bucket.at(-1) === "string" && !(bucket.at(-1) as string).trim()) bucket.pop();
     if (!bucket.length) return;
     const paragraph = paragraphFrom(bucket);
     bucket.length = 0;
@@ -297,7 +299,8 @@ export function blocksFromPaste(nodes: Array<PasteLeaf | string>): Node[] | null
   while (index < nodes.length) {
     const node = nodes[index];
     if (typeof node === "string") {
-      if (node.trim()) bucket.push(node);
+      // The space between two words of one line is theirs; the space before the first is only the page's layout.
+      if (node.trim() || bucket.length) bucket.push(node);
       index += 1;
       continue;
     }

@@ -17,6 +17,14 @@ export const isPictureRef = (value: unknown): value is PictureRef => typeof valu
 export const pictureRef = (sha256: string): PictureRef => `picture:${sha256}`;
 export const pictureDigest = (ref: string) => ref.slice("picture:".length);
 
+/**
+ * How a picture put into an open document stands there until its first save: the page holds its bytes, and the save keeps them and puts the
+ * reference in its place. It never reaches a library.
+ */
+const NEW_PICTURE = /^picture:new-[0-9a-f-]{36}$/u;
+export const isNewPicture = (value: unknown): value is `picture:new-${string}` => typeof value === "string" && NEW_PICTURE.test(value);
+export const newPicture = () => `picture:new-${crypto.randomUUID()}`;
+
 /** The type and Base64 of a picture carried whole; null for an address, a reference, another kind, or one over the limit. */
 export function dataPicture(src: unknown): { readonly media_type: string; readonly base64: string } | null {
   if (typeof src !== "string" || !src.startsWith("data:") || src.length > MAX_PICTURE_DATA_CHARS) return null;
@@ -50,10 +58,10 @@ export function pictureSources(body: unknown): string[] {
 /** The body as its text is measured: the data of a picture carried whole is not text. */
 export const withoutPictureData = (body: PagesBody): PagesBody => mapPictures(body, src => dataPicture(src) ? "" : src);
 
-/** The address of a picture in HTML: its reference when it has a real one, else where it says it is. */
+/** The address of a picture in HTML: itself when it came along whole, else its reference when it has a real one, else where it says it is. */
 export const pictureAddress = (img: Element | null | undefined): string | null => {
-  const ref = img?.getAttribute("data-pages-picture");
-  return isPictureRef(ref) ? ref : img?.getAttribute("src") ?? null;
+  const src = img?.getAttribute("src") ?? null, ref = img?.getAttribute("data-pages-picture");
+  return isPictureRef(ref) && !dataPicture(src) ? ref : src;
 };
 
 /** The selected pictures, whole (`heldPicturesPlugin`): what the clipboard carries beside the reference. */

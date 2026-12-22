@@ -1,4 +1,4 @@
-import type { Fragment, Node } from "prosemirror-model";
+import type { Node } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
 import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
@@ -8,7 +8,11 @@ import { nodesInSpan } from "./reorder.js";
 
 /** The library's pictures as an editor reaches them. A surface without a library leaves them whole in the document. */
 export interface PagesPictures {
-  /** Keeps a picture given whole and answers the reference to put in the document. */
+  /** Holds a picture put into the document until the next save keeps it, and answers what stands for it there meanwhile (`newPicture`). */
+  carry(src: string): string;
+  /** Whether `ref` is only the library's name for the picture that stood as `before`, so what is on show can stay. */
+  same(before: string, ref: string): boolean;
+  /** Keeps a picture given whole in the library and answers its reference. */
   add(src: string): Promise<string>;
   /** Draws a kept picture. One that cannot be read makes the image say `error`. */
   show(image: HTMLImageElement, ref: string): void;
@@ -22,7 +26,7 @@ export interface PagesPictures {
   refused(name: string): void;
   /** Pictures pasted by reference only, from a space whose pictures are not here: the person is told how many stayed behind. */
   leftBehind(count: number): void;
-  /** Keeping a picture failed. */
+  /** A picture file could not be read. */
   failed(error: unknown): void;
 }
 
@@ -39,12 +43,20 @@ export function onPictureArrived(listen: (ref: string) => void): () => void {
   return () => document.removeEventListener(ARRIVED, heard);
 }
 
-/** The pictures standing whole in a document. */
-export function carriedPictures(doc: Pick<Node, "descendants"> | Fragment): string[] {
-  const given = new Set<string>();
-  doc.descendants(node => { if (node.type.name === "image" && dataPicture(node.attrs.src)) given.add(node.attrs.src); });
-  return [...given];
-}
+/**
+ * Whatever puts a picture whole into the document (a file, a paste, a drop, Markdown), the page takes its bytes out in the same edit, so the
+ * words beside it are never kept waiting and neither a save nor a shared room carries them. What arrives from another place is left as it came.
+ */
+export const carriedPicturesPlugin = (pictures: PagesPictures) => new Plugin({
+  appendTransaction(transactions, _before, state) {
+    if (!transactions.some(tr => tr.docChanged) || transactions.some(tr => tr.getMeta("pages-absorbed-blocks"))) return null;
+    const tr = state.tr;
+    state.doc.descendants((node, pos) => {
+      if (node.type.name === "image" && dataPicture(node.attrs.src)) tr.setNodeAttribute(pos, "src", pictures.carry(node.attrs.src));
+    });
+    return tr.docChanged ? tr : null;
+  },
+});
 
 export function shownPictures(doc: Node): string[] {
   const refs = new Set<string>();
@@ -56,7 +68,7 @@ export function shownPictures(doc: Node): string[] {
 const HELD_CHARS = 64_000_000;
 
 function selectedPictures(state: EditorState): string[] {
-  const refs = new Set<string>(), note = (node: Node) => { if (node.type.name === "image" && isPictureRef(node.attrs.src)) refs.add(node.attrs.src); };
+  const refs = new Set<string>(), note = (node: Node) => { if (node.type.name === "image" && String(node.attrs.src).startsWith("picture:")) refs.add(node.attrs.src); };
   const hover = hoverKey.getState(state);
   if (hover && hover.anchor >= 0 && hover.head >= 0) for (const node of nodesInSpan(state.doc, hover.anchor, hover.head) ?? []) { note(node); node.descendants(note); }
   if (!state.selection.empty) state.doc.nodesBetween(state.selection.from, state.selection.to, note);

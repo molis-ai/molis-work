@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import { pictureArrived, type PagesPictures } from "../plugins/native/pages/src/editor-pictures.js";
+import type { PagesPictures } from "../plugins/native/pages/src/editor-pictures.js";
 import { pictureSources } from "../plugins/native/pages/src/picture-refs.js";
 import { readSharedPage } from "../plugins/native/pages/src/realtime-join.js";
 import { createRoomPictures, picturePart } from "../plugins/native/pages/src/realtime-pictures.js";
@@ -19,7 +19,7 @@ function member(held: readonly string[] = []) {
     add: async src => { const ref = refOf(Buffer.from(src.split(",")[1]!, "base64")); library.set(ref, src); return ref; },
     read: async ref => { const src = library.get(ref); if (!src) throw new Error("not here"); return src; },
     missing: async refs => refs.filter(ref => !library.has(ref)),
-    show() {}, arrived() {}, refused() {}, leftBehind() {}, failed() {},
+    carry: src => src, same: () => false, show() {}, arrived() {}, refused() {}, leftBehind() {}, failed() {},
   };
   return { library, pictures };
 }
@@ -58,13 +58,10 @@ test("a picture reaches everyone in a shared document through the room, in parts
   assert.deepEqual([carol.library.get(ref), reader.library.get(ref)], [src, src]);
   assert.equal(log.length, parts, "what the log already holds is not sent again");
 
-  // Pasted from another space, a picture is in the text a moment before it is in the library: it is sent once it arrives.
-  const late = dataUrl(noisePng(20, "late")), lateRef = refOf(noisePng(20, "late"));
+  // One put in while everyone is here follows the edit that shows it.
+  const late = dataUrl(noisePng(20, "late")), lateRef = await alice.pictures.add(late);
   shown.push(lateRef);
   open.forEach(room => room.changed());
-  await settle();
-  assert.equal(log.length, parts);
-  await alice.pictures.add(late); pictureArrived(lateRef);
   await settle();
   assert.equal(bob.library.get(lateRef), late);
   // Taken out of the text before someone joins, it is still theirs: an undo by another member brings it back without sending it again.

@@ -145,7 +145,10 @@ test("Pages: a passage pasted from a web page keeps its words and its picture, a
     data.setData("text/html", '<p>网页里的一段</p><img src="' + canvas.toDataURL("image/png") + '" alt="网页图">');
     data.setData("text/plain", "网页里的一段");
     document.querySelector(".ProseMirror").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    // The words stand at once, whatever becomes of the picture, and nothing of its bytes stays in the document.
+    window.atOnce = [document.querySelector(".ProseMirror").textContent.includes("网页里的一段"), document.querySelectorAll(".ProseMirror .pages-image").length];
   })()`);
+  assert.deepEqual(await frame.evaluate("window.atOnce"), [true, 1]);
   await frame.waitFor(drawn(1, 64));
   await frame.waitFor("document.querySelector('.ProseMirror').textContent.includes('网页里的一段')");
   await frame.waitFor("[undefined, 'saved'].includes(document.querySelector('[data-pages-editor-status]').dataset.mwState)");

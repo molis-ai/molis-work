@@ -4,7 +4,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { PAGES_PLUGIN_ID } from "./contract.js";
 import type { PagesBody } from "./contract.js";
 import { parseBlockStamps, parsePagesBody, stampBody } from "./document.js";
-import { dropPictures, keepPictures, picturesOf, wholePictures } from "./pictures.js";
+import { keepPictures, wholePictures } from "./pictures.js";
 import type { PagesSql } from "./store.js";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
@@ -247,13 +247,11 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
       if(hasActiveRunningGeneration(db))throw syncError('busy','pages.error.sync_generation_busy');
       if(value===null){
         if(kind==='folder'&&db.prepare('SELECT 1 FROM pages WHERE folder_id=? LIMIT 1').get(id))throw syncError('dependencies','pages.error.sync_folder_documents_pending');
-        const pictures=kind==='document'?picturesOf(pictureSql(db),id):[];
         if(kind==='document'){
           db.prepare('DELETE FROM page_changes WHERE page_id=?').run(id);
           db.prepare('DELETE FROM page_creations WHERE page_id=?').run(id);
         }
         db.prepare('DELETE FROM '+table+' WHERE id=?').run(id);
-        dropPictures(pictureSql(db),pictures);
         return;
       }
       if(typeof value!=='object'||Array.isArray(value)||!value||Object.keys(value).sort().join(',')!=='project,record')throw syncError('invalid','pages.error.sync_envelope_invalid');

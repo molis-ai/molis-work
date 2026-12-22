@@ -318,6 +318,19 @@ test("IM-06 why a message was refused stays through a refresh until it is change
   await page.wait(`document.querySelector('${side}').lastElementChild.textContent.includes('elsewhere meanwhile')`);
   await page.evaluate("gate.resolve()");
   await page.wait("readMessages().then(rows => rows.join() === 'changed')");
+
+  // "Still sending" goes once the earlier message has an outcome, a lost answer too.
+  await page.evaluate("globalThis.gate = Promise.withResolvers(); void gate.promise.catch(() => {})");
+  await page.click(`[data-discussion-dock-topics] [data-discussion-topic="main"]`);
+  await page.wait(`document.querySelector('${railInput}').value === 'second'`);
+  await enter();
+  await page.wait(`document.querySelector('${railInput}').value === ''`);
+  await page.fill(railInput, "third");
+  await enter();
+  const line = "document.querySelector('[data-discussion-dock-status]').textContent";
+  await page.wait(`${line} === t.text('workbench.discussion.wait-last')`);
+  await page.evaluate("gate.reject(Error('lost'))");
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.unconfirmed')) && ${line} === ''`);
 });
 
 test("IM-05 closing the window while a refused message is tried again leaves it open whether it arrived", { timeout: 90_000 }, async t => {

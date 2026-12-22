@@ -92,8 +92,7 @@ export function createSender(
   room: Room,
 ) {
   const failed = (message: string): SendResult => ({ state: "failed", message });
-  const underway = new Map<string, Promise<SendResult>>(),
-    confirmed = new Map<string, Outgoing>(),
+  const confirmed = new Map<string, Outgoing>(),
     /** Why a message came back to the box, by the receipt its draft still carries. */
     reasons = new Map<string, unknown>();
   /** The bottom's messages can be folded away while its box is in use: what became of a message brings them back. */
@@ -138,7 +137,11 @@ export function createSender(
           view.checkAttached();
         }
       } else outgoing.put(key, entry);
-      if (shown()) bringBack();
+      if (shown()) {
+        // "Still sending" is over; the row above the box says what became of it.
+        if (state.error === globalThis.t.text("workbench.discussion.wait-last")) view.setError("");
+        bringBack();
+      }
       // The refusal may be about this message alone. Reading the room says whether access itself has ended.
       if (shown() && accessEnded(error)) void room.reread();
       return failed(errorText(error));
@@ -170,14 +173,6 @@ export function createSender(
     }
     return { state: "sent" };
   };
-  const run = (key: string, draftKey: string, entry: Outgoing) => {
-    const going = underway.get(key);
-    if (going) return going;
-    const next = deliver(key, draftKey, entry).finally(() => underway.delete(key));
-    underway.set(key, next);
-    return next;
-  };
-
   /** Sends the open conversation's draft. `taken` says it has left the box and is kept until the service has answered. */
   const sendMessage = async (messageText: string, taken?: () => void): Promise<SendResult> => {
     const text = String(messageText || ""),
@@ -221,7 +216,7 @@ export function createSender(
     taken?.();
     view.setError("");
     view.paintAll();
-    return run(key, draftKey, entry);
+    return deliver(key, draftKey, entry);
   };
 
   /** What the page offers for the open conversation's unsettled message. */
@@ -242,7 +237,7 @@ export function createSender(
         outgoing.put(key, entry);
       }
       entry.slow = true;
-      await run(key, draftKey, entry);
+      await deliver(key, draftKey, entry);
     },
     /** The open draft is a message that was refused and has not been changed since. */
     returned: (): { cause?: unknown } | null => {

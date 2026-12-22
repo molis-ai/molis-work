@@ -42,7 +42,7 @@ function rig(t: TestContext) {
     invoke: async () => {
       let version = state.versions.find(item => item.text === state.text && !item.withdrawn_at);
       if (!version) state.versions.push(version = { id: uuid(state.versions.length + 1), text: state.text, withdrawn_at: null });
-      return { artifact: { version_uuid: state.lies ?? version.id }, recovered: false };
+      return { artifact: { version_uuid: state.lies ?? version.id }, ordinal: 1, recovered: false };
     },
   } as unknown as ActionClient;
   const ports: PublishingPorts = {

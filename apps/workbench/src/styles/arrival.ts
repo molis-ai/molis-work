@@ -15,7 +15,7 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-mini-dock { display: flex; gap: 4px; }
   .ob-mini-dock i { width: 14px; height: 14px; border-radius: 4px; background: var(--line-strong); }
   .ob-mini-dock i.is-on { background: var(--paper); box-shadow: var(--lift-1); }
-  .ob-mini-composer { flex: 1; display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 8px; background: var(--paper); box-shadow: var(--lift-1); }
+  .ob-mini-composer { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 8px; background: var(--paper); box-shadow: var(--lift-1); }
   .ob-mini-composer i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
   .ob-mini-composer em { flex: 1; height: 4px; border-radius: 2px; background: var(--line); }
   .ob-mini-avatar { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); }
@@ -124,7 +124,7 @@ export const ONBOARDING_PART_STYLES = String.raw`
   .ob-mini-tabs b { width: 32px; height: 6px; border-radius: 3px; background: var(--line-strong); } .ob-mini-tabs b:first-child { width: 62px; background: var(--ink); opacity: .55; }
   .ob-mini-name { display: block; margin-bottom: 6px; font-size: 17px; font-weight: var(--weight-title, 600); letter-spacing: -.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ob-mini-roles { display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 12px 0; color: var(--muted); font-size: 12px; } .ob-mini-roles span { display: inline-flex; align-items: center; gap: 5px; } .ob-mini-roles svg { width: 13px; height: 13px; }
-  .ob-mini-composer small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .ob-mini-composer small { min-width: 0; overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
   .ob-mini-done { position: absolute; right: -10px; top: -10px; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--action); color: var(--action-ink); box-shadow: var(--lift-1); } .ob-mini-done svg { width: 18px; height: 18px; }
 `;
 
@@ -278,7 +278,7 @@ export const ARRIVAL_STYLES = String.raw`
   .welcome.onboard { grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); column-gap: clamp(32px, 4.6vw, 72px); }
   .ob-left { align-self: stretch; min-height: 0; overflow: auto; display: flex; flex-direction: column; justify-content: safe center; gap: 22px; margin-inline: -6px; padding: 40px 6px; }
   .onboard .welcome-scene { min-height: 0; padding: 40px 2px; }
-  .ob-right { display: grid; justify-items: stretch; width: calc(100% + 12px); max-height: 100%; overflow: auto; margin: 0 -6px; padding: 6px; }
+  .ob-right { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; width: calc(100% + 12px); max-height: 100%; overflow: auto; margin: 0 -6px; padding: 6px; }
   .scene-sheet { display: grid; padding: clamp(28px, 6vh, 80px) clamp(22px, 5vw, 80px); }
   .scene-columns { width: min(100%, 1080px); margin: auto; display: grid; grid-template-columns: minmax(0, .75fr) minmax(0, 1.35fr); gap: clamp(28px, 5vw, 80px); align-items: start; }
   .scene-columns h1 { font-size: 30px; font-weight: var(--weight-title); line-height: 1.18; letter-spacing: -.03em; }

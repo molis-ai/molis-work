@@ -48,6 +48,10 @@ export function historyOf(host: AskHost, answered: readonly string[] = []): stri
   return saidBefore([...(first.trim() ? [first] : []), ...answered.map(esc)]);
 }
 
+/** Two or three lines of a headline, whatever the script: a wide character takes the room of two. */
+const HEADLINE = 96;
+const fitsHeadline = (text: string) => [...text].reduce((width, char) => width + (char > "\u2e7f" ? 2 : 1), 0) <= HEADLINE;
+
 export function talkView(host: TalkHost): Step {
   const { selection, page, progress } = host, journey = selection.journey!, talk = host.talk(), round = lastRound(talk), pending = questionOf(talk), before = historyOf(host);
   const failure = errorLine(page.error ? failureText(page.error) : ""), again = primary(say("workbench.arrange.talk.again"), "again"), packs = host.packs().length ? secondary(say("workbench.arrange.talk.packs"), "to-packs") : "";
@@ -61,9 +65,11 @@ export function talkView(host: TalkHost): Step {
   if (page.error && !pending) return { id: "talk", view: "failed", back: true, left: before + spoken(esc(say("workbench.arrange.talk.failed")), say("workbench.arrange.talk.kept"), failure), actions: packs + again };
   if (pending && !host.waiting()) {
     const questions = pending.questions!, answered = questions.some(question => given(host.replies.get(question.index)));
-    const lead = pending.prompt.trim() || say("workbench.arrange.talk.ask", { n: questions.length });
-    return { id: "talk", view: "asking", back: true, left: before + spoken(esc(lead), say(questions.some(question => question.required) ? "workbench.arrange.talk.needed" : "workbench.arrange.talk.leave"),
-      `<div class="ob-questions">${questions.map(question => `<section><h2>${esc(question.prompt)}</h2>${question.help ? `<p class="ob-quiet">${esc(question.help)}</p>` : ""}${field(question, host.replies.get(question.index))}</section>`).join("")}</div>` + failure),
+    // What the Assistant makes of it is the headline. One that runs on is read as the paragraph it is.
+    const why = pending.prompt.trim(), short = why && fitsHeadline(why), lead = short ? why : say("workbench.arrange.talk.ask", { n: questions.length });
+    const leave = say(questions.some(question => question.required) ? "workbench.arrange.talk.needed" : "workbench.arrange.talk.leave"), long = why && !short;
+    return { id: "talk", view: "asking", back: true, left: before + spoken(esc(lead), long ? why : leave,
+      `${long ? `<p class="ob-quiet">${esc(leave)}</p>` : ""}<div class="ob-questions">${questions.map(question => `<section><h2>${esc(question.prompt)}</h2>${question.help ? `<p class="ob-quiet">${esc(question.help)}</p>` : ""}${field(question, host.replies.get(question.index))}</section>`).join("")}</div>` + failure),
       ...(packs ? { right: otherWays(host) } : {}),
       actions: primary(say(answered ? "workbench.arrange.talk.done" : "workbench.arrange.talk.decide"), "answer", { disabled: !canGoOn(questions, host.replies) }) };
   }

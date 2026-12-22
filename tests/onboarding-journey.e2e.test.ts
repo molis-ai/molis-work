@@ -442,6 +442,22 @@ test("118-2 a scene that stops part way keeps its project and goes on in it; who
   assert.equal(await evaluate("location.pathname"), `/projects/${(await made("不等了"))[0]!.id}/`);
 });
 
+test("118-2 what a model says at length still reads: a paragraph over the questions, and a plan that keeps its words inside", { timeout: 90_000 }, async t => {
+  const why = "你提到要筹备周六的河岸放映会，我想把它做成一个轻量的活动筹备空间：用待办和日历管任务与时间，用文档整理放映方案；是否公开、筹备到哪一步会决定要不要加报名、风险跟踪，以及第一件事从哪儿开始。";
+  const first_task = "帮我把周六河岸放映会的筹备清单列出来：场地、片单、放映设备与电源、保暖防雨备用方案、人员分工和当天流程，并标出这周内要敲定的事。";
+  const page = await openPage(t, { round: inOrder([{ ...QUESTIONS, input: { ...QUESTIONS.input, why } }, propose({ title: "周六河岸放映会", plugins: [pages, todo, dataset], first_task, roles: [{ title: "放映会统筹", instructions: "盯进度。" }],
+    gaps: ["没有预算记账或费用分摊工具；如果有设备租赁、采购或分摊费用，只能把金额和付款事项记成待办。"] })]) });
+  if (!page) return;
+  const { go, waitFor, write, press, evaluate, everyWidth } = page;
+  await go(NEW); await waitFor(on("ask")); await write("#ob-wish", WISH); await press("Enter");
+  await waitFor(on("asking"), 20_000);
+  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-sub")}]`), ["再问你 2 句：", why]);
+  await everyWidth("asking-long");
+  await press("Enter"); await waitFor(on("plan"), 20_000);
+  assert.equal(await evaluate(text("#ob-first-word")), first_task);
+  await everyWidth("plan-long");
+});
+
 test("the page says it cannot open and tries again in place", { timeout: 60_000 }, async t => {
   const page = await openPage(t);
   if (!page) return;

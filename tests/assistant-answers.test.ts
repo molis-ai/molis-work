@@ -555,14 +555,13 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   }
 });
 
-async function assistantJourney(t: import("node:test").TestContext, script: Array<() => Response | Promise<Response>>) {
+async function assistantJourney(t: import("node:test").TestContext, script: Array<() => Response | Promise<Response>>, requests: any[] = []) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-folder-")));
   const root = join(home, "Venue");
   await mkdir(root);
   await writeFile(join(root, "seats.txt"), "available-seat-83");
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
-  const requests: any[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push(body);
@@ -820,18 +819,21 @@ test("a handoff carries the AI's own unfinished steps at any depth, and none tha
 });
 
 test("handoff includes the actual answer and the steps still open on the conversation's board", { timeout: 30_000 }, async t => {
+  const seen: any[] = [];
+  const board = () => { const [, id, version] = [...JSON.stringify(seen.at(-1)).matchAll(/board ([\w-]+) at version (\d+)/gu)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1)!; return { board: id, version: Number(version) }; };
   const { service, project, completed } = await assistantJourney(t, [
     () => reply({ name: "ask-user", input: { why: "Which entrance?" } }),
     () => reply({ name: "board-plan", input: { nodes: [{ id: "guide", title: "Replace the guide", dependsOn: [] }, { id: "english", title: "Check English", dependsOn: [] }] } }), () => reply(),
-    () => reply({ name: "board-open", input: { node: "guide" } }), () => reply(),
-  ]);
+    () => reply({ name: "board-open", input: { node: "guide" } }),
+    () => reply({ name: "board-report", input: { ...board(), node: "guide", state: "succeeded", note: "The new guide is in place." } }), () => reply(),
+  ], seen);
   const caller = { project_ref: project };
   const sent = await service.send({ text: "Prepare the programme", request_id: "gate-before" }, caller);
   const id = sent.work.work_id;
   const ask = await until(async () => (await service.read(id)).rounds[0]?.awaiting_input[0], "entrance question");
   await service.outcomes.answer(id, { run_id: sent.run_id!, pending_id: ask.pending_id, pending_revision: ask.pending_revision, text: "East gate" }, caller);
   await completed(id);
-  await service.send({ work_id: id, text: "Skip the replacement", request_id: "gate-later" }, caller);
+  await service.send({ work_id: id, text: "Replace the guide now", request_id: "gate-later" }, caller);
   await completed(id);
   const { facts } = await service.handoff.preview(id, project.project_id);
   assert.deepEqual(facts.filter(fact => fact.kind === "decision" || fact.kind === "todo"),

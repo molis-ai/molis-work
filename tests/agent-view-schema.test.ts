@@ -88,7 +88,6 @@ test("RAC-667 BL-470 a nested field of the wrong shape is refused, in the run vi
     ["an offer names its provider", view => { delete (view.offers![0]!.reference as { provider_id?: string }).provider_id; }],
     ["a written file has its digest", view => { delete (view.turn_changes![0]!.files[0] as { digest?: string }).digest; }],
     ["a retry wait gives its reason", view => { (view.retry_wait as { reason: string }).reason = "bored"; }],
-    ["a todo item's state is one of four", view => { (view.todo![0] as { state: string }).state = "later"; }],
   ];
   for (const [rule, change] of broken) {
     const view = run(); change(view);

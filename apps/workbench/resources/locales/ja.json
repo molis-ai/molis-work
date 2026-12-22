@@ -3152,7 +3152,7 @@
     "common.recurrence.say-done": "この一文のとおりに設定しました。下で変更できます。",
     "common.recurrence.say-unclear": "{part}が分かりませんでした。書いた文はそのまま残しています。下で選んでください。",
     "common.recurrence.say-unclear-whole": "繰り返し方を読み取れませんでした。書いた文はそのまま残しています。下で選んでください。",
-    "common.recurrence.say-untimed": "この一文のとおりに設定しました。時刻だけは変えていません。上の時刻で変更してください。",
+    "common.recurrence.say-untimed": "この一文のとおりに設定しました。時刻だけは変えていません。元のフォームで変更してください。",
     "common.recurrence.say-failed": "今は読み取れませんでした。書いた文は残しています。もう一度 Return を押すか、下で選んでください。",
     "common.recurrence.field-often": "頻度",
     "common.recurrence.field-every": "間隔",

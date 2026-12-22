@@ -30,6 +30,9 @@ test("125-4a an answer that is no rule, or a rule no date meets, is said not to 
   assert.deepEqual(await reader(t, { rule: { unit: "fortnight" }, time: null, unclear: null }).read("隔三差五"), { rule: null, time: null, unclear: null });
   const never = { unit: "year", every: 1, month: 2, day: { on: "date", date: 31 }, missing: "skip" };
   assert.deepEqual(await reader(t, { rule: never, time: null, unclear: "2 月 31 日" }).read("每年 2 月 31 日，没有就跳过"), { rule: null, time: null, unclear: "2 月 31 日" });
+  const day = { unit: "day", every: 1 };
+  assert.deepEqual(await reader(t, { rule: day, time: "8:30", unclear: null }).read("每天 8:30"), { rule: day, time: "08:30", unclear: null }, "a time is given on as the clock writes it");
+  assert.deepEqual(await reader(t, { rule: day, time: "晚饭后", unclear: "晚饭后" }).read("每天晚饭后"), { rule: null, time: null, unclear: "晚饭后" }, "what no clock shows is no time");
   assert.deepEqual(await reader(t, { rule: null, time: null, unclear: "有空的时候" }).read("有空的时候"), { rule: null, time: null, unclear: "有空的时候" });
 });
 

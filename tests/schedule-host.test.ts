@@ -142,3 +142,15 @@ test("125-4b C-09 a sleeping plugin is started for its operation; one the projec
   await assert.rejects(startPartitionPeer(f.home, project_id, off), { code: "actions.plugin_unavailable" });
   assert.equal(running(off), false);
 });
+
+test("125-4b C-08 on a real Host, an operation whose plugin is turned off while it runs is left for the person, not called a failure", { timeout: 60_000 }, async t => {
+  const f = await scheduleRuntimeFixture(t), at = new Date(Date.now() + 3_600_000).toISOString(), entered = Promise.withResolvers<void>();
+  f.execute(async caller => { await caller.beforeEffect(); entered.resolve(); return new Promise((_resolve, reject) => { const stop = caller.execution_signal ?? caller.signal!; stop.addEventListener("abort", () => reject(stop.reason), { once: true }); }); });
+  const { scheduleId } = await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "做到一半" } });
+  const fired = fireScheduleDue(f.home, f.project.project_id, at);
+  await entered.promise;
+  await existingPartitionPluginHost(f.home)!.platform(f.id, f.project.project_id)!.runtime.stop((await f.record()).install_id);
+  await fired;
+  const item = await f.item(scheduleId);
+  assert.deepEqual([item.state, item.runs.map(run => run.state), await f.inbox()], ["review", ["unknown"], []]);
+});

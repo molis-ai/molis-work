@@ -3157,7 +3157,7 @@
     "common.recurrence.say-done": "照你这句定好了，下面每样都能改。",
     "common.recurrence.say-unclear": "没读懂{part}。你写的留在框里，下面选一下就行。",
     "common.recurrence.say-unclear-whole": "没读懂这句怎么重复。你写的留在框里，下面选一下就行。",
-    "common.recurrence.say-untimed": "照你这句定好了，只是几点没有动：在上面的时间里改。",
+    "common.recurrence.say-untimed": "照你这句定好了，只是几点没有动：回到原来的表单里改。",
     "common.recurrence.say-failed": "这句没读成。你写的留在框里，再按一次回车，或在下面选。",
     "common.recurrence.field-often": "多久一次",
     "common.recurrence.field-every": "隔多少",

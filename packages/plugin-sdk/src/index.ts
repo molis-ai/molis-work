@@ -20,7 +20,7 @@ export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories
 export { bindPresentationOverviewHandler, collectPages, collectPagesSync, compareTupleKeys, finishCursorPage, finishMappedPage, pageByKey, pageInOrder, pageOutputSchema, pageSize, pageWindow, PAGE_REQUEST_PROPERTIES, parseJsonTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage, type JsonTupleField, type JsonTupleValues, type TupleKeyPart } from "./pagination.js";
 export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
 export { pageCaller, pageCursor } from "./pagination.js";
-export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
+export { addLocalDays, firstDayOfWeek, localDate, parseClockTime } from "./local-date.js";
 /** The calendar arithmetic of a repeat rule: which dates it falls on, and when it next comes up. */
 export { clockInstant, moveRecurrence, nextRecurrenceDates, nextRecurrenceTimes, recurrenceDates, recurrenceIncludes, recurrenceProblem, sameRecurrenceDays,
   type RecurrenceDate, type RecurrenceProblem, type RecurrenceTime } from "./recurrence.js";

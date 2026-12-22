@@ -3248,7 +3248,7 @@
     "common.recurrence.say-done": "Set from your sentence. Everything below can still change.",
     "common.recurrence.say-unclear": "Could not tell what {part} means. Your words stay in the box; pick below.",
     "common.recurrence.say-unclear-whole": "Could not tell how that repeats. Your words stay in the box; pick below.",
-    "common.recurrence.say-untimed": "Set from your sentence, except the time of day. Change that in the time field above.",
+    "common.recurrence.say-untimed": "Set from your sentence, except the time of day. Change that back in the form.",
     "common.recurrence.say-failed": "That could not be read just now. Your words stay in the box; press Return again or pick below.",
     "common.recurrence.field-often": "How often",
     "common.recurrence.field-every": "Every",

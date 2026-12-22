@@ -258,20 +258,46 @@ test("125-4b the last time of a rule that ends is carried out, whatever else is 
   for (const { id } of [first, second]) assert.deepEqual([(await bench.item(id)).state, (await bench.item(id)).runs.length], ["ended", 1]);
 });
 
-test("125-4b a run cut off while its conversation opens is asked for again under the same request, and said to be interrupted after the grace", async t => {
+test("125-4b C-09 a \"run now\" whose caller called it off is not carried out later; what it had come to is written down", async t => {
   const bench = await scheduleBench(t), task = await bench.create({ at: "2026-12-14T23:00:00+08:00" }), gone = new AbortController();
   const requests: unknown[] = [];
   bench.world.open = async input => { requests.push(input.request_id); gone.abort(); };
   await assert.rejects(bench.call(scheduleActions.run, { id: task.id }, { signal: gone.signal, beforeEffect: async () => { gone.signal.throwIfAborted(); } }), { name: "AbortError" });
   assert.deepEqual([bench.works.size, (await bench.item(task.id)).runs[0]!.state], [1, "running"]);
   await bench.at("2026-12-14T02:01:00.000Z");
-  assert.deepEqual([bench.works.size, requests.length, (await bench.item(task.id)).runs[0]!.work_id], [1, 1, "work-1"], "the conversation already opened, not a second one");
+  assert.deepEqual([bench.works.size, requests.length, (await bench.item(task.id)).runs[0]!.work_id], [1, 1, "work-1"], "the conversation already opened is named, and no second one");
   const other = await bench.create({ title: "另一件", at: "2026-12-15T23:00:00+08:00" }), stop = new AbortController();
   bench.world.open = async () => { stop.abort(); throw new Error("gone"); };
   await assert.rejects(bench.call(scheduleActions.run, { id: other.id }, { signal: stop.signal }), { name: "AbortError" });
-  await bench.at("2026-12-14T02:13:00.000Z");
+  bench.world.open = async input => { requests.push(input.request_id); };
+  await bench.at("2026-12-14T02:02:30.000Z");
   const over = (await bench.item(other.id)).runs[0]!;
-  assert.deepEqual([over.state, over.problem], ["failed", { text_key: "schedule.run.interrupted" }]);
+  assert.deepEqual([over.state, over.problem, bench.works.size, requests.length], ["failed", { text_key: "schedule.run.interrupted" }, 1, 1]);
+});
+
+test("125-4b a time cut off when Schedule stopped is asked for again within the grace, also once it has started again", async t => {
+  const bench = await scheduleBench(t), task = await bench.create({ at: "2026-12-14T23:00:00+08:00" }), requests: unknown[] = [];
+  bench.world.open = async input => {
+    requests.push(input.request_id);
+    if (requests.length === 1) { bench.world.authority = () => { throw new DOMException("stopped", "AbortError"); }; throw new Error("gone"); }
+  };
+  await bench.at("2026-12-14T15:00:00.000Z");
+  bench.world.authority = () => {};
+  await bench.start();
+  assert.deepEqual([bench.works.size, bench.entries()], [0, [["task", "2026-12-14T15:00:00.000Z"]]], "its entry is still there");
+  await bench.at("2026-12-14T15:02:00.000Z");
+  assert.deepEqual([bench.works.size, new Set(requests).size, (await bench.item(task.id)).runs.length], [1, 1, 1]);
+});
+
+test("125-4b C-08 an operation the platform stopped part way is unknown, whatever its plugin is said to be", async t => {
+  const bench = await scheduleBench(t);
+  for (const code of ["actions.plugin_unavailable", "actions.provider_changed", "actions.plugin_disabled", "actions.cancelled"]) {
+    const { scheduleId } = await bench.schedule({ at: "2026-12-14T23:00:00+08:00" });
+    bench.world.operation = async () => { throw new ActionError(code, "Stopped", { text_key: "common.error.unavailable" }); };
+    await bench.at("2026-12-14T15:00:00.000Z");
+    assert.deepEqual([(await bench.item(scheduleId)).state, bench.inbox], ["review", []], code);
+    bench.set("2026-12-14T02:00:00.000Z");
+  }
 });
 
 test("125-4b turned off or changed just before its time, it is let go or carried out as it stands now", async t => {

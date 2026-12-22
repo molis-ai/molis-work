@@ -179,45 +179,59 @@ test("a plain interval goes on by itself past the times the Host was off for, wh
   for (const every_minutes of [0, 1.5, -5]) assert.throws(() => due.repeat(owner, "bad", { every_minutes, from: interval.from }), { code: "actions.input_invalid" });
 });
 
-test("a slow wake holds up only its own owner's next entry", async t => {
-  const home = mkdtempSync(join(tmpdir(), "due-registry-side-by-side-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const due = openDueRegistry(home), slow = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), woken: string[] = [], past = new Date(Date.now() - 1000).toISOString();
-  t.after(() => due.close());
-  for (const [install_id, entry_key] of [["feed", "slow"], ["feed", "after"], ["todo", "reminder"]] as const) due.register({ install_id, plugin_id: install_id, partition_id: "x" }, { entry_key, due_at: past });
-  const timer = new DueTimer(due, { wake: async entry => {
-    woken.push(entry.entry_key);
-    if (entry.entry_key === "reminder") reached.resolve();
-    if (entry.entry_key === "slow") await slow.promise;
-  } });
-  t.after(() => timer.close());
-  const round = timer.fire();
-  await reached.promise;
-  assert.ok(woken.includes("reminder") && woken.length === 2, woken.join());
-  slow.resolve();
-  await round;
-  assert.deepEqual([woken.length, due.next()], [3, null]);
+/** A registry in a Home of its own, a clock the test sets, and wakes named `slow…` that last until released. */
+function busyTimer(t: import("node:test").TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "due-registry-busy-")), clock = { now: "2026-12-14T01:00:00.000Z" }, now = () => new Date(clock.now);
+  const due = openDueRegistry(home, { now }), slow = Promise.withResolvers<void>(), woken: string[] = [], expired: string[] = [], failures: unknown[] = [];
+  const timer = new DueTimer(due, { now, expired: entries => { expired.push(...entries.map(entry => entry.entry_key)); }, failed: (entry, error) => { failures.push([entry?.entry_key ?? null, (error as Error).message]); },
+    wake: async entry => { woken.push(entry.entry_key); if (entry.entry_key.startsWith("slow")) await slow.promise; } });
+  t.after(async () => { slow.resolve(); await timer.close(); due.close(); rmSync(home, { recursive: true, force: true }); });
+  return { due, timer, clock, slow, woken, expired, failures,
+    add: (install_id: string, entry_key: string, due_at = clock.now) => due.register({ install_id, plugin_id: install_id, partition_id: "x" }, { entry_key, due_at }),
+    settled: () => new Promise(resolve => setImmediate(resolve)) };
+}
+
+test("a slow wake holds up only its own owner's next entries, never another owner's, whenever that one falls due", async t => {
+  const b = busyTimer(t);
+  b.add("schedule", "slow"); b.add("schedule", "after", "2026-12-14T01:02:00.000Z"); b.add("todo", "reminder", "2026-12-14T01:02:00.000Z");
+  const first = b.timer.fire();
+  await b.settled();
+  b.clock.now = "2026-12-14T01:02:00.000Z";
+  const second = b.timer.fire();
+  await b.settled();
+  assert.deepEqual(b.woken, ["slow", "reminder"]);
+  b.clock.now = "2026-12-14T01:09:00.000Z";
+  b.slow.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual([b.woken, b.expired, b.due.next()], [["slow", "reminder", "after"], [], null]);
 });
 
-test("what falls due while an owner is busy rings at once for the others; behind the busy one it waits its turn and is not missed", async t => {
-  const home = mkdtempSync(join(tmpdir(), "due-registry-busy-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  let now = new Date("2026-12-14T01:00:00.000Z");
-  const due = openDueRegistry(home, { now: () => now }), slow = Promise.withResolvers<void>(), woken: string[] = [], expired: string[] = [];
-  t.after(() => due.close());
-  const add = (install_id: string, entry_key: string, due_at: string) => due.register({ install_id, plugin_id: install_id, partition_id: "x" }, { entry_key, due_at });
-  add("schedule", "slow", "2026-12-14T01:00:00.000Z"); add("schedule", "after", "2026-12-14T01:02:00.000Z"); add("todo", "reminder", "2026-12-14T01:02:00.000Z");
-  const timer = new DueTimer(due, { now: () => now, expired: entries => { expired.push(...entries.map(entry => entry.entry_key)); },
-    wake: async entry => { woken.push(entry.entry_key); if (entry.entry_key === "slow") await slow.promise; } });
-  t.after(() => timer.close());
-  const first = timer.fire();
-  now = new Date("2026-12-14T01:02:00.000Z");
-  const second = timer.fire();
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(woken, ["slow", "reminder"]);
-  now = new Date("2026-12-14T01:15:00.000Z");
-  await timer.fire();
-  slow.resolve();
-  await Promise.all([first, second]);
-  assert.deepEqual([woken, expired, due.next()], [["slow", "reminder", "after"], [], null]);
+test("one whose turn comes past the grace is missed, not run late", async t => {
+  const b = busyTimer(t);
+  b.add("schedule", "slow"); b.add("schedule", "zz-after");
+  const round = b.timer.fire();
+  await b.settled();
+  b.clock.now = "2026-12-14T01:30:00.000Z";
+  b.slow.resolve();
+  await round;
+  await b.timer.fire();
+  assert.deepEqual([b.woken, b.expired, b.due.next()], [["slow"], ["zz-after"], null]);
+});
+
+test("a registry that cannot be read is said so and looked at again later; nothing is left unhandled", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const b = busyTimer(t);
+  b.add("todo", "reminder");
+  const read = t.mock.method(b.due, "dueNow", () => { throw new Error("database is locked"); });
+  b.timer.arm();
+  t.mock.timers.tick(1);
+  await b.settled();
+  assert.deepEqual([b.failures, b.woken], [[[null, "database is locked"]], []]);
+  read.mock.restore();
+  t.mock.timers.tick(59_000);
+  await b.settled();
+  assert.deepEqual(b.woken, [], "not at once");
+  t.mock.timers.tick(1_000);
+  await b.settled();
+  assert.deepEqual(b.woken, ["reminder"]);
 });

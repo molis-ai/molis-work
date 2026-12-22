@@ -6,7 +6,9 @@ import type { DueInterval, DueRepeat, RecurrenceTiming } from "@molis-ai/molis-w
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { canonicalJsonText, isTimeZone, nextRecurrenceTimes, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
-import { openHomeBlockDatabase, readSqliteKeysetPage, rollbackPreservingError, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import {
+  openHomeBlockDatabase, readSqliteKeysetPage, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult,
+} from "@molis-ai/molis-work-storage";
 
 export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
 
@@ -333,17 +335,7 @@ export class DueRegistry {
   close(): void { this.db.close(); }
 
   private write<T>(run: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      const value = run();
-      this.db.exec("COMMIT");
-      return value;
-    } catch (error) {
-      rollbackPreservingError(error, () => {
-        if (this.db.isTransaction) this.db.exec("ROLLBACK");
-      });
-      throw error;
-    }
+    return homeTransaction(this.db, run as () => HomeDatabaseResult<T>, "Due times");
   }
 }
 
@@ -365,10 +357,10 @@ const RETRY_FIRST_MS = 60_000, RETRY_MOST_MS = 30 * 60_000;
 /**
  * The one timer of the registry: armed for the earliest entry, it reads what is due, wakes each (plugin, partition) through `wake` (the
  * per-partition assembly's `acquire(..., "due")` in the Host), takes each off only once its wake succeeded, and arms itself again. One owner's
- * entries go one after another in time order; other owners' never wait for them, those that fall due meanwhile included. An entry whose turn
- * comes late because its own owner was busy was reached in time: it is still handed out, never passed over as missed. `arm()` is
- * called after every change to the registry. A wake that fails is told to `failed` and tried again later, the entry put off in this process
- * alone (doubling from a minute); a Host that stops before the wake finished finds the entry still there when it starts.
+ * entries go one after another in time order, so that what one wake cancels or moves is seen by the next; another owner's never wait for
+ * them, those that fall due meanwhile included. One whose turn comes past the grace is missed like any other. `arm()` is called after every
+ * change to the registry. A wake that fails is told to `failed` and tried again later, the entry put off in this process alone (doubling
+ * from a minute); a Host that stops before the wake finished finds the entry still there when it starts.
  */
 export class DueTimer {
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -382,7 +374,8 @@ export class DueTimer {
   constructor(private readonly registry: DueRegistry, private readonly options: {
     readonly wake: (entry: DueEntryRecord) => Promise<void>;
     readonly expired?: (entries: readonly DueExpiredRecord[]) => void;
-    readonly failed?: (entry: DueEntryRecord, error: unknown) => void;
+    /** A wake that failed; null when the registry itself could not be read. */
+    readonly failed?: (entry: DueEntryRecord | null, error: unknown) => void;
     readonly now?: () => Date;
   }) {}
 
@@ -400,9 +393,18 @@ export class DueTimer {
     for (const [key, entry] of this.putOff) if (!this.taken.has(key)) earliest = Math.min(earliest, entry.until);
     if (earliest === Infinity) return;
     const delay = Math.min(MAX_TIMER_MS, Math.max(0, earliest - this.now()));
+    this.look(delay);
+  }
+
+  private look(delay: number): void {
+    if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.fire();
+      // A registry that cannot be read now is looked at again later, not at once.
+      void this.fire().catch((error: unknown) => {
+        this.options.failed?.(null, error);
+        if (!this.closed) this.look(RETRY_FIRST_MS);
+      });
     }, delay);
     this.timer.unref?.();
   }
@@ -411,33 +413,34 @@ export class DueTimer {
   async fire(at?: Date): Promise<void> {
     if (this.closed) return this.drain();
     const now = at ?? new Date(this.now()), handed: Promise<void>[] = [];
-    try {
-      let cursor: string | null = null;
-      do {
-        const { due, expired, next_cursor }: ReturnType<DueRegistry["dueNow"]> = this.registry.dueNow({ cursor }, now, this.taken);
-        if (expired.length) {
-          try { this.options.expired?.(expired); } catch { /* An expired-entry listener never drops due wakeups. */ }
-        }
-        for (const entry of due) {
-          const off = this.putOff.get(dueKey(entry));
-          if (!off || off.until <= now.getTime()) handed.push(this.take(entry, now));
-        }
-        cursor = next_cursor;
-      } while (cursor !== null);
-    } finally { this.arm(); }
+    let cursor: string | null = null;
+    do {
+      const { due, expired, next_cursor }: ReturnType<DueRegistry["dueNow"]> = this.registry.dueNow({ cursor }, now, this.taken);
+      if (expired.length) {
+        try { this.options.expired?.(expired); } catch { /* An expired-entry listener never drops due wakeups. */ }
+      }
+      for (const entry of due) {
+        const off = this.putOff.get(dueKey(entry));
+        if (!off || off.until <= now.getTime()) handed.push(this.take(entry, now));
+      }
+      cursor = next_cursor;
+    } while (cursor !== null);
+    this.arm();
     await Promise.all(handed);
   }
 
   /** Hands an entry out once its owner has done with those before it. */
   private take(entry: DueEntryRecord, now: Date): Promise<void> {
-    const key = dueKey(entry), owner = JSON.stringify([entry.install_id, entry.partition_id]);
+    const key = dueKey(entry), owner = JSON.stringify([entry.install_id, entry.partition_id]), before = this.owners.get(owner) ?? Promise.resolve();
     this.taken.add(key);
-    const done = (this.owners.get(owner) ?? Promise.resolve()).then(() => this.hand(entry, now)).finally(() => {
+    const done = before.catch(() => undefined).then(() => this.hand(entry, now)).finally(() => {
       this.taken.delete(key);
       if (this.owners.get(owner) === done) this.owners.delete(owner);
       this.arm();
     });
     this.owners.set(owner, done);
+    // Heard by whoever called `fire`; when that already ended with an error of its own, it must not go unhandled.
+    done.catch(() => undefined);
     return done;
   }
 
@@ -446,6 +449,8 @@ export class DueTimer {
     if (this.closed) return;
     const key = dueKey(entry), off = this.putOff.get(key);
     if (!this.registry.stillDue(entry)) { this.putOff.delete(key); return; }
+    // It waited too long for its turn: the next look, right after this, notes it as missed.
+    if (entry.entry_key !== OVERVIEW_REFRESH_ENTRY_KEY && runIsMissed(entry.due_at, Math.max(now.getTime(), this.now()))) return;
     let woken = false;
     try {
       await this.options.wake(entry);

@@ -170,7 +170,7 @@ export interface PartitionPlatformServicesOptions {
    */
   readonly libraries?: (partitionId: string, installId?: string) => readonly OverviewLibrary[];
   readonly expired?: (entries: readonly DueExpiredRecord[]) => void;
-  readonly failed?: (entry: DueEntryRecord, error: unknown) => void;
+  readonly failed?: (entry: DueEntryRecord | null, error: unknown) => void;
   readonly now?: () => Date;
 }
 

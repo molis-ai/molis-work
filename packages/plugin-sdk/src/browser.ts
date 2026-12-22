@@ -784,10 +784,4 @@ export function readFileAsDataUrl(file: Blob): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
-/** Parse a 24-hour clock input (`9`, `930`, `9:30`, `09:30`, `9：30`, `9.30`) into `HH:MM`, or `null` when invalid. */
-export function parseClockTime(text: string): string | null {
-  const match = /^(\d{1,2})(?:[:：.]?(\d{2}))?$/u.exec(text.trim());
-  if (!match) return null;
-  const hours = Number(match[1]), minutes = Number(match[2] ?? 0);
-  return hours < 24 && minutes < 60 ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}` : null;
-}
+export { parseClockTime } from "./local-date.js";

@@ -1,4 +1,4 @@
-import { ActionError, pluginMayNameTextKey, requireSynchronous, RUN_MISSED_GRACE_MS, type ActionDefinition, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, pluginMayNameTextKey, requireSynchronous, RUN_MISSED_GRACE_MS, runIsMissed, type ActionDefinition, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type OverviewScheduledRunRow, type PluginDatabaseTransaction, type PluginDueDelivery, type PluginHostServices, type PluginInstallationView, type PluginNotificationInput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
@@ -14,11 +14,13 @@ export const authorityOf = (caller: { readonly signal?: AbortSignal; readonly ex
   signal: caller.execution_signal ?? caller.signal ?? new AbortController().signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => caller.assert_authority_current?.() });
 
 /**
- * Entries in the platform's due registry: `task:<id>` and `operation:<id>` for their own times; `run:<id>:<time>` for a task run now, should
- * its first try be cut off; `retry:<id>:<time>` for a run the person has tried again; and the platform's reserved refresh.
+ * Entries in the platform's due registry: `task:<id>` and `operation:<id>` for their own times; `run:<id>:<time>` to settle a task run now
+ * that was cut off; `retry:<id>:<time>` for a run the person has tried again; and the platform's reserved refresh.
  */
 type TimerKind = "task" | "operation";
 const keyOf = (kind: TimerKind, id: string): string => `${kind}:${id}`;
+/** What the platform says of a call that ended without its own answer: it, or the plugin that ran it, was stopped part way. */
+const CUT_OFF: ReadonlySet<string> = new Set(["actions.outcome_unknown", "actions.cancelled", "actions.plugin_unavailable", "actions.plugin_disabled", "actions.provider_changed"]);
 /** One minute, so that what is waited for has been dealt with by the time it is looked at. */
 const MARGIN_MS = 60_000;
 
@@ -49,6 +51,8 @@ export class ScheduleRuntime {
   readonly #running = new Map<string, AbortController>();
   /** Task runs whose conversation is being opened in this process, by id and time. */
   readonly #opening = new Set<string>();
+  /** What a "run now" had come to when its caller was gone and could write nothing more. */
+  readonly #cutOff = new Map<string, Parameters<typeof endRun>[3]>();
   /** When the platform is to wake Schedule should nothing else happen first; undefined until it was looked at. */
   #refreshAt: string | null | undefined;
 
@@ -91,8 +95,12 @@ export class ScheduleRuntime {
     const due = this.services.due!, item = kind === "task" ? getTask(this.db, id) : getOperation(this.db, id), key = keyOf(kind, id);
     // A rule is over when the registry says so: its last time may be due and not handed out yet.
     if (item?.repeat && item.enabled && !this.unknownIds().has(id)) due.repeat(key, item.repeat);
-    else if (item?.run_at && this.#waits(this.db, id, item, this.unknownIds())) due.register({ entry_key: key, due_at: item.run_at });
-    else due.cancel(key);
+    else if (item?.run_at && item.enabled) {
+      const run = getRun(this.db, id, item.run_at);
+      // Under way, its entry stays, so that one cut off is asked for again. Past the grace the registry itself notes it as missed.
+      if (run && run.state !== "starting") due.cancel(key);
+      else if (!runIsMissed(item.run_at, this.now())) due.register({ entry_key: key, due_at: item.run_at });
+    } else due.cancel(key);
     if (kind === "operation") for (const run of unfinishedRuns(this.db)) {
       if (run.timer_id === id && run.state === "retry") due.register({ entry_key: `retry:${id}:${run.due_at}`, due_at: run.started_at });
     }
@@ -133,7 +141,7 @@ export class ScheduleRuntime {
     if (entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) { this.#refreshAt = undefined; await this.reconcile(authority); return; }
     const [kind = "", id = "", ...rest] = entry.entry_key.split(":"), named = rest.join(":");
     if (kind === "task") await this.#openRun(id, entry.due_at, authority, "due");
-    else if (kind === "run") await this.#openRun(id, named, authority, "again");
+    else if (kind === "run") await this.#settleRun(id, named, authority);
     else await this.#runOperation(id, kind === "retry" ? named : entry.due_at, authority, kind === "retry");
   }
 
@@ -142,29 +150,42 @@ export class ScheduleRuntime {
   /** Carries out a task once now, beside its own times. */
   runNow(task: ScheduleTask, authority: ScheduleAuthority): Promise<void> { return this.#openRun(task.task_id, new Date(this.now()).toISOString(), authority, "now"); }
 
+  /** A "run now" that was cut off: what it had come to is written down. It is never asked for again: its caller may have called it off (C-09). */
+  async #settleRun(id: string, dueAt: string, authority: ScheduleAuthority): Promise<void> {
+    const run = JSON.stringify([id, dueAt]);
+    if (this.#opening.has(run)) throw new ActionError("actions.unavailable", "The run is still under way", { text_key: "common.error.unavailable" });
+    const end = this.#cutOff.get(run) ?? { state: "failed", problem: { text_key: "schedule.run.interrupted" } };
+    await this.write(authority, (tx, touched) => {
+      if (getRun(tx, id, dueAt)?.state === "starting") endRun(tx, id, dueAt, end, new Date(this.now()).toISOString());
+      touched("task", id);
+    });
+    this.#cutOff.delete(run);
+  }
+
   /**
-   * Opens this time's conversation. What it answers and how it ends are the conversation's; a time that could not open one says why. One cut
-   * off part way (the caller went, the Host stopped) is asked for again within the grace under the same request, which answers the
-   * conversation already opened, if there is one.
+   * Opens this time's conversation. What it answers and how it ends are the conversation's; a time that could not open one says why. One of
+   * the task's own times cut off part way (the Host stopped, the plugin started again) is asked for again within the grace under the same
+   * request, which answers the conversation already opened, if there is one.
    */
-  async #openRun(id: string, dueAt: string, authority: ScheduleAuthority, asked: "due" | "now" | "again"): Promise<void> {
-    const stamp = () => new Date(this.now()).toISOString(), run = JSON.stringify([id, dueAt]), again = `run:${id}:${dueAt}`;
+  async #openRun(id: string, dueAt: string, authority: ScheduleAuthority, asked: "due" | "now"): Promise<void> {
+    const stamp = () => new Date(this.now()).toISOString(), run = JSON.stringify([id, dueAt]), settle = `run:${id}:${dueAt}`;
     if (this.#opening.has(run)) return;
     this.#opening.add(run);
     try {
       const task = await this.write(authority, (tx, touched) => {
         const now = getTask(tx, id);
-        if (now && (asked !== "due" || (now.enabled && (now.run_at === null || now.run_at === dueAt)))
-          && ((asked !== "again" && beginRun(tx, id, dueAt, stamp())) || getRun(tx, id, dueAt)?.state === "starting")) return now;
+        if (now && (asked === "now" || (now.enabled && (now.run_at === null || now.run_at === dueAt)))
+          && (beginRun(tx, id, dueAt, stamp()) || getRun(tx, id, dueAt)?.state === "starting")) return now;
         touched("task", id);
         return null;
       });
       if (!task) return;
-      if (asked === "now") this.services.due!.register({ entry_key: again, due_at: new Date(this.now() + MARGIN_MS).toISOString() });
+      if (asked === "now") this.services.due!.register({ entry_key: settle, due_at: new Date(this.now() + MARGIN_MS).toISOString() });
       let end: Parameters<typeof endRun>[3];
       try {
         const { work_id } = await this.assistant(assistantScheduledActions.run, { request_id: `${id}:${dueAt}`, title: task.title, text: task.instructions, ...(task.subject ? { about: task.subject } : {}) }, authority);
         end = { state: "opened", work_id };
+        if (asked === "now") this.#cutOff.set(run, end);
       } catch (error) {
         authority.signal.throwIfAborted();
         authority.assertCurrent();
@@ -172,7 +193,7 @@ export class ScheduleRuntime {
         end = { state: "failed", ...(problem ? { problem } : {}) };
       }
       await this.write(authority, (tx, touched) => { touched("task", id); endRun(tx, id, dueAt, end, stamp()); });
-      if (asked === "now") this.services.due!.cancel(again);
+      if (asked === "now") { this.#cutOff.delete(run); this.services.due!.cancel(settle); }
     } finally { this.#opening.delete(run); }
   }
 
@@ -249,7 +270,7 @@ export class ScheduleRuntime {
         authority.signal.throwIfAborted();
         authority.assertCurrent();
         // Cut off part way (paused, cancelled, its plugin turned off or replaced) or a provider that cannot say: whether it took effect is not known, and it is never replayed on its own.
-        const unsure = own.signal.aborted || !provided() || (error instanceof ActionError && error.code === "actions.outcome_unknown");
+        const unsure = own.signal.aborted || !provided() || (error instanceof Error && error.name === "AbortError") || (error instanceof ActionError && CUT_OFF.has(error.code));
         const problem = problemOf(error);
         end = { state: unsure ? "unknown" : "failed", ...(problem ? { problem } : {}) };
       }

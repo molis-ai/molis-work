@@ -3,8 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type KnowledgeCardsRequest, type KnowledgeCardMatch, type KnowledgeCardRecord, type KnowledgeCardStorePort, type KnowledgeReadReceipt } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
-  normalizeSearchText, openSearchStoreDatabase, prepareFtsStatement, relatedQueryPlan, rollbackPreservingError, searchQueryPlan, searchTokens,
-  sqlPlaceholders, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult, type HomeTables,
+  normalizeSearchText, openSearchStoreDatabase, prepareFtsStatement, relatedQueryPlan, searchQueryPlan, searchTokens, sqlPlaceholders,
+  withHomeDatabase, withHomeTransaction, homeTransaction, type HomeDatabaseResult, type HomeTables,
 } from "@molis-ai/molis-work-storage";
 
 /**
@@ -73,10 +73,7 @@ export function openKnowledgeCards(options: { homeDirectory: string }): Knowledg
   const read = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T => withHomeDatabase<T>(home, KNOWLEDGE_HOME_TABLES, library => work(library.reader));
   const write = <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T => withHomeTransaction<T>(home, KNOWLEDGE_HOME_TABLES, work);
   const index = openSearchStoreDatabase(home, "knowledge card index");
-  const indexTransaction = <T>(run: () => T): T => {
-    index.exec("BEGIN IMMEDIATE");
-    try { const value = run(); index.exec("COMMIT"); return value; } catch (error) { rollbackPreservingError(error, () => index.exec("ROLLBACK")); throw error; }
-  };
+  const indexTransaction = <T>(run: () => T): T => homeTransaction(index, run as () => HomeDatabaseResult<T>, "Knowledge card index");
   try {
     index.exec(CARD_INDEX_SCHEMA);
     fillIndexWhenBehind(index, read, indexTransaction);

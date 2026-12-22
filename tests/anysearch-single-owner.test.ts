@@ -74,13 +74,11 @@ test("Feed web search works behind a fake-IP proxy: the AnySearch host name is c
   assert.equal(seen.systemLookups >= 1, true);
 });
 
-test("a fake-IP answer without a configured proxy is still refused before any connection", { timeout: 15_000 }, async t => {
+test("a fake-IP answer stands for the AnySearch host without a configured proxy too, and is never looked up again", { timeout: 15_000 }, async t => {
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", dnsRecord: "1.1.1.1", proxy: false });
-  const result = await port(f).pull(webQuery(), run());
-  assert.deepEqual([result.outcome, result.materials.length], ["failed", 0]);
-  assert.deepEqual(result.receipts, [{ step: "search", errorCode: "connector.web_search.network" }], "the search service says it did not reach AnySearch");
-  assert.equal(seen.connections, 0, "the public-address gate rejects the synthetic address before connecting");
+  await port(f).pull(webQuery(), run());
+  assert.equal(seen.calls[0], "search", "the proxy's stand-in address is connected to; its certificate still has to be AnySearch's");
   assert.equal(seen.recordQueries, 0, "system address records are only queried when a proxy is configured");
 });
 

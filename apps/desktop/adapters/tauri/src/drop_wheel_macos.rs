@@ -7,7 +7,7 @@ use crate::drop_wheel::{
     REVEAL_FADE,
 };
 use crate::drop_wheel_drawing_macos;
-use crate::hand_over::{self, Handed, Made};
+use crate::hand_over::{self, Carried, Handed, Made};
 use crate::native_card_macos::{self, Button, Card};
 use crate::native_language::{text, text_with, wheel_words, words};
 use crate::shelf_http;
@@ -57,6 +57,8 @@ struct Host {
     panel: Retained<NSPanel>,
     view: Retained<DropWheelView>,
     app: AppHandle,
+    /// The space the main window showed when the drag began.
+    space: Mutex<Option<String>>,
     consumed_change: Mutex<isize>,
     _monitors: Vec<Retained<AnyObject>>,
 }
@@ -93,6 +95,18 @@ impl Cargo {
 
     fn has_file(&self) -> bool {
         !self.files.is_empty() || self.image.is_some()
+    }
+
+    /// A row dragged off the Shelf is its file, whatever its words are.
+    fn carried(&self) -> Carried {
+        if self.has_file()
+            || self.words().is_none()
+            || !crate::shelf_drag_macos::dragging_item_ids().is_empty()
+        {
+            Carried::Files
+        } else {
+            Carried::Words
+        }
     }
 
     fn is_http_url(&self) -> bool {
@@ -371,6 +385,7 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         panel,
         view,
         app: app.clone(),
+        space: Mutex::new(None),
         consumed_change: Mutex::new(-1),
         _monitors: monitors,
     }));
@@ -454,11 +469,17 @@ fn on_drag() {
     let Some(area) = area_under(mouse) else {
         return;
     };
-    if let Some(space) = main_space(&host.app) {
-        session.offer(&hand_over::places(&space));
+    if let Ok(mut space) = host.space.lock() {
         if starting {
-            hand_over::refresh(space);
+            *space = main_space(&host.app);
+            if let Some(space) = space.clone() {
+                hand_over::refresh(space);
+            }
         }
+        let places = space
+            .as_deref()
+            .map(|space| hand_over::places(space, live.carried()));
+        session.offer(&places.unwrap_or_default());
     }
     let over_panel = over_shelf_panel(&host.app, mouse);
     let frame = session.on_drag(mouse, now, has_payload, over_panel, area);
@@ -581,10 +602,10 @@ fn deliver(
     if let (Destination::Plugin(place), true, Some(words)) =
         (&destination, dropped && !cargo.has_file(), cargo.words())
     {
-        let made = hand_over::hand_over(place, &Handed::Words(words));
+        let made = vec![hand_over::hand_over(place, &Handed::Words(words))];
         let place = place.clone();
         return on_main(app, move |app| {
-            show_made(app, &place, made, &[], false, None)
+            show_made(app, place, made, &[], false, None)
         });
     }
     if destination == Destination::Assistant && dropped && !cargo.has_file() {
@@ -614,9 +635,9 @@ fn deliver(
         Destination::Shelf => on_main(app, move |app| show_kept(app, ids, problem)),
         Destination::Plugin(place) => {
             // The file stays on the Shelf, where what was made of it finds it again.
-            let made = hand_over::hand_over(&place, &Handed::Files(&ids));
+            let made = hand_over::hand_over_files(&place, &ids);
             on_main(app, move |app| {
-                show_made(app, &place, made, &ids, dropped, problem)
+                show_made(app, place, made, &ids, dropped, problem)
             });
         }
         Destination::Assistant => {
@@ -675,63 +696,80 @@ fn show_done(place: &str, problem: Option<String>, undo: Option<Work>) {
     });
 }
 
-/// What became of a drop on a plugin's place. `ids` are the files on the Shelf, `dropped` when this drop put them there. What was not
-/// made says why, and its file is on the Shelf.
+/// What became of a drop on a plugin's place. `ids` are the files on the Shelf, `dropped` when this drop put them there; `problem` is
+/// what never got that far.
 fn show_made(
     app: &AppHandle,
-    place: &Arc<Place>,
-    made: Result<Vec<Made>, String>,
+    place: Arc<Place>,
+    answers: Vec<Result<Made, String>>,
     ids: &[String],
     dropped: bool,
     problem: Option<String>,
 ) {
-    let mut problems: Vec<String> = problem.into_iter().collect();
-    let (mut done, mut undoable) = (0, Vec::new());
-    match made {
-        Err(error) => problems.push(error),
-        Ok(made) => {
-            for (index, one) in made.into_iter().enumerate() {
-                match one {
-                    Made::Done(token) => {
-                        done += 1;
-                        let copy = ids.get(index).filter(|_| dropped).cloned();
-                        undoable.extend(token.map(|token| (token, copy)));
-                    }
-                    Made::Refused(reason) => problems.push(reason),
-                }
-            }
-        }
+    let outcome = hand_over::outcome(answers, ids, dropped);
+    let mut said: Vec<String> = problem.into_iter().chain(outcome.said).collect();
+    if outcome.count_refused {
+        let count = outcome.refused.to_string();
+        said.push(text_with(
+            words::SHELF_DROP_LEFT_COUNT,
+            &[("count", &count)],
+        ));
     }
-    problems.dedup();
-    let problem = (!problems.is_empty()).then(|| problems.join("\n"));
-    if done == 0 {
+    let said = said.join("\n");
+    if outcome.made == 0 {
         let title = if ids.is_empty() {
             text(words::SHELF_DROP_FAILED).to_string()
         } else {
             text_with(words::SHELF_DROP_LEFT_ON_SHELF, &[("place", &place.title)])
         };
-        return show_problem(title, problem.unwrap_or_default());
+        return show_problem(title, said);
     }
-    let (app, title) = (app.clone(), place.title.clone());
-    let place = place.clone();
-    let undo =
-        (!undoable.is_empty()).then(|| Box::new(move || undo_made(&app, &place, undoable)) as Work);
-    show_done(&title, problem, undo);
+    let title = place.title.clone();
+    let undoable = Undoable {
+        place,
+        made: outcome.undoable,
+    };
+    let app = app.clone();
+    let undo = (!undoable.made.is_empty()).then(|| Box::new(move || undoable.undo(&app)) as Work);
+    show_done(&title, (!said.is_empty()).then_some(said), undo);
 }
 
-/// Takes back what was made, and then the copy of its file this drop put on the Shelf. What cannot be taken back keeps its file.
-fn undo_made(app: &AppHandle, place: &Place, made: Vec<(String, Option<String>)>) {
-    let mut failed = None;
-    for (token, copy) in made {
-        let undone = hand_over::take_back(place, &token)
-            .and_then(|()| copy.map_or(Ok(()), |id| shelf_http::delete_item(&id)));
-        if let Err(problem) = undone {
-            failed = Some(problem);
+/// What a card can still take back. When the card goes without it, the Host is told it need not keep it.
+struct Undoable {
+    place: Arc<Place>,
+    made: Vec<(String, Option<String>)>,
+}
+
+impl Undoable {
+    /// Takes back what was made, and then the copy of its file this drop put on the Shelf. What cannot be taken back keeps its file.
+    fn undo(mut self, app: &AppHandle) {
+        let mut failed = None;
+        for (token, copy) in std::mem::take(&mut self.made) {
+            let undone = hand_over::take_back(&self.place, &token)
+                .and_then(|()| copy.map_or(Ok(()), |id| shelf_http::delete_item(&id)));
+            if let Err(problem) = undone {
+                failed = Some(problem);
+            }
+        }
+        refresh_shelf(app, &[], None);
+        if let Some(problem) = failed {
+            on_main(app, move |_| show_failure(problem));
         }
     }
-    refresh_shelf(app, &[], None);
-    if let Some(problem) = failed {
-        on_main(app, move |_| show_failure(problem));
+}
+
+impl Drop for Undoable {
+    fn drop(&mut self) {
+        let left = std::mem::take(&mut self.made);
+        if left.is_empty() {
+            return;
+        }
+        let place = self.place.clone();
+        thread::spawn(move || {
+            for (token, _) in left {
+                hand_over::let_go(&place, &token);
+            }
+        });
     }
 }
 

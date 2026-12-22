@@ -323,7 +323,7 @@ export interface FileContent {
   data: string;
   /** The preview is the start of a longer file. */
   truncated: boolean;
-  /** Its owner keeps it from plugins and AI (C-03): shown to the person, never handed on. */
+  /** Whether its owner keeps it from plugins and AI (C-03): shown to the person, never handed on. A file whose owner does not say is not handed on either. */
   sensitive?: boolean;
 }
 

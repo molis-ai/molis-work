@@ -583,7 +583,7 @@ pub(crate) fn post_json_with(
     body: &serde_json::Value,
     headers: &[(&str, &str)],
 ) -> Result<String, String> {
-    post_json_whole(path, body, headers, Duration::from_secs(30))
+    send_json("POST", path, body, headers, Duration::from_secs(30))
 }
 
 /// For an answer that may take the Host longer than the usual wait.
@@ -592,7 +592,11 @@ pub(crate) fn post_json_within(
     body: &serde_json::Value,
     total: Duration,
 ) -> Result<String, String> {
-    post_json_whole(path, body, &[], total)
+    send_json("POST", path, body, &[], total)
+}
+
+pub(crate) fn delete_json(path: &str, body: &serde_json::Value) -> Result<String, String> {
+    send_json("DELETE", path, body, &[], Duration::from_secs(10))
 }
 
 pub(crate) fn get_json(path: &str) -> Result<String, String> {
@@ -620,7 +624,8 @@ pub(crate) fn get_json(path: &str) -> Result<String, String> {
     )
 }
 
-fn post_json_whole(
+fn send_json(
+    method: &'static str,
     path: &str,
     body: &serde_json::Value,
     headers: &[(&str, &str)],
@@ -639,7 +644,7 @@ fn post_json_whole(
     all.extend_from_slice(headers);
     let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
     let head = loopback_http::Head {
-        method: "POST",
+        method,
         target: path,
         host: &host,
         origin: &origin,

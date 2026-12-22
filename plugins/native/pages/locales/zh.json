@@ -33,7 +33,7 @@
     "pages.intake.summary": "存为文档「{title}」",
     "pages.intake.document.verb": "存为文档",
     "pages.intake.document.title": "文档",
-    "pages.intake.file.hint": "存成一篇文档，放进这个项目",
+    "pages.intake.file.hint": "存成一篇文档，放进这里",
     "pages.folder.untitled": "未命名文件夹",
     "pages.error.sync-body-depth-limit": "文档嵌套过深",
     "pages.error.sync-body-invalid": "文档正文不合法",

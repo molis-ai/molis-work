@@ -32,7 +32,7 @@ export function preparePagesIntakeOffers(input: FragmentOffersInput): FragmentAc
     summary: tryUiText("pages.intake.summary", { title }) ?? `${verb}「${title}」`, editable: ["title"] }];
 }
 
-/** The text files the document reader goes by name for; other text (a page kept on the Shelf) is read as Markdown. */
+/** The text files the document reader goes by name for; any other text is Markdown only when it says so. */
 const NAMED_TEXT = /\.(?:md|markdown|txt|html?|csv)$/iu;
 
 /**
@@ -42,18 +42,18 @@ const NAMED_TEXT = /\.(?:md|markdown|txt|html?|csv)$/iu;
 export async function preparePagesFromFile({ fragment: { object, targets, file }, request_id }: FragmentOffersInput, read: (file: PagesImportFile) => Promise<PreparedPagesImport>): Promise<FragmentActionOffer[]> {
   const name = object.title?.trim();
   if (!name || !file) return [];
-  const offer = (title: string, body: PagesBody): FragmentActionOffer[] => [{ offer_id: PAGES_DOCUMENT_INTAKE, title: tryUiText("pages.intake.document.verb") ?? "存为文档",
-    action: { capability_id: "pages.create" }, input: { title, body, request_id }, editable: ["title"] }];
+  const offer = (title: string, body: PagesBody, notice = ""): FragmentActionOffer[] => [{ offer_id: PAGES_DOCUMENT_INTAKE, title: tryUiText("pages.intake.document.verb") ?? "存为文档",
+    action: { capability_id: "pages.create" }, input: { title, body, request_id }, editable: ["title"], ...(notice ? { notice } : {}) }];
   if (file.media_type.startsWith("image/")) {
     const src = safePagesImageSrc(`data:${file.media_type};base64,${file.bytes_base64 ?? ""}`);
     if (!src) throw pagesErrors.invalid("Picture is too large or of a kind a document cannot hold", { key: "pages.error.picture-refused", args: { name } });
     return offer(name, { type: "doc", content: [{ type: "image", attrs: { src, alt: name } }] });
   }
   const text = file.bytes_base64 === undefined;
-  const { documents } = await read({ name: text && !NAMED_TEXT.test(name) ? `${name}.md` : name,
+  const { documents, warnings } = await read({ name: text && !NAMED_TEXT.test(name) ? `${name}.${file.media_type === "text/markdown" ? "md" : "txt"}` : name,
     data: file.bytes_base64 ?? Buffer.from(targets.map(target => target.text).join("\n")).toString("base64") });
   const [document] = documents;
   if (documents.length > 1) throw pagesErrors.invalid("File holds more than one document", { key: "pages.error.file-several", args: { name, count: documents.length } });
   if (!document) throw pagesErrors.invalid("File has nothing to make a document from", { key: "pages.error.import-no-content", args: { name } });
-  return offer(document.title, document.body);
+  return offer(document.title, document.body, [...new Set([...warnings, ...document.warnings])].join("\n"));
 }

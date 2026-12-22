@@ -155,6 +155,10 @@ test("W1-04: a Manifest's declarations that refer to each other are checked toge
   assert.equal(manifestProblems(missing), `Action ${KEY} intake.prepare example.nothing is not a fragment offers query declared by this plugin (defineFragmentOffersAction)`);
   const missingFile = manifest([writing({ intake: intake({ accepts: [{ kind: "text" }, { kind: "file", hint: "收下", prepare: { capability_id: "example.nothing" } }] }), undo: { capability_id: "example.undo", input: { id: "id" } } }), reader, itemReader]);
   assert.match(manifestProblems(missingFile), /intake\.accepts file prepare example\.nothing is not a fragment offers query declared by this plugin/u);
+  const made = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
+  const misnamed = manifest([writing({ intake: intake({ accepts: [{ kind: "text" }, { kind: "file", hint: "收下", hint_text: { key: "someone-else.file.hint" }, prepare: { capability_id: "example.prepare" } }] }), output_schema: made, undo: { capability_id: "example.undo", input: { id: "id" } } }),
+    writing({ input_schema: made }, { capability_id: "example.undo" }), prepare, reader, itemReader]);
+  assert.match(manifestProblems(misnamed), /intake\.accepts\.file\.hint_text/u, "a hint nobody can read is refused like the entry's other words");
   const notQuery = manifest([writing({ attach: attach({ prepare: { capability_id: "example.create" } }) }), reader, itemReader]);
   assert.equal(manifestProblems(notQuery), `Action ${KEY} attach.prepare example.create is not a fragment offers query declared by this plugin (defineFragmentOffersAction)`);
   const plainQuery = manifest([writing({ intake: intake({ prepare: { capability_id: "example.plain" } }) }), { ...prepare, capability_id: "example.plain", action: { ...(prepare.action as unknown as Part), input_type: undefined, output_type: undefined } }, reader, itemReader]);

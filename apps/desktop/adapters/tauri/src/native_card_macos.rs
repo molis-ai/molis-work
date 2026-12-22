@@ -25,8 +25,11 @@ const ICON: f64 = 18.0;
 const MARGIN: f64 = 18.0;
 const CARD_GAP: f64 = 10.0;
 const APPEAR_SECONDS: f64 = 0.18;
-/// Long enough to read a line and press 撤销.
+/// Long enough to read a line and press 撤销; with a sentence to read as well, longer.
 const PASSING_SECONDS: f64 = 6.0;
+const PASSING_WITH_BODY_SECONDS: f64 = 10.0;
+/// A plugin or the Host may say more than a card holds; the buttons below it have to stay on screen.
+const BODY_LINES: isize = 10;
 
 type Press = Box<dyn FnOnce()>;
 
@@ -143,13 +146,18 @@ pub(crate) fn show(card: Card) {
         NSAnimationContext::runAnimationGroup(&changes);
     }
     if card.passing {
+        let passing_seconds = if card.body.is_empty() {
+            PASSING_SECONDS
+        } else {
+            PASSING_WITH_BODY_SECONDS
+        };
         // The run loop keeps the target until then; closing a card that is already gone does nothing.
         let _: () = unsafe {
             msg_send![
                 &target,
                 performSelector: sel!(expire:),
                 withObject: None::<&AnyObject>,
-                afterDelay: PASSING_SECONDS
+                afterDelay: passing_seconds
             ]
         };
     }
@@ -267,6 +275,10 @@ fn content(
     if !body.is_empty() {
         let sentence = label(mtm, body, &NSFont::systemFontOfSize(12.0));
         sentence.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        sentence.setMaximumNumberOfLines(BODY_LINES);
+        if let Some(cell) = sentence.cell() {
+            cell.setTruncatesLastVisibleLine(true);
+        }
         // A wrapping label insets its text by two points; its words line up with the icon and the buttons.
         let width = WIDTH - PAD_X * 2.0 + 4.0;
         let height = height_of(&sentence, width);

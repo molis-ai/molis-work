@@ -287,6 +287,8 @@ export interface FragmentActionOffer {
   readonly input: unknown;
   /** For an offer that writes (`record`): what it will do, in the person's words, shown before they confirm. */
   readonly summary?: string;
+  /** For a file, made at once with nothing to confirm first: what could not be carried over from it, said when it is done. */
+  readonly notice?: string;
   /** Top-level input fields the person may change before confirming. */
   readonly editable?: readonly string[];
   /** Values the fragment could not supply; the person answers these before it can run. */
@@ -354,6 +356,7 @@ export const FRAGMENT_OFFERS_OUTPUT_SCHEMA = {
           action: ACTION_REFERENCE_SCHEMA,
           input: {},
           summary: { type: "string" },
+          notice: { type: "string" },
           editable: { type: "array", items: fragmentId },
           missing: { type: "array", items: { type: "object", properties: { field: fragmentId, question: { type: "string", minLength: 1 } }, required: ["field", "question"] } },
         },

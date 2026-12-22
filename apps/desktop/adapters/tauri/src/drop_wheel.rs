@@ -48,7 +48,7 @@ pub struct Area {
 }
 
 /// A plugin's entry that takes a file, in the space it was offered for (`hand_over`).
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
     /// The route prefix of that space.
     pub space: String,
@@ -57,6 +57,7 @@ pub struct Place {
     pub intake_id: String,
     /// The plugin's words, in the language the app shows.
     pub title: String,
+    /// What letting go there does with what is being dragged.
     pub hint: String,
 }
 

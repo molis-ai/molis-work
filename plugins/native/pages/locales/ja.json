@@ -33,7 +33,7 @@
     "pages.intake.summary": "「{title}」として保存",
     "pages.intake.document.verb": "ドキュメントとして保存",
     "pages.intake.document.title": "ドキュメント",
-    "pages.intake.file.hint": "このプロジェクトのドキュメントとして保存",
+    "pages.intake.file.hint": "ここにドキュメントとして保存",
     "pages.folder.untitled": "無題のフォルダー",
     "pages.error.sync-body-depth-limit": "文書の内容の入れ子が深すぎます。",
     "pages.error.sync-body-invalid": "文書の本文が無効です。",

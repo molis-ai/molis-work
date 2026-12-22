@@ -300,15 +300,20 @@ export function readEntry(body: Record<string, unknown>): { readonly capability_
     intake_id: readString(body.intake_id, "intake_id") };
 }
 
-/** What the entry's provider computes without a model, from a passage or from a file: the offer named like the entry, of the `prepare` query declared for that. */
-export async function offerFor(view: ActionView, views: readonly ActionView[], actions: ContextualDirectory, input: FragmentOffersInput): Promise<FragmentActionOffer | undefined> {
+/** The `prepare` query an entry declares for a passage or for a file, while its provider offers it. */
+export function prepareQuery(view: ActionView, views: readonly ActionView[], material: "text" | "file"): ActionView | undefined {
   const { intake } = view.action;
-  const reference = intake && !isDeliveredIntake(intake) ? (input.fragment.file ? intakeMaterial(intake, "file")?.prepare : intake.prepare) : undefined;
-  const query = reference && views.find(item => item.provider.provider_id === view.provider.provider_id && item.capability_id === reference.capability_id
+  const reference = intake && !isDeliveredIntake(intake) ? (material === "file" ? intakeMaterial(intake, "file")?.prepare : intake.prepare) : undefined;
+  return reference && views.find(item => item.provider.provider_id === view.provider.provider_id && item.capability_id === reference.capability_id
     && item.operation === "query" && item.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE && item.availability.available);
+}
+
+/** What the entry's provider computes without a model, from a passage or from a file: the offer of that query which is named like the entry. */
+export async function offerFor(view: ActionView, views: readonly ActionView[], actions: ContextualDirectory, input: FragmentOffersInput): Promise<FragmentActionOffer | undefined> {
+  const query = prepareQuery(view, views, input.fragment.file ? "file" : "text");
   if (!query) return undefined;
   const { offers } = await actions.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id }, input) as { offers: readonly FragmentActionOffer[] };
-  return offers.find(item => item.offer_id === intake!.intake_id && item.action.capability_id === view.capability_id
+  return offers.find(item => item.offer_id === view.action.intake!.intake_id && item.action.capability_id === view.capability_id
     && (!item.action.provider_id || item.action.provider_id === view.provider.provider_id));
 }
 

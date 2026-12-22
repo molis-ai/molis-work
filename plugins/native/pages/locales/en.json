@@ -33,7 +33,7 @@
     "pages.intake.summary": "Save as “{title}”",
     "pages.intake.document.verb": "Save as a document",
     "pages.intake.document.title": "Document",
-    "pages.intake.file.hint": "Saved as a document in this project",
+    "pages.intake.file.hint": "Saved here as a document",
     "pages.folder.untitled": "Untitled folder",
     "pages.error.sync-body-depth-limit": "The document content is nested too deeply.",
     "pages.error.sync-body-invalid": "The document body is invalid.",

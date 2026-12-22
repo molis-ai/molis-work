@@ -219,6 +219,8 @@
     "dataset.total.label-all": "Whole table · {count}",
     "dataset.view.aria": "Table view",
     "dataset.cap.content-append.title": "Add rows to an existing table",
-    "dataset.cap.content-append.description": "Adds rows handed over by another plugin to the end of a table. Columns with the same name are matched, missing ones are added, and each record is added once."
+    "dataset.cap.content-append.description": "Adds rows handed over by another plugin to the end of a table. Columns with the same name are matched, missing ones are added, and each record is added once.",
+    "dataset.cap.content-summary.title": "Give a table’s totals to other plugins",
+    "dataset.cap.content-summary.description": "Groups by one column, counts the rows and adds up the number columns. Calculated exactly in code, without a model. Charts can read their figures this way."
   }
 }

@@ -3,8 +3,8 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
-import { MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
 
 async function fixture(t: TestContext) {
   const directory = await fs.mkdtemp(join(tmpdir(), "molis-work-uninstall-inspection-"));
@@ -13,16 +13,16 @@ async function fixture(t: TestContext) {
   await fs.mkdir(home);
   const kept = join(home, "kept.txt");
   await fs.writeFile(kept, "keep this content\n");
-  const service = new MolisWorkUninstallService({
+  const service = hostInstaller.uninstall({
     homeDirectory: home,
     projects: {
       inspect: async () => ({ projects: [], conflict: null }),
     },
-    runtimeIntegrationService: new RuntimeIntegrationService({
+    runtimeIntegrationService: hostInstaller.runtimeIntegrations({
       homeDirectory: home, userHomeDirectory: directory,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
     }),
-    webServiceManager: new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" }),
+    webServiceManager: hostInstaller.webService({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" }),
   });
   const unchanged = async () => {
     assert.equal(await fs.readFile(kept, "utf8"), "keep this content\n");

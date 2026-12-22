@@ -1,14 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { cliText } from "../cli-protocol.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, homeSqlitePath, type StorageOwner } from "@molis-ai/molis-work-storage";
-import { lstatOrNull } from "../directory-access.js";
-import { prepareMemoryForInstall } from "../memory/memory-plugin-scene.js";
-import { resolveConfiguredHome } from "../product-home.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, lstatOrNull } from "@molis-ai/molis-work-host-base";
 import { installerErrors } from "./errors.js";
 import {
   ensureDirectory,
@@ -34,6 +30,7 @@ import {
 } from "./home-contract.js";
 import { beginRefresh, createRelease, inspectRelease, promoteRelease, recoverRefresh, removeInstallLeftovers, rollbackPromotedRelease } from "./home-release.js";
 import { inspectSource, safeReleaseName } from "./home-source.js";
+import type { InstallerHost } from "./installer-host.js";
 
 /** One writer for the program, independent of the running Host's data owner. */
 async function withInstallWriter<T>(home: string, operation: (writer: StorageOwner) => Promise<T>): Promise<T> {
@@ -52,25 +49,25 @@ async function withInstallWriter<T>(home: string, operation: (writer: StorageOwn
   finally { writer.release(); }
 }
 
-function prepareFirstRun(home: string, writer: StorageOwner, previous: Awaited<ReturnType<typeof readInstalledRelease>>) {
+function prepareFirstRun(host: InstallerHost, home: string, writer: StorageOwner, previous: Awaited<ReturnType<typeof readInstalledRelease>>) {
   const embedded = previous?.release.node_runtime === "embedded" ? previous.installation : null;
-  return prepareMemoryForInstall(home, entries => isUninitializedInstall(home, embedded, writer, entries));
+  return host.prepareMemory(home, entries => isUninitializedInstall(home, embedded, writer, entries));
 }
 
 /** Build selection cannot determine whether the first Home was initialized. */
-export async function prepareDesktopHome(home: string): Promise<void> {
+export async function prepareDesktopHome(host: InstallerHost, home: string): Promise<void> {
   if (await lstatOrNull(homeSqlitePath(home, MEMORY_LEDGER_STORE))) return;
   await withInstallWriter(home, async writer => {
-    prepareFirstRun(home, writer, await readInstalledRelease(home));
+    prepareFirstRun(host, home, writer, await readInstalledRelease(home));
   });
 }
 
 /** Installs App-owned files and initializes a new Home's memory prefs; external Runtime configuration is separate. */
-export async function installMolisWorkHome(options: MolisWorkHomeInstallOptions): Promise<MolisWorkHomeInstallResult> {
-  const homeDirectory = resolveConfiguredHome(options.homeDirectory);
+export async function installMolisWorkHome(host: InstallerHost, options: MolisWorkHomeInstallOptions): Promise<MolisWorkHomeInstallResult> {
+  const homeDirectory = host.resolveHome(options.homeDirectory);
   const sourceDirectory = path.resolve(options.sourceDirectory);
   const source = await inspectSource(sourceDirectory, options.version);
-  return withInstallWriter(homeDirectory, writer => installProgram(homeDirectory, writer, source, options));
+  return withInstallWriter(homeDirectory, writer => installProgram(host, homeDirectory, writer, source, options));
 }
 
 async function syncLaunchersAndManifest(
@@ -129,7 +126,7 @@ async function removeObsoleteSelections(configDirectory: string, removedPaths: s
 }
 
 async function installProgram(
-  homeDirectory: string, writer: StorageOwner, source: InspectedSource, options: MolisWorkHomeInstallOptions,
+  host: InstallerHost, homeDirectory: string, writer: StorageOwner, source: InspectedSource, options: MolisWorkHomeInstallOptions,
 ): Promise<MolisWorkHomeInstallResult> {
   const releaseName = safeReleaseName(source.version);
   const releasesDirectory = path.join(homeDirectory, "releases");
@@ -155,7 +152,7 @@ async function installProgram(
   let refreshing = false;
 
   try {
-    const initializedMemory = prepareFirstRun(homeDirectory, writer, previous);
+    const initializedMemory = prepareFirstRun(host, homeDirectory, writer, previous);
     await Promise.all([releasesDirectory, configDirectory, binDirectory, projectDirectory, logsDirectory].map(ensureDirectory));
     if (initializedMemory) writtenPaths.push(homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE));
 
@@ -205,9 +202,9 @@ async function installProgram(
       launchers,
       next_steps: {
         message: [
-          installText("workbench.cli.install-next"),
-          ...(initializedMemory ? [installText("workbench.cli.install-next-memory")] : []),
-          ...(status === "unchanged" ? [] : [installText("workbench.cli.install-next-service")]),
+          installText(host, "workbench.cli.install-next"),
+          ...(initializedMemory ? [installText(host, "workbench.cli.install-next-memory")] : []),
+          ...(status === "unchanged" ? [] : [installText(host, "workbench.cli.install-next-service")]),
         ].join("\n"),
         web_command: [launchers.web, "--home", homeDirectory],
         service_install_command: [launchers.cli, "service", "install", "--home", homeDirectory, "--confirm"],
@@ -224,8 +221,8 @@ async function installProgram(
 }
 
 /** A direct Host invocation has no CLI reader installed. */
-function installText(key: string): string {
-  const text = cliText(key);
+function installText(host: InstallerHost, key: string): string {
+  const text = host.commandText(key);
   return text === key ? readWorkbenchText(key) : text;
 }
 

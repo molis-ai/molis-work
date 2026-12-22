@@ -20,7 +20,7 @@ import {
   exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, isVettingCurrent, plain, probeGit, recheckVcsPlace,
   resolveVcsPlace, reusableVetting, topLevelOnlyVetting, vcsEnvironment, vetPlace, withVettingEffect,
 } from "./plugin-vcs-process.js";
-import { credentialPathForbidden, refusedPluginWorkspacePath, workspacePathForbidden } from "./workspace-path-permission.js";
+import { credentialPathForbidden } from "./workspace-path-permission.js";
 
 /** The presets the plugin may name; it never writes configuration itself. */
 function presetsOf(value: unknown): { hooks: boolean; filters: boolean; pinned: string | undefined } {
@@ -306,12 +306,6 @@ export async function readVcsFile(core: VcsRuntimeCore, call: VcsCall, input: un
   if (typeof file !== "string" || !validRepoPath(file)) throw vcsErrors.path_invalid("Invalid repository-relative path", { key: "workbench.plugin-vcs.error.repository-path" });
   if (isCredentialPlaceFile(place, file)) {
     throw credentialPathForbidden("workbench.agent-host.error.folder-unauthorized");
-  }
-  if (core.options.home && place.workspace_id && call.project_id) {
-    const refused = refusedPluginWorkspacePath(core.options.home, {
-      pluginUuid: core.options.plugin_id, projectId: call.project_id, workspaceId: place.workspace_id, resourcePath: path.join(place.root, file),
-    });
-    if (refused) throw workspacePathForbidden(refused, "workbench.agent-host.error.folder-unauthorized");
   }
   await core.gate(call);
   return Object.freeze(await readPlaceFile(place.root, file, maxBytes));

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { promises as fs, type Stats } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,17 +7,10 @@ import { promisify } from "node:util";
 import type { ActionError, ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkWebServiceDetection, MolisWorkWebServiceState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { escapeHtml, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { actionGatewayHomeId } from "../action-gateway.js";
-import { readTextOrNull } from "../directory-access.js";
-import { HOST_PORT_SPAN, readHostEndpoint, selectAvailableHostPort } from "../host-endpoint.js";
-import { resolveConfiguredHome } from "../product-home.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "../web-control-token.js";
+import { readWorkbenchText, readTextOrNull } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors, unboundConfirmation, type ConfirmationAuthority } from "./errors.js";
-
-export type { MolisWorkWebServiceState, MolisWorkWebServiceDetection };
+import type { InstallerHost } from "./installer-host.js";
 
 // ── Web service LaunchAgent contract ─────────────────────────────────────────
 
@@ -102,9 +95,11 @@ export class WebServiceEnvironment {
   readonly healthCheck: NonNullable<MolisWorkWebServiceManagerOptions["healthCheck"]>;
   readonly portCheck: NonNullable<MolisWorkWebServiceManagerOptions["portCheck"]>;
   readonly transitionDelayMilliseconds: number;
+  /** What a message says when another program holds every port of the web entry. */
+  readonly portsBusy: ActionErrorText;
 
-  constructor(options: MolisWorkWebServiceManagerOptions = {}) {
-    this.homeDirectory = resolveConfiguredHome(options.homeDirectory);
+  constructor(host: InstallerHost, options: MolisWorkWebServiceManagerOptions = {}) {
+    this.homeDirectory = host.resolveHome(options.homeDirectory);
     this.userHomeDirectory = path.resolve(
       options.userHomeDirectory
         ?? (options.homeDirectory || process.env.MOLIS_WORK_HOME ? path.dirname(this.homeDirectory) : os.homedir()),
@@ -117,8 +112,9 @@ export class WebServiceEnvironment {
     this.stdoutLog = path.join(this.homeDirectory, "logs", "web-service.log");
     this.stderrLog = path.join(this.homeDirectory, "logs", "web-service.error.log");
     this.runCommand = options.runCommand ?? runCommand;
-    this.healthCheck = options.healthCheck ?? (expectedProcessId => molisWorkWebHealthCheck(this.homeDirectory, expectedProcessId));
-    this.portCheck = options.portCheck ?? molisWorkWebPortCheck;
+    this.healthCheck = options.healthCheck ?? (expectedProcessId => host.webHealthy(this.homeDirectory, expectedProcessId));
+    this.portCheck = options.portCheck ?? (() => host.webPortsBusy());
+    this.portsBusy = { key: "workbench.installer.error.ports-busy", args: { ports: host.webPortSpan } };
     this.transitionDelayMilliseconds = Math.max(0, options.transitionDelayMilliseconds ?? 250);
   }
 
@@ -191,34 +187,6 @@ async function runCommand(file: string, args: string[]): Promise<{ code: number;
   }
 }
 
-async function molisWorkWebHealthCheck(homeDirectory: string, expectedProcessId?: number): Promise<boolean> {
-  try {
-    const token = (await fs.readFile(path.join(homeDirectory, WEB_CONTROL_TOKEN_RELATIVE_PATH), "utf8")).trim();
-    if (token.length < 32 || token.length > 512 || /[\r\n\0]/.test(token)) return false;
-    const port = readHostEndpoint(homeDirectory)?.port ?? DEFAULT_HOST_PORT;
-    const challenge = randomBytes(32).toString("base64url");
-    const response = await fetch(`${loopbackOrigin(port)}/health?challenge=${challenge}`, {
-      headers: { accept: "application/json", "x-molis-work-home-id": actionGatewayHomeId(homeDirectory) },
-      redirect: "error",
-      signal: AbortSignal.timeout(1_000),
-    });
-    if (response.status !== 200) return false;
-    const proof = response.headers.get("x-molis-work-proof");
-    if (!proof || !/^[A-Za-z0-9_-]{43}$/.test(proof)) return false;
-    const raw = Buffer.from(await response.arrayBuffer());
-    if (raw.length > 4096) return false;
-    const expected = webHealthProof(token, challenge, raw);
-    const supplied = Buffer.from(proof, "base64url");
-    if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return false;
-    const body = JSON.parse(raw.toString("utf8")) as { status?: unknown; process_id?: unknown; service_process_id?: unknown };
-    return body.status === "ok" && (expectedProcessId == null || (body.service_process_id ?? body.process_id) === expectedProcessId);
-  } catch { return false; }
-}
-
-async function molisWorkWebPortCheck(): Promise<boolean> {
-  return (await selectAvailableHostPort()) === null;
-}
-
 const commandWords = {
   start: "workbench.installer.error.service-start-failed",
   stop: "workbench.installer.error.service-stop-failed",
@@ -266,8 +234,6 @@ export async function writeServiceFileAtomic(filePath: string, content: string, 
 
 // ── LaunchAgent service detection ────────────────────────────────────────────
 
-export const servicePortsBusy = { key: "workbench.installer.error.ports-busy", args: { ports: HOST_PORT_SPAN } };
-
 export async function detectWebService(environment: WebServiceEnvironment) {
   const command = environment.command();
   if (environment.platform !== "darwin") {
@@ -287,7 +253,7 @@ export async function detectWebService(environment: WebServiceEnvironment) {
         ? environment.detection("needs_repair", true, true, false, command, { key: "workbench.installer.error.service-config-missing" })
         : environment.detection("unavailable", true, true, false, command, { key: "workbench.installer.error.service-files-missing" });
     }
-    if (await environment.portCheck()) return environment.detection("conflict", true, false, false, command, servicePortsBusy);
+    if (await environment.portCheck()) return environment.detection("conflict", true, false, false, command, environment.portsBusy);
     return launcherAvailable
       ? environment.detection("absent", true, false, false, command, { key: "workbench.installer.service-absent" })
       : environment.detection("unavailable", true, false, false, command, { key: "workbench.installer.error.repair-installation" });
@@ -300,15 +266,15 @@ export async function detectWebService(environment: WebServiceEnvironment) {
   const healthyOwnedInstance = processId != null && await environment.healthCheck(processId);
   if (!launcherAvailable) return environment.detection("unavailable", true, true, running, command, { key: "workbench.installer.error.service-files-missing" });
   if (plist !== environment.plistSource()) {
-    if (!healthyOwnedInstance && await environment.portCheck()) return environment.detection("conflict", true, true, running, command, servicePortsBusy);
+    if (!healthyOwnedInstance && await environment.portCheck()) return environment.detection("conflict", true, true, running, command, environment.portsBusy);
     return environment.detection("needs_repair", true, true, running, command, { key: "workbench.installer.error.service-repair" });
   }
   if (!running) {
-    if (await environment.portCheck()) return environment.detection("conflict", true, true, false, command, servicePortsBusy);
+    if (await environment.portCheck()) return environment.detection("conflict", true, true, false, command, environment.portsBusy);
     return environment.detection("stopped", true, true, false, command, status.code === 0
       ? { key: "workbench.installer.error.service-not-running" } : { key: "workbench.installer.service-stopped" });
   }
-  if (!healthyOwnedInstance && await environment.portCheck()) return environment.detection("conflict", true, true, true, command, servicePortsBusy);
+  if (!healthyOwnedInstance && await environment.portCheck()) return environment.detection("conflict", true, true, true, command, environment.portsBusy);
   return healthyOwnedInstance
     ? environment.detection("running", true, true, true, command, { key: "workbench.installer.service-running" })
     : environment.detection("unhealthy", true, true, true, command, { key: "workbench.installer.error.service-unhealthy" });

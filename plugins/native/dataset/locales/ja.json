@@ -211,6 +211,8 @@
     "dataset.total.label-all": "表全体 · {count}",
     "dataset.view.aria": "表示方法",
     "dataset.cap.content-append.title": "既存の表に行を追加",
-    "dataset.cap.content-append.description": "ほかのプラグインから渡された行を指定した表の末尾に追加します。同じ名前の列は対応付け、足りない列は追加し、同じ記録は一度だけ加えます。"
+    "dataset.cap.content-append.description": "ほかのプラグインから渡された行を指定した表の末尾に追加します。同じ名前の列は対応付け、足りない列は追加し、同じ記録は一度だけ加えます。",
+    "dataset.cap.content-summary.title": "データ表の集計をほかのプラグインに渡す",
+    "dataset.cap.content-summary.description": "1つの列でまとめて行数を数え、数値の列を合計します。モデルを使わず正確に計算します。グラフの数値にも使えます。"
   }
 }

@@ -3,7 +3,7 @@ import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform
 import { compareTupleKeys, createDirectoryState, isAbort, pluginRequest, requiredQuery, textCell, type DirectoryState } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import type { PptRecord, PptSlide } from "../contract.js";
+import type { PptChartState, PptImage, PptRecord, PptSlide } from "../contract.js";
 import { DEFAULT_PAGE_SIZE } from "../outline-helpers.js";
 
 const uiText = globalThis.t;
@@ -44,6 +44,8 @@ export interface Elements {
   readonly slideTitle: HTMLInputElement;
   readonly slideBullets: HTMLTextAreaElement;
   readonly slideNotes: HTMLTextAreaElement;
+  /** The picture and the chart of the slide being written. */
+  readonly visualsEl: HTMLElement;
   readonly previewEl: HTMLElement;
   readonly note: HTMLElement | null;
   readonly confirmDialog: HTMLDialogElement | null;
@@ -87,6 +89,8 @@ export interface PptState {
   saveNote: boolean;
   aiAvailable: boolean;
   aiUnavailableReason: string;
+  /** How each chart compares with its table, by slide; a slide not in it is still being asked about. */
+  chartStates: ReadonlyMap<string, PptChartState>;
   editorSeq: number;
   outlineMode: OutlineMode;
   outlineKind: OutlineKind;
@@ -143,6 +147,15 @@ export interface PptPage {
   unsaved(): boolean;
   save(): Promise<Ppt | null>;
   queueSave(): void;
+  /** Changes the deck by something other than typing: what is typed is stored first, and no save goes out beside it. */
+  change(run: (deckUrl: string) => Promise<{ presentation: Ppt }>): Promise<void>;
+  // Installed by the visuals part.
+  paintVisuals(slide: Slide | undefined): void;
+  /** A picture's address once its bytes are here; until then nothing, and the page is drawn again when they are. */
+  pictureUrl(record: Ppt, image: PptImage): string;
+  /** Waits for every picture of a deck, for what is drawn once and not again. */
+  picturesReady(record: Ppt): Promise<void>;
+  checkCharts(): Promise<void>;
   // Installed by the outline part.
   openOutline(): void;
   paintOutlineModes(): void;
@@ -210,6 +223,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
     slideTitle: required(bench, "[data-ppt-slide-title]"),
     slideBullets: required(bench, "[data-ppt-slide-bullets]"),
     slideNotes: required(bench, "[data-ppt-slide-notes]"),
+    visualsEl: required(bench, "[data-ppt-visuals]"),
     previewEl: required(bench, "[data-ppt-preview]"),
     note: optional("[data-ppt-note]"),
     confirmDialog: optional("[data-ppt-confirm]"),
@@ -220,7 +234,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
 
 const initialState = (): PptState => ({
   directory: createDirectory(), selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, removedId: null, autosave: null, saveNote: false,
-  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, outlineMode: "local", outlineKind: "text", outline: null,
+  aiAvailable: false, aiUnavailableReason: "", chartStates: new Map(), editorSeq: 0, outlineMode: "local", outlineKind: "text", outline: null,
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`PPT page: ${name} is not installed`); };
@@ -273,7 +287,8 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
     renderSlideList: notInstalled("renderSlideList"), syncSlideLabel: notInstalled("syncSlideLabel"), fillSlideFields: notInstalled("fillSlideFields"),
     renderList: notInstalled("renderList"), markSelected: notInstalled("markSelected"), remember: notInstalled("remember"),
     loadList: notInstalled("loadList"), refresh: notInstalled("refresh"), listFailed: notInstalled("listFailed"),
-    fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), unsaved: notInstalled("unsaved"), save: notInstalled("save"), queueSave: notInstalled("queueSave"),
+    fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), unsaved: notInstalled("unsaved"), save: notInstalled("save"), queueSave: notInstalled("queueSave"), change: notInstalled("change"),
+    paintVisuals: notInstalled("paintVisuals"), pictureUrl: notInstalled("pictureUrl"), picturesReady: notInstalled("picturesReady"), checkCharts: notInstalled("checkCharts"),
     openOutline: notInstalled("openOutline"), paintOutlineModes: notInstalled("paintOutlineModes"), refreshOutlineSource: notInstalled("refreshOutlineSource"),
     present: notInstalled("present"), printDeck: notInstalled("printDeck"),
   };

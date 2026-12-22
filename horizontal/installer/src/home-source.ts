@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { lstatOrNull } from "../directory-access.js";
+import { lstatOrNull } from "@molis-ai/molis-work-host-base";
 import { installerErrors } from "./errors.js";
 import { readJsonIfPresent, readText as readSourceFile, REQUIRED_RELEASE_SKILL_FILES, type InspectedSource, type RuntimeDependencyPackage } from "./home-contract.js";
 

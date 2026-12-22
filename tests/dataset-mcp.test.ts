@@ -60,7 +60,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   assert.deepEqual((tools!.result as { tools: Array<{ name: string }> }).tools.map(item => item.name).filter(name => name.startsWith("dataset.")).sort(),
     ["list", "get", "create", "update", "edit", "rows.list", "rows.append", "summary", "delete", "columns.add", "columns.ai", "import", "export", "versions", "snapshot", "rollback", "promote", "artifacts.pin", "search.entries", "subject.read",
       // The shared workflow content station (other work hands CSV in, reads the table out).
-      "content.list", "content.read", "content.receive", "content.create", "content.append"].map(name => tool(name)).sort());
+      "content.list", "content.read", "content.receive", "content.create", "content.append", "content.summary"].map(name => tool(name)).sort());
   const restricted = await call(reader, "list");
   assert.equal(restricted.ai_available, false);
   assert.equal(restricted.ai_unavailable_reason, "actions.forbidden");

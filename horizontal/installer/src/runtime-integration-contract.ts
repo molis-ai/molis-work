@@ -1,13 +1,11 @@
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
-import type { McpLauncherValidationContext } from "@molis-ai/molis-work-app-mcp";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SUPPORTED_RUNTIME_IDS, type RuntimeConnectionState, type RuntimeIntegrationDetection, type SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { SUPPORTED_RUNTIME_IDS, type SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createLazyFileSecretStore, readExistingSecret, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { installerErrors, writeAtomic } from "./errors.js";
-
-export { SUPPORTED_RUNTIME_IDS, type SupportedRuntimeId, type RuntimeConnectionState, type RuntimeIntegrationDetection };
+import type { LauncherValidationContext } from "./installer-host.js";
 
 export const INTEGRATION_OWNER = "molis-work-runtime-integration-v1";
 
@@ -69,7 +67,7 @@ export function integrationResult(status: RuntimeIntegrationResultStatus, runtim
   return { status, runtime_id: runtimeId, plan_id: planId, backup_path: backupPath, receipt_path: receiptPath, message };
 }
 
-export interface RuntimeIntegrationValidationContext extends McpLauncherValidationContext {
+export interface RuntimeIntegrationValidationContext extends LauncherValidationContext {
   runtime_id: SupportedRuntimeId;
 }
 

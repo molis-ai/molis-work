@@ -161,6 +161,9 @@ test("AC-05: picks keep every object and long fields intact, and reject missing,
   assert.deepEqual(await with_([]), { ...asked, answers: [{ question: 0, value: [] }] }, "an empty pick goes on for the Runtime to judge against its question");
   const many = Array.from({ length: 21 }, (_, index) => ({ kind: "goal", id: `g${index}`, label: "x" }));
   const long = { kind: "k".repeat(201), id: "i".repeat(201), label: "x".repeat(200) + "尾" };
+  // How many questions and choices there are is the question card's to say, never the form's.
+  const wide = { ...asked, answers: Array.from({ length: 11 }, (_, question) => ({ question, indexes: Array.from({ length: 21 }, (_, index) => index) })) };
+  assert.deepEqual(await runControl(checkedUnchanged({ ...base, ...wide }), async () => []), wide);
   const picks = [long, ...many];
   const checked = checkedUnchanged({ ...base, ...answer(picks) });
   assert.deepEqual(await runControl(checked, async () => []), answer(picks));

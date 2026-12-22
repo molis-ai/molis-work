@@ -4,7 +4,7 @@ import { checkPrologueLocalStructure, type PrologueStructuredRequest, PrologueIn
 import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type SelectPrompt, dispatchParts } from "../model-dispatch.js";
 import { TEXT_MATERIAL_READER } from "../run-prompts.js";
-import { textPageForModel, roundTextReader } from "./prologue-common.js";
+import { textPageForModel, roundTextReader, thinkingOffParams } from "./prologue-common.js";
 import { type AssistantBudgets, DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
@@ -324,6 +324,7 @@ export function createPrologueInference(runtime: Runtime,
         const params = {
           ...(input.max_output_tokens !== undefined ? { maxOutputTokens: input.max_output_tokens } : {}),
           ...(route && !(readers.length && route.kind === "local") ? route.params : {}),
+          ...thinkingOffParams(input.protocol, input.thinking_off),
         };
         const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
           credentialRef, ...(fallback.length ? { fallback } : {}), ...(attachments ? { attachments } : {}), messages: [

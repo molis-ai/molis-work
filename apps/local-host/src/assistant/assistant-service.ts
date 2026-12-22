@@ -529,7 +529,7 @@ async function handleSendFailure(
   // Unknown only once the input left this Host (the runtime took the round, or a running round was sent the words): a refusal
   // before that, a missing model included, is a known no and frees the request; after it, nothing is replayed.
   const stagingRefused = work?.executor.kind === "assistant" && !accepted && isDispatchRefusal(error)
-    && error instanceof ActionError && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found"].includes(error.code);
+    && ["agent.material_too_large", "agent.material_batch_too_large", "agent.material_capacity_full", "prompts.not_found", "CONTEXT_BUDGET_EXCEEDED"].includes(String((error as { code?: unknown }).code));
   const uncertain = handed && !stagingRefused;
   if (!uncertain) deps.store.requests.releaseRequest(deps.actorId, input.request_id);
   if (stillCurrent && !stillCurrent()) throw error;

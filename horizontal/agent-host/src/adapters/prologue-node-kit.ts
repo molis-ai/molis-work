@@ -306,8 +306,10 @@ export interface PrologueModelConfiguration {
    * exactly as if caching did not exist — no field is sent at all.
    */
   prompt_cache?: "off" | "best-effort" | "required";
-  /** The model thinks before answering: adaptive, or within a budget. Absent means off, and no thinking field is sent. */
+  /** The model thinks before answering: adaptive, or within a budget. Absent means off. */
   thinking?: ModelThinking;
+  /** Thinking is off and the person marked this model as taking an explicit "off". Absent: no thinking field is sent for off. */
+  thinking_off?: true;
   /** The person marked this model as taking a reasoning effort; only then may a round choose one. */
   reasoning_effort?: true;
   /** What the model settings say about seeing images. Absent means unknown — never guessed. */

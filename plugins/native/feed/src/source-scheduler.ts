@@ -1,6 +1,6 @@
 import { toFeedPublicError } from "./application-support.js";
 import { feedRunFailure } from "./constants.js";
-import { pullSchedule } from "./contract/sources.js";
+import { pullSchedule } from "./source-plan.js";
 import type { FeedSourceRecord } from "./projection.js";
 import type { FeedSourceService } from "./source-service.js";
 import { createFeedSourceSyncGuard, recordSourceFault, stableId, type FeedSourceSyncAuthority, type FeedSourceSyncGuard, type FeedSourceSyncResult } from "./source-sync-support.js";

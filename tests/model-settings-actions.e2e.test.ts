@@ -5,6 +5,9 @@ import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const chrome = sharedGoalChrome();
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
@@ -57,43 +60,48 @@ async function checkActions(b: Browser, page: Page, hints: string[]) {
   }
 }
 
-for (const name of ["schedule", "workflows"] as const) {
-  test(`${name} keeps settings actions below the hint and returns to the same form`, async t => {
-    const schedule = name === "schedule";
-    const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
-      chrome, projectPlugins: schedule ? [name] : [name, "feed", "inbox", "pages"],
-    });
-    if (!b) return;
-    const id = builtinPluginUuid(name);
-    // This fixture normally has a default directory. Exercise both advisories together.
-    if (schedule) b.observePageClient(id, `const request = window.molisWorkRequest;
-      window.molisWorkRequest = async (route, options) => {
-        const response = await request(route, options);
-        return route === host.pluginRoute("/readiness") ? { ...response, workspace: false } : response;
-      };`);
-    const page = await pluginFrameBrowser(t, b, id);
-    await b.setViewport(1440, 960);
-    await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${id}` }, b.sessionId));
-    await b.surfaceReady(id);
-    await click(page, schedule ? "[data-schedule-new]" : "[data-wf-action=example]");
-    if (!schedule) await click(page, '[data-wf-action=link][data-link="1"]');
-    const field = schedule ? "[data-schedule-create-form] input[name=title]" : "[data-wf-link-field=instructions]";
-    const action = schedule ? "[data-schedule-hint=model] a" : "[data-wf-action=model-settings]";
-    await checkActions(b, page, schedule ? ["[data-schedule-hint=model]", "[data-schedule-hint=workspace]"] : ["[data-wf-readiness]"]);
-    const draft = "留在这一页的草稿";
-    await page.evaluate(`(() => {
-      const input = document.querySelector('${field}');
-      input.value = ${JSON.stringify(draft)};
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    })()`);
-    await click(page, action);
-    await b.waitFor("document.querySelector('[data-model-template]')?.checkVisibility()", 15_000);
-    await click(b, "[data-settings-return-bar] [data-return-bar-back]");
-    await b.waitFor("document.body.dataset.desktopSurface !== 'settings' && !document.querySelector('[data-cover-chip=settings]')", 15_000);
-    await page.waitFor(`document.querySelector('${action}')?.checkVisibility()`, 15_000);
-    assert.equal(await page.evaluate(`document.querySelector('${field}').value`), draft);
-  });
+/** Goes to the model settings from `action`, comes back, and finds what was being written in `field` as it was. */
+async function settingsAndBack(b: Browser, page: Page, action: string, field: string) {
+  const draft = "留在这一页的草稿";
+  await page.evaluate(`(() => {
+    const input = document.querySelector('${field}');
+    input.value = ${JSON.stringify(draft)};
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await click(page, action);
+  await b.waitFor("document.querySelector('[data-model-template]')?.checkVisibility()", 15_000);
+  await click(b, "[data-settings-return-bar] [data-return-bar-back]");
+  await b.waitFor("document.body.dataset.desktopSurface !== 'settings' && !document.querySelector('[data-cover-chip=settings]')", 15_000);
+  await page.waitFor(`document.querySelector('${action}')?.checkVisibility()`, 15_000);
+  assert.equal(await page.evaluate(`document.querySelector('${field}').value`), draft);
 }
+
+test("workflows keeps settings actions below the hint and returns to the same form", async t => {
+  const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["workflows", "feed", "inbox", "pages"] });
+  if (!b) return;
+  const id = builtinPluginUuid("workflows"), page = await pluginFrameBrowser(t, b, id);
+  await b.setViewport(1440, 960);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${id}` }, b.sessionId));
+  await b.surfaceReady(id);
+  await click(page, "[data-wf-action=example]");
+  await click(page, '[data-wf-action=link][data-link="1"]');
+  await checkActions(b, page, ["[data-wf-readiness]"]);
+  await settingsAndBack(b, page, "[data-wf-action=model-settings]", "[data-wf-link-field=instructions]");
+});
+
+test("125-4b schedule goes to the model settings from its one line and returns to the form that was open", async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["schedule"] });
+  if (!b) return;
+  const id = builtinPluginUuid("schedule"), page = await pluginFrameBrowser(t, b, id);
+  const client = typedActionClient(b.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: b.projectId! })));
+  await client.invoke({ actor_id: "web-user", project_id: b.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["schedule:read", "schedule:write"] },
+    scheduleActions.create, { title: "周一简报", instructions: "写三句话的简报。", repeat: { rule: { unit: "week", every: 1, weekdays: [1] }, start: "2026-12-01", time: "09:00", time_zone: null } });
+  await b.setViewport(1440, 960);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${id}` }, b.sessionId));
+  await b.surfaceReady(id);
+  await click(page, '[data-schedule-act="new"]');
+  await settingsAndBack(b, page, '.sch-nomodel [data-schedule-act="model"]', "[data-schedule-form] input[name=title]");
+});
 
 test("project knowledge keeps the setting action clear of the pending import notice", async t => {
   const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });

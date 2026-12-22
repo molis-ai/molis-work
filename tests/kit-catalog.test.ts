@@ -197,11 +197,6 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   // The default member's durable Home row is only "installed". Its enabled state belongs to the personal partition.
   assert.equal(readHomePluginInstallations(h.f.home, { installId: header.source!.install_id })[0]?.state, "installed", "reading the kit preserves the Home lifecycle");
   assert.deepEqual(header.state, { kind: "active" }, "enabled in personal space: active at Home, not disabled");
-  const schedulePrompts = kit.entries.filter(row => row.kind === "prompt" && row.source.kind === "plugin" && row.source.plugin_id === SCHEDULE);
-  const sources = schedulePrompts.map(row => row.source.kind === "plugin" ? row.source.title : "");
-  assert.ok(sources.length > 0, "its prompts are listed");
-  assert.equal(sources.includes(SCHEDULE), false, "no source titled by its UUID");
-  assert.ok(schedulePrompts.every(row => row.availability.available), "enabled personal-space plugin prompts are available at Home");
   assert.equal(packOf(kit, CODING), undefined, "project-only built-in plugin must not leak into Home as disabled");
 
   // A project-only package installed in f.project also must not leak into Home as disabled.
@@ -218,6 +213,11 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   const withTodo = await readHomeKit();
   const todoPack = packOf(withTodo, TODO);
   assert.deepEqual(todoPack?.state, { kind: "active" }, "a databases.partition built-in enabled in personal space is active at Home");
+  const todoPrompts = withTodo.entries.filter(row => row.kind === "prompt" && row.source.kind === "plugin" && row.source.plugin_id === TODO);
+  const sources = todoPrompts.map(row => row.source.kind === "plugin" ? row.source.title : "");
+  assert.ok(sources.length > 0, "its prompts are listed");
+  assert.equal(sources.includes(TODO), false, "no source titled by its UUID");
+  assert.ok(todoPrompts.every(row => row.availability.available), "enabled personal-space plugin prompts are available at Home");
   const homeActions = h.f.host.homeActionClient();
   const { skills } = await homeActions.invoke(home, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
   const todoSkills = skills.filter(skill => skill.pack.plugin_id === TODO);

@@ -1,4 +1,4 @@
-import { nextPullAt } from "../contract/sources.js";
+import { nextPullAt } from "../source-plan.js";
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/rich-text";

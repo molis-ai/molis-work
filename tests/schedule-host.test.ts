@@ -9,6 +9,7 @@ import { pluginInstallRecords, runningPartitionPlatformServices } from "@molis-a
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduledOperationActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { existingPartitionPluginHost, startPartitionPeer } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -126,4 +127,17 @@ for (const outcome of ["failed", "unknown"] as const) test(`SYS-15-D2: a real sc
   assert.deepEqual([item.runs[0]!.state, item.state, (await f.inbox()).length], outcome === "unknown" ? ["unknown", "review", 0] : ["failed", "on", 1]);
   await f.tick(new Date(Date.parse(due) + 86_400_000).toISOString());
   assert.equal(f.calls(), outcome === "unknown" ? 1 : 2);
+});
+
+test("125-4b C-09 a sleeping plugin is started for its operation; one the project does not enable is refused, never started", { timeout: 60_000 }, async t => {
+  const f = await scheduleRuntimeFixture(t), { project_id } = f.project, at = new Date(Date.now() + 3_600_000).toISOString();
+  await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "睡着时" } });
+  // Nobody has the project open: only the clock runs.
+  await f.host.closeProject(f.project.reference);
+  const running = (id: string) => existingPartitionPluginHost(f.home)!.platform(id, project_id) !== undefined;
+  assert.equal(running(f.id), false);
+  assert.deepEqual([await fireScheduleDue(f.home, project_id, at), f.calls(), running(f.id)], [{ invoked: 1, failed: 0, skipped: 0 }, 1, true]);
+  const off = builtinPluginUuid("ppt");
+  await assert.rejects(startPartitionPeer(f.home, project_id, off), { code: "actions.plugin_unavailable" });
+  assert.equal(running(off), false);
 });

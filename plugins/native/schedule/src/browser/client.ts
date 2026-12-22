@@ -158,8 +158,14 @@ export function scheduleClient(host: ScheduleHost): void {
     const repeat = editor?.value();
     if (repeat) draft.repeat = repeat;
   }
+  /** While it is being saved the form stands still: what is sent is what is shown, and nothing typed meanwhile is lost with it. */
+  function hold(draft: Draft, busy: boolean): void {
+    draft.busy = busy;
+    if (state.draft === draft) for (const part of side.querySelectorAll<HTMLElement>(".sch-side-body, .sch-side-foot, .sch-side-head")) part.inert = busy;
+  }
   /** True when nothing written would be lost, or the person says it may be. */
   async function leaveForm(): Promise<boolean> {
+    if (state.draft?.busy) return false;
     readForm();
     if (!state.draft || written(state.draft) === state.draft.opened) return true;
     return host.confirm({ title: uiText.text("schedule.leave.title"), body: uiText.text("schedule.leave.body"), confirmLabel: uiText.text("schedule.leave.confirm"), cancelLabel: uiText.text("schedule.leave.stay"), tone: "danger" });
@@ -203,14 +209,14 @@ export function scheduleClient(host: ScheduleHost): void {
     // An unchanged time is left out: sending it again would also turn a paused one on.
     const timed = !before || JSON.stringify(before.slice(2)) !== JSON.stringify(now.slice(2));
     const input = { title: draft.title, instructions: draft.instructions, ...(!timed ? {} : draft.mode === "once" ? { at: at.toISOString() } : { repeat: { ...draft.repeat, time } }) };
-    draft.busy = true;
+    hold(draft, true);
     try {
       const { item } = await call<{ item: ScheduleItem }>(draft.id ? "schedule.tasks.update" : "schedule.tasks.create", draft.id ? { task_id: draft.id, ...input } : input);
       if (state.draft === draft) Object.assign(state, { draft: null, open: item.id, detail: item });
       await load();
     } catch (error) {
+      hold(draft, false);
       if (isAbort(error)) return;
-      draft.busy = false;
       draft.error = error;
       draft.invalid = undefined;
       if (state.draft === draft) paintSide();

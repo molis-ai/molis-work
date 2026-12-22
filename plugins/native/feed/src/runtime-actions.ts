@@ -3,7 +3,7 @@ import type { PluginDueClient } from "@molis-ai/molis-work-contracts/platform/pl
 import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
 import { feedArtifactPreview, feedContentActions, feedDirectoryListAction, feedSearchEntriesAction, feedSourceSubjectAction, feedSubjectAction, feedWorkEventsAction } from "./content-actions.js";
-import { pullSchedule } from "./contract/sources.js";
+import { pullSchedule } from "./source-plan.js";
 import { FEED_INBOX_ACTIONS, feedInboxActions } from "./inbox-actions.js";
 import { feedInformationPlanAction } from "./information-plan.js";
 import { feedItemActions } from "./item-actions.js";

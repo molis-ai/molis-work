@@ -17,7 +17,8 @@ import { bindPresentationOverviewHandler, definePublishedKind } from "@molis-ai/
 import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FeedApplication } from "./application.js";
 import { FEED_PLUGIN_ID, isHandInSource } from "./constants.js";
-import { nextPullAt, sourceDeletedAt, type SourceQuery, type SourceRecord } from "./contract/sources.js";
+import { nextPullAt } from "./source-plan.js";
+import { sourceDeletedAt, type SourceQuery, type SourceRecord } from "./contract/sources.js";
 import { feedDisplayTitle } from "./helpers.js";
 import type { FeedOutRuleRecord, FeedSourceRecord } from "./projection.js";
 import type { FeedWriter } from "./runtime-writes.js";

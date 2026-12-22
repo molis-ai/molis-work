@@ -3156,17 +3156,47 @@
     "common.recovery.reconnect": "Reconnect",
     "common.recovery.adjust-materials": "Adjust materials",
     "common.recurrence.days-1": "Every day",
-    "common.recurrence.days-n": "Every {count} days",
+    "common.recurrence.days-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Every {count} day",
+        "other": "Every {count} days"
+      }
+    },
     "common.recurrence.weeks-1": "Every {days}",
     "common.recurrence.weeks-2": "Every other {days}",
-    "common.recurrence.weeks-n": "Every {count} weeks on {days}",
+    "common.recurrence.weeks-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Every {count} week on {days}",
+        "other": "Every {count} weeks on {days}"
+      }
+    },
     "common.recurrence.months-1": "every month",
-    "common.recurrence.months-n": "every {count} months",
+    "common.recurrence.months-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "every {count} month",
+        "other": "every {count} months"
+      }
+    },
     "common.recurrence.quarters-1": "every quarter",
-    "common.recurrence.quarters-n": "every {count} quarters",
+    "common.recurrence.quarters-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "every {count} quarter",
+        "other": "every {count} quarters"
+      }
+    },
     "common.recurrence.month-of-quarter": "the {month} month of {quarters}",
     "common.recurrence.years-1": "{month}, every year",
-    "common.recurrence.years-n": "{month}, every {count} years",
+    "common.recurrence.years-n": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{month}, every {count} year",
+        "other": "{month}, every {count} years"
+      }
+    },
     "common.recurrence.on-date": "The {date} of {months}",
     "common.recurrence.on-last": "The last day of {months}",
     "common.recurrence.on-weekday": "The {nth} {weekday} of {months}",

@@ -360,6 +360,12 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     }
   }
 
+  /** A lease on the instance that runs, or is starting, now; none when there is none. It reads no membership and starts nothing. */
+  async hold(pluginId: string, partitionId: string): Promise<PartitionPluginLease | undefined> {
+    const key = keyOf(pluginId, partitionId), entry = this.running.get(key);
+    return entry && !entry.stopFailed ? this.lease(key, () => entry.scope, "call") : undefined;
+  }
+
   private async lease(key: string, scopeOf: () => PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
     let entry = this.running.get(key);
     if (!entry) {

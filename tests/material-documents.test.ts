@@ -12,7 +12,8 @@ import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pa
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
 import { readMaterialDocuments } from "@molis-ai/molis-work-service-materials/testing";
-import { actionHttpStatus, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { callStores } from "./fixtures/call-stores.js";
 
 const { zipSync } = createRequire(new URL("../horizontal/materials/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>, options?: { level: number }): Uint8Array };
 const docx = () => zipSync({
@@ -73,14 +74,15 @@ for (const mode of ["cancelled", "revoked", "replaced"] as const) for (const pre
     const home = await mkdtemp(join(tmpdir(), "pages-import-authority-")), store = openPagesStore(home, "a"), other = openPagesStore(home, "b"), service = new ActionService();
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let permitted = true, pause = true, controller = new AbortController();
+    const { stores, within } = callStores<typeof store>(run => run(store));
     const register = () => service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" },
-      definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: false, code: "offline", reason: "unused" }),
+      definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...stores, modelAvailability: () => ({ available: false, code: "offline", reason: "unused" }),
         async prepareImport(files, caller) {
           const prepared = preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal }));
           if (pause) { entered.resolve(); await release.promise; }
           return prepared;
         },
-      }), ...createPagesContentHandlers(bindActionClient(service, () => caller()))] });
+      }), ...createPagesContentHandlers(bindActionClient(service, () => caller()))].map(within) });
     let dispose = register(), pending: Promise<unknown> | undefined;
     const caller = (): ActionCallContext => ({ actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS, signal: controller.signal,
       validate_permissions() { if (!permitted) throw new ActionError("actions.revoked", "权限已撤销", { text_key: "" }); } });

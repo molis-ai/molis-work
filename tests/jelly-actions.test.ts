@@ -284,7 +284,7 @@ test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a
     const notices: InvalidateTarget[] = [];
     const handlers = createJellyActionHandlers({
       read: db.read,
-      write: async (context, run) => { await context.beforeEffect(); return db.write(run); },
+      write: async run => db.write(run),
     }, { invalidate(target) { assert.ok(target); notices.push(target); } });
     const run = (action: ActionReference, input: unknown) => {
       const handler = handlers.find(entry => entry.capability_id === action.capability_id);
@@ -452,7 +452,7 @@ test("decision 91: a note handed in or saved keeps its title and body whole, and
   const { home, caller, bound } = fixture(t);
   const db = openJellyStore(home, "a");
   try {
-    const handlers = createJellyActionHandlers({ read: db.read, write: async (context, run) => { await context.beforeEffect(); return db.write(run); } }, { invalidate() {} });
+    const handlers = createJellyActionHandlers({ read: db.read, write: async run => db.write(run) }, { invalidate() {} });
     const run = (action: ActionReference, input: unknown) => handlers.find(entry => entry.capability_id === action.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input);
     // Far past the old 500 / 200000 cuts, in emoji (two UTF-16 units each) and over several lines.
     const title = "交接标题 " + "😀".repeat(1_000), body = "第一行\n" + "😀".repeat(210_000) + "\n尾";

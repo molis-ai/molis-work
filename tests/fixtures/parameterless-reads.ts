@@ -51,6 +51,7 @@ const protectedReads: Readonly<Record<string, (projectId: string) => { path: str
   "agent.authorizations.list": projectId => ({ path: `/api/settings/authorizations?project=${encodeURIComponent(projectId)}`, method: "GET" }),
   "project.approvals.rules.read": projectId => ({ path: `/api/settings/authorizations/project-rules?project=${encodeURIComponent(projectId)}`, method: "GET" }),
   "settings.command_tier.read": projectId => ({ path: `/api/settings/authorizations/command-tier?project=${encodeURIComponent(projectId)}`, method: "GET" }),
+  "agent_network.read": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/agent/network`, method: "GET" }),
   "automation.recommendations.scan": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations`, method: "GET" }),
   "automation.recommendations.offers.get": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations/offers`, method: "GET" }),
 };

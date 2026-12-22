@@ -87,7 +87,7 @@
 
 ### B. 看一轮执行
 - B1 事件流投影出轮次、工具活动、用量；用量没报就显示未知，**不填 0**。
-- B2 停止、暂停、恢复、转向四个控制真实作用于 Runtime；Runtime 不支持的控制显示为真实不可用。
+- B2 停止、暂停、恢复、转向四个控制真实作用于 Runtime；Runtime 不支持的控制显示为真实不可用。停止只停这次回复，已派到后台的子任务继续（一骏 2026-12-22），另有「停止子任务」一次停下。
 - B3 Runtime 返回的冻结权限若比 Manifest 宽，该 Run **立刻取消**并留下回执。
 - B4 会话可关闭、可重开，重开后轮次与成果完整——事件流和端口绑定都落库。
 
@@ -242,7 +242,7 @@ Coding 跟住已经开始的一轮、接起等待结束的下一轮，原来靠�
 - **Manifest**：`background.jobs` 声明两项。`follow`（跟住已经开始的这一轮，不要权限：它只读 Agent 的 Run、写自己的库）和 `wake`（等待结束后接着开始下一轮，要 `artifact:read`、`storage:private`，与开始一轮的动作相同）。
 - **跟随者**（`start-round.ts` 的 `follow`）：开始一轮之前，在开始这一轮的命令里登记 `follow`，作业等到 Run 被受理才开始跟。每次写会话状态之前过作业自己的 `beforeEffect`，`waitRun` 带作业的 `signal`。发起调用在 Run 受理之后被拒、被取消、被撤权（R-CODING-RECEIPT-01/02），跟随者照旧把这一轮的结果与回执收敛到底（§12.10 的窄例外），但这一轮停在等待上时只把会话记成「排队」，不再替被拒的调用叫醒下一轮。
 - **唤醒循环**（`wake-loop.ts`）：激活的 `start()` 里登记 `wake`，它空闲着，直到某次读 `coding.state`、一轮停在等待上、或恢复时要看某个运行时；一个运行时同一时间只有一个循环。暂停是 `node:timers/promises` 的 `setTimeout`，带作业的 `signal`、不挂住进程，作业一停计时器就清掉（BL-411）；循环读一遍可以接着做的接续，之后等宿主事件 `host.agent.continuation.ready@1`（第 32 批结果回流，不再用 25 秒的 `awaitContinuations`），等待也带这个 `signal`。接起的下一轮以激活的 `context.actor_id` 开始（原来按排队便条或上一轮 `last-start` 里记下的 actor 取人的 `actorOf` 删掉，这两处也不再记 actor；宿主的 `assertInputOwner` 本来就以会话记下的主人为准），每次写入之前过作业的检查；被拒、撤权、取消就把这个继续记成「不再接」，不写便条。
-- **人从页面接起排队的一轮**（`/sessions/:sessionId/queued`）：现在是 Coding 的动作 `coding.runs.queued@1`（只给本人、`command`、`concurrent`、计费，权限与开始一轮相同，输入 `{ session_id, action: "start" | "cancel" }`），因为开始的这一轮要登记跟随者，而 `keep` 只在通过了最后一次授权检查的命令里登记。页面仍走原来的路径。
+- **人从页面接起排队的一轮**（`/sessions/:sessionId/queued`）：现在是 Coding 的动作 `coding.runs.queued@1`（只给本人、`command`、`concurrent`、计费，权限与开始一轮相同，输入 `{ session_id, action: "start" | "cancel" | "stop-subtasks" }`），因为开始的这一轮要登记跟随者，而 `keep` 只在通过了最后一次授权检查的命令里登记。页面仍走原来的路径。
 - 删掉的：`activations` 表、`stopCodingSurface`、`pause`、`detach`、`coding.server.instance-stopped`。
 
 1. **W5-01-CODING-82** 发起调用在 Run 受理之后被拒：这一轮的结果照旧记下，会话停在「排队」；等待结束时唤醒作业不以被拒的调用开始任何一轮，也不去问 Agent 有没有可接的继续（Run 与会话各只有一个）。没被拒的同一条路径，唤醒作业接起下一轮。测试：`tests/coding-session-follow.test.ts`。

@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, pageWindow, parseJson, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
-import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   LINGGUANG_SUMMARY_CHARS,
@@ -133,7 +133,7 @@ type LingguangSqlValue = string | number | null;
 
 export interface LingguangStores {
   read<T>(run: (store: LingguangStore) => T): T;
-  write<T>(caller: ActionExecutionContext, run: (store: LingguangStore) => T): Promise<T>;
+  write<T>(run: (store: LingguangStore) => T): Promise<T>;
 }
 
 /** One partition's sparks: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */

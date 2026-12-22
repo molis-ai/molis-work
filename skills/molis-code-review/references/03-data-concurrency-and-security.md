@@ -26,7 +26,11 @@
    - 项目文件夹仅按稳定 `dir_id` 存 `dir:read:<dir_id>` / `dir:write:<dir_id>`（绝不用 inode）；文件写入**只看 `dir:write:<dir_id>`**（不看项目信任档位），只读目录对本人也拒写；任何 `local_write` 若带未解析到已登记目录的 `resourcePath`，即使持单次授权也绝不得放行。
    - 插件经 OS 选择器获授的单目录读取统一记 `plugin:dir:<canonical_path>`（`action_as_grant`）。
 2. **项目命令信任档位与精确命令放行**：
-   - 项目信任档位（`trust:workspace-auto` vs `cautious`）经 `UPS.setProjectTrustTier` 读写；高效档只在宿主报告系统沙箱可用、命令不出沙箱也不点名额外访问时作答，求值带档位授权 id，自动答复记为 `agent.workspace-tier` 来源；没有可用沙箱时长期命令放行也不作答、也不提供「长期允许」（D-28），命令只在本人对这台电脑知情放行（`trust:commands-without-sandbox`，只经 `settings.command_tier.unsandboxed` 由本人改）后才能跑，撤回走撤权并停下还在跑的命令。核查任何新的命令自动答复都先看沙箱，任何给宿主同意的入口都只认本人。长期命令放行的键是 `exec:cmd:<摘要>`，摘要覆盖程序、全部参数、目录、环境变量名、时限、后台方式、是否出沙箱与点名的额外访问（`review-permissions.ts` 的 `commandPermission`），不是可见前缀：核对实际键和参与匹配的输入，不能凭命令开头相同断定覆盖。权限目标由执行方从原提案得出，审批卡上的字段与说明不参与；绝不在 Coding 或助理私存命令白名单。
+   - 项目信任档位（`trust:workspace-auto` vs `cautious`）经 `UPS.setProjectTrustTier` 读写；没选过就是高效，「谨慎」存成拒绝；高效档只在宿主报告系统沙箱可用、命令不出沙箱也不点名额外访问时作答，唯一例外是包管理器自己的依赖下载（`command-rules.ts` 的 `downloadsDependencies` 按程序和分项参数认，不认 shell 字符串，不留长期放行），本人选过时求值带档位授权 id，自动答复记为 `agent.workspace-tier` 来源；没有可用沙箱时长期命令放行也不作答、也不提供「长期允许」（D-28），命令只在本人对这台电脑知情放行（`trust:commands-without-sandbox`，只经 `settings.command_tier.unsandboxed` 由本人改）后才能跑，撤回走撤权并停下还在跑的命令。核查任何新的命令自动答复都先看沙箱，任何给宿主同意的入口都只认本人。长期命令放行的键是 `exec:cmd:<摘要>`，摘要覆盖程序、全部参数、目录、环境变量名、时限、后台方式、是否出沙箱与点名的额外访问（`review-decisions.ts` 的 `commandPermission`）；同类命令的键是 `exec:cmd:files:<摘要>`，只让一个参数换成同目录下同后缀的真实文件，其余照样进摘要，不是可见前缀：核对实际键和参与匹配的输入，不能凭命令开头相同断定覆盖。权限目标由执行方从原提案得出，审批卡上的字段与说明不参与；绝不在 Coding 或助理私存命令白名单。
+   - 会让 AI 一轮连到外面的新入口，要在请本人批准之前和真正发出的地方都问 `RoundNetwork`（`prologue-network.ts`）；断网时没法保证不联网的（没有沙箱的命令、外部 MCP）直接拒绝，不能放过去再说明。用到网络服务的动作要在声明里写明（`external`、`external_send`、`account` 或该服务的权限），否则断网拦不住它。
+   - 反过来也要看多拦：新增一次询问，要说得出守的是哪条边界（写到工作区外、密钥、对外发送、撤权）。沙箱已经守住的，或本人已经允许过、范围没变的，不再问第二次；子任务和主对话用同一套规则。
+   - 新增一条自动作答，要有一条真实回合的测试（从模型发起到不出卡、执行完），只测匹配函数会漏掉没接上的调用点。认命令时先问「前面的选项会不会把它吃掉」：只认排在最前或列明选项之后的子命令，其余照问。
+   - 开关类的限制要分两处查：请求批准之前，和批准之后真正发出的那一刻；两者之间本人可能改了主意。
 3. **插件本机访问与宿主平台服务**：
    - `local:files`、`local:network` 存于 `home` 域，仅凭已存 allow 放行（绝不走 `scope_default`），撤销或关开关必须写同键显式 `deny` 防重装自开；`supersedes` 读旧库统一走 `plugin:read-predecessor:<uuid>`。
    - 插件使用一切宿主平台服务（`services.*` -> `service:<permission>`）**必须 100% 调 `UPS.holdsService`**（效应由宿主服务表唯一决定，绝不信插件自报效应；分区显式 `deny` 优先于 `home` allow；触及本机的服务绝不借 `use: "read"` 走默认放行）。
@@ -110,7 +114,7 @@
 在每一个 `await`、流式回调、队列、事务和跨进程边界列出真实可能发生的交错序列：
 
 - **`C-09` 取消/撤权/停用零写铁律**：
-  - 凡等待模型、网络或跨插件调用的动作必须声明 `scheduling: "concurrent"`，挂接 `UPS.revocationSignal` / `UPS.onRevoked`，并在真正落盘或产生副作用前紧贴执行 `await caller.beforeEffect()` 复核当前有效性。
+  - 凡等待模型、网络或跨插件调用的动作必须声明 `scheduling: "concurrent"`，挂接 `UPS.revocationSignal` / `UPS.onRevoked`，并在真正落盘或产生副作用前复核当前有效性：异步写入的平台服务（`services.database`、`fixedVersions`、`ownerFiles`、`attention`、`notifications`）会自己等待当前调用的 `beforeEffect()`，插件紧挨着再写一遍就是多余；同步写入（`storage`、`events`、`outputs`、`judgments`）、调用别的插件的写动作、改内存里的草稿之前，仍要自己 `await caller.beforeEffect()`；只有平台看不到的授权（场景回调、投递、几个调用共用一次写入）才传 `{ before }`。
   - **关键竞态必查**：**撤权后立刻重新授权（revoke -> immediate re-grant）**时，撤权前已在途的旧后台运行必须依然被判定失效、绝不得借新授权落盘！
   - **全仓仅允许四条封闭例外**（任何第 5 条取消/撤权后写盘均属 P0 安全违规）：
     1. `S-35`：跨分区移动被拒时的回退恢复；

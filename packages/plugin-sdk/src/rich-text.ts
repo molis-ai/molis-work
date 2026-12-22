@@ -2,7 +2,7 @@ import { compile, parse, postprocess, preprocess } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { BLOCK_TAG_PATTERN, HELD_CR, frameReading } from "./rich-text/reading.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
-import { safeExternalHref } from "./ui/html.js";
+import { mailHref, safeExternalHref } from "./ui/html.js";
 import { citationHtml, citationOf, type CitationSource } from "./ui/citations.js";
 import sanitizeHtml from "sanitize-html";
 import { CONTENT_TAGS as ALLOWED_TAGS, NON_TEXT_TAGS } from "./browser.js";
@@ -17,6 +17,8 @@ type HtmlExtension = NonNullable<NonNullable<Parameters<typeof compile>[0]>["htm
 
 /** GFM as before, without footnotes (Marked never read them). */
 const SYNTAX = [gfm(), { disable: { null: ["gfmFootnoteDefinition", "gfmFootnoteCall", "gfmPotentialFootnoteCall"] } }];
+/** The same with nothing read as HTML and no picture: a person's `<your name>` is what they typed, not a tag (`RichTextOptions.as_written`). */
+const AS_WRITTEN = [...SYNTAX, { disable: { null: ["htmlFlow", "htmlText", "labelStartImage"] } }];
 
 /**
  * The code a fenced block holds, exactly as written: each line's own text and line ending, without the container prefixes and fence
@@ -76,12 +78,22 @@ function richHtml(sources: Map<Token, string>): HtmlExtension {
   };
 }
 
+/**
+ * A task's box is written as a character. GFM's own `<input>` would be dropped by the sanitizer together with what it says, and a
+ * control in read text takes presses that do nothing.
+ */
+const box = (mark: string): NonNullable<HtmlExtension["exit"]>["codeFenced"] => function () { this.raw(mark); };
+const TASK_BOXES = {
+  enter: { taskListCheck: box("") },
+  exit: { taskListCheck: box(""), taskListCheckValueChecked: box("☑"), taskListCheckValueUnchecked: box("☐") },
+} as HtmlExtension;
+
 /** Intermediate parser output only. Each target applies its own content sanitizer. */
-function markdown(value: string): string {
+function markdown(value: string, asWritten = false): string {
   const source = value.replace(LEADING_INVISIBLE_PATTERN, "");
   if (!source.trim()) return "";
-  const events = postprocess(parse({ extensions: SYNTAX }).document().write(preprocess()(source, undefined, true)));
-  const html = compile({ allowDangerousHtml: true, htmlExtensions: [gfmHtml(), richHtml(fencedSources(events, source))] })(events);
+  const events = postprocess(parse({ extensions: asWritten ? AS_WRITTEN : SYNTAX }).document().write(preprocess()(source, undefined, true)));
+  const html = compile({ allowDangerousHtml: true, htmlExtensions: [gfmHtml(), TASK_BOXES, richHtml(fencedSources(events, source))] })(events);
   return html;
 }
 
@@ -90,11 +102,13 @@ export { markdown as parseMarkdown };
 
 /** What a text may cite, and how each cited source is named for a screen reader. */
 export interface RichTextOptions {
+  /** The person's own words (a note): angle brackets and pictures stay as they typed them, and a mail address can be a link. */
+  readonly as_written?: boolean;
   /** A link to a line of one of these sources (`citationOf`) is drawn as the words it supports and their marker. */
   readonly citations?: { readonly sources: readonly (CitationSource | null | undefined)[]; readonly label: (citation: { readonly index: number; readonly line: number }) => string };
 }
 
-function sanitizeRichHtml(value: string, citations?: RichTextOptions["citations"]): string {
+function sanitizeRichHtml(value: string, { citations, as_written }: RichTextOptions): string {
   return sanitizeHtml(value, {
     allowedTags: [...ALLOWED_TAGS],
     allowedAttributes: {
@@ -103,11 +117,12 @@ function sanitizeRichHtml(value: string, citations?: RichTextOptions["citations"
       // A fenced block keeps the language it names, so it can be coloured; nothing else rides on class.
       code: ["class"],
       details: ["open"],
+      ol: ["start"],
       th: ["colspan", "rowspan", "align"],
       td: ["colspan", "rowspan", "align"],
     },
     allowedClasses: { code: ["language-*"] },
-    allowedSchemes: ["http", "https"],
+    allowedSchemes: ["http", "https", ...(as_written ? ["mailto"] : [])],
     allowedSchemesAppliedToAttributes: ["href"],
     allowProtocolRelative: false,
     allowVulnerableTags: false,
@@ -121,7 +136,7 @@ function sanitizeRichHtml(value: string, citations?: RichTextOptions["citations"
     transformTags: {
       a: (tagName, attributes) => {
         const cited = citations && citationOf(attributes.href ?? "", citations.sources);
-        const href = cited ? null : safeExternalHref(attributes.href);
+        const href = cited ? null : safeExternalHref(attributes.href) ?? (as_written ? mailHref(attributes.href) : null);
         const attribs: Record<string, string> = cited ? { "data-mw-cite": `${cited.index}:${cited.line}` } : {
           ...(href ? { href, target: "_blank", rel: "noopener noreferrer" } : {}),
           ...(attributes.title ? { title: attributes.title } : {}),
@@ -171,7 +186,7 @@ export function renderRichText(value: string | null | undefined, options: RichTe
   const source = String(value ?? "");
   if (!source.trim()) return "";
   try {
-    const html = sanitizeRichHtml(markdown(source), options.citations);
+    const html = sanitizeRichHtml(markdown(source, options.as_written), options);
     const { citations } = options;
     return citations ? html.replace(/<a data-mw-cite="(\d+):(\d+)">([\s\S]*?)<\/a>/g, (_whole, index: string, line: string, claim: string) => {
       const cited = { index: Number(index), line: Number(line) };

@@ -570,7 +570,7 @@ export async function backgroundReturnGuard(adapter: AgentRuntimeAdapter, sessio
   waitId: string, slot: AgentStartExecution["childSlot"]) {
   const stale = () => agentErrors.collaboration_unknown("Original subtask return is unavailable", { key: "workbench.prologue.error.subtask-changed" });
   const port = adapter.subagents, id = session.session.session_id;
-  const view = (await adapter.collaboration?.read(session.owner.project_id, id))?.[0];
+  const view = (await adapter.collaboration?.read(session.owner.project_id, id, waitId))?.[0];
   const parts = view?.wait?.background_subtasks;
   if (!slot || !port?.assertCurrent || !port.admission || !parts?.length || view?.wait?.wait_id !== waitId
     || view.continuation?.state !== "eligible" || !view.continuation.auto || view.session_id !== id) throw stale();

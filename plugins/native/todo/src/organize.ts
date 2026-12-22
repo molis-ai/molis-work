@@ -504,7 +504,7 @@ const validEdits = (edits: TodoCandidateDecision["edits"]): boolean =>
 
 export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHandlerBinding[] {
   const reading = <T>(run: (value: TodoOrganizer) => T) => ports.read(store => run(new TodoOrganizer(store)));
-  const writing = <T>(caller: ActionExecutionContext, run: (value: TodoOrganizer) => T) => ports.write(caller, store => run(new TodoOrganizer(store)));
+  const writing = <T>(run: (value: TodoOrganizer) => T) => ports.write(store => run(new TodoOrganizer(store)));
   type ExtractInput = typeof todoOrganizeActions.extract extends ActionDefinition<infer I, unknown> ? I : never;
   const organize = async (input: ExtractInput, caller: ActionExecutionContext, access: TodoAccess) => {
     if (!ports.complete) throw actionErrorFromAvailability(todoModelRequired());
@@ -548,7 +548,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     }
     if (!rawReplies.length && !organized.size && unorganized.size) throw failure ?? todoErrors.model_invalid("No usable result from to-do extraction", { key: "todo.error.no-organized-result" });
     const materials = input.materials.map((material, index) => { const err = unorganized.get(index); return err ? { ...material, read: organized.has(index) ? "truncated" as const : "failed" as const, failure: err } : material; });
-    return writing(caller, value => {
+    return writing(value => {
       for (const validate of validators) validate();
       return value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method,
         materials, candidates: drafts, reference_only: reference, raw_replies: rawReplies, request_id: input.request_id }, access);
@@ -574,18 +574,18 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     bindActionHandler(todoOnboardingActions.draft, async (input, caller) => ({ batch: onboardingDraftBatch((await extract({ origin: "onboarding", title: input.title, request_id: input.request_id,
       materials: input.materials.map(m => ({ title: m.title, text: m.text })) }, caller)).batch) }), { availability: modelAvailability }),
     bindActionHandler(todoOnboardingActions.get, (input, caller) => reading(value => ({ batches: input.ids.map(bid => onboardingDraftBatch(value.get(bid, ports.access(caller)))) }))),
-    bindActionHandler(todoOnboardingActions.keep, (input, caller) => writing(caller, value => {
+    bindActionHandler(todoOnboardingActions.keep, (input, caller) => writing(value => {
       const access = ports.access(caller), batch = value.get(input.id, access), wanted = new Set(input.keep);
       const decisions = batch.candidates.filter(c => wanted.has(c.candidate_id) && !c.decision).map(c => ({ candidate_id: c.candidate_id, action: actionFor(c) }));
       return { batch: onboardingDraftBatch(decisions.length ? value.apply(input.id, decisions, access).batch : batch) };
     })),
     bindActionHandler(todoOrganizeActions.list, (input, caller) => reading(value => value.list(ports.access(caller), input.status ?? "open", input))),
     bindActionHandler(todoOrganizeActions.get, (input, caller) => reading(value => ({ batch: value.get(input.id, ports.access(caller)) }))),
-    bindActionHandler(todoOrganizeActions.apply, (input, caller) => writing(caller, value => {
+    bindActionHandler(todoOrganizeActions.apply, (input, caller) => writing(value => {
       if (!input.decisions.every(entry => validEdits(entry.edits))) throw todoErrors.invalid("Invalid date or time in candidate edits", { key: "todo.error.date-time-invalid" });
       return value.apply(input.id, input.decisions, ports.access(caller));
     })),
-    bindActionHandler(todoOrganizeActions.close, (input, caller) => writing(caller, value => ({ batch: value.close(input.id, ports.access(caller)) }))),
+    bindActionHandler(todoOrganizeActions.close, (input, caller) => writing(value => ({ batch: value.close(input.id, ports.access(caller)) }))),
     bindActionHandler(todoOrganizeActions.subject, (input, caller) => reading(value => {
       const found = value.get(input.subject_id, ports.access(caller));
       const title = found.title || (tryUiText("todo.batch.default-title", { count: found.materials.length }) ?? `Organize ${found.materials.length} materials`);

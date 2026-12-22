@@ -377,8 +377,8 @@
 |  | [`117-6` · 30 秒「认识你」访谈与记忆卡片衔接](reference/batches/117.md#batch-117-item-6)（原 `64-5`） |
 |  | [`117-7` · 主动发现、持续跟进与周期简报](reference/batches/117.md#batch-117-item-7)（原 `64-1`） |
 |  | [`117-8` · 安静准备（已删除观察试用 Shadow Trial）](reference/batches/117.md#batch-117-item-8)（原 `64-7`） |
-|  | [`117-10` · 助理终端与上下文一次带入（仅限本人、共用底层 PTY 基础设施，[决定 77](reference/decisions.md#decision-77)）](reference/batches/117.md#batch-117-item-10) |
-|  | [`117-9` · 整项验收（6～8 条黄金 E2E，含助理终端与上下文带入）](reference/batches/117.md#batch-117-item-9) |
+|  | [`117-10` · 助理里的终端（仅限本人，助理可读、接着办，共用底层 PTY 基础设施，[决定 111](reference/decisions.md#decision-111)）](reference/batches/117.md#batch-117-item-10) |
+|  | [`117-9` · 整项验收（6～8 条黄金 E2E，含助理终端里做完一步后接着办）](reference/batches/117.md#batch-117-item-9) |
 | [118](reference/batches/118.md) | [`118-1` · 体检与定样](reference/batches/118.md#batch-118-item-1)（2026-11-30 新增引导与场景包专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；30 秒快进轨＋随时跳过） |
 |  | [`118-2` · 首次／项目／个人空间场景闭环](reference/batches/118.md#batch-118-item-2)（原 `45-1`） |
 |  | [`118-3` · 官方场景包：行业观察与写作、写代码](reference/batches/118.md#batch-118-item-3)（原 `45-2`） |
@@ -412,15 +412,16 @@
 | [123](reference/batches/123.md) | [`123-1` · 体检与定样](reference/batches/123.md#batch-123-item-1)（2026-11-30 新增文稿与数据专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 |  | [`123-2` · Dataset 逐行存储、汇总、追加与问卷自动进表](reference/batches/123.md#batch-123-item-2)（原 `43-2`） |
 |  | [`123-3` · PPT 图表（草稿一键刷新＋定稿冻结）、Pages 个人模板、版本逐段差异与 Word 导出](reference/batches/123.md#batch-123-item-3)（原 `70-4`、`70-5`、`70-6`、`70-9`） |
-|  | [`123-4` · 工作流查询步骤与结果映射](reference/batches/123.md#batch-123-item-4)（原 `55-6`） |
+|  | [`123-4` · 工作流查询步骤与结果映射](reference/batches/123.md#batch-123-item-4)（原 `55-6`；并进 `124-3b` 一起做，[决定 112](reference/decisions.md#decision-112)） |
 |  | [`123-5` · 生成内容出处追溯与可编辑标记（改后退场、导出零残留）](reference/batches/123.md#batch-123-item-5)（原 `70-7`） |
 |  | [`123-6` · 整项验收](reference/batches/123.md#batch-123-item-6) |
 | [124](reference/batches/124.md) | [`124-1` · 体检与定样](reference/batches/124.md#batch-124-item-1)（2026-11-30 新增资料与外部连接专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 |  | [`124-2` · 外部服务缺口收口与高频核心连接器＋通用 MCP 真实闭环验收](reference/batches/124.md#batch-124-item-2)（原 `62-1B`） |
-|  | [`124-3` · 判断服务没连时的回退](reference/batches/124.md#batch-124-item-3)（原 `55-4`） |
+|  | [`124-3` · 判断选模型与工作流升级](reference/batches/124.md#batch-124-item-3)（原 `55-4`；[决定 112](reference/decisions.md#decision-112)） |
 |  | [`124-4` · 旧版 Office 文件离线提取](reference/batches/124.md#batch-124-item-4)（原 `55-7`） |
 |  | [`124-5` · Gmail 全文附件与 YouTube 字幕轨](reference/batches/124.md#batch-124-item-5)（原 `70-2`、`70-3`） |
 |  | [`124-6` · Cognia 材料变更后结论重看清单（暴露平台通用变更查询口）](reference/batches/124.md#batch-124-item-6)（原 `70-8`） |
+|  | [`124-8` · 工作流自己开始、分路与逐条做](reference/batches/124.md#batch-124-item-8)（2026-12-22 新增，[决定 112](reference/decisions.md#decision-112)） |
 |  | [`124-7` · 整项验收](reference/batches/124.md#batch-124-item-7) |
 | [125](reference/batches/125.md) | [`125-1` · 体检与定样](reference/batches/125.md#batch-125-item-1)（2026-11-30 新增日程待办与提醒专项，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)；Schedule 纯触发器化＋人用日程归 Jelly＋通用通知渠道 Manifest） |
 |  | [`125-2` · 等待分组与时长、待办整理样本](reference/batches/125.md#batch-125-item-2)（原 `55-2`、`55-3`） |

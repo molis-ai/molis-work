@@ -159,13 +159,13 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
     const noted = <T>(run: () => T) => { events.push("sql"); return run(); };
     // The Host's own write transaction; each statement inside it is noted, so its order against validateResult shows.
     const database: PluginDatabase = { get: library.client.get, all: library.client.all,
-      transaction: (beforeEffect, write) => library.client.transaction(beforeEffect, transaction => {
+      transaction: (write, options) => library.client.transaction(transaction => {
         events.push("transaction");
         return write({ get: (sql, parameters) => noted(() => transaction.get(sql, parameters)),
           all: (sql, parameters) => noted(() => transaction.all(sql, parameters)),
           run: (sql, parameters) => noted(() => transaction.run(sql, parameters)),
           savepoint: body => transaction.savepoint(body) });
-      }) };
+      }, options) };
     const model: PluginModelClient = { choices: () => [], availability: () => ({ available: true }),
       async complete() {
         dispatched++; events.push("answered");

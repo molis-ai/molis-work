@@ -60,7 +60,7 @@ test("Issue personal records transfer with identity, image data and editor CAS",
   assert.deepEqual(received.images, [image]);
   assert.equal(received.title, "显示问题");
   assert.ok(received.version > original.version);
-  const updated = await b!.update({ id: original.id, title: "本地继续编辑" }, caller);
+  const updated = await b!.update({ id: original.id, title: "本地继续编辑" });
   assert.equal(updated.title, "本地继续编辑");
   assert.equal(updated.version, received.version + 1);
   assert.ok(f.replicas[1]!.next());
@@ -76,7 +76,7 @@ test("Issue deletion and malformed payload are isolated to the authenticated own
   f.replicas[1]!.receive({ ...event, operationId: "forged", revision: 2, value: bad });
   assert.equal(b!.read(original.id).submitter_id, "alice");
   assert.equal(f.replicas[1]!.counts().conflicts, 1);
-  await a!.delete({ id: original.id }, caller);
+  await a!.delete({ id: original.id });
   const deleted = f.take();
   assert.equal(deleted.value, null);
   f.replicas[1]!.receive({ ...deleted, revision: 3 });

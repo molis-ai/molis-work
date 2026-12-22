@@ -41,7 +41,7 @@ test("RCPT-365, 3e-0b: a writers parent may hold a background command, but its o
     const probe = probes[requests.length - 1];
     return probe ? cogniaScriptedResponse(probe) : ended();
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "70a89833-37c4-44a8-b376-35b33453a053", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close?.(); await rm(root, { recursive: true, force: true }); });

@@ -59,6 +59,8 @@ export interface SessionIndex {
   earlier_plan?: number;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
   step_pause_mode?: "ask_before_next_step";
+  /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks and branches follow it. */
+  network_off?: true;
   /** Exact effect identities from this successor's SDK receipt, including any inherited from earlier sessions. */
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
@@ -109,7 +111,7 @@ export interface SessionIndexStore {
   /** Already loaded Host metadata, joined to the SDK event without a second store read. */
   supplement(id: string, identity: string): SupplementContext | undefined;
   /** Synchronous only (a board rule asks in a synchronous step); not loaded → undefined. */
-  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run"> | undefined;
+  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run" | "network_off"> | undefined;
   /**
    * Every index a project's sessions keep, children with an index of their own included: a deleted project's are purged.
    * An index that cannot be read fails the call, unless it still plainly names another project.
@@ -189,7 +191,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
   };
   const peek = (id: string) => {
     const held = indexes.get(id)?.value;
-    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}) });
+    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}), ...(held.network_off ? { network_off: true as const } : {}) });
     // A sub-task with nothing for the Host to review has no index of its own: it is its parent's, as the parent's
     // attempt recorded when the SDK opened it, and it stays a child (no letters, its parent's owner).
     for (const { value: parent } of indexes.values()) for (const attempt of parent.attempts) {

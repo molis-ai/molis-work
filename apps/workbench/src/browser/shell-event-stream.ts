@@ -1,4 +1,5 @@
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { readEventStream } from "./browser-utils.js";
 
 type Status = "open" | "lost" | "gone";
 type Reader = { frame(frame: ShellEventFrame): void; status?(status: Status): void };
@@ -52,22 +53,16 @@ async function openShellConnection(
     if (!response.ok || !response.body) throw new Error("Stream unavailable");
     opened = true;
     onOpen();
-    const stream = response.body.getReader(), decoder = new TextDecoder();
-    let buffer = "";
-    while (!signal.aborted) {
-      const part = await stream.read(); if (part.done || signal.aborted) break;
-      buffer += decoder.decode(part.value, { stream: true });
-      let end: number;
-      while ((end = buffer.indexOf("\n\n")) >= 0) {
-        const block = buffer.slice(0, end); buffer = buffer.slice(end + 2);
-        const lines = block.split("\n");
-        const line = lines.find(value => value.startsWith("data: "));
-        const id = lines.find(value => value.startsWith("id: "))?.slice(4);
-        if (!line || !id) continue;
-        const frame: ShellEventFrame = JSON.parse(line.slice(6));
-        if (Number.isSafeInteger(frame.seq)) { heard = true; onFrame(id, frame); }
-      }
-    }
+    let id = "";
+    await readEventStream(response.body, {
+      id: value => { id = value; },
+      message(data) {
+        const at = id; id = "";
+        if (signal.aborted || !at) return;
+        const frame: ShellEventFrame = JSON.parse(data);
+        if (Number.isSafeInteger(frame.seq)) { heard = true; onFrame(at, frame); }
+      },
+    });
   } catch { /* The next leader or connection resumes from the last complete frame. */ }
   return !heard && !(opened && cursor !== undefined);
 }

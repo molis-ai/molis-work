@@ -1,5 +1,5 @@
 import { createRuntime } from "@prologue/sdk";
-import { createNodeHost } from "@prologue/sdk/node";
+import { createNodeHost, DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
 import { commandBoundary } from "./command-boundary.js";
 
 // Reached only through the package's testing entry (`testing.ts`), never from the Host's own code.
@@ -8,7 +8,7 @@ import { commandBoundary } from "./command-boundary.js";
  * runs real commands through the same parameters the Agent Host gives Prologue.
  */
 export async function openCommandBoundary(storageRoot: string) {
-  const host = createNodeHost({ storageRoot, ...commandBoundary(storageRoot) });
+  const host = createNodeHost({ storageRoot, ...commandBoundary(storageRoot, DEVELOPMENT_PACKAGE_HOSTS) });
   const runtime = await createRuntime({ app: { appId: "molis-work.command-boundary", appVersion: "0.0.0" }, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
   return { host, runtime };
 }

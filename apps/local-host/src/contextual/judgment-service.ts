@@ -4,7 +4,7 @@ import type {
   ContextualCandidate, ContextualJudgeRequest, ContextualJudgeResponse, ContextualJudgment, SurfaceFocus,
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import {
-  contextualDigest, contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment, type JudgmentQuestions, type JudgmentWording,
+  contextualDigest, contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, placesToJudge, planContextualLayout, privateObjectKinds, readContextualJudgment, type JudgmentQuestions, type JudgmentWording,
 } from "./ranking.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
@@ -14,7 +14,7 @@ import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
  * aborts the older one, and a result is only ever returned for the context it was asked about.
  */
 
-/** Asks the two questions about one piece of material. The answer body is `{ answers: { next, surface } }`: each a picked `choice`, or `probabilities` over the options. */
+/** Asks its questions about one piece of material. The answer body is `{ answers: { next, surface, place? } }`: each a picked `choice`, or `probabilities` over the options. */
 export interface ContextualEvaluate {
   (input: { state: string; questions: JudgmentQuestions; signal: AbortSignal; recordUse(): void }): Promise<{ readonly body: unknown; readonly model?: string }>;
 }
@@ -31,10 +31,10 @@ export interface ContextualJudgmentPorts<Caller> {
   /** Redact secrets and mark instruction-shaped text before anything leaves the machine. */
   screen?(text: string): { text: string; notes: readonly string[] };
   /**
-   * The wording of the two questions as the person left it in 设置 › 提示词. `revision()` is a cheap read that changes when they save or restore
+   * The wording of the questions as the person left it in 设置 › 提示词. `revision()` is a cheap read that changes when they save or restore
    * it; the service checks it on every judgment and reads `text()` only when it really asks. Without a register this service never evaluates.
    */
-  readonly wording?: { revision(): string; text(focus: SurfaceFocus): { words: JudgmentWording; recordUse(): void } };
+  readonly wording?: { revision(): string; text(focus: SurfaceFocus, asks: { readonly place: boolean }): { words: JudgmentWording; recordUse(): void } };
   /** Keep results of directories in different page languages apart. */
   locale?(): string | undefined;
   now?(): number;
@@ -196,8 +196,9 @@ export function createContextualJudgmentService<Caller>(ports: ContextualJudgmen
         const started = now();
         let evaluation: Awaited<ReturnType<ContextualEvaluate>>;
         try {
-          const prepared = ports.wording.text(request.focus);
-          evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared.words),
+          // Words from a person's own space are not sent, so there is nothing to tell a place by.
+          const places = personal ? [] : placesToJudge(candidates, request.focus), prepared = ports.wording.text(request.focus, { place: places.length > 0 });
+          evaluation = await ports.evaluate({ state: cleaned.text, questions: judgmentQuestions(candidates, request.focus, prepared.words, places),
             signal: controller.signal, recordUse: prepared.recordUse });
         } catch {
           return judgmentResponse(request, candidates, null, { digest, screened, fallback: controller.signal.aborted ? "aborted" : "failed" });

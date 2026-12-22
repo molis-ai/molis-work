@@ -12,10 +12,7 @@ test("the directory shows only notes by last edit with the same Markdown title a
   const home = await mkdtemp(join(tmpdir(), "jelly-directory-"));
   const db = openJellyStore(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
-  const handlers = createJellyActionHandlers({ read: db.read, write: async (caller, run) => {
-    await caller.beforeEffect();
-    return db.write(run);
-  } }, { invalidate() {} });
+  const handlers = createJellyActionHandlers({ read: db.read, write: async run => db.write(run) }, { invalidate() {} });
   const id = manifest.plugin_uuid;
   const { boundActions } = createIsolatedPluginHarness({
     defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...new Set(manifest.actions!.flatMap(action => action.action.permissions))] },

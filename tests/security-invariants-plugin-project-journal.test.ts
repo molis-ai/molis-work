@@ -70,26 +70,26 @@ function probe(short: string, journal: boolean, peer?: () => PluginHostServices,
       const held = () => { gate.entered.resolve(); return gate.release.promise; };
       if (input.step === "write") {
         // The plugin's own rows and the journal's in one transaction, after a wait that is the test's to end.
-        await database.transaction(held, tx => { insert(tx, input.name); for (const method of WRITES) journalCall(tx, method, who, input.name, extra); });
+        await database.transaction(tx => { insert(tx, input.name); for (const method of WRITES) journalCall(tx, method, who, input.name, extra); }, { before: held });
       } else if (input.step === "both") {
-        await database.transaction(async () => {}, tx => { insert(tx, input.name); for (const method of WRITES) journalCall(tx, method, who, input.name, extra); });
+        await database.transaction(tx => { insert(tx, input.name); for (const method of WRITES) journalCall(tx, method, who, input.name, extra); });
       } else if (input.step === "mid") {
         // The caller changes inside the write body, between the plugin's own statement and the journal call.
-        await database.transaction(async () => {}, tx => {
+        await database.transaction(tx => {
           insert(tx, input.name); gate.hook();
           // What the journal call itself says, before the transaction's own check at COMMIT could refuse it for the same reason.
           try { journalCall(tx, input.method!, who, input.name); gate.inner = "allowed"; } catch (error) { gate.inner = error; throw error; }
         });
       } else if (input.step === "retain") {
         let kept: PluginDatabaseTransaction | undefined;
-        await database.transaction(async () => {}, tx => { kept = tx; });
+        await database.transaction(tx => { kept = tx; });
         journalCall(kept!, input.method!, who, input.name);
       } else if (input.step === "leave") {
-        gate.left = gate.release.promise.then(() => database.transaction(async () => {}, tx => { journalCall(tx, "appendEvent", who, input.name); }));
+        gate.left = gate.release.promise.then(() => database.transaction(tx => { journalCall(tx, "appendEvent", who, input.name); }));
       } else if (input.step === "borrow") {
-        await peer!().database!.transaction(async () => {}, tx => { journalCall(tx, "appendEvent", who, input.name); });
+        await peer!().database!.transaction(tx => { journalCall(tx, "appendEvent", who, input.name); });
       } else if (input.step === "plain") {
-        await database.transaction(async () => {}, tx => { insert(tx, input.name); journalCall(tx, input.method!, who, input.name); });
+        await database.transaction(tx => { insert(tx, input.name); journalCall(tx, input.method!, who, input.name); });
       }
       return true;
     } }] };
@@ -285,9 +285,9 @@ test("S-63 the actor of a row is the action's caller or its recorded author; out
     assert.equal(nothing(main.short, name), true, `${method}: no row in another actor's name, and none of another actor's read`);
   }
   const services = main.services().database!;
-  await services.transaction(async () => {}, tx => journalCall(tx, "appendEvent", HOST_ACTOR, "outside"));
+  await services.transaction(tx => journalCall(tx, "appendEvent", HOST_ACTOR, "outside"));
   assert.equal(event("outside")?.actor_id, HOST_ACTOR);
-  await assert.rejects(services.transaction(async () => {}, tx => journalCall(tx, "appendEvent", OWNER, "outside-forged")), { code: "actions.forbidden" });
+  await assert.rejects(services.transaction(tx => journalCall(tx, "appendEvent", OWNER, "outside-forged")), { code: "actions.forbidden" });
   assert.equal(event("outside-forged"), undefined, "outside every action the caller's actor is nobody's to claim");
 });
 
@@ -336,7 +336,7 @@ test("S-63 a plugin reads and counts only its own events: another owner's events
   assert.equal(theirs.eventCursor(), peerSeq);
   assert.equal(mine.eventCursor("board"), 0, "the Host's object type is nobody's but the Host's");
   // A name that already carries another owner's namespace is only a longer name of this one's: it lands in main's part, not in the peer's.
-  await main.services().database!.transaction(async () => {}, tx => tx.journal!.appendEvent({ eventId: "ev-impersonated", actorId: HOST_ACTOR, type: `${peer.id}.probe.noted`,
+  await main.services().database!.transaction(tx => tx.journal!.appendEvent({ eventId: "ev-impersonated", actorId: HOST_ACTOR, type: `${peer.id}.probe.noted`,
     objectType: `${peer.id}.probe`, objectId: "impersonated", reason: "测试", payload: {}, at: AT }));
   assert.deepEqual(theirs.readEventsDescending().map(item => item.object_id), ["peer-note"], "the peer still sees only its own");
   assert.equal(theirs.eventCursor(), peerSeq);
@@ -346,16 +346,16 @@ test("S-63 a plugin reads and counts only its own events: another owner's events
 // RAC-295
 test("S-63 an idempotency operation is the plugin's own: two owners using the same operation and key keep two records, and neither gets the other's", async t => {
   const { main, peer, records } = await platform(t);
-  const put = (item: typeof main, hash: string) => item.services().database!.transaction(async () => {}, tx => tx.journal!.putIdempotency({
+  const put = (item: typeof main, hash: string) => item.services().database!.transaction(tx => tx.journal!.putIdempotency({
     actorId: HOST_ACTOR, operation: "probe.note", key: "shared", requestHash: hash, outcome: { by: hash }, at: AT }));
-  const get = (item: typeof main, key = "shared") => item.services().database!.transaction(async () => {}, tx => tx.journal!.getIdempotency(HOST_ACTOR, "probe.note", key));
+  const get = (item: typeof main, key = "shared") => item.services().database!.transaction(tx => tx.journal!.getIdempotency(HOST_ACTOR, "probe.note", key));
   await put(main, "main-hash");
   await put(peer, "peer-hash");
   assert.deepEqual(records("shared"), [{ operation: `${main.id}:probe.note`, request_hash: "main-hash" },
     { operation: `${peer.id}:probe.note`, request_hash: "peer-hash" }].sort((a, b) => a.operation < b.operation ? -1 : 1), "two records, each under its owner's id");
   assert.deepEqual(await get(main), { request_hash: "main-hash", outcome: { by: "main-hash" } });
   assert.deepEqual(await get(peer), { request_hash: "peer-hash", outcome: { by: "peer-hash" } });
-  await main.services().database!.transaction(async () => {}, tx => tx.journal!.putIdempotency({ actorId: HOST_ACTOR, operation: "probe.note", key: "only-main",
+  await main.services().database!.transaction(tx => tx.journal!.putIdempotency({ actorId: HOST_ACTOR, operation: "probe.note", key: "only-main",
     requestHash: "x", outcome: null, at: AT }));
   assert.equal(await get(peer, "only-main"), null, "a key one owner stored is not found by another");
   await assert.rejects(put(main, "main-again"), { code: "ERR_SQLITE_ERROR", message: /UNIQUE constraint failed/ }, "the same owner repeating its own operation and key is still the conflict it was");
@@ -365,7 +365,7 @@ test("S-63 an idempotency operation is the plugin's own: two owners using the sa
 test("S-63 two installs whose ids are distinct are strangers to the journal: no reads of each other's events, no writes under each other's names, no collisions of operations", async t => {
   const { main, child, event, records, hostEvent } = await platform(t);
   const parent = main.services().database!, kid = child.services().database!;
-  const append = (database: typeof parent, id: string, type: string, objectType: string) => database.transaction(async () => {}, tx => tx.journal!.appendEvent({
+  const append = (database: typeof parent, id: string, type: string, objectType: string) => database.transaction(tx => tx.journal!.appendEvent({
     eventId: id, actorId: HOST_ACTOR, type, objectType, objectId: id, reason: "测试", payload: { id }, at: AT }));
   // The bare names a dot-separated namespace would have stored as one and the same string: `a.b` + `c.x` and `a.b.c` + `x`.
   await append(parent, "ev-parent", "child.probe.noted", "child.probe");
@@ -380,9 +380,9 @@ test("S-63 two installs whose ids are distinct are strangers to the journal: no 
   assert.equal(kid.journal!.eventCursor(), childSeq, "the child's log ends at its own event, not at the Host's later one");
   assert.equal(kid.journal!.eventCursor("probe"), childSeq);
   assert.equal(parent.journal!.eventCursor("probe"), 0, "the child's object type is nothing of the parent's");
-  const put = (database: typeof parent, operation: string, hash: string) => database.transaction(async () => {}, tx => tx.journal!.putIdempotency({
+  const put = (database: typeof parent, operation: string, hash: string) => database.transaction(tx => tx.journal!.putIdempotency({
     actorId: HOST_ACTOR, operation, key: "same", requestHash: hash, outcome: { by: hash }, at: AT }));
-  const get = (database: typeof parent, operation: string) => database.transaction(async () => {}, tx => tx.journal!.getIdempotency(HOST_ACTOR, operation, "same"));
+  const get = (database: typeof parent, operation: string) => database.transaction(tx => tx.journal!.getIdempotency(HOST_ACTOR, operation, "same"));
   await put(parent, "child.probe.note", "parent-hash");
   await put(kid, "probe.note", "child-hash");
   assert.equal(records("same").length, 2, "two records, not one record the second could not write");
@@ -414,10 +414,10 @@ test("S-63 (113-4 own-library): partition DB journal enforces actor ownership, b
   // Direct SQL to platform journal tables is blocked by nativeSqliteOwnerBoundary (S-63).
   assert.throws(() => opened.client.all("SELECT * FROM events"), { code: "ERR_SQLITE_ERROR", errcode: 23 });
   assert.throws(() => opened.client.all("SELECT * FROM idempotency_records"), { code: "ERR_SQLITE_ERROR", errcode: 23 });
-  await assert.rejects(opened.client.transaction(async () => {}, tx => { tx.run("INSERT INTO events (event_id, project_id, actor_id, type, object_type, object_id, reason, payload_json, at) VALUES ('x','p','a','t','o','1','r','{}','2026-01-01')"); }), { code: "ERR_SQLITE_ERROR", errcode: 23 });
+  await assert.rejects(opened.client.transaction(tx => { tx.run("INSERT INTO events (event_id, project_id, actor_id, type, object_type, object_id, reason, payload_json, at) VALUES ('x','p','a','t','o','1','r','{}','2026-01-01')"); }), { code: "ERR_SQLITE_ERROR", errcode: 23 });
 
   // Actor spoofing is refused and rolls back both the business row and the journal write.
-  await assert.rejects(opened.client.transaction(async () => {}, tx => {
+  await assert.rejects(opened.client.transaction(tx => {
     tx.run("INSERT INTO part_notes (text) VALUES (?)", ["spoofed"]);
     tx.journal!.appendEvent({ eventId: "ev-spoof", actorId: "someone-else", type: "note.added", objectType: "note", objectId: "1", reason: "test", payload: {}, at: AT });
   }), { code: "actions.forbidden" });
@@ -426,7 +426,7 @@ test("S-63 (113-4 own-library): partition DB journal enforces actor ownership, b
 
   // Revoking journal:project blocks writes and reads immediately and rolls back the business row.
   journalAllowed = false;
-  await assert.rejects(opened.client.transaction(async () => {}, tx => {
+  await assert.rejects(opened.client.transaction(tx => {
     tx.run("INSERT INTO part_notes (text) VALUES (?)", ["revoked"]);
     tx.journal!.appendEvent({ eventId: "ev-revoked", actorId: HOST_ACTOR, type: "note.added", objectType: "note", objectId: "2", reason: "test", payload: {}, at: AT });
   }), { code: "actions.forbidden" });
@@ -435,7 +435,7 @@ test("S-63 (113-4 own-library): partition DB journal enforces actor ownership, b
 
   // Authorized transaction commits business row, journal event, and idempotency record atomically in the own partition DB.
   journalAllowed = true;
-  await opened.client.transaction(async () => {}, tx => {
+  await opened.client.transaction(tx => {
     tx.run("INSERT INTO part_notes (text) VALUES (?)", ["ok"]);
     tx.journal!.appendEvent({ eventId: "ev-ok", actorId: HOST_ACTOR, type: "note.added", objectType: "note", objectId: "3", reason: "test", payload: { ok: true }, at: AT });
     tx.journal!.putIdempotency({ actorId: HOST_ACTOR, operation: "note.add", key: "k1", requestHash: "h1", outcome: { id: 3 }, at: AT });

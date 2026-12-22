@@ -36,8 +36,8 @@ function openSqlitePort(schema: string) {
       get: (sql: string, parameters: readonly unknown[] = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...parameters) ?? null,
       all: (sql: string, parameters: readonly unknown[] = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...parameters),
       run: (sql: string, parameters: readonly unknown[] = []) => db.prepare(sql).run(...parameters),
-      transaction: async <T>(beforeEffect: () => Promise<void>, run: (tx: unknown) => T) => {
-        await beforeEffect();
+      transaction: async <T>(run: (tx: unknown) => T, options?: { before?: () => Promise<void> }) => {
+        await options?.before?.();
         return db.transaction(() => run({
           get: (sql: string, parameters: readonly unknown[] = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...parameters) ?? null,
           all: (sql: string, parameters: readonly unknown[] = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...parameters),

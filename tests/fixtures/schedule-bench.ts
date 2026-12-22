@@ -59,8 +59,8 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
   };
   const installations = () => [{ install_id: world.install, plugin_id: OWNER, name: "定时笔记", state: world.owner }];
   const services = {
-    database: { ...read, transaction: async (beforeEffect: () => Promise<void>, run: (tx: unknown) => unknown) => {
-      await beforeEffect();
+    database: { ...read, transaction: async (run: (tx: unknown) => unknown, options?: { before?: () => Promise<void> }) => {
+      await options?.before?.();
       db.exec("BEGIN");
       try { const value = run({ ...read, run: (sql: string, values: readonly PluginSqlValue[] = []) => db.prepare(sql).run(...values) }); db.exec("COMMIT"); return value; }
       catch (error) { db.exec("ROLLBACK"); throw error; }

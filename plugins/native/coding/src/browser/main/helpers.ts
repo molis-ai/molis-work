@@ -470,6 +470,8 @@ export interface CodingHost extends Pick<UiPluginClientHost, "onRefresh" | "show
   /** The page's user-facing words for a refused request, when the Host has them. */
   readRefusal?(status: number, code: unknown): string | undefined;
   showReviews?: ShowReviews;
+  /** The platform draws its network menu in the place given, for the conversation shown (`UiPageNetwork`). */
+  showNetwork(place: Element, session: { readonly runtime_id: string; readonly session_id: string } | null): void;
   openItem(kind: string, id: string, title?: string): void;
   openBeside?(kind: string, id?: string, title?: string): void;
   surfaceFor?(kind: string): string | null;

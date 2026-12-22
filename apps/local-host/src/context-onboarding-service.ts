@@ -626,7 +626,7 @@ export const contextOnboardingActions = {
   (entry, input) => structuredClone(startContextJourney(entry.home, input.journey, entry.ports))),
   say: contextOnboardingDoor.define({ capability_id: "onboarding.context.say", scope: actionScope, effect: "local_write", metered: true,
     title: "跟助理说想怎么摆", description: "整理会话：把本人说的话原样发给这一轮的助理；第一句话开出这一轮的对话。",
-    input_schema: { type: "object", properties: { journey: journeySchema, body: { type: "object", properties: { text: { type: "string", minLength: 1 }, request_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["text", "request_id"] } }, required: ["journey", "body"] } },
+    input_schema: { type: "object", properties: { journey: journeySchema, body: { type: "object", properties: { text: { type: "string", minLength: 1 }, request_id: { type: "string", pattern: "^[A-Za-z0-9-]{8,80}$" } }, required: ["text", "request_id"] } }, required: ["journey", "body"] } },
   async (entry, input, caller) => sayToArrangement(entry.home, input.journey, input.body, entry.ports, { beforeEffect: () => caller.beforeEffect(), assertCurrent: () => assertCallerCurrent(caller) })),
   reopen: contextOnboardingDoor.define({ capability_id: "onboarding.context.reopen", scope: actionScope, effect: "local_write",
     title: "回到选择来源", description: "首次引导：这一轮回到选择阶段。",

@@ -33,9 +33,7 @@ const HISTORY_DIGEST_TASK_HEAD = "\n\n[Current turn task]\n";
 /** Past this share of the window, replaying the session leaves a round too little room for its own work (decisions 70 and 84: 75–80%). */
 export const HISTORY_DIGEST_RATIO = 0.8;
 const LIMIT = 24_000;
-/** Size budget for the selected history that the summary is written from. */
-const MATERIAL_LIMIT = 58_000;
-/** The person's standing supplements; past this the oldest give way, named by input, never silently. */
+/** The person's standing supplements in a round's own account; past this the oldest give way, named by input, never silently. */
 const STANDING_LIMIT = 16_000;
 const PHASE: Record<string, string> = { completed: "completed", failed: "failed", stopped: "stopped", cancelled: "cancelled", "reconcile-required": "needs reconciliation" };
 
@@ -49,13 +47,12 @@ const clip = (text: string, size: number) => {
  * model reads around them are the model's, in English; the person's own stay as they wrote them.
  */
 export const EARLIER_WORDS_TITLE = "The person's words in earlier rounds, in full";
-/**
- * Where a reader finds words too long to quote here. `carried`: the reader has the material (a digest round); the model
- * writing the summary does not, so it is told the words reach the next round whole instead (`historySummaryMaterial`).
- */
-const wordsAre = (carried: boolean) => carried ? `in full in the material "${EARLIER_WORDS_TITLE}"`
-  : `not included here; the round after this summary carries them in full in the material "${EARLIER_WORDS_TITLE}", so refer to them rather than restate them`;
-const quote = (text: string, room: number, carried: boolean) => text.length <= room ? text : `(the person's words, ${text.length} characters, ${wordsAre(carried)})`;
+/** Where a digest round finds words too long to quote in its account. */
+const WORDS_ARE = `in full in the material "${EARLIER_WORDS_TITLE}"`;
+const elsewhere = (text: string) => `(the person's words, ${text.length} characters, ${WORDS_ARE})`;
+/** How much of a round is written out: the person's request (whole, or pointed at) and the model's conclusion (cut). */
+interface RoundRoom { readonly request: number; readonly conclusion: number }
+const DETAILED: RoundRoom = { request: 1500, conclusion: 3000 }, BRIEF: RoundRoom = { request: 300, conclusion: 600 };
 
 /** Only complete, directly quoted passages retain coordinates. A model-written summary is a new text. */
 function paragraphs(parts: readonly (string | MaterialText)[]): MaterialText {
@@ -106,17 +103,16 @@ function roundVerificationFacts(run: AgentRunView): {
   return { failedCommands, unknownCommands, staleAfterEdit, unfinishedSteps };
 }
 
-function round(run: CodingRunView, number: number, detailed: boolean, carried: boolean): MaterialText {
+function round(run: CodingRunView, number: number, room: RoundRoom): MaterialText {
   const asked = roundTaskText(run), answer = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
   const files = changedFiles(run);
   const verify = roundVerificationFacts(run);
   const phaseLabel = run.phase === "completed"
     ? (verify.unknownCommands.length ? "round ended, results pending verification" : verify.unfinishedSteps.length ? "round ended, plan incomplete" : PHASE.completed)
     : (PHASE[run.phase] ?? run.phase);
-  const limit = detailed ? 1500 : 300;
-  const request = asked.text.length <= limit ? asked : quote(asked.text, limit, carried);
+  const request = asked.text.length <= room.request ? asked : elsewhere(asked.text);
   const lines: string[] = [];
-  if (answer.trim()) lines.push(`- Conclusion: ${clip(answer, detailed ? 3000 : 600)}`);
+  if (answer.trim()) lines.push(`- Conclusion: ${clip(answer, room.conclusion)}`);
   if (files.length) lines.push(`- Changed files: ${files.slice(0, 20).join(", ")}${files.length > 20 ? ` (+${files.length - 20} more; ${files.length} total)` : ""}`);
   const commands = (items: string[]) => items.slice(0, 8).join(" | ") + (items.length > 8 ? ` (+${items.length - 8} more)` : "");
   if (verify.failedCommands.length) lines.push(`- Failed commands: ${commands(verify.failedCommands)}`);
@@ -145,15 +141,15 @@ function standingSupplements(runs: readonly AgentRunView[]): Array<{ round: numb
   return [...latest.values()].filter(entry => entry.state === "applied" || entry.state === "read").map(({ state: _state, ...entry }) => entry);
 }
 
-/** The standing supplements as the person's words, quoted with their source; the oldest give way first, named. */
-function standingSection(runs: readonly AgentRunView[], carried: boolean): string {
+/** The standing supplements as the person's words, quoted with their source; past `limit` the oldest give way first, named. */
+function standingSection(runs: readonly AgentRunView[], limit: number): string {
   const entries = standingSupplements(runs);
   if (!entries.length) return "";
-  let lines = entries.map(entry => `- Round ${entry.round} supplement (input ${entry.input_id}): ${entry.text.length <= STANDING_LIMIT / 2 ? `"${entry.text}"` : quote(entry.text, 0, carried)}`);
+  let lines = entries.map(entry => `- Round ${entry.round} supplement (input ${entry.input_id}): ${entry.text.length <= limit / 2 ? `"${entry.text}"` : elsewhere(entry.text)}`);
   const left: string[] = [];
-  while (lines.length > 1 && lines.reduce((sum, line) => sum + line.length + 1, 0) > STANDING_LIMIT) { left.push(entries[left.length]!.input_id); lines = lines.slice(1); }
+  while (lines.length > 1 && lines.reduce((sum, line) => sum + line.length + 1, 0) > limit) { left.push(entries[left.length]!.input_id); lines = lines.slice(1); }
   return [`Standing supplements from the person (verbatim, in send order; later supplements supersede earlier conflicts):`,
-    ...(left.length ? [`- ${left.length} earlier supplements are not written out here for space (the person's words are ${wordsAre(carried)}): inputs ${left.join(", ")}`] : []), ...lines].join("\n");
+    ...(left.length ? [`- ${left.length} earlier supplements are not written out here for space (the person's words are ${WORDS_ARE}): inputs ${left.join(", ")}`] : []), ...lines].join("\n");
 }
 
 /** The digest of every earlier round, newest in most detail, fitted to a fixed size by shortening the oldest first. */
@@ -168,14 +164,14 @@ export function codingHistoryDigest(runs: readonly CodingRunView[], task: string
 /** The Host's own record-based account of every earlier round, newest in most detail, fitted by shortening the oldest first. */
 function recordsAccount(runs: readonly CodingRunView[]): MaterialText {
   const head = `Host record-based account of the first ${runs.length} rounds in this session. Raw tool output is not carried into this round: reread files when you need their contents rather than relying on memory. For modified files, trust the current workspace.`;
-  const detailed = new Set(runs.slice(-3)), standing = standingSection(runs, true);
-  let parts = runs.map((run, index) => round(run, index + 1, detailed.has(run), true));
+  const detailed = new Set(runs.slice(-3)), standing = standingSection(runs, STANDING_LIMIT);
+  let parts = runs.map((run, index) => round(run, index + 1, detailed.has(run) ? DETAILED : BRIEF));
   let omitted = 0;
   const size = () => head.length + standing.length + parts.reduce((sum, part) => sum + part.text.length + 2, 0);
   // Oldest rounds give way first: to one line pointing at their words, then left out with a count, never silently and never cut.
-  for (let index = 0; size() > LIMIT && index < parts.length - 3; index++) parts[index] = { text: `Round ${index + 1} (${runs[index]!.phase}): its request is ${wordsAre(true)}.` };
+  for (let index = 0; size() > LIMIT && index < parts.length - 3; index++) parts[index] = { text: `Round ${index + 1} (${runs[index]!.phase}): its request is ${WORDS_ARE}.` };
   while (size() > LIMIT && parts.length > 3) { parts = parts.slice(1); omitted++; }
-  return paragraphs([head, ...(standing ? [standing] : []), ...(omitted ? [`${omitted} earlier rounds are left out here (what the person said in them is ${wordsAre(true)}).`] : []), ...parts]);
+  return paragraphs([head, ...(standing ? [standing] : []), ...(omitted ? [`${omitted} earlier rounds are left out here (what the person said in them is ${WORDS_ARE}).`] : []), ...parts]);
 }
 
 /** The account a digest round carried ahead of its own request, as Coding recorded it when the round started. */
@@ -184,8 +180,8 @@ const carriedDigest = (run: CodingRunView): string | null => run.round?.digest?.
 /**
  * What the summary is written from: the summary the latest digest round carried (it covers every round before that
  * one), what the person added that is still in force (from every round), then each round from there on — the request,
- * the conclusion, the files it changed and how it ended. Oldest rounds are shortened, then left out with a count, when
- * it runs long; the supplements come before the rounds so no cut reaches them.
+ * the conclusion, the files it changed and how it ended. Nothing gives way for length: these rounds ran inside one model
+ * window with their tool output, which is not here, and the model reads a long material page by page (`codingDraft`).
  */
 export function historySummaryMaterial(runs: readonly CodingRunView[]): string {
   let from = 0, previous: string | null = null;
@@ -193,15 +189,8 @@ export function historySummaryMaterial(runs: readonly CodingRunView[]): string {
     const carried = carriedDigest(runs[index]!);
     if (carried) { from = index; previous = carried; break; }
   }
-  const later = runs.slice(from);
-  let parts = later.map((run, index) => round(run, from + index + 1, true, false).text);
-  let omitted = 0;
-  const head = previous ? `Previous summary (covering rounds 1–${from}):\n${clip(previous, 24_000)}` : "", standing = standingSection(runs, false);
-  const size = () => head.length + standing.length + parts.reduce((sum, part) => sum + part.length + 2, 0);
-  for (let index = 0; size() > MATERIAL_LIMIT && index < parts.length - 3; index++) parts[index] = round(later[index]!, from + index + 1, false, false).text;
-  // Whole rounds give way, never a cut through the middle of what the person said.
-  while (size() > MATERIAL_LIMIT && parts.length > 1) { parts = parts.slice(1); omitted++; }
-  return [head, standing, ...(omitted ? [`${omitted} later rounds omitted.`] : []), ...parts].filter(Boolean).join("\n\n");
+  return [previous ? `Previous summary (covering rounds 1–${from}):\n${previous}` : "", standingSection(runs, Infinity),
+    ...runs.slice(from).map((run, index) => round(run, from + index + 1, { ...DETAILED, request: Infinity }).text)].filter(Boolean).join("\n\n");
 }
 
 /** The model's summary as the digest a round carries, with the Host's own facts beside it. */
@@ -218,8 +207,8 @@ function modelAccount(runs: readonly CodingRunView[], summary: string): Material
     files.length ? `- Files changed in rounds 1–${runs.length}: ${files.slice(0, 60).join(", ")}${files.length > 60 ? ` (+${files.length - 60} more; ${files.length} total)` : ""}` : `- No files changed in rounds 1–${runs.length}`,
     "- Latest round:",
   ].join("\n");
-  const latest = joinMaterialText(facts, "\n", round(runs.at(-1)!, runs.length, true, true));
-  const standing = standingSection(runs, true);
+  const latest = joinMaterialText(facts, "\n", round(runs.at(-1)!, runs.length, DETAILED));
+  const standing = standingSection(runs, STANDING_LIMIT);
   return paragraphs([head, summary, latest, ...(standing ? [standing] : [])]);
 }
 

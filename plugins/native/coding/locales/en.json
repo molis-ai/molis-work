@@ -1504,13 +1504,6 @@
     "coding.server.note-2000": "A note can be at most 2000 characters",
     "coding.server.parallel-only": "Separate writing parts are only for Parallel mode",
     "coding.server.pick-intent": "Choose Discuss, Plan, Edit files, Execute or Review",
-    "coding.server.pick-limit": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "Pick at most {count} item per question",
-        "other": "Pick at most {count} items per question"
-      }
-    },
     "coding.server.pick-original-file": "Choose the original result file",
     "coding.server.pick-shape": "One of the selected items isn’t valid. Select it again.",
     "coding.server.plan-after": "Step {step} can only wait on earlier numbered steps, without duplicates",

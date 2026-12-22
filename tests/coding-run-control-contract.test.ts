@@ -152,7 +152,7 @@ test("AC-27-4 AC-28-5: the route reads the card's fields into values the publish
 // AC-05 (specs/ai-interaction-experience): a reference question answered on Coding's page reached the schema as picked objects
 // and then was refused by the handler, which took only words, numbers or nothing. Coding checks the shape and selection count.
 // Whether the picks fit their question is the Runtime's to judge, and whether the person may hand them over the Host's (S-26).
-test("AC-05: picks keep long fields intact and reject more than 20 objects or missing, empty or non-text fields", async () => {
+test("AC-05: picks keep every object and long fields intact, and reject missing, empty or non-text fields", async () => {
   const asked = { kind: "answer", pending_id: "question-1", pending_revision: 3 };
   const answer = (value: unknown) => ({ ...asked, answers: [{ question: 0, value }] });
   const with_ = (value: unknown) => runControl(answer(value), async () => []);
@@ -160,12 +160,10 @@ test("AC-05: picks keep long fields intact and reject more than 20 objects or mi
   assert.deepEqual(await with_([goal, { kind: "page", id: "p2", label: "发布笔记" }]), { ...asked, answers: [{ question: 0, value: [goal, { kind: "page", id: "p2", label: "发布笔记" }] }] });
   assert.deepEqual(await with_([]), { ...asked, answers: [{ question: 0, value: [] }] }, "an empty pick goes on for the Runtime to judge against its question");
   const many = Array.from({ length: 21 }, (_, index) => ({ kind: "goal", id: `g${index}`, label: "x" }));
-  rejected({ ...base, ...answer(many) });
-  await assert.rejects(with_(many), { code: "coding.invalid", text_key: "coding.server.pick-limit", text_args: { count: 20 } });
   const long = { kind: "k".repeat(201), id: "i".repeat(201), label: "x".repeat(200) + "尾" };
-  const atLimit = [long, ...many.slice(2)];
-  const checked = checkedUnchanged({ ...base, ...answer(atLimit) });
-  assert.deepEqual(await runControl(checked, async () => []), answer(atLimit));
+  const picks = [long, ...many];
+  const checked = checkedUnchanged({ ...base, ...answer(picks) });
+  assert.deepEqual(await runControl(checked, async () => []), answer(picks));
   for (const pick of [{ kind: "goal", id: "g1" }, { ...goal, id: 1 }, "goal g1", { ...goal, kind: "" }, { ...goal, id: "" }, { ...goal, label: "" }]) {
     rejected({ ...base, ...answer([pick]) });
     await assert.rejects(with_([pick]), { code: "coding.invalid", text_key: "coding.server.pick-shape" });

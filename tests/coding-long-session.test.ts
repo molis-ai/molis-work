@@ -72,16 +72,26 @@ test("RCPT-101/102 仍然有效的补充：读到或已放进上下文的才算�
   assert.ok(!codingHistoryDigest([run(1)], "下一步").includes("Standing supplements from the person"), "no section without supplements");
 });
 
-test("决定 91：写摘要的模型拿不到原话材料，摘要材料不说原话在它手里，只说下一轮会整段带上；放得下的原话照样整段引用", () => {
+test("决定 91：写摘要的模型读到全部原话；开新一轮的账目放不下时指向原话材料，放得下的照样整段引用", () => {
   const longAsk = "请把登录重试修好，细节如下。".repeat(300), runs = [run(1, { task: longAsk }), run(2, { task: "短要求" })];
   const pointer = (text: string) => text.split("\n").find(line => line.startsWith("- Request: ") && line.includes(EARLIER_WORDS_TITLE));
-  const inDigest = pointer(codingHistoryDigest(runs, "下一步")), inSummary = pointer(historySummaryMaterial(runs));
-  assert.ok(inDigest && inSummary, "both point at where the long request is whole, neither quotes part of it");
-  assert.notEqual(inSummary, inDigest, "the summary's writer is not told it holds a material only the digest round carries");
-  for (const text of [codingHistoryDigest(runs, "下一步"), historySummaryMaterial(runs)]) {
-    assert.ok(!text.includes(longAsk.slice(0, 200)), "no piece of the long request");
-    assert.match(text, /- Request: 短要求\n/, "a request that fits is quoted whole");
-  }
+  const digest = codingHistoryDigest(runs, "下一步"), summary = historySummaryMaterial(runs);
+  assert.ok(pointer(digest), "the account points at where the long request is whole");
+  assert.ok(!digest.includes(longAsk.slice(0, 200)), "and quotes no piece of it");
+  assert.ok(summary.includes(longAsk) && !pointer(summary), "the summary's writer reads it whole");
+  for (const text of [digest, summary]) assert.match(text, /- Request: 短要求\n/, "a request that fits is quoted whole");
+});
+
+test("写摘要的模型读到上次摘要之后的每一轮和每条补充，长会话也不略去旧的", () => {
+  const long = "结论".repeat(1_500), previous = "上次摘要".repeat(8_000);
+  const supplement = (i: number) => `补充 ${i} ` + "很长".repeat(300);
+  const carried: CodingRunView = { ...run(1), round: { request: "继续", origin_task: "继续", digest: { account: previous, by: "model", truncated: false, rounds: 9 } } };
+  const runs = [run(0), carried, ...Array.from({ length: 60 }, (_, i) => run(i + 2, { answer: long, turns: [{ turn_id: `t-${i}`, kind: "user", text: "问题", at: null },
+    { turn_id: `in-${i}`, kind: "user", text: supplement(i), at: null, steer: { id: `in-${i}`, state: "read" } }] } as never))];
+  const material = historySummaryMaterial(runs);
+  assert.ok(material.includes(previous), "the summary it builds on is whole");
+  assert.deepEqual([...material.matchAll(/(?:^|\n\n)Round (\d+) \(/g)].map(match => Number(match[1])), Array.from({ length: 61 }, (_, i) => i + 2));
+  for (let i = 0; i < 60; i++) assert.ok(material.includes(supplement(i)), `supplement ${i}`);
 });
 
 test("RCPT-101/102 补充太多放不下时，最早的让位并写明条数和输入，从不悄悄丢；轮次先缩", () => {

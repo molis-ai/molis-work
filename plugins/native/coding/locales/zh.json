@@ -1426,7 +1426,6 @@
     "coding.server.note-2000": "说明最多 2000 字",
     "coding.server.parallel-only": "独立写入分工只用于并行写入方式",
     "coding.server.pick-intent": "请选择讨论、规划、修改文件、执行或评审",
-    "coding.server.pick-limit": "一道题最多选 {count} 个对象",
     "coding.server.pick-original-file": "请选择原成果文件",
     "coding.server.pick-shape": "有一项选择无效，请重新选择。",
     "coding.server.plan-after": "第 {step} 步的前置步骤只能是它之前的步骤编号，且不能重复",

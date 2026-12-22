@@ -197,7 +197,7 @@
       (d.personal ? "" : d.link === id ? control(task,"Paper","task") : control(L("关联事项","Link work item","項目と関連付ける"),"Link",id)) : "";
     const cross = m.replaced ? preview(m.replaced) : m.previous ? `<div class="im-small">${L("取代","Replaces","改訂元")} v${m.version-1}</div>${preview(m.previous)}` : "";
     return `<article tabindex="-1" data-im-id="${id}" class="${marked ? "im-mark" : first ? "im-first" : ""}">
-      <div class="fx wrap"><b class="sm">${html(m.author)}</b><time class="im-small">${m.time}</time><div class="im-tools fx">${tools}</div></div>
+      <div class="fx wrap"><span class="av im-av" aria-hidden="true">${html(m.author).trim().slice(0,1)}</span><b class="sm">${html(m.author)}</b><time class="im-small">${m.time}</time><div class="im-tools fx">${tools}</div></div>
       ${version}${m.quote ? preview(m.quote) : ""}${m.from ? `<div class="im-small">${label(text(m.from).to)}</div>${preview(m.from)}` : `<p>${html(m.body)}</p>`}
       ${m.extract ? extract(m.extract) : ""}${links}${cross}
       <div class="fx wrap">${first && mainRoom ? `<button class="im-action" data-a="imStart" data-v="${id}">${branch()}</button>` : ""}
@@ -225,7 +225,7 @@
     switch (d.page) {
       case "name": return `<div class="im-form"><p>${L("这里只有你。","Only you can read this.","自分だけが読めます。")}</p>${field("alias",L("显示名称","Display name","表示名"))}${control(L("进入讨论","Join discussion","始める"),"Name","","s p",d.alias?.trim()?"":"disabled")}</div>`;
       case "topics": return `<p class="im-small">${d.personal ? L("仅本人","Only you","自分のみ") : L("项目成员可见 · 模拟","Project members · Demo","プロジェクト内で公開・デモ")}</p>${route("main")}${gh(L("话题","Topics","トピック"))}${Object.keys(d.groups).slice(1).reverse().sort((a,b)=>Number(!!d.groups[b].unread)-Number(!!d.groups[a].unread)).map(route).join("")}${control(create,"Start")}`;
-      case "find": return `<label>${L("查主群和话题","Search group and topics","グループとトピックを検索")}<input class="tx" data-im-field="query" value="${esc(query())}"></label><div id="imHits">${results()}</div>`;
+      case "find": return `<label>${L("查主群和话题","Search group and topics","グループとトピックを検索")}<input class="tx soft" data-im-field="query" value="${esc(query())}"></label><div id="imHits">${results()}</div>`;
       case "new": return form(`${d.origin ? preview(d.origin) : ""}${field("heading",L("话题标题","Topic title","トピック名"))}
         ${d.origin ? "" : field("first",L("第一条消息","First message","最初のメッセージ"),true)}`,create,"Create",!canCreate());
       case "record": return form(`${field("note",decision(),true)}<b class="sm">${L("依据","Sources","根拠")}</b>${[...new Set([...d.sources,g.source,...g.rows])].filter(id => id && !text(id).version).map(id =>
@@ -272,7 +272,7 @@
     const tools = `<div class="fx im-head">${isBack ? icon("back",back,"Back") : ""}
       ${stream ? `<button class="im-target" data-a="imTopics" title="${esc(sendName())}"><span class="el">${label(d.id)}</span>${I("down")}</button>`
         : `<b class="el">${label(d.id)}</b><span class="sp"></span>`}
-      ${d.name && stream ? control(d.next==="ok" ? demo : L("模拟已开","Demo on","デモ中"),"Options","","q s") + icon("plus",create,"Start") : `<span class="im-small">${demo()}</span>`}</div>`;
+      ${d.name && stream ? control(d.next==="ok" ? demo : L("模拟已开","Demo on","デモ中"),"Options","","q s","data-demo") + icon("plus",create,"Start") : `<span class="im-small">${demo()}</span>`}</div>`;
     queueMicrotask(restore);
     const inner = `${tools}<div class="im-scroll sc" tabindex="0">${contents()}</div>${stream ? control(L("回到最新","Latest","最新へ"),"Latest","","s im-jump","hidden") + status() : ""}`;
     return d.bottom ? `<div class="im-pane">${head}${inner}</div>${stream ? editor() : `<div class="fx im-foot">${icon("spark",L("返回助理","Back to assistant","アシスタントに戻る"),"Close")}<span class="el">${esc(sendName())}</span>${control(back,"Back")}</div>`}`

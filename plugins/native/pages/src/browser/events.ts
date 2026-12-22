@@ -1,5 +1,6 @@
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { openVersionDiff } from "./workbench.js";
+import { newDocument, openSaveTemplate, openTemplates, templateClick } from "./templates.js";
+import { openVersionDiff, openWordExport } from "./versions.js";
 import { clearPicked, closeCreate, closeMore, closeMove, loadGoals, openMove, pickedRecords, reportFocus, toggleCreate, toggleMore, togglePicked } from "./context.js";
 import { assertReadable, closeEditor, createPage, draftOf, exportDocument, loadList, openDocument, persist, printDocument, publishPage, queueSave, readDocuments, remember, saveOpen, storeDocument, toggleStar } from "./document.js";
 import { deleteDocument, leaveDocument } from "./leaving.js";
@@ -139,7 +140,7 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
   const folderNew = hit("[data-pages-folder-new]");
   if (folderNew) {
     stop(event);
-    await createPage(page, { folder_id: folderNew.dataset.pagesFolderNew });
+    await newDocument(page, folderNew.dataset.pagesFolderNew);
     return true;
   }
   const folderRename = hit("[data-pages-folder-rename]");
@@ -174,7 +175,7 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
   if (hit("[data-pages-templates]")) {
     closeCreate(page);
     page.templateFolderId = "";
-    page.templateDialog?.showModal();
+    await openTemplates(page);
     return true;
   }
   if (hit("[data-pages-join]")) {
@@ -192,7 +193,13 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
     await loadList(page);
     return true;
   }
+  if (await templateClick(page, hit)) return true;
   if (hit("[data-pages-new]")) {
+    closeCreate(page);
+    await newDocument(page);
+    return true;
+  }
+  if (hit("[data-pages-new-blank]")) {
     closeCreate(page);
     await createPage(page, {});
     return true;
@@ -263,6 +270,17 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
   }
   if (hit("[data-pages-compare-versions]")) {
     openVersionDiff(page);
+    return;
+  }
+  if (hit("[data-pages-save-template]")) {
+    closeMore(page);
+    assertReadable(page);
+    openSaveTemplate(page);
+    return;
+  }
+  if (hit("[data-pages-word]")) {
+    closeMore(page);
+    openWordExport(page);
     return;
   }
   const exported = hit("[data-pages-export]");

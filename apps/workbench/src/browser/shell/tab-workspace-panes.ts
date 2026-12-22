@@ -101,6 +101,7 @@ function collectSplitLeaves(
   const split = panesEl.querySelector<HTMLElement>('[data-split-id="' + node.id + '"]');
   if (split) {
     Object.assign(split.style, { left: box.x + "%", top: box.y + "%", width: box.w + "%", height: box.h + "%" });
+    split.toggleAttribute("data-at-foot", box.y + box.h >= 99.99);
     const sash = split.firstElementChild as HTMLElement;
     sash.style.left = node.direction === "row" ? "calc(" + ratio * 100 + "% - " + TAB_SASH_HALF + "px)" : "0";
     sash.style.top = node.direction === "column" ? "calc(" + ratio * 100 + "% - " + TAB_SASH_HALF + "px)" : "0";

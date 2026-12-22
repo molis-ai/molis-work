@@ -5,7 +5,8 @@ import { DOMSerializer, Node } from "prosemirror-model";
 import { EditorState, NodeSelection, Plugin, TextSelection } from "prosemirror-state";
 import { hoverKey, hoveredGroup } from "./editor-block-menu.js";
 import { blockSpanToRow, docStart, focusBelowContent, headingIndexAt, popEscape, replaceSelectedBlock, replaceSpan, revealHeading, selectEnclosingBlock, splitTaskItem, toggleTaskChecked, toggleTaskGroup, tripleClickSelection } from "./commands.js";
-import { linkClickOpens, safePagesHref } from "./schema-attrs.js";
+import { outwardDocument } from "./outward.js";
+import { datedCards, linkClickOpens, safePagesHref } from "./schema-attrs.js";
 import { chromePlugin, findPlugin, handleDragOver, handleDrop, handlePaste, writeSpanClipboard } from "./editor-plugins.js";
 import { emptyDoc, nodeFromUnknown, pagesNodeJSON, pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { endPagesTransients, keepFocus, overlayRoot, t } from "./editor-ui.js";
@@ -22,7 +23,7 @@ import { keymap } from "prosemirror-keymap";
 import { mentionPlugin, slashPlugin } from "./editor-insert-menu.js";
 import { nodesToMarkdown } from "./markdown.js";
 import { pagesFocusPlugin } from "./focus.js";
-import { activeUiIntlLocale, firstDayOfWeek, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, firstDayOfWeek, format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hoverHandlePlugin } from "./editor-block-handle.js";
 import { absorbBlocks, blockIdsPlugin, withBlockIds } from "./editor-block-ids.js";
 import { createBlockForms, createEditorAi, createEditorPopup, createTextForms } from "./editor-popup.js";
@@ -163,23 +164,20 @@ export function toMarkdown(value: unknown): string {
 
 /** Index widgets are derived from this fixed document, rather than from the live editor's NodeViews. */
 function fillStaticIndexes(root: HTMLElement, doc: Node): void {
-  const headings: string[] = [], dated: string[] = [];
-  doc.descendants(node => {
-    if (node.type.name === "heading") headings.push(node.textContent);
-    const at = node.type.name === "task_card" ? node.attrs.due : node.type.name === "event_card" ? node.attrs.at : "";
-    if (at) dated.push(`${String(at)} · ${String(node.attrs.title || uiText.text("pages.editor.event"))}`);
-  });
+  const headings: string[] = [];
+  doc.descendants(node => { if (node.type.name === "heading") headings.push(node.textContent); });
   const fill = (selector: string, rows: readonly string[]) => root.querySelectorAll(selector).forEach(element => {
     const list = root.ownerDocument.createElement("ul");
     rows.forEach(text => { const item = root.ownerDocument.createElement("li"); item.textContent = text; list.append(item); });
     element.replaceChildren(list);
   });
   fill("[data-pages-toc]", headings);
-  fill("[data-pages-calendar]", dated);
+  fill("[data-pages-calendar]", datedCards(doc));
 }
 
+/** The document as a page that leaves Molis Work: what a file, a print or the Word preview shows, without comments, notes or in-app marks. */
 export function toHTML(value: unknown): string {
-  const node = nodeFromUnknown(value);
+  const node = outwardDocument(value);
   const serializer = DOMSerializer.fromSchema(pagesSchema);
   const wrap = document.createElement("div");
   wrap.append(serializer.serializeFragment(node.content));

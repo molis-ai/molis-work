@@ -49,6 +49,11 @@ export interface PagesRecord {
    * versions when the document is read, never stored on the row.
    */
   readonly fixed_ordinal: number;
+  /**
+   * Only on a template, a document kept to start others from. It names the template wherever it goes: moving it to another space, or
+   * publishing it into a project, keeps the key while ids and versions differ; a copy gets its own.
+   */
+  readonly template_key?: string;
   readonly created_at: string;
   readonly updated_at: string;
   readonly version: number;

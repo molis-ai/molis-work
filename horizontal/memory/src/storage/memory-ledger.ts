@@ -1,6 +1,6 @@
 import {
   SQLITE_BUSY_TIMEOUT_MS, homeSqlitePath, openHomeBlockDatabase, openHomeSqliteFile, readDatabaseSpace, readSnapshotFile, readStorageSpace,
-  rollbackPreservingError, snapshotFileStat, sqlPlaceholders, type HomeTables, type SqliteBaseline, type StorageOwner,
+  snapshotFileStat, sqlPlaceholders, homeTransaction, type HomeTables, type SqliteBaseline, type StorageOwner, type HomeDatabaseResult,
 } from "@molis-ai/molis-work-storage";
 import {
   isMemoryActor, memoryPreferenceMarkerPrefix,
@@ -472,18 +472,18 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
     },
     transaction: <T>(work: () => T): T => {
       if (depth > 0) return work();
-      db.exec("BEGIN IMMEDIATE");
       depth += 1;
       try {
-        const result = work();
-        if (receiptFailure) throw receiptFailure.error;
-        if (receiptFacts.length) {
-          const current = ledger.forgetting.read();
-          for (const facts of receiptFacts) assertReceiptFacts(facts, current);
-        }
-        db.exec("COMMIT"); return result;
+        return homeTransaction(db, () => {
+          const result = work();
+          if (receiptFailure) throw receiptFailure.error;
+          if (receiptFacts.length) {
+            const current = ledger.forgetting.read();
+            for (const facts of receiptFacts) assertReceiptFacts(facts, current);
+          }
+          return result as HomeDatabaseResult<T>;
+        }, "Memory");
       }
-      catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
       finally { depth -= 1; receiptFacts = []; receiptFailure = undefined; receiptPhase = 0; }
     },
     close: () => { db.close(); closed = true; },

@@ -1,4 +1,5 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionErrorKind, isActionErrorKind, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { IntegrationProviderFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionErrors, type AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -193,25 +194,49 @@ export interface FeedPublicError {
   user_action: "reconnect" | "fix_configuration" | "retry" | "refresh" | "resume" | "contact_support";
 }
 
+const PERSON_STEP: Readonly<Record<FeedPublicErrorCategory, Pick<FeedPublicError, "retryable" | "user_action">>> = {
+  auth: { retryable: false, user_action: "reconnect" },
+  configuration: { retryable: false, user_action: "fix_configuration" },
+  network: { retryable: true, user_action: "retry" },
+  provider: { retryable: true, user_action: "retry" },
+  rate_limit: { retryable: true, user_action: "retry" },
+  stale_cursor: { retryable: false, user_action: "refresh" },
+  conflict: { retryable: false, user_action: "refresh" },
+  not_found: { retryable: false, user_action: "refresh" },
+  invalid_state: { retryable: false, user_action: "resume" },
+  interrupted: { retryable: true, user_action: "retry" },
+  unknown: { retryable: false, user_action: "contact_support" },
+};
+/** What a provider said of a failed pull. A run and a source keep it as `connector.<failure>`, without the error it came in. */
+const PROVIDER_FAILURES: Readonly<Record<IntegrationProviderFailure, FeedPublicErrorCategory>> = {
+  needs_auth: "auth", configuration: "configuration", network: "network", provider: "provider", rate_limited: "rate_limit", stale_history: "stale_cursor",
+};
+/** Feed's own refusals that ask something else of the person than their kind does. */
+const SOURCE_REFUSALS: Readonly<Record<string, FeedPublicErrorCategory>> = {
+  "feed.connector_needs_auth": "auth", "feed.source_connection_changed": "auth", "feed.source_changed": "conflict", "feed.source_idempotency_conflict": "conflict",
+  "feed.source_paused": "invalid_state", "feed.source_sync_interrupted": "interrupted", "feed.connector_failed": "provider",
+};
+/** Every other failure, by the kind its owner declared; the words in a code are the owner's and say nothing here. */
+const KINDS: Readonly<Record<ActionErrorKind, FeedPublicErrorCategory>> = {
+  invalid: "configuration", too_large: "configuration", forbidden: "auth", not_found: "not_found", conflict: "conflict", rate_limited: "rate_limit",
+  cancelled: "interrupted", timeout: "network", unavailable: "network", upstream: "provider", internal: "unknown",
+};
+const PROVIDER_PREFIX = "connector.";
+
+function categoryOf(code: string, kind: ActionErrorKind | undefined): FeedPublicErrorCategory {
+  const failure = code.startsWith(PROVIDER_PREFIX) ? code.slice(PROVIDER_PREFIX.length) : "";
+  if (Object.hasOwn(PROVIDER_FAILURES, failure)) return PROVIDER_FAILURES[failure as IntegrationProviderFailure];
+  if (Object.hasOwn(SOURCE_REFUSALS, code)) return SOURCE_REFUSALS[code]!;
+  return kind ? KINDS[kind] : "unknown";
+}
+
 export function toFeedPublicError(error: unknown): FeedPublicError {
-  const value = error && typeof error === "object" ? error as { code?: unknown; details?: unknown } : {};
+  const value = error && typeof error === "object" ? error as { code?: unknown; kind?: unknown; details?: unknown } : {};
   const reported = value.details && typeof value.details === "object" ? (value.details as { error_code?: unknown }).error_code : undefined;
   const code = typeof reported === "string" && reported ? reported : typeof value.code === "string" && value.code ? value.code : "feed.unknown";
-  if (code === "feed.source_connection_changed" || code.includes("needs_auth") || code.includes("credential")) {
-    return { code, category: "auth", retryable: false, user_action: "reconnect" };
-  }
-  if (code.includes("stale")) return { code, category: "stale_cursor", retryable: false, user_action: "refresh" };
-  if (code.includes("network")) return { code, category: "network", retryable: true, user_action: "retry" };
-  if (code.includes("rate_limited")) return { code, category: "rate_limit", retryable: true, user_action: "retry" };
-  if (code.includes("provider")) return { code, category: "provider", retryable: true, user_action: "retry" };
-  if (code.includes("interrupted")) return { code, category: "interrupted", retryable: true, user_action: "retry" };
-  if (code.includes("conflict") || code === "feed.source_changed") return { code, category: "conflict", retryable: false, user_action: "refresh" };
-  if (code.includes("not_found")) return { code, category: "not_found", retryable: false, user_action: "refresh" };
-  if (code.includes("paused")) return { code, category: "invalid_state", retryable: false, user_action: "resume" };
-  if (code.includes("invalid") || code.includes("configuration") || code.includes("wrong_sync_kind")) {
-    return { code, category: "configuration", retryable: false, user_action: "fix_configuration" };
-  }
-  return { code, category: "unknown", retryable: false, user_action: "contact_support" };
+  // The kind is the thrown error's own: a code it only reports is another failure's.
+  const category = categoryOf(code, code === value.code && isActionErrorKind(value.kind) ? value.kind : platformErrorKind(code));
+  return { code, category, ...PERSON_STEP[category] };
 }
 
 /** Feed's port over the host's Attention Module (used by fixtures where no platform serves Feed). */

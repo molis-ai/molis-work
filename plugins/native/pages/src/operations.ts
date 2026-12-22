@@ -27,13 +27,13 @@ import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA }
 import type { OnboardingDocumentsInput, OnboardingDocumentsResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 
 /** What a fixed version of a document holds: its title and body as they were (batch 111, kept by Pages itself). */
-export interface PagesFixedContent { readonly title: string; readonly body: PagesBody }
+export interface PagesFixedContent extends Pick<PagesRecord, "title" | "body" | "template_key"> {}
 
 /** A fixed Pages version's content, checked: what anything reading a version back (preview, compare, continue, diff) works from. */
 export function pagesContentOf(value: unknown): PagesFixedContent {
-  const content = value as { title?: unknown; body?: unknown } | null;
+  const content = value as { title?: unknown; body?: unknown; template_key?: unknown } | null;
   if (!content || typeof content.title !== "string" || !content.body) throw new ActionError("actions.subject_unavailable", "Fixed version has no valid title or body", { text_key: "common.error.not-found" });
-  return { title: content.title, body: parsePagesBody(content.body) };
+  return { title: content.title, body: parsePagesBody(content.body), ...(typeof content.template_key === "string" ? { template_key: content.template_key } : {}) };
 }
 
 export interface PagesPinResult {
@@ -51,9 +51,9 @@ export interface PagesPinResult {
  * content and is saved only after `fixed.fix` commits, so a failed, cancelled or revoked fix never leaves `goal_id` dirty.
  */
 /** The document's fixed content without room-local collab checkpoint metadata. */
-export function fixedPagesContent(record: Pick<PagesRecord, "title" | "body">): PagesFixedContent {
+export function fixedPagesContent(record: PagesFixedContent): PagesFixedContent {
   const { room_checkpoint: _room, ...body } = record.body;
-  return { title: record.title, body };
+  return { title: record.title, body, ...(record.template_key ? { template_key: record.template_key } : {}) };
 }
 
 export async function promotePagesDocument(stores: PagesStores, fixed: PluginFixedVersionsClient, id: string, caller: ActionExecutionContext,
@@ -76,10 +76,45 @@ export async function promotePagesDocument(stores: PagesStores, fixed: PluginFix
 }
 
 /** A version Pages fixed, read back whole; null when it is not one of this document's or is no Pages content. */
-export async function readPagesFixedVersion(fixed: PluginFixedVersionsClient, id: string, versionUuid: string): Promise<PagesFixedContent | null> {
+export async function readPagesFixedVersion(fixed: PluginFixedVersionsClient, id: string, versionUuid: string): Promise<PagesFixedVersion | null> {
   const version = fixed.get(versionUuid);
   if (!version || version.object_kind !== PAGES_SUBJECT_KIND || version.object_id !== id || version.withdrawn_at !== null) return null;
-  return pagesFixedContent(fixed, version);
+  const content = await pagesFixedContent(fixed, version);
+  return content && { ...content, ordinal: version.ordinal, fixed_at: version.fixed_at };
+}
+
+/** A template the person published into this project, as its version says it. */
+export interface PublishedPagesTemplate extends PagesFixedContent { readonly version_uuid: string; readonly ordinal: number; readonly template_key: string }
+
+/** `unreadable`: how many published documents could not be read now, any of which may be a template. */
+export interface PublishedPagesTemplates { readonly templates: readonly PublishedPagesTemplate[]; readonly unreadable: number }
+
+/**
+ * The templates among the documents published into this project. A version never changes, so each is read once per instance (`known`). One
+ * withdrawn between the listing and the read is left out. One whose content is not on this device or is damaged is counted, so it neither
+ * hides the others nor passes for a document that is no template.
+ */
+export async function publishedPagesTemplates(fixed: PluginFixedVersionsClient, known: Map<string, PublishedPagesTemplate | null>): Promise<PublishedPagesTemplates> {
+  const published = fixed.published(PAGES_SUBJECT_KIND), offered = new Set(published.map(version => version.version_uuid)), templates: PublishedPagesTemplate[] = [];
+  let unreadable = 0;
+  for (const uuid of known.keys()) if (!offered.has(uuid)) known.delete(uuid);
+  for (const { version_uuid, ordinal } of published) {
+    if (!known.has(version_uuid)) {
+      let content: PagesFixedContent;
+      try { content = pagesContentOf(await fixed.readJson(version_uuid, PAGES_ARTIFACT_TYPE_ID)); }
+      catch (error) {
+        if (isActionError(error, "actions.not_found") || isActionError(error, "actions.forbidden")) continue;
+        const code = (error as { code?: unknown } | null)?.code;
+        if (typeof code !== "string" || !["storage.asset.", "actions.subject_unavailable", "pages."].some(kind => code.startsWith(kind))) throw error;
+        unreadable += 1;
+        continue;
+      }
+      known.set(version_uuid, content.template_key ? { ...content, version_uuid, ordinal: ordinal ?? 0, template_key: content.template_key } : null);
+    }
+    const template = known.get(version_uuid);
+    if (template) templates.push(template);
+  }
+  return { templates, unreadable };
 }
 
 export async function pagesFixedContent(fixed: PluginFixedVersionsClient, version: PluginFixedVersion): Promise<PagesFixedContent | null> {
@@ -119,9 +154,10 @@ export interface PagesVersionDiffResult {
   readonly paragraphs: readonly PagesParagraphDiffEntry[];
 }
 
-export interface PagesFixedVersion {
-  readonly title: string;
-  readonly body: unknown;
+/** A fixed version's content, with its number and when it was fixed. */
+export interface PagesFixedVersion extends PagesFixedContent {
+  readonly ordinal: number;
+  readonly fixed_at: string;
 }
 
 const MAX_LCS_PAIRS = 200_000;

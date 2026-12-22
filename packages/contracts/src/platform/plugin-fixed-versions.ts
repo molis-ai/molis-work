@@ -49,6 +49,17 @@ export interface PluginFixVersionResult {
   readonly created: boolean;
 }
 
+/** One version of this plugin's own that the person published from the personal space into the project the plugin runs in. */
+export interface PluginPublishedVersion {
+  /** The project's reference to it: the same one when the project takes another version. */
+  readonly reference_id: string;
+  readonly version_uuid: AssetUuid;
+  readonly title: string;
+  /** For display; null when its owner gave none. */
+  readonly ordinal: number | null;
+  readonly published_at: string;
+}
+
 /**
  * `services.fixedVersions`, for a plugin running in a partition whose Manifest declares `artifacts.produces`. Fixing needs `artifact:write`
  * and runs outside the plugin's own transactions (the bytes are written first, the record second, each once). `get`, `list` and `latest` answer
@@ -63,6 +74,12 @@ export interface PluginFixedVersionsClient {
   /** The newest version of each listed object that has one: what a list page shows as "fixed as version N". */
   latest(objectKind: string, objectIds: readonly string[]): ReadonlyMap<string, PluginFixedVersion>;
   open(versionUuid: AssetUuid): BlobHandle;
+  /**
+   * What was published into this project of one kind of this plugin's objects, each at the version the project uses now, newest first. A
+   * withdrawn one is left out, and the personal space has none. It names what `open` and `readJson` already read here, never other plugins'
+   * publications or anything still only in the personal space.
+   */
+  published(objectKind: string): readonly PluginPublishedVersion[];
   /** Compare an owner's current snapshot with its local version using the same portable bytes as fix. */
   matchesJson(versionUuid: AssetUuid, artifactTypeId: string, current: unknown): boolean;
   /** Read a JSON version of the named type. A UUID for another type owned by this plugin is not interchangeable. */

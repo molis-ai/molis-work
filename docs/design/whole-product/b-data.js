@@ -15,7 +15,7 @@
   const icon = (v, i, t, x = "") => ib(i, t, "d123", v, "", x);
   const row = (v, i, t) => rw({ i, n: t, a: "d123", v });
   const link = (id, i, t) => button("go-" + id, I(i) + t, "s q");
-  const select = (k, label, value, opts) => `<label class="d123pick">${label}<select data-choice="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(value) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+  const select = (k, label, value, opts) => `<label class="d123pick" ${k === "sample" ? "data-demo" : ""}>${label}<select data-choice="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(value) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
   const paragraph = text => `<p class="low sm d123line">${text}</p>`;
   const num = n => Number(n).toLocaleString(S.lang);
   const sample = (...extra) => select("sample", L("模拟", "Sample", "サンプル"), state().sample, [
@@ -24,7 +24,7 @@
   ]);
   const issue = subject => {
     const s = state().sample;
-    if (s === "loading") return `<p role="status" aria-busy="true">${L(`正在读取${subject}…`, `Loading ${subject}…`, `${subject}を読み込んでいます…`)}</p>${button("ready", L("模拟读完", "Finish loading", "読込を完了"))}`;
+    if (s === "loading") return `<p role="status" aria-busy="true">${L(`正在读取${subject}…`, `Loading ${subject}…`, `${subject}を読み込んでいます…`)}</p>${button("ready", L("模拟读完", "Finish loading", "読込を完了"), "s", "data-demo")}`;
     if (s === "denied") return `<p role="status">${L(`没有查看「${subject}」的权限。请联系项目负责人。`, `Ask the project owner for access to ${subject}.`, `「${subject}」の閲覧権限をプロジェクト管理者に依頼してください。`)}</p>`;
     if (s === "error") return `<p role="alert">${L(`暂时读不到「${subject}」。`, `Could not load ${subject}.`, `「${subject}」を読み込めませんでした。`)}</p>${button("ready", L("重新读取", "Retry loading", "再読み込み"))}`;
     return "";
@@ -174,7 +174,7 @@
     return `<header class="d123 d123bar">${link(table, "table", signup())}</header><div class="sc d123"><h1 class="pg">${L("放映会报名问卷", "Screening signup form", "上映会の申込フォーム")}</h1>
       <div class="d123block"><h2>${L("最新答卷", "Latest response", "最新の回答")}</h2>
       <p>${s.incoming ? "何川 · " + shows()[2] + " · 2" : L("等待新答卷", "Waiting for a new response", "新しい回答を待っています")}</p>
-      <div class="d123foot">${button("receive", s.incoming ? L("模拟重复投递", "Simulate redelivery", "再配信を試す") : L("模拟收到一份", "Simulate a reply", "回答を受け取る"))}</div></div>
+      <div class="d123foot">${button("receive", s.incoming ? L("模拟重复投递", "Simulate redelivery", "再配信を試す") : L("模拟收到一份", "Simulate a reply", "回答を受け取る"), "s", "data-demo")}</div></div>
       <div class="d123block"><h2>${L("存成数据表", "Save to a table", "表に保存")}</h2>
       ${select("target", L("存到", "Destination", "保存先"), s.target, [["existing", signup()], ["new", L("新建 · 本周答卷", "New · Weekly replies", "新規 · 今週の回答")]])}
       ${s.target === "new" ? `<div class="d123line">${!s.enabled ? button("enabled", L("目标已停用 · 模拟重新启用", "Destination disabled · Re-enable", "保存先は停止中・再開を試す")) : s.weekly ? paragraph(L(`本周答卷 · 已存 ${s.weekly.length} 条，原表未改。`, `Weekly replies · ${s.weekly.length} saved. Original unchanged.`, `今週の回答・${s.weekly.length}件を保存。元の表は変更されません。`)) : button("weekly", L("另存一张新表", "Save a new table", "別の表に保存"), "s p", s.enabled ? "" : "disabled")}</div>` : `<div class="fx wrap d123line">${sw(s.auto, "d123", "auto", auto)}${auto}</div>
@@ -182,7 +182,7 @@
         queued() ? L("有 1 份尚未进表。", "One response is missing from the table.", "未反映の回答が1件あります。") :
         s.incoming ? L("已进表，同一份答卷只算一次。", "Added once. Repeat deliveries are ignored.", "同じ回答は一度だけ反映されます。") :
         L("已收答卷都已进表。", "All responses are in the table.", "受け取った回答はすべて反映済みです。")}</p>
-      <div class="d123foot">${button("enabled", s.enabled ? L("模拟停用", "Disable in sample", "停止を試す") : L("模拟重新启用", "Re-enable in sample", "再開を試す"))}
+      <div class="d123foot">${button("enabled", s.enabled ? L("模拟停用", "Disable in sample", "停止を試す") : L("模拟重新启用", "Re-enable in sample", "再開を試す"), "s", "data-demo")}
       ${s.enabled && queued() ? button("fill", L("只补缺少的 1 份", "Add missing response", "未反映の1件を追加"), "s p") : ""}</div>`}</div></div>`;
   }
   const stale = () => JSON.stringify(snapshot()) !== JSON.stringify(state().chart);
@@ -223,7 +223,7 @@
       <div class="d123foot">${button("source-slide", sources(), "s q")}
       ${s.finalized && !s.final ? button("finalCopy", L("查看定稿", "View final copy", "確定版を見る")) : ""}
       ${s.exported ? button("preview", L("查看上次导出", "View last export", "前回の書き出しを見る")) : ""}
-      ${s.final ? button("moreSignups", L("模拟报名增加", "Simulate more signups", "申込みの増加を試す")) : sample()}</div></div>`;
+      ${s.final ? button("moreSignups", L("模拟报名增加", "Simulate more signups", "申込みの増加を試す"), "s", "data-demo") : sample()}</div></div>`;
   }
   function slideDialog(k) {
     const s = state();
@@ -340,7 +340,7 @@
       ${names.map((name, i) => `<div class="d123diff"><b>${name}</b> · ${version([2, 1, 3][i])}
         ${i === 1 && s.missing ? paragraph(L("原件已删除，仅保留引用时的信息。", "Original deleted. Citation details retained.", "原本は削除されました。引用時の情報だけを表示します。")) :
           `<details><summary>${L("查看引用段落", "Read excerpt", "引用箇所を見る")}</summary>${paragraph(quotes[i])}</details>`}</div>`).join("")}
-      <div class="d123foot">${button("missing", s.missing ? L("还原样例", "Restore sample", "例を戻す") : L("模拟原件删除", "Simulate deletion", "原本の削除を試す"))}</div></div>`;
+      <div class="d123foot">${button("missing", s.missing ? L("还原样例", "Restore sample", "例を戻す") : L("模拟原件删除", "Simulate deletion", "原本の削除を試す"), "s", "data-demo")}</div></div>`;
   }
   const reply = () => L("回复评论", "Reply", "返信");
   function notesPanel(id) {
@@ -352,7 +352,7 @@
           ${s.replies.map(r => `<p class="d123edit">${esc(r)}</p>`).join("")}
           ${s.readonly ? paragraph(L("评论权限已收回，草稿仍保留。", "Comment access removed. Your draft is kept.", "コメント権限が取り消されました。下書きは残っています。")) : `<textarea rows="2" aria-label="${reply()}" data-reply placeholder="${reply()}">${esc(s.reply)}</textarea>
           ${button("reply", L("发送", "Send", "送信"), "s p", s.reply.trim() ? "" : "disabled")}`}`}
-      <div class="d123foot">${button("locate", L("定位到正文", "Show in document", "本文で表示"))}${s.noteTab === "comments" ? button("readOnly", s.readonly ? L("模拟恢复评论", "Restore access", "権限を戻す") : L("模拟收回评论权限", "Simulate access loss", "権限取消を試す"), "s q") : ""}</div></div>`;
+      <div class="d123foot">${button("locate", L("定位到正文", "Show in document", "本文で表示"))}${s.noteTab === "comments" ? button("readOnly", s.readonly ? L("模拟恢复评论", "Restore access", "権限を戻す") : L("模拟收回评论权限", "Simulate access loss", "権限取消を試す"), "s q", "data-demo") : ""}</div></div>`;
   }
   function taskView() {
     return `<header class="d123 d123bar">${link(guide, "doc", title())}</header><div class="sc d123">

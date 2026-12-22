@@ -274,8 +274,10 @@ export function syncEditorChrome(page: PagesPage) {
   reportFocus(page);
   const compareVersions = page.el("[data-pages-compare-versions]");
   if (compareVersions) compareVersions.hidden = (sel?.fixed_ordinal ?? 0) < 2;
-  const diffDialog = page.el<HTMLDialogElement>("[data-pages-version-diff][open]");
-  if (diffDialog && diffDialog.dataset.pageId !== sel?.id) diffDialog.close();
+  const template = Boolean(sel?.template_key), badge = page.el("[data-pages-is-template]"), keep = page.el("[data-pages-save-template]");
+  if (badge) badge.hidden = !template;
+  if (keep) keep.hidden = template;
+  for (const dialog of page.bench.querySelectorAll<HTMLDialogElement>("dialog[data-page-id][open]")) if (dialog.dataset.pageId !== sel?.id) dialog.close();
   if (!sel) return;
   // A direct link can arrive with only an id. Name the tab from the loaded document, not an unsaved title.
   const tabTitle = sel.title || uiText.text("pages.doc.untitled");

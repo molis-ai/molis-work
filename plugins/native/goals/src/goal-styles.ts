@@ -7,7 +7,7 @@
  * `body.immersive-workbench` like the older document rules it replaces, so it wins over them.
  */
 export const GOALS_DETAIL_STYLES = `
-  .goal-collection-shell { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); container: goal-board / inline-size; }
+  .goal-collection-shell { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; container: goal-board / inline-size; }
   .goal-collection-shell [hidden] { display: none !important; }
   .goal-collection-shell > .goal-stage-list { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px var(--goal-axis) 32px; }
   /* An empty archive or trash says so above its list, and how a Goal gets there. */
@@ -18,7 +18,9 @@ export const GOALS_DETAIL_STYLES = `
   .goal-collection-empty .archive-empty p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .goal-collection-shell :focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
 
-  body.immersive-workbench .goal-node-workspace { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); container: goal-workspace / inline-size; }
+  /* An open Goal takes the page: what it opened from steps out of sight and out of the tab order, so the page needs no ground of its own. */
+  body.immersive-workbench .goal-node-workspace { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; container: goal-workspace / inline-size; }
+  :is(.goal-canvas-shell, .goal-collection-shell):has(> .goal-node-workspace:not([hidden])) > :is(.goal-stage-list, .goal-canvas-map, .goal-kanban, .goal-collection-empty) { visibility: hidden; }
   body.immersive-workbench .goal-node-workspace > .goal-node-toolbar { flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; height: 48px; padding: 0 16px 0 12px; border: 0; }
   .goal-node-toolbar > .goal-node-back { flex: none; gap: 2px; padding-inline: 6px 10px; }
   .goal-node-toolbar > .goal-node-back svg { width: 14px; height: 14px; }
@@ -29,7 +31,7 @@ export const GOALS_DETAIL_STYLES = `
   .goal-node-end .goal-more-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 8; min-width: 200px; transform-origin: 100% 0; animation: craft-drop var(--dur-move) var(--ease-quint) both; }
   .goal-node-end .goal-more:not([open]) > .goal-more-menu { display: none; }
   .goal-node-workbench { position: relative; flex: 1; min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-  body.immersive-workbench .goal-node-workspace .goal-details-aside { position: relative; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border: 0; background: var(--paper); box-shadow: none; }
+  body.immersive-workbench .goal-node-workspace .goal-details-aside { position: relative; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border: 0; background: none; box-shadow: none; }
   body.immersive-workbench .goal-node-workspace .goal-details-aside > .document-pane { display: block; position: static; overflow: visible; padding: 0; margin: 0; border: 0; background: transparent; }
   body.immersive-workbench .goal-node-workspace .document-pane > [data-goal-surface][data-goal-surface] { display: block; height: auto; max-height: none; min-height: 100%; padding: 0; overflow: visible; }
   body.immersive-workbench .goal-node-workspace :focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }

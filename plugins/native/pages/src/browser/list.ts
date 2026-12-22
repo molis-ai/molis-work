@@ -29,7 +29,8 @@ const actionCell = (button: HTMLButtonElement) => {
 };
 
 const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
-  const { folders } = page;
+  // A template stands in its own group whichever folder it was made in, so it is not dragged between them.
+  const folders = record.template_key ? [] : page.folders;
   const item = make("article", "mw-stage-item pages-doc-row");
   item.setAttribute("role", "row");
   item.setAttribute("aria-level", String(level));
@@ -85,12 +86,15 @@ const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   return item;
 };
 
+/** The key of the group the templates stand in; a folder's is its id. */
+const TEMPLATES = "templates";
+
 const renderFold = (page: PagesPage, key: string, label: string, items: readonly PagesRecord[], open: boolean, actions?: HTMLElement) => {
   const fold = make("div", "pages-folder-group");
   fold.setAttribute("role", "rowgroup");
   fold.dataset.folderId = key;
   fold.dataset.folderOpen = String(open);
-  if (key !== "starred") fold.dataset.pagesDrop = "folder";
+  if (key !== "starred" && key !== TEMPLATES) fold.dataset.pagesDrop = "folder";
   const header = make("div", "pages-folder-row");
   header.setAttribute("role", "row");
   header.setAttribute("aria-level", "1");
@@ -366,18 +370,20 @@ const paintList = (page: PagesPage) => {
   searchEmpty.hidden = !(searching && shown.length === 0);
   const closed = page.closedFolders;
   rowsEl.replaceChildren();
-  const grouped = page.folders.length > 0 || page.records.some((record) => record.starred);
+  const grouped = page.folders.length > 0 || page.records.some((record) => record.starred || record.template_key);
   if (searching || !grouped) {
     shown.forEach((record) => rowsEl.append(renderRow(page, record, 1)));
   } else {
     const starred = shown.filter((record) => record.starred);
     if (starred.length) rowsEl.append(renderFold(page, "starred", uiText.text("pages.star.add"), starred, !closed.has("starred")));
+    const documents = shown.filter((record) => !record.template_key), templates = shown.filter((record) => record.template_key);
     page.folders.forEach((folder) => {
-      const items = shown.filter((record) => record.folder_id === folder.id);
+      const items = documents.filter((record) => record.folder_id === folder.id);
       rowsEl.append(renderFold(page, folder.id, folder.title || uiText.text("pages.folder.untitled"), items, !closed.has(folder.id), folderActions(page, folder)));
     });
-    const unfiled = shown.filter((record) => !record.folder_id);
+    const unfiled = documents.filter((record) => !record.folder_id);
     if (unfiled.length) rowsEl.append(renderFold(page, "", uiText.text("pages.folder.unfiled"), unfiled, !closed.has("")));
+    if (templates.length) rowsEl.append(renderFold(page, TEMPLATES, uiText.text("pages.template.group"), templates, !closed.has(TEMPLATES)));
   }
   const button = restoreTabStop(page);
   dropUnseen(page);

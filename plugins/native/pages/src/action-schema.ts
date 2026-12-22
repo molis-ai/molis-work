@@ -7,7 +7,7 @@ import { PAGES_AI_COMMANDS, PAGES_AI_STYLES } from "./schema-attrs.js";
 import type { PagesRecord } from "./contract.js";
 import { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./store-support.js";
 import { createHash } from "node:crypto";
-import type { PagesStore } from "./store.js";
+import type { DocumentDraft, PagesStore } from "./store.js";
 import { pagesErrors } from "./document.js";
 
 export const text = { type: "string" } as const;
@@ -113,11 +113,14 @@ export interface CreatedPagesDocument {
  *
  * `creation_token` is the one-time ledger token `pages.discard` requires (Decision 88 / Ruling 28 D1, C-08): a retry returns the
  * document as it is now, possibly edited since, so a retry issues no token and offers no undo.
+ *
+ * `asked` is what the caller sent, by which a retry is known. `fields` may hold what was read for it since (a published template's words),
+ * and that may be gone by the time of the retry.
  */
-export function createPagesDocument(store: PagesStore, fields: NewDocument, requestId: string | undefined): CreatedPagesDocument {
+export function createPagesDocument(store: PagesStore, fields: DocumentDraft, requestId: string | undefined, asked: object = fields): CreatedPagesDocument {
   if (requestId === undefined) return store.createTracked(fields);
   const { folder_id, ...document } = fields;
-  const request_hash = createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+  const request_hash = createHash("sha256").update(JSON.stringify(asked)).digest("hex");
   let creation_token: string | undefined;
   const replay = {
     changed: () => pagesErrors.unavailable("Document content changed on creation replay", { key: "pages.error.creation-changed" }),

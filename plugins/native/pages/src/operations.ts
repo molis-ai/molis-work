@@ -85,24 +85,35 @@ export async function readPagesFixedVersion(fixed: PluginFixedVersionsClient, id
 /** A template the person published into this project, as its version says it. */
 export interface PublishedPagesTemplate extends PagesFixedContent { readonly version_uuid: string; readonly ordinal: number; readonly template_key: string }
 
+/** `unreadable`: how many published documents could not be read now, any of which may be a template. */
+export interface PublishedPagesTemplates { readonly templates: readonly PublishedPagesTemplate[]; readonly unreadable: number }
+
 /**
  * The templates among the documents published into this project. A version never changes, so each is read once per instance (`known`). One
- * withdrawn or gone between the listing and the read is left out; any other failure is the reader's to see.
+ * withdrawn between the listing and the read is left out. One whose content is not on this device or is damaged is counted, so it neither
+ * hides the others nor passes for a document that is no template.
  */
-export async function publishedPagesTemplates(fixed: PluginFixedVersionsClient, known: Map<string, PublishedPagesTemplate | null>): Promise<PublishedPagesTemplate[]> {
-  const published = fixed.published(PAGES_SUBJECT_KIND), offered = new Set(published.map(version => version.version_uuid)), found: PublishedPagesTemplate[] = [];
+export async function publishedPagesTemplates(fixed: PluginFixedVersionsClient, known: Map<string, PublishedPagesTemplate | null>): Promise<PublishedPagesTemplates> {
+  const published = fixed.published(PAGES_SUBJECT_KIND), offered = new Set(published.map(version => version.version_uuid)), templates: PublishedPagesTemplate[] = [];
+  let unreadable = 0;
   for (const uuid of known.keys()) if (!offered.has(uuid)) known.delete(uuid);
   for (const { version_uuid, ordinal } of published) {
     if (!known.has(version_uuid)) {
       let content: PagesFixedContent;
       try { content = pagesContentOf(await fixed.readJson(version_uuid, PAGES_ARTIFACT_TYPE_ID)); }
-      catch (error) { if (isActionError(error, "actions.not_found")) continue; throw error; }
+      catch (error) {
+        if (isActionError(error, "actions.not_found") || isActionError(error, "actions.forbidden")) continue;
+        const code = (error as { code?: unknown } | null)?.code;
+        if (typeof code !== "string" || !["storage.asset.", "actions.subject_unavailable", "pages."].some(kind => code.startsWith(kind))) throw error;
+        unreadable += 1;
+        continue;
+      }
       known.set(version_uuid, content.template_key ? { ...content, version_uuid, ordinal: ordinal ?? 0, template_key: content.template_key } : null);
     }
     const template = known.get(version_uuid);
-    if (template) found.push(template);
+    if (template) templates.push(template);
   }
-  return found;
+  return { templates, unreadable };
 }
 
 export async function pagesFixedContent(fixed: PluginFixedVersionsClient, version: PluginFixedVersion): Promise<PagesFixedContent | null> {

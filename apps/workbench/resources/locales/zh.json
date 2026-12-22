@@ -7211,6 +7211,8 @@
     "workbench.placement.no-other-projects-yet": "还没有其他项目",
     "workbench.placement.no-project-yet": "还没有项目",
     "workbench.placement.none-yet-that-s-fine-can-organize-later": "还没有。放着也没关系，之后再整理。",
+    "workbench.placement.not-kept-personally": "《{title}》还没有存进个人空间",
+    "workbench.placement.not-kept-personally-note": "它留在{place}里，可以在那里打开、移动或删除",
     "workbench.placement.not-finished": "没有完成",
     "workbench.placement.nothing-here-can-be-used-input-yet": "这里还没有可以作为输入的内容",
     "workbench.placement.nowhere-save": "没有可以存放的位置",

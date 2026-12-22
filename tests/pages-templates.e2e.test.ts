@@ -121,7 +121,6 @@ test("a personal template kept from a project is published back to it, and start
   await open(personal);
   await frame.waitFor("document.querySelector('[data-folder-id=templates] button[data-page-id]')");
   await frame.click("[data-pages-create-more]");
-  assert.equal(await frame.evaluate("document.querySelector('[data-pages-new-blank]').checkVisibility()"), false, "with no default, 「新建文档」 is blank already");
   await frame.click("[data-pages-create-menu] [data-pages-templates]");
   await frame.waitFor("document.querySelector('[data-template-default]')");
   assert.match(await text(".pages-template-group"), /^个人模板 Guide Doors East gate, 18:30\. /u);
@@ -148,4 +147,26 @@ test("a personal template kept from a project is published back to it, and start
   await frame.waitFor("document.querySelector('.ProseMirror')?.textContent === 'DoorsEast gate, 18:30.'", 20_000);
   assert.equal(await frame.evaluate("document.querySelector('[data-pages-title]').value"), "Guide");
   assert.equal(await frame.evaluate("document.querySelector('[data-pages-is-template]').hidden"), true, "an ordinary document of the project");
+
+  // With a default set, a blank one is in the menu at once, also right after the page is opened again.
+  await open(river);
+  await frame.click("[data-pages-create-more]");
+  await frame.click("[data-pages-new-blank]");
+  await frame.waitFor("document.querySelector('[data-pages-stage-workspace]')?.checkVisibility() && document.querySelector('.ProseMirror')?.textContent === ''");
+  assert.equal(await frame.evaluate("document.querySelector('[data-pages-title]').value"), "");
+
+  // A save slower than the workbench remembers a press for asks for another one, and says where the template is meanwhile.
+  await open(river, document.id);
+  await frame.click("[data-pages-more]");
+  await frame.click("[data-pages-save-template]");
+  await frame.waitFor("document.activeElement.matches('[data-template-name]')");
+  await frame.evaluate("(() => { const now = performance.now.bind(performance); let asked = 0; performance.now = () => now() + (asked++ ? 10_000 : 0); document.activeElement.value = 'Slow'; })()");
+  await frame.click("[data-template-store]");
+  await frame.waitFor("document.querySelector('[data-template-store]').textContent === '移到个人空间' && !document.querySelector('[data-template-store]').disabled");
+  assert.equal(await text("[data-template-lead]"), "模板已经生成，还放在这个项目里。再点一次，把它移到个人空间。");
+  const templates = async (space: string) => (await web.get<{ items: { title: string; source: string }[] }>(api(space, "/templates"))).items.filter(item => item.source === "saved").map(item => item.title);
+  assert.deepEqual(await templates(river), ["Slow"]);
+  await frame.click("[data-template-store]");
+  await frame.waitFor("!document.querySelector('[data-pages-template-save]').open && ![...document.querySelectorAll('[data-pages-rows] strong')].some(row => row.textContent === 'Slow')", 20_000);
+  assert.deepEqual([(await templates(personal)).toSorted(), await templates(river)], [["Guide", "Slow"], []]);
 });

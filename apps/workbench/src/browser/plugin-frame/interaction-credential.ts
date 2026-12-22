@@ -217,8 +217,12 @@ export function fallbackGestureCheck(_credential?: unknown): boolean {
  * Child-side closed-over interaction wallet (installed BEFORE plugin scripts load in `child.ts`).
  * Captures the browser-native `Event.prototype.isTrusted` and `MessageEvent.prototype.data` getters and bound
  * `port.postMessage` before plugin code can run, and sends an authenticated `interaction-claim` only on genuine
- * trusted `pointerdown`/`keydown` gestures when the wallet is empty.
+ * trusted `pointerdown`/`keydown` gestures. One gesture claims once; a later one claims again although the last credential is
+ * still good, and the parent puts the new one in its place. Without that, a press shortly before the held credential ran out
+ * was left with what remained of it, and what it asked for after a short save was dropped without a word.
  */
+const SAME_GESTURE_MS = 1_000;
+
 export function installChildInteractionWallet(
   port: MessagePort,
   scope: FrameScope,
@@ -233,8 +237,8 @@ export function installChildInteractionWallet(
   const nativeMessageData = NativeMessageEvent ? Object.getOwnPropertyDescriptor(NativeMessageEvent.prototype, "data")?.get : undefined;
   const nativeRandomUUID = typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID.bind(globalThis.crypto) : undefined;
   const nativeGetRandomValues = typeof globalThis.crypto?.getRandomValues === "function" ? globalThis.crypto.getRandomValues.bind(globalThis.crypto) : undefined;
-  const postToParent = port.postMessage.bind(port);
-  let claimSeq = 0;
+  const postToParent = port.postMessage.bind(port), clock = options?.now ?? Date.now.bind(Date);
+  let claimSeq = 0, claimedAt = -Infinity;
   const nextClaimId = (): string => {
     const seq = ++claimSeq;
     if (nativeRandomUUID) return `${seq}:${nativeRandomUUID()}`;
@@ -274,8 +278,12 @@ export function installChildInteractionWallet(
   port.addEventListener("message", onMessage);
 
   const onTrustedGesture = (event: Event): void => {
-    if (!claimSecret || !scope.alive || !scope.visible || !isTrusted(event) || wallet.hasValid()) return;
+    if (!claimSecret || !scope.alive || !scope.visible || !isTrusted(event)) return;
+    if (wallet.hasValid() && clock() - claimedAt < SAME_GESTURE_MS) return;
+    claimedAt = clock();
     const claimId = nextClaimId();
+    // The parent drops the credential held until now as soon as it hears of this claim, so what is asked in the meantime must name the claim.
+    wallet.clear();
     wallet.beginClaim(claimId, options?.ttlMs);
     postToParent({ type: "interaction-claim", secret: claimSecret, claimId } satisfies FrameUp);
   };

@@ -81,7 +81,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
           <button class="mw-btn mw-btn--ghost tree-create" type="button" data-pages-new data-craft-tip aria-label="${uiText("pages.action.new-doc")}">${icon("plus")}<span>${uiText("pages.action.new-doc")}</span></button>
           <button class="mw-btn mw-btn--ghost pages-create-more" type="button" data-pages-create-more data-craft-tip aria-expanded="false" aria-haspopup="true" aria-label="${uiText("pages.action.more-new")}">${icon("chevron-down")}</button>
           <div class="mw-menu pages-create-menu" data-pages-create-menu hidden>
-            <button class="mw-menu__item" type="button" data-pages-new-blank hidden>${icon("note")}${uiText("pages.action.new-blank")}</button>
+            <button class="mw-menu__item" type="button" data-pages-new-blank>${icon("note")}${uiText("pages.action.new-blank")}</button>
             <button class="mw-menu__item" type="button" data-pages-templates>${icon("library")}${uiText("pages.action.from-template")}</button>
             <button class="mw-menu__item" type="button" data-pages-team-control data-pages-join hidden>${icon("link")}${uiText("pages.realtime.join")}</button>
             <button class="mw-menu__item" type="button" data-pages-new-folder>${icon("folder")}${uiText("pages.folder.new")}</button>

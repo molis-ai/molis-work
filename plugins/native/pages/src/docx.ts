@@ -42,7 +42,11 @@ const esc = (value: string): string => escapeHtml(clean(value));
 const PAGE = { width: 11906, height: 16838, margin: 1440 };
 const LINE = PAGE.width - 2 * PAGE.margin;
 const EMU_PER_TWIP = 635, EMU_PER_PIXEL = 9525;
-const MARGIN = 420, MAX_LEVEL = 8;
+const MARGIN = 420, MAX_LEVEL = 8, CELL_MARGINS = 216;
+/** What the format itself holds: a list may start at a 32-bit number, a table has at most 63 columns. */
+const MAX_NUMBER = 2_147_483_647, MAX_COLUMNS = 63;
+/** The width left inside a cell; a column too narrow for its margins still gets some. */
+const insideCell = (width: number): number => Math.max(MARGIN, width - CELL_MARGINS);
 /** The marks of a list in a list of its own kind, as the page shows them. */
 const MARKS = ["•", "◦", "▪"], NUMBERS = ["decimal", "lowerLetter", "lowerRoman"];
 const MUTED = "6B6B6B", RULE = "D0D0CE", LINK = "0563C1", CODE_FILL = "F5F5F4";
@@ -205,7 +209,7 @@ class DocxWriter {
 
   /** Each numbered list counts for itself, from the number it starts at. */
   private numbering(start: number, place: Place): number {
-    this.numberings.push({ format: NUMBERS[place.numbers % NUMBERS.length]!, level: Math.min(place.level, MAX_LEVEL), start: Math.max(0, Math.trunc(start)) });
+    this.numberings.push({ format: NUMBERS[place.numbers % NUMBERS.length]!, level: Math.min(place.level, MAX_LEVEL), start: Math.max(0, Math.min(MAX_NUMBER, Math.trunc(start))) });
     return MARKS.length + this.numberings.length;
   }
 
@@ -274,18 +278,23 @@ class DocxWriter {
 
   private columns(node: Node, place: Place): string {
     const widths = this.shares(place, node.children.map(column => safePagesColumnShare(column.attrs.width)));
-    const cells = node.children.map((column, index) => `<w:tc><w:tcPr><w:tcW w:w="${widths[index]}" w:type="dxa"/></w:tcPr>${this.blocks(column, { indent: 0, width: widths[index]! - 216, level: 0, bullets: 0, numbers: 0 }) || "<w:p/>"}</w:tc>`);
+    const cells = node.children.map((column, index) => `<w:tc><w:tcPr><w:tcW w:w="${widths[index]}" w:type="dxa"/></w:tcPr>${this.blocks(column, { indent: 0, width: insideCell(widths[index]!), level: 0, bullets: 0, numbers: 0 }) || "<w:p/>"}</w:tc>`);
     return this.grid(place, widths, `<w:tr>${cells.join("")}</w:tr>`, false);
   }
 
+  /** A table wider than the format allows goes on in another one below it, so no column is lost. */
   private table(node: Node, place: Place): string {
-    const rows = node.children, size = Math.max(...rows.map(row => row.childCount));
-    const widths = this.shares(place, Array.from({ length: size }, (_, index) => safePagesColumnWidth(rows.map(row => row.maybeChild(index)).find(cell => cell && safePagesColumnWidth(cell.attrs.colwidth))?.attrs.colwidth)));
+    const size = Math.max(...node.children.map(row => row.childCount));
+    return Array.from({ length: Math.ceil(size / MAX_COLUMNS) }, (_, part) => this.tablePart(node.children, place, part * MAX_COLUMNS, Math.min(size, (part + 1) * MAX_COLUMNS))).join("");
+  }
+
+  private tablePart(rows: readonly Node[], place: Place, from: number, to: number): string {
+    const widths = this.shares(place, Array.from({ length: to - from }, (_, index) => safePagesColumnWidth(rows.map(row => row.maybeChild(from + index)).find(cell => cell && safePagesColumnWidth(cell.attrs.colwidth))?.attrs.colwidth)));
     const written = rows.map((row, at) => {
       const head = at === 0 && row.children.every(cell => cell.type.name === "table_header");
       const cells = widths.map((width, index) => {
-        const cell = row.maybeChild(index), title = cell?.type.name === "table_header";
-        const inside = cell ? cell.children.map(block => this.paragraph({ indent: 0, width: width - 216, level: 0, bullets: 0, numbers: 0 }, this.inline(block, { bold: title }), { style: "TableText" })).join("") : "<w:p/>";
+        const cell = row.maybeChild(from + index), title = cell?.type.name === "table_header";
+        const inside = cell ? cell.children.map(block => this.paragraph({ indent: 0, width: insideCell(width), level: 0, bullets: 0, numbers: 0 }, this.inline(block, { bold: title }), { style: "TableText" })).join("") : "<w:p/>";
         return `<w:tc><w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${title ? `<w:shd w:val="clear" w:color="auto" w:fill="${CODE_FILL}"/>` : ""}</w:tcPr>${inside}</w:tc>`;
       });
       return `<w:tr><w:trPr><w:cantSplit/>${head ? "<w:tblHeader/>" : ""}</w:trPr>${cells.join("")}</w:tr>`;

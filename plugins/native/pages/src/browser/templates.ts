@@ -1,12 +1,12 @@
 import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { escapeHtml, icon, renderBadge, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TEMPLATE_CARDS } from "../template-cards.js";
-import type { PagesTemplateChoice } from "../templates.js";
+import type { PagesTemplateChoice, PagesTemplateChoices } from "../templates.js";
 import { readAllPages, required } from "./dom.js";
 import type { DocumentAnswer } from "./dom.js";
 import { createPage, openDocument, persist, placed } from "./document.js";
 import { pageTail } from "./page.js";
+import { showNote } from "./notes.js";
 import type { PagesPage } from "./page.js";
 
 const uiText = globalThis.t;
@@ -26,7 +26,7 @@ export function renderTemplateDialogs(): string {
     </dialog>
     <dialog class="mw-dialog mw-dialog--form pages-template-save" data-pages-template-save aria-labelledby="pages-template-save-title">
       <form class="mw-form" data-template-form>
-        <header class="mw-form__header"><div><h2 id="pages-template-save-title">${uiText("pages.template.save")}</h2><p>${uiText("pages.template.save-lead")}</p></div></header>
+        <header class="mw-form__header"><div><h2 id="pages-template-save-title">${uiText("pages.template.save")}</h2><p data-template-lead>${uiText("pages.template.save-lead")}</p></div></header>
         <div class="mw-form__body">
           <label class="pages-template-name">${uiText("pages.template.name")} <input class="mw-input" data-template-name autocomplete="off" required></label>
           <div class="mw-field__error" data-template-error role="alert" hidden></div>
@@ -41,18 +41,25 @@ export function renderTemplateDialogs(): string {
 
 const personal = (page: PagesPage) => page.host.projectId() === PERSONAL_SPACE_PROJECT_ID;
 
-/** Every template that can be used here. The menus and the 「新建文档」 button go by what was read last. */
+/** Every template that can be used here, as it is now. */
 export async function loadTemplates(page: PagesPage): Promise<readonly PagesTemplateChoice[]> {
-  page.templates = await readAllPages<PagesTemplateChoice>("/templates", path => page.api<Page<PagesTemplateChoice>>("GET", path));
-  const blank = page.el("[data-pages-new-blank]");
-  if (blank) blank.hidden = !page.templates.some(template => template.is_default);
+  let unreadable = 0;
+  page.templates = await readAllPages<PagesTemplateChoice>("/templates", async path => {
+    const read = await page.api<PagesTemplateChoices>("GET", path);
+    unreadable = read.unreadable;
+    return read;
+  });
+  page.templatesUnreadable = unreadable;
   return page.templates;
 }
 
 /** 「新建文档」: from the person's default template where this space has it, else a blank page. */
 export async function newDocument(page: PagesPage, folderId?: string): Promise<void> {
   const chosen = (await loadTemplates(page)).find(template => template.is_default);
+  const unread = !chosen && page.templatesUnreadable;
   await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId });
+  // The person's default may be the one that could not be read: a blank page is said to be one, not left to look like the choice.
+  if (unread) showNote(page, uiText.text("pages.template.unreadable-blank"), true);
 }
 
 // ── Choosing a template ──
@@ -101,7 +108,7 @@ export async function openTemplates(page: PagesPage): Promise<void> {
     await loadTemplates(page);
     if (!dialog.open) return;
     drawTemplates(page);
-    say("");
+    say(page.templatesUnreadable ? uiText.text("pages.template.unreadable", { count: page.templatesUnreadable }) : "");
   } catch (error) {
     if (!dialog.open) return;
     status.hidden = false;
@@ -140,14 +147,24 @@ export async function templateClick(page: PagesPage, hit: (selector: string) => 
 
 // ── Keeping a document as one ──
 
+/** The workbench acts for a press within five seconds of it. A save slower than this asks for another press instead of being dropped. */
+const PRESS_HOLDS_MS = 3_500;
+
 /** 「存为个人模板」: a copy of what the document says now, which in a project goes on to the personal space. */
 export function openSaveTemplate(page: PagesPage): void {
   const sel = page.sel, dialog = page.el<HTMLDialogElement>("[data-pages-template-save]");
   if (!sel || !dialog || dialog.open) return;
   const form = required<HTMLFormElement>(dialog, "[data-template-form]"), name = required<HTMLInputElement>(dialog, "[data-template-name]");
   const store = required<HTMLButtonElement>(dialog, "[data-template-store]"), cancel = required<HTMLButtonElement>(dialog, "[data-template-cancel]"), error = required(dialog, "[data-template-error]");
-  let busy = false;
-  const settle = (on: boolean) => { busy = on; name.disabled = cancel.disabled = on; store.disabled = on || !name.value.trim(); };
+  const lead = required(dialog, "[data-template-lead]"), named = required(dialog, ".pages-template-name");
+  let busy = false, asked: { readonly title: string; readonly request_id: string } | null = null, waiting: { readonly kind: string; readonly id: string } | null = null;
+  const settle = (on: boolean) => { busy = on; name.disabled = cancel.disabled = on; store.disabled = on || (!waiting && !name.value.trim()); };
+  // The page cannot write to the personal space: the workbench carries the template there, for a press it saw a moment ago.
+  const carry = (object: { readonly kind: string; readonly id: string }) => window.dispatchEvent(new CustomEvent("molis:placement-request", { detail: {
+    action: "move", object, to_project_id: PERSONAL_SPACE_PROJECT_ID, note: uiText.text("pages.template.saved-note") } }));
+  lead.textContent = uiText.text("pages.template.save-lead");
+  store.textContent = uiText.text("pages.template.save");
+  named.hidden = false;
   name.value = page.titleInput.value.trim() || uiText.text("pages.doc.untitled");
   error.hidden = true;
   settle(false);
@@ -156,17 +173,23 @@ export function openSaveTemplate(page: PagesPage): void {
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
   form.onsubmit = async event => {
     event.preventDefault();
-    const title = name.value.trim();
-    if (busy || !title) return;
+    if (busy) return;
+    if (waiting) { dialog.close(); carry(waiting); return; }
+    const title = name.value.trim(), pressed = performance.now();
+    if (!title) return;
+    // A retry after a lost reply is the same request, so it makes no second template.
+    if (asked?.title !== title) asked = { title, request_id: crypto.randomUUID() };
     settle(true); error.hidden = true;
     try {
       if (page.sel?.id === sel.id && (page.saveTimer || page.dirty)) await persist(page);
-      const { document } = await page.api<DocumentAnswer>("POST", pageTail(sel.id, "/template"), { title });
-      dialog.close();
+      const { document } = await page.api<DocumentAnswer>("POST", pageTail(sel.id, "/template"), asked);
       const object = { kind: "pages_document", id: document.id };
-      if (personal(page)) placed({ verb: "saved", title, object, note: uiText.text("pages.template.saved-note") });
-      // Its own copy was made here; the workbench carries it to the personal space, which a project's page cannot write to.
-      else window.dispatchEvent(new CustomEvent("molis:placement-request", { detail: { action: "move", object, to_project_id: PERSONAL_SPACE_PROJECT_ID, note: uiText.text("pages.template.saved-note") } }));
+      if (personal(page)) { dialog.close(); placed({ verb: "saved", title, object, note: uiText.text("pages.template.saved-note") }); return; }
+      if (performance.now() - pressed < PRESS_HOLDS_MS) { dialog.close(); carry(object); return; }
+      waiting = object;
+      lead.textContent = uiText.text("pages.template.move-lead");
+      store.textContent = uiText.text("pages.template.move");
+      named.hidden = true;
     } catch (failure) {
       error.hidden = false;
       molisWorkRequest.show(error, failure, uiText.text("pages.error.save"));

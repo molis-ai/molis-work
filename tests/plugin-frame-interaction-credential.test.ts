@@ -1188,6 +1188,53 @@ test("PR-49 S4-3A-05: molis:placement-flush roundtrips over MessageChannel, reje
   await assert.rejects(() => Promise.all(failSettle), /dataset save failed/);
 });
 
+test("BLIND-22 a press shortly before the held credential runs out gets the whole five seconds, and still only one is good", t => {
+  const previous = { window: globalThis.window, document: globalThis.document };
+  const parentWindow = new FakeEventTarget(), childWindow = new FakeEventTarget(), frame = Object.assign(new FakeEventTarget(), { hidden: false, isConnected: true });
+  Object.defineProperty(globalThis, "window", { value: parentWindow, configurable: true });
+  Object.defineProperty(globalThis, "document", { value: Object.assign(new FakeEventTarget(), { activeElement: frame }), configurable: true });
+  const [parentPort, childPort] = makePortPair(), parentScope = makeScope(true), childScope = makeScope(true);
+  t.after(() => {
+    parentScope.dispose(); childScope.dispose();
+    for (const [name, value] of Object.entries(previous)) Object.defineProperty(globalThis, name, { value, configurable: true });
+  });
+  let clock = 10_000;
+  const gate = createFrameInteractionGate({ frame: frame as unknown as HTMLIFrameElement, port: parentPort, scope: parentScope, now: () => clock, targetWindow: parentWindow as unknown as EventTarget });
+  const wallet = installChildInteractionWallet(childPort, childScope, { now: () => clock, targetWindow: childWindow as unknown as EventTarget, claimSecret: gate.claimSecret });
+  let claims = 0, answering = true;
+  const waiting: Extract<FrameUp, { type: "interaction-claim" }>[] = [];
+  parentPort.addEventListener("message", (event: Event) => {
+    const data = (event as MessageEvent<FrameUp>).data;
+    if (data.type !== "interaction-claim") return;
+    claims += 1;
+    if (answering) gate.onClaim(data.secret, data.claimId); else waiting.push(data);
+  });
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  childWindow.dispatchEvent(trustedEvent("click"));
+  assert.equal(claims, 1, "one press claims once");
+  // A second press asks at once, before the parent has answered it, while the first one's credential is still held.
+  clock += 2_000; answering = false;
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  const asked = wallet.take();
+  answering = true;
+  for (const claim of waiting.splice(0)) gate.onClaim(claim.secret, claim.claimId);
+  assert.equal(gate.consume(asked), true, "it names its own press, not the credential the parent has just replaced");
+  assert.equal(wallet.take(), undefined, "the late answer to a press already used is not kept for another request");
+  clock += 2_000; claims = 0;
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  assert.equal(claims, 1);
+  clock += INTERACTION_CREDENTIAL_TTL_MS - 100;
+  childWindow.dispatchEvent(untrustedEvent("pointerdown"));
+  assert.equal(claims, 1, "a made-up press claims nothing");
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  assert.equal(claims, 2);
+  clock += 3_000;
+  const credential = wallet.take();
+  assert.equal(gate.consume(credential), true, "what the page asks for after a save still counts as the press");
+  assert.equal(gate.consume(credential), false);
+  assert.equal(wallet.take(), undefined);
+});
+
 test("PR-49 S4-1-P1-02: pageCharacterRun mirrors target declaration and relays sanitized character-run-open over MessageChannel", async t => {
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;

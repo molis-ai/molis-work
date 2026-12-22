@@ -7653,6 +7653,8 @@
     "workbench.placement.no-other-projects-yet": "No other projects yet",
     "workbench.placement.no-project-yet": "No project yet",
     "workbench.placement.none-yet-that-s-fine-can-organize-later": "None yet. That’s fine — you can organize it later.",
+    "workbench.placement.not-kept-personally": "“{title}” is not in your personal space yet",
+    "workbench.placement.not-kept-personally-note": "It stays in {place}, where you can open, move or delete it",
     "workbench.placement.not-finished": "Not finished",
     "workbench.placement.nothing-here-can-be-used-input-yet": "Nothing here can be used as an input yet",
     "workbench.placement.nowhere-save": "Nowhere to save it",

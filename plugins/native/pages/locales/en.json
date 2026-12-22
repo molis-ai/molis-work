@@ -508,6 +508,8 @@
     "pages.template.here": "Templates in this project",
     "pages.template.loading": "Reading templates…",
     "pages.template.manage": "Manage and publish templates in your personal space",
+    "pages.template.move": "Move to personal space",
+    "pages.template.move-lead": "The template is made and still in this project. Press once more to move it to your personal space.",
     "pages.template.name": "Template name",
     "pages.template.none-personal": "No personal templates yet. Open a document and choose “Save as personal template” under More.",
     "pages.template.none-published": "No templates have been published to this project yet.",
@@ -518,6 +520,14 @@
     "pages.template.save-lead": "Saves the current text to your personal space. Only you can use it until you publish it to a project.",
     "pages.template.saved-note": "Choose it when you create a document; to use it in a project, publish it from your personal space",
     "pages.template.set-default": "Make default for new documents",
+    "pages.template.unreadable": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} published item couldn’t be read, so a template may be missing here.",
+        "other": "{count} published items couldn’t be read, so a template may be missing here."
+      }
+    },
+    "pages.template.unreadable-blank": "Some published content couldn’t be read, and your default template may be in it. This document starts blank.",
     "pages.template.unset-default": "Stop using as default",
     "pages.template.competitor.summary": "Profiles, comparison, SWOT",
     "pages.template.competitor.title": "Competitor notes",

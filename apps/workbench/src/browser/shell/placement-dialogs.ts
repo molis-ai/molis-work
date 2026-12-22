@@ -560,7 +560,8 @@ export async function keepPersonally(env: PlacementCtx, view: PlacementDescripti
   const { t: readText } = env, plugin = view.plugin!;
   const keep = () => carry(env, view, "move", PERSONAL_SPACE_PROJECT_ID, note);
   if ((await spacePlugins(PERSONAL_SPACE_PROJECT_ID))?.plugins.includes(plugin.plugin_id) !== false) return keep();
-  openPlacementDialog(
+  let kept = false;
+  const dialog = openPlacementDialog(
     env,
     readText("workbench.placement.keep-personally-title", { name: plugin.title }),
     readText("workbench.placement.keep-personally-lead", { name: plugin.title, title: view.title }),
@@ -569,8 +570,19 @@ export async function keepPersonally(env: PlacementCtx, view: PlacementDescripti
     async () => {
       await enablePlugin(PERSONAL_SPACE_PROJECT_ID, plugin.plugin_id);
       await keep();
+      kept = true;
     },
   );
+  dialog.addEventListener("close", () => {
+    if (kept) return;
+    const place = view.location ? view.location.title : "";
+    env.card(
+      readText("workbench.placement.not-kept-personally", { title: view.title }),
+      readText("workbench.placement.not-kept-personally-note", { place }),
+      [],
+      "done",
+    );
+  });
 }
 
 // The target opens where its owner shows what is attached to it (the list part's open_view), in its own project.

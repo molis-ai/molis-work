@@ -20,14 +20,14 @@ import type { PagesAiResult } from "./schema-attrs.js";
 import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, goalId, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
 import type { CreatedPagesDocument, PagesCreate, PagesImportFile, PagesUpdate } from "./action-schema.js";
 import { comparePagesFixedVersions, fixedPagesContent, generatePagesFromMaterials, importOnboardingDocuments, pagesContentOf, pagesOnboardingDocuments, runPagesAi } from "./operations.js";
-import type { PagesFixedVersion, PagesPinResult, PagesVersionChoice, PagesVersionDiffResult, PublishedPagesTemplate } from "./operations.js";
+import type { PagesFixedVersion, PagesPinResult, PagesVersionChoice, PagesVersionDiffResult, PublishedPagesTemplates } from "./operations.js";
 import { buildDocx, docxFilename, DOCX_MIME_TYPE } from "./docx.js";
 import { convertImportContent } from "./import-content.js";
 import type { PreparedPagesImport } from "./import-content.js";
 import type { PagesStores } from "./store.js";
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pagesTemplateSummaries } from "./templates.js";
-import type { PagesTemplateChoice } from "./templates.js";
+import type { PagesTemplateChoice, PagesTemplateChoices } from "./templates.js";
 import { nodeFromUnknown, pagesNodeJSON, pagesSchema } from "./schema.js";
 import { PAGES_FRAGMENT_CHOICES, preparePagesFragmentOffers } from "./fragment-offers.js";
 import { PAGES_DOCUMENT_INTAKE, preparePagesIntakeOffers } from "./intake-offers.js";
@@ -132,10 +132,10 @@ export const pagesActions = {
   placementRemove: withAction(defineObjectRemoveAction("pages.placement.remove", [PAGES_SUBJECT_KIND], "文档", [...read, ...write]), afterCommit),
   list: define<Page<PagesRecord>>()("list", "文档列表", "List this project's documents by cursor with bodies, folders and versions.", "query", pageInput, pageOutput(page), read),
   folders: withAction(define<Page<PagesFolder>>()("folders.list", "文件夹列表", "List this project's document folders by name, one page at a time. Documents are excluded.", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  templates: define<Page<PagesTemplateChoice>>()("templates", "文档模板", "List templates for creating documents, one page at a time: the ones saved in this space, the ones published to this project, then the built-in ones. Pass id to pages.create as template_id.", "query", pageInput,
-    pageOutput(object({ id, title: text, summary: text, source: { enum: ["builtin", "saved", "published"] }, template_key: id, ordinal: count, is_default: { type: "boolean" } })), read),
+  templates: define<PagesTemplateChoices>()("templates", "文档模板", "List templates for creating documents, one page at a time: the ones saved in this space, the ones published to this project, then the built-in ones. Pass id to pages.create as template_id. unreadable counts published documents that could not be read now and may be templates.", "query", pageInput,
+    object({ items: array(object({ id, title: text, summary: text, source: { enum: ["builtin", "saved", "published"] }, template_key: id, ordinal: count, is_default: { type: "boolean" } })), next_cursor: { type: ["string", "null"] }, unreadable: count }), read),
   saveTemplate: define<{ document: PagesRecord }>()("templates.save", "存为模板", "Keep what a document says now as a template in this space, under its own title. Comments and block notes are left out, and the document itself does not change. Edit or delete the template like any other document.", "local_write",
-    object({ id, title: { ...text, minLength: 1, pattern: "\\S" } }), object({ document: page }), write),
+    object({ id, title: { ...text, minLength: 1, pattern: "\\S" }, request_id: { type: "string", minLength: 1, description: "Reuse it on a retry: the same request makes one template." } }, ["id", "title"]), object({ document: page }), write),
   /** The person's own preference: it follows them to every space, so nobody else may set it (S-person-settings-private). */
   defaultTemplate: withAction(define<{ template_key: string | null }>()("templates.default", "设置默认模板", "Choose the template the person's new documents start from, or none for a blank page.", "local_write",
     object({ template_key: { type: ["string", "null"], minLength: 1, maxLength: 80 } }), object({ template_key: { type: ["string", "null"] } }), write), { audiences: ["user"], subject_kinds: [] }),
@@ -214,30 +214,30 @@ export interface PagesActionPorts extends PagesStores {
   /** A version Pages keeps itself, read whole: what the 成果库's preview, compare and continue hand over by UUID. */
   kept?: KeptVersionReader;
   /** The templates published into this project; none in the personal space. */
-  publishedTemplates?(): Promise<readonly PublishedPagesTemplate[]>;
+  publishedTemplates?(): Promise<PublishedPagesTemplates>;
   /** The key of the template the person's new documents start from. Read and written only in the person's own calls. */
   readonly defaultTemplate?: { get(): string | null; set(key: string | null): void };
   promote?(id: string, goalId: string | undefined, caller: ActionExecutionContext): Promise<PagesPinResult>;
 }
 
-async function templateChoices(ports: PagesActionPorts, caller: ActionCallContext): Promise<PagesTemplateChoice[]> {
+async function templateChoices(ports: PagesActionPorts, caller: ActionCallContext): Promise<{ all: PagesTemplateChoice[]; unreadable: number }> {
   // An agent or a workflow is given the templates but not the person's preference.
   const chosen = caller.audience === "user" ? ports.defaultTemplate?.get() ?? null : null;
   const choice = (row: Omit<PagesTemplateChoice, "is_default">): PagesTemplateChoice => ({ ...row, is_default: row.template_key === chosen });
   const lead = (body: PagesBody) => cutHead(String(actionFieldValue("body", body) ?? "").replace(/\s+/gu, " ").trim(), 80);
-  const published = await ports.publishedTemplates?.() ?? [];
-  return [
+  const { templates: published, unreadable } = await ports.publishedTemplates?.() ?? { templates: [], unreadable: 0 };
+  return { unreadable, all: [
     ...ports.read(store => store.templates()).map(item => choice({ id: item.id, title: pagesDisplayTitle(item), summary: lead(item.body), source: "saved", template_key: item.template_key!, ordinal: item.fixed_ordinal })),
     ...published.map(item => choice({ id: item.version_uuid, title: pagesDisplayTitle({ id: item.version_uuid, title: item.title }), summary: lead(item.body), source: "published", template_key: item.template_key, ordinal: item.ordinal })),
     ...pagesTemplateSummaries().map(item => choice({ ...item, source: "builtin", template_key: item.id, ordinal: 0 })),
-  ];
+  ] };
 }
 
 /** A template published into this project is read before the write; every other one is found by the store inside it. */
 async function withPublishedTemplate<T extends { template_id?: string; title?: string; body?: PagesBody }>(ports: PagesActionPorts, input: T): Promise<T> {
   const wanted = input.template_id;
   if (!wanted || ports.read(store => store.hasTemplate(wanted))) return input;
-  const template = (await ports.publishedTemplates?.())?.find(item => item.version_uuid === wanted);
+  const template = (await ports.publishedTemplates?.())?.templates.find(item => item.version_uuid === wanted);
   if (!template) return input;
   const { template_id: _used, ...rest } = input;
   return { ...rest, title: input.title ?? template.title, body: input.body ?? template.body } as T;
@@ -382,16 +382,22 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.list, input => ports.read(store => store.list(input))),
     bind(pagesActions.folders, input => ports.read(store => store.listFolders(input))),
     bind(pagesActions.templates, async (input, caller) => {
-      const all = await templateChoices(ports, caller), size = pageSize(input);
+      const { all, unreadable } = await templateChoices(ports, caller), size = pageSize(input);
       const start = input.cursor == null ? 0 : all.findIndex(row => row.id === input.cursor) + 1;
       if (input.cursor != null && start === 0) throw pagesErrors.invalid("Invalid template cursor", { key: "common.error.invalid" });
       const items = all.slice(start, start + size);
-      return { items, next_cursor: start + size < all.length ? items.at(-1)!.id : null };
+      return { items, next_cursor: start + size < all.length ? items.at(-1)!.id : null, unreadable };
     }),
-    bind(pagesActions.saveTemplate, (input, caller) => ports.write(caller, store => ({ document: store.saveTemplate(input.id, input.title) }))),
+    bind(pagesActions.saveTemplate, ({ request_id, ...asked }, caller) => ports.write(caller, store => {
+      try { return { document: createPagesDocument(store, store.templateDraft(asked.id, asked.title), request_id, asked).document }; }
+      catch (error) {
+        if (error instanceof RangeError) throw pagesErrors.unsupported("Document has content Pages cannot keep in a template", { key: "pages.note.unsupported-op" });
+        throw error;
+      }
+    })),
     bind(pagesActions.defaultTemplate, async ({ template_key }, caller) => {
       if (!ports.defaultTemplate) throw pagesErrors.unavailable("Person settings are unavailable", { key: "common.error.unavailable" });
-      if (template_key !== null && !(await templateChoices(ports, caller)).some(row => row.template_key === template_key)) {
+      if (template_key !== null && !(await templateChoices(ports, caller)).all.some(row => row.template_key === template_key)) {
         throw pagesErrors.not_found("Template not found", { key: "pages.error.template-not-found" });
       }
       await caller.beforeEffect();
@@ -403,8 +409,8 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.docx, input => exportDocx(ports, input)),
     bind(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
     bind(pagesActions.create, async ({ request_id, ...rest }, caller) => {
-      const fields = await withPublishedTemplate(ports, written(rest, caller, true));
-      return ports.write(caller, store => createPagesDocument(store, fields, request_id));
+      const asked = written(rest, caller, true), fields = await withPublishedTemplate(ports, asked);
+      return ports.write(caller, store => createPagesDocument(store, fields, request_id, asked));
     }),
     bind(pagesActions.update, (input, caller) => ports.write(caller, store => {
       // The person's own editing (the Pages page, autosave) needs no taking back; what an agent or workflow changed does.

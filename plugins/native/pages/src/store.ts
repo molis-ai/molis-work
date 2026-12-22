@@ -51,7 +51,7 @@ const tokenDb = (db: PagesSql) => ({
 });
 
 /** What makes a document: the template it starts from is looked up here, and `template_key` keeps it as a template itself. */
-type DocumentDraft = NewDocument & Pick<PagesRecord, "template_key">;
+export type DocumentDraft = NewDocument & Pick<PagesRecord, "template_key">;
 type DocumentPatch = Omit<PagesUpdate, "id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;
 
 export interface PagesImportDocumentsInput extends Omit<PagesImportDocuments, "documents"> {
@@ -132,11 +132,11 @@ export class PagesStore extends PagesGenerationStore {
   }
 
   /**
-   * Keeps what a document says now as a template of its own, under `title`. The words and their formatting come along (`outwardDocument`):
+   * What a document says now, as a template of its own under `title`. The words and their formatting come along (`outwardDocument`):
    * comments, block notes and addresses inside this space would mean nothing where the template is used.
    */
-  saveTemplate(id: string, title: string): PagesRecord {
-    return this.create({ title, body: pagesNodeJSON(outwardDocument(this.get(id).body)) as unknown as PagesBody, template_key: crypto.randomUUID() });
+  templateDraft(id: string, title: string): DocumentDraft {
+    return { title, body: pagesNodeJSON(outwardDocument(this.get(id).body)) as unknown as PagesBody, template_key: crypto.randomUUID() };
   }
 
   listFolders(): PagesFolder[];

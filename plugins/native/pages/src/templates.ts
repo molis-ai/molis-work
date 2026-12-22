@@ -1,6 +1,7 @@
 import { readPagesText as localized } from "./schema-attrs.js";
 import { TEMPLATE_CARDS } from "./template-cards.js";
 import type { PagesBody } from "./contract.js";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 interface PagesTemplate {
   readonly id: keyof typeof TEMPLATE_CARDS;
@@ -301,6 +302,9 @@ export interface PagesTemplateChoice {
   readonly ordinal: number;
   readonly is_default: boolean;
 }
+
+/** One page of them. `unreadable` counts published documents that could not be read now: any of them may be a template that is missing here. */
+export interface PagesTemplateChoices extends Page<PagesTemplateChoice> { readonly unreadable: number }
 
 export function pagesTemplateSummaries(): readonly { id: string; title: string; summary: string }[] {
   return PAGES_TEMPLATES.map((item) => {

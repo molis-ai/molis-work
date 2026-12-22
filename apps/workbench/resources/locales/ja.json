@@ -7071,6 +7071,8 @@
     "workbench.placement.no-other-projects-yet": "他のプロジェクトがまだありません",
     "workbench.placement.no-project-yet": "まだプロジェクトがありません",
     "workbench.placement.none-yet-that-s-fine-can-organize-later": "まだありません。そのままにして、あとから整理しても構いません。",
+    "workbench.placement.not-kept-personally": "「{title}」はまだ個人スペースにありません",
+    "workbench.placement.not-kept-personally-note": "{place}に残っています。そこで開く、移動する、削除することができます",
     "workbench.placement.not-finished": "完了しませんでした",
     "workbench.placement.nothing-here-can-be-used-input-yet": "ここには入力として使える項目がまだありません",
     "workbench.placement.nowhere-save": "保存できる場所がありません",

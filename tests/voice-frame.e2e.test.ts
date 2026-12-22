@@ -33,6 +33,13 @@ test("S-voice-input: a plugin's field is dictated into only on the person's pres
     probe.querySelector("button").addEventListener("click", () => { field.setSelectionRange(1, 1); window.molisDictate(field); });
   })()`);
   const strip = "document.querySelector('.mw-voice--strip')";
+  /** A finger rests on the button for a moment: the frame's proof of this press has come back by the time it lifts. */
+  const press = async () => {
+    const at = { ...await child.point("#voice-press"), button: "left", clickCount: 1 };
+    await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at }, browser.sessionId);
+    await child.evaluate("new Promise(resolve => setTimeout(resolve, 80))");
+    await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }, browser.sessionId);
+  };
 
   // A page's own call, with no press behind it, reaches nothing.
   await child.evaluate("window.molisDictate(document.getElementById('voice-field'))");
@@ -40,7 +47,7 @@ test("S-voice-input: a plugin's field is dictated into only on the person's pres
   assert.deepEqual(await browser.evaluate(`[Boolean(${strip}), voice.open]`), [false, 0]);
   assert.equal(await child.evaluate("typeof globalThis.molisVoicePort"), "undefined", "the port to the Host stays with the Workbench's page");
 
-  await child.click("#voice-press");
+  await press();
   await browser.waitFor("voice.sent.some(one => one.type === 'start')");
   await browser.evaluate(`voice.tell({ type: "recording", route: { kind: "device" }, seconds: 1, level: 0.5 })`);
   await browser.waitFor(`${strip}?.querySelector("[data-voice-act=finish]")`);
@@ -52,7 +59,7 @@ test("S-voice-input: a plugin's field is dictated into only on the person's pres
   await browser.waitFor(`!${strip}`);
 
   // Edited meanwhile: the words wait for the person in the strip.
-  await child.click("#voice-press");
+  await press();
   await browser.waitFor("voice.open === 1");
   await browser.evaluate(`voice.tell({ type: "recording", route: { kind: "device" }, seconds: 1, level: 0.5 })`);
   await browser.click(".mw-voice--strip [data-voice-act=finish]");
@@ -65,7 +72,7 @@ test("S-voice-input: a plugin's field is dictated into only on the person's pres
   await child.waitFor("document.getElementById('voice-field').value === '改过，再说'");
 
   const record = async () => {
-    await child.click("#voice-press");
+    await press();
     await browser.waitFor("voice.open === 1");
     await browser.evaluate(`voice.tell({ type: "recording", route: { kind: "device" }, seconds: 1, level: 0.5 })`);
     await browser.waitFor(`${strip}?.querySelector("[data-voice-act=finish]")`);

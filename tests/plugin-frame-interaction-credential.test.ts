@@ -289,6 +289,7 @@ test("BLIND-22 C-05/C-08 parent gate mints only on genuine parent-observed inter
 
     const cred1 = childWallet.take();
     assert.equal(typeof cred1, "string", "parent should mint credential on trusted pointerenter + focus into frame");
+    assert.equal(gate.consume(cred1, { requirePress: true }), false, "entering the frame is not a press inside it: it opens no microphone (S-voice-input)");
     assert.equal(gate.consume(cred1), true, "parent-issued credential must succeed even when navigator.userActivation.isActive is false");
     assert.equal(gate.consume(cred1), false, "single-use credential cannot be replayed");
 
@@ -309,7 +310,7 @@ test("BLIND-22 C-05/C-08 parent gate mints only on genuine parent-observed inter
     childWindow.dispatchEvent(trustedEvent("keydown"));
     const credKey = childWallet.take();
     assert.equal(typeof credKey, "string", "trusted keydown inside focused frame must mint authenticated credential");
-    assert.equal(gate.consume(credKey), true);
+    assert.equal(gate.consume(credKey, { requirePress: true }), true, "a key pressed inside the frame is the person's own press there");
     assert.equal(gate.consume(credKey), false, "keyboard credential must also be single-use");
 
     // 7. Forgery refusal (C-05/C-08): an explicit forged credential is ALWAYS refused even when

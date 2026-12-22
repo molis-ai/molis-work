@@ -68,7 +68,7 @@ export function pageVoice(port: MessagePort, scope: FrameScope, frame: HTMLIFram
     }
     const { call } = message;
     close();
-    if (!validBox(message.box) || !scope.visible || !visible() || frame.hidden || !consumeGesture(message.credential, { requireFocus: true })) { send({ type: "voice-done", call }); return; }
+    if (!validBox(message.box) || !scope.visible || !visible() || frame.hidden || !consumeGesture(message.credential, { requireFocus: true, requirePress: true })) { send({ type: "voice-done", call }); return; }
     const mine = open = { call, box: message.box } as NonNullable<typeof open>;
     void window.molisVoiceStrip?.({
       mark: () => send({ type: "voice-mark", call }),

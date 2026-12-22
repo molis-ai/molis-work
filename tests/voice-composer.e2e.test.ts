@@ -183,15 +183,14 @@ test("VOICE-07: when the chosen service cannot be used, this Mac is one press aw
   assert.deepEqual(await c.page.evaluate("voice.chosen"), [null]);
 });
 
-test("VOICE-08: another conversation taken while recording lets the recording go and has an input to type in", { timeout: 120_000 }, async t => {
+test("VOICE-08: the input taken for the project's discussion while recording lets the recording go and has room to type in", { timeout: 120_000 }, async t => {
   const c = await open(t); if (!c) return;
   await c.record();
-  await c.page.click("[data-assistant-more]");
-  await c.page.click("[data-assistant-new]");
-  await c.page.wait("voice.open === 0 && !document.querySelector('.mw-voice')");
+  await c.page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: {} }))");
+  await c.page.wait("document.querySelector('[data-assistant-island]').dataset.receiver === 'discussion' && voice.open === 0 && !document.querySelector('.mw-voice')");
+  assert.equal(await c.page.evaluate(`document.querySelector(${JSON.stringify(c.field)}).checkVisibility()`), true);
   await c.type("新的一句");
   assert.equal(await c.text(), "新的一句");
-  assert.equal(await c.page.evaluate(`document.querySelector(${JSON.stringify(c.field)}).checkVisibility()`), true);
 });
 
 test("VOICE-09: the words go where the caret was when the recording began, not when the card opened", { timeout: 120_000 }, async t => {

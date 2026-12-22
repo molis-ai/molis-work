@@ -5,7 +5,7 @@ import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/plat
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorAddressFacts, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionView, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
-import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { homeTransaction, type openHomeSqliteDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { HOST_CORE_CONNECTION_SERVICES } from "../integration-declarations.js";
 
 export type ConnectorsDatabase = ReturnType<typeof openHomeSqliteDatabase>;
@@ -30,15 +30,7 @@ export function inConnectorTransaction<T>(db: ConnectorsDatabase, work: () => T)
       throw error;
     }
   }
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const result = work();
-    db.exec("COMMIT");
-    return result;
-  } catch (error) {
-    rollbackPreservingError(error, () => db.exec("ROLLBACK"));
-    throw error;
-  }
+  return homeTransaction(db, work as () => HomeDatabaseResult<T>, "Connections");
 }
 
 // The `scope_id` a plugin's connection slot binding lives under in `connector_bindings` (S-57 and its X2 extension):

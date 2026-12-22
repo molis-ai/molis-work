@@ -135,7 +135,30 @@ export interface SurfaceLanding {
   readonly surroundings?: SurfaceFocus["surroundings"];
   /** Opaque to everyone but the owner: what it compares before writing at a position. */
   readonly version: string | number;
+  /**
+   * The person let the thing go here. It then stands for something in the work area too, where otherwise the open object is what is
+   * in hand and not a place to put it; never for the object it came from.
+   */
+  readonly aimed?: true;
   readonly screen?: SurfaceScreenAnchor;
+}
+
+/**
+ * Asked of the surface under a drag (context-program §3.2): where would the thing in hand land if it were let go here? Raised on
+ * what is under the point and bubbling to the surface's root, in the workbench and again inside a plugin's page. What is dragged is a `SurfaceFocus`, the same reference and
+ * words the bar works from, and stays with the workbench: the page is asked for a place, never told what is coming.
+ *
+ * The page answers once, at once or later; one that says nothing takes nothing there. It may show the place while it is asked, and
+ * takes that away when it is asked with no `point`: the drag moved on, ended or was cancelled.
+ */
+export const SURFACE_LANDING_AT_EVENT = "molis:landing-at";
+
+/** `detail` of `SURFACE_LANDING_AT_EVENT`. */
+export interface SurfaceLandingAt {
+  /** In the viewport of the document it is raised in. */
+  readonly point: { readonly x: number; readonly y: number } | null;
+  /** `refused`: why nothing can be put there, in the person's language. */
+  answer(landing: SurfaceLanding | null, refused?: string): void;
 }
 
 /** Letters a tool may show as its face, besides an icon name from the design system. */

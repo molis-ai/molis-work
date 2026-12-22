@@ -24,7 +24,7 @@ interface CardAction { label: string; primary?: boolean; run(): Promise<void> }
 interface Placement {
   describe(subject: ActionSubject & { project_id?: string }, fresh: boolean): Promise<{ open: PlacementOpen | null }>;
   openObject(open: PlacementOpen): void;
-  card(title: string, detail: unknown, actions: CardAction[], tone: "done" | "error", onDismiss?: () => void): void;
+  card(title: string, detail: unknown, actions: CardAction[], tone: "done" | "error", onDismiss?: () => void): HTMLElement;
 }
 
 export function createCards(api: ContextApi, landing: Landing, error: ShowError) {
@@ -103,6 +103,12 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
     place.card(title, detail, actions, "done", tokens.length ? () => { for (const token of tokens) void api.dismissUndo(token); } : undefined);
   }
 
+  /** One line about what letting go did, with the way back, clear of the place it went to. */
+  function said(message: string, undo: () => void, clearOf: string) {
+    const place = (globalThis as typeof globalThis & { molisPlacement: Placement }).molisPlacement;
+    place.card(message, "", [{ label: globalThis.t.text("workbench.context-bus.undo"), run: async () => undo() }], "done").dataset.clearOf = clearOf;
+  }
+
   function failed(title: string, why: unknown) {
     (globalThis as typeof globalThis & { molisPlacement: Placement }).molisPlacement.card(title, why, [], "error");
   }
@@ -124,7 +130,7 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
       now?.removeAllRanges(); now?.addRange(range);
     } }), reason => { closed(true); error(reason); });
   }
-  return { create, suggest, make, finished, failed };
+  return { create, suggest, make, finished, failed, said };
 }
 
 export type Cards = ReturnType<typeof createCards>;

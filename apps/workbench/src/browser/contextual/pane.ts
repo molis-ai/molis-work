@@ -1,4 +1,5 @@
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
+import { reportCarry } from "./carry-source.js";
 import { createContextApi, deliver, type PaneHost, type SelectionOnly } from "./api.js";
 import { anchorFor, coarse, listenToSelection, observeObjects, type MakeToolbar, type ToolbarView } from "./view.js";
 
@@ -73,6 +74,7 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
         key: data.candidate.key, detail: fallback }, location.origin);
     });
   });
+  reportCarry(step => { if (shown) parent.postMessage({ type: "workbench-context-carry", context_id: shown.context_id, step }, location.origin); });
   window.addEventListener("pagehide", () => parent.postMessage({ type: "workbench-surface-focus", focus: null }, location.origin));
   return null;
 }

@@ -287,6 +287,12 @@ export function renderMolisWorkMakeClientScript(): string {
   return compiledMake ??= readFileSync(new URL("../dist/make.js", import.meta.url), "utf8");
 }
 
+let compiledCarry: string | undefined;
+/** What follows a drag across the workbench, fetched by the first one (119-4). */
+export function renderMolisWorkCarryClientScript(): string {
+  return compiledCarry ??= readFileSync(new URL("../dist/carry.js", import.meta.url), "utf8");
+}
+
 /** Bind only the programs here. Their URLs and when to load them belong to the surface. */
 const platformSurfacePrograms: Readonly<Record<PlatformSurfaceClientPath, () => string>> = {
   [PLATFORM_SURFACE_CLIENT_PATHS.characters]: renderMolisWorkCharactersClientScript,

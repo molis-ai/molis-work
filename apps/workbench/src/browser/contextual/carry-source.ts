@@ -1,0 +1,75 @@
+/**
+ * The hand's side of a drag (119-4). Every document runs it: the page, side tools and plugin frames. It says only where the pointer is;
+ * what is being dragged is what that document already reported to be in hand, so nothing new crosses a frame.
+ *
+ * A pointer keeps reporting to the document it was pressed in, over other frames and outside the window too. A native drag would not:
+ * its events go to whatever document is under it, and none of them can be told what is coming.
+ */
+export type CarryStep = { readonly phase: "start" | "move" | "drop"; readonly x: number; readonly y: number } | { readonly phase: "cancel" };
+
+/** What moves its own things: an editor its text, a list its rows. Their drags stay theirs. */
+const OWN_DRAG = '[contenteditable=""], [contenteditable="true"], input, textarea, [draggable="true"], [data-surface-focus="own"]';
+
+export function isCarryStep(value: unknown): value is CarryStep {
+  const step = value as { phase?: unknown; x?: unknown; y?: unknown } | null;
+  if (!step || typeof step !== "object") return false;
+  return step.phase === "cancel" || ["start", "move", "drop"].includes(step.phase as string) && Number.isFinite(step.x) && Number.isFinite(step.y);
+}
+
+export function reportCarry(say: (step: CarryStep) => void, signal?: AbortSignal) {
+  let pressed: PointerEvent | null = null;
+  const always = { capture: true, signal };
+  document.addEventListener("pointerdown", event => {
+    pressed = event.isPrimary && event.button === 0 && event.pointerType !== "touch" ? event : null;
+  }, always);
+
+  document.addEventListener("dragstart", event => {
+    const node = event.target as Node | null, from = node instanceof Element ? node : node?.parentElement, selection = getSelection();
+    if (!pressed || !from || !selection || selection.isCollapsed || !selection.containsNode(node!, true)) return;
+    if (from.closest(OWN_DRAG) || !from.closest("[data-assistant-context]")) return;
+    event.preventDefault();
+    follow(pressed.pointerId, event);
+  }, always);
+
+  function follow(pointer: number, start: MouseEvent) {
+    const held = new AbortController(), during = { capture: true, signal: signal ? AbortSignal.any([held.signal, signal]) : held.signal };
+    const root = document.documentElement, { style } = root, was = style.getPropertyValue("-webkit-user-select");
+    // With the native drag refused, WebKit goes on selecting under the pointer: what is in hand would change while it is carried.
+    const selection = getSelection(), chosen = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+    const finish = (step: CarryStep) => {
+      if (held.signal.aborted) return;
+      held.abort();
+      style.setProperty("-webkit-user-select", was);
+      const now = getSelection();
+      if (chosen?.startContainer.isConnected && now && String(now) !== String(chosen)) { now.removeAllRanges(); now.addRange(chosen); }
+      if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
+      say(step);
+    };
+    const cancel = () => finish({ phase: "cancel" });
+    try { root.setPointerCapture(pointer); } catch { return; }
+    style.setProperty("-webkit-user-select", "none");
+    say({ phase: "start", x: start.clientX, y: start.clientY });
+    window.addEventListener("pointermove", event => {
+      if (event.pointerId !== pointer) return;
+      if (!(event.buttons & 1)) { cancel(); return; }
+      say({ phase: "move", x: event.clientX, y: event.clientY });
+    }, during);
+    window.addEventListener("pointerup", event => {
+      if (event.pointerId !== pointer) return;
+      // The release is the drop, not a click on what it happens to be over.
+      const once = new AbortController();
+      window.addEventListener("click", click => { click.preventDefault(); click.stopImmediatePropagation(); once.abort(); }, { capture: true, signal: once.signal });
+      setTimeout(() => once.abort());
+      finish({ phase: "drop", x: event.clientX, y: event.clientY });
+    }, during);
+    window.addEventListener("keydown", event => {
+      if (event.key !== "Escape") return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      cancel();
+    }, during);
+    for (const type of ["pointercancel", "lostpointercapture"] as const) window.addEventListener(type, event => { if (event.pointerId === pointer) cancel(); }, during);
+    window.addEventListener("blur", event => { if (event.target === window) cancel(); }, during);
+    window.addEventListener("pagehide", cancel, during);
+    signal?.addEventListener("abort", cancel, { once: true, signal: held.signal });
+  }
+}

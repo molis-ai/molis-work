@@ -30,9 +30,6 @@ import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 
-/** The directory lists at most this many; the gateway itself searches all of them. */
-const MAX_ACTION_TOOLS = 1000;
-
 /** A due request or accepted answer may only start its own turn. Neither can steer another run. */
 function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null | undefined, intent?: SendIntent) {
   if (intent?.folder && ((latest && !isTerminalAgentPhase(latest.phase)) || (intent.folderAnswerRun && latest?.ref.run_id !== intent.folderAnswerRun)))
@@ -357,7 +354,7 @@ export class AssistantDispatch {
 
   /** Every action this scope offers to agents, by whether it can run now. The Host re-checks each one at start and at dispatch. */
   private async actionTools(authority: AgentStartAuthority): Promise<ReturnType<typeof agentActions>> {
-    return authority.actions ? agentActions(await (await authority.actions(RUNTIME)).discover(), MAX_ACTION_TOOLS) : { offered: [], unavailable: [] };
+    return authority.actions ? agentActions(await (await authority.actions(RUNTIME)).discover()) : { offered: [], unavailable: [] };
   }
 
   /**

@@ -190,6 +190,7 @@ export function openVersionDiff(page: PagesPage) {
     }
   };
   word.onclick = () => { openWordExport(page, after.value); };
+  word.disabled = true;
   result.replaceChildren();
   status.textContent = uiText.text("pages.version.loading");
   chooseVersions({ page, sel, dialog, selects: [before, after], more: part("[data-pages-version-more]"), status,

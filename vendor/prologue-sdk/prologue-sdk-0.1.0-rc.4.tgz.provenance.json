@@ -13,7 +13,7 @@
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit f4d2926423 (Prologue PR #269, tree 8ff0f66c35a99dc6fc7fc527401b677547251c7a), directly after #268. The OpenAI-compatible protocol declares thinkingOff: an explicit thinking "disabled" goes on the wire and stays with the target it was chosen for. No local SDK patches."
+    "note": "Official main commit f4d2926423 (Prologue PR #269, tree 8ff0f66c35a99dc6fc7fc527401b677547251c7a), directly after #268. The OpenAI-compatible protocol declares thinkingOff: an explicit thinking-disabled value goes on the wire and stays with the target it was chosen for. No local SDK patches."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",

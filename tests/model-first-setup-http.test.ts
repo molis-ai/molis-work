@@ -99,7 +99,7 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     assert.match(deepseek, /value="https:\/\/api\.deepseek\.com"/);
     assert.match(deepseek, /value="openai-chat-completions" selected/);
     assert.match(deepseek, /data-model-id value="deepseek-flash"/);
-    assert.match(deepseek, /data-model-thinking-off checked/, "DeepSeek thinks unless told not to, so its template says it can be told");
+    assert.match(deepseek, /data-model-no-thinking checked/, "DeepSeek thinks unless told not to, so its template says it can be told");
     assert.match(deepseek, /aria-pressed="true"[^>]*data-model-template="deepseek"/, "选中的模板亮着");
     assert.equal((deepseek.match(/aria-pressed="true"[^>]*data-model-template=/g) ?? []).length, 1);
     assert.match(deepseek, /还差 API Key。/);

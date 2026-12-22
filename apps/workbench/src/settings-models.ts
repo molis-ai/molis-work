@@ -626,7 +626,7 @@ function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettings
       <option value="false"${model.vision === false ? " selected" : ""}>${uiText("workbench.settings-models.cannot-read-images")}</option>
     </select></label>
     <label class="model-row-flag" title="${uiText("workbench.settings-models.tick-only-when-model-accepts-reasoning-effort-quick")}"><input type="checkbox" data-model-effort${model.reasoning_effort === true ? " checked" : ""}>${uiText("workbench.settings-models.reasoning-effort")}</label>
-    <label class="model-row-flag" title="${uiText("workbench.settings-models.thinking-off-hint")}"><input type="checkbox" data-model-thinking-off${model.thinking_off === true ? " checked" : ""}>${uiText("workbench.settings-models.thinking-off")}</label>`;
+    <label class="model-row-flag" title="${uiText("workbench.settings-models.thinking-off-hint")}"><input type="checkbox" data-model-no-thinking${model.thinking_off === true ? " checked" : ""}>${uiText("workbench.settings-models.thinking-off")}</label>`;
   const options = uiText.text("workbench.settings-models.model-options");
   const actions = [
     renderButton({ variant: "ghost", icon: "link", iconOnly: !draft, label: uiText.text("workbench.settings-models.test-model"),

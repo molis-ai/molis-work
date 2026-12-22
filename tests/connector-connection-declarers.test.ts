@@ -8,19 +8,14 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import {
-  assertConnectorSetup,
-  bindConnectorAuthorizationProtocol,
-  clearConnectorAuthorizationPresentation,
-  connectorAuthorizationStatus,
-  prepareConnectorAuthorization,
-  readConnectorAuthorizationPresentation,
+  assertConnectorSetup, bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresentation, connectorProtocolSecrets, prepareConnectorAuthorization,
   reopenFailedCliAuthorization,
-  saveConnectorAuthorizationPresentation,
-  startConnectorSetupSubmission,
-} from "../apps/local-host/dist/connectors/oauth.js";
-import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
-import { withConnectorRequest } from "../apps/local-host/dist/connectors/store.js";
-import { connectorProtocolSecrets, homeIntegrationRegistry, installHostUiText, IntegrationRegistry, pluginPackageText, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-service-connectors/testing";
+import {
+  connectorAuthorizationStatus, HomeServices, readConnectorAuthorizationPresentation, saveConnectorAuthorizationPresentation, startConnectorSetupSubmission,
+  withConnectorConnections, withConnectorProtocols, withConnectorRequest,
+} from "@molis-ai/molis-work-service-connectors";
+import { homeIntegrationRegistry, installHostUiText, IntegrationRegistry, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, homeSqlitePath, peekSealedEntry, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 

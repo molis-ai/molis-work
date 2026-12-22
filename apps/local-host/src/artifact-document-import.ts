@@ -13,10 +13,10 @@ import {
 } from "@molis-ai/molis-work-module-artifacts";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
-import { listConnectorConnectionViews, resolveApiConnection, withAccount } from "./connectors/access.js";
-import { withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
+import {
+  catalogLabel, listConnectorConnectionViews, resolveApiConnection, withAccount, withConnectorConnections, withConnectorRequest,
+} from "@molis-ai/molis-work-service-connectors";
 import { hostErrors, readErrorWord } from "@molis-ai/molis-work-host-base";
-import { catalogLabel } from "./integration-declarations.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
 import { resolveConfiguredHome } from "./product-home.js";

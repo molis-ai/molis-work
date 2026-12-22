@@ -1,4 +1,8 @@
-import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
+import {
+  completeApiOAuth, type ConnectorProtocolConfiguration, createPluginConnectionsPort, listConnectorConnectionViews, startApiOAuth,
+  uninstallConnectionServices, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets, pluginSlotScope, sourceAccountRequests, startSharedRefresh } from "@molis-ai/molis-work-service-connectors/testing";
 import { startFixture, startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
@@ -10,8 +14,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { completeApiOAuth, connectorProtocolSecrets, createPluginConnectionsPort, homeIntegrationRegistry, listConnectorConnectionViews, pluginPageRequest, pluginPagesFor,
-  pluginSlotScope, sourceAccountRequests, startApiOAuth, startSharedRefresh, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, pluginPageRequest, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { createPluginConnectionsClient, createSourceAccountClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";

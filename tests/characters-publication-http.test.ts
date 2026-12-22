@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";

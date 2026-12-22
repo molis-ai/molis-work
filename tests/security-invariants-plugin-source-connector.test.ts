@@ -9,7 +9,9 @@ import test, { type TestContext } from "node:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createGithubIntegrationPlugin, createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { startFixture, tokenCard } from "./fixtures/integration-plugins.js";
-import { connectorPluginSlotActions, createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { FEED_PLUGIN_ID, feedManifest, feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -19,7 +21,6 @@ import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/mol
 import type { ConnectorPullReceipt, ConnectorSignalDraft } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { assertPluginActionCurrent, createPluginConnectorSourceClient, runInPluginAction, type PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath, resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";

@@ -1,0 +1,48 @@
+{
+  "name": "@molis-ai/molis-work-service-connectors",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The person's connections to outside services: accounts and their sign-in, tokens and refresh, the requests an account makes, MCP servers and their tools, and what a plugin's Manifest declares of them.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@larksuiteoapi/lark-mcp": "0.5.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-host-base": "workspace:*",
+    "@molis-ai/molis-work-kernel": "workspace:*",
+    "@molis-ai/molis-work-plugin-runtime": "workspace:*",
+    "@molis-ai/molis-work-plugin-sdk": "workspace:*",
+    "@molis-ai/molis-work-service-agent-host": "workspace:*",
+    "@molis-ai/molis-work-service-materials": "workspace:*",
+    "@molis-ai/molis-work-service-observation": "workspace:*",
+    "@molis-ai/molis-work-service-permissions": "workspace:*",
+    "@molis-ai/molis-work-service-runtime-host": "workspace:*",
+    "@molis-ai/molis-work-service-search": "workspace:*",
+    "@molis-ai/molis-work-storage": "workspace:*",
+    "@molis-ai/molis-work-ui-host": "workspace:*"
+  }
+}

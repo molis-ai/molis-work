@@ -544,7 +544,7 @@ Places that are in neither table:
 
 **U7 Plugin display names mix Chinese and English, and connection guides use English ids (approved 2026-11-17)**
 
-- State at the time: see 3.3. The connection settings text called plugins by their English id: "Images" (`apps/local-host/src/connectors/directory.ts`, `apps/workbench/src/settings-connector-guide.ts`), while the plugin switcher called it "图片". The two titles of `text-stats` differed in case (that plugin was retired and removed on 2026-11-22). `manifest.name` also reaches the UI (3.1); at the time only Characters had a name that differed from its display name, and once Characters was folded into the Host (CHR-1, 2026-10-22) this path had no mismatch left.
+- State at the time: see 3.3. The connection settings text called plugins by their English id: "Images" (`horizontal/connectors/src/directory.ts`, `apps/workbench/src/settings-connector-guide.ts`), while the plugin switcher called it "图片". The two titles of `text-stats` differed in case (that plugin was retired and removed on 2026-11-22). `manifest.name` also reaches the UI (3.1); at the time only Characters had a name that differed from its display name, and once Characters was folded into the Host (CHR-1, 2026-10-22) this path had no mismatch left.
 - Decision (2026-11-17): plugin names in connection guides and settings references always use the UI display name ("图片", "判断规则", "设置 › 外部连接"); `Text Stats` and `Text stats` become `Text stats` (that plugin was retired and removed on 2026-11-22, so this item no longer applies to anything).
 
 ### 4.1 Plain-language UI rules for people with no AI background, the five yardsticks and the three-language core vocabulary (approved 2026-11-17; final three-language version calibrated 2026-11-24)

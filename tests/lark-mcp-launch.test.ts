@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
-import { stdioMcpLaunch } from "@molis-ai/molis-work-app-local-host";
+import { stdioMcpLaunch } from "@molis-ai/molis-work-service-connectors/testing";
 
 const feishu = catalogIntegrationManifest("feishu").connection_services![0]!.auth.methods.find(method => "stdio" in method);
 assert.ok(feishu && "stdio" in feishu);
@@ -28,13 +28,13 @@ function withEnvironment(t: test.TestContext, values: Record<string, string | un
   t.after(() => { for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
 }
 
-test("the Lark MCP package is an exact dependency of the Host that the lockfile pins", () => {
-  const manifest = JSON.parse(readFileSync(join(root, "apps/local-host/package.json"), "utf8")) as { dependencies: Record<string, string> };
+test("the Lark MCP package is an exact dependency of the package that starts it, and the lockfile pins it", () => {
+  const manifest = JSON.parse(readFileSync(join(root, "horizontal/connectors/package.json"), "utf8")) as { dependencies: Record<string, string> };
   const range = manifest.dependencies["@larksuiteoapi/lark-mcp"];
   assert.match(range ?? "", /^\d+\.\d+\.\d+$/u, "an exact version, not a range, a tag or a URL");
   const lockfile = readFileSync(join(root, "pnpm-lock.yaml"), "utf8");
   assert.match(lockfile, new RegExp(`'@larksuiteoapi/lark-mcp@${range!.replaceAll(".", "\\.")}[('][^\\n]*:`, "u"), "pnpm-lock.yaml resolves exactly that version");
-  const installed = createRequire(join(root, "apps/local-host/package.json"))("@larksuiteoapi/lark-mcp/package.json") as { version: string };
+  const installed = createRequire(join(root, "horizontal/connectors/package.json"))("@larksuiteoapi/lark-mcp/package.json") as { version: string };
   assert.equal(installed.version, range, "the installed package is the pinned one");
 });
 
@@ -42,7 +42,7 @@ test("the child runs the pinned package with the Host's own Node", t => {
   const launch = larkMcpLaunch({ ...credentials });
   t.after(() => launch.cleanup());
   assert.equal(launch.command, process.execPath);
-  const entry = createRequire(join(root, "apps/local-host/package.json")).resolve("@larksuiteoapi/lark-mcp/dist/cli.js");
+  const entry = createRequire(join(root, "horizontal/connectors/package.json")).resolve("@larksuiteoapi/lark-mcp/dist/cli.js");
   assert.deepEqual(launch.args, [entry, "mcp"]);
 });
 

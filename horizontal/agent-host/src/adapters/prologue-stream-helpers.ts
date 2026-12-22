@@ -268,10 +268,13 @@ export function applyToolFailures(activity: AgentToolActivity[], records: ToolFa
     if (Object.hasOwn(records, call_id)) slots.set(call_id, slots.has(call_id) ? null : index);
   });
   for (const [id, index] of slots) {
-    if (index === null || activity[index]!.state !== "failed") continue;
+    if (index === null) continue;
     const { failure_reason, ...rest } = activity[index]!;
     const { reason = failure_reason, code, kind, fields } = records[id]!;
-    activity[index] = { ...rest, ...(code && { error_code: code }), ...(kind && { error_kind: kind }), ...(fields?.length && { error_fields: fields }),
+    // A browser or desktop action the person declined comes back as an ordinary result ("0 actions performed"): it did not happen.
+    const declined = rest.state === "completed" && rest.activity_kind === "surface" && reason === "declined";
+    if (rest.state !== "failed" && !declined) continue;
+    activity[index] = { ...rest, ...(declined && { state: "failed", ended_by: "person-declined", output: "", output_truncated: false }), ...(code && { error_code: code }), ...(kind && { error_kind: kind }), ...(fields?.length && { error_fields: fields }),
       ...(reason && { failure_reason: reason }) };
   }
 }

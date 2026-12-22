@@ -85,7 +85,8 @@ export function prologueModelConfiguration(
     ...((selection.provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off"
       ? {}
       : { prompt_cache: selection.provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
-    ...(selection.provider.thinking && selection.provider.thinking !== "off" ? { thinking: selection.provider.thinking } : {}),
+    ...(selection.provider.thinking && selection.provider.thinking !== "off" ? { thinking: selection.provider.thinking }
+      : selection.model.thinking_off === true ? { thinking_off: true as const } : {}),
     ...(selection.model.vision === undefined ? {} : { vision: selection.model.vision }),
     ...(selection.model.reasoning_effort === true ? { reasoning_effort: true as const } : {}),
   };

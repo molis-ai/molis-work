@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { CONNECTORS_BASELINE } from "@molis-ai/molis-work-app-local-host";
+import { CONNECTORS_BASELINE } from "@molis-ai/molis-work-service-connectors/testing";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";

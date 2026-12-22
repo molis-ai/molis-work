@@ -17,9 +17,10 @@ import { until } from "./fixtures/prologue-reviewed-tool.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
-test("CUI-25: in Coding, an edit declined with a reason reaches the model, writes nothing, and leaves neither the note nor its ids in the conversation, live or reopened", { timeout: 60_000 }, async t => {
+// Without a reason too: the runtime's own sentence speaks of a policy, and a real model then asked the person to allow it again.
+for (const reason of ["先别加这个文件", undefined]) test(`CUI-25: in Coding, an edit declined ${reason ? "with" : "without"} a reason reaches the model as the person's decision, writes nothing, and leaves neither the note nor its ids in the conversation, live or reopened`, { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "note-boundary-")), home = await mkdtemp(join(tmpdir(), "note-boundary-prompts-"));
-  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, reason = "先别加这个文件";
+  const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
   const heard: string[] = [];
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { messages: unknown };
@@ -41,11 +42,12 @@ test("CUI-25: in Coding, an edit declined with a reason reaches the model, write
   const { ref } = await at.host.start("prologue", { ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task: "新建 label.ts", session_title: "加常量" } as never,
     { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
   const review = await until(() => at.queue.list(owner.project_id, "pending")[0]);
-  await at.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: owner.actor_id, note: reason });
+  await at.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: owner.actor_id, ...(reason ? { note: reason } : {}) });
   await until(async () => (await at.adapter.read(ref)).phase === "completed");
   assert.equal(existsSync(join(root, "label.ts")), false, "nothing was written");
   const note = hostNotes(heard.at(-1)!).find(item => item.source === "review-rejected");
-  assert.deepEqual([note?.review_id, note?.reason], [review.review_id, reason], "the model hears the decision and the reason");
+  assert.deepEqual([note?.review_id, note?.target, note?.reason], [review.review_id, "label.ts", reason ?? null], "the model hears whose decision it is, on what, and the reason");
+  assert.equal(heard.length, 3, "and answers once: no other call is made for it");
   const check = async (from: string) => {
     const run = visibleRun(await at.adapter.read(ref)), shown = JSON.stringify([run.turns, run.activity.map(step => step.output)]);
     for (const internal of ["The person declined this action", "BEGIN_HOST_", "review-rejected", "This effect is denied", review.review_id]) assert.ok(!shown.includes(internal), `${from}: ${internal}`);

@@ -10,7 +10,7 @@ const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { CODING_COMPOSER, CODING_READONLY_READY, CODING_SEND_READY, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { asideReply } from "./fixtures/background-calls.js";
 
 /** One streamed Anthropic-format model turn: text, or one tool call. */

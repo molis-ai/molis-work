@@ -12,11 +12,10 @@ import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginIns
 import { pageByKey, pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { openHomeSqliteDatabase, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { assistantWords } from "./assistant/assistant-errors.js";
 import { ASSISTANT_STORE_NAME, AssistantStore } from "./assistant/assistant-store.js";
-import { homeSlot, homeTable } from "./home-tables.js";
 import { pickLocalDirectory } from "./directory-picker.js";
 import { type GrantChangedBy, recordGrantChanges } from "./observation-host.js";
 import { hasHomePermissionStore, homePermissionServiceFor } from "./permission-host.js";

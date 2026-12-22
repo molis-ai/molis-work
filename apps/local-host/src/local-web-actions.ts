@@ -13,20 +13,12 @@ import { ACCOUNT_PROVIDER_ID, ACCOUNT_PERMISSIONS } from "@molis-ai/molis-work-s
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import { CHARACTER_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-characters";
 import {
-  CONNECTOR_ACCOUNT_PERMISSIONS,
-  CONNECTOR_MANAGEMENT_READ,
-  CONNECTOR_MANAGEMENT_WRITE,
-  CONNECTOR_PROVIDER_ID,
-  CONNECTOR_RECORDS_READ,
-  EXTERNAL_MCP_PERMISSION,
-  HOME_ACTION_PERMISSIONS,
-  HOME_PROVIDER_ID,
-  HOST_PROVIDER_ID,
-  PLUGIN_INSTALL_PERMISSIONS,
-  PLUGIN_INSTALL_PROVIDER_ID,
-  WEB_SEARCH_MANAGE,
-  WEB_SEARCH_QUERY,
+  HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID, HOST_PROVIDER_ID, PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY,
 } from "./local-provider-permissions.js";
+import {
+  CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_RECORDS_READ, EXTERNAL_MCP_PERMISSION,
+} from "@molis-ai/molis-work-service-connectors";
+import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { PLUGIN_CONSENT_PERMISSIONS, PLUGIN_CONSENT_PROVIDER_ID } from "./installed-plugin-consent-actions.js";
 import { ASSISTANT_RULES_PROVIDER, ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RUNS_ACTIONS, assistantThreadActions } from "./assistant/assistant-line-actions.js";

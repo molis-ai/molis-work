@@ -8,8 +8,11 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, connectorProtocolSecrets, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, resolveApiConnection, startApiOAuth,
-  withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
+import { handleLocalConnectorsSettingsHttp } from "@molis-ai/molis-work-app-local-host";
+import {
+  completeApiOAuth, listConnectorConnectionViews, resolveApiConnection, startApiOAuth, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets } from "@molis-ai/molis-work-service-connectors/testing";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 // W5-11 slices 6 and 7 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.6 "旧的 OAuth 连接", §10 Q2 "10-27 用户改定"):

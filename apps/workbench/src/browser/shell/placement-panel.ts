@@ -152,6 +152,9 @@ export function createPlacementCards(readText: PlacementHost["translate"]) {
     close.addEventListener("click", () => item.remove());
     item.append(close);
     if (onDismiss) dismissals.set(item, onDismiss);
+    // An open modal puts the rest of the page out of reach: the cards move into it, where their buttons can be pressed.
+    const home = [...document.querySelectorAll<HTMLElement>("dialog:modal")].at(-1) ?? document.body;
+    if (region.parentElement !== home) home.append(region);
     region.append(item);
     while (region.children.length > 3) region.firstElementChild!.remove();
     const timer = setTimeout(() => item.remove(), actions && actions.length ? 14000 : 7000);

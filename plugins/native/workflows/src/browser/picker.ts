@@ -1,4 +1,4 @@
-import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Ability, HandedValue, ValueType } from "../catalog.js";
 import { isStepValue, TEST_OPERATORS, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
 import { abilityFor, type PickedObject, type Ui } from "./page.js";

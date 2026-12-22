@@ -1,5 +1,5 @@
 import { createFailureToast, pluginRequest, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, mountPluginStage, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CharacterRoleCatalog, CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page as Paged } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -10,7 +10,7 @@ import type { Workflow } from "../run.js";
 import type { WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 
-export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "sendCard" | "returns"> {}
+export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "recordSelected" | "sendCard" | "returns"> {}
 
 /** One object a person can pick, with whose it is and what its owner calls that kind. */
 export interface PickedObject { readonly owner: string; readonly group: string; readonly kind: string; readonly id: string; readonly title: string }

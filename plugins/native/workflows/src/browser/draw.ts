@@ -1,5 +1,5 @@
 import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { dateArg, escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml as esc, icon, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
 import { asText, OPEN_RUN_STATES, type ReviewStep, type RunState, type WorkflowStep } from "../shape.js";
@@ -82,7 +82,7 @@ const sendPlace = (run: WorkflowRun, step: RunStep): string => `${step.problem ?
 
 function reviewCard(step: RunStep, definition: ReviewStep): string {
   const { text } = written(step.output);
-  return `<div class="wf-card" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-wf-read="${esc(definition.step_id)}" aria-label="${t("workflows.value.text")}" rows="${Math.min(14, asText(text).split("\n").length + 2)}">${esc(asText(text))}</textarea>
+  return `<div class="wf-card" role="group" aria-label="${t("workflows.step.review")}"><textarea class="mw-input" data-fit data-wf-read="${esc(definition.step_id)}" aria-label="${t("workflows.value.text")}">${esc(asText(text))}</textarea>
     <div class="wf-go">${button(t("workflows.review.go-on"), "read", { step: step.step_id }, "primary")}${button(t("workflows.review.end"), "stop", {}, "ghost")}</div></div>`;
 }
 

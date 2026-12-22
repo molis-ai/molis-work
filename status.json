@@ -1,11 +1,11 @@
 {
   "revision": "f99fdb4c062770ad236ff8c4866f910a3431fe05",
-  "generatedAt": "2026-12-22T13:33:17Z",
+  "generatedAt": "2026-12-22T13:39:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
-    "next": 2,
-    "ready": 10,
+    "active": 4,
+    "next": 3,
+    "ready": 9,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -14,11 +14,13 @@
     "active": [
       "115-2",
       "119-3",
+      "125-2",
       "134-2"
     ],
     "next": [
       "115-2A",
-      "119-5"
+      "119-5",
+      "123-5"
     ],
     "ready": [
       "62-4B-2",
@@ -29,7 +31,6 @@
       "119-4",
       "120-2",
       "124-3",
-      "125-2",
       "132-3"
     ],
     "design": [
@@ -7003,15 +7004,19 @@
       "batch": "125",
       "title": "等待分组、等待时长与待办整理",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3717"
+      ],
+      "openPrs": [
+        "3717"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3717 lane/125-2-todo-waiting",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7932,7 +7937,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-2",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

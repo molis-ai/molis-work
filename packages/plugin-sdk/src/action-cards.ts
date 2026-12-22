@@ -451,7 +451,7 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
     }
   } else fields.push({ key: "", label: readText("common.action-field.content") || "内容", value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,
-    capability_title: card.capability_title, capability_id: card.reference.capability_id, effect: card.effect, fields, missing: card.missing, status: actionCardStatus(card),
+    capability_title: card.capability_title, capability_id: card.reference.capability_id, provider_id: card.reference.provider_id, effect: card.effect, fields, missing: card.missing, status: actionCardStatus(card),
     ...(card.outcome ? { outcome: card.outcome } : {}), ...(card.presentation ? { presentation: card.presentation } : {}), ...(card.from ? { from: { ...card.from } } : {}), ...(card.source_object ? { source_object: { ...card.source_object } } : {}),
     created_at: card.created_at, updated_at: card.updated_at };
 }

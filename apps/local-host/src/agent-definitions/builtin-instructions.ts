@@ -4,7 +4,7 @@ import { CONVERSATION_ASIDE } from "../prologue-inference-host.js";
 import { CONTEXTUAL_RULES } from "../contextual/ranking.js";
 import { PROJECT_GUIDANCE, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
 import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { TEAM_AI_REPLY, ASSISTANT_WORK_TITLE, AUTOMATION_FIT, RECURRENCE_READ, COMPUTER_ACTION_RISK, EVALUATION_JUDGE, CONTEXTUAL_DRAFT, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE, MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY, ONBOARDING_NOTES, ONBOARDING_PROPOSAL, SESSIONS_HANDOFF, SESSIONS_SUGGEST, SKILL_DRAFT, SKILL_REVISE, TRIAL_ASSISTANT, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
+import { TEAM_AI_REPLY, ASSISTANT_WORK_TITLE, AUTOMATION_FIT, RECURRENCE_READ, COMPUTER_ACTION_RISK, EVALUATION_JUDGE, CONTEXTUAL_DRAFT, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE, MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY, SESSIONS_ORGANIZE, SESSIONS_HANDOFF, SESSIONS_SUGGEST, SKILL_DRAFT, SKILL_REVISE, TRIAL_ASSISTANT, SKILL_TRIAL, SKILL_TRIAL_JUDGE } from "./system-prompts.js";
 import { TASKBOARD_PROMPT, ROLE_SKILLS_PROMPT, COORDINATION_PROMPTS, SURFACE_PROMPTS, RUN_PROMPTS, WORK_POLICIES, JUDGMENT_ANSWER } from "@molis-ai/molis-work-service-agent-host";
 
 /**
@@ -12,7 +12,7 @@ import { TASKBOARD_PROMPT, ROLE_SKILLS_PROMPT, COORDINATION_PROMPTS, SURFACE_PRO
  * (the task board's). A plugin's are in its Manifest. `tests/prompt-registration.test.ts` fails when a call names a prompt that is in neither.
  */
 export const PLATFORM_PROMPTS: readonly OwnedPrompt[] = [
-  ONBOARDING_NOTES, ONBOARDING_PROPOSAL, MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY,
+  SESSIONS_ORGANIZE, MEMORY_EXTRACT, MEMORY_RECALL, MEMORY_TIDY,
   ...CONTEXTUAL_RULES, CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE, CONTEXTUAL_DRAFT, KNOWLEDGE_ORGANIZE, KNOWLEDGE_LOCATE, SKILL_DRAFT, TRIAL_ASSISTANT, SKILL_TRIAL, SKILL_TRIAL_JUDGE, EVALUATION_JUDGE, SKILL_REVISE, SESSIONS_HANDOFF, SESSIONS_SUGGEST, AUTOMATION_FIT, RECURRENCE_READ, COMPUTER_ACTION_RISK, ASSISTANT_WORK_TITLE, TEAM_AI_REPLY,
   HOME_DOCK_INSTRUCTIONS, PROJECT_GUIDANCE, CONVERSATION_ASIDE, TASKBOARD_PROMPT, ROLE_SKILLS_PROMPT, ...ASSISTANT_ROUND_PROMPTS, ...COORDINATION_PROMPTS, ...SURFACE_PROMPTS, ...RUN_PROMPTS, ...WORK_POLICIES, JUDGMENT_ANSWER, REPLY_LANGUAGE, MATERIALS_NOTICE,
 ];
@@ -24,7 +24,6 @@ export const SYSTEM_INSTRUCTION_SOURCES: Readonly<Record<string, { module: strin
   "system:evaluation": { module: "evaluation", title: "评测" },
   "system:projects": { module: "projects", title: "项目长期说明" },
   "system:team-ai": { module: "team-ai", title: "团队 AI" },
-  "system:onboarding": { module: "onboarding", title: "项目上手" },
   "system:memory": { module: "memory", title: "记忆" }, "system:contextual": { module: "contextual", title: "选区推荐" },
   "system:knowledge": { module: "knowledge", title: "项目资料" }, "system:skills": { module: "skills", title: "技能" },
   "system:sessions": { module: "sessions", title: "外部会话" }, "system:agent-host": { module: "agent-host", title: "智能体执行" },

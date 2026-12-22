@@ -7,6 +7,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 // dropped, reworded or reordered fails here, not somewhere downstream.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, contentAdoptionInputSchema, contentAdoptionReadInputSchema,
+  contentAdoptionReadOutputSchema } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import {
   DUE_REMINDERS_INPUT_TYPE, FILE_ENTRIES_INPUT_TYPE, FRAGMENT_OFFERS_INPUT_TYPE, WORK_EVENTS_INPUT_TYPE, PLACEMENT_MOVE_INPUT_TYPE,
   SEARCH_ENTRIES_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, SUBJECT_REFERENCE_TYPE, WORKFLOW_CONTENT_SCHEMAS,
@@ -669,4 +672,34 @@ test("every bundled Manifest passes the same contract a new plugin must meet, in
     }
   });
   assert.deepEqual(failures, []);
+});
+
+// ---- scene content a plugin takes (`adopts`, 118-2) -------------------------------------------------------------------
+
+test("adopts: each content type names the plugin's own actions, in the platform's fixed envelope around the declared body", () => {
+  const body = { type: "object", properties: { text: { type: "string" } }, required: ["text"] } satisfies JsonSchema;
+  const action = (name: string, read: boolean, input_schema: unknown, output_schema: unknown, over: Part = {}) => defined({
+    kind: read ? "query" : "operation", effect: read ? "read" : "local_write", input_schema, output_schema, ...over }, { capability_id: `example.outline.${name}`, operation: read ? "query" : "command" });
+  const actions = (over: Record<string, Part> = {}) => [
+    action("adopt", false, contentAdoptionInputSchema(body), CONTENT_ADOPTION_RESULT_SCHEMA, over.adopt),
+    action("read", true, contentAdoptionReadInputSchema(body), contentAdoptionReadOutputSchema(), over.read),
+    action("revert", false, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, over.revert),
+  ];
+  const declared = (over: Part = {}) => ({ type: "example.outline.v1", title: { key: "common.connect" }, schema: body, adopt: { capability_id: "example.outline.adopt" },
+    read: { capability_id: "example.outline.read" }, revert: { capability_id: "example.outline.revert" }, ...over });
+  const verdict = (adopts: unknown, over?: Record<string, Part>) => manifestProblems(declarationManifest({ actions: actions(over), adopts }));
+  assert.equal(verdict([declared()]), "");
+  const { revert: _revert, ...withoutUndo } = declared();
+  assert.equal(verdict([withoutUndo]), "", "taking content back is optional");
+  for (const [adopts, over, expected] of [
+    [{}, undefined, /adopts 必须是数组/],
+    [[declared(), declared()], undefined, /同一种内容只能声明一次/],
+    [[declared({ type: "outline" })], undefined, /<主人>\.<名字>\.v<正整数>/],
+    [[declared({ adopt: { capability_id: "other.adopt" } })], undefined, /本插件唯一声明的动作/],
+    [[declared({ note: 1 })], undefined, /不认识字段/],
+    [[declared()], { adopt: { audiences: ["agent"] } }, /受众必须有 user/],
+    [[declared()], { adopt: { effect: "external_send" } }, /只能写本机数据/],
+    [[declared()], { read: { input_schema: { type: "object" } } }, /平台固定的采用 schema/],
+    [[declared()], { revert: { scope: "home" } }, /同一个 scope/],
+  ] as const) assert.match(verdict(adopts, over as Record<string, Part> | undefined), expected);
 });

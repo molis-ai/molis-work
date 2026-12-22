@@ -12,9 +12,7 @@ const draftOptions = { source: "draft" } as const;
 
 function fixture(options: Parameters<typeof inspectBlueprint>[1] = packageOptions) {
   const text = (name: string): TextRef => options.source === "draft" ? { literal: name } : { key: `notes.${name}` };
-  const capability: Extract<BlueprintProposal, { kind: "capability" }> = { kind: "capability", requires: {
-    capability_id: "future-plugin.publish", optional: true, reason: "Publish a copy",
-  } };
+  const plugin: Extract<BlueprintProposal, { kind: "plugin" }> = { kind: "plugin", plugin_uuid: "9b0f3c1e-52a4-4d0b-8c55-0c6a1f7e2d11", name: text("plugin.name") };
   const skill = { kind: "skill", skill: { pack: "74de4257-5505-4bb9-ab36-716512d925ac", skill_id: "find-input" }, state: "manual" } satisfies BlueprintProposal;
   const editor: RoleTemplate = {
     title: text("role.editor"), instructions: "Prepare a draft.", materials: text("role.materials"),
@@ -31,7 +29,7 @@ function fixture(options: Parameters<typeof inspectBlueprint>[1] = packageOption
   const blueprint: Blueprint = {
     title: text("blueprint.title"),
     parts: [
-      part("publication", capability, false), part("search", skill), part("editor", { kind: "role", template: editor }),
+      part("publication", plugin, false), part("search", skill), part("editor", { kind: "role", template: editor }),
       part("reviewer", { kind: "role", template: reviewer }, false, "personal"), part("settings", setting),
       part("account", connection, false), part("home", content),
     ],
@@ -44,7 +42,7 @@ function fixture(options: Parameters<typeof inspectBlueprint>[1] = packageOption
     example_task: { title: text("example.title"), input: text("example.input"), step_ids: ["prepare"],
       result: { part_id: "home", location: text("example.result") } },
   };
-  return { blueprint, capability, skill, editor, reviewer, setting, connection, content };
+  return { blueprint, plugin, skill, editor, reviewer, setting, connection, content };
 }
 
 function rejectAt(value: unknown, path: string, reason?: RegExp): void {
@@ -56,7 +54,7 @@ function rejectAt(value: unknown, path: string, reason?: RegExp): void {
 
 test("SPC-C03: all six proposals validate without installed providers or implicit collaborator dependencies", () => {
   for (const options of [packageOptions, draftOptions]) {
-    const { blueprint, capability, connection } = fixture(options);
+    const { blueprint, connection } = fixture(options);
     if (options.source === "package") connection.purpose = { key: "common.connect" };
     const before = structuredClone(blueprint);
     assert.deepEqual(inspectBlueprint(blueprint, options), []);
@@ -66,19 +64,18 @@ test("SPC-C03: all six proposals validate without installed providers or implici
     blueprint.example_task.result.part_id = "publication";
     assert.deepEqual(inspectBlueprint(blueprint, options), []);
     blueprint.parts[0].required = true;
-    capability.requires.optional = false;
     assert.deepEqual(inspectBlueprint(blueprint, options), []);
   }
 });
 
 test("SPC-C03: structural objects are closed to installation identity, credentials and other extra fields", () => {
-  const { blueprint, capability, skill, editor, connection, content, setting } = fixture();
+  const { blueprint, plugin, skill, editor, connection, content, setting } = fixture();
   const cases = [
     [blueprint, "source", "$.source"],
     [blueprint.purpose, "owner", "$.purpose.owner"],
     [blueprint.parts[0], "install_id", "$.parts[0].install_id"],
-    [capability.requires, "plugin_id", "$.parts[0].proposal.requires.plugin_id"],
-    [capability.requires, "version", "$.parts[0].proposal.requires.version"],
+    [plugin, "install_id", "$.parts[0].proposal.install_id"],
+    [plugin, "version", "$.parts[0].proposal.version"],
     [skill.skill, "project_id", "$.parts[1].proposal.skill.project_id"],
     [editor, "actor_id", "$.parts[2].proposal.template.actor_id"],
     [setting, "approval", "$.parts[4].proposal.approval"],
@@ -101,16 +98,15 @@ test("SPC-C03: structural objects are closed to installation identity, credentia
 });
 
 test("SPC-C03: each proposal checks its own fields and reuses role and bounded JSON validation", () => {
-  const { blueprint, capability, skill, editor, connection, content, setting } = fixture();
+  const { blueprint, plugin, skill, editor, connection, content, setting } = fixture();
   let deep: unknown = null;
   for (let depth = 0; depth < 34; depth++) deep = [deep];
   const cases = [
     [blueprint.parts[0], "required", "yes", "$.parts[0].required"],
     [blueprint.parts[0], "layer", "task", "$.parts[0].layer"],
-    [capability, "kind", "other", "$.parts[0].proposal.kind"],
-    [capability.requires, "capability_id", "future plugin", "$.parts[0].proposal.requires.capability_id"],
-    [capability.requires, "reason", " ", "$.parts[0].proposal.requires.reason"],
-    [capability.requires, "optional", "yes", "$.parts[0].proposal.requires.optional"],
+    [plugin, "kind", "capability", "$.parts[0].proposal.kind"],
+    [plugin, "plugin_uuid", "future-plugin", "$.parts[0].proposal.plugin_uuid"],
+    [plugin, "name", " ", "$.parts[0].proposal.name"],
     [skill.skill, "pack", "other", "$.parts[1].proposal.skill.pack"],
     [skill.skill, "skill_id", "Find_Input", "$.parts[1].proposal.skill.skill_id"],
     [skill, "state", "off", "$.parts[1].proposal.state"],
@@ -130,12 +126,6 @@ test("SPC-C03: each proposal checks its own fields and reuses role and bounded J
     rejectAt(blueprint, path);
     Reflect.set(target, key, previous);
   }
-  Reflect.deleteProperty(capability.requires, "optional");
-  rejectAt(blueprint, "$.parts[0].proposal.requires.optional", /相反/);
-  blueprint.parts[0].required = true;
-  assert.deepEqual(inspectBlueprint(blueprint, packageOptions), []);
-  capability.requires.optional = true;
-  rejectAt(blueprint, "$.parts[0].proposal.requires.optional", /相反/);
 });
 
 test("SPC-C03: all declared parts and steps can be referenced", () => {
@@ -181,10 +171,10 @@ test("SPC-C03: ids and references are unique and resolve within their declared s
   rejectAt(blueprint, "$.parts[2].proposal.template.works_with[1]", /重复/);
 });
 
-test("SPC-C03: the example result must be a capability or content used by a selected step", () => {
+test("SPC-C03: the example result must be a plugin or content used by a selected step", () => {
   const { blueprint } = fixture();
   blueprint.example_task.result.part_id = "editor";
-  rejectAt(blueprint, "$.example_task.result.part_id", /capability 或 content/);
+  rejectAt(blueprint, "$.example_task.result.part_id", /plugin 或 content/);
   blueprint.example_task.result.part_id = "unknown";
   rejectAt(blueprint, "$.example_task.result.part_id", /存在/);
   blueprint.example_task.result.part_id = "publication";
@@ -230,8 +220,7 @@ test("SPC-C05: locale comparison allows declared text, role instructions and con
 test("SPC-C05: each structural difference names the translation file and first differing field", () => {
   const { blueprint } = fixture();
   const changes: ReadonlyArray<readonly [(translation: ReturnType<typeof fixture>) => void, string]> = [
-    [draft => { draft.capability.requires.reason = "A translated reason"; }, "$.parts[0].proposal.requires.reason"],
-    [draft => { draft.capability.requires.capability_id = "other.capability"; }, "$.parts[0].proposal.requires.capability_id"],
+    [draft => { draft.plugin.plugin_uuid = "1d7f6a52-6a0e-4b39-9f5b-7a1e0c9d4b22"; }, "$.parts[0].proposal.plugin_uuid"],
     [draft => { draft.skill.skill.skill_id = "alternative-input"; }, "$.parts[1].proposal.skill.skill_id"],
     [draft => { delete draft.editor.materials; }, "$.parts[2].proposal.template.materials"],
     [draft => { draft.reviewer.outputs = { key: "notes.role.new-output" }; }, "$.parts[3].proposal.template.outputs"],

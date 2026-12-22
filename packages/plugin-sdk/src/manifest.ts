@@ -13,7 +13,7 @@ import { inspectAgentDeclaration } from "./agent-declarations.js";
 import { inspectDeclarationsOnly } from "./declaration-problems.js";
 import { quoted, refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations } from "./skill-declarations.js";
-import { validateSettingsDeclaration } from "./settings.js";
+import { validateAdoptsDeclaration, validateSettingsDeclaration } from "./settings.js";
 import { isCodedFailure } from "./errors.js";
 import { isRecord } from "./json-value.js";
 import { artifactDeclarationProblems } from "./host-declarations.js";
@@ -46,7 +46,7 @@ const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const PERMISSION_ENTRY_KEYS: ReadonlySet<string> = new Set(["permission", "reason", "reason_text", "origins"]);
 // Adding or removing a contract field must also update the wire validator.
 const MANIFEST_FIELDS = {
-  action_scenes: true, actions: true, agent: true, artifacts: true, attention: true, background: true,
+  action_scenes: true, actions: true, adopts: true, agent: true, artifacts: true, attention: true, background: true,
   badges: true, blueprint: true, capabilities: true, connection_services: true, connections: true, databases: true,
   dependencies: true, entrypoints: true, events: true, file_handlers: true, home: true, image_generation: true,
   integrations: true, limits: true, local_access: true, local_tools: true, mainline: true, market: true,
@@ -222,6 +222,10 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   const problems: Array<string | PluginDeclarationProblem> = [];
   // The checks below that bind a text reference read the plugin's own prefix, in scope while the Manifest is read (`parsePluginManifest`).
   problems.push(...inspectActionDeclarations(parsed.actions, parsed.action_scenes), ...inspectActionCrossReferences(parsed.actions));
+  // The conversations with tools of their own are the platform's; a plugin's action is offered in every one of the Assistant's or in none.
+  for (const item of Array.isArray(parsed.actions) ? parsed.actions as { capability_id?: unknown; action?: { agent_session?: unknown } }[] : []) {
+    if (item?.action?.agent_session !== undefined) problems.push(`Action ${String(item.capability_id)} cannot declare agent_session: only the platform does`);
+  }
   const declaredPermissions = new Set(parsed.permissions.map(p => p.permission));
   for (const action of Array.isArray(parsed.actions) ? parsed.actions : []) {
     if (action?.action?.account !== undefined && !validServiceAction(action, parsed.connection_services))
@@ -262,7 +266,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...subjectContextProblems(parsed));
   problems.push(...localeDeclarationProblems(parsed));
   problems.push(...uiHelpDeclarationProblems(parsed));
-  problems.push(...validateSettingsDeclaration(parsed), ...blueprintDeclarationProblems(parsed, ui));
+  problems.push(...validateSettingsDeclaration(parsed), ...validateAdoptsDeclaration(parsed), ...blueprintDeclarationProblems(parsed, ui));
   problems.push(...inspectRouteDeclarations(parsed));
   problems.push(...inspectRequirementDeclarations(parsed));
   problems.push(...inspectPortPermissions(parsed));

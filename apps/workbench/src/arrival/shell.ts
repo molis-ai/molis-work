@@ -109,8 +109,8 @@ interface ArrivalTitlebarOptions {
   tools?: boolean;
   /** The background tasks as a tab of the right side, where the screen reads them (the chooser). */
   tasks?: boolean;
-  /** Welcome's way to switch the theme before anything else is set. */
-  theme?: boolean;
+  /** The onboarding's way past every step, always in the same place: what it says in full, and the one word a narrow window has room for. */
+  skip?: { label: string; short: string };
 }
 
 interface ArrivalDocumentOptions {
@@ -146,13 +146,9 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
   function tools(options: ArrivalTitlebarOptions, sideTools: string): string {
     const link = (path: string, glyph: PluginIconName, label: string, aria: string) =>
       `<a class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" href="${path}" aria-label="${escapeHtml(aria)}">${icon(glyph)}<span data-slot="button-label">${escapeHtml(label)}</span></a>`;
-    const theme = options.theme
-      ? `<span class="arrival-theme">${["light", "dark"].map(value =>
-        `<button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" data-theme-option="${value}" aria-label="${uiText("workbench.shell.switch-theme")}">${icon("switch")}<span data-slot="button-label">${uiText("workbench.shell.switch-theme")}</span></button>`).join("")}</span>`
-      : "";
     const global = options.tools === false ? "" : `<span class="arrival-global">${link("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities"), uiText.text("workbench.shell.open-capabilities"))}${link("/settings/appearance", "settings", uiText.text("workbench.shell.settings"), uiText.text("workbench.shell.open-system-settings"))}${sideTools}</span>`;
     const account = options.account ? `<button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" data-account-link aria-label="${uiText("workbench.shell.account")}">${icon("user")}<span data-slot="button-label" data-personal-name>${uiText("workbench.shell.not-signed")}</span></button>` : "";
-    return `<nav class="arrival-tools" aria-label="${uiText("workbench.shell.everywhere")}">${theme}${account}${global}</nav>`;
+    return `<nav class="arrival-tools" aria-label="${uiText("workbench.shell.everywhere")}">${account}${global}${options.skip ? `<button class="mw-btn mw-btn--secondary mw-btn--lg arrival-skip" data-slot="button" type="button" id="cx-skip" data-action="skip" aria-label="${escapeHtml(options.skip.label)}"><span data-slot="button-label">${escapeHtml(options.skip.label)}</span><span class="arrival-skip__short" aria-hidden="true">${escapeHtml(options.skip.short)}</span></button>` : ""}</nav>`;
   }
 
   /** The titlebar: the mark and its wordmark, the caption on the chooser, and what is within reach on the right. */
@@ -283,7 +279,7 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
     const none = renderEmpty({ icon: "search", title: uiText.text("workbench.chooser.no-project-called-q"), body: uiText.text("workbench.chooser.try-another-word-start-new-project-anything-that"),
       action: `<div class="brief-none__actions">${renderButton({ variant: "secondary", size: "lg", icon: "x", label: uiText.text("workbench.chooser.clear-search"), attrs: { "data-act": "clear-search" } })}${renderButton({ variant: "primary", size: "lg", icon: "plus", label: uiText.text("workbench.chooser.new-q"), attrs: { "data-act": "new-named" } })}</div>` });
     const nobody = renderEmpty({ icon: "folder", title: uiText.text("workbench.chooser.start-real-project"), body: uiText.text("workbench.chooser.bring-files-pages-chats-working-sort-them-into"),
-      action: `<div class="brief-none__actions"><a class="mw-btn mw-btn--secondary mw-btn--lg" data-slot="button" href="/onboarding?mode=new-project">${icon("plus")}<span data-slot="button-label">${uiText("workbench.chooser.new-materials")}</span></a><a class="mw-btn mw-btn--secondary mw-btn--lg" data-slot="button" href="/onboarding?mode=new-project&start=blank"><span data-slot="button-label">${uiText("workbench.chooser.start-blank")}</span></a></div>` });
+      action: `<div class="brief-none__actions"><a class="mw-btn mw-btn--secondary mw-btn--lg" data-slot="button" href="/onboarding?mode=new-project">${icon("plus")}<span data-slot="button-label">${uiText("workbench.chooser.new-project")}</span></a></div>` });
     const templates = `<template data-tpl="loading">${brief.renderProjectBriefLoading("{name}", "{id}")}</template>
       <template data-tpl="error">${brief.renderProjectBriefError("{name}", "{id}", "")}</template>
       <template data-tpl="none"><article class="mw-brief brief-none">${none}</article></template>

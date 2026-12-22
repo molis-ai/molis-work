@@ -310,7 +310,7 @@ export { createAnySearchTransport } from "./anysearch-transport.js";
 // Home stores' one current schema each (repository-anti-corruption §4.1); compared with the stores' fixtures by tests/home-store-baselines.test.ts.
 export { CONTEXT_ONBOARDING_HOME_TABLES, withContextJourneys } from "./context-onboarding-store.js";
 // An onboarding round run with the caller's own ports (a stub model), for checking the page while it organizes.
-export { adoptContextJourney, readContextJourney, selectContextSources, startContextJourney, updateContextDraft, waitContextJourney } from "./context-onboarding-service.js";
+export { adoptContextJourney, type ContextOnboardingPorts, readContextJourney, selectContextSources, startContextJourney, updateContextDraft, waitContextJourney } from "./context-onboarding-service.js";
 // Test fixtures for SRB-09 and the Sessions permission boundary.
 export { readOnboardingSessions, sessionKeyOf } from "./context-onboarding-sources.js";
 export { bindLocalWebActions, bindLocalWebProjectAiActions } from "./local-web-actions.js";

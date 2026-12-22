@@ -5,7 +5,7 @@ import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis
 import type { AgentActionClient, AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantBackgroundJob } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { ASSISTANT_AGENT, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
+import { ASSISTANT_AGENT, assistantRoleOf } from "./assistant-agent.js";
 import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import { ownerOf, RUNTIME } from "./assistant-service-shared.js";
 import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -360,7 +360,7 @@ async function openJobWorkGraph(ports: JobPorts, isClosed: () => boolean, initia
       throw assistantErrors.unsupported("Cannot open task graph for background jobs", { key: "common.error.invalid" });
     }
     if (!current.session_id) {
-      const role = current.reply_target ? "thread-reply" : ASSISTANT_ROLE_ID;
+      const role = assistantRoleOf(current);
       const sessionInput = {
         project_id: ownerOf(current), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
         actor_id: ports.actorId, title: current.title, role_id: role,

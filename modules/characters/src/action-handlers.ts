@@ -8,7 +8,7 @@ import { resolveProjectRuntime, type AgentRuntimeDescriptor } from "@molis-ai/mo
 import { characterErrors, type CharacterContent, type CharacterContentReadInput, type CharacterDefaultSelection, type CharacterImportCandidate,
   type CharacterImportRuntimeId, type CharacterImportSnapshot, type CharacterMemberAddInput, type CharacterMemberSaveInput,
   type CharacterMemberSectionInput, type CharacterMemberStateInput, type CharacterRecord, type CharacterRoleReadInput, type CharacterRoleResolveInput,
-  type CharacterTemplateAdoptionInput, type PersonalCharacterRef, type PluginRoleTemplate, type PluginRoleTemplateRef,
+  type CharacterTemplateAdoptionInput, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type PersonalCharacterRef, type PluginRoleTemplate, type PluginRoleTemplateRef,
   type ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { pageCaller, searchEntriesPage, subjectContextPage, inspectCharacterTemplateAdoption } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -202,6 +202,11 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
         return roles.adopt(requireProject(projectId), adopted, content => drafts.insertSaved(content));
       }, "create");
     },
+    revertTemplate: async (input: CharacterTemplateRevertInput): Promise<CharacterTemplateRevertResult> => {
+      const { found, role } = roles.createdBy(projectId, input);
+      if (!role) return { outcome: found ? "kept" : "missing", role: null };
+      return write(() => roles.revertAdoption(projectId, input, id => { drafts.setState(id, "tombstoned"); }), role.kind === "personal" ? role.character_id : role.member_id);
+    },
     fromTemplate: async (input: CharacterTemplateAdoptionInput) => {
       if (inspectCharacterTemplateAdoption(input).length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       const target = input.selection.kind === "reuse"
@@ -321,6 +326,7 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
     own(a.pluginTemplates, h => h.pluginTemplates()),
     own(a.adoptPluginTemplate, (h, input) => h.adoptPluginTemplate(input)),
     own(a.fromTemplate, (h, input) => h.fromTemplate(input)),
+    own(a.revertTemplate, (h, input) => h.revertTemplate(input)),
     own(a.actions, h => h.actions()),
     own(a.create, (h, input) => h.create(input)),
     own(a.update, (h, input) => h.update(input)),

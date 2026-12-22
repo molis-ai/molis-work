@@ -138,7 +138,7 @@ test("S-irreversible-callers a step that became a deletion is not offered and do
   s.reoffer([NOTE, erase]);
   const choices = await offered(s);
   assert.ok(choices.includes(NOTE.capability_id));
-  for (const hidden of [erase.capability_id, charactersActions.state.capability_id]) assert.equal(choices.includes(hidden), false, `${hidden} is not offered as a step`);
+  for (const hidden of [erase.capability_id, charactersActions.delete.capability_id]) assert.equal(choices.includes(hidden), false, `${hidden} is not offered as a step`);
   const refused = await s.call("POST", `/workflows/${flow.workflow_id}/runs`);
   assert.deepEqual([refused.body.text_key, refused.body.text_args], ["workflows.error.action-gone", { action: saved.action.title }]);
   const [view] = (await s.inspect("client-erase", s.projectId)).filter(one => one.capability_id === erase.capability_id);
@@ -193,14 +193,14 @@ test("C-09 a client whose access is taken back while its run is under way does n
   assert.deepEqual([now.run.state, now.run.steps[0]!.state, now.run.steps[1]!.state], ["checking", "checking", "queued"], "what came of the first is for the person to say");
 });
 
-test("S-irreversible-callers characters.state tombstoned is refused to a workflow call and to an MCP client that was not granted it; the role stays as it was", async t => {
+test("S-irreversible-callers characters.delete is refused to a workflow call and to an MCP client that was not granted it; the role stays as it was", async t => {
   const s = await openWorkflowsHome(t);
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: ["artifact:read", "artifact:write"] };
   const owner = bindActionClient(s.client, () => person);
   const input = { title: "核对员", instructions: "先验证再下结论。", host_tools: null };
   const { character } = await owner.invoke(charactersActions.create, input);
   const role = { kind: "personal" as const, character_id: character.character_id };
-  const tombstone = { id: character.character_id, state: "tombstoned" as const };
+  const tombstone = { id: character.character_id };
   const readRole = async () => ({
     catalog: await owner.invoke(charactersActions.rolesList, {}),
     content: await owner.invoke(charactersActions.content, { role }),
@@ -211,16 +211,16 @@ test("S-irreversible-callers characters.state tombstoned is refused to a workflo
 
   // A workflow call as the same person (a station, or a plugin's actions:delegate call): the directory says why, and the call is refused.
   const workflow: ActionCallContext = { ...person, audience: "workflow", principal: simulatedPrincipal("workflow") };
-  const [view] = (await s.client.discover(workflow)).filter((row: ActionView) => row.capability_id === charactersActions.state.capability_id);
+  const [view] = (await s.client.discover(workflow)).filter((row: ActionView) => row.capability_id === charactersActions.delete.capability_id);
   assert.ok(view && !view.availability.available);
   const { reason, ...refusal } = view.availability;
   assert.ok(reason);
   assert.deepEqual(refusal, { available: false, code: "actions.unavailable", text_key: "workbench.kernel.error.workflow-delete" });
-  await assert.rejects(s.client.invoke(workflow, charactersActions.state, tombstone), { code: "actions.unavailable", text_key: "workbench.kernel.error.workflow-delete" });
+  await assert.rejects(s.client.invoke(workflow, charactersActions.delete, tombstone), { code: "actions.unavailable", text_key: "workbench.kernel.error.workflow-delete" });
   assert.deepEqual(await readRole(), before);
 
-  // An MCP client: the state change needs no permission, yet it is no longer open without the person's grant (mcp-client-calls openByDefault).
+  // An MCP client: the deletion needs no permission, yet it is no longer open without the person's grant (mcp-client-calls openByDefault).
   const mcp = await s.mcp("client-roles", s.projectId);
-  await assert.rejects(mcp.client.invoke(mcp.caller, ref(charactersActions.state), tombstone), { code: "mcp.action_revoked" });
+  await assert.rejects(mcp.client.invoke(mcp.caller, ref(charactersActions.delete), tombstone), { code: "mcp.action_revoked" });
   assert.deepEqual(await readRole(), before);
 });

@@ -3,13 +3,14 @@ import { actionAvailabilityForCaller, ActionError, bindActionHandler, type Actio
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import type {
   ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfSnapshot,
   ShelfWebsiteReceipt, ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRunJobInput, ShelfExecutionControl, ShelfAdmitActionInput, ShelfMaterialPorts,
 } from "../contract.js";
 import { clipInput, id, jobInput, type ShelfClipboardOptions } from "../action-schema.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
-import { isHttpUrl, shelfErrors, SHELF_BUTTONS } from "../index.js";
+import { isHttpUrl, shelfErrors, shelfFileTooLarge, SHELF_BUTTONS } from "../index.js";
 import { assertSensitiveReadable, createShelfSearchHandlers, isDirectShelfHuman, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction, shelfTextMaterial } from "./search.js";
 
 const text = { type: "string" } as const;
@@ -180,7 +181,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
   const MAX_BASE64_LENGTH = 45_000_000;
   const MAX_FOLDER_ENTRIES = 10_000;
   const bytes = (encoded: string) => {
-    if (encoded.length > MAX_BASE64_LENGTH) throw shelfErrors.too_large("File exceeds the 32 MB limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
+    if (encoded.length > MAX_BASE64_LENGTH) throw shelfFileTooLarge();
     if (encoded.length === 0) return Buffer.alloc(0);
     if (encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
       throw shelfErrors.invalid("Invalid base64 file data", { key: "common.error.invalid" });
@@ -252,7 +253,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       const entries = input.entries.map(entry => {
         const decoded = bytes(entry.bytes_base64);
         totalBytes += decoded.byteLength;
-        if (totalBytes > 32 * 1024 * 1024) throw shelfErrors.too_large("Folder exceeds the 32 MB limit", { key: "workbench.desktop-shelf.folder-too-large" });
+        if (totalBytes > MATERIAL_FILE_MAX_BYTES) throw shelfErrors.too_large("Folder exceeds the size limit", { key: "workbench.desktop-shelf.folder-too-large" });
         return { relative: entry.relative, bytes: decoded, mime: entry.mime || undefined };
       });
       await control.beforeEffect?.();

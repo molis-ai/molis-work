@@ -3,7 +3,7 @@ import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/u
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { defineActionUsagesAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { characterRoleActions, type CharacterRecord } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterRoleActions, type CharacterRecord, type CharacterState } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { CharacterNativeRun } from "./open.js";
 
 const text = { type: "string" } as const;
@@ -18,8 +18,10 @@ const createInput = object(fields, required);
 export type CharacterCreateInput = InferActionInput<typeof createInput>;
 const updateInput = object({ id, ...fields }, ["id", ...required]);
 export type CharacterUpdateInput = InferActionInput<typeof updateInput>;
-const stateInput = object({ id, state: { enum: ["active", "disabled", "tombstoned"] } });
+const stateInput = object({ id, state: { enum: ["active", "disabled"] } });
 export type CharacterStateInput = InferActionInput<typeof stateInput>;
+const deleteInput = object({ id });
+export type CharacterDeleteInput = InferActionInput<typeof deleteInput>;
 const importFileInput = object({ candidate_id: id, skill_id: text, path: text });
 export type CharacterImportFileInput = InferActionInput<typeof importFileInput>;
 const importInput = object({ candidate_id: id, selection: object({ rule_paths: { type: "array", items: text }, skill_ids: { type: "array", items: text } }),
@@ -37,7 +39,7 @@ export type CharacterLaunchInput = InferActionInput<typeof launchInput>;
 /** Local files and processes on this computer: imports read Agent configuration folders, launch starts a native Agent. */
 const LOCAL: readonly ActionAudience[] = ["user"];
 const SHARED: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
-const character = { type: "object", required: ["character_id", "state", "title"] };
+const character = { type: "object", required: ["character_id", "state", "title"], properties: { character_id: id } };
 /** A native run as Characters records it (`CharacterNativeRun`); the terminal's output is not part of it. */
 const run = object({ run_id: id, panel_id: id, title: text, created_at: text, character_id: id, workspace_path: text,
   status: { enum: ["starting", "dispatched", "failed"] }, status_message: { anyOf: [text, { type: "null" }] } });
@@ -69,11 +71,24 @@ export const charactersActions = {
     createInput, object({ character }), []),
   update: define<{ character: CharacterRecord }>()("update", "保存角色", "Save a role's title, working instructions and tool scope. New tasks use the changes immediately.",
     "local_write", updateInput, object({ character }), []),
-  state: createActionDefinition<InferActionInput<typeof stateInput>, { character: CharacterRecord }>("characters.state", "destructive", {
-    title: "启用或停用角色", description: "Enable, disable or delete an original role that the caller may edit. Confirm the intended operation and exact target.",
+  state: createActionDefinition<InferActionInput<typeof stateInput>, { character: CharacterRecord; previous_state: CharacterState }>("characters.state", "local_write", {
+    title: "启用或停用角色", description: "Enable or disable an original role that the caller may edit. A disabled role takes no new tasks until enabled again.",
     description_text: { key: "workbench.capability-library.system-characters--characters-state.description" },
     audiences: SHARED, plugin: false, permissions: [], subject_kinds: ["character"],
+    input_schema: stateInput, output_schema: object({ character, previous_state: { enum: ["active", "disabled"] } }),
+    undo: { capability_id: "characters.state.restore", input: { id: "character.character_id", state: "previous_state" } },
+  }),
+  restoreState: createActionDefinition<InferActionInput<typeof stateInput>, { character: CharacterRecord }>("characters.state.restore", "local_write", {
+    title: "恢复角色状态", description: "Put a role back to the state characters.state answered as previous_state.",
+    description_text: { key: "workbench.capability-library.system-characters--characters-state-restore.description" },
+    audiences: SHARED, plugin: false, permissions: [], subject_kinds: ["character"],
     input_schema: stateInput, output_schema: object({ character }),
+  }),
+  delete: createActionDefinition<InferActionInput<typeof deleteInput>, { character: CharacterRecord }>("characters.delete", "destructive", {
+    title: "删除角色", description: "Permanently delete an original role that the caller may edit. Every space loses access to it. This cannot be undone.",
+    description_text: { key: "workbench.capability-library.system-characters--characters-delete.description" },
+    audiences: SHARED, plugin: false, permissions: [], subject_kinds: ["character"],
+    input_schema: deleteInput, output_schema: object({ character }),
   }),
   /** Sessions cleanup SC-2: Characters' own records, without the terminal output. */
   runs: define<{ runs: CharacterNativeRun[] }>()("runs", "角色运行记录", "查看用外部 AI 工具运行该角色的记录（时间、目录与启动状态，不含终端屏幕输出）",

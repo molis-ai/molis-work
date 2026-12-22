@@ -44,6 +44,9 @@ export interface RiskEvent {
   at: string;
 }
 
+/** What a change of status answers: enough to take it back, and a review that a close could not pause (`task_id: null` when it could not be looked up). */
+export interface RiskStatusSet { risk: RiskRecord; previous_status: RiskStatus; review_paused: boolean; review_left?: { task_id: string | null } }
+
 /** A row of the overview: the risk and what it is linked to, read together in one statement. */
 export interface RiskRow extends RiskRecord { links: ActionSubject[] }
 

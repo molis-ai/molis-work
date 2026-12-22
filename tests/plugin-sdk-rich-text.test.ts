@@ -63,7 +63,8 @@ test("B27SRC-02: a fence's language and code are data, input NUL and &#0; cannot
 test("B27SRC-02: GFM reads as before: tables with alignment, task lists, strikethrough, autolinks; footnotes are not read", () => {
   const html = renderRichText("| a | b |\n|:-|-:|\n| 1 | 2 |\n\n- [x] done\n- [ ] todo\n\n~~gone~~ ~one~ www.example.com https://example.com/p\n\nnote[^1]\n\n[^1]: https://example.com/n");
   assert.match(html, /<th align="left">a<\/th>[\s\S]*<td align="right">2<\/td>/u);
-  assert.match(html, /<li> done<\/li>[\s\S]*<li> todo<\/li>/u, "the checkboxes are not on the allowlist, as before");
+  assert.match(html, /<li>☑ done<\/li>[\s\S]*<li>☐ todo<\/li>/u, "whether a task is done is kept, as a character no press can land on");
+  assert.match(renderRichText("3. third\n4. fourth"), /<ol start="3">/u, "a list keeps the number it starts from");
   assert.match(html, /<del>gone<\/del> <del>one<\/del>/u);
   assert.match(html, /<a href="http:\/\/www\.example\.com\/"[^>]*>www\.example\.com<\/a>/u);
   assert.match(html, /<a href="https:\/\/example\.com\/p"[^>]*>https:\/\/example\.com\/p<\/a>/u);
@@ -74,6 +75,19 @@ test("B27SRC-02: GFM reads as before: tables with alignment, task lists, striket
   // A blank text stays empty; text that is only invisible marks too.
   for (const empty of ["", "   \n\t", "​﻿"]) assert.equal(renderRichText(empty), "");
   assert.equal(richPlainText("```\nconst a = 1;\r\n```\n\n**b** <em>c</em>"), "const a = 1; b c");
+});
+
+test("a person's own words are shown as they typed them: nothing in them is read as HTML, and a picture stays a link", () => {
+  const drawn = (source: string) => renderRichText(source, { as_written: true });
+  assert.equal(drawn("Call <your name> today, a<b and c>d"), "<p>Call &lt;your name&gt; today, a&lt;b and c&gt;d</p>");
+  assert.equal(drawn("Use a <textarea> here\n\nSecond <!-- not hidden -->"), "<p>Use a &lt;textarea&gt; here</p>\n<p>Second &lt;!-- not hidden --&gt;</p>");
+  assert.equal(drawn("<script>alert(1)</script>\n<img src=x onerror=alert(1)>"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;\n&lt;img src=x onerror=alert(1)&gt;</p>");
+  assert.match(drawn("![receipt](https://example.com/r.png) [me](mailto:bob@example.com) [no](javascript:alert(1))"),
+    /^<p>!<a href="https:\/\/example\.com\/r\.png"[^>]*>receipt<\/a> <a href="mailto:bob@example\.com"[^>]*>me<\/a> <a>no<\/a><\/p>$/u);
+  assert.match(drawn("- [x] **done**\n\n| a |\n|---|\n| `<b>` |"), /☑ <strong>done<\/strong>[\s\S]*<td><code>&lt;b&gt;<\/code><\/td>/u, "Markdown reads as everywhere else");
+  assert.doesNotMatch(renderRichText("[me](mailto:bob@example.com)"), /mailto/u, "text from elsewhere still opens only the web");
+  for (const source of ["Call <your name> today", "<!-- kept -->\n\n![a](https://example.com/a.png)", "[me](mailto:bob@example.com) <b onclick=x>b</b>"])
+    assert.equal(withInertTemplateDom(() => renderBrowserRichText(source, { as_written: true })), drawn(source), source);
 });
 
 test("B27SRC-02: two inputs read differently from Marked, as CommonMark reads them", () => {

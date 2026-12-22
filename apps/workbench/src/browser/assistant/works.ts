@@ -64,7 +64,7 @@ export function createWorks({
     failure = undefined;
     if (session.curId && session.curId !== current && !found.has(session.curId)) { void loadWorks(true); return; }
     const drafts = new Map(session.works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
-    const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state).join(" "), was = states(session.works);
+    const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state + ":" + (work.pending_control || "")).join(" "), was = states(session.works);
     session.works = [...found.values()].map((work) => {
       const draft = drafts.get(work.work_id);
       return draft && (work.work_id === session.curId || draft.draft_revision >= work.draft_revision) ? { ...work, ...draft } : work;
@@ -75,7 +75,7 @@ export function createWorks({
     const about = !session.curId && session.curEvent && !String(input.value || "").trim() ? heading.aboutEvent(heading.eventOf()!.subject) : null;
     if (about) { session.curId = about.work_id; remember(); queueMicrotask(() => { if (session.curId === about.work_id && !session.view) reload().then(poll); }); }
     const currentWork = session.curId ? session.works.find((work) => work.work_id === session.curId) : null;
-    if (!streaming() && currentWork && session.view && session.view.work.work_id === session.curId && (currentWork.revision !== session.view.work.revision || currentWork.state !== session.view.work.state || currentWork.updated_at !== session.view.work.updated_at)) {
+    if (!streaming() && currentWork && session.view && session.view.work.work_id === session.curId && (currentWork.revision !== session.view.work.revision || currentWork.state !== session.view.work.state || currentWork.pending_control !== session.view.work.pending_control || currentWork.updated_at !== session.view.work.updated_at)) {
       queueMicrotask(() => { if (session.curId === currentWork.work_id) void reload().then(poll); });
     }
     paintList(); paintAim(); info.paintSum(); heading.drawHead();
@@ -311,7 +311,7 @@ export function conversationDirectory(opts: DirectoryOptions) {
     try {
       await api(workApiPath(id, suffix), "POST", action === "rename" ? { title } : { archived: action === "archive" }, workUrl(work, session, host.route, suffix));
       if (!active()) return; keepDraft?.();
-      if (action === "restore") restored(id);
+      if (action === "restore") { restored(id); if (history) { history = history.filter(item => item.work_id !== id); paint(); } }
       if (action === "archive") { if (session.curId === id) select(null); undo.hidden = false; undo.onclick = () => { void update(work, "restore"); }; }
       else if (action === "restore") { undo.hidden = true; undo.onclick = null; }
       await refresh();

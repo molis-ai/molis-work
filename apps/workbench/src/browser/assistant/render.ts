@@ -112,7 +112,7 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
 interface SidePathOptions {
   readText: ReadText; blocks: Record<string, HTMLElement>; switchTo: (id: string | null) => Promise<void>;
   thread: HTMLElement; nextRow: HTMLElement | null; ringState: (state: string) => string;
-  stateLabel: (state: string) => string; poll: () => void; subtasks: ReturnType<typeof createSubtaskEntry>;
+  stateLabel: (state: string) => string; workLabel: (work: AssistantWork) => string; poll: () => void; subtasks: ReturnType<typeof createSubtaskEntry>;
   subtaskPhaseLabel: (state: string) => string; reload: () => Promise<void>; session: Session;
   api: Api; adoptView: (id: string, view: View) => boolean; host: Host;
   kit: ReturnType<typeof createSideKit>; WAITING: Set<string>; stripPanel: ReturnType<typeof createStrip>;
@@ -122,7 +122,7 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
   step: (marker: string, tone: string, label: string, ...content: Node[]) => void,
   children: NonNullable<View["delegated"]>, steps: ReturnType<ReturnType<typeof createSideKit>["latestSteps"]>,
 ) {
-  const { kit, session, switchTo, WAITING, stateLabel, nextRow, thread, stripPanel, ringState, subtasks, reload, poll, subtaskPhaseLabel, api } = opts;
+  const { kit, session, switchTo, WAITING, stateLabel, workLabel, nextRow, thread, stripPanel, ringState, subtasks, reload, poll, subtaskPhaseLabel, api } = opts;
   const objects = work && session.view!.objects ? session.view!.objects : [];
   const parent = work?.delegated_by ?? null, sdk = work && session.view!.sdk_subtasks;
   const separate = sdk?.children?.filter(child => !represented(session, work!.work_id, child.parent_run.run_id, child.subagent_id));
@@ -136,7 +136,7 @@ function appendPathSteps(opts: SidePathOptions, work: AssistantWork | null,
   objects.filter((o) => o.relation === "session").forEach((o) => step("code", "", globalThis.t.text("workbench.assistant-side-path.agent-session"), kit.objectCard(o, "", globalThis.t.text("workbench.assistant-side-path.open-executor"))));
   if (work && steps.length) {
     const next = stripPanel.waitsOn(work);
-    const waitLabel = next ? (WAITING.has(work.state) ? stateLabel(work.state) : (nextRow?.querySelector<HTMLElement>("[data-ix-step][data-waiting] [data-ix-step-label], [data-ix-step] [data-ix-step-label]")?.textContent?.trim() || stateLabel(work.state))) : "";
+    const waitLabel = next ? (WAITING.has(work.state) ? workLabel(work) : (nextRow?.querySelector<HTMLElement>("[data-ix-step][data-waiting] [data-ix-step-label], [data-ix-step] [data-ix-step-label]")?.textContent?.trim() || workLabel(work))) : "";
     const jumpWaiting = () => {
       const target = (work.state === "needs-check" && thread.querySelector<HTMLElement>(".assistant-problem")) || thread.querySelector<HTMLElement>("[data-review], [data-question], [data-card][data-status='ready'], [data-card][data-status='needs-input'], .assistant-problem");
       if (target) stripPanel.jumpTo(target); else nextRow?.querySelector<HTMLElement>("[data-ix-step]")?.focus();
@@ -228,7 +228,7 @@ export function createSidePath(options: SidePathOptions) {
     const objects = work && session.view!.objects ? session.view!.objects : [], children = work && session.view!.delegated ? session.view!.delegated.filter(child => !represented(session, child.work_id)) : [];
     const sdk = work && session.view!.sdk_subtasks, separate = sdk?.children?.filter(child => !represented(session, work!.work_id, child.parent_run.run_id, child.subagent_id)), scheduled = work && session.view!.scheduled ? session.view!.scheduled : [];
     const steps = kit.latestSteps(work);
-    const signature = JSON.stringify([work?.work_id, work?.executor, work?.origin, work?.delegated_by ?? null, children, sdk?.error, separate, objects.filter((o) => o.relation === "origin" || o.relation === "session").map((o) => [o.relation, o.subject.id, o.state, o.title, o.current_revision]), scheduled.map((f) => [f.followup_id, f.next_at, f.enabled, f.last]), work && session.view!.schedule_survives_close, steps, stripPanel.waitsOn(work), work?.ask_each_step]);
+    const signature = JSON.stringify([work?.work_id, work?.state, work?.pending_control, work?.executor, work?.origin, work?.delegated_by ?? null, children, sdk?.error, separate, objects.filter((o) => o.relation === "origin" || o.relation === "session").map((o) => [o.relation, o.subject.id, o.state, o.title, o.current_revision]), scheduled.map((f) => [f.followup_id, f.next_at, f.enabled, f.last]), work && session.view!.schedule_survives_close, steps, stripPanel.waitsOn(work), work?.ask_each_step]);
     if (node.dataset.signature === signature) return;
     node.dataset.signature = signature;
     kit.keepFocus(node, () => {
@@ -402,7 +402,7 @@ export function createRender(options: Options) {
     const work = session.view && session.view.work.work_id === session.curId ? session.view.work : null;
     if (work) {
       const index = session.works.findIndex((row) => row.work_id === work.work_id);
-      if (index >= 0) session.works[index] = Object.assign({}, session.works[index], work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
+      if (index >= 0) session.works[index] = Object.assign({}, work, { draft: session.works[index].draft, draft_revision: session.works[index].draft_revision });
       else session.works.unshift(work);
     }
     const memoryButton = island.querySelector<HTMLAnchorElement>("[data-assistant-memory]");

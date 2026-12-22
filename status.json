@@ -1,11 +1,11 @@
 {
   "revision": "1ff2bcd0e92d8d64a6e898cbbae43f2d5e052a28",
-  "generatedAt": "2026-12-22T17:31:05Z",
+  "generatedAt": "2026-12-22T17:37:02Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 2,
-    "ready": 8,
+    "active": 5,
+    "next": 3,
+    "ready": 7,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -15,10 +15,12 @@
       "117-10",
       "120-2",
       "124-2",
+      "124-3",
       "125-2"
     ],
     "next": [
       "115-9",
+      "123-4",
       "123-5"
     ],
     "ready": [
@@ -28,7 +30,6 @@
       "118-2",
       "119-4",
       "119-5",
-      "124-3",
       "132-4"
     ],
     "design": [
@@ -6984,15 +6985,19 @@
       "batch": "124",
       "title": "服务未连接时能换路完成任务",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3732"
+      ],
+      "openPrs": [
+        "3732"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3732 lane/124-3-workflow-specimen",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7980,7 +7985,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 124-3b",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

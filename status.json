@@ -1,6 +1,6 @@
 {
   "revision": "eb6973a226910fd2949f40fdd91f23172df4f52f",
-  "generatedAt": "2026-12-22T06:59:10Z",
+  "generatedAt": "2026-12-22T07:01:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6856,8 +6856,8 @@
       "batch": "123",
       "title": "PPT 图表、Pages 模板、逐段比较和 Word 导出",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

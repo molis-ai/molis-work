@@ -47,7 +47,7 @@ import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { handleProjectReviewHttp } from "./project-review-entry.js";
 import {
-  agentReviewsRoute, assistantPortsFor, boardRoute, CATALOG_INDEX_ROUTES, directoryGrantRoute, directoryRoutes, handleLocalProjectReferenceHttp,
+  agentNetworkRoute, agentReviewsRoute, assistantPortsFor, boardRoute, CATALOG_INDEX_ROUTES, directoryGrantRoute, directoryRoutes, handleLocalProjectReferenceHttp,
   homeDockRoute, installedPluginsRoute, pluginPageRoute, projectAssistantRoutes, projectNotFoundRoute,
   projectProbeRoutes, projectRuntimeRoute, projectWriteCheckersRoute, runtimePluginsRoute, sideFilesRoute, sideViewRoute,
   workspaceMembershipRoute,
@@ -344,6 +344,7 @@ const PROJECT_RUNTIME_ROUTES: readonly WebRoute<ProjectRuntimeContext>[] = [
   ...projectSettingsRoutes,
   ...projectProbeRoutes,
   agentReviewsRoute,
+  agentNetworkRoute,
   { id: "project-approvals", handle: ({ request, response, url, localHost, hostReference, serverOptions }) =>
     handleProjectReviewHttp(request, response, url, localHost, hostReference, serverOptions.assertAccountCurrent, serverOptions.cloudImLease) },
   boardRoute,

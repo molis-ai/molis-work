@@ -239,8 +239,10 @@ function resolvePageBindingRoute(
   const reviewChoice = contextHeaderOnly && Boolean(page.project_id)
     && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
       || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission", "/api/agent/reviews/workspace-tier"].includes(pathname));
+  // The platform's network menu beside a conversation (115-2): the page keeps a place for it and never sees or sends these.
+  const networkChoice = contextHeaderOnly && Boolean(page.project_id) && (request.method === "GET" || request.method === "POST") && pathname === "/api/agent/network";
   const allowed = contextual !== undefined
-    ? contextChoice || draftChoice || workspaceChoice || reviewChoice || slotChoice || installChoice || surfaceSlot
+    ? contextChoice || draftChoice || workspaceChoice || reviewChoice || networkChoice || slotChoice || installChoice || surfaceSlot
     : Boolean(realtime || runStream || boardStream || route || invalidate || directory || action || files || checkOnly || objectRead || artifactVersions || artifactFrameBlock || stageFrameBlock || stageFrameAssets);
   if (!allowed) throw refused();
   const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : (artifactVersions || artifactFrameBlock) ? artifactReadPermission : route?.permission ?? undefined;

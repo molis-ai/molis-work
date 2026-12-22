@@ -81,6 +81,25 @@ export interface AgentConversationCapability {
   fork(session: AgentSessionRef, run_id?: string): Promise<AgentSessionRef>;
 }
 
+/** A lasting allow of a command in a project, as the person reads and takes it back beside a conversation. `file`: the one argument that may change. */
+export interface AgentNetworkRule {
+  id: string;
+  command: string;
+  args: string[];
+  cwd: string;
+  set_at: string;
+  file?: { argument: number; directory: string; suffix: string };
+}
+
+/** What the platform's network menu shows: the project's switch, the conversation's (null until it has started), and the project's command rules. */
+export interface AgentNetworkState {
+  project_open: boolean;
+  conversation_open: boolean | null;
+  rules: AgentNetworkRule[];
+  /** Commands may run on this computer without a sandbox: withdrawing it is offered here too, giving it only in 「命令执行」. */
+  unsandboxed: boolean;
+}
+
 const text = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const id = { type: "string", minLength: 1 } as const;
 const session = { type: "object", required: ["runtime_id", "session_id"], properties: { runtime_id: id, session_id: id } } as const;

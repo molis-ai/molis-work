@@ -14,15 +14,21 @@ const DEFAULT_TEST_PERMISSION_HOST: PermissionHost = {
 
 /**
  * Real in-memory `UnifiedPermissionService` backed by `memoryPermissionDatabase()` for tests
- * that instantiate `AgentReviewQueue`, `AgentHost`, or `createPrologueNodeAdapter` without a Home.
+ * that instantiate `AgentReviewQueue`, `AgentHost`, or `createPrologueNodeAdapter` without a Home. `cautious` names the projects whose
+ * person chose to be asked about every command.
  */
-export function testPermissionService(options: { host?: PermissionHost; now?: () => Date } = {}): LocalPermissionService {
+export function testPermissionService(options: { host?: PermissionHost; now?: () => Date; cautious?: readonly string[] } = {}): LocalPermissionService {
   const { database } = memoryPermissionDatabase();
-  return createPermissionService({
+  const service = createPermissionService({
     database,
     host: options.host ?? DEFAULT_TEST_PERMISSION_HOST,
     ...(options.now ? { now: options.now } : {}),
   });
+  // The person's own choice, stored before this returns: a project is an efficient workspace until they make it.
+  for (const project of options.cautious ?? []) {
+    void service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: project }, project, "cautious");
+  }
+  return service;
 }
 
 /**

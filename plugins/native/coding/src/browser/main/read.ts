@@ -122,6 +122,8 @@ function claimDraft(page: Page, id: string, data: SessionData, fresh: boolean) {
 function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) {
   const { q, root, s } = page, { cooperationUi, plans, stepReports, subagents, usageMeter } = page.refs;
   s.runtimeSessionId = data.session.runtime_session_id;
+  const { runtime_id, runtime_session_id } = data.session;
+  page.host.showNetwork(q("[data-coding-network]"), runtime_id && runtime_session_id ? { runtime_id, session_id: runtime_session_id } : null);
   s.queuedInputs = data.session.queued_inputs;
   page.refs.inputReceipts.observe(id, (s.queuedInputs ?? []).map(input => input.key));
   s.planEntries = [...s.olderPlanEntries, ...(data.round_plans || [])];

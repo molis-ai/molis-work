@@ -640,7 +640,8 @@ test("权限服务 SUP-03：AI 写文件只看目录设没设「可读写」，�
   assert.deepEqual(service.check(write), readOnly, "没设可读写的目录，AI 写被拒，不弹卡");
   assert.equal(service.check(ask(p1, plugin, capability.dirRead("d1"), "read", { resourcePath: "/repo/app/a.ts" })).verdict, "allow", "照常可读");
   assert.equal(service.check(ask(p1, { kind: "human" }, capability.dirWrite("d1"), "local_write", { caller: me() })).verdict, "allow", "本人自己写不受影响");
-  // The person turns read-write on: file writes pass under the cautious tier, commands still ask.
+  // The person chose cautious and turns read-write on: file writes pass, commands ask.
+  await service.setProjectTrustTier(me(), "p1", "cautious"); heard.length = 0;
   await service.setDirectoryAccess(me(), "p1", "d1", "read-write");
   assert.equal(service.check(write).verdict, "allow", "谨慎档 + 可读写目录：写文件放行，不再问");
   assert.equal(service.check(command).verdict, "prompt", "谨慎档下命令仍然要问");

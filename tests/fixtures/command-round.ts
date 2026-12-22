@@ -48,7 +48,8 @@ export async function commandRounds(t: { after(fn: () => unknown): void }, optio
     return sse(`turn-${++turns}`, script.shift() ?? { text: "Done." });
   });
   const owner = { project_id: options.project_id ?? "project-commands", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "person" };
-  const permissions = testPermissionService();
+  // Asked about every command unless a test turns the efficient workspace on.
+  const permissions = testPermissionService({ cautious: [owner.project_id] });
   const app = { appId: "molis.command-round.test", appVersion: "1.0.0" };
   const open = async () => {
     const queue = new AgentReviewQueue({ permissions });

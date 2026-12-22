@@ -5,6 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 test("HTTP import previews lazily, rejects forged input and preserves the content read before a source update", async t => {
@@ -34,6 +35,6 @@ test("HTTP import previews lazily, rejects forged input and preserves the conten
   assert.equal(original.body.content,"OLD_ATTACHMENT");
   // The role list names the imported Skills and carries none of their files' contents.
   const list=await request("/roles");assert.equal(list.body.originals.length,1);assert.deepEqual(list.body.originals[0].imported_skills.map((k:{id:string})=>k.id),[s.id]);assert.doesNotMatch(JSON.stringify(list.body),/_ATTACHMENT/u);
-  await request(`/originals/${id}/state`,{state:"tombstoned"});
+  const records=openCharacters(home,"web-user");records.service.setState(id, "tombstoned");records.close();
   const fresh=await request("/imports",{candidate_id:rescanned.candidate_id,selection});assert.equal(fresh.status,200);assert.notEqual(fresh.body.character.character_id,id);
 });

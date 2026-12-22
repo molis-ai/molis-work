@@ -11,6 +11,8 @@ import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js"
 // 119-2: words in hand become a to-do (or several, or part of a document) from where they are: shown first, made on one press, taken back whole.
 const PAGES = builtinPluginUuid("pages"), TODO = builtinPluginUuid("todo");
 const LINES = ["17:30 在露台集合，领工作牌和手电筒", "18:00 两位同事去东门"];
+/** The workbench's own tab key is 17px on purpose where there is a mouse (DESIGN.md, the desktop window's chrome). */
+const TAB_KEY = { allow: (finding: { a: string }) => finding.a.startsWith("button.tab-item-close") };
 const PANEL = "document.querySelector('.mw-make')", CARD = "document.querySelector('.placement-toast')";
 
 test("selected words open what will be made, with what it needs; made on one press, moved, split, added to a document and taken back", { timeout: 180_000 }, async t => {
@@ -66,12 +68,13 @@ test("selected words open what will be made, with what it needs; made on one pre
   assert.deepEqual(await evaluate(`[...${PANEL}.querySelectorAll('.mw-make__need')].map(row => [row.querySelector('label').textContent, row.dataset.state, row.querySelector('small')?.textContent])`), [["截止日期", "blank", "空着就是没有期限"]]);
   await waitFor(`${PANEL}.textContent.includes('还没选模型')`);
   assert.equal(todos().length, 0);
-  await assertLayoutClean(evaluate, "the creation panel");
+  await assertLayoutClean(evaluate, "the creation panel", TAB_KEY);
   await shot("one-zh");
   // Escape puts it away and the words are still selected where they were.
   await press("Escape");
   await waitFor(`!${PANEL}`);
   assert.equal(await frame.evaluate("getSelection().toString()"), LINES[0]);
+  await waitFor("document.querySelector('.mw-ctx:not([hidden]) button[data-key^=\"intake.\"]')");
 
   // An empty name cannot be made. What the person writes is what is made, with where it came from.
   await select(false);
@@ -120,7 +123,7 @@ test("selected words open what will be made, with what it needs; made on one pre
     await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }, { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
     await setViewport(width, 844, width < 760);
     await open(locale, false);
-    await assertLayoutClean(evaluate, `the creation panel in ${locale} at ${width}px`);
+    await assertLayoutClean(evaluate, `the creation panel in ${locale} at ${width}px`, TAB_KEY);
     assert.ok(await evaluate(`(() => { const at = ${PANEL}.getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()`));
     await shot(`one-${locale}-${width}-${theme}`);
   }
@@ -144,4 +147,64 @@ test("a plugin's own page makes one from a sentence: drafted first, made on the 
   await frame.waitFor("document.querySelector('[data-todo-quick-input]').value === ''");
   const store = openTodoStore(homeDirectory, undefined, projectId!);
   try { assert.deepEqual(store.list({ actor: "user", actorId: "test" }).map(item => item.title), ["把海报发给印刷厂"]); } finally { store.close(); }
+});
+
+test("the model's answer comes while the person is writing: words being composed stay theirs, untouched fields fill in, and asking again keeps both", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { projectPlugins: ["pages", "todo"] });
+  if (!browser) return;
+  const { origin, projectId, navigate, command, sessionId, waitFor, evaluate } = browser;
+  const frame = await pluginFrameBrowser(t, browser, TODO);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
+  await frame.waitFor("document.querySelector('[data-todo-quick-draft]')?.checkVisibility()");
+  // What a model would add is held back until the test lets it go; the first one asked again fails.
+  await evaluate(`{ const send = window.fetch; window.__fail = false;
+    window.fetch = async (input, init) => {
+      if (!String(input?.url ?? input).includes("/api/contextual/draft") || !JSON.parse(init.body).complete) return send(input, init);
+      const draft = await (await send(input, init)).json();
+      await new Promise(done => { window.__answer = done; });
+      if (window.__fail) draft.fallback = { reason: "failed", message: "" };
+      else {
+        delete draft.fallback; draft.basis = "model"; draft.input.title = "模型起的名字"; draft.input.due_date = "2026-12-25";
+        for (const field of draft.form) { field.value = draft.input[field.field]; field.state = "ready"; }
+      }
+      return new Response(JSON.stringify(draft), { status: 200, headers: { "content-type": "application/json" } });
+    }; }`);
+  const lead = `${PANEL}?.querySelector('.mw-make__lead')`, due = `${PANEL}?.querySelector('[data-field=due_date]')`;
+  const start = async () => {
+    await frame.click("[data-todo-quick-input]");
+    await frame.click("[data-todo-quick-draft]");
+    await waitFor(`${lead}?.value && window.__answer`);
+    await evaluate(`(() => { const field = ${lead}; field.focus(); field.setSelectionRange(field.value.length, field.value.length); })()`);
+  };
+  const answer = () => evaluate("(() => { const go = window.__answer; window.__answer = undefined; go(); })()");
+
+  await frame.click("[data-todo-quick-input]");
+  await command("Input.insertText", { text: "海报" }, sessionId);
+  await start();
+  await command("Input.imeSetComposition", { text: "yin shua", selectionStart: 8, selectionEnd: 8 }, sessionId);
+  await answer();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  assert.equal(await evaluate(`${lead}.value`), "海报yin shua", "still being composed, in the same field");
+  await command("Input.insertText", { text: "印刷" }, sessionId);
+  await waitFor(`${due}?.value === '2026-12-25'`);
+  assert.equal(await evaluate(`${lead}.value`), "海报印刷", "the person's words, not the letters they were composed from and not the model's");
+  assert.equal(await evaluate(`document.activeElement === ${lead}`), true);
+
+  // Escape puts the panel away; it opens again, this time with a model that fails. Asking again keeps what was written since.
+  await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+  await waitFor(`!${PANEL}`);
+  await evaluate("window.__fail = true");
+  await start();
+  await answer();
+  await waitFor(`${PANEL}?.querySelector('[data-make=again]')`);
+  await command("Input.insertText", { text: "发出去" }, sessionId);
+  await evaluate("window.__fail = false");
+  await evaluate(`${PANEL}.querySelector('[data-make=again]').click()`);
+  await waitFor("window.__answer");
+  assert.equal(await evaluate(`${lead}.value`), "海报发出去");
+  await answer();
+  await waitFor(`${due}?.value === '2026-12-25'`);
+  assert.equal(await evaluate(`${lead}.value`), "海报发出去");
 });

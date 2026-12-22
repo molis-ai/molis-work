@@ -1,7 +1,7 @@
 import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi, type ContextHost, type InHand, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
-import { createBar, createBus, createLanding, type Bar, type Bus } from "./bus.js";
+import { createBar, createBus, createLanding, tell, type Bar, type Bus } from "./bus.js";
 import { createCards, createChoices, listenToIntake, listenToNew, listenToStarters, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
 
@@ -9,6 +9,7 @@ type FromPane =
   | { type: "workbench-surface-focus"; focus: SurfaceFocus | null }
   | { type: "workbench-context-action-unhandled"; context_id: string; key: string; detail: InHand }
   | { type: "workbench-context-action-choose"; context_id: string; key: string }
+  | { type: "workbench-context-new"; id: number; plugin_id?: string; intake_id: string; text?: string; rect?: { left: number; top: number; bottom: number } }
   | { type: "workbench-context-assistant" | "workbench-context-dismiss" | "workbench-context-summon"; context_id: string }
   | { type: "workbench-context-hold"; context_id: string; interacting?: boolean; pinned?: string[]; pointed?: string[] };
 
@@ -19,6 +20,13 @@ function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Ch
     if (!frame) return;
     if (data.type === "workbench-surface-focus") {
       bus.report({ pane: "side", element: frame, frame }, data.focus);
+      return;
+    }
+    if (data.type === "workbench-context-new") {
+      const { id, plugin_id, intake_id, text, rect } = data, at = frame.getBoundingClientRect();
+      frame.dispatchEvent(new CustomEvent("molis:context-new", { bubbles: true, detail: { plugin_id, intake_id, text,
+        ...(rect ? { rect: { left: at.left + rect.left, top: at.top + rect.top, bottom: at.top + rect.bottom } } : {}),
+        made: () => tell(frame, { type: "workbench-context-made", id }) } }));
       return;
     }
     const current = bus.current();

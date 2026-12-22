@@ -4,7 +4,7 @@ import { escapeHtml, icon, renderButton, renderSpinner, renderStateRing } from "
 import { readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
 import { enablePlugin, spacePlugins } from "../browser-utils.js";
 import { newRequestId, type Destination, type DraftAsk, type Drafted, type Target } from "./api.js";
-import type { MakeRequest, MadeReport } from "./make-loader.js";
+import type { MakeRequest, MadeReport, Wrote } from "./make-loader.js";
 import { MAKE_STYLES } from "./make-styles.js";
 
 /**
@@ -13,13 +13,31 @@ import { MAKE_STYLES } from "./make-styles.js";
  * the entry needs, and only fills what they have not touched. Nothing is written before the press.
  */
 
-/** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in. */
-interface Row { draft: ContextualDraft; values: Record<string, string>; touched: Set<string>; keep: boolean; error?: string }
+/** One thing about to be made: its draft, what the fields hold now, and which of them the person wrote in. `sent` is the input last tried. */
+interface Row { draft: ContextualDraft; values: Record<string, string>; touched: Set<string>; names: Record<string, string>; keep: boolean; error?: string; sent?: string }
+/** Looking an object up by name, to add the words to or to fill a field with. */
+interface Seek { readonly label: string; readonly hint: string; query: string; found?: readonly Target[]; ask(query: string, signal: AbortSignal): Promise<readonly Target[]>; take(target: Target): void }
 
 /** Called, it gives escaped HTML; `text` gives the words themselves. */
 const uiText = globalThis.t;
-const rowOf = (draft: ContextualDraft): Row => ({ draft, values: Object.fromEntries(draft.form.map(field => [field.field, field.value])), touched: new Set(), keep: true });
-const incomplete = (row: Row) => row.draft.form.some(field => (field.required || field.state === "missing" && !row.touched.has(field.field)) && !row.values[field.field]?.trim());
+const DAY = /^\d{4}-\d{2}-\d{2}$/u;
+/** A date the field cannot show starts empty, with what the model gave beside it. */
+const unshown = (item: ContextualDraftField) => item.kind === "date" && item.value !== "" && !DAY.test(item.value);
+const rowOf = (draft: ContextualDraft): Row => ({ draft, values: Object.fromEntries(draft.form.map(item => [item.field, unshown(item) ? "" : item.value])), touched: new Set(), names: {}, keep: true });
+/** Still to give or to fix: empty where it may not be, or a value the action does not take and the person has not changed. */
+const lacking = (row: Row, item: ContextualDraftField) => row.values[item.field]?.trim() ? item.state === "missing" && !row.touched.has(item.field) : item.required === true;
+const incomplete = (row: Row) => row.draft.form.some(item => lacking(row, item));
+
+/** What the person wrote themselves, to take along when the words go somewhere else. */
+function wroteIn(row: Row): Wrote {
+  const lead = row.draft.form[0]?.field;
+  return { fields: Object.fromEntries([...row.touched].map(name => [name, row.values[name] ?? ""])), ...(lead && row.touched.has(lead) ? { lead: row.values[lead] ?? "" } : {}) };
+}
+function bringIn(wrote: Wrote, row: Row): void {
+  const lead = row.draft.form[0]?.field, put = (name: string, value: string) => { row.values[name] = value; row.touched.add(name); };
+  for (const { field, kind } of row.draft.form) if (kind !== "object" && wrote.fields[field] !== undefined) put(field, wrote.fields[field]);
+  if (lead && wrote.lead !== undefined && !row.touched.has(lead)) put(lead, wrote.lead);
+}
 
 /** The draft's input as the fields now stand; a field left empty is left out. */
 function inputOf(row: Row): Record<string, unknown> {
@@ -30,6 +48,18 @@ function inputOf(row: Row): Record<string, unknown> {
     if (now.trim()) input[field] = now;
     else delete input[field];
   }
+  return input;
+}
+
+/** The input to send. Words changed since a try whose answer may have been lost are a new request: the old one would give back what it made. */
+function sending(row: Row): Record<string, unknown> {
+  let input = inputOf(row);
+  if (row.sent !== undefined && row.sent !== JSON.stringify(input) && "request_id" in input) {
+    const request_id = newRequestId();
+    row.draft = { ...row.draft, input: { ...row.draft.input, request_id } };
+    input = { ...input, request_id };
+  }
+  row.sent = JSON.stringify(input);
   return input;
 }
 
@@ -49,12 +79,15 @@ function open(request: MakeRequest): void {
   let choice = "focus" in from ? from.key : "", named = page && { intake_id: page.intake_id, plugin_id: page.plugin_id };
   let said = page?.text ?? "", rows: Row[] = [], several = false, drafting: AbortController | undefined;
   let destinations: Destination[] = [], off: { plugin: string; intake: string; name: string }[] = [], chosenOff: typeof off[number] | undefined;
-  let fallback: ContextualDraft["fallback"], failure = "", saving = false, attaching: { query: string; targets?: Target[] } | undefined;
+  let fallback: ContextualDraft["fallback"], failure = "", saving = false, seek: Seek | undefined;
+  let wrote = request.wrote, made = false;
 
   const close = (back: "selection" | "focus" | false = "selection") => {
     if (signal.aborted) return;
     drafting?.abort(); lifetime.abort(); panel.remove(); closeOpen = undefined;
-    if (back) request.back(back === "selection");
+    // One being saved answers for itself when it comes back.
+    if (!made && !saving) request.unused?.();
+    request.back(back);
   };
   closeOpen = () => close(false);
   const say = (error: unknown) => { failure = molisWorkRequest.text(error); };
@@ -76,30 +109,63 @@ function open(request: MakeRequest): void {
     }
     const before = rows[0]!, after = rowOf(next[0]!);
     for (const name of before.touched) { after.values[name] = before.values[name]!; after.touched.add(name); }
+    after.names = before.names;
+    // A try whose answer may have been lost keeps its request, so the same words are not made twice.
+    if (before.sent !== undefined && "request_id" in before.draft.input) {
+      after.sent = before.sent;
+      after.draft = { ...after.draft, input: { ...after.draft.input, request_id: before.draft.input.request_id } };
+    }
     rows = [after];
   }
 
-  async function draft() {
+  function begin(): AbortController {
     drafting?.abort();
-    const turn = drafting = new AbortController(), id = newRequestId();
-    rows = []; fallback = undefined; failure = ""; draw();
+    fallback = undefined; failure = "";
+    return drafting = new AbortController();
+  }
+
+  /** What the model makes of the words, on top of what is on the page. */
+  async function read(turn: AbortController, answer: Promise<Drafted>) {
     try {
-      // Both start now. The person's own words are there at once; what the model says comes on top of them.
-      const written = api.draft(ask({ as_written: true }, id), turn.signal), read = api.draft(ask({ complete: true }, id), turn.signal);
-      read.catch(() => undefined);
-      const first = await written;
-      if (turn.signal.aborted) return;
-      rows = drafts(first).map(rowOf);
-      if (first.destinations) destinations = first.destinations;
-      draw(); aim();
-      join(await read);
-    } catch (error) {
-      if (turn.signal.aborted) return;
-      say(error);
-    }
+      const out = await answer;
+      if (!turn.signal.aborted) join(out);
+    } catch (error) { if (!turn.signal.aborted) say(error); }
     if (turn.signal.aborted) return;
     drafting = undefined;
     draw();
+  }
+
+  /** Asks the model once more; everything on the page stays. */
+  function again() {
+    if (!rows.length) { void draft(); return; }
+    const turn = begin();
+    draw();
+    void read(turn, api.draft(ask({ complete: true }, newRequestId()), turn.signal));
+  }
+
+  async function draft() {
+    if (rows.length === 1) wrote = wroteIn(rows[0]!);
+    const turn = begin(), id = newRequestId();
+    rows = []; draw();
+    try {
+      // Both start now. The person's own words are there at once; what the model says comes on top of them.
+      const written = api.draft(ask({ as_written: true }, id), turn.signal), answer = api.draft(ask({ complete: true }, id), turn.signal);
+      answer.catch(() => undefined);
+      const first = await written;
+      if (turn.signal.aborted) return;
+      rows = drafts(first).map(rowOf);
+      if (wrote && rows.length === 1) bringIn(wrote, rows[0]!);
+      if (first.destinations) destinations = first.destinations;
+      // One named by its owner's id (a plugin just turned on) is a choice like the others from here on.
+      if (!choice && first.key) choice = first.key;
+      draw(); aim();
+      await read(turn, answer);
+    } catch (error) {
+      if (turn.signal.aborted) return;
+      say(error);
+      drafting = undefined;
+      draw();
+    }
   }
 
   /* ---- making ---- */
@@ -109,48 +175,78 @@ function open(request: MakeRequest): void {
     if (saving || !chosen.length || chosen.some(incomplete)) return;
     saving = true; drafting?.abort(); drafting = undefined; failure = ""; draw();
     try {
-      const { made } = await api.make(chosen[0]!.draft, chosen.map(inputOf));
-      const left = chosen.filter((row, index) => { row.error = made[index]?.error; return row.error; });
-      const ready = made.filter(one => !one.error);
+      const { made: out } = await api.make(chosen[0]!.draft, chosen.map(sending));
+      const left = chosen.filter((row, index) => { row.error = out[index]?.error; return row.error; });
+      const ready = out.filter(one => !one.error);
       if (ready.length) {
-        for (const token of request.instead ?? []) await api.undo(token).catch(() => undefined);
-        const one = chosen[made.indexOf(ready[0]!)]!, name = one.draft.form[0];
+        made = true;
+        // 「改放到」: what it replaces goes now. One changed since stays with its owner, and the card says so.
+        let stays = false;
+        for (const token of request.instead ?? []) await api.undo(token).catch(() => { stays = true; });
+        const one = chosen[out.indexOf(ready[0]!)]!, words = ready.length > 1 ? one.draft.provider_title : wordsOf(one);
         report({ title: ready.length > 1 ? uiText.text("workbench.make.made-n", { n: ready.length }) : uiText.text("workbench.context-bus.done-verb", { verb: one.draft.title }),
-          detail: ready.length > 1 ? one.draft.provider_title : name ? one.values[name.field] ?? "" : "", made: ready });
+          detail: [words, stays ? uiText.text("workbench.make.first-stays") : ""].filter(Boolean).join(" · "), made: ready }, ready.length === 1 ? wroteIn(one) : undefined);
       }
+      saving = false;
+      if (!left.length) { close("focus"); return; }
       // The ones that were refused stay, with their words and why; the made ones are not asked for again.
-      if (left.length) { rows = left; saving = false; draw(); return; }
-      close("focus");
-    } catch (error) { saving = false; say(error); draw(); }
+      rows = left;
+      if (signal.aborted) unmade(left, left[0]!.error!); else draw();
+    } catch (error) {
+      saving = false;
+      if (signal.aborted) { if (!made) request.unused?.(); unmade(chosen, error); return; }
+      say(error); draw();
+    }
   }
 
-  function report(what: Omit<MadeReport, "elsewhere">) {
+  const wordsOf = (row: Row) => { const lead = row.draft.form[0]; return lead ? row.values[lead.field] ?? "" : ""; };
+  /** The panel is gone (the person went to another page while it was saving): a card says what was not made, in their words. */
+  const unmade = (left: readonly Row[], why: unknown) => request.failed(uiText.text("workbench.make.not-made", { what: globalThis.listArg(left.map(wordsOf).filter(Boolean)) }), why);
+
+  function report(what: Omit<MadeReport, "elsewhere">, written?: Wrote) {
     const tokens = what.made.flatMap(one => one.undo_token ?? []);
-    const again = "focus" in from && destinations.length > 1 && tokens.length === what.made.length;
-    request.done({ ...what, ...(again ? { elsewhere: () => open({ ...request, instead: tokens }) } : {}) });
+    const movable = "focus" in from && destinations.length > 1 && tokens.length === what.made.length;
+    request.done({ ...what, ...(movable ? { elsewhere: unused => open({ ...request, from: { ...from, key: choice || from.key }, instead: tokens, unused, wrote: written }) } : {}) });
   }
 
   async function put(target: Target) {
     if (saving || !focus) return;
     saving = true; failure = ""; draw();
     try {
-      const made = await api.put(focus, target);
-      request.done({ title: uiText.text("workbench.context-bus.done-verb", { verb: target.verb }), detail: target.title, made: [made] });
+      const added = await api.put(focus, target);
+      made = true; saving = false;
+      request.done({ title: uiText.text("workbench.context-bus.done-verb", { verb: target.verb }), detail: target.title, made: [added] });
       close("focus");
-    } catch (error) { saving = false; say(error); draw(); }
+    } catch (error) {
+      saving = false;
+      if (signal.aborted) { request.failed(uiText.text("workbench.make.not-made", { what: target.title }), error); return; }
+      say(error); draw();
+    }
   }
 
   let finding: AbortController | undefined, findTimer: ReturnType<typeof setTimeout> | undefined;
   function find(query: string) {
     clearTimeout(findTimer); finding?.abort();
-    if (!attaching || !focus) return;
-    attaching.query = query;
-    if (!query.trim()) { attaching.targets = undefined; list(); return; }
+    const now = seek;
+    if (!now) return;
+    now.query = query;
+    if (!query.trim()) { now.found = undefined; failure = ""; list(); return; }
     findTimer = setTimeout(() => {
-      const turn = finding = new AbortController();
-      api.find(focus, query.trim(), turn.signal).then(({ targets }) => { if (attaching && !turn.signal.aborted) { attaching.targets = targets; failure = ""; list(); } },
-        error => { if (!turn.signal.aborted) { say(error); list(); } });
+      const turn = finding = new AbortController(), current = () => seek === now && !turn.signal.aborted && !signal.aborted;
+      now.ask(query.trim(), turn.signal).then(found => { if (current()) { now.found = found; failure = ""; list(); } }, error => { if (current()) { say(error); list(); } });
     }, 180);
+  }
+  function look(next: Seek) {
+    seek = next; failure = ""; draw();
+    panel.querySelector<HTMLElement>("[data-make-find]")?.focus();
+  }
+
+  /** A field that takes another object: found by name, never typed as an id. */
+  function pick(row: Row, item: ContextualDraftField) {
+    look({ label: uiText.text("workbench.make.find-any"), hint: "", query: "", ask: (query, stop) => api.references([item.item_kind!], query, stop), take(target) {
+      row.values[item.field] = target.subject.id; row.names[item.field] = target.title; row.touched.add(item.field);
+      seek = undefined; draw(); aim();
+    } });
   }
 
   /* ---- drawing ---- */
@@ -159,16 +255,34 @@ function open(request: MakeRequest): void {
     renderButton({ label, variant, size: "sm", ...extra, attrs: { "data-make": act } });
   const note = (words: string, tone = "") => `<p class="mw-make__note"${tone ? ` data-tone="${tone}" role="alert"` : ""}>${words}</p>`;
 
+  /** The mark before a need, and the words under it, for what its field holds now. */
+  function standing(row: Row, item: ContextualDraftField) {
+    const filled = Boolean(row.values[item.field]?.trim()), state = lacking(row, item) ? "missing" as const : filled ? "ready" as const : "blank" as const;
+    const under = filled || row.touched.has(item.field) || !unshown(item) ? filled ? "" : item.blank ?? "" : item.value;
+    return { state, under: under && `<small>${escapeHtml(under)}</small>`, ring: renderStateRing({ state: state === "missing" ? "waiting" : state === "ready" ? "done" : "idle",
+      label: uiText.text(state === "missing" ? "workbench.make.need-missing" : state === "ready" ? "workbench.make.need-ready" : "workbench.make.need-blank") }) };
+  }
+  /** The same, in place while the person is in the field: a field being written in is not drawn again. */
+  function restand(control: Element, row: Row, item: ContextualDraftField) {
+    const need = control.closest<HTMLElement>(".mw-make__need");
+    if (!need) return;
+    const { state, ring, under } = standing(row, item);
+    need.dataset.state = state;
+    need.firstElementChild!.outerHTML = ring;
+    need.querySelector("small")?.remove();
+    need.insertAdjacentHTML("beforeend", under);
+  }
+
   function field(row: Row, at: number, item: ContextualDraftField, lead: boolean): string {
-    const value = row.values[item.field] ?? "", missing = !value.trim() && (item.required || item.state === "missing");
+    const value = row.values[item.field] ?? "";
     const id = `mw-make-${at}-${item.field}`, attrs = `id="${id}" data-row="${at}" data-field="${escapeHtml(item.field)}"`;
     if (lead) return item.kind === "text"
       ? `<textarea class="mw-textarea mw-make__lead" ${attrs} rows="3" data-fit aria-label="${escapeHtml(item.label)}">${escapeHtml(value)}</textarea>`
       : `<input class="mw-input mw-make__lead" ${attrs} aria-label="${escapeHtml(item.label)}" value="${escapeHtml(value)}">`;
-    const control = `<input class="mw-input" ${attrs} type="${item.kind === "date" ? 'date" data-mw-date="' : "text"}" value="${escapeHtml(value)}">`;
-    const ring = renderStateRing({ state: missing ? "waiting" : value.trim() ? "done" : "idle", label: uiText.text(missing ? "workbench.make.need-missing" : value.trim() ? "workbench.make.need-ready" : "workbench.make.need-blank") });
-    return `<div class="mw-make__need" data-state="${missing ? "missing" : value.trim() ? "ready" : "blank"}">${ring}<label for="${id}">${escapeHtml(item.label)}</label>${control}${
-      !value.trim() && item.blank ? `<small>${escapeHtml(item.blank)}</small>` : ""}</div>`;
+    const control = item.kind === "object" ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-make="pick" ${attrs}>${value ? escapeHtml(row.names[item.field] ?? value) : uiText("workbench.make.pick")}</button>`
+      : `<input class="mw-input" ${attrs} type="${item.kind === "date" ? 'date" data-mw-date="' : "text"}" value="${escapeHtml(value)}">`;
+    const { state, ring, under } = standing(row, item);
+    return `<div class="mw-make__need" data-state="${state}">${ring}<label for="${id}">${escapeHtml(item.label)}</label>${control}${under}</div>`;
   }
 
   function one(row: Row): string {
@@ -209,7 +323,7 @@ function open(request: MakeRequest): void {
   }
 
   function body(): string {
-    if (attaching) return `<label class="mw-input-group">${icon("search")}<input class="mw-input" type="search" data-make-find placeholder="${uiText("workbench.make.find")}" aria-label="${uiText("workbench.make.find")}" value="${escapeHtml(attaching.query)}"></label><div class="mw-make__targets" data-make-targets></div>`;
+    if (seek) return `<label class="mw-input-group">${icon("search")}<input class="mw-input" type="search" data-make-find placeholder="${escapeHtml(seek.label)}" aria-label="${escapeHtml(seek.label)}" value="${escapeHtml(seek.query)}"></label><div class="mw-make__targets" data-make-targets></div>`;
     if (chosenOff) return `<div class="mw-make__off"><span>${uiText("workbench.make.off", { plugin: chosenOff.name })}</span>${button("turn-on", uiText.text("workbench.make.turn-on"), "secondary", { disabled: saving })}</div>${failure ? note(escapeHtml(failure), "error") : ""}`;
     const write = page ? `<input class="mw-input mw-make__say" data-make-say aria-label="${uiText("workbench.make.say")}" placeholder="${uiText("workbench.make.say")}" value="${escapeHtml(said)}">` : "";
     if (!rows.length) return write + (drafting ? `<div class="mw-make__wait" aria-busy="true" aria-label="${uiText("workbench.make.drafting")}"><span class="mw-skeleton"></span><span class="mw-skeleton"></span></div>`
@@ -218,7 +332,7 @@ function open(request: MakeRequest): void {
   }
 
   function foot(): string {
-    if (attaching) return button("back", uiText.text("workbench.make.back"));
+    if (seek) return button("back", uiText.text("workbench.make.back"));
     if (chosenOff) return "";
     if (!rows.length) return page ? `${button("draft", uiText.text("workbench.make.draft"), "primary", { disabled: !said.trim() || !!drafting })}` : failure ? button("again", uiText.text("workbench.make.again")) : "";
     const chosen = rows.filter(row => row.keep), current = destinations.find(item => item.key === choice);
@@ -232,23 +346,33 @@ function open(request: MakeRequest): void {
 
   function list() {
     const box = panel.querySelector("[data-make-targets]");
-    if (!box || !attaching) return;
-    const { targets, query } = attaching;
-    box.innerHTML = failure ? note(escapeHtml(failure), "error") : !query.trim() ? note(uiText("workbench.make.find-hint")) : !targets ? "" : targets.length ? targets.map((target, at) =>
-      `<button class="mw-menu__item" type="button" data-make="put" data-at="${at}"><span>${escapeHtml(target.title)}</span><small>${escapeHtml(target.plugin_title)}</small></button>`).join("") : note(uiText("workbench.make.find-none"));
+    if (!box || !seek) return;
+    const { found, query, hint } = seek;
+    box.innerHTML = failure ? note(escapeHtml(failure), "error") : !query.trim() ? hint && note(escapeHtml(hint)) : !found ? "" : found.length ? found.map((target, at) =>
+      `<button class="mw-menu__item" type="button" data-make="take" data-at="${at}"><span>${escapeHtml(target.title)}</span><small>${escapeHtml(target.plugin_title)}</small></button>`).join("") : note(uiText("workbench.make.find-none"));
   }
+
+  const ime = createImeGuard();
+  let pressing = false, owed = false, parked = "";
+  /** Not under the person's hands: words being composed, or a press on its way to a button. */
+  const settle = () => setTimeout(() => { if (owed && !signal.aborted) draw(); });
 
   /** Redrawn whole; the field in use keeps its caret and what was typed is in `rows` already. */
   function draw() {
+    if (ime.active() || pressing) { owed = true; return; }
+    owed = false;
     const active = panel.contains(document.activeElement) ? document.activeElement as HTMLInputElement : null;
     const at = active?.dataset.field !== undefined ? `[data-row="${active.dataset.row}"][data-field="${CSS.escape(active.dataset.field)}"]`
-      : active?.matches("[data-make-say]") ? "[data-make-say]" : active?.matches("[data-make-find]") ? "[data-make-find]" : active?.dataset.make ? `[data-make="${active.dataset.make}"]` : "";
+      : active?.matches("[data-make-say]") ? "[data-make-say]" : active?.matches("[data-make-find]") ? "[data-make-find]" : active?.dataset.make ? `[data-make="${active.dataset.make}"]${active.dataset.key ? `[data-key="${CSS.escape(active.dataset.key)}"]` : ""}` : saving ? "" : parked;
+    parked = saving ? at || parked : "";
     const caret = active && "selectionStart" in active && active.type !== "date" ? [active.selectionStart, active.selectionEnd] as const : undefined;
-    panel.innerHTML = `${attaching ? "" : where()}<div class="mw-make__body">${body()}</div><footer>${foot()}</footer>`;
+    panel.innerHTML = `${seek ? "" : where()}<div class="mw-make__body">${body()}</div><footer>${foot()}</footer>`;
     panel.setAttribute("aria-busy", String(saving));
     window.molisEnhanceDateInputs?.(panel);
     list();
-    if (active) {
+    // What is being saved is what was pressed: nothing on the page changes under it.
+    if (saving) { for (const control of panel.querySelectorAll<HTMLInputElement>("input, textarea, select, button")) control.disabled = true; }
+    else if (active || at) {
       const next = (at && panel.querySelector<HTMLInputElement>(at)) || panel.querySelector<HTMLInputElement>("input, textarea, button:not(:disabled)");
       next?.focus({ preventScroll: true });
       if (next && caret && next.matches(at || "*")) try { next.setSelectionRange(caret[0], caret[1]); } catch { /* A date field has no caret. */ }
@@ -277,14 +401,16 @@ function open(request: MakeRequest): void {
 
   const acts: Record<string, (control: HTMLElement) => void> = {
     make: () => void make(),
-    again: () => void draft(),
+    again,
     draft: () => void draft(),
     split: () => { several = true; void draft(); },
     one: () => { several = false; void draft(); },
-    attach: () => { attaching = { query: "" }; failure = ""; draw(); panel.querySelector<HTMLElement>("[data-make-find]")?.focus(); },
-    back: () => { attaching = undefined; failure = ""; draw(); aim(); },
+    attach: () => look({ label: uiText.text("workbench.make.find"), hint: uiText.text("workbench.make.find-hint"), query: "",
+      ask: (query, stop) => api.find(focus!, query, stop).then(out => out.targets), take: target => void put(target) }),
+    pick: control => { const row = rows[Number(control.dataset.row)], item = row?.draft.form.find(entry => entry.field === control.dataset.field); if (row && item) pick(row, item); },
+    back: () => { seek = undefined; failure = ""; draw(); aim(); },
     to: control => go(control.dataset.key!),
-    put: control => { const target = attaching?.targets?.[Number(control.dataset.at)]; if (target) void put(target); },
+    take: control => { const target = seek?.found?.[Number(control.dataset.at)]; if (target) seek!.take(target); },
     models: () => { close(false); document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: "/settings/models" } })); },
     "turn-on": () => void turnOn(),
   };
@@ -302,7 +428,11 @@ function open(request: MakeRequest): void {
     } catch (error) { saving = false; say(error); draw(); }
   }
 
+  panel.addEventListener("pointerdown", () => { pressing = true; }, { signal });
+  for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => { setTimeout(() => { pressing = false; }); settle(); }, { signal });
+  panel.addEventListener("click", () => { pressing = false; }, { signal, capture: true });
   panel.addEventListener("click", event => {
+    if (saving) return;
     const control = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-make]") : null;
     if (control && !(control as HTMLButtonElement).disabled) acts[control.dataset.make!]?.(control);
   }, { signal });
@@ -310,7 +440,7 @@ function open(request: MakeRequest): void {
     const control = event.target as HTMLInputElement;
     if (control.matches("[data-make-find]")) { find(control.value); return; }
     if (control.matches("[data-make-say]")) {
-      said = control.value;
+      said = control.value; wrote = undefined;
       if (rows.length || drafting || failure) { drafting?.abort(); drafting = undefined; rows = []; failure = ""; fallback = undefined; draw(); }
       else panel.querySelector<HTMLButtonElement>("[data-make=draft]")!.disabled = !said.trim();
       return;
@@ -318,32 +448,33 @@ function open(request: MakeRequest): void {
     const row = rows[Number(control.dataset.row)];
     if (!row) return;
     if (control.dataset.keep !== undefined) row.keep = control.checked;
-    else if (control.dataset.field) { row.values[control.dataset.field] = control.value; row.touched.add(control.dataset.field); }
+    else if (control.dataset.field) { row.values[control.dataset.field] = control.value; row.touched.add(control.dataset.field); restand(control, row, row.draft.form.find(item => item.field === control.dataset.field)!); }
     panel.querySelector("footer")!.innerHTML = foot();
   }, { signal });
   panel.addEventListener("change", event => {
     const control = event.target as HTMLInputElement | HTMLSelectElement;
-    if (control.type === "date") { draw(); return; }
-    if (!control.matches("[data-make-rest]") || !control.value) return;
+    if (saving || !control.matches("[data-make-rest]") || !control.value) return;
     if (!control.value.startsWith("off:")) { go(control.value); return; }
     chosenOff = off.find(item => "off:" + item.plugin === control.value);
+    if (rows.length === 1) wrote = wroteIn(rows[0]!);
     drafting?.abort(); drafting = undefined; rows = []; failure = ""; draw();
   }, { signal });
-  const ime = createImeGuard();
   panel.addEventListener("compositionstart", () => ime.start(), { signal });
-  panel.addEventListener("compositionend", event => ime.ended(event.timeStamp), { signal });
+  panel.addEventListener("compositionend", event => { ime.ended(event.timeStamp); settle(); }, { signal });
   panel.addEventListener("keydown", event => {
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (attaching) acts.back!(panel); else close(); return; }
+    // A key that belongs to the words being composed (Enter, Escape, arrows in the candidate list) is not for the panel.
+    if (ime.isActive(event)) return;
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (saving) return; if (seek) acts.back!(panel); else close(); return; }
     const control = event.target as HTMLElement;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      const items = [...panel.querySelectorAll<HTMLElement>("[data-make-find], [data-make=put]")], at = items.indexOf(control);
+      const items = [...panel.querySelectorAll<HTMLElement>("[data-make-find], [data-make=take]")], at = items.indexOf(control);
       if (at >= 0) { event.preventDefault(); items[Math.max(0, Math.min(items.length - 1, at + (event.key === "ArrowDown" ? 1 : -1)))]!.focus(); }
       return;
     }
-    if (event.key !== "Enter" || event.shiftKey || ime.isActive(event) || !control.matches("input:not([type=checkbox])")) return;
+    if (event.key !== "Enter" || event.shiftKey || !control.matches("input:not([type=checkbox])")) return;
     event.preventDefault();
     if (control.matches("[data-make-say]") && !rows.length) { if (said.trim()) void draft(); }
-    else if (control.matches("[data-make-find]")) panel.querySelector<HTMLElement>("[data-make=put]")?.focus();
+    else if (control.matches("[data-make-find]")) panel.querySelector<HTMLElement>("[data-make=take]")?.focus();
     else void make();
   }, { signal });
   // A press elsewhere puts it away without taking the focus back from where the person went.

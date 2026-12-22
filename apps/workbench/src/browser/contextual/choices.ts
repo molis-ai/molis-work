@@ -99,26 +99,32 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
       },
     });
     // The new panel takes the undo with it: what was made is taken back only once it has been made somewhere else.
-    if (elsewhere) actions.push({ label: globalThis.t.text("workbench.make.move"), async run() { tokens = []; elsewhere(); } });
+    if (elsewhere) actions.push({ label: globalThis.t.text("workbench.make.move"), async run() { tokens = []; elsewhere(() => finished(report, undone)); } });
     place.card(title, detail, actions, "done", tokens.length ? () => { for (const token of tokens) void api.dismissUndo(token); } : undefined);
   }
 
+  function failed(title: string, why: unknown) {
+    (globalThis as typeof globalThis & { molisPlacement: Placement }).molisPlacement.card(title, why, [], "error");
+  }
+
   /** 「建」: opens from the words in hand; the panel is fetched the first time. */
-  function make(focus: SurfaceFocus, key: string, element?: Element | null) {
+  function make(focus: SurfaceFocus, key: string, element: Element | null | undefined, closed: (put_away: boolean) => void) {
     const selection = getSelection(), range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : undefined;
     const held = document.activeElement;
     const rect = (): MakeRect | null => {
       const at = range?.startContainer.isConnected ? range.getBoundingClientRect() : focus.screen?.rect;
       return at && (at.right > at.left || at.bottom > at.top) ? at : element?.isConnected ? element.getBoundingClientRect() : null;
     };
-    void loadMake().then(client => client.open({ api, rect, done: finished, from: { focus, key, ...landing.forFocus(focus) }, back(selected) {
+    void loadMake().then(client => client.open({ api, rect, done: finished, failed, from: { focus, key, ...landing.forFocus(focus) }, back(to) {
+      closed(to === "selection");
+      if (!to) return;
       if (held instanceof HTMLElement && held.isConnected) held.focus({ preventScroll: true });
-      if (!selected || !range?.startContainer.isConnected) return;
+      if (to !== "selection" || !range?.startContainer.isConnected) return;
       const now = getSelection();
       now?.removeAllRanges(); now?.addRange(range);
-    } }), error);
+    } }), reason => { closed(true); error(reason); });
   }
-  return { create, suggest, make, finished };
+  return { create, suggest, make, finished, failed };
 }
 
 export type Cards = ReturnType<typeof createCards>;
@@ -140,7 +146,7 @@ export function createChoices(host: ContextHost, api: ContextApi, bus: Bus, bar:
     if (candidate.origin === "attach") void landing.choose(focus, candidate);
     // A proposal is confirmed on the Assistant's card; anything else is shown, changed and made where the person is.
     else if (candidate.origin === "intake" && candidate.always_card) void cards.create(focus, candidate);
-    else if (candidate.origin === "intake") { bar.idle(); cards.make(focus, candidate.key, source?.element); }
+    else if (candidate.origin === "intake") { bar.stepAside(); cards.make(focus, candidate.key, source?.element, bar.stepBack); }
     else if (candidate.action.capability_id === "search.query" && host.openSearch) {
       void prepare(focus, candidate.key, pane).then(offer => host.openSearch?.((offer.input as { query?: string })?.query)).catch(error);
     } else if (candidate.apply === "record") {
@@ -265,15 +271,16 @@ export function listenToStarters(
 /** A plugin page's 「说一句就建」 (`data-context-new`): the sentence is written in the platform's panel, over the page. */
 export function listenToNew(api: ContextApi, cards: Cards, error: ShowError) {
   document.addEventListener("molis:context-new", event => {
-    const detail = (event as CustomEvent<{ intake_id: string; text?: string; rect?: MakeRect; made?: () => void }>).detail;
+    const detail = (event as CustomEvent<{ intake_id: string; plugin_id?: string; text?: string; rect?: MakeRect; made?: () => void }>).detail;
     const control = event.target instanceof Element ? event.target : null;
-    const plugin_id = control?.closest("[data-work-surface]")?.getAttribute("data-work-surface"), intake_id = detail?.intake_id;
+    // A plugin's frame is named by the page that mounted it; a page of the platform's own by its surface.
+    const plugin_id = detail?.plugin_id ?? control?.closest("[data-work-surface]")?.getAttribute("data-work-surface"), intake_id = detail?.intake_id;
     if (!control || !plugin_id || typeof intake_id !== "string" || !intake_id) return;
     const held = document.activeElement;
     void loadMake().then(client => client.open({ api, from: { plugin_id, intake_id, text: String(detail.text || "") },
       rect: () => detail.rect ?? (control.isConnected ? control.getBoundingClientRect() : null),
-      back: () => { if (held instanceof HTMLElement && held.isConnected) held.focus({ preventScroll: true }); },
-      done: report => { detail.made?.(); cards.finished(report); } }), error);
+      back: to => { if (to && held instanceof HTMLElement && held.isConnected) held.focus({ preventScroll: true }); },
+      failed: cards.failed, done: report => { detail.made?.(); cards.finished(report); } }), error);
   });
   document.addEventListener("click", event => {
     const control = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-context-new]") : null;

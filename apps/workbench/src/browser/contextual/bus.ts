@@ -40,7 +40,7 @@ export function createBar(host: ContextHost, makeToolbar: MakeToolbar, actions: 
   let plan: ContextualLayoutPlan | null = null, published: ContextualLayoutPlan | null = null;
   let view: ToolbarView | null = null, frame: HTMLIFrameElement | null = null;
   let paneHold: Hold = { interacting: false, pinned: [] };
-  let covered = false, summoned = "", recorded = "", announced = "";
+  let aside = false, covered = false, summoned = "", recorded = "", announced = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const toolbar = makeToolbar({
     translate: host.translate, inset: { top: 54, bottom: 100 }, width: () => host.width ? host.width() : innerWidth,
@@ -58,6 +58,20 @@ export function createBar(host: ContextHost, makeToolbar: MakeToolbar, actions: 
     if (previous) tell(previous, { type: "workbench-context-view", op: "idle" });
   }
 
+  /** The creation panel stands where the bar was. The plan stays, and later answers wait with it. */
+  function stepAside() {
+    aside = true;
+    clearTimeout(timer);
+    toolbar.hide();
+    if (frame) tell(frame, { type: "workbench-context-view", op: "idle" });
+  }
+  /** `again`: the panel was put away and the same words are in hand. Once something was made from them the bar is done here. */
+  function stepBack(again: boolean) {
+    aside = false;
+    if (again) push();
+    else idle();
+  }
+
   function record() {
     const records = host.records;
     if (!records || !plan) return;
@@ -73,7 +87,7 @@ export function createBar(host: ContextHost, makeToolbar: MakeToolbar, actions: 
 
   function push(summon?: boolean) {
     const current = actions.current();
-    if (!view || !current) return;
+    if (!view || !current || aside) return;
     frame = current.source.frame;
     if (frame) {
       tell(frame, { type: "workbench-context-view", op: "render", view, summon });
@@ -131,7 +145,7 @@ export function createBar(host: ContextHost, makeToolbar: MakeToolbar, actions: 
   return {
     get plan() { return plan; },
     get published() { return published; },
-    idle, render, judgeFailed, summon,
+    idle, render, judgeFailed, summon, stepAside, stepBack,
     pinned: () => frame ? paneHold.pinned : toolbar.pinned(),
     interacting: () => frame ? paneHold.interacting : toolbar.busy(),
     reanchor() { if (!frame) toolbar.place(); },

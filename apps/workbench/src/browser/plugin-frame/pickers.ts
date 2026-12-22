@@ -440,13 +440,13 @@ export function childNew(port: MessagePort, scope: FrameScope, takeCredential?: 
   });
 }
 
-export function pageNew(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement, root: HTMLElement, consumeGesture: FrameGestureCheck = fallbackGestureCheck): (message: NewRequest) => void {
+export function pageNew(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement, root: HTMLElement, plugin_id: string, consumeGesture: FrameGestureCheck = fallbackGestureCheck): (message: NewRequest) => void {
   return message => {
     if (!scope.visible || document.activeElement !== frame || !consumeGesture(message.credential, { requireFocus: true })) return;
     const { id, intake_id, rect } = message;
     if (typeof intake_id !== "string" || !intake_id || typeof id !== "number" || ![rect?.left, rect?.top, rect?.bottom].every(Number.isFinite)) return;
     const at = frame.getBoundingClientRect();
-    root.dispatchEvent(new CustomEvent("molis:context-new", { bubbles: true, detail: { intake_id: intake_id.slice(0, 50), text: String(message.text ?? ""),
+    root.dispatchEvent(new CustomEvent("molis:context-new", { bubbles: true, detail: { plugin_id, intake_id: intake_id.slice(0, 50), text: String(message.text ?? ""),
       rect: { left: at.left + rect.left, top: at.top + rect.top, bottom: at.top + rect.bottom },
       made: () => { if (scope.alive) port.postMessage({ type: "context-made", id } satisfies FrameDown); } } }));
   };

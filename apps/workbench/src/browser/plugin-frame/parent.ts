@@ -351,7 +351,7 @@ function createFrameHandlers(ctx: {
   const pageMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root, frame);
   scope.own(pageMessage.endAll);
   const interactionGate = createFrameInteractionGate({ frame, port, scope });
-  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume), makeNew = pageNew(port, scope, frame, root, interactionGate.consume);
+  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume), makeNew = pageNew(port, scope, frame, root, pack.plugin_id, interactionGate.consume);
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
   const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, ctx.placeKey, host.mountObject);

@@ -9,6 +9,7 @@ import type {
   SurfaceFocus,
   SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { workRecordsFactory } from "../shell/plugin-event-recovery.js";
 
 export interface PaneHost {
@@ -106,6 +107,9 @@ export function createContextApi(route: (path: string) => string) {
     make: (draft: Pick<ContextualDraft, "action" | "intake_id">, inputs: readonly object[]) =>
       post<{ made: MadeOne[] }>("/api/contextual/make", { action: draft.action, intake_id: draft.intake_id, inputs }),
     find: (focus: SurfaceFocus, query: string, signal: AbortSignal) => post<{ targets: Target[] }>("/api/contextual/find", { focus, query }, signal),
+    references: (kinds: readonly string[], query: string, signal: AbortSignal) =>
+      post<SearchReferencesResponse>("/api/search/references", { kinds, query }, signal).then(({ candidates }): Target[] => candidates.map(({ kind, id, label, plugin_title }) => ({
+        subject: { kind, id }, title: label, plugin_title, verb: "", action: { capability_id: "", provider_id: "" } }))),
     put: (focus: SurfaceFocus, target: Target) => post<MadeOne>("/api/contextual/put", { focus, target: target.subject, action: target.action }),
     undo: (undo_token: string) => post("/api/contextual/undo", { undo_token }),
     dismissUndo: (undo_token: string) => molisWorkRequest(route("/api/contextual/undo"), {

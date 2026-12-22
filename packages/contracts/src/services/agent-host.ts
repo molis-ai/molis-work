@@ -16,7 +16,7 @@ export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelega
   AgentDelegationPreparation } from "./agent-delegation-types.js";
 export type {AgentSavedHistoryMessage,AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-delegation-types.js';
 export type { AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
-  AgentConversationBoardCapability } from "./agent-host-runtime.js";
+  AgentConversationBoardCapability, AgentFollowedSession, AgentFollowedState, AgentFollowingConversation, AgentFollowedSessionsCapability } from "./agent-host-runtime.js";
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
 export { AGENT_RUNTIME_CAPABILITIES, AGENT_STOP_CATEGORIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime } from "./agent-host-runtime.js";
 export type {

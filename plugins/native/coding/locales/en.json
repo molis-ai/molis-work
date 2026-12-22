@@ -2549,6 +2549,7 @@
     "coding.tasks.failed": "Failed",
     "coding.tasks.skipped": "Skipped",
     "coding.tasks.done": "Done",
+    "coding.tasks.unknown": "State unknown",
     "coding.tasks.just-now": "Under 1 min",
     "coding.tasks.minutes": "{count} min",
     "coding.tasks.finished": "{count} done",

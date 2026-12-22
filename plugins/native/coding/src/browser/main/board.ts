@@ -107,6 +107,8 @@ async function loadRound(page: Page, run: string) {
 export async function openTask(page: Page, id: string): Promise<void> {
   const { s } = page, task = tasksOf(page).find(one => one.id === id), session = s.current;
   if (!task || !boardVerified(page)) return;
+  // A session of another tool is on the platform's page for those; the board only says where it stands.
+  if (task.holder?.kind === "external") { page.host.openItem("sessions", task.holder.session_key, task.title); return; }
   const { holder, attempt } = task, child = holder?.kind === "session" && holder.relation === "subtask" ? holder.subagent_id : undefined;
   const parentOf = () => s.subagentGroups.find(group => group.children.some(one => one.subagent_id === child))?.run_id;
   if (child) {

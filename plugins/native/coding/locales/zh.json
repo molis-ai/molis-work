@@ -2291,6 +2291,7 @@
     "coding.tasks.failed": "没成",
     "coding.tasks.skipped": "跳过",
     "coding.tasks.done": "办完",
+    "coding.tasks.unknown": "看不出在不在跑",
     "coding.tasks.just-now": "不到 1 分",
     "coding.tasks.minutes": "{count} 分",
     "coding.tasks.finished": "办完 {count} 件",

@@ -148,7 +148,7 @@ export const TASK_BOARD_STYLES = `
     position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 27px; box-sizing: border-box; margin: 0; padding: 0 0 0 calc(var(--depth, 0) * 24px);
     border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; font-size: 13px; line-height: 20px; text-align: start; transition: color var(--dur-hover) var(--ease-quint);
     &:is(button) { cursor: pointer; }
-    &:is([data-state="running"], [data-state="waiting"], [data-state="failed"], [data-state="checking"], [data-state="held"]) { color: var(--ink); }
+    &:is([data-state="running"], [data-state="waiting"], [data-state="failed"], [data-state="checking"], [data-state="unknown"], [data-state="held"]) { color: var(--ink); }
     &:is(button):is(:hover, :focus-visible), &[aria-current] { color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 1px; }
     /* The open record's line has the one small dot before it; the words do not change size or weight, so nothing shifts. */
@@ -172,7 +172,7 @@ export const TASK_BOARD_STYLES = `
     &[data-tone="pink"] { --mark-tone: var(--hue-pink); }
     &[data-tone="orange"] { --mark-tone: var(--hue-orange); }
     svg { width: 11px; height: 11px; }
-    &:is([data-state="running"], [data-state="held"], [data-state="checking"])::before { content: ""; position: absolute; inset: 0; box-sizing: border-box; border-radius: 50%; border: 1.4px solid color-mix(in srgb, var(--mark-tone) 22%, transparent); }
+    &:is([data-state="running"], [data-state="held"], [data-state="checking"], [data-state="unknown"])::before { content: ""; position: absolute; inset: 0; box-sizing: border-box; border-radius: 50%; border: 1.4px solid color-mix(in srgb, var(--mark-tone) 22%, transparent); }
     &[data-state="running"] { color: color-mix(in srgb, var(--mark-tone) 84%, var(--ink)); svg { width: 9px; height: 9px; } }
     &[data-state="running"]:not([data-still])::before {
       border-top-color: var(--mark-tone);
@@ -181,9 +181,9 @@ export const TASK_BOARD_STYLES = `
         animation: mw-task-spin calc(3 * var(--dur-moment)) var(--ease-quint) infinite;
       }
     }
-    &[data-state="running"]:empty::before, &[data-state="held"]:empty::before, &[data-state="checking"]::before { inset: 2px; }
+    &[data-state="running"]:empty::before, &[data-state="held"]:empty::before, &:is([data-state="checking"], [data-state="unknown"])::before { inset: 2px; }
     &[data-state="held"] { --mark-tone: var(--faint); svg { width: 9px; height: 9px; } }
-    &[data-state="checking"]::before { border-style: dashed; border-color: var(--muted); }
+    &:is([data-state="checking"], [data-state="unknown"])::before { border-style: dashed; border-color: var(--muted); }
     &[data-state="waiting"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
     &[data-state="failed"] { color: var(--red); }
   }

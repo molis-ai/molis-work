@@ -7,7 +7,7 @@ import type { AgentConversationBoardView } from "@molis-ai/molis-work-contracts/
 import { conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const words = {
-  states: { queued: "没轮到", running: "在办", waiting: "等你", held: "停着", checking: "在核对", failed: "没成", skipped: "跳过", done: "办完" },
+  states: { queued: "没轮到", running: "在办", waiting: "等你", held: "停着", checking: "在核对", failed: "没成", skipped: "跳过", done: "办完", unknown: "看不出在不在跑" },
   elapsed: (ms: number) => `${Math.round(ms / 60_000)} 分`,
 } as const;
 const NOW = 1_800_000_000_000;
@@ -28,7 +28,7 @@ const worker = (holder: NonNullable<AgentConversationBoardView["tasks"][number][
 
 test("the circle and the list count each retained leaf once across attempts, stages and partial results", () => {
   const { counts, total, leaves } = conversationTaskProgress(view.tasks);
-  assert.deepEqual(counts, { done: 1, skipped: 1, running: 1, waiting: 1, queued: 1, failed: 1, checking: 0, held: 0 });
+  assert.deepEqual(counts, { done: 1, skipped: 1, running: 1, waiting: 1, queued: 1, failed: 1, checking: 0, held: 0, unknown: 0 });
   assert.deepEqual(leaves.map(one => one.id), ["draft", "translate", "send", "phones", "later", "orphan"]);
   assert.equal(total, 5);
   assert.equal(conversationTaskProgress([]).total, 0);
@@ -48,6 +48,13 @@ test("a board the AI wrote nothing on still says who holds each task, where it s
   assert.deepEqual([later!.state, later!.note, later!.opens], ["queued", undefined, false]);
   // A task whose parent is no longer on the board is shown, not lost.
   assert.deepEqual([orphan!.id, orphan!.note], ["orphan", "没成"]);
+});
+
+test("a session of another tool has no attempt here, yet its line leads to it, and says when nobody can tell whether it runs", () => {
+  const holder = { kind: "external", entry_id: "codex", session_key: "xs_1" } as const, task = { id: "ext", generation: 1, title: "核对手机布局", title_from: "host", holder } as const;
+  const line = (state: "held" | "unknown") => conversationTaskLines({ session_id: "talk", version: 1, tasks: [{ ...task, state }] }, { words, worker, now: NOW })[0]!;
+  assert.deepEqual([line("held").note, line("held").opens], ["停着", true]);
+  assert.deepEqual([line("unknown").note, line("unknown").opens], ["看不出在不在跑", true]);
 });
 
 test("a stage with more than two tasks done ahead of the one under way folds them into one line; a finished stage is one line", () => {

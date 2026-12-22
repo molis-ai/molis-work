@@ -77,6 +77,8 @@ export function createHostSessions(
     sessionsActions.handoffSettle as ActionDefinition<unknown, unknown>,
     sessionsActions.handoffRetry as ActionDefinition<unknown, unknown>,
     sessionsActions.handoffCancel as ActionDefinition<unknown, unknown>,
+    sessionsActions.followRead as ActionDefinition<unknown, unknown>,
+    sessionsActions.followSet as ActionDefinition<unknown, unknown>,
   ];
 
   const handlers: ActionHandlerBinding[] = [
@@ -107,6 +109,8 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.handoffSettle, (input, caller) => service.handoffs.settle(input, caller)),
     bindActionHandler(sessionsActions.handoffRetry, (input, caller) => service.handoffs.retry(input, caller)),
     bindActionHandler(sessionsActions.handoffCancel, (input, caller) => service.handoffs.cancel(input, caller)),
+    bindActionHandler(sessionsActions.followRead, (input, caller) => service.follows.read(input, caller)),
+    bindActionHandler(sessionsActions.followSet, (input, caller) => service.follows.set(input, caller)),
   ];
 
   let closed = false;
@@ -274,6 +278,8 @@ const CONTROL_ROUTES = {
   "/api/sessions/handoff/settle": sessionsActions.handoffSettle,
   "/api/sessions/handoff/retry": sessionsActions.handoffRetry,
   "/api/sessions/handoff/cancel": sessionsActions.handoffCancel,
+  "/api/sessions/follow": sessionsActions.followRead,
+  "/api/sessions/follow/set": sessionsActions.followSet,
 } as const;
 
 export async function handleSessionsHttp(
@@ -370,7 +376,9 @@ export async function handleSessionsHttp(
       case "/api/sessions/handoff/begin":
       case "/api/sessions/handoff/settle":
       case "/api/sessions/handoff/retry":
-      case "/api/sessions/handoff/cancel": {
+      case "/api/sessions/handoff/cancel":
+      case "/api/sessions/follow":
+      case "/api/sessions/follow/set": {
         if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         sendJson(response, 200, await invokeBody(client, CONTROL_ROUTES[url.pathname] as ActionDefinition<unknown, unknown>, await readBody(request)));
         return true;

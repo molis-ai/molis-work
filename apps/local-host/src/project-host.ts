@@ -68,6 +68,7 @@ import { projectActionInstallationsIn, withPreparedProject, type ProjectPluginHo
 import { currentProjectPluginPlatforms, projectPluginJudge, projectPluginsActiveWorkCount, projectPluginsHaveWork } from "./project-plugin-state.js";
 import type { SearchHost } from "./search-actions.js";
 import { createHostSessions, type HostSessions } from "./sessions-actions.js";
+import { createHostSessionBoardPort } from "./sessions-board-port.js";
 import { ShelfPart } from "./shelf-part.js";
 import type { SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { projectSurfaceHome } from "./surface-home-http.js";
@@ -217,7 +218,8 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       });
       if (home) {
         this.observation = createHostObservation(home, hostObservationPorts(home, this, this.host, () => this.catalog.runner));
-        this.sessions = createHostSessions(home, () => this.catalog.runner, () => this.search?.clearProvider(SESSIONS_PROVIDER_ID, null), { clock: options.clock, ...options.sessions });
+        this.sessions = createHostSessions(home, () => this.catalog.runner, () => this.search?.clearProvider(SESSIONS_PROVIDER_ID, null), { clock: options.clock, ...options.sessions,
+          ports: { board: createHostSessionBoardPort(this, home, () => this.agents?.service, () => this.catalog.runner), ...options.sessions?.ports } });
       }
       this.synchronization = projectSyncAccess(this.host);
       this.surfaceHome = projectSurfaceHome(this.host, this, home, readCatalog);

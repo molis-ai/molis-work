@@ -62,7 +62,7 @@ test("SRB-11: Sessions declares these actions, and control is a permission and a
   assert.deepEqual(definitions.map(reference), ["sessions.list", "sessions.history.read", "sessions.text.search", "sessions.history.authorize", "sessions.scope.read", "sessions.scope.set", "sessions.project_ai_read.set", "sessions.discovery.run",
     "sessions.attribution.set", "sessions.attribution.suggest", "sessions.search.entries", "sessions.subject.read", "sessions.tool.search", "sessions.connector.usages",
     "sessions.control.read", "sessions.control.open", "sessions.control.send", "sessions.control.message.check", "sessions.control.answer", "sessions.control.stop",
-    "sessions.handoff.read", "sessions.handoff.prepare", "sessions.handoff.begin", "sessions.handoff.settle", "sessions.handoff.retry", "sessions.handoff.cancel", "sessions.directory.list"]);
+    "sessions.handoff.read", "sessions.handoff.prepare", "sessions.handoff.begin", "sessions.handoff.settle", "sessions.handoff.retry", "sessions.handoff.cancel", "sessions.follow.read", "sessions.follow.set", "sessions.directory.list"]);
   assert.equal(SESSIONS_PROVIDER_ID, "system.sessions");
   assert.deepEqual([...SESSIONS_PERMISSIONS], ["sessions:read", "sessions:history", "sessions:manage", "sessions:control"]);
   for (const definition of definitions) {
@@ -342,7 +342,7 @@ test("SRB-13: the refusals are distinct codes of the sessions owner, none of the
     ["project_required", "sessions.project_required", "invalid"], ["project_unavailable", "sessions.project_unavailable", "invalid"],
     ["cursor_invalid", "sessions.cursor_invalid", "invalid"], ["too_many_groups", "sessions.too_many_groups", "too_large"],
     ["material_too_large", "sessions.material_too_large", "too_large"], ["open_elsewhere", "sessions.open_elsewhere", "conflict"],
-    ["control_unavailable", "sessions.control_unavailable", "unavailable"], ["control_changed", "sessions.control_changed", "conflict"], ["handoff_unprepared", "sessions.handoff_unprepared", "unavailable"],
+    ["control_unavailable", "sessions.control_unavailable", "unavailable"], ["control_changed", "sessions.control_changed", "conflict"], ["handoff_unprepared", "sessions.handoff_unprepared", "unavailable"], ["follow_unavailable", "sessions.follow_unavailable", "unavailable"],
   ]);
   const { details } = sessionsErrors.project_ai_read_off("这个项目的 AI 读取许可关着", { key: "" }, { next_step: "open_project_ai_read" });
   assert.deepEqual(details, { next_step: "open_project_ai_read" });

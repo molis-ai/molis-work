@@ -332,6 +332,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     const shown = (view: View, waiting = new Set(view.tasks.filter(asking))): View => waiting.size
       ? { ...view, tasks: view.tasks.map(task => waiting.has(task) ? { ...task, state: "waiting" } : task) } : view;
     return {
+      followed: port.followed,
       read: async session => shown(await port.read(session.session_id)),
       observe: (session, listener, failed) => {
         let base: View | undefined, waiting = new Set<Task>();

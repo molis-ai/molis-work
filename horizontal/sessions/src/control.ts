@@ -42,6 +42,7 @@ interface LiveRun {
 
 /** What this Host knows about one session it was asked to act on. The messages without a receipt are in the store; the rest is of this run. */
 interface Seat {
+  readonly session_key: string;
   revision: number;
   live: LiveRun | null;
   delivered: string | null;
@@ -63,6 +64,7 @@ export class SessionControl {
   private readonly seats = new Map<string, Seat>();
   private closed = false;
   private ended: (sessionKey: string) => void = () => {};
+  private moved: (sessionKey: string) => void = () => {};
 
   constructor(private readonly store: SessionsStore, private readonly ports: SessionsPorts, private readonly discovery: DiscoveryCoordinator) {
     store.loseControlReceipts();
@@ -70,6 +72,16 @@ export class SessionControl {
 
   /** Heard after a run of a session is over and its process is gone. */
   onEnded(listener: (sessionKey: string) => void): void { this.ended = listener; }
+
+  /** Heard at every change of what is known about a session. */
+  onMoved(listener: (sessionKey: string) => void): void { this.moved = listener; }
+
+  /** Where a session stands without asking its tool: a run from here, else what the last discovery saw. */
+  glance({ session_key, activity }: StoredExternalSessionRow): ExternalSessionControlState {
+    const seat = this.seats.get(session_key);
+    if (seat?.live) return liveState(seat.live);
+    return seat?.refused || activity === "running" ? "away" : activity;
+  }
 
   isLive(sessionKey: string): boolean { return Boolean(this.seats.get(sessionKey)?.live); }
 
@@ -354,13 +366,14 @@ export class SessionControl {
 
   private seat(sessionKey: string): Seat {
     let seat = this.seats.get(sessionKey);
-    if (!seat) this.seats.set(sessionKey, seat = { revision: 0, live: null, delivered: null, failure: null, refused: false, turn: Promise.resolve(), waiting: new Set() });
+    if (!seat) this.seats.set(sessionKey, seat = { session_key: sessionKey, revision: 0, live: null, delivered: null, failure: null, refused: false, turn: Promise.resolve(), waiting: new Set() });
     return seat;
   }
 
   private changed(seat: Seat): void {
     seat.revision++;
     for (const wake of [...seat.waiting]) wake();
+    this.moved(seat.session_key);
   }
 }
 

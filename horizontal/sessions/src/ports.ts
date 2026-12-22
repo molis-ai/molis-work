@@ -1,4 +1,4 @@
-import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentFollowedSessionsCapability, AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   PermissionCaller,
@@ -222,8 +222,17 @@ export interface SessionHandoffPort {
   writeConversation(handoffId: string, pages: AsyncIterable<string>): Promise<string>;
 }
 
+/** The task boards of the Agent's conversations. */
+export interface SessionBoardPort {
+  /** Starts the Agent runtime when it has not started yet. */
+  ready(): Promise<AgentFollowedSessionsCapability>;
+  /** The plugins in a project whose conversations carry work. */
+  plugins(projectId: string): Promise<string[]>;
+}
+
 export interface SessionsPorts {
   control?: SessionControlPort;
+  board?: SessionBoardPort;
   handoff?(): SessionHandoffPort;
   commands: {
     run(entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult>;

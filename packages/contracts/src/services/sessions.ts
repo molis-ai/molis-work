@@ -527,6 +527,14 @@ export interface ExternalSessionHandoffBeginInput {
 export interface ExternalSessionHandoffSettleInput { handoff_id: string; request_id: string; work_id: string | null }
 export interface ExternalSessionHandoffRefInput { handoff_id: string }
 
+export interface ExternalSessionFollowReadInput { session_key: string }
+export interface ExternalSessionFollowSetInput { session_key: string; follow: boolean }
+/**
+ * The person follows a session on a task board: one task there says where it stands. `on`: the conversation whose board has it.
+ * `offered`: the one it would go to, the project's conversation worked in last; null when the session is in no project or its project has none.
+ */
+export interface ExternalSessionFollowView { session_key: string; on: { title: string } | null; offered: { title: string } | null }
+
 /**
  * The refusals of the Sessions actions, declared here so the service and the callers that must tell them apart name one table. `not_found`
  * does not say whether a session exists: a key not in the index, out of scope or not in the caller's project are one answer. A cloud
@@ -556,6 +564,8 @@ export const sessionsErrors = /* @__PURE__ */ defineErrorCodes("sessions", {
   control_changed: "conflict",
   /** No text model is there to pick what a handoff carries; the person can still write it. */
   handoff_unprepared: "unavailable",
+  /** The session's project has no conversation whose board could show it. */
+  follow_unavailable: "unavailable",
 });
 
 const text = { type: "string" };
@@ -578,6 +588,8 @@ const directories = { type: "object", properties: { mode: { enum: ["all", "linke
 const untrusted = { const: "untrusted" };
 
 const messageId = { type: "string", pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" } as const;
+const followed = { anyOf: [{ type: "null" }, { type: "object", properties: { title: text }, required: ["title"] }] };
+const followView = { type: "object", properties: { session_key: sessionKey, on: followed, offered: followed }, required: ["session_key", "on", "offered"] };
 const controlView = { type: "object", properties: { session_key: sessionKey, controllable: bool, state: { enum: ["idle", "unknown", "away", "running", "asking", "stopping", "stuck"] }, revision,
   working_on: nullableText,
   ask: { anyOf: [{ type: "null" }, { type: "object", properties: { ask_id: text, kind: { enum: ["command", "file", "other"] }, tool: text, detail: text, directory: nullableText }, required: ["ask_id", "kind", "tool", "detail", "directory"] }] },
@@ -814,6 +826,14 @@ export const sessionsActions = {
     title: "Drop a handoff", description: "Forget a handoff nobody has taken. A session already asked to stop still stops; nothing else is started.",
     input_schema: inputSchemaFor<ExternalSessionHandoffRefInput>()({ type: "object", properties: { handoff_id: messageId }, required: ["handoff_id"] }),
     output_schema: { type: "object", properties: {} } } } as ActionDefinition<ExternalSessionHandoffRefInput, Record<string, never>>,
+  followRead: { capability_id: "sessions.follow.read", operation: "query", action: { ...query, audiences: personal, permissions: [SESSIONS_READ_PERMISSION],
+    title: "See where an external session is followed", description: "Return the conversation whose task board shows the session, and the one it would go to. Change nothing.",
+    input_schema: inputSchemaFor<ExternalSessionFollowReadInput>()({ type: "object", properties: { session_key: sessionKey }, required: ["session_key"] }),
+    output_schema: followView } } as ActionDefinition<ExternalSessionFollowReadInput, ExternalSessionFollowView>,
+  followSet: { capability_id: "sessions.follow.set", operation: "command", action: { ...decision,
+    title: "Follow an external session on a task board", description: "Put the session on the task board of its project's most recently used conversation, or take it off. The task shows the session's title and whether it runs, waits or has stopped. This gives nobody control of the session.",
+    input_schema: inputSchemaFor<ExternalSessionFollowSetInput>()({ type: "object", properties: { session_key: sessionKey, follow: bool }, required: ["session_key", "follow"] }),
+    output_schema: followView } } as ActionDefinition<ExternalSessionFollowSetInput, ExternalSessionFollowView>,
   /** The workbench directory while the Sessions page is in front: the current project's sessions, or all of them in the Home, newest first. */
   directory: defineDirectoryListAction("sessions.directory.list", [SESSIONS_READ_PERMISSION], "home"),
 };

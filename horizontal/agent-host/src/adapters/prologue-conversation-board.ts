@@ -4,6 +4,7 @@ import type { AgentProjectConversation, AgentProjectConversationOverlap, AgentRu
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { hostStarting } from "./prologue-collaboration.js";
+import { followedOf } from "./prologue-followed-cell.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
 import { reviewProposalVersion } from "../review-decisions.js";
@@ -216,8 +217,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const saved = await index.read(session).catch(() => undefined);
         if (!saved) continue;
         const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
-        const queued = scope.queue && runtime.boards.get(mine).nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
-        const state = live(session) ? "running" : queued ? "waiting-conversation" : cell && !ENDED_CELL.includes(cell.state) ? "waiting-person" : "idle";
+        const { nodes } = runtime.boards.get(mine), queued = scope.queue && nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
+        // A session of another tool goes on by itself: only one that asks is the person's.
+        const inHand = cell && !ENDED_CELL.includes(cell.state) && nodes.some(node => !ENDED_CELL.includes(node.state) && (!followedOf(node) || node.state === "blocked"));
+        const state = live(session) ? "running" : queued ? "waiting-conversation" : inHand ? "waiting-person" : "idle";
         items.push({ session_id: session, title: scope.title ?? saved.title, doing: scope.task, state, directory: scope.directory,
           paths: [...new Set([...scope.paths, ...scope.touched])], updated_at_ms: cell?.reports.at(-1)?.atMs ?? 0,
           ...(queued ? { waits_for: [scope.queue!.after], ...(scope.queue!.wait_id ? { wait_id: scope.queue!.wait_id } : {}) } : {}) });
@@ -229,6 +232,19 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         return paths.length ? [{ conversation, paths }] : [];
       }) : [];
       return { items, overlaps };
+    },
+    /** Among these plugins' conversations here that are still open, the one a round last started in. */
+    async latest(projectId: string, plugins: readonly string[]): Promise<string | undefined> {
+      const found: SessionIndex[] = [];
+      for (const session of Object.keys(await scopesOf(projectId))) {
+        const saved = await index.read(session).catch(() => undefined);
+        if (saved && !saved.continued_by && plugins.includes(saved.owner.plugin_id)) found.push(saved);
+      }
+      const startedAt = ({ attempts }: SessionIndex) => Date.parse(attempts.at(-1)?.started_at ?? "") || 0;
+      for (const saved of found.sort((a, b) => startedAt(b) - startedAt(a))) {
+        if ((await runtime.sessions.open(saved.ref))?.state === "active") return saved.ref.id;
+      }
+      return undefined;
     },
     /**
      * A main round begins: what it covers becomes its conversation's scope, and the conversation has something in hand.

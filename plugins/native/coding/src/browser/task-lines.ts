@@ -8,11 +8,12 @@ import { conversationTaskLines, foldTaskLines, format, renderButton, renderTaskB
 
 const states = () => ({
   queued: t.text("coding.tasks.queued"), running: t.text("coding.tasks.running"), waiting: t.text("coding.tasks.waiting"), held: t.text("coding.tasks.held"),
-  checking: t.text("coding.tasks.checking"), failed: t.text("coding.tasks.failed"), skipped: t.text("coding.tasks.skipped"), done: t.text("coding.tasks.done"),
+  checking: t.text("coding.tasks.checking"), failed: t.text("coding.tasks.failed"), skipped: t.text("coding.tasks.skipped"), done: t.text("coding.tasks.done"), unknown: t.text("coding.tasks.unknown"),
 });
 const elapsed = (ms: number) => ms < 60_000 ? t.text("coding.tasks.just-now") : t.text("coding.tasks.minutes", { count: Math.floor(ms / 60_000) });
 
 function worker(holder: AgentBoardHolder): TaskWorker {
+  if (holder.kind === "external") return { icon: "terminal" };
   if (holder.kind !== "session") return { icon: "user" };
   return holder.relation === "self" ? { icon: "code" } : holder.relation === "subtask" ? { icon: "git-branch", tone: "purple" } : { icon: "message", tone: "blue" };
 }
@@ -51,7 +52,7 @@ export function boardHtml(state: ConversationBoardState, opened: OpenedStages, c
   return renderTaskBoard({ label, lines: lines(state.view, opened, current), ...(notice ? { notice, offline: true } : {}) });
 }
 
-const LIVE = new Set<AgentBoardTask["state"]>(["running", "waiting", "failed", "held", "checking"]);
+const LIVE = new Set<AgentBoardTask["state"]>(["running", "waiting", "failed", "held", "checking", "unknown"]);
 /** The tasks under way that hold no other: what is really being done now, the one that needs the person first. */
 export function liveTasks(view: AgentConversationBoardView): AgentBoardTask[] {
   const parents = new Set(view.tasks.map(task => task.parent)), rank = (task: AgentBoardTask) => task.state === "waiting" ? 0 : task.state === "failed" ? 1 : 2;

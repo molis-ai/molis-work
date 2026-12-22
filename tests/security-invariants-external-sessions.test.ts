@@ -637,6 +637,8 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
 
       for (const caller of nonPersonCallers) {
         await assert.rejects(() => svc.scopeRead({}, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
+        await assert.rejects(() => svc.follows.read({ session_key: reportedKey }, caller), { code: "actions.forbidden" });
+        await assert.rejects(() => svc.follows.set({ session_key: reportedKey, follow: true }, caller), { code: "actions.forbidden" });
         await assert.rejects(() => svc.scopeSet({ sources: [] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.projectAiReadSet({ allowed: true }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.attributionSet({ session_key: reportedKey, decision: { kind: "project", project_id: "proj-1" } }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");

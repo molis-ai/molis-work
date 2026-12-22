@@ -1,0 +1,83 @@
+import type { ExactRef, Runtime } from "@prologue/sdk";
+import type { AgentFollowedSession, AgentFollowedSessionsCapability, AgentFollowedState, AgentFollowingConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
+import { followedOf, followedRef } from "./prologue-followed-cell.js";
+import type { SessionIndexStore } from "./prologue-session-index.js";
+
+type State = ReturnType<Runtime["boards"]["get"]>["nodes"][number]["state"];
+
+const CELL: Record<AgentFollowedState, State> = { running: "running", waiting: "blocked", held: "ready", unknown: "needs-reconciliation" };
+
+/** The board lets a cell move only along its own lines, so some of these pass through another state on the way. */
+function towards(from: State, to: State): State {
+  if (to === "cancelled" || from === "waiting") return to;
+  if (from === "running") return to === "ready" ? "waiting" : to;
+  return from === "ready" ? "running" : "ready";
+}
+
+const RACED: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
+
+/** The tasks that stand for sessions of other tools (115-6). The cell is the only record that a session is followed. */
+export function followedSessionsPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore): AgentFollowedSessionsCapability {
+  const queues = new Map<string, Promise<unknown>>();
+  /** A session's changes land in the order they were told. */
+  const inTurn = <T>({ session_key }: AgentFollowedSession, work: () => Promise<T>): Promise<T> => {
+    const next = (queues.get(session_key) ?? Promise.resolve()).then(work, work), settled = next.then(() => undefined, () => undefined);
+    queues.set(session_key, settled);
+    void settled.then(() => { if (queues.get(session_key) === settled) queues.delete(session_key); });
+    return next;
+  };
+  const cells = (session: AgentFollowedSession) => runtime.boards.assignedTo(followedRef(session)).flatMap(({ ref, nodes }) => nodes.map(node => ({ ref, id: node.id })));
+  const move = async (ref: ExactRef<"task-board">, id: string, to: State, note: string) => {
+    for (let tries = 0;;) {
+      const board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === id);
+      if (!node || node.state === to || ENDED_CELL.includes(node.state)) return;
+      const next = towards(node.state, to);
+      try {
+        if (next === to) await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: id, by: undefined, app: true, note, atMs: Date.now(), to });
+        else await runtime.boards.transition({ ref, nodeId: id, to: next, scope: { node: id, generation: node.generation } });
+      } catch (error) {
+        if (!RACED.includes((error as { code?: unknown }).code) || ++tries > 3) throw error;
+      }
+    }
+  };
+  const described = async (session: string): Promise<AgentFollowingConversation | undefined> => {
+    const saved = await index.read(session);
+    return saved && { project_id: saved.owner.project_id, plugin_id: saved.owner.plugin_id, session_id: session, title: await boards.project.title(saved.owner.project_id, session) ?? saved.title };
+  };
+  return {
+    list: async () => runtime.boards.refs().flatMap(ref => runtime.boards.get(ref).nodes.flatMap(node => {
+      const session = ENDED_CELL.includes(node.state) ? undefined : followedOf(node);
+      return session ? [session] : [];
+    })),
+    async find(session) {
+      for (const { ref } of cells(session)) {
+        const owner = boards.owner(ref.id);
+        if (owner?.kind === "conversation") return described(owner.session);
+      }
+      return undefined;
+    },
+    async latest(project_id, plugin_ids) {
+      const found = await boards.project.latest(project_id, plugin_ids);
+      return found === undefined ? undefined : described(found);
+    },
+    follow: (session, on) => inTurn(session, async () => {
+      const ref = await boards.open(on.session_id), id = `external-${session.session_key}`;
+      for (let tries = 0;;) {
+        const board = runtime.boards.get(ref), known = board.nodes.find(node => node.id === id);
+        try {
+          if (!known) await runtime.boards.add({ ref, expectedVersion: board.version, nodes: [{ id, title: on.title, dependsOn: [], onFailure: "block-for-human", assignee: followedRef(session) }] });
+          else if (known.state === "cancelled") await runtime.boards.retry({ ref, expectedVersion: board.version, nodeId: id, note: "Followed again by the person", atMs: Date.now() });
+          break;
+        } catch (error) { if (!RACED.includes((error as { code?: unknown }).code) || ++tries > 3) throw error; }
+      }
+      await move(ref, id, CELL[on.state], `Session of another tool, followed by the person: ${on.state}`);
+    }),
+    report: (session, state) => inTurn(session, async () => {
+      for (const { ref, id } of cells(session)) await move(ref, id, CELL[state], `Session of another tool, followed by the person: ${state}`);
+    }),
+    unfollow: session => inTurn(session, async () => {
+      for (const { ref, id } of cells(session)) await move(ref, id, "cancelled", "No longer followed");
+    }),
+  };
+}

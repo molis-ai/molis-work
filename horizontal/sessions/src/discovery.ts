@@ -288,8 +288,12 @@ export class DiscoveryCoordinator {
   private activeWorkers = 0;
   private closed = false;
   private idleResolvers: Array<() => void> = [];
+  private read: () => void = () => {};
 
   constructor(private readonly store: SessionsStore, private readonly ports: SessionsPorts) {}
+
+  /** Heard after a source was read, in whole or in part. */
+  onRead(listener: () => void): void { this.read = listener; }
 
   isRunning(entryId: ExternalToolId, locationKey: string): boolean {
     return this.running.has(sourceKey(entryId, locationKey));
@@ -377,6 +381,7 @@ export class DiscoveryCoordinator {
       }).finally(() => {
         if (this.running.get(key) === controller) this.running.delete(key);
         this.activeWorkers--;
+        if (!this.closed) this.read();
         this.pump();
         this.notifyIfIdle();
       });

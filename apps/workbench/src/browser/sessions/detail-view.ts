@@ -39,7 +39,7 @@ import {
   type ExternalSessionHandoffReadOutput,
   type ExternalSessionHandoffRefInput,
   type ExternalSessionHandoffSettleInput,
-  type ExternalSessionHandoffView,
+  type ExternalSessionHandoffView,ExternalSessionFollowReadInput,ExternalSessionFollowSetInput,ExternalSessionFollowView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-design-system/session-sources";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
@@ -123,6 +123,8 @@ export const sessionsApi = {
   handoffSettle: (input: ExternalSessionHandoffSettleInput) => post<ExternalSessionHandoffView>("/api/sessions/handoff/settle", input),
   handoffRetry: (input: ExternalSessionHandoffRefInput) => post<ExternalSessionHandoffView>("/api/sessions/handoff/retry", input),
   handoffCancel: (input: ExternalSessionHandoffRefInput) => post<Record<string, never>>("/api/sessions/handoff/cancel", input),
+  follow: (input: ExternalSessionFollowReadInput, signal?: AbortSignal) => query<ExternalSessionFollowView>("/api/sessions/follow", input, signal),
+  followSet: (input: ExternalSessionFollowSetInput) => post<ExternalSessionFollowView>("/api/sessions/follow/set", input),
   /** Who can carry work in this project besides the Assistant, and the Assistant's own way to start one. */
   executors: async (signal?: AbortSignal) => (await req()(endpoint("/api/assistant/executors"), { method: "GET", signal }) as { executors: AssistantExecutorOffer[] }).executors,
   startWork: (input: AssistantSendInput) => post<AssistantSendResult>("/api/assistant/send", input),
@@ -515,10 +517,11 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
       <div class="sessions-control" data-session-bar></div>
       ${iconButton("find", "search", uiText("workbench.sessions.search-in-session"))}
       <details class="sessions-menu"><summary aria-label="${uiText("workbench.sessions.more")}">${icon("more")}</summary><div>
+        <button type="button" data-session-follow disabled>${icon("board")}<span><span data-follow-label>${uiText("workbench.sessions.follow.start")}</span><small></small></span></button>
         ${canOrganize ? `<button type="button" data-session-organize>${icon("note")}${uiText("workbench.sessions.organize-one")}</button>` : ""}
-        <button type="button" data-detail-origin>${uiText("workbench.sessions.origin")}</button>
-        <button type="button" data-detail-change-attr>${uiText("workbench.sessions.change-attribution")}</button>
-        <button type="button" data-sessions-open-scope="tools">${uiText("workbench.sessions.read-scope")}</button>
+        <button type="button" data-detail-origin>${icon("external")}${uiText("workbench.sessions.origin")}</button>
+        <button type="button" data-detail-change-attr>${icon("folder")}${uiText("workbench.sessions.change-attribution")}</button>
+        <button type="button" data-sessions-open-scope="tools">${icon("settings")}${uiText("workbench.sessions.read-scope")}</button>
       </div></details>
     </div>
     <div class="sessions-detail-search"${state.query ? "" : " hidden"}>

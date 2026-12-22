@@ -32,6 +32,7 @@ import {
   ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionControl } from "./control.js";
+import { SessionFollows } from "./follow.js";
 import { SessionHandoffs } from "./handoff.js";
 import { SessionTexts } from "./session-texts.js";
 import { DiscoveryCoordinator } from "./discovery.js";
@@ -73,6 +74,7 @@ export {
   type CodexThreadReadResponse,
   type ExternalSessionSourceAdapter,
   type SessionAttributionSuggester,
+  type SessionBoardPort,
   type SessionCommandResult,
   type SessionControlEvent,
   type SessionControlPort,
@@ -128,6 +130,7 @@ export class SessionsService {
   readonly control: SessionControl;
   readonly handoffs: SessionHandoffs;
   readonly texts: SessionTexts;
+  readonly follows: SessionFollows;
   private readonly stopRevocations: () => void;
   private inOwnScopeWrite = false;
   private closed = false;
@@ -142,6 +145,8 @@ export class SessionsService {
     this.control = new SessionControl(this.store, ports, this.discovery);
     this.handoffs = new SessionHandoffs(this.store, ports, this.control, (input, caller) => this.historyRead(input, caller));
     this.texts = new SessionTexts(this.store, ports, (input, caller) => this.list(input, caller));
+    this.follows = new SessionFollows(this.store, ports, this.control);
+    this.discovery.onRead(() => { void this.follows.recheck(); });
     this.stopRevocations = ports.permissions.onRevoked(event => {
       if (this.closed) return;
       if (event.capability === capability.sessionsRead) {
@@ -168,6 +173,7 @@ export class SessionsService {
         this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
         this.ports.searchChanged();
       }
+      void this.follows.recheck();
     });
     this.discovery.resumeInterrupted();
   }
@@ -177,6 +183,7 @@ export class SessionsService {
     this.closed = true;
     this.stopRevocations();
     this.control.close();
+    this.follows.close();
     this.activeOps.abortAll(new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" }));
     this.discovery.cancelAll();
     this.texts.close();
@@ -193,6 +200,7 @@ export class SessionsService {
   directoriesChanged(): void {
     if (this.closed) return;
     this.discovery.cancelLinkedProjectsJobs();
+    void this.follows.recheck();
     this.ports.searchChanged();
   }
 
@@ -227,10 +235,10 @@ export class SessionsService {
   }
 
   scopeSet(input: ExternalSessionScopeSetInput, caller: SessionsCaller): Promise<ExternalSessionScopeView> {
-    return runScopeSet(input, caller, this.store, this.discovery, this.ports, work => {
+    return this.thenFollows(runScopeSet(input, caller, this.store, this.discovery, this.ports, work => {
       this.inOwnScopeWrite = true;
       try { work(); } finally { this.inOwnScopeWrite = false; }
-    });
+    }));
   }
 
   projectAiReadSet(input: ExternalSessionProjectAiReadSetInput, caller: SessionsCaller): Promise<ExternalSessionProjectAiRead> {
@@ -242,7 +250,7 @@ export class SessionsService {
   }
 
   attributionSet(input: ExternalSessionAttributionInput, caller: SessionsCaller): Promise<ExternalSessionRow> {
-    return runAttributionSet(input, caller, this.store, this.ports);
+    return this.thenFollows(runAttributionSet(input, caller, this.store, this.ports));
   }
 
   async attributionSuggest(
@@ -251,6 +259,13 @@ export class SessionsService {
   ): Promise<ExternalSessionAttributionSuggestOutput> {
     assertPersonalCaller(caller);
     return runAttributionSuggest(input, caller, this.store, this.ports, this.activeOps);
+  }
+
+  /** What is followed has to fit the person's new choice before they are told it holds. */
+  private async thenFollows<T>(change: Promise<T>): Promise<T> {
+    const changed = await change;
+    await this.follows.recheck();
+    return changed;
   }
 
   toolSearch(input: ExternalSessionToolSearchInput, caller: SessionsCaller): Promise<ExternalSessionToolSearchOutput> {

@@ -488,3 +488,30 @@ test("keyboard focus stays in the front drawer and Escape returns to its trigger
     await page.waitFor(`!shown('${drawer}') && document.activeElement===one('${trigger}') && shown('[data-assistant-retract]')`);
   }
 });
+
+test("restoring an archived conversation prunes it from the archive list even if the follow-up works refresh fails", { timeout: 90_000 }, async t => {
+  const setup = await conversations(t);
+  if (!setup) return;
+  const { page, second } = setup;
+  const { waitFor, click, evaluate } = page;
+  await archiveWork(page, second);
+  await click("[data-archives]");
+  await waitFor("one('.conversation-list>button')?.innerText.includes('工作计划')");
+  // Fail GET /api/assistant/works refreshes triggered after restore succeeds (including shell-event refreshes).
+  await evaluate(`(() => {
+    const original = window.fetch;
+    window.__failWorks = true;
+    window.fetch = async (url, init) => {
+      const parsed = new URL(url instanceof Request ? url.url : url, location.href);
+      const method = (init?.method || (url instanceof Request ? url.method : 'GET')).toUpperCase();
+      if (window.__failWorks && method === 'GET' && parsed.pathname.endsWith('/api/assistant/works') && !parsed.searchParams.has('archived')) {
+        return new Response(JSON.stringify({ error: { message: 'works unavailable' } }), { status: 503, headers: { 'content-type': 'application/json' } });
+      }
+      return original(url, init);
+    };
+  })()`);
+  await click(".conversation-list>button");
+  await waitFor("!one('.conversation-list>button') && one('[data-archives]').getAttribute('aria-pressed') === 'true'");
+  await evaluate("window.__failWorks = false");
+  assert.equal((await readWork(page, second)).work.archived, false);
+});

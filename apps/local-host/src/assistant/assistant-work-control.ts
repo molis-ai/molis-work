@@ -163,6 +163,8 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
   const release = ports.continuations.blockStart(work.work_id);
   const deferredCleanups: Array<() => void> = [];
   let deferredReady = false;
+  let holdChange: { previous: StoredWork["continuation_hold"]; written: StoredWork["continuation_hold"] } | undefined;
+  let dispatched = false;
   try {
     const host = await ports.host();
     for (const member of [work, ...children]) assertAssistantSessionSettled(host, member);
@@ -189,12 +191,20 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     ports.continuations.invalidateInput(work.work_id);
     // A stop also takes back the step held for the person's yes (PWA-156): nothing asks any more.
     if (control.kind === "stop" && work.step_gate) ports.store.update(ports.actorId, work.work_id, null, { step_gate: undefined }, false);
-    if (running || wait?.wait) ports.store.update(ports.actorId, work.work_id, null, { continuation_hold: control.kind === "resume" ? undefined : control.kind === "pause" ? "paused" : "stopped" }, false);
+    if (running || wait?.wait) {
+      const previous = ports.store.get(ports.actorId, work.work_id).continuation_hold;
+      const written = control.kind === "resume" ? undefined : control.kind === "pause" ? "paused" : "stopped";
+      ports.store.update(ports.actorId, work.work_id, null, { continuation_hold: written }, false);
+      if (previous !== written) holdChange = { previous, written };
+    }
     if (control.kind === "stop") {
       await ports.delegations.hold(work, effect);
       await effect.beforeEffect(); effect.assertCurrent();
       if (work.session_id && !control.keep_connections) ports.cancelSetups?.(work.session_id);
-      if (wait?.wait) await ports.continuations.withdraw(work, "The user stopped this work", effect);
+      if (wait?.wait) {
+        await ports.continuations.withdraw(work, "The user stopped this work", effect);
+        dispatched = true;
+      }
     }
     let deferredPending = 0;
     let finishTriggered = false;
@@ -205,9 +215,9 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
         void finish?.(false).catch(() => undefined);
       }
     };
-    const stopForControl = async (runRef: { session_id: string; run_id: string }, runControl: AgentActionReviewControl) => {
+    const stopForControl = async (runRef: { session_id: string; run_id: string }, runControl: AgentActionReviewControl, markDispatched = false) => {
       if (closeForDeletion) {
-        await stopOriginalRun(host.adapter(RUNTIME), runRef, runControl);
+        await stopOriginalRunWithSettlement(host.adapter(RUNTIME), runRef, runControl, markDispatched ? { onSending: () => { dispatched = true; } } : {});
         return;
       }
       deferredPending += 1;
@@ -215,6 +225,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       try {
         const settled = await stopOriginalRunWithSettlement(host.adapter(RUNTIME), runRef, runControl, {
           deferRunningSettlement: true,
+          ...(markDispatched ? { onSending: () => { dispatched = true; } } : {}),
           onSettled: onDeferredRunSettled,
           onDispose: dispose => { deferredCleanups.push(dispose); },
         });
@@ -224,18 +235,24 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       }
     };
     if (running) {
-      if (control.kind === "stop" && ending) await stopForControl(latest.ref, effect);
+      if (control.kind === "stop" && ending) await stopForControl(latest.ref, effect, true);
       else {
         await effect.beforeEffect(); effect.assertCurrent();
         const adapter = host.adapter(RUNTIME);
-        try { await adapter.control(latest.ref, { kind: control.kind }); }
+        try {
+          if (control.kind === "stop") dispatched = true;
+          await adapter.control(latest.ref, { kind: control.kind });
+          dispatched = true;
+        }
         catch (error) {
           // Pause can arrive after the final answer. Only this same run's completion resolves that race.
           if (control.kind !== "pause" || !(error instanceof ActionError) || error.code !== "agent.control_failed") throw error;
           if ((await adapter.read(latest.ref)).phase !== "completed") throw error;
+          dispatched = true;
         }
       }
       if (control.kind === "stop") host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
+      dispatched = true;
     }
     for (const { child, plugin, run, wait: childWait } of activeChildren) {
       if (plugin) {
@@ -263,6 +280,16 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       await finish?.();
     }
     if (control.kind === "resume") ports.continuations.attach();
+  } catch (error) {
+    if (holdChange && !dispatched) {
+      try {
+        const current = ports.store.get(ports.actorId, work.work_id);
+        if (current.continuation_hold === holdChange.written) {
+          ports.store.update(ports.actorId, work.work_id, current.revision, { continuation_hold: holdChange.previous }, false);
+        }
+      } catch { /* Work disappeared or concurrently updated; preserve the original control failure. */ }
+    }
+    throw error;
   } finally {
     if (!deferredReady) {
       for (const dispose of deferredCleanups) dispose();

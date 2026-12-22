@@ -23,7 +23,7 @@ import { childContext, childNavigation } from "./navigation.js";
 import { childModal } from "./over-frame.js";
 import { childPackageInstall } from "./package-install.js";
 import { childToolbarActions } from "./parent-shell.js";
-import { childIntake, childMaterialsPicker, childSkillPicks, childWorkspaces } from "./pickers.js";
+import { childIntake, childNew, childMaterialsPicker, childSkillPicks, childWorkspaces } from "./pickers.js";
 import { createSvgIcon, safeBridgeKey } from "./port-rpc.js";
 import { childProjectReview } from "./review-permission.js";
 import { childReviews } from "./review-slots.js";
@@ -325,7 +325,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const bridgeEvents = new Set(config.bridge?.events ?? []);
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
   childComposer(port, scope, config.bar, credentials.take);
-  childIntake(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
+  childIntake(port, scope, credentials.take); childNew(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
   childContext(port, scope, root); ui.surfaceFocus({ surfaceOnly: true });
   globalThis.EventSource = pageEventSource(scope, config.origin);
   const copyText = childCopy(port, scope, credentials.take);

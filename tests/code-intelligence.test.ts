@@ -53,6 +53,9 @@ test("A4-1 语言服务器：配置写错了就拒，不静默跳过", () => {
   assert.throws(() => languageServersFrom({ servers: [{ command: "x", extensions: [] }] }), /extensions/);
   assert.throws(() => languageServersFrom({ servers: [{ command: "x", extensions: ["ts"] }] }), /extensions/);
   assert.throws(() => languageServersFrom({ servers: [{ command: "x", extensions: [".ts"], args: ["a", 1] }] }), /args/);
+  // The person's own settings file may list as many servers and extensions as they use.
+  const extensions = Array.from({ length: 17 }, (_, at) => `.ext${at}`);
+  assert.equal(languageServersFrom({ servers: Array.from({ length: 33 }, () => ({ command: "srv", extensions })) }).length, 33);
   const parsed = languageServersFrom({ servers: [{ command: "srv", extensions: [".TS"], args: ["--stdio"] }] });
   assert.deepEqual(parsed, [{ command: "srv", extensions: [".ts"], args: ["--stdio"] }]);
 });
@@ -321,11 +324,11 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     if (parentStep > 1) lookups.push(JSON.stringify(body.messages.at(-1)));
     if (parentStep === 1) return callTool(symbolTool, { path: "src/b.py" }, "no-server");
     if (parentStep === 2) return callTool(symbolTool, { path: "src/missing.ts" }, "missing-file");
-    if (parentStep === 3) return callTool(symbolTool, { path: "src/a.ts", symbol: "x".repeat(201) }, "long-name");
-    if (parentStep === 4) return callTool(symbolTool, { path: "src/a.ts", symbol: "notInFile" }, "absent-symbol");
-    if (parentStep === 5) return callTool(symbolTool, { path: "src/a.ts" }, "symbol-list");
-    if (parentStep === 6) return callTool(symbolTool, { path: "src/a.ts", symbol: "greet" }, "parent-sym-1");
-    if (parentStep === 7) {
+    // A long name is looked up like any other (decision 91): it is only absent from this file.
+    if (parentStep === 3) return callTool(symbolTool, { path: "src/a.ts", symbol: "notInFile".repeat(30) }, "absent-symbol");
+    if (parentStep === 4) return callTool(symbolTool, { path: "src/a.ts" }, "symbol-list");
+    if (parentStep === 5) return callTool(symbolTool, { path: "src/a.ts", symbol: "greet" }, "parent-sym-1");
+    if (parentStep === 6) {
       parentSymbolResult = JSON.stringify(body.messages);
       const readerRef = offeredChild(body.system, tools => !tools.includes("run-command"));
       assert.ok(readerRef, "coding-reader character ref is published in system prompt");
@@ -381,7 +384,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     const uses = prompts.uses("system:agent-host/tool.symbol-page");
     assert.equal(uses.length, 1, "only the coordinator saw the paging extension");
     assert.ok(symbolDescription.endsWith(prompts.inForce("system:agent-host", "tool.symbol-page").body));
-    for (const [index, suffix] of ["no-server", "no-file", "name", "none", "list", "locations"].entries()) {
+    for (const [index, suffix] of ["no-server", "no-file", "none", "list", "locations"].entries()) {
       const id = `tool.symbol.${suffix}`;
       const key = `system:agent-host/${id}`;
       assert.equal(prompts.uses(key).length, 1, `the actual parent saw ${key} once`);
@@ -390,8 +393,8 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
       assert.ok(!response.includes(home.root));
     }
     assert.ok(lookups[0]!.includes(".py"));
-    assert.ok(lookups[3]!.includes("notInFile"));
-    assert.ok(lookups[5]!.includes("src/a.ts:3:10"));
+    assert.ok(lookups[2]!.includes("notInFile".repeat(30)));
+    assert.ok(lookups[4]!.includes("src/a.ts:3:10"));
     assert.equal(prompts.uses("system:agent-host/tool.symbol.outside").length, 0);
   } finally {
     delete process.env.FAKE_LSP_LOG;

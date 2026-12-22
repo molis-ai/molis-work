@@ -24,7 +24,7 @@ import {
   pageToolbarActions, readShellPluginTitles, readStoredPrefix, relayFrameEvents,
   sanitizeFrameToastOptions, saveSetting, subjectSurfaces, surfaceBridgeConfig, trustedMount, writeFrameStorage,
 } from "./parent-shell.js";
-import { pageComposerSourcePicker, pageIntake, pageMaterialsPicker, pageSkillPicks, pageWorkspaces } from "./pickers.js";
+import { pageComposerSourcePicker, pageIntake, pageNew, pageMaterialsPicker, pageSkillPicks, pageWorkspaces } from "./pickers.js";
 import { focusPaneOf } from "./port-rpc.js";
 import { pageProjectReview, pageReviews } from "./review-permission.js";
 import { pagePlacement, pageSurfaceSlots } from "./surface-slot-parent.js";
@@ -126,7 +126,7 @@ interface MessageRouterDeps {
     contextMessage: ReturnType<typeof frameContext>; characterRun: ReturnType<typeof pageCharacterRun>;
     toolbar: ReturnType<typeof pageToolbarActions>; drafts: ReturnType<typeof pageDrafts>;
     navigation: ReturnType<typeof pageNavigation>; pageMessage: ReturnType<typeof pageMessages>;
-    interactionGate: ReturnType<typeof createFrameInteractionGate>; makeIntake: ReturnType<typeof pageIntake>;
+    interactionGate: ReturnType<typeof createFrameInteractionGate>; makeIntake: ReturnType<typeof pageIntake>; makeNew: ReturnType<typeof pageNew>;
     placement: ReturnType<typeof pagePlacement>; presentation: ReturnType<typeof pagePresentation>;
     embed: ReturnType<typeof pageEmbeds>; workspaces: ReturnType<typeof pageWorkspaces>;
     modal: ReturnType<typeof pageModal>; reviews: ReturnType<typeof pageReviews>; network: ReturnType<typeof pageNetwork>;
@@ -234,6 +234,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
       void work.then(() => d.draftWork.delete(work), () => d.draftWork.delete(work)); return;
     }
     if (message.type === "context-intake") { h.makeIntake(message); return; }
+    if (message.type === "context-new") { h.makeNew(message); return; }
     if (message.type === "presentation") { h.presentation(message); return; }
     if (message.type.startsWith("transfer-")) { h.transfer(message); return; }
     if (message.type === "modal") { h.modal.report(message.open); return; }
@@ -352,7 +353,7 @@ function createFrameHandlers(ctx: {
   const pageMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root, frame);
   scope.own(pageMessage.endAll);
   const interactionGate = createFrameInteractionGate({ frame, port, scope });
-  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume);
+  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume), makeNew = pageNew(port, scope, frame, root, pack.plugin_id, interactionGate.consume);
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
   const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, ctx.placeKey, host.mountObject);
@@ -388,7 +389,7 @@ function createFrameHandlers(ctx: {
   return {
     setChildSubscribed(active: boolean) { childSubscribed = active; updateSubscription(); },
     handlers: {
-      contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, makeIntake, placement,
+      contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, makeIntake, makeNew, placement,
       presentation, embed, workspaces, modal, reviews, network, surfaceSlot, returns, connectionNeed, packageInstall, refresh,
       connectionSlot, pickFile, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
       frameAssetsConsumer, projectReview, tasks, transfer, terminal, requests, pasteDialog,

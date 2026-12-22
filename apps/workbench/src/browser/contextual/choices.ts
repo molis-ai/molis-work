@@ -17,6 +17,7 @@ import {
 } from "./api.js";
 import { tell, type Bar, type Bus, type Landing } from "./bus.js";
 import { cardTarget } from "./card-target.js";
+import { loadMake, type MadeReport, type MakeRect } from "./make-loader.js";
 
 type Entry = Pick<ContextualCandidate, "key" | "title"> & { hint?: string; intake_id?: string };
 interface CardAction { label: string; primary?: boolean; run(): Promise<void> }
@@ -60,35 +61,8 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
         await suggest(focus, candidate, out.draft);
         return;
       }
-      // Placement is mounted by the shell immediately after the context toolbar.
-      const place = (globalThis as typeof globalThis & { molisPlacement: Placement }).molisPlacement;
-      const title = out.draft.summary || "", actions: CardAction[] = [];
-      const subject = out.subject;
-      if (subject) actions.push({
-        label: globalThis.t.text("common.control.open"), primary: true,
-        async run() {
-          const view = await place.describe({ ...subject, project_id: document.body.dataset.projectId }, true);
-          if (view.open) place.openObject(view.open);
-        },
-      });
-      let undoToken = out.undo_token;
-      if (undoToken) actions.push({
-        label: globalThis.t.text("workbench.context-bus.undo"),
-        async run() {
-          const token = undoToken;
-          undoToken = undefined;
-          if (!token) return;
-          try {
-            await api.undo(token);
-            made.delete(id);
-            place.card(globalThis.t.text("workbench.context-bus.undone"), title, [], "done");
-          } catch (reason) {
-            place.card(globalThis.t.text("workbench.context-bus.could-not-undo"), reason, [], "error");
-          }
-        },
-      });
-      place.card(globalThis.t.text("workbench.context-bus.done-verb", { verb: candidate.title || out.draft.title }),
-        title, actions, "done", undoToken ? () => { if (undoToken) void api.dismissUndo(undoToken); } : undefined);
+      finished({ title: globalThis.t.text("workbench.context-bus.done-verb", { verb: candidate.title || out.draft.title }),
+        detail: out.draft.summary || "", made: [{ subject: out.subject, undo_token: out.undo_token }] }, () => made.delete(id));
     } catch (reason) {
       made.delete(id);
       error(reason);
@@ -96,7 +70,61 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
       held.busy = false;
     }
   }
-  return { create, suggest };
+  /** Says what was made or added, with the way to it, back from it and to somewhere else. */
+  function finished(report: MadeReport, undone?: () => void) {
+    // Placement is mounted by the shell immediately after the context toolbar.
+    const place = (globalThis as typeof globalThis & { molisPlacement: Placement }).molisPlacement;
+    const { title, detail, elsewhere } = report, actions: CardAction[] = [];
+    const subject = report.made.length === 1 ? report.made[0]!.subject : undefined;
+    if (subject) actions.push({
+      label: globalThis.t.text("common.control.open"), primary: true,
+      async run() {
+        const view = await place.describe({ ...subject, project_id: document.body.dataset.projectId }, true);
+        if (view.open) place.openObject(view.open);
+      },
+    });
+    let tokens = report.made.flatMap(one => one.undo_token ?? []);
+    if (tokens.length && tokens.length === report.made.length) actions.push({
+      label: globalThis.t.text("workbench.context-bus.undo"),
+      async run() {
+        const held = tokens;
+        tokens = [];
+        if (!held.length) return;
+        // Each is taken back by itself: one that has been changed since stays, and the card says it could not be.
+        const kept: unknown[] = [];
+        for (const token of held) await api.undo(token).catch(reason => { kept.push(reason); });
+        undone?.();
+        if (kept.length) place.card(globalThis.t.text("workbench.context-bus.could-not-undo"), kept[0], [], "error");
+        else place.card(globalThis.t.text("workbench.context-bus.undone"), detail, [], "done");
+      },
+    });
+    // The new panel takes the undo with it: what was made is taken back only once it has been made somewhere else.
+    if (elsewhere) actions.push({ label: globalThis.t.text("workbench.make.move"), async run() { tokens = []; elsewhere(() => finished(report, undone)); } });
+    place.card(title, detail, actions, "done", tokens.length ? () => { for (const token of tokens) void api.dismissUndo(token); } : undefined);
+  }
+
+  function failed(title: string, why: unknown) {
+    (globalThis as typeof globalThis & { molisPlacement: Placement }).molisPlacement.card(title, why, [], "error");
+  }
+
+  /** 「建」: opens from the words in hand; the panel is fetched the first time. */
+  function make(focus: SurfaceFocus, key: string, element: Element | null | undefined, closed: (put_away: boolean) => void) {
+    const selection = getSelection(), range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0).cloneRange() : undefined;
+    const held = document.activeElement;
+    const rect = (): MakeRect | null => {
+      const at = range?.startContainer.isConnected ? range.getBoundingClientRect() : focus.screen?.rect;
+      return at && (at.right > at.left || at.bottom > at.top) ? at : element?.isConnected ? element.getBoundingClientRect() : null;
+    };
+    void loadMake().then(client => client.open({ api, rect, done: finished, failed, from: { focus, key, ...landing.forFocus(focus) }, back(to) {
+      closed(to === "selection");
+      if (!to) return;
+      if (held instanceof HTMLElement && held.isConnected) held.focus({ preventScroll: true });
+      if (to !== "selection" || !range?.startContainer.isConnected) return;
+      const now = getSelection();
+      now?.removeAllRanges(); now?.addRange(range);
+    } }), reason => { closed(true); error(reason); });
+  }
+  return { create, suggest, make, finished, failed };
 }
 
 export type Cards = ReturnType<typeof createCards>;
@@ -116,7 +144,9 @@ export function createChoices(host: ContextHost, api: ContextApi, bus: Bus, bar:
     bus.remember(candidate.key);
     // Attach and intake may also be records, but their owners handle preview and confirmation.
     if (candidate.origin === "attach") void landing.choose(focus, candidate);
-    else if (candidate.origin === "intake") void cards.create(focus, candidate);
+    // A proposal is confirmed on the Assistant's card; anything else is shown, changed and made where the person is.
+    else if (candidate.origin === "intake" && candidate.always_card) void cards.create(focus, candidate);
+    else if (candidate.origin === "intake") { bar.stepAside(); cards.make(focus, candidate.key, source?.element, bar.stepBack); }
     else if (candidate.action.capability_id === "search.query" && host.openSearch) {
       void prepare(focus, candidate.key, pane).then(offer => host.openSearch?.((offer.input as { query?: string })?.query)).catch(error);
     } else if (candidate.apply === "record") {
@@ -235,6 +265,29 @@ export function listenToStarters(
       return;
     }
     choices.chooseObject(last.focus, candidate);
+  });
+}
+
+/** A plugin page's 「说一句就建」 (`data-context-new`): the sentence is written in the platform's panel, over the page. */
+export function listenToNew(api: ContextApi, cards: Cards, error: ShowError) {
+  document.addEventListener("molis:context-new", event => {
+    const detail = (event as CustomEvent<{ intake_id: string; plugin_id?: string; text?: string; rect?: MakeRect; made?: () => void }>).detail;
+    const control = event.target instanceof Element ? event.target : null;
+    // A plugin's frame is named by the page that mounted it; a page of the platform's own by its surface.
+    const plugin_id = detail?.plugin_id ?? control?.closest("[data-work-surface]")?.getAttribute("data-work-surface"), intake_id = detail?.intake_id;
+    if (!control || !plugin_id || typeof intake_id !== "string" || !intake_id) return;
+    const held = document.activeElement;
+    void loadMake().then(client => client.open({ api, from: { plugin_id, intake_id, text: String(detail.text || "") },
+      rect: () => detail.rect ?? (control.isConnected ? control.getBoundingClientRect() : null),
+      back: to => { if (to && held instanceof HTMLElement && held.isConnected) held.focus({ preventScroll: true }); },
+      failed: cards.failed, done: report => { detail.made?.(); cards.finished(report); } }), error);
+  });
+  document.addEventListener("click", event => {
+    const control = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-context-new]") : null;
+    if (!control || control.disabled || event.defaultPrevented) return;
+    event.preventDefault();
+    control.dispatchEvent(new CustomEvent("molis:context-new", { bubbles: true, detail: { intake_id: control.dataset.contextNew, text: control.dataset.contextText,
+      made: () => control.dispatchEvent(new CustomEvent("molis:context-made", { bubbles: true })) } }));
   });
 }
 

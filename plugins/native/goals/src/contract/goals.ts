@@ -524,7 +524,6 @@ export {
   goalIntentSourceKinds,
   goalEventConcernActions,
   goalEventConcernStatuses,
-  GOAL_CONCERN_CITED_SUBJECT_LIMIT,
   goalEventDecisionEffectKinds,
   goalEventDecisionPurposes,
   goalEventDecisionRequestStatuses,

@@ -9,7 +9,7 @@ import {
   ASSISTANT_FORMS, type AssistantForm, type ContextualCandidate, type ContextualJudgment, type ContextualLayoutPlan, type SurfaceFocus,
   type SurfaceLanding, type SurfacePlace,
 } from "@molis-ai/molis-work-contracts/services/contextual";
-import { subjectOfferChoices } from "./subject-offer-choices.js";
+import { subjectOfferChoices } from "@molis-ai/molis-work-kernel";
 
 /**
  * Pure logic of context-driven interaction (specs/archive/contextual-interaction §3.4, §5): which declared actions fit what the
@@ -28,7 +28,7 @@ export const CONTEXTUAL_THRESHOLDS = {
 
 const INTENT_ORDER: readonly FragmentIntent[] = FRAGMENT_INTENTS.map(intent => intent.id);
 
-/** Fixed identity that fits Jev's 64-character option key; titles and the fragment itself are not identity. */
+/** Fixed identity that fits a judgment's 64-character option key; titles and the fragment itself are not identity. */
 export function fragmentCandidateKey(source: { provider_id: string; capability_id: string }, choice: FragmentOfferChoice): string {
   return "frag." + createHash("sha256").update(JSON.stringify([source.provider_id, source.capability_id,
     choice.offer_id, choice.action.capability_id])).digest("hex").slice(0, 58);
@@ -220,7 +220,10 @@ const FORMS: Record<AssistantForm, OwnedPrompt> = {
   preview: rule("preview", "Show a preview when the most likely action changes content."),
   compare: rule("compare", "Show selected passages or objects side by side when a comparison is useful."),
 };
-export const CONTEXTUAL_RULES = [PASSAGE, PASSAGES, WORD, ...Object.values(HINTS), ...Object.values(FORMS)];
+/** The answer of a model that picks one option: nothing stands out, so the row keeps its rule order and nothing is emphasised. */
+export const UNSURE_KEY = "none";
+export const UNSURE_OPTION = rule("unsure", "None of these actions clearly stands out for this content.");
+export const CONTEXTUAL_RULES = [PASSAGE, PASSAGES, WORD, UNSURE_OPTION, ...Object.values(HINTS), ...Object.values(FORMS)];
 
 export function judgmentFraming(focus?: SurfaceFocus) {
   const opening = (focus?.targets.length ?? 1) > 1 ? PASSAGES : PASSAGE;
@@ -233,8 +236,10 @@ export interface JudgmentWording {
   readonly surface: string;
 }
 
-/** Jev asks two questions in a single request. Plain display titles and third-party prose do not become criteria. */
-export function judgmentQuestions(candidates: readonly ContextualCandidate[], focus: SurfaceFocus | undefined, wording: JudgmentWording): Record<string, unknown> {
+export type JudgmentQuestions = Readonly<Record<"next" | "surface", { readonly type: "choice"; readonly instructions: string; readonly criteria: Readonly<Record<string, string>> }>>;
+
+/** Two questions in a single request. Plain display titles and third-party prose do not become criteria. */
+export function judgmentQuestions(candidates: readonly ContextualCandidate[], focus: SurfaceFocus | undefined, wording: JudgmentWording): JudgmentQuestions {
   const { opening, hint, forms } = judgmentFraming(focus);
   return {
     next: {
@@ -256,14 +261,15 @@ function probabilities(answer: Record<string, unknown>, allowed: ReadonlySet<str
   return out;
 }
 
-/** Read a SystemOne answer body. Keys outside the offered set are dropped: the model cannot invent an action. */
-export function readContextualJudgment(body: unknown, candidates: readonly ContextualCandidate[], basis: ContextualJudgment["basis"], latency_ms: number, model?: string): ContextualJudgment {
+/** Read an answer body. Keys outside the offered set are dropped: the model cannot invent an action. `null` when nothing usable was answered. */
+export function readContextualJudgment(body: unknown, candidates: readonly ContextualCandidate[], latency_ms: number, model?: string): ContextualJudgment | null {
   const answers = record(record(body).answers);
   const keys = new Set(candidates.filter(candidate => candidate.available).map(candidate => candidate.key));
   const intents = new Set<string>(INTENT_ORDER);
   const next = record(answers.next), intent = record(answers.intent), surface = record(answers.surface);
   const form = typeof surface.choice === "string" && (ASSISTANT_FORMS as readonly string[]).includes(surface.choice) ? surface.choice as AssistantForm : "none";
   const nextProbabilities = probabilities(next, keys);
+  if (!Object.keys(nextProbabilities).length && next.choice !== UNSURE_KEY) return null;
   // Intents follow `next` by each candidate's declared intent unless answered directly, so the two cannot disagree.
   let intentProbabilities = probabilities(intent, intents);
   if (!Object.keys(intentProbabilities).length) {
@@ -276,7 +282,7 @@ export function readContextualJudgment(body: unknown, candidates: readonly Conte
   }
   const surfaceProbabilities = probabilities(surface, new Set(ASSISTANT_FORMS));
   return {
-    basis, next: nextProbabilities, intent: intentProbabilities, surface: form,
+    next: nextProbabilities, intent: intentProbabilities, surface: form,
     surface_probability: surfaceProbabilities[form] ?? (form === "none" ? null : 1),
     confidence: typeof next.confidence === "number" ? next.confidence : null,
     latency_ms, ...(model || typeof record(body).model === "string" ? { model: model ?? String(record(body).model) } : {}),
@@ -303,7 +309,7 @@ export function planContextualLayout(input: PlanInput): ContextualLayoutPlan {
   const judged = input.judgment && Object.keys(input.judgment.next).length ? input.judgment : null;
   const everything = input.candidates.filter(candidate => candidate.available && candidate.scope !== "object");
   const passage = PASSAGE_GRANULARITIES.has(input.focus.granularity);
-  // Rules alone give no slot to a destination that always needs a card (a proposal, a batch): the judgment may name it, or for a passage the person asks from 更多.
+  // Rules alone give no slot to a destination that always needs a card (a proposal): the judgment may name it, or for a passage the person asks from 更多.
   // For a passage they also leave out the entry of the plugin the passage is in when another plugin has one: that one is already a click away there.
   const away = !judged && passage && everything.some(candidate => candidate.origin === "intake" && !candidate.own && !candidate.always_card);
   const available = judged ? everything : everything.filter(candidate => !candidate.always_card && !(away && candidate.own));
@@ -322,16 +328,19 @@ export function planContextualLayout(input: PlanInput): ContextualLayoutPlan {
   if (destination) primary.splice(Math.min(primary.length, 2), primary.length >= 3 ? 1 : 0, destination);
   const pinned = new Set(input.pinned ?? []);
   // Slots are kept only within one context: a new selection is a new row, and nothing there is under the pointer.
-  if (input.previous && input.previous.context_id === input.focus.context_id) {
-    input.previous.primary.forEach((key, index) => {
-      if (!pinned.has(key) || !order.has(key) || index >= 3) return;
-      const at = primary.indexOf(key);
-      if (at === index) return;
-      if (at >= 0) primary.splice(at, 1);
-      else primary.pop();
-      primary.splice(index, 0, key);
-    });
-  }
+  const shown = input.previous?.context_id === input.focus.context_id ? input.previous.primary.slice(0, 3) : [];
+  const staying = new Set(shown.filter(key => order.has(key) && (judged || pinned.has(key))));
+  // A judgment may take seconds, and by then the person is reading the row (119-1): nothing on it moves. What the judgment picked is
+  // emphasised where it stands; when the rules had left it out, it takes the last slot that is not under the pointer.
+  if (judged && shown.length === 3 && !staying.has(ranked[0]!)) staying.delete(shown.filter(key => !pinned.has(key)).at(-1)!);
+  shown.forEach((key, index) => {
+    if (!staying.has(key)) return;
+    const at = primary.indexOf(key);
+    if (at === index) return;
+    if (at >= 0) primary.splice(at, 1);
+    else if (primary.length >= 3) primary.pop();
+    primary.splice(index, 0, key);
+  });
   const top = judged ? primary.find(key => key === ranked[0]) : undefined;
   const emphasis = judged && top && (judged.next[top] ?? 0) >= CONTEXTUAL_THRESHOLDS.emphasis && (judged.confidence ?? 1) >= CONTEXTUAL_THRESHOLDS.confidence ? top : null;
 
@@ -377,7 +386,7 @@ export const MAX_JUDGED_DESTINATIONS = 8;
 
 export const isDestination = (candidate: Pick<ContextualCandidate, "origin">): boolean => candidate.origin === "intake" || candidate.origin === "attach";
 
-/** Fixed identity that fits Jev's 64-character option key; the words and the landing are not identity. */
+/** Fixed identity that fits a judgment's 64-character option key; the words and the landing are not identity. */
 function destinationKey(kind: "intake" | "attach", view: ActionView, id: string): string {
   return `${kind}.` + createHash("sha256").update(JSON.stringify([view.provider.provider_id, view.capability_id, id])).digest("hex").slice(0, 57);
 }
@@ -396,11 +405,11 @@ function candidateAvailability(state: ActionAvailability, effect: EffectClass): 
     : { available: true };
 }
 
-function candidateOf(kind: "intake" | "attach", view: ActionView, declared: { title: string; verb: string; describe: string; effect?: "creates" | "proposes"; multiple?: boolean }, id: string, own: boolean, position?: SurfaceLanding["position"]): ContextualCandidate {
+function candidateOf(kind: "intake" | "attach", view: ActionView, declared: { title: string; verb: string; describe: string; effect?: "creates" | "proposes" }, id: string, own: boolean, position?: SurfaceLanding["position"]): ContextualCandidate {
   const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   return { key: destinationKey(kind, view, id), offer_id: id, title: declared.verb, intent: "capture", apply: "record", hint: declared.describe,
     source: reference, action: reference, provider_title: view.provider.title, ...candidateAvailability(view.availability, view.action.effect),
-    origin: kind, ...(position ? { position } : {}), ...(declared.effect === "proposes" || declared.multiple ? { always_card: true as const } : {}), ...(own ? { own: true as const } : {}) };
+    origin: kind, ...(position ? { position } : {}), ...(declared.effect === "proposes" ? { always_card: true as const } : {}), ...(own ? { own: true as const } : {}) };
 }
 
 /**

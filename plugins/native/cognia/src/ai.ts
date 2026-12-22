@@ -1,6 +1,7 @@
 import { ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginHostServices, PluginModelAvailability, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { randomUUID } from "node:crypto";
 import type { DraftInput } from "./actions.js";
 import type { CogniaStores } from "./store.js";
@@ -14,6 +15,8 @@ const ANSWER_OUTPUT: PluginModelSchemaOutput = { name: "cognia_answer", schema: 
 const PICK_OUTPUT: PluginModelSchemaOutput = { name: "cognia_pick", schema: {
   type: "object", additionalProperties: false, required: ["labels"], properties: { labels: { type: "array", items: text } },
 } };
+/** A draft the model left untitled is named after its materials, no longer than a title reads. The person can rename it. */
+const TITLE_CHARS = 200;
 type Answer = { title: string; body: string; cited: string[] };
 export const COGNIA_MODEL_REQUIRED = {
   available: false, code: "actions.model_required", reason: "Cognia needs a text model", text_key: "common.error.model-required",
@@ -59,7 +62,7 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
     flags.json_invalid = true;
     answer = { title: "", body: reply.text, cited: [] };
   }
-  const title = answer.title.trim() || question || materials.map(m => m.title).join(" / ");
+  const title = answer.title.trim() || question || cutWithEllipsis(materials.map(m => m.title).join(" / "), TITLE_CHARS);
   const cited = new Set(answer.cited);
   const references = sources.filter(source => cited.has(source.label));
   const domain_id = materials.every(m => m.domain_id === materials[0]!.domain_id) ? materials[0]!.domain_id : null;

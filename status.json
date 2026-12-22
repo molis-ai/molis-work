@@ -1,11 +1,11 @@
 {
   "revision": "11e9dec50294aea18b81de075a24b2de9137a0cf",
-  "generatedAt": "2026-12-22T08:36:24Z",
+  "generatedAt": "2026-12-22T08:45:20Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 2,
-    "ready": 12,
+    "active": 5,
+    "next": 3,
+    "ready": 11,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -13,17 +13,18 @@
   "groups": {
     "active": [
       "115-2",
+      "115-6",
       "119-2",
       "125-4",
       "133-1"
     ],
     "next": [
       "115-2A",
+      "117-10",
       "119-4"
     ],
     "ready": [
       "62-4B-2",
-      "115-6",
       "116-2",
       "117-3",
       "118-2",
@@ -6584,15 +6585,19 @@
       "batch": "115",
       "title": "接手和转交外部 AI 工具会话",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3703"
+      ],
+      "openPrs": [
+        "3703"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3703 lane/115-6-external-session-control",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7765,7 +7770,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 115-6",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

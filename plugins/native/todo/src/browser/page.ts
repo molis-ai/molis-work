@@ -173,6 +173,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   };
   const timeLabel = (iso: string) => { const at = new Date(iso); return `${dayLabel(isoDay(at))} ${pad(at.getHours())}:${pad(at.getMinutes())}`; };
   const showNote = (text: string, options: NoteOptions = {}) => {
+    if (!host.scope.alive) return;
     if (options.failure && isAbort(options.failure.error)) return;
     clearTimeout(state.noteTimer);
     state.noteTimer = 0;
@@ -185,7 +186,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     state.noteView = options.view || null;
     el.viewButton.hidden = !state.noteView;
     if (text && !options.failure) {
-      state.noteTimer = window.setTimeout(() => { state.noteTimer = 0; el.note.hidden = true; state.undo = null; state.noteView = null; }, options.undo ? 12000 : 4000);
+      state.noteTimer = window.setTimeout(() => { state.noteTimer = 0; if (!host.scope.alive) return; el.note.hidden = true; state.undo = null; state.noteView = null; }, options.undo ? 12000 : 4000);
     }
   };
   host.scope.own(() => { clearTimeout(state.noteTimer); state.noteTimer = 0; clearTimeout(state.saveTimer); state.saveTimer = 0; });
@@ -196,7 +197,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     $("[data-todo-reload-here]").hidden = true;
   };
   const detailFailure = (error: unknown, reload = false) => {
-    if (isAbort(error)) return;
+    if (!host.scope.alive || isAbort(error)) return;
     el.detailNote.hidden = false;
     el.detailNote.classList.add("is-error");
     $("[data-todo-reload-here]").hidden = !reload;
@@ -233,7 +234,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   };
   const page = {
     host, readText: uiText.text, el, state, request, $, projectId, dayDiff, dayLabel, timeLabel, showNote, detailHint, detailFailure, ask,
-    showFailure(error, fallback = uiText.text("todo.error.request"), steps) { if (!isAbort(error)) page.showNote(fallback, { failure: { error, steps } }); },
+    showFailure(error, fallback = uiText.text("todo.error.request"), steps) { if (!host.scope.alive || isAbort(error)) return; page.showNote(fallback, { failure: { error, steps } }); },
     tellAssistant, publishContext, post: <T,>(item: TodoItem, tail: string, body?: Record<string, unknown>) => request<T>("POST", `/items/${encodeURIComponent(item.id)}${tail}`, { ...body }),
     candidateOf, statusName: (status: string) => STATUS_KEYS[status] ? uiText.text(STATUS_KEYS[status]!) : status,
     field: (name: string) => $<HTMLInputElement | HTMLTextAreaElement>(`[data-todo-field="${name}"]`),

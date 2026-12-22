@@ -413,7 +413,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
     root: bench, pluginId: "todo", projectId: () => "proj-1", projectTitle: () => "Proj",
     route: (p: string) => p, pluginRoute: (p: string) => p, readRefusal: () => null,
     confirmBox: async () => true, surfaceFor: () => null, invokeAction: async () => ({}),
-    scope: { signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
+    scope: { get alive() { return !controller.signal.aborted; }, signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
     onRefresh: () => () => {}, onOpenRecord: () => () => {},
   };
   const page = todoBrowser.todoPage(host, bench);
@@ -752,4 +752,94 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
     assert.equal(s.batchBar.hidden, true);
     assert.equal(s.row1.focused, 1, "Clear button click on Todo batch bar restores focus to first picked row");
   }
+});
+
+test("P2-7c Todo showNote, detailFailure, and showFailure are no-ops once host.scope.alive is false", () => {
+  const script = buildSync({
+    stdin: { contents: 'export { todoPage } from "./page.ts";', resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
+    bundle: true, platform: "browser", format: "iife", globalName: "todoPageMod", write: false,
+  }).outputFiles[0]!.text;
+  const word = pageText("zh", "todo");
+  const node = () => {
+    const classes = new Set<string>();
+    return {
+      hidden: true, textContent: "", value: "",
+      classList: {
+        toggle(name: string, force?: boolean) { const on = force === undefined ? !classes.has(name) : force; if (on) classes.add(name); else classes.delete(name); },
+        add(name: string) { classes.add(name); },
+        remove(name: string) { classes.delete(name); },
+        has(name: string) { return classes.has(name); },
+      },
+      setAttribute() {}, querySelector: () => null, querySelectorAll: () => [],
+    };
+  };
+  const nodes = new Map<string, ReturnType<typeof node>>();
+  const getNode = (selector: string) => {
+    let found = nodes.get(selector);
+    if (!found) { found = node(); nodes.set(selector, found); }
+    return found;
+  };
+  const bench = {
+    setAttribute() {},
+    querySelector: (selector: string) => getNode(selector),
+    querySelectorAll: () => [],
+  };
+  const showCalls: Array<{ target: unknown; error: unknown; fallback: string }> = [];
+  const timers = new Map<number, () => void>();
+  let nextTimer = 0;
+  const scope = { alive: true, signal: new AbortController().signal, own(cleanup: () => void) { cleanups.push(cleanup); } };
+  const cleanups: Array<() => void> = [];
+  const { todoPage } = runInNewContext(script + "\ntodoPageMod", {
+    t: { text: word },
+    window: {
+      setTimeout: (fn: () => void) => { const id = ++nextTimer; timers.set(id, fn); return id; },
+      dispatchEvent() {},
+    },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    molisWorkRequest: Object.assign(() => Promise.resolve({}), {
+      show(target: unknown, error: unknown, fallback: string) { showCalls.push({ target, error, fallback }); },
+    }),
+  }) as { todoPage: (host: unknown, bench: unknown) => {
+    showNote(text: string, opts?: unknown): void;
+    detailFailure(error: unknown, reload?: boolean): void;
+    showFailure(error: unknown, fallback?: string): void;
+    state: { noteTimer: number };
+  } };
+
+  const page = todoPage({
+    root: bench, route: (p: string) => p, pluginRoute: (p: string) => p, pluginId: "todo",
+    projectId: () => "p1", projectTitle: () => "P1", readRefusal: () => "",
+    confirmBox: async () => false, surfaceFor: () => null, invokeAction: async () => ({}),
+    scope, onRefresh: () => () => {}, onOpenRecord: () => () => {},
+  }, bench);
+
+  // While alive, notes and failures render normally.
+  page.showNote("已保存");
+  assert.equal(getNode("[data-todo-note]").hidden, false);
+  assert.equal(getNode("[data-todo-note-text]").textContent, "已保存");
+  assert.equal(timers.size, 1);
+
+  // Simulate unmount: clear active timers and mark scope dead.
+  scope.alive = false;
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  getNode("[data-todo-note]").hidden = true;
+  getNode("[data-todo-note-text]").textContent = "";
+  getNode("[data-todo-detail-note]").hidden = true;
+  showCalls.length = 0;
+  assert.equal(timers.size, 0);
+
+  // After unmount, non-abort errors and notes must not touch detached DOM or schedule timers.
+  page.showNote("卸载后的提示", { undo: { batch_id: "b1" } });
+  assert.equal(getNode("[data-todo-note]").hidden, true);
+  assert.equal(getNode("[data-todo-note-text]").textContent, "");
+  assert.equal(page.state.noteTimer, 0);
+  assert.equal(timers.size, 0, "showNote after unmount must not schedule noteTimer");
+
+  page.detailFailure(new Error("late detail error"), true);
+  assert.equal(getNode("[data-todo-detail-note]").hidden, true);
+  assert.equal(showCalls.length, 0, "detailFailure after unmount must not call molisWorkRequest.show");
+
+  page.showFailure(new Error("late load error"));
+  assert.equal(getNode("[data-todo-note]").hidden, true);
+  assert.equal(showCalls.length, 0, "showFailure after unmount must not call molisWorkRequest.show");
 });

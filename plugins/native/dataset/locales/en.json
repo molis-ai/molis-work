@@ -214,6 +214,8 @@
     "dataset.pager.range": "{from}–{to} of {count}",
     "dataset.total.label": "Total · {count}",
     "dataset.total.label-all": "Whole table · {count}",
-    "dataset.view.aria": "Table view"
+    "dataset.view.aria": "Table view",
+    "dataset.cap.content-append.title": "Add rows to an existing table",
+    "dataset.cap.content-append.description": "Adds rows handed over by another plugin to the end of a table. Columns with the same name are matched, missing ones are added, and each record is added once."
   }
 }

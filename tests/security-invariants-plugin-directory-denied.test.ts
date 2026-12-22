@@ -4,12 +4,17 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { pluginVcsFor, vcsDerivedNamespace } from "@molis-ai/molis-work-app-local-host";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, gitManifest } from "@molis-ai/molis-work-plugin-git";
+import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 
@@ -40,4 +45,29 @@ test("a folder the person refused Git is refused to its reads and its staging, a
 
   await service.revoke(decider, grantId);
   assert.equal((await inspect() as { outcome: string }).outcome, "status", "allowed again, Git reads again");
+});
+
+// The worktree Git makes lies beside the folder, so what the person allowed or refused about the folder is the answer for it too.
+test("C-03 a file of a worktree beside the folder is read while the person allows the folder, never a credential file, and not once refused", async t => {
+  const f = await gitHomeHost(t), service = f.host.permissions!.service, git = builtinPluginUuid("git");
+  const tree = join(vcsDerivedNamespace(f.repo, "i"), "tree");
+  await mkdir(dirname(tree), { recursive: true });
+  f.git("worktree", "add", "-q", "-b", "side", tree);
+  await writeFile(join(tree, "README.md"), "in the worktree\n");
+  await writeFile(join(tree, ".env"), "SECRET\n");
+  const context = { install_id: "i", plugin_id: git, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
+  const vcs = pluginVcsFor({ home: f.home, manifest: gitManifest, context, project_id: f.projectId, assertActive: () => {},
+    storedAllows: () => ({ whileAllowed: () => () => {}, end() {}, close() {} }) })!;
+  t.after(() => vcs.dispose());
+  const read = (path: string) => runInPluginAction({ install_id: "i", installation_generation: "1",
+    caller: { ...f.person, permissions: ["vcs:run"], signal: new AbortController().signal, beforeEffect: async () => {} } as ActionExecutionContext,
+    definition: createActionDefinition("probe.read", "query", { title: "read", description: "read", scope: "project", audiences: ["user"], permissions: ["vcs:run"], subject_kinds: [],
+      input_schema: { type: "object" }, output_schema: { type: "object" } }) }, () => vcs.client.readFile({ directory: { workspace_id: f.workspaceId, derived: "tree" }, path }));
+
+  assert.equal((await read("README.md")).text, "in the worktree\n");
+  await assert.rejects(read(".env"), (error: { code?: string; details?: { floor?: string } }) => error.code === "actions.forbidden" && error.details?.floor === "C-03");
+  await service.recordGrant({ principal: f.person.principal, project_id: f.projectId }, {
+    scope: { kind: "partition", partitionId: f.projectId }, subjectKey: pluginSubjectKey(git), capability: capability.dirRead(f.workspaceId), origin: "explicit_grant", effect: "deny",
+  });
+  await assert.rejects(read("README.md"), { code: "vcs.directory_denied" });
 });

@@ -81,8 +81,6 @@ export interface VcsInstallOptions {
   readonly programs: readonly PluginVcsProgram[];
   /** Throws unless the installation still runs and holds `vcs:run`. */
   readonly assertInstall: () => void;
-  /** Optional Home path for UPS C-03 checks on derived/source_run file reads. */
-  readonly home?: string;
   /** Registers a revocation watcher for the duration of a spawned child process. */
   readonly watchInstall?: (onRevoked: () => void) => () => void;
   readonly directories: VcsDirectoryPort;

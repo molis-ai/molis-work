@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +44,22 @@ export function installationDataRoot(homeDirectory: string): string {
     return dirname(teams);
   }
   return basename(spaces) === ACCOUNT_SPACES_DIRECTORY ? dirname(spaces) : home;
+}
+
+/** Where a Home keeps its keys, tokens and sign-ins (C-02): a snapshot leaves them out, and AI work cannot read them. */
+export const HOME_CREDENTIAL_PATHS = ["agent-runtime/storage.key", "security/secrets.key", "config/native-session-token", "config/web-control-token",
+  "config/casebook.json", "browser/profile"] as const;
+
+/**
+ * The folders holding them in every Home of this installation, wherever in it this one lies: each account's and team's Home has its own,
+ * and any of them opens the local service. The folder rather than the file, as a new token is first written beside the old one.
+ */
+export function installationCredentialFolders(homeDirectory: string): string[] {
+  const root = installationDataRoot(homeDirectory);
+  const below = (directory: string) => { try { return readdirSync(directory).map(name => join(directory, name)); } catch { return []; } };
+  const homes = [root, ...below(join(root, ACCOUNT_SPACES_DIRECTORY)), ...below(join(root, TEAM_REPLICAS_DIRECTORY)).flatMap(below)];
+  const folders = new Set(HOME_CREDENTIAL_PATHS.map(path => path === "browser/profile" ? path : dirname(path)));
+  return homes.flatMap(home => [...folders].map(folder => join(home, folder)));
 }
 
 const readFailures = repeatingFailure("ui_locale", "read_failed");

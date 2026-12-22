@@ -82,7 +82,7 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   const cancelled: string[] = [], ending = new Map<string, () => void>();
   let sandboxed = true;
   const node = { runCommand: ({ commandId }: { commandId: string }) => new Promise(resolve => { ending.set(commandId, () => resolve({})); }),
-    startBackgroundCommand: async () => ({ commandId: "background" }), waitBackgroundCommand: () => new Promise(() => {}),
+    startBackgroundCommand: async ({ commandId }: { commandId: string }) => ({ commandId }), waitBackgroundCommand: () => new Promise(() => {}),
     cancelCommand: async (id: string) => { cancelled.push(id); ending.get(id)?.(); return true; } };
   const commands = followNetworkCommands(node as never, () => sandboxed, state);
   const network = createRoundNetwork({ permissions, state, commands, sandboxed: () => sandboxed,
@@ -111,7 +111,7 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   sandboxed = false;
   assert.equal(tool("other", "run-command", { executable: "node" }), "deny");
   await permissions.setAgentNetwork(person(PROJECT), PROJECT, true);
-  await commands.host.startBackgroundCommand({ rootRef: root("root-other") } as never);
+  await commands.host.startBackgroundCommand({ commandId: "background", rootRef: root("root-other") } as never);
   // The turn that started it ended; the command still answers to its own conversation, and to no other's switch.
   state.runRoots.delete("run-other");
   assert.deepEqual(network.commandHosts(root("root-other")), DEVELOPMENT_PACKAGE_HOSTS);
@@ -120,13 +120,50 @@ test("a conversation offline takes its sub-tasks along, empties the command rela
   await network.setConversation("other", false);
   assert.ok(cancelled.includes("background"));
   // Allowed before the switch and started now: the last check before the process stops it. Only where no sandbox holds the command back.
-  assert.throws(() => network.assertCommand(root("root-talk")), { text_key: "workbench.agent-network.error.off" });
-  assert.throws(() => network.assertCommand(root("root-child")), { text_key: "workbench.agent-network.error.off" });
-  network.assertCommand(null);
+  assert.throws(() => network.starting({ rootRef: root("root-talk") }), { text_key: "workbench.agent-network.error.off" });
+  assert.throws(() => network.starting({ rootRef: root("root-child") }), { text_key: "workbench.agent-network.error.off" });
+  network.starting({ rootRef: null });
   sandboxed = true;
-  network.assertCommand(root("root-talk"));
+  network.starting({ rootRef: root("root-talk") });
   ending.get("talk-local")!();
   await Promise.all(running);
+  network.close();
+});
+
+test("this Mac's ports go with the network: a command given them stops when its conversation goes offline, and the next one gets none", async () => {
+  const permissions = testPermissionService(), state = createRoundState(), root = { kind: "authorized-root" as const, id: "root", revision: 1 };
+  const saved = { owner: { project_id: PROJECT, plugin_id: "p", install_id: "i", actor_id: "person" } };
+  state.runRoots.set("run", root); state.runSessions.set("run", "talk");
+  const cancelled: string[] = [], ending = new Map<string, () => void>();
+  let network!: ReturnType<typeof createRoundNetwork>, refuse = false;
+  // As the Host does: asked for the ports, then told right before the process starts.
+  const begin = (commandId: string) => { const localPorts = network.localPorts(root); network.starting({ commandId, rootRef: root, ...(localPorts ? { localPorts } : {}) }); if (refuse) throw new Error("not started"); };
+  const wait = (id: string) => new Promise<object>(resolve => { ending.set(id, () => resolve({})); });
+  const node = { runCommand: async ({ commandId }: { commandId: string }) => { begin(commandId); return wait(commandId); },
+    startBackgroundCommand: async ({ commandId }: { commandId: string }) => { begin(commandId); return { commandId }; }, waitBackgroundCommand: wait,
+    cancelCommand: async (id: string) => { cancelled.push(id); ending.get(id)?.(); return true; } };
+  const commands = followNetworkCommands(node as never, () => true, state);
+  network = createRoundNetwork({ permissions, state, commands, sandboxed: () => true, index: { peek: () => saved, update: async (_id: string, change: (value: object) => void) => { change(saved); } } as never });
+  const test = commands.host.runCommand({ commandId: "test", rootRef: root } as never), server = await commands.host.startBackgroundCommand({ rootRef: root } as never);
+  assert.equal(commands.running().length, 2, "neither asked for the network; both can use the ports");
+  refuse = true;
+  await assert.rejects(commands.host.startBackgroundCommand({ rootRef: root } as never), /not started/);
+  refuse = false;
+  assert.equal(commands.running().length, 2, "one that never started is not followed");
+  state.runRoots.clear();
+  await network.setConversation("talk", false);
+  assert.deepEqual(cancelled.sort(), [server.commandId, "test"].sort(), "a development server left running after its turn stops too");
+  await test; await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(commands.running(), []);
+  state.runRoots.set("run", root);
+  assert.equal(network.localPorts(root), false);
+  const offline = commands.host.runCommand({ commandId: "offline", rootRef: root } as never);
+  assert.deepEqual(commands.running(), [], "given nothing it could reach out with, it runs on");
+  ending.get("offline")!(); await offline;
+  await network.setConversation("talk", true);
+  assert.equal(network.localPorts(root), true);
+  await permissions.setAgentNetwork(person(PROJECT), PROJECT, false);
+  assert.equal(network.localPorts(root), false, "the project's switch closes them too");
   network.close();
 });
 

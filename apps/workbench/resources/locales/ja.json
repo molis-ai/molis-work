@@ -13120,7 +13120,7 @@
     "workbench.agent-network.project-off": "プロジェクトの通信を遮断",
     "workbench.agent-network.task-off": "このタスクの通信を遮断",
     "workbench.agent-network.task-later": "最初のメッセージを送ると、このタスクだけ通信を遮断できます。",
-    "workbench.agent-network.reach": "検索、ウェブ閲覧、ブラウザ、コマンド、サブタスクに適用。再起動後も有効です。",
+    "workbench.agent-network.reach": "検索、ウェブ閲覧、ブラウザ、コマンド、サブタスクに適用。再起動後も有効です。オフラインにすると、開発サーバーを含む実行中のコマンドを停止します。",
     "workbench.agent-network.restriction": "ログイン、アップロード、プッシュ、公開には別途許可が必要です。",
     "workbench.agent-network.rules": "継続ルール",
     "workbench.agent-network.rules-back": "通信設定に戻る",

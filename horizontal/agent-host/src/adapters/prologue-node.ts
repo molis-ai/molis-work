@@ -322,13 +322,14 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   let network: RoundNetwork | undefined;
   const node = createNodeHost({
     storageRoot: options.storageRoot,
-    ...commandBoundary(options.storageRoot, root => network?.commandHosts(root) ?? []),
+    ...commandBoundary(options.storageRoot, { commandHosts: root => network?.commandHosts(root) ?? [], commandLocalPorts: root => network?.localPorts(root) === true,
+      ...(options.privatePaths ? { privatePaths: options.privatePaths } : {}) }),
     // Only on a computer without a working system sandbox, and only after the person's informed consent (D-28).
     ...(options.commandSandboxConsent === true ? { sandboxUnavailable: "user-approved" as const } : {}),
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     // A single call checks the target of each model send it makes (104-1); an Agent round or a probe sets no check.
     beforeModelDispatch: attempt => attempt && dispatchGuards.getStore()?.approveModelAttempt?.(attempt),
-    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, root => network?.assertCommand(root)),
+    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, command => network?.starting(command)),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.
     retryUnansweredModelCalls: true,

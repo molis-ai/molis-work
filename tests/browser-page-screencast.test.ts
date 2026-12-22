@@ -1,4 +1,4 @@
-import "./fixtures/host-text-tools.js";
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";

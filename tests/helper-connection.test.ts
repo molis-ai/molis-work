@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import net from "node:net";
 import { dirname } from "node:path";
 import test, { type TestContext } from "node:test";
-import { HelperConnection } from "@molis-ai/molis-work-app-local-host";
+import { HelperConnection } from "@molis-ai/molis-work-service-computer";
 import { helperTransport } from "./fixtures/surface-transport.js";
 
 function captureServer(t: TestContext) {

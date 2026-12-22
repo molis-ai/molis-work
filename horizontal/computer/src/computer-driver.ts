@@ -15,7 +15,7 @@ import type {
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { injectDesktopAction, isUnnamedContainer, modelImageReason, nodeIsClickable, pointerFromNode, secureField } from "./computer-act.js";
-import { isDesktopRiskWithdrawalError, preAssessDesktopAction, type DesktopActionRiskAssessor } from "./computer-action-risk.js";
+import { isDesktopRiskWithdrawalError, preAssessDesktopAction, type DesktopActionRiskAssessor } from "./desktop-action-risk.js";
 import {
   computerErrors,
   computerWindowTarget,

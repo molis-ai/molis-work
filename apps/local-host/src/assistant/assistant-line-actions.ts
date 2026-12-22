@@ -12,7 +12,7 @@ import { promptReadResult } from "@molis-ai/molis-work-service-agent-host";
 import { createActionDefinition, type ActionShape, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { checkedRoleSelection } from "./assistant-attachments.js";
 import type { AssistantService } from "./assistant-service.js";
-import { computerRecordFileSource } from "../computer/computer-records.js";
+import { computerRecordFileSource } from "../computer/computer-record-source.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantThreads } from "./assistant-threads.js";
 

@@ -414,38 +414,18 @@ export { memoryInputSnapshots } from "./memory/memory-plugin-scene.js";
 export { memoryExtractor } from "./memory/memory-upkeep.js";
 export { registerMemoryProjectDeletion } from "./memory/memory-effect.js";
 export { registerAgentSessionsProjectDeletion } from "./system-agent-service.js";
-export { COMPUTER_RECORD_FILE, ComputerRecords } from "./computer/computer-records.js";
 export { handleComputerHttp, type ComputerShelf } from "./computer/computer-http.js";
 export { assistantRelatedAction, assistantRelatedRegistration, type RelatedWorksSource } from "./assistant/assistant-line-actions.js";
 export { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIND, assistantBackgroundTasks, assistantLineRegistration, type AssistantLineSource } from "./assistant/assistant-line-actions.js";
 export { assistantThreadActions } from "./assistant/assistant-line-actions.js";
-export { ComputerDesk } from "./computer/computer-desk.js";
 export { ComputerSettings } from "./computer/computer-settings.js";
-export { listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer/computer-settings.js";
-export { ComputerDriver, type DeskContext } from "./computer/computer-driver.js";
-export {
-  createDesktopActionRiskAssessor,
-  preAssessDesktopAction,
-  type DesktopActionRiskAssessor,
-  type DesktopActionRiskInput,
-  type DesktopActionRiskResult,
-} from "./computer/computer-action-risk.js";
-export { HelperConnection } from "./computer/helper-connection.js";
-export { helperFailure, isRefused } from "./computer/computer-policy.js";
+export { createDesktopActionRiskAssessor } from "./computer/computer-action-risk.js";
 export {
   COMPUTER_RECORD_SOURCE_ID,
   computerRecordFileSource,
   handleUnscopedComputerFiles,
   recordsOwnedBy,
-} from "./computer/computer-records.js";
-export {
-  refuseCapture,
-  refuseDespiteWindowText,
-  refuseLanding,
-  refuseSelfApproval,
-  reviewProjectFor,
-  type ComputerRoundHolder,
-} from "./computer/computer-policy.js";
+} from "./computer/computer-record-source.js";
 export { ASSISTANT_RULES_PROVIDER } from "./assistant/assistant-line-actions.js";
 
 export {fileAccountSecrets,PersonalAuth,personalCloudConfig} from './personal-auth.js';

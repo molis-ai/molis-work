@@ -351,14 +351,22 @@ function checkOwner(owner: DueEntryOwner): void {
 export const dueKey = (entry: Pick<DueEntryRecord, "install_id" | "partition_id" | "source" | "entry_key" | "due_at">): string =>
   JSON.stringify([entry.install_id, entry.partition_id, entry.source, entry.entry_key, entry.due_at]);
 
+/** How long an entry waits for the one before it of the same owner: well inside the grace, so that one that takes long, or never ends, costs the others nothing. */
+const TURN_WAIT_MS = 5 * 60_000;
+/** Settles with `before`, or once that has taken too long to wait for. */
+const turnAfter = (before: Promise<void>): Promise<void> => new Promise(resolve => {
+  const timer = setTimeout(resolve, TURN_WAIT_MS), go = () => { clearTimeout(timer); resolve(); };
+  timer.unref?.();
+  before.then(go, go);
+});
 /** How long a failed wake waits before it is tried again: doubling from a minute, at most half an hour. */
 const RETRY_FIRST_MS = 60_000, RETRY_MOST_MS = 30 * 60_000;
 
 /**
  * The one timer of the registry: armed for the earliest entry, it reads what is due, wakes each (plugin, partition) through `wake` (the
  * per-partition assembly's `acquire(..., "due")` in the Host), takes each off only once its wake succeeded, and arms itself again. One owner's
- * entries go one after another in time order, so that what one wake cancels or moves is seen by the next; another owner's never wait for
- * them, those that fall due meanwhile included. One whose turn comes past the grace is missed like any other. `arm()` is called after every
+ * entries go one after another in time order, so that what one wake cancels or moves is seen by the next, but none waits longer than
+ * `TURN_WAIT_MS` for the one before it; another owner's never wait for them, those that fall due meanwhile included. One whose turn comes past the grace is missed like any other. `arm()` is called after every
  * change to the registry. A wake that fails is told to `failed` and tried again later, the entry put off in this process alone (doubling
  * from a minute); a Host that stops before the wake finished finds the entry still there when it starts.
  */
@@ -368,6 +376,8 @@ export class DueTimer {
   private readonly putOff = new Map<string, { readonly entry: DueEntryRecord; readonly until: number; readonly wait: number }>();
   /** The last entry handed to, or waiting for, each owner. */
   private readonly owners = new Map<string, Promise<void>>();
+  /** Every entry handed out or waiting, until it is done. */
+  private readonly handed = new Set<Promise<void>>();
   /** Entries handed out or waiting their turn, by `dueKey`. */
   private readonly taken = new Set<string>();
 
@@ -431,14 +441,16 @@ export class DueTimer {
 
   /** Hands an entry out once its owner has done with those before it. */
   private take(entry: DueEntryRecord, now: Date): Promise<void> {
-    const key = dueKey(entry), owner = JSON.stringify([entry.install_id, entry.partition_id]), before = this.owners.get(owner) ?? Promise.resolve();
+    const key = dueKey(entry), owner = JSON.stringify([entry.install_id, entry.partition_id]), before = this.owners.get(owner);
     this.taken.add(key);
-    const done = before.catch(() => undefined).then(() => this.hand(entry, now)).finally(() => {
+    const done = (before ? turnAfter(before) : Promise.resolve()).then(() => this.hand(entry, now)).finally(() => {
       this.taken.delete(key);
+      this.handed.delete(done);
       if (this.owners.get(owner) === done) this.owners.delete(owner);
       this.arm();
     });
     this.owners.set(owner, done);
+    this.handed.add(done);
     // Heard by whoever called `fire`; when that already ended with an error of its own, it must not go unhandled.
     done.catch(() => undefined);
     return done;
@@ -471,7 +483,7 @@ export class DueTimer {
   }
 
   /** Resolves once all that was handed out is done. */
-  async drain(): Promise<void> { await Promise.allSettled(this.owners.values()); }
+  async drain(): Promise<void> { await Promise.allSettled(this.handed); }
 
   close(): Promise<void> {
     this.closed = true;

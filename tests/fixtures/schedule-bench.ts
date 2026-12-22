@@ -30,6 +30,8 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
     open: async (_input: Record<string, unknown>): Promise<void> => {},
     operation: async (input: unknown, _execution: ActionExecutionContext): Promise<unknown> => input,
     owner: "running" as "running" | "stopped" | "uninstalled",
+    /** Its actions are withdrawn, as they are while it is being stopped. */
+    withdrawn: false,
     /** The owner's installation; another one is a replacement. */
     install: "owner-install",
     modelReady: true,
@@ -67,7 +69,7 @@ export async function scheduleBench(t: TestContext, startAt = "2026-12-14T02:00:
       register: (entry: { entry_key: string; due_at: string }) => due.register(owner, entry), repeat: (key: string, timing: RecurrenceTiming) => due.repeat(owner, key, timing), cancel: (key: string) => due.cancel(owner, key),
       list: (request = {}) => page(due.entries({ ...request, partition_id: PROJECT })), missed: (request = {}) => page(due.expired({ ...request, partition_id: PROJECT })),
     },
-    actions: { invoke, dependencies: { check: async (_reference: unknown, input: { text?: unknown }) => { if (input.text === undefined) throw new ActionError("actions.input_invalid", "text is required", { text_key: "common.error.invalid" }); }, discover: async () => world.owner === "running" ? [target] : [],
+    actions: { invoke, dependencies: { check: async (_reference: unknown, input: { text?: unknown }) => { if (input.text === undefined) throw new ActionError("actions.input_invalid", "text is required", { text_key: "common.error.invalid" }); }, discover: async () => world.owner === "running" ? [target] : [], discoverOne: async () => world.owner === "running" && !world.withdrawn ? target : undefined,
       invoke: (_reference: unknown, input: unknown, execution: ActionExecutionContext) => world.operation(input, execution) } },
     installations: { list: installations, get: (id: string) => installations().find(row => row.install_id === id) ?? null },
     notifications: { send: async (input: PluginNotificationInput) => { if (!inbox.some(sent => sent.key === input.key)) inbox.push(input); } },

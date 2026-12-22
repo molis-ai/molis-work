@@ -19,8 +19,10 @@ export const authorityOf = (caller: { readonly signal?: AbortSignal; readonly ex
  */
 type TimerKind = "task" | "operation";
 const keyOf = (kind: TimerKind, id: string): string => `${kind}:${id}`;
-/** What the platform says of a call that ended without its own answer: it, or the plugin that ran it, was stopped part way. */
-const CUT_OFF: ReadonlySet<string> = new Set(["actions.outcome_unknown", "actions.cancelled", "actions.plugin_unavailable", "actions.plugin_disabled", "actions.provider_changed"]);
+/** A call that ended without an answer of its own. */
+const NO_ANSWER: ReadonlySet<string> = new Set(["actions.outcome_unknown", "actions.cancelled"]);
+/** What the platform says when a plugin was stopped: the one that ran the operation, or only one it asked for something. */
+const PLUGIN_STOPPED: ReadonlySet<string> = new Set(["actions.plugin_unavailable", "actions.plugin_disabled", "actions.provider_changed"]);
 /** One minute, so that what is waited for has been dealt with by the time it is looked at. */
 const MARGIN_MS = 60_000;
 
@@ -232,9 +234,15 @@ export class ScheduleRuntime {
     return { installation, view };
   }
 
+  /** Whether the plugin still offers this very action: one being stopped withdraws it first, while one that merely needed another plugin does not. */
+  async #answers(view: ActionView): Promise<boolean> {
+    try { return (await this.services.actions!.dependencies!.discoverOne({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))?.availability.available === true; } catch { return false; }
+  }
+
   async #runOperation(id: string, dueAt: string, authority: ScheduleAuthority, retry: boolean): Promise<void> {
     const stamp = () => new Date(this.now()).toISOString(), known = getOperation(this.db, id);
-    if (this.#running.has(id)) return;
+    // Its last time is still at it: this one is tried again within the grace, and then missed.
+    if (this.#running.has(id)) throw new ActionError("actions.unavailable", "The operation's last run is still under way", { text_key: "common.error.unavailable" });
     if (!known) { this.#keepTime("operation", id); return; }
     // Removed for good: nothing of it is left to run. Only stopped for now: thrown, so the platform tries this time again within the grace.
     if (this.services.installations!.get(known.installation_id)?.state === "uninstalled" && !this.services.installations!.list().some(item => item.plugin_id === known.plugin_id && item.state !== "uninstalled")) {
@@ -270,7 +278,8 @@ export class ScheduleRuntime {
         authority.signal.throwIfAborted();
         authority.assertCurrent();
         // Cut off part way (paused, cancelled, its plugin turned off or replaced) or a provider that cannot say: whether it took effect is not known, and it is never replayed on its own.
-        const unsure = own.signal.aborted || !provided() || (error instanceof Error && error.name === "AbortError") || (error instanceof ActionError && CUT_OFF.has(error.code));
+        const unsure = own.signal.aborted || !provided() || (error instanceof Error && error.name === "AbortError")
+          || (error instanceof ActionError && (NO_ANSWER.has(error.code) || (PLUGIN_STOPPED.has(error.code) && !await this.#answers(view))));
         const problem = problemOf(error);
         end = { state: unsure ? "unknown" : "failed", ...(problem ? { problem } : {}) };
       }

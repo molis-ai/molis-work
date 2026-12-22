@@ -206,6 +206,25 @@ test("a slow wake holds up only its own owner's next entries, never another owne
   assert.deepEqual([b.woken, b.expired, b.due.next()], [["slow", "reminder", "after"], [], null]);
 });
 
+test("one that takes long, or never ends, is waited for five minutes and then left at it", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const b = busyTimer(t);
+  b.add("schedule", "slow"); b.add("schedule", "zz-after");
+  const round = b.timer.fire();
+  await b.settled();
+  b.clock.now = "2026-12-14T01:04:59.000Z";
+  t.mock.timers.tick(299_000);
+  await b.settled();
+  assert.deepEqual(b.woken, ["slow"]);
+  b.clock.now = "2026-12-14T01:05:00.000Z";
+  t.mock.timers.tick(1_000);
+  await b.settled();
+  assert.deepEqual([b.woken, b.due.entries().items.map(entry => entry.entry_key)], [["slow", "zz-after"], ["slow"]], "handed out beside the one still at it");
+  b.slow.resolve();
+  await round;
+  assert.deepEqual([b.expired, b.due.next()], [[], null]);
+});
+
 test("one whose turn comes past the grace is missed, not run late", async t => {
   const b = busyTimer(t);
   b.add("schedule", "slow"); b.add("schedule", "zz-after");

@@ -98,6 +98,8 @@ export function createScheduleHandlers(runtime: ScheduleRuntime, services: { rea
     const missed = new Map<string, ScheduleRunView[]>();
     if (entries.length) for (const entry of collectPagesSync(cursor => services.due.missed({ cursor }))) {
       const timer = entry.entry_key.slice(entry.entry_key.indexOf(":") + 1);
+      // One that was begun and cut off says itself what became of it.
+      if (kept.get(timer)?.some(run => run.due_at === entry.due_at)) continue;
       missed.set(timer, [{ due_at: entry.due_at, state: "missed", work_id: null, result: null, problem: null, reply: null }, ...(missed.get(timer) ?? [])]);
     }
     const opened = [...kept.values()].flat().filter(run => run.state === "opened").map(run => run.work_id!);

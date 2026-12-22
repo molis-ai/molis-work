@@ -293,11 +293,18 @@ test("125-4b C-08 an operation the platform stopped part way is unknown, whateve
   const bench = await scheduleBench(t);
   for (const code of ["actions.plugin_unavailable", "actions.provider_changed", "actions.plugin_disabled", "actions.cancelled"]) {
     const { scheduleId } = await bench.schedule({ at: "2026-12-14T23:00:00+08:00" });
-    bench.world.operation = async () => { throw new ActionError(code, "Stopped", { text_key: "common.error.unavailable" }); };
+    bench.world.operation = async () => { bench.world.withdrawn = true; throw new ActionError(code, "Stopped", { text_key: "common.error.unavailable" }); };
     await bench.at("2026-12-14T15:00:00.000Z");
     assert.deepEqual([(await bench.item(scheduleId)).state, bench.inbox], ["review", []], code);
+    bench.world.withdrawn = false;
     bench.set("2026-12-14T02:00:00.000Z");
   }
+  // The same words about another plugin it needed: it did not work this time, the person is told, and it goes on tomorrow.
+  const { scheduleId } = await bench.schedule({ repeat: daily("23:00") });
+  bench.world.operation = async () => { throw new ActionError("actions.plugin_disabled", "Another plugin is off", { text_key: "common.error.plugin-disabled" }); };
+  await bench.at("2026-12-14T15:00:00.000Z");
+  const item = await bench.item(scheduleId);
+  assert.deepEqual([item.state, item.runs[0]!.state, item.next_at, bench.inbox.length], ["on", "failed", "2026-12-15T15:00:00.000Z", 1]);
 });
 
 test("125-4b turned off or changed just before its time, it is let go or carried out as it stands now", async t => {
@@ -311,6 +318,15 @@ test("125-4b turned off or changed just before its time, it is let go or carried
   };
   await bench.at("2026-12-14T15:00:00.000Z");
   assert.deepEqual([...bench.works.values()].map(work => work.input.text), ["新的说法"]);
+});
+
+test("125-4b a run cut off by the Host's stop is said once, not also as a time nobody was there for", async t => {
+  const bench = await scheduleBench(t), { scheduleId } = await bench.schedule({ repeat: daily("23:00") }), due_at = "2026-12-14T15:00:00.000Z";
+  bench.db.prepare("INSERT INTO schedule_runs (timer_id, due_at, state, started_at) VALUES (?, ?, 'starting', ?)").run(scheduleId, due_at, due_at);
+  bench.set("2026-12-15T02:00:00.000Z");
+  await bench.start();
+  await bench.at("2026-12-15T02:00:00.000Z");
+  assert.deepEqual((await bench.item(scheduleId)).runs.map(run => [run.due_at, run.state]), [[due_at, "unknown"]]);
 });
 
 test("125-4b a time nobody was running for leaves the Home's list on the next one", async t => {

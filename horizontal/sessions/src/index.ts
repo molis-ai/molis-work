@@ -31,6 +31,7 @@ import {
   ExternalSessionToolSearchInput,
   ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
+import { SessionControl } from "./control.js";
 import { DiscoveryCoordinator } from "./discovery.js";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, type SessionsCaller } from "./runtime-view.js";
@@ -72,6 +73,9 @@ export {
   type ExternalSessionSourceAdapter,
   type SessionAttributionSuggester,
   type SessionCommandResult,
+  type SessionControlEvent,
+  type SessionControlPort,
+  type SessionControlRun,
   type SessionDirectoryEntry,
   type SessionPermissionsPort,
   type SessionPermissionWriteOp,
@@ -117,6 +121,8 @@ export class SessionsService {
   private readonly store: SessionsStore;
   private readonly discovery: DiscoveryCoordinator;
   private readonly activeOps = new ActiveSessionOperations();
+  /** The person's control of a session, apart from reading it (SRB-11). */
+  readonly control: SessionControl;
   private readonly stopRevocations: () => void;
   private inOwnScopeWrite = false;
   private closed = false;
@@ -128,6 +134,7 @@ export class SessionsService {
     if (!ports?.permissions) throw new ActionError("actions.unavailable", "Sessions service requires the permissions service", { kind: "unavailable", text_key: "common.error.unavailable" });
     this.store = new SessionsStore(homeDirectory, ports.permissions);
     this.discovery = new DiscoveryCoordinator(this.store, ports);
+    this.control = new SessionControl(this.store, ports, this.discovery);
     this.stopRevocations = ports.permissions.onRevoked(event => {
       if (this.closed) return;
       if (event.capability === capability.sessionsRead) {
@@ -146,6 +153,7 @@ export class SessionsService {
       const parsed = parseSessionScopeCapability(event.capability);
       if (!parsed) return;
       this.store.decisions.noteRevocation(event.scopeKey, event.capability);
+      this.control.endSource(parsed.entry_id, parsed.location_key);
       this.activeOps.abortSource(parsed.entry_id, parsed.location_key, errors.scope_changed("Read scope changed during the session read", { key: "workbench.sessions.error.scope-changed" }));
       if (!this.inOwnScopeWrite) {
         this.discovery.cancelSource(parsed.entry_id, parsed.location_key);
@@ -160,6 +168,7 @@ export class SessionsService {
     if (this.closed) return;
     this.closed = true;
     this.stopRevocations();
+    this.control.close();
     this.activeOps.abortAll(new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" }));
     this.discovery.cancelAll();
     this.store.close();

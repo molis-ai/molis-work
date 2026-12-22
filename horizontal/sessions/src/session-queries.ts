@@ -230,7 +230,7 @@ export async function runSessionList(
   });
 }
 
-function precheckHistoryRead(input: ExternalSessionHistoryInput, caller: SessionsCaller, isPerson: boolean, store: SessionsStore, ports: SessionsPorts) {
+export function precheckHistoryRead(input: ExternalSessionHistoryInput, caller: SessionsCaller, isPerson: boolean, store: SessionsStore, ports: SessionsPorts) {
   return ports.projects.read(snapshot => {
     const permit = isPerson ? undefined : requireProjectAiRead(caller, store);
     const session = store.getSession(input.session_key);

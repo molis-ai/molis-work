@@ -64,6 +64,12 @@ export function createHostSessions(
     sessionsActions.subject as ActionDefinition<unknown, unknown>,
     sessionsActions.connectorUsages as ActionDefinition<unknown, unknown>,
     sessionsActions.directory as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlRead as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlOpen as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlSend as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlCheck as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlAnswer as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlStop as ActionDefinition<unknown, unknown>,
   ];
 
   const handlers: ActionHandlerBinding[] = [
@@ -81,6 +87,12 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.subject, (input, caller) => service.subjectRead(input, caller)),
     bindActionHandler(sessionsActions.connectorUsages, (input, caller) => service.connectorUsages(input, caller)),
     bindActionHandler(sessionsActions.directory, (input, caller) => service.directory(input, caller)),
+    bindActionHandler(sessionsActions.controlRead, (input, caller) => service.control.read(input, caller)),
+    bindActionHandler(sessionsActions.controlOpen, (input, caller) => service.control.open(input, caller)),
+    bindActionHandler(sessionsActions.controlSend, (input, caller) => service.control.send(input, caller)),
+    bindActionHandler(sessionsActions.controlCheck, (input, caller) => service.control.checkMessage(input, caller)),
+    bindActionHandler(sessionsActions.controlAnswer, (input, caller) => service.control.answer(input, caller)),
+    bindActionHandler(sessionsActions.controlStop, (input, caller) => service.control.stop(input, caller)),
   ];
 
   let closed = false;
@@ -237,6 +249,14 @@ function parseHistoryQuery(url: URL): ExternalSessionHistoryInput {
   };
 }
 
+const CONTROL_ROUTES = {
+  "/api/sessions/control/open": sessionsActions.controlOpen,
+  "/api/sessions/control/send": sessionsActions.controlSend,
+  "/api/sessions/control/check": sessionsActions.controlCheck,
+  "/api/sessions/control/answer": sessionsActions.controlAnswer,
+  "/api/sessions/control/stop": sessionsActions.controlStop,
+} as const;
+
 export async function handleSessionsHttp(
   request: IncomingMessage,
   response: ServerResponse,
@@ -310,6 +330,20 @@ export async function handleSessionsHttp(
       case "/api/sessions/suggest": {
         if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         sendJson(response, 200, await invokeBody(client, sessionsActions.attributionSuggest, await readBody(request)));
+        return true;
+      }
+      case "/api/sessions/control": {
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+        sendJson(response, 200, await invokeBody(client, sessionsActions.controlRead, await readBody(request)));
+        return true;
+      }
+      case "/api/sessions/control/open":
+      case "/api/sessions/control/send":
+      case "/api/sessions/control/check":
+      case "/api/sessions/control/answer":
+      case "/api/sessions/control/stop": {
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+        sendJson(response, 200, await invokeBody(client, CONTROL_ROUTES[url.pathname], await readBody(request)));
         return true;
       }
       case "/api/sessions/tool-search": {

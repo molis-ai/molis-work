@@ -10,10 +10,11 @@ import { defineConnectorUsagesAction, type ConnectorUsage, type ConnectorUsagesI
 
 /**
  * Sessions (specs/sessions-rebuild/contract-design.md): what a person did in other AI tools, listed and read where they are kept.
- * The tool owns the native record; Molis keeps an index that leads back to it, never the text. This file is the read side: who a
+ * The tool owns the native record; Molis keeps an index that leads back to it, never the text. The read side: who a
  * session is, what state a source is in, the list, the history, the read scope, each project's AI read permit, the person's filing
- * decisions and the search. Reading never runs an Agent, sends a message or changes a file, and the control actions are not declared
- * here until they have a consumer.
+ * decisions and the search. Reading never runs an Agent, sends a message or changes a file. The control side (`sessions.control.*`,
+ * specs/sessions-rebuild/control-design.md) is the person's alone, under a permission of its own: being allowed to read a session
+ * never means being allowed to run it (SRB-11).
  *
  * The register stays a type here on purpose: a page may import this file and must not carry the register's fifty rows, and an `enum`
  * of its ids would change every action's schema hash whenever a row is added. So `entry_id` is a word in the schemas and the service
@@ -27,7 +28,9 @@ export const SESSIONS_READ_PERMISSION = "sessions:read";
 export const SESSIONS_HISTORY_PERMISSION = "sessions:history";
 /** The person's own decisions: what may be read, and starting a read. */
 export const SESSIONS_MANAGE_PERMISSION = "sessions:manage";
-export const SESSIONS_PERMISSIONS = [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION, SESSIONS_MANAGE_PERMISSION] as const;
+/** Running the tool on one of its sessions: sending to it, answering what it asks and stopping it. */
+export const SESSIONS_CONTROL_PERMISSION = "sessions:control";
+export const SESSIONS_PERMISSIONS = [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION, SESSIONS_MANAGE_PERMISSION, SESSIONS_CONTROL_PERMISSION] as const;
 
 export const EXTERNAL_SESSION_LIST_DEFAULT = 50;
 export const EXTERNAL_SESSION_LIST_MAX = 100;
@@ -414,6 +417,42 @@ export function externalSessionSearchEntry(row: Pick<ExternalSessionRow, "sessio
 }
 
 /**
+ * Where a session stands for the person who wants to act on it. `unknown`: the tool cannot say whether another process has it open.
+ * `away`: another process has it, so only that process can send to it or stop it. The rest is what Molis started itself.
+ */
+export type ExternalSessionControlState = "idle" | "unknown" | "away" | "running" | "asking" | "stopping" | "stuck";
+/** Why the last run ended without finishing its work; the tool keeps whatever it had already written. */
+export type ExternalSessionControlFailure = "tool_missing" | "folder_missing" | "needs_login" | "tool_failed";
+/** What the tool is asking before it goes on. Its words are the tool's, so untrusted; the answer holds for this one time. */
+export interface ExternalSessionControlAsk { ask_id: string; kind: "command" | "file" | "other"; tool: string; detail: string; directory: string | null }
+/**
+ * A message the original record does not show yet. `sending` was handed to the tool; `unconfirmed` lost its receipt, so it is checked
+ * against the record before anything is sent again; `missing` was checked and is not there. A delivered message is in the history.
+ */
+export interface ExternalSessionControlMessage { message_id: string; text: string; state: "sending" | "unconfirmed" | "missing"; created_at: string }
+export interface ExternalSessionControlView {
+  session_key: string;
+  /** False for a tool with no way in to send and stop: the session can be read, and handed over from. */
+  controllable: boolean;
+  state: ExternalSessionControlState;
+  /** Goes up with every change of a run; hand it back as `after_revision` to wait for the next one. */
+  revision: number;
+  /** The tool it is using right now, by the tool's own name. */
+  working_on: string | null;
+  ask: ExternalSessionControlAsk | null;
+  messages: ExternalSessionControlMessage[];
+  /** The last message the tool confirmed in this run. */
+  delivered: string | null;
+  failure: ExternalSessionControlFailure | null;
+}
+export interface ExternalSessionControlReadInput { session_key: string; after_revision?: number }
+export interface ExternalSessionControlOpenInput { session_key: string }
+export interface ExternalSessionControlSendInput { session_key: string; message_id: string; text: string; replaces?: string }
+export interface ExternalSessionControlCheckInput { session_key: string; message_id: string }
+export interface ExternalSessionControlAnswerInput { session_key: string; ask_id: string; decision: "allow" | "deny" }
+export interface ExternalSessionControlStopInput { session_key: string; force?: boolean }
+
+/**
  * The refusals of the Sessions actions, declared here so the service and the callers that must tell them apart name one table. `not_found`
  * does not say whether a session exists: a key not in the index, out of scope or not in the caller's project are one answer. A cloud
  * source without a usable connection is the platform's `actions.connection_required` or `actions.connection_unavailable`.
@@ -434,6 +473,12 @@ export const sessionsErrors = /* @__PURE__ */ defineErrorCodes("sessions", {
   cursor_invalid: "invalid",
   too_many_groups: "too_large",
   material_too_large: "too_large",
+  /** Another process has the session open; two writers would split its record. */
+  open_elsewhere: "conflict",
+  /** The tool or the session's folder is not there, so nothing was started. */
+  control_unavailable: "unavailable",
+  /** The state the person acted on is gone: the run ended, or the question was answered or withdrawn. */
+  control_changed: "conflict",
 });
 
 const text = { type: "string" };
@@ -454,6 +499,14 @@ const projects = { type: "array", items: project };
 const activity = { enum: ["running", "idle", "unknown"] };
 const directories = { type: "object", properties: { mode: { enum: ["all", "linked_projects"] } }, required: ["mode"] } as const;
 const untrusted = { const: "untrusted" };
+
+const messageId = { type: "string", pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" } as const;
+const controlView = { type: "object", properties: { session_key: sessionKey, controllable: bool, state: { enum: ["idle", "unknown", "away", "running", "asking", "stopping", "stuck"] }, revision,
+  working_on: nullableText,
+  ask: { anyOf: [{ type: "null" }, { type: "object", properties: { ask_id: text, kind: { enum: ["command", "file", "other"] }, tool: text, detail: text, directory: nullableText }, required: ["ask_id", "kind", "tool", "detail", "directory"] }] },
+  messages: { type: "array", items: { type: "object", properties: { message_id: messageId, text, state: { enum: ["sending", "unconfirmed", "missing"] }, created_at: text }, required: ["message_id", "text", "state", "created_at"] } },
+  delivered: nullableText, failure: { enum: [null, "tool_missing", "folder_missing", "needs_login", "tool_failed"] } },
+  required: ["session_key", "controllable", "state", "revision", "working_on", "ask", "messages", "delivered", "failure"] };
 
 const suggestion = { type: "object", properties: { reason_code: { enum: ["material_too_large", "material_capacity_full"] }, status: { enum: ["ready", "no_match", "failed"] }, project: { anyOf: [{ type: "null" }, project] }, alternatives: projects,
   reason: { type: "string", maxLength: EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS },
@@ -540,6 +593,8 @@ const query = { kind: "query" as const, scope: "home" as const, scheduling: "con
 const everyAudience = ["user", "agent", "workflow", "mcp", "plugin"] as ("user" | "agent" | "workflow" | "mcp" | "plugin")[];
 const personal = ["user"] as ("user")[];
 const decision = { kind: "operation" as const, scope: "home" as const, effect: "local_write" as const, subject_kinds: [] as string[], audiences: personal, permissions: [SESSIONS_MANAGE_PERMISSION] };
+/** What the tool then does in its folder is the tool's own doing, under its own settings: as wide as the person running it in a terminal. */
+const control = { kind: "operation" as const, scope: "home" as const, effect: "destructive" as const, scheduling: "concurrent" as const, subject_kinds: [] as string[], audiences: personal, permissions: [SESSIONS_CONTROL_PERMISSION] };
 
 /**
  * Registered once by the Host as `system.sessions`. The two reads name every audience so each entry shares one registration; what a
@@ -615,6 +670,30 @@ export const sessionsActions = {
       limit: { type: "integer", minimum: 1, maximum: EXTERNAL_SESSION_LIST_MAX } }, required: ["entry_id", "location_key", "query"] }),
     output_schema: { type: "object", properties: { sessions: { type: "array", items: personRow }, skipped_count: count, trust: untrusted }, required: ["sessions", "skipped_count", "trust"] } } } as ActionDefinition<ExternalSessionToolSearchInput, ExternalSessionToolSearchOutput>,
   connectorUsages: { ...connectorUsages, action: { ...connectorUsages.action, audiences: personal, scheduling: "concurrent" as const } } as ActionDefinition<ConnectorUsagesInput, { usages: ConnectorUsage[] }>,
+  controlRead: { capability_id: "sessions.control.read", operation: "query", action: { ...query, audiences: personal, permissions: [SESSIONS_CONTROL_PERMISSION],
+    title: "See where an external session stands", description: "Report whether the session is idle, open elsewhere or running from here, what the tool asks and which messages lack a receipt. With after_revision, wait for the next change of a live run. Start nothing.",
+    input_schema: inputSchemaFor<ExternalSessionControlReadInput>()({ type: "object", properties: { session_key: sessionKey, after_revision: revision }, required: ["session_key"] }),
+    output_schema: controlView } } as ActionDefinition<ExternalSessionControlReadInput, ExternalSessionControlView>,
+  controlOpen: { capability_id: "sessions.control.open", operation: "command", action: { ...control,
+    title: "Resume an external session", description: "Check that the tool and the session's folder are there and that no other process has the session open. Start nothing: the tool runs only while it works on a message.",
+    input_schema: inputSchemaFor<ExternalSessionControlOpenInput>()({ type: "object", properties: { session_key: sessionKey }, required: ["session_key"] }),
+    output_schema: controlView } } as ActionDefinition<ExternalSessionControlOpenInput, ExternalSessionControlView>,
+  controlSend: { capability_id: "sessions.control.send", operation: "command", action: { ...control, execution: { cost: "metered" },
+    title: "Send to an external session", description: "Send the person's message to the session, running the tool in the session's own folder until the turn ends. message_id is the caller's and is kept in the tool's record. replaces names a message checked and found missing.",
+    input_schema: inputSchemaFor<ExternalSessionControlSendInput>()({ type: "object", properties: { session_key: sessionKey, message_id: messageId, text: { type: "string", minLength: 1, pattern: "\\S" }, replaces: messageId }, required: ["session_key", "message_id", "text"] }),
+    output_schema: controlView } } as ActionDefinition<ExternalSessionControlSendInput, ExternalSessionControlView>,
+  controlCheck: { capability_id: "sessions.control.message.check", operation: "command", action: { ...control,
+    title: "Check whether a message arrived", description: "Look for the message in the tool's own record by its id. Mark it delivered or missing. Never send it again.",
+    input_schema: inputSchemaFor<ExternalSessionControlCheckInput>()({ type: "object", properties: { session_key: sessionKey, message_id: messageId }, required: ["session_key", "message_id"] }),
+    output_schema: controlView } } as ActionDefinition<ExternalSessionControlCheckInput, ExternalSessionControlView>,
+  controlAnswer: { capability_id: "sessions.control.answer", operation: "command", action: { ...control,
+    title: "Answer an external tool's question", description: "Allow or refuse the one thing the tool is asking about. Leave the tool's own permission settings unchanged.",
+    input_schema: inputSchemaFor<ExternalSessionControlAnswerInput>()({ type: "object", properties: { session_key: sessionKey, ask_id: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["allow", "deny"] } }, required: ["session_key", "ask_id", "decision"] }),
+    output_schema: controlView } } as ActionDefinition<ExternalSessionControlAnswerInput, ExternalSessionControlView>,
+  controlStop: { capability_id: "sessions.control.stop", operation: "command", action: { ...control,
+    title: "Stop an external session", description: "Interrupt the run started from here and the commands it launched. With force, end the tool and those commands at once. Files already written stay as they are.",
+    input_schema: inputSchemaFor<ExternalSessionControlStopInput>()({ type: "object", properties: { session_key: sessionKey, force: bool }, required: ["session_key"] }),
+    output_schema: controlView } } as ActionDefinition<ExternalSessionControlStopInput, ExternalSessionControlView>,
   /** The workbench directory while the Sessions page is in front: the current project's sessions, or all of them in the Home, newest first. */
   directory: defineDirectoryListAction("sessions.directory.list", [SESSIONS_READ_PERMISSION], "home"),
 };

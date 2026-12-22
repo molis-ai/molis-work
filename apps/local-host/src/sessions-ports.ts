@@ -44,6 +44,7 @@ import { hostTextGeneration, type HostTextGeneration } from "./host-complete-tex
 import { hostTextOrigin, observeHostTextUsage } from "./host-complete-text.js";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
 import { createHostCodexProtocolsPort, createHostSessionFilesPort, sourceFailure } from "./sessions-codex-rpc.js";
+import { createHostSessionControlPort } from "./sessions-control-port.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 // R8 L5-16: execFile buffers the external tool session command's stdout/stderr whole in host memory before parsing.
@@ -105,7 +106,7 @@ function findTool(entryId: ExternalToolId): ExternalToolEntry | undefined {
 
 function declaredReadTemplates(tool: ExternalToolEntry): readonly (readonly string[])[] {
   const templates: (readonly string[])[] = [];
-  for (const route of [tool.sessions.discover, tool.sessions.list, tool.sessions.read, tool.sessions.search]) {
+  for (const route of [tool.sessions.discover, tool.sessions.list, tool.sessions.read, tool.sessions.search, tool.sessions.running]) {
     if (route && route.via === "command") templates.push(route.argv);
   }
   return templates;
@@ -461,6 +462,11 @@ export function createHostSessionsPorts(
       sourceEnv,
       resolveBinary: async (tool, envWithRoot, signal) =>
         resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), envWithRoot, signal),
+    }),
+    control: createHostSessionControlPort({
+      homeRoot,
+      sourceEnv,
+      resolveBinary: async (tool, signal) => resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal),
     }),
     connections: createHostConnectionsPort(homeDirectory, homeRoot, searchPath, sourceEnv),
     projects: {

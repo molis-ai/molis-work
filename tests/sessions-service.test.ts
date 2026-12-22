@@ -943,6 +943,24 @@ for await (const line of createInterface({ input: process.stdin })) {
   });
 });
 
+test("a Codex thread this app-server has not opened reads as unknown, because another process may be running it", async () => {
+  await withTempDir("molis-codex-status-", async homeRoot => {
+    const binary = path.join(homeRoot, "codex.mjs");
+    await writeFile(binary, `#!${process.execPath}
+import { createInterface } from "node:readline";
+for await (const line of createInterface({ input: process.stdin })) {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) continue;
+  const result = method === "initialize" ? {} : { thread: { status: { type: params.threadId, activeFlags: [] }, turns: [] } };
+  process.stdout.write(JSON.stringify({ id, jsonrpc: "2.0", result }) + "\\n");
+}`, { mode: 0o755 });
+    const rpc = createHostCodexProtocolsPort({ homeRoot, sourceEnv: {}, resolveBinary: async () => ({ binary, env: {} }) });
+    assert.ok(rpc);
+    const activity = async (status: string) => (await rpc.codexThreadRead(homeRoot, status, new AbortController().signal)).activity;
+    assert.deepEqual(await Promise.all(["notLoaded", "idle", "active"].map(activity)), ["unknown", "idle", "running"]);
+  });
+});
+
 test("C-02 ai-04: attribution suggest redacts secrets in the opening messages, titles, directories, and project names it sends whole", async () => {
   await withTempDir("molis-sessions-redact-before-cut-", async root => {
     const homeDir = path.join(root, "home"), userHome = path.join(root, "user");

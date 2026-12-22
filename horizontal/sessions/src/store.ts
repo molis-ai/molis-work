@@ -6,6 +6,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type {
   ExternalSessionActivity,
+  ExternalSessionControlMessage,
   ExternalSessionListInput,
   ExternalSessionSourceReason,
   ExternalSessionSourceState,
@@ -126,6 +127,15 @@ const EXTERNAL_SESSIONS_SCHEMA = `
     prompt_fingerprint TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS session_control_messages (
+    message_id TEXT PRIMARY KEY,
+    session_key TEXT NOT NULL,
+    text TEXT NOT NULL,
+    state TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS session_control_messages_session_idx
+    ON session_control_messages (session_key, created_at);
   CREATE TABLE IF NOT EXISTS session_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -451,6 +461,29 @@ export class SessionsStore {
       this.workspaceCacheLoaded = false;
       throw error;
     }
+  }
+
+  /** What the person sent that the tool's own record does not show yet. A delivered message is the tool's to keep, so its row goes. */
+  controlMessages(sessionKey: string): ExternalSessionControlMessage[] {
+    return this.db.prepare("SELECT message_id, text, state, created_at FROM session_control_messages WHERE session_key = ? ORDER BY created_at, rowid").all(sessionKey) as unknown as ExternalSessionControlMessage[];
+  }
+
+  addControlMessage(sessionKey: string, message: ExternalSessionControlMessage): void {
+    this.db.prepare("INSERT INTO session_control_messages (message_id, session_key, text, state, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(message.message_id, sessionKey, message.text, message.state, message.created_at);
+  }
+
+  setControlMessage(messageId: string, state: ExternalSessionControlMessage["state"]): void {
+    this.db.prepare("UPDATE session_control_messages SET state = ? WHERE message_id = ?").run(state, messageId);
+  }
+
+  removeControlMessage(messageId: string): void {
+    this.db.prepare("DELETE FROM session_control_messages WHERE message_id = ?").run(messageId);
+  }
+
+  /** Whatever was on its way when the last Host stopped lost its receipt: it is checked, never sent again on its own. */
+  loseControlReceipts(): void {
+    this.db.prepare("UPDATE session_control_messages SET state = 'unconfirmed' WHERE state = 'sending'").run();
   }
 
   getMeta(key: string): string | null {

@@ -431,7 +431,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   const set = (next: boolean) => {
     if (on === next) return;
     talk.move(() => change(next));
-    if (session.problem && !signal.aborted) render();
+    if ((session.problem || session.view?.problem) && !signal.aborted) render();
   };
   const change = (next: boolean) => {
     reading.reopen(); on = next; drawer = false;

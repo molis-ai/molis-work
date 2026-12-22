@@ -45,21 +45,23 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     if (view) return view.work.state === "idle" && !view.rounds.length && !view.cards.length;
     return session.works.find(work => work.work_id === session.curId)?.state === "idle";
   };
-  const clear = (box: DOMRect, other: Element | null) => {
-    const at = other?.getBoundingClientRect();
-    return !at?.width || at.right + 8 <= box.left || at.left - 8 >= box.right || at.bottom <= box.top || at.top >= box.bottom;
-  };
+  const sides = [...bar?.querySelectorAll<HTMLElement>(".mw-bar-circles, .mw-bar-tools, :scope > .bar-start, :scope > .bar-end") ?? []];
   const fit = () => {
     if (!on || changing || moving.length) return;
+    // What must be settled before a send stands over the input, outside it.
+    const before = island.previousElementSibling, rise = before instanceof HTMLElement && before.matches(".mw-composer-requirement") ? before.offsetHeight + 9 : 0;
     workspace.style.setProperty("--talk-h", `${island.offsetHeight}px`);
+    workspace.style.setProperty("--talk-rise", `${rise}px`);
     workspace.style.setProperty("--talk-note", `${unsent.hidden ? 0 : unsent.offsetHeight + 8}px`);
     // The bar's own keys step back where the input needs their place. They return with the space or the floating sheet.
     const box = slot.getBoundingClientRect();
-    bar?.toggleAttribute("data-talk-crowded", !start && bar.checkVisibility()
-      && [...bar.querySelectorAll(".mw-bar-circles, .mw-bar-tools, :scope > .bar-start, :scope > .bar-end")].some(part => !clear(box, part)));
+    for (const side of sides) side.toggleAttribute("data-talk-crowded", !start && [...side.children].some(key => {
+      const at = key.getBoundingClientRect();
+      return at.width > 0 && at.right + 8 > box.left && at.left - 8 < box.right && at.bottom > box.top && at.top < box.bottom;
+    }));
   };
-  /** Runs a change of place, then carries the input and the words from where they were seen. The layout itself is already final. */
   const column = () => main.getBoundingClientRect().left + parseFloat(getComputedStyle(main).paddingLeft);
+  /** Runs a change of place, then carries the input and the words from where they were seen. The layout itself is already final. */
   const move = (change: () => void) => {
     if (changing) return change();
     const seen = slot.getBoundingClientRect(), words = on ? column() : null;
@@ -80,7 +82,7 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     void Promise.allSettled(mine.map(animation => animation.finished)).then(() => { if (moving === mine) { moving = []; fit(); } });
   };
   const paintOffers = () => {
-    const rows = start && !shownProblem && !input.value && !island.querySelector(".mw-composer__files, .assistant-context-strip:not([hidden])") ? starters.startersFor().slice(0, 3) : [];
+    const rows = start && !shownProblem && !input.value ? starters.startersFor().slice(0, 3) : [];
     const signature = JSON.stringify(rows);
     offers.hidden = !rows.length;
     if (signature === shownOffers) return;
@@ -119,24 +121,26 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     }
     return Boolean(here);
   };
-  const watcher = new ResizeObserver(fit);
+  const watcher = new ResizeObserver(fit), rows = new MutationObserver(fit);
   const set = (next: boolean) => {
     if (next === on) return;
     on = next;
     if (on) {
       unsent.hidden = !shownProblem; unsent.setAttribute("role", "alert");
       island.append(hello, offers, unsent); for (const node of [island, unsent, main]) watcher.observe(node);
+      rows.observe(island.parentElement!, { childList: true });
       start = !starting(); paint(); fit();
     } else {
       for (const animation of moving) animation.cancel();
-      moving = []; start = false; shownProblem = null; watcher.disconnect();
+      moving = []; start = false; shownProblem = null; watcher.disconnect(); rows.disconnect();
       for (const node of [hello, offers, unsent]) node.remove();
-      document.body.removeAttribute("data-assistant-start"); bar?.removeAttribute("data-talk-crowded");
-      for (const name of ["--talk-h", "--talk-note"]) workspace.style.removeProperty(name);
+      document.body.removeAttribute("data-assistant-start");
+      for (const side of sides) side.removeAttribute("data-talk-crowded");
+      for (const name of ["--talk-h", "--talk-rise", "--talk-note"]) workspace.style.removeProperty(name);
     }
   };
   input.addEventListener("input", () => { if (start) paintOffers(); }, { signal });
   window.addEventListener("resize", fit, { passive: true, signal });
-  signal.addEventListener("abort", () => watcher.disconnect(), { once: true });
+  signal.addEventListener("abort", () => { watcher.disconnect(); rows.disconnect(); }, { once: true });
   return { set, paint, move, problem, fit, get start() { return start; } };
 }

@@ -85,16 +85,18 @@ export interface WorkflowJudgmentChoice {
   readonly reason?: string;
 }
 
-const ROLE_KEYS: Record<WorkflowContentRole, string> = {
+/** The roles a step hands content through. Adding rows to an item a station already has is not one of them. */
+export type HandoffRole = Exclude<WorkflowContentRole, "append">;
+const ROLE_KEYS: Record<HandoffRole, string> = {
   list: "workflows.content-client.role-list",
   read: "workflows.content-client.role-read",
   receive: "workflows.content-client.role-receive",
   create: "workflows.content-client.role-create",
 };
-const roleLabel = (role: WorkflowContentRole) => tryUiText(ROLE_KEYS[role]) ?? role;
+const roleLabel = (role: HandoffRole) => tryUiText(ROLE_KEYS[role]) ?? role;
 
 // A station that declares it only starts a run (`receives: false`) has no receive; where it may stand is the chain's rule.
-const requiredFor = (views: readonly ActionView[]): readonly WorkflowContentRole[] =>
+const requiredFor = (views: readonly ActionView[]): readonly HandoffRole[] =>
   views.some(view => view.action.workflow_content!.receives === false) ? ["list", "read"] : ["list", "read", "receive"];
 const stationKey = (view: ActionView) => `${view.provider.provider_id}\0${view.action.workflow_content!.id}`;
 const actionDefinition = (view: ActionView): ActionDefinition => ({ ...view, provider_id: view.provider.provider_id });
@@ -112,7 +114,7 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
   // Every invocation is still checked by the kernel, and a failed read is not kept.
   let views: Promise<readonly ActionView[]> | undefined;
   const directory = () => views ??= actions.discover()
-    .then(all => all.filter(view => view.action.workflow_content?.protocol === 1))
+    .then(all => all.filter(view => view.action.workflow_content?.protocol === 1 && view.action.workflow_content.role !== "append"))
     .catch(error => { views = undefined; throw error; });
   const group = (all: readonly ActionView[]) => {
     const groups = new Map<string, ActionView[]>();
@@ -120,9 +122,9 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
     return [...groups.values()];
   };
   const bindingFor = (entries: readonly ActionView[]): WorkflowContentBinding => {
-    const roles: Partial<Record<WorkflowContentRole, ActionView>> = {};
+    const roles: Partial<Record<HandoffRole, ActionView>> = {};
     for (const view of entries) {
-      const role = view.action.workflow_content!.role;
+      const role = view.action.workflow_content!.role as HandoffRole;
       // A single role must resolve to one action on this provider.
       if (roles[role]) throw workflowsErrors.ambiguous("Multiple actions serve the same station role", { key: "workflows.content-client.multiple-actions" });
       roles[role] = view;
@@ -147,10 +149,10 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
         const view = matching.find(view => view.provider.provider_id === saved.provider_id && view.capability_id === ref.capability_id
           && view.action.workflow_content!.role === role);
         if (!view) throw workflowsErrors.unavailable("Saved station action not found",
-          { key: "workflows.content-client.saved-role-unavailable", args: { role: roleLabel(role as WorkflowContentRole) } });
+          { key: "workflows.content-client.saved-role-unavailable", args: { role: roleLabel(role as HandoffRole) } });
         // Optional blank creation does not disable existing content handoffs.
         if (role !== "create" && !view.availability.available) throw workflowsErrors.unavailable("Saved station action is unavailable",
-          { key: "workflows.content-client.saved-role-unavailable", args: { role: roleLabel(role as WorkflowContentRole) } });
+          { key: "workflows.content-client.saved-role-unavailable", args: { role: roleLabel(role as HandoffRole) } });
       }
       return saved;
     }
@@ -159,7 +161,7 @@ export function createWorkflowContentPorts(actions: BoundActionClient): Workflow
     if (matches.length !== 1) throw workflowsErrors.ambiguous("Multiple providers match the station", { key: "workflows.content-client.duplicate-station" });
     return resolve(plugin, bindingFor(matches[0]!));
   };
-  const invoke = async <T>(plugin: string, role: WorkflowContentRole, input: unknown, binding?: WorkflowContentBinding): Promise<T> => {
+  const invoke = async <T>(plugin: string, role: HandoffRole, input: unknown, binding?: WorkflowContentBinding): Promise<T> => {
     const saved = await resolve(plugin, binding);
     const ref = saved.actions[role];
     if (!ref) throw workflowsErrors.unavailable("Station does not support the requested role",

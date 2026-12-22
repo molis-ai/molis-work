@@ -1769,6 +1769,35 @@ for (const path of ["brief", "material", "choice", "open-choice", "closed-choice
   } finally { ask.resolve(); finish.resolve(); await f.close(); }
 });
 
+test("a question asked while the next round is being prepared reaches the parent once", { timeout: 60_000 }, async t => {
+  const ask = Promise.withResolvers<void>(), preparing = Promise.withResolvers<void>(), launch = Promise.withResolvers<void>();
+  const questionsIn = (body: string) => (roundMaterial(body, "handed-back")?.results as { information?: { prompt: string } }[] | undefined)?.flatMap(one => one.information?.prompt ?? []) ?? [];
+  const f = await delegationFixture(t, [
+    () => reply({ name: "delegate-work", input: { title: "核对价格", brief: "查公开报价", acceptance: "附出处" } }),
+    () => reply(undefined, "我会汇总公开报价。"),
+    () => reply(undefined, "还缺调研地区。"),
+  ], async () => { await ask.promise; return reply({ name: "ask-user", input: { purpose: "information", why: "调研地区是哪里？" } }); },
+  body => roundEvent(JSON.stringify(body.messages))?.source === "delegation");
+  try {
+    const id = (await f.service.send({ text: "调研公开报价", request_id: "req-question-once" }, { project_ref: f.project })).work.work_id;
+    const child = await until(async () => { const view = await f.service.read(id); return view.work.state === "completed" ? view.delegated?.[0]?.work_id : undefined; }, "assignment");
+    // The person's round has its start time but has not read its materials yet: no clock says whether the question went with it.
+    let checks = 0;
+    f.flags.beforeAuthority = async () => { if (++checks === 2) { preparing.resolve(); await launch.promise; } };
+    const sent = f.service.send({ text: "查得怎么样了？", work_id: id, request_id: "req-question-once-2" }, {});
+    await preparing.promise;
+    ask.resolve();
+    await until(async () => (await f.service.read(child)).rounds.at(-1)?.awaiting_input[0], "child question");
+    launch.resolve();
+    await sent;
+    const shown = await until(async () => (await f.service.read(id)).rounds.at(-1)?.awaiting_input[0], "the parent had its turn, so the person is asked");
+    assert.equal(shown.delegated_from?.work_id, child);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert.deepEqual(f.parentBodies.map(questionsIn), [[], [], ["调研地区是哪里？"]], "handed over once");
+    assert.equal(f.store.rounds(id).length, 2);
+  } finally { ask.resolve(); launch.resolve(); await f.close(); }
+});
+
 // W2-18-DELEGATION-PLACED-01: the person's own round in a finished sub-task stands on a new step under it. A round that
 // does not start ends that step again, so the part is not left "still working": its place among the limit is free and
 // its delegating work is handed back to again.

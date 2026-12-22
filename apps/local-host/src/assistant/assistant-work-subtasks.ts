@@ -5,7 +5,7 @@ import { holdAssistantWorkLifetime, assistantEndControl, assistantWorkEnding, or
 import { randomUUID, createHash } from "node:crypto";
 import type { AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { unsupportedFact } from "./assistant-delegation-questions.js";
+import { handedTo, questionReceipt, unsupportedFact } from "./assistant-delegation-questions.js";
 import { type AssistantControl, type AssistantSendResult, type AssistantSubtaskAnswer, type AssistantSubtaskBinding, type AssistantSubtaskResumeAnswer, type AssistantSubtaskReview, type AssistantWorkView, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWork, type AssistantSdkSubtaskReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
@@ -526,7 +526,7 @@ export class AssistantSdkSubtasks {
           port.assertCurrent!(run, id, child, pending.parked && pending.pending_revision && by
             ? { pending_id: pending.pending_id, revision: pending.pending_revision, by } : undefined);
         };
-        return [{ run, child, id, pending, check, checkMaterial, asked: pending.information.asked_at, brief: view.child.task,
+        return [{ run, child, id, pending, check, checkMaterial, brief: view.child.task,
           result: { work_id: id, title: view.child.role_name ?? view.child.role_id, state: "waiting-input", information: questionInformation(pending) } }];
       });
     }))).flat();
@@ -544,7 +544,7 @@ export class AssistantSdkSubtasks {
   /** Re-open the exact Pending shown in the original chat. A child Run id alone conveys no authority. */
   async questionForPerson(workId: string, runId: string, id: string, revision: number) {
     const work = this.store.get(this.actorId, workId);
-    const latest = this.store.rounds(workId, 1).at(-1);
+    const rounds = this.store.rounds(workId), latest = rounds.at(-1);
     const item = await this.questionForDraft(workId, runId, id, revision);
     const stale = () => assistantErrors.stale("Original question changed", { key: "workbench.assistant-send.draft-closed" });
     if (!latest || !work.session_id || !work.taskboard_id) throw stale();
@@ -552,7 +552,7 @@ export class AssistantSdkSubtasks {
     const checkParent = () => {
       const current = this.store.get(this.actorId, workId);
       if (current.step_gate || current.continuation_hold || this.store.rounds(workId, 1).at(-1)?.run_id !== latest.run_id
-        || parent.phase !== "completed" || item.asked > parent.started_at) throw stale();
+        || parent.phase !== "completed" || !handedTo(rounds).has(questionReceipt(item.pending))) throw stale();
     };
     const check = () => { checkParent(); item.check(); };
     check();

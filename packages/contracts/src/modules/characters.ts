@@ -192,7 +192,10 @@ export type CharacterTemplateAdoptionResult = {
   role: CharacterRole;
 };
 
-/** Takes back what one adoption created. The adoption is named by its own request, never by the role, so nothing else can be removed. */
+/**
+ * Takes back what one adoption created. The adoption is named by its own request, never by the role, so nothing else can be removed. A local
+ * write, like withdrawing one's own proposal: a role the person has made theirs stays, and the scene can make an untouched one again.
+ */
 export type CharacterTemplateRevertInput = { adopt_request_id: string; layer: "personal" | "project" };
 /**
  * `removed`: the role that adoption made is gone from this layer, its original too unless another project uses it. `kept`: the person has
@@ -585,7 +588,7 @@ export const characterRoleActions: {
     ["user"], {
       input: inputSchemaFor<CharacterTemplateRevertInput>()(objectSchema({ adopt_request_id: observation, layer: { enum: ["personal", "project"] } })),
       output: { oneOf: [objectSchema({ outcome: { const: "removed" }, role: CHARACTER_ROLE_REF_SCHEMA }), objectSchema({ outcome: { enum: ["kept", "missing"] }, role: { type: "null" } })] },
-    }, "destructive"),
+    }),
   read: roleAction("characters.roles.read", "query", "Read roles and adoption receipts", "Read roles and receipts by role reference or adoption request.",
     ["user"], { input: CHARACTER_ROLE_READ_INPUT_SCHEMA, output: CHARACTER_ROLE_READ_OUTPUT_SCHEMA }),
   list: roleAction("characters.roles.list", "query", "List roles",

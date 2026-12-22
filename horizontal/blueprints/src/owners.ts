@@ -231,7 +231,7 @@ const roleText = ({ instructions, host_tools, action_tools, skills }: Pick<Chara
   canonicalJsonText({ instructions, host_tools: host_tools ?? null, action_tools: action_tools ?? null, skills: skills ?? [] }, "null");
 
 /** A role is made from the scene's own template, or the one that says the same in this space is used as it is. */
-export function roleOwner({ access, unmade, origin }: PartScope): PartOwner<RolePlan, CharacterRoleContent> {
+export function roleOwner({ access, personal, unmade, origin }: PartScope): PartOwner<RolePlan, CharacterRoleContent> {
   const action = exact(roles.adopt);
   const read = async (role: NonNullable<RolePlan["role"]>) => {
     try { return await access.invoke(roles.content, { role }); }
@@ -241,9 +241,11 @@ export function roleOwner({ access, unmade, origin }: PartScope): PartOwner<Role
   const subject = (role: NonNullable<RolePlan["role"]>): ActionSubject => ({ kind: "character", id: roleId(role) });
   return {
     async plan(parts) {
-      const catalog = unmade ? undefined : await access.invoke(roles.list, {});
+      // Roles are kept from inside a space, the person's own ones too: without one there is nobody to ask.
+      const catalog = personal || unmade ? undefined : await access.invoke(roles.list, {});
       return planEach(parts, "role", async ({ part_id, layer }, { template }) => {
         if (!("literal" in template.title)) throw blueprintsErrors.part_unsupported("A role's name was not put into words", { key: "common.error.invalid" });
+        if (personal) return { decision: "skip", reason: "scope_mismatch", title: template.title };
         const title = template.title, name = title.literal.trim(), plan: RolePlan = { kind: "role", layer, origin: origin(part_id), template };
         const known = !catalog ? [] : layer === "personal" ? catalog.originals.map(({ ref, title }) => ({ ref: roleRef(ref), title }))
           : catalog.members.map(({ role, title }) => ({ ref: roleRef(role.current), title }));

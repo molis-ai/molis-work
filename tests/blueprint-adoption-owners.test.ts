@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -88,7 +89,7 @@ test("118-2 plugins: a scene opens what is closed, uses what is open, says what 
 });
 
 test("118-2 the usual three come with the application as one scene and open in a new project", async t => {
-  const { user, host } = await hostWithProject(t);
+  const { user, host, home, withCatalog } = await hostWithProject(t);
   const { packs } = await user.invoke(a.library, {});
   const usual = packs.find(pack => pack.source.kind === "package" && pack.source.plugin_id === USUAL_THREE);
   assert.ok(usual && "literal" in usual.title && usual.title.literal.length > 0 && !usual.title.literal.includes("usual-three"), "its words are said, not its keys");
@@ -97,7 +98,9 @@ test("118-2 the usual three come with the application as one scene and open in a
   const request = { preview_id: preview.preview_id, part_ids: ["pages", "todo", "jelly"], request_id: "usual" };
   const made = await user.invoke(a.apply, request);
   assert.ok(made.target.kind === "project");
-  const reference = host.projects().find(item => item.project_id === (made.target as { project_id: string }).project_id)!;
+  const { project_id: projectId } = made.target;
+  const { database_path: databasePath } = await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
+  const reference = molisWorkHostProjectReference({ projectId, databasePath });
   const caller = await host.localPersonContext(reference), inside = bindActionClient(host.actionClient(reference), () => caller);
   const done = await inside.invoke(a.apply, request);
   assert.ok(done.steps.every(step => step.state === "applied"));
@@ -143,7 +146,8 @@ test("118-2 roles: a scene makes the role it describes, uses the same one when i
   const other = await adopt(user, scene({ editor: role("直接写。"), pages: plugin(pages) }), "other");
   assert.equal(other.decisions.editor, "create", "a role of the same name that says something else is another role");
   assert.equal((await roles()).members.length, 2);
-  assert.equal(states((await user.invoke(a.revert, { adoption_id: other.applied.adoption_id, request_id: "undo-other" })).undo.steps).editor, "restored");
+  const undone = await user.invoke(a.revert, { adoption_id: other.applied.adoption_id, request_id: "undo-other" });
+  assert.equal(states(undone.undo.steps).editor, "restored", JSON.stringify(undone.undo.steps));
   const left = await roles();
   assert.deepEqual([left.members.length, left.originals.length], [1, 1], "the role and the original it was made from are both gone");
 
@@ -157,10 +161,11 @@ test("118-2 roles: a scene makes the role it describes, uses the same one when i
   assert.equal((await roles()).members.length, 2, "the person's own version stays");
 });
 
-test("118-2 the person's own layer: a role goes to the person, and nothing that needs a space is opened", async t => {
-  const { user } = await hostWithProject(t);
-  const mine = await adopt(user, scene({ editor: role("只写结论。"), pages: plugin(pages) }, { editor: "personal" }), "personal", { kind: "personal" });
-  assert.deepEqual(mine.decisions, { editor: "create", pages: "scope_mismatch" });
+test("118-2 the person's own layer: a role made in a space can be the person's alone, and the bare layer takes nothing that lives in a space", async t => {
+  const { user } = await hostWithProject(t), blueprint = scene({ editor: role("只写结论。"), pages: plugin(pages) }, { editor: "personal" });
+  const nowhere = await adopt(user, blueprint, "nowhere", { kind: "personal" });
+  assert.deepEqual(nowhere.decisions, { editor: "scope_mismatch", pages: "scope_mismatch" });
+  const mine = await adopt(user, blueprint, "personal");
   assert.equal(states(mine.applied.steps).editor, "created");
   const { originals, members } = await user.invoke(characterRoleActions.list, {});
   assert.deepEqual([originals.map(item => item.title), members.length], [["编辑"], 0]);

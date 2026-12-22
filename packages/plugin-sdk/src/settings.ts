@@ -143,7 +143,7 @@ export function validateAdoptsDeclaration(manifest: { readonly adopts?: unknown;
       problems.push(...extraFields(ref, ["capability_id"], path));
       scopes.add(action.scope);
       const reads = name === "read", audiences: readonly unknown[] = Array.isArray(action.audiences) ? action.audiences : [];
-      if (found[0]!.operation !== (reads ? "query" : "command") || !(reads ? ["read"] : WRITE_EFFECTS).includes(action.effect)) problems.push({ path, reason: reads ? "读回动作必须是只读查询" : "采用与撤销动作只能写本机数据" });
+      if (found[0]!.operation !== (reads ? "query" : "command") || action.effect !== (reads ? "read" : "local_write")) problems.push({ path, reason: reads ? "读回动作必须是只读查询" : "采用与撤销动作只能写本机数据" });
       if (!audiences.includes("user")) problems.push({ path, reason: "采用由本人发起，动作受众必须有 user" });
       if (!sameSchema(action.input_schema, input) || !sameSchema(action.output_schema, output)) problems.push({ path, reason: "输入输出必须是平台固定的采用 schema，只有 body 用声明的 schema" });
     };

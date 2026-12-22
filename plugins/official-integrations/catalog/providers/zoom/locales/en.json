@@ -20,6 +20,9 @@
     "zoom.setup.open-zoom-app-marketplace": "Open Zoom App Marketplace",
     "zoom.permission.network.reason": "Read Zoom meetings and recordings and, with permission, schedule meetings",
     "zoom.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "zoom.permission.secret.reason": "Use your securely stored Zoom connection credentials"
+    "zoom.permission.secret.reason": "Use your securely stored Zoom connection credentials",
+    "zoom.does.things": "meetings and recordings",
+    "zoom.does.writes": "creating meetings",
+    "zoom.does.watches": "meetings and recordings"
   }
 }

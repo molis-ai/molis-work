@@ -39,6 +39,9 @@
     "hubspot.setup.view-hubspot-service-key-setup": "View HubSpot Service Key setup",
     "hubspot.permission.network.reason": "Look up HubSpot records and, with your confirmation, create and update records",
     "hubspot.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "hubspot.permission.secret.reason": "Use your securely stored HubSpot connection credentials"
+    "hubspot.permission.secret.reason": "Use your securely stored HubSpot connection credentials",
+    "hubspot.does.things": "contacts, companies and deals",
+    "hubspot.does.writes": "adding or changing them",
+    "hubspot.does.watches": "contacts"
   }
 }

@@ -10,6 +10,7 @@ import {
   type PluginConnectionWord,
   type PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { ConnectorVerb } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import {
   type TextOwner,
@@ -101,11 +102,17 @@ export function serviceDeclaration(manifest: PluginManifest, declaration: Plugin
   const sendRequests = (manifest.actions ?? []).flatMap(({ action }) =>
     action.effect === "external_send" && action.account?.service_id === declaration.service_id && action.account.send
       ? [{ method: action.account.send.method, path: action.account.send.path }] : []);
-  return { declaration, sendRequests };
+  const reads = (manifest.actions ?? []).filter(({ action }) => action.effect === "read" && action.account?.service_id === declaration.service_id);
+  return { declaration, sendRequests, verbs: [
+    ...(reads.some(({ action }) => !action.finds) ? ["read" as const] : []), ...(reads.some(({ action }) => action.finds) ? ["find" as const] : []),
+    ...(sendRequests.length ? ["write" as const] : []),
+  ] };
 }
 
 export interface RegisteredConnectionService {
   readonly sendRequests: readonly Pick<NonNullable<ActionAccount["send"]>, "method" | "path">[];
+  /** What its plugin's actions do with an account. Watching is a source's, so it is read with the integrations. */
+  readonly verbs: readonly Exclude<ConnectorVerb, "watch">[];
   readonly installId?: string;
   readonly generation?: string;
   readonly pluginName?: string;
@@ -155,7 +162,7 @@ export class IntegrationDeclarations {
   constructor(platform: readonly PluginConnectionServiceDeclaration[] = [], private readonly home?: HomeServices) {
     for (const declaration of platform) {
       if (this.services.has(declaration.service_id)) throw pluginErrors.integration_declaration_conflict(`Duplicate platform connection service ${declaration.service_id}`, { key: "common.error.invalid" });
-      this.services.set(declaration.service_id, { declaration, sendRequests: [], owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
+      this.services.set(declaration.service_id, { declaration, sendRequests: [], verbs: [], owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
     }
   }
 
@@ -164,13 +171,13 @@ export class IntegrationDeclarations {
     const displaced = new Map<string, string>();
     for (const id of manifest.source_presentations ?? []) {
       const holder = this.presentations.get(id);
-      if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("Source presentation", id, holder.plugin_id);
+      if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("Source presentation", id, holder.plugin_id, this.pluginName(holder.plugin_id));
     }
     for (const service of manifest.connection_services ?? []) {
       const holder = this.connectionService(service.service_id);
       if (!holder || holder.owner === manifest.plugin_uuid) continue;
       if (!this.home || this.services.has(service.service_id) || build?.().connectionService(service.service_id)?.owner !== manifest.plugin_uuid)
-        throw conflict("Connection service", service.service_id, holder.owner);
+        throw conflict("Connection service", service.service_id, holder.owner, holder.pluginName ?? this.pluginName(holder.owner));
       displaced.set(service.service_id, holder.owner);
     }
     // T-302 二审登记 (T-330): a document import is known by its document_source, which the Home's `documentImports` reads as a table.
@@ -183,23 +190,23 @@ export class IntegrationDeclarations {
       .flatMap(entry => entry.declaration.hosts.map(host => ({ host, owner: entry.plugin_id })));
     for (const integration of manifest.integrations ?? []) {
       const holder = this.integrations.get(integration.integration_id);
-      if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("Integration", integration.integration_id, holder.plugin_id);
+      if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("Integration", integration.integration_id, holder.plugin_id, this.pluginName(holder.plugin_id));
       if (integration.kind === "site_reader") {
         for (const host of integration.hosts) {
           const held = sites.find(site => matchesSite(site.host, host) || matchesSite(host, site.host));
-          if (held) throw conflict("Site reader", host, held.owner);
+          if (held) throw conflict("Site reader", host, held.owner, this.pluginName(held.owner));
           sites.push({ host, owner: manifest.plugin_uuid });
         }
       }
       if (integration.kind === "recent_mail") {
-        if (mailServices.has(integration.service_id)) throw conflict("Recent mail", integration.service_id, manifest.plugin_uuid);
+        if (mailServices.has(integration.service_id)) throw conflict("Recent mail", integration.service_id, manifest.plugin_uuid, undefined);
         mailServices.add(integration.service_id);
       }
       // The saved web search source is an account of one service, so it must have one search driver.
       if (integration.kind === "web_search") {
         if (searchServices.has(integration.service_id)) throw pluginErrors.integration_declaration_conflict(`Duplicate web search integration for ${integration.service_id}`, { key: "common.error.invalid" });
         const owner = this.listIntegrations("web_search").find(entry => entry.declaration.service_id === integration.service_id && entry.plugin_id !== manifest.plugin_uuid);
-        if (owner) throw conflict("Web search", integration.service_id, owner.plugin_id);
+        if (owner) throw conflict("Web search", integration.service_id, owner.plugin_id, this.pluginName(owner.plugin_id));
         searchServices.add(integration.service_id);
       }
       if (integration.kind !== "document_import" || integration.document_source === undefined) continue;
@@ -209,7 +216,7 @@ export class IntegrationDeclarations {
       documentSources.set(integration.document_source, integration.integration_id);
       const owner = [...this.integrations.values()].find(entry => entry.declaration.kind === "document_import"
         && entry.declaration.document_source === integration.document_source && entry.plugin_id !== manifest.plugin_uuid);
-      if (owner) throw conflict("Document source", integration.document_source, owner.plugin_id);
+      if (owner) throw conflict("Document source", integration.document_source, owner.plugin_id, this.pluginName(owner.plugin_id));
     }
     return displaced;
   }
@@ -302,6 +309,9 @@ export type IntegrationDeclarationsView = Pick<
   "connectionServices" | "connectionService" | "requestService" | "accountOrigins" | "hasSource" | "integration" | "listIntegrations" | "pluginName"
 >;
 
-function conflict(what: string, id: string, holder: string): Error {
-  return pluginErrors.integration_declaration_conflict(`${what} ${id} is already registered by ${holder}`, { key: "workbench.integration.error.already-registered" });
+/** Says who holds the id, by the name that plugin's own Manifest gives it. */
+function conflict(what: string, id: string, holder: string, name: string | undefined): Error {
+  const message = `${what} ${id} is already registered by ${holder}`;
+  return name === undefined ? pluginErrors.integration_declaration_conflict(message, { key: "workbench.integration.error.already-registered" })
+    : pluginErrors.integration_declaration_conflict(message, { key: "workbench.integration.error.already-registered-by", args: { plugin: name } }, { holder: name });
 }

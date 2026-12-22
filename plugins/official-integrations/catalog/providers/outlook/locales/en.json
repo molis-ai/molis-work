@@ -32,6 +32,9 @@
     "outlook.setup.register-azure-app": "Register Azure app",
     "outlook.permission.network.reason": "Read Outlook mail and calendars and, with permission, save drafts, send and reply to mail and create events",
     "outlook.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "outlook.permission.secret.reason": "Use your securely stored Outlook connection credentials"
+    "outlook.permission.secret.reason": "Use your securely stored Outlook connection credentials",
+    "outlook.does.things": "mail and events",
+    "outlook.does.writes": "saving drafts, sending, replying or creating events",
+    "outlook.does.watches": "new mail"
   }
 }

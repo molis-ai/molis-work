@@ -9,7 +9,7 @@ const results = objectSchema({ results: arraySchema(summary), _links: objectSche
 const search = serviceAction("confluence.content.search", {
   title: "Search Confluence content", description: "Search Confluence content with a CQL query.",
   title_text: { key: "confluence.content.search" }, description_text: { key: "confluence.content.search.description" },
-  account: { ...account, scopes: ["search:confluence"] }, effect: "read",
+  account: { ...account, scopes: ["search:confluence"] }, effect: "read", finds: true,
   input: objectSchema({ cql: str, cursor }, ["cql"]), output: objectSchema({ items: arraySchema(summary), next_cursor: cursor }),
 }, async ({ cql }, { request, cursor, refuse }) => {
   const params = new URLSearchParams({ cql });

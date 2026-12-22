@@ -23,6 +23,9 @@
     "slack.channel.list": "Slack のチャンネルを一覧表示",
     "slack.channel.list.description": "閲覧できる Slack の公開チャンネルと非公開チャンネルを表示します。",
     "slack.channel.messages": "Slack のチャンネルのメッセージを読む",
-    "slack.channel.messages.description": "Slack チャンネルのメッセージ履歴を取得します。"
+    "slack.channel.messages.description": "Slack チャンネルのメッセージ履歴を取得します。",
+    "slack.does.things": "チャンネルとメッセージ",
+    "slack.does.writes": "メッセージの送信",
+    "slack.does.watches": "チャンネル一覧"
   }
 }

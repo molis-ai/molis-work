@@ -63,7 +63,7 @@ const clearUnsaved = (form: KeyForm) => {
 function showUnsavedKeyError(context: ConnectionPage, form: KeyForm, result: HTMLElement, error: Failure, replacing: boolean) {
   if (!UNSAVED_CODES.includes(error?.code)) return false;
   const name =
-    form.closest<HTMLElement>("[data-connection-item]")?.querySelector<HTMLElement>(".settings-connection-row__identity strong")?.textContent ||
+    form.closest<HTMLElement>("[data-connector-item]")?.querySelector("h2")?.textContent ||
     globalThis.t.text("workbench.connectors-settings.service");
   const kept = replacing
     ? globalThis.t.text("workbench.connectors-settings.new-key-wasn-t-put-current-key-keeps")
@@ -192,7 +192,7 @@ function bindConnectionManage(context: ConnectionPage) {
       const account =
         scope.querySelector<HTMLElement>(".connection-facts strong")?.textContent?.trim() ||
         scope.querySelector<HTMLElement>("h4")?.textContent?.trim() ||
-        scope.closest<HTMLElement>("[data-connector-item]")?.querySelector<HTMLElement>(".settings-connection-row__identity strong")?.textContent?.trim() ||
+        scope.closest<HTMLElement>("[data-connector-item]")?.querySelector("h2")?.textContent?.trim() ||
         scope.dataset.connectionService ||
         "";
       const removing = action === "remove";
@@ -469,10 +469,12 @@ function offerConnectionReplacement(context: ConnectionPage, panel: HTMLElement,
 }
 
 export function bindSwitching(context: ConnectionPage) {
-  const { click, make, itemOf, detailOf, showState, restoreState, output, glue, perform, api, connectionPath, usagesOf, rereadUsages, expand, unname, resultFor, reveal } = context;
+  const { click, make, itemOf, detailOf, showState, restoreState, output, glue, perform, api, connectionPath, usagesOf, rereadUsages, expand, unname, resultFor, reveal, editAddress } = context;
   click("[data-connection-reauthorize]", (button) => {
     const panel = detailOf(button);
     const method = button.dataset.connectionMethod;
+    // An address the person typed signs in again in the box it was typed in, with its header and waits.
+    if (editAddress(button.dataset.connectionReauthorize!)) return;
     const area = panel.querySelector<HTMLElement>('[data-protocol="' + method + '"]');
     if (!area) return;
     if (button.dataset.addScope) area.dataset.addScope = button.dataset.addScope;

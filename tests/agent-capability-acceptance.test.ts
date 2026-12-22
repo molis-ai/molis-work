@@ -88,7 +88,7 @@ test("ACC-02 Coding reader needs live trust for each MCP read and never gains wr
   });
   const library = f.adapter.mcpLibrary!;
   const saved = await library.save(owner, { expected_version: 0, label: "Notebook", enabled: true, transport: "http",
-    endpoint: remote.endpoint, auth: { kind: "none" }, timeout_ms: 5000 });
+    endpoint: remote.endpoint, auth: { kind: "none" }, connect_timeout_ms: 5000, idle_timeout_ms: 5000 });
   await library.control(owner, saved.id, "connect");
   const [server] = await library.list(owner);
   assert.ok(server);

@@ -52,7 +52,7 @@ for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a nativ
     await rm(root, { recursive: true, force: true });
   });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" }, library = adapter.mcpLibrary!;
-  const saved = await library.save(owner, { expected_version: 0, label: "Original MCP", enabled: true, transport: "http", timeout_ms: 20_000,
+  const saved = await library.save(owner, { expected_version: 0, label: "Original MCP", enabled: true, transport: "http", connect_timeout_ms: 20_000, idle_timeout_ms: 20_000,
     endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" } });
   await library.control(owner, saved.id, "connect");
   const tools = (await library.list(owner))[0]!.tools; assert.equal(tools.length, 1);
@@ -111,7 +111,7 @@ test("APR-07/08/11: a real MCP pipe reuses a UPS tool grant after restart and re
   };
   let { adapter, queue } = await open();
   t.after(async () => { await adapter.close(); permissionDb.close(); await rm(root, { recursive: true, force: true }); });
-  const saved = await adapter.mcpLibrary!.save(owner, { expected_version: 0, label: "Original pipe", enabled: true, transport: "stdio", timeout_ms: 5000,
+  const saved = await adapter.mcpLibrary!.save(owner, { expected_version: 0, label: "Original pipe", enabled: true, transport: "stdio", connect_timeout_ms: 5000, idle_timeout_ms: 5000,
     directory, executable: "node", argv: ["notes.mjs"] });
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");
   const session = await adapter.createSession({ ...owner, title: "Review external notes" });

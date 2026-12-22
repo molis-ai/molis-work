@@ -22,6 +22,9 @@
     "cloudflare.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "cloudflare.permission.secret.reason": "Use your securely stored Cloudflare connection credentials",
     "cloudflare.cache.purge": "Cloudflare · Purge zone cache",
-    "cloudflare.cache.purge.help": "Purge all cached files for one Cloudflare zone."
+    "cloudflare.cache.purge.help": "Purge all cached files for one Cloudflare zone.",
+    "cloudflare.does.things": "domains and Workers",
+    "cloudflare.does.writes": "purging caches",
+    "cloudflare.does.watches": "the domain list"
   }
 }

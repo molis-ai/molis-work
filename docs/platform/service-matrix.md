@@ -79,10 +79,10 @@
 | ASC-51～53 | 第 13 批与助理权限批已交：三种权限选择跨入口同一份、本次工作许可的范围、断线自动恢复与合并提醒 | `tests/security-invariants-assistant-pages-permissions.test.ts`、`tests/connector-status.test.ts`、`tests/security-invariants-plugin-connections.test.ts` |
 | ASC-54 | 部分交（第 61 批）：设置 › 网页搜索选默认来源（AnySearch、Brave Search、DeepSeek Search、Tavily），平台动作 `connectors.web_search.query@1` 按默认查并写实际来源；助理经动作目录可用。第二个独立消费者 Coding 在第 65 批接 | `tests/web-search-default-source.test.ts`、`tests/catalog-connectors.test.ts`；[缺口 G-01](#g-01)、[G-07](#g-07) |
 | ASC-55 | 默认切换只影响后续请求，在途查询保留原账号。拒绝密钥的回复由连接 owner 投影为需处理状态。查询取消、账号移除或重授权后，旧结果不会写入最近使用 | `tests/web-search-default-source.test.ts`；[隔离 Home 复验](../../specs/archive/batch-61-audit-fixes/spec.md) |
-| BL-692 | 部分交：插件页上撞 id 起不来的集成写明「ID 被别的插件占用」与能怎么办，不再叫人重试；还没写出是被哪个插件占用 | `tests/security-invariants-plugin-permissions-http.test.ts`；[缺口 G-04](#g-04) |
+| BL-692 | 已交：撞 ID 起不来的插件写明被哪个插件占用、能怎么办 | `tests/integration-registry.test.ts`、`tests/security-invariants-package-install-sheet.e2e.test.ts` |
 | BL-693 | Home 沙箱实例已接入。真实来源的一轮用量、条数和超时待测 | [缺口 G-05](#g-05) |
 | BL-694 | 未交：沙箱集成包的 `document_import` 等 W5-11 把文档读取变成插件操作 | [缺口 G-03](#g-03) |
-| BL-917 | Feed 新建候选与 `feed.sources.add_account@1` 用同一平台目录判断来源是否可拉取。本人按来源绑定账号，拉取使用这条绑定。用途表只在账号方式和实况支持该用途时标为可用 | `tests/feed-runtime-plugin.test.ts`、`tests/feed-native-plugin.test.ts`、`tests/security-invariants-connection-card.e2e.test.ts`「ASC-70 BL-917」；[G-02](#g-02) |
+| BL-917 | Feed 新建候选与 `feed.sources.add_account@1` 用同一平台目录判断来源是否可拉取。本人按来源绑定账号，拉取使用这条绑定。外部连接每行的一句话只说声明里有的能力 | `tests/feed-runtime-plugin.test.ts`、`tests/feed-native-plugin.test.ts`、`tests/security-invariants-connection-card.e2e.test.ts`「ASC-70 BL-917」；[G-02](#g-02) |
 
 <a id="gaps-for-62"></a>
 
@@ -92,14 +92,14 @@
 
 | 编号 | 缺口 | 卡在哪 | 第 62 批要做的 |
 | --- | --- | --- | --- |
-| <a id="g-01"></a>G-01 | Feed 网页查询仍固定走 SEL 的 AnySearch，不跟设置里的默认网页搜索（旧炼金术已随 `44B` 删除，第 `82` 批重写研究场景直接走平台默认搜索） | Host 接线：Feed 尚未接入宿主默认网页搜索端口 | 在 `62-1B` 让 Feed 网页查询直接经宿主端口消费 `connectors.web_search.query@1` 的默认来源（无需改造第三方 SEL 包） |
+| <a id="g-01"></a>G-01 | 已收：Feed 的网页查询经宿主的 `runWebSearch` 跟着默认来源走（`apps/local-host/src/web-search-actions.ts`） | — | [`124-2`](../../specs/post-anticorruption-roadmap/reference/batches/124.md#batch-124-item-2) 的 Feed 一片只剩在来源上写一句用的是哪个搜索 |
 | <a id="g-02"></a>G-02 | 本批统一目录、Feed 候选与添加校验。可绑定的服务仍受平台连接槽的服务表与 Feed Manifest 约束 | `plugins/official-integrations/catalog/src/request-profiles.ts`、`plugins/native/feed/src/manifest.ts`、`horizontal/connectors/src/access.ts` | 第 62 批逐服务用真实账号闭环。新沙箱服务要支持按来源选账号时，需一并验证槽、出站与凭据约束 |
 | <a id="g-03"></a>G-03 | 沙箱集成包不能声明 `document_import`、`web_search`（BL-694） | SDK：沙箱集成第一版只收 `source`；文档读取还在宿主的提供方里 | 在 [`69-2`](../../specs/post-anticorruption-roadmap/reference/batches/69.md#batch-69-item-2)（现 [`119-5`](../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5)，决定 73） 随 `W5-11` 文档读取操作化，为沙箱集成包补齐 `document_import` 与 `web_search` 的平台操作和拒绝测试 |
-| <a id="g-04"></a>G-04 | 撞 id 的集成没写出被哪个插件占用（BL-692 余项） | 平台：启动登记只记恢复错误，不记占用方 | 登记冲突时把占用方的插件 id 与标题写进恢复错误，插件页显示 |
+| <a id="g-04"></a>G-04 | 已收（`124-2`）：占用方由登记的同一条规则当场算出，拒绝的话和插件页都写出它的名字 | — | — |
 | <a id="g-05"></a>G-05 | 外部集成一轮拉取的用量与超时没实测（BL-693） | Home 已从 `apps/local-host/src/installed-plugin-host.ts` 接入沙箱来源。限额仍由 `DEFAULT_SANDBOX_LIMITS` 与一次 200 条约束 | 用真实来源实测，再按结果决定是否调整 `SandboxCallControl.limits` |
 | <a id="g-06"></a>G-06 | 逐服务真实账号验收（ASC-50）：连接、断线、撤权、恢复 | 外部资格：API OAuth 要产品在各服务注册应用；只有 MCP 登录与贴密钥在新 Home 里可走 | 按上表逐行走真实账号；缺产品应用的服务只挡它自己那一行 |
 | <a id="g-07"></a>G-07 | Brave Search、DeepSeek Search、Tavily 按用户确认使用假服务。DeepSeek 的地址及 128 Unicode 字符上限已对上[官方 API](https://api-docs.deepseek.com/zh-cn/api/search/)，Host 在派出前检查长度 | 外部资格：真实密钥与服务计费 | 在隔离 Home 实查账号资格、响应、出处和费用提示 |
-| <a id="g-08"></a>G-08 | 没有官方连接器的工具的接入路径（ASC-41～44） | 平台策略：受管连接、定时导出的落点要 Tool／MCP 策略先定 | 四策略定下后实现四级判断、窄范围接入、批准写入与真实工具走查 |
+| <a id="g-08"></a>G-08 | 没有官方连接器的工具的接入路径（ASC-41～44）。设置 › 外部连接的框里已写明两级：填它的 MCP 地址（登录头、两个等待时间都能填），或先从它导出文件放进项目材料 | 受管连接与「盯着一个文件夹」平台都还没有落点 | 两者的做法定下后补成四级 |
 | <a id="g-09"></a>G-09 | 项目自动化建议里 Hooks、命令两组只有缺口说明 | SDK：没有可装的 Hook／命令来源声明 | 在 [`65-3`](../../specs/post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-3) 随 Coding 用户 Hooks 落地一并定声明，建议器按声明出建议并进 `automation.adoption.adopt@1` 采用卡 |
-| <a id="g-10"></a>G-10 | 角色不能从助理的采用卡里开 | 平台：角色没有项目级开／关状态 | 角色有了开关后并进 `automation.adoption.adopt@1` |
-| <a id="g-11"></a>G-11 | 操作卡的字段名取动作合同的 `title`，英文／日文界面下仍是中文 | SDK：动作合同的 schema `title` 只有一种语言 | 在 `62-1B` 给 schema 的字段名加 `TextRef`（或按插件词典解析），卡片按界面当前语言（`zh`/`en`/`ja` 三语）显示 |
+| <a id="g-10"></a>G-10 | 角色不能从助理的采用卡里开 | 平台：插件带来的角色没有项目级开／关状态，默认开还是关要由用户定 | 定下后并进 `automation.adoption.adopt@1` |
+| <a id="g-11"></a>G-11 | 已收（`124-2`）：动作输入字段可写 `title_text`，按声明它的插件自己的词典读；服务常用的字段名在 `COMMON_ACTION_FIELD_KEYS` 里有三语 | — | — |

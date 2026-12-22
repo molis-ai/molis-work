@@ -22,6 +22,9 @@
     "vercel.setup.create-vercel-token": "Vercel Token を作成",
     "vercel.permission.network.reason": "Vercel のアカウントデータを読み、承認された外部操作を実行します",
     "vercel.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "vercel.permission.secret.reason": "安全に保存された Vercel の接続資格情報を使用します"
+    "vercel.permission.secret.reason": "安全に保存された Vercel の接続資格情報を使用します",
+    "vercel.does.things": "デプロイ",
+    "vercel.does.writes": "再デプロイ",
+    "vercel.does.watches": "デプロイとプレビュー"
   }
 }

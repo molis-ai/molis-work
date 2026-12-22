@@ -20,6 +20,9 @@
     "zoom.setup.open-zoom-app-marketplace": "Zoom App Marketplace を開く",
     "zoom.permission.network.reason": "Zoom のミーティングと録画情報を読み取り、許可を得てミーティングを予約します",
     "zoom.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "zoom.permission.secret.reason": "安全に保存された Zoom の接続資格情報を使用します"
+    "zoom.permission.secret.reason": "安全に保存された Zoom の接続資格情報を使用します",
+    "zoom.does.things": "会議と録画",
+    "zoom.does.writes": "会議の作成",
+    "zoom.does.watches": "会議と録画"
   }
 }

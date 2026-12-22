@@ -24,6 +24,9 @@
     "asana.task.update": "Asana · 修改任务",
     "asana.task.update.help": "修改一条 Asana 任务的标题、完成状态、负责人或截止日期。",
     "asana.task.comment": "Asana · 评论任务",
-    "asana.task.comment.help": "在指定的 Asana 任务下发表评论。"
+    "asana.task.comment.help": "在指定的 Asana 任务下发表评论。",
+    "asana.does.things": "任务",
+    "asana.does.writes": "建任务、修改、评论",
+    "asana.does.watches": "任务更新"
   }
 }

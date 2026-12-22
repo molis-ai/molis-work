@@ -4,6 +4,7 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { Ajv, type AnySchemaObject, type ErrorObject, type ValidateFunction } from "ajv";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormats from "ajv-formats";
+import { TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, inputMismatchTextKey, type ActionInputMismatch, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** A contract's validator. Its schema is known to compile; the validating code is built the first time it validates. */
@@ -257,6 +258,8 @@ function schemaCompiler(): { check(schema: ActionSchema): ActionValidator; compi
     if (!ajv) {
       ajv = dialect === "2020" ? new Ajv2020(options) : new Ajv(options);
       addFormats.default(ajv);
+      // What a field is called in its declarer's own dictionary: for the person's page only, so it says nothing about the value.
+      ajv.addKeyword({ keyword: "title_text", metaSchema: TEXT_REF_SCHEMA });
       // AJV installs this built-in alias as a string reference, which removeSchema()
       // would discard. Register its original meta schema under the same public key
       // so cleanup retains it and business schemas still cannot claim that identity.

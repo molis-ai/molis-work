@@ -23,6 +23,9 @@
     "slack.channel.list": "List Slack channels",
     "slack.channel.list.description": "List visible public and private Slack channels.",
     "slack.channel.messages": "Read Slack channel messages",
-    "slack.channel.messages.description": "Read the message history of a Slack channel."
+    "slack.channel.messages.description": "Read the message history of a Slack channel.",
+    "slack.does.things": "channels and messages",
+    "slack.does.writes": "sending messages",
+    "slack.does.watches": "the channel list"
   }
 }

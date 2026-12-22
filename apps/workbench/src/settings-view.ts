@@ -209,12 +209,11 @@ export interface ConnectorSettingsCardView extends Pick<ConnectorDirectoryEntry,
   readonly auth_help?: string;
   readonly setup_links?: readonly ConnectorSetupLink[];
   readonly method_options?: readonly ConnectorMethodOption[];
+  readonly does?: ConnectorDirectoryEntry["does"];
   /** What the service's declaration says its card shows or asks beyond the shared shape. */
   readonly card?: ConnectorCardView;
   /** The plugin that declared the card (its id and the name its Manifest gives it); null when the platform declares the service. */
   readonly declared_by?: { readonly plugin_id: string; readonly title: string } | null;
   /** What the service can be used for, read from its declarations (§13.7 ①B); absent for a service that declares no use. */
   readonly uses?: readonly ConnectorUse[];
-  /** Which uses have a currently accepted account in this Home. */
-  readonly ready_uses?: readonly ConnectorUse[];
 }

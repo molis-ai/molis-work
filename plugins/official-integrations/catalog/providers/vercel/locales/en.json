@@ -22,6 +22,9 @@
     "vercel.setup.create-vercel-token": "Create Vercel token",
     "vercel.permission.network.reason": "Read Vercel account data and perform the external actions you approve",
     "vercel.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "vercel.permission.secret.reason": "Use your securely stored Vercel connection credentials"
+    "vercel.permission.secret.reason": "Use your securely stored Vercel connection credentials",
+    "vercel.does.things": "deployments",
+    "vercel.does.writes": "redeploying",
+    "vercel.does.watches": "deployments and previews"
   }
 }

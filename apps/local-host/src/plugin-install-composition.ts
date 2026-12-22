@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionDefinition, ActionError, type ActionProviderRegistration, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
@@ -19,7 +19,7 @@ import { homePermissionServiceNow } from "./home-side.js";
 import { type HostCompleteText, textModelAvailability } from "./host-complete-text.js";
 import { observeHostTextUsage } from "./host-complete-text.js";
 import { hasPackage } from "./installed-release.js";
-import { homeIntegrationRegistry } from "./integration-registry.js";
+import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { skillAudienceActive } from "./plugin-scenes.js";
 import { activePermissionService, hasInheritablePredecessorGrants, inheritPredecessorGrants, recordInstallConsent } from "./permission-host.js";
@@ -147,6 +147,10 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     reloadInstalled: (projectId, pluginId) => reloadInstalledPackageInProject(source, projectId, pluginId),
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),
+    integrationHolder: manifest => {
+      try { integrationRegistryFor(home).assertFree(manifest); return undefined; }
+      catch (error) { const holder = error instanceof ActionError ? error.details?.holder : undefined; return typeof holder === "string" ? holder : undefined; }
+    },
     installed: (projectId, keptFor) => installedPluginsInProject(source, projectId, keptFor),
     offers: (projectId, { capability_id }, pluginId) => {
       const project = source.host.projects().find(row => row.project_id === projectId);

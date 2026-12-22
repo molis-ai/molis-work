@@ -195,23 +195,17 @@ test("Connectors settings cards distinguish account states and never echo the se
     icon: () => "",
   });
   assert.match(html, /data-connectors-settings/);
-  // ASC-73: one column grouped by use; each service is a row that opens in place.
-  assert.match(html, /class="settings-connection-item" id="connector-github" data-connection-item data-open="false" data-connector-item="github"/);
-  assert.match(html, /data-connector-subgroup="code"><h3>代码与项目<\/h3>/);
-  assert.match(html, /data-connector-subgroup="mail"><h3>邮件与日程<\/h3>/);
-  assert.match(html, /data-connectors-search/);
-  assert.match(html, /octocat/);
-  assert.match(html, /me@example.com/);
-  assert.match(html, /settings-state--success[^>]*>已连接 · octocat/);
-  assert.match(html, /settings-state--warning[^>]*>需重新授权/);
-  assert.match(html, /data-connector-item="wechat"/);
-  assert.match(html, /data-connector-mark="github"/);
-  assert.match(html, /data-connector-mark="wechat"/);
-  assert.match(html, /<img src="data:image\/svg\+xml;charset=utf-8,/);
+  // A connection is a line, what needs the person first; its service's own part is a dialog. A service with no account waits under the box.
+  assert.deepEqual([...html.matchAll(/<li class="(connection-line[^"]*)" data-connection-line="[^"]*" data-line-service="([^"]*)"/g)].map(([, name, service]) => [service, name]),
+    [["gmail", "connection-line is-needed"], ["github", "connection-line"]]);
+  assert.match(html, /<strong>GitHub<\/strong><span>octocat<\/span>/);
+  assert.match(html, /<strong>Gmail<\/strong><span>me@example.com<\/span>/);
+  assert.match(html, /data-line-words>授权过期，用到它的地方停着；重新登录后接着跑/);
+  assert.match(html, /<dialog class="mw-dialog connection-detail"[^>]*data-connector-item="github"/);
+  assert.match(html, /<section class="connection-flow" data-connector-item="wechat" hidden>/);
   assert.match(html, /data-fulfillment="live"/);
   assert.match(html, /data-fulfillment="unfulfilled"/);
   assert.match(html, /Feed 拉未读通知/);
-  assert.match(html, /data-connector-subgroup="chat"/);
   assert.match(html, /企业微信自建应用/);
   assert.match(html, /type="password"[^>]*data-connector-token="gmail"/);
   assert.match(html, /data-connector-auth="wechat" data-credential-separator=":"/);
@@ -228,22 +222,20 @@ test("RAC-2418: a package's long connector name and summary are cut to whole cha
   const name = `${wide(119)}…`, summary = `${wide(399)}…`;
   assert.equal([...name].length, 120, "the name limit is 120 characters, the last one 「…」");
   assert.equal([...summary].length, 400, "the summary limit is 400 characters, the last one 「…」");
-  const cardName = /<strong id="connector-example-name">([^<]*)<\/strong>/.exec(html)?.[1];
-  const cardSummary = /<strong id="connector-example-name">[^<]*<\/strong><small>([^<]*)<\/small>/.exec(html)?.[1];
-  assert.equal(cardName, name, "the row shows the name cut to whole characters");
-  assert.equal(cardSummary, summary, "the row shows the summary cut to whole characters");
-  assert.equal(html.includes('aria-labelledby="connector-example-name"'), true, "the open part is named by the same cut name");
-  // The page's filter searches the card's own attribute: cutting what it shows must not hide the words past the limit.
+  const [, cardName, cardSummary] = /data-connector-item="example" hidden><h2 tabindex="-1">([^<]*)<\/h2><p>([^<]*)<\/p>/.exec(html) ?? [];
+  assert.equal(cardName, name, "the service is named with the name cut to whole characters");
+  assert.equal(cardSummary, summary, "and says its summary cut to whole characters");
+  // The box finds a service by the button's own words: cutting what it shows must not hide the words past the limit.
   const filtered = renderConnectorsSettings({ connectors: [{
     connector_id: "example", title: `${wide(120)}tail-name`, summary: "Short, but the name goes on past its limit.", availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
   }] }, { readText: (text) => text, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
-  const search = /data-connector-search="([^"]*)"/.exec(filtered)?.[1] ?? "";
+  const search = /data-box-words="([^"]*)"/.exec(filtered)?.[1] ?? "";
   assert.equal(search.includes("tail-name"), true, "the search attribute keeps the name past the 120th character");
   // The description's own tail stays searchable as well: the filter reads the full text, not the cut the card shows.
   const searchedSummary = renderConnectorsSettings({ connectors: [{
     connector_id: "example", title: "Short name.", summary: `${wide(420)}tail-summary`, availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
   }] }, { readText: (text) => text, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
-  const summarySearch = /data-connector-search="([^"]*)"/.exec(searchedSummary)?.[1] ?? "";
+  const summarySearch = /data-box-words="([^"]*)"/.exec(searchedSummary)?.[1] ?? "";
   assert.equal(summarySearch.includes("tail-summary"), true, "the search attribute keeps the description past the 400th character");
   assert.doesNotMatch(html, /[\ud800-\udfff]/u, "with the u flag only a lone half of a pair matches");
 });
@@ -353,7 +345,7 @@ test("RAC-2441: a card without a declaring package shows no source line, while n
   // The directory's own fallback, exercised through the production function: a package whose Manifest gives it no name shows its owner id,
   // so the source line still says where the card comes from instead of reading as the platform's own.
   const declarations = {
-    connectionServices: () => [{ sendRequests: [], declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work" as const, summary: "Short.", auth_kind: "token" as const, auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
+    connectionServices: () => [{ sendRequests: [], verbs: [], declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work" as const, summary: "Short.", auth_kind: "token" as const, auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
       word: (value: PluginConnectionWord) => { assert.ok(typeof value === "string"); return value; }, textOwner: pluginTextOwner({ plugin_uuid: "54485002-17ff-4c9c-8c04-b7719f9c898a" }) }],
     hasSource: () => false,
     integration: () => undefined,
@@ -563,7 +555,7 @@ test("Connectors HTTP saves a GitHub connection, hides plaintext, and gates the 
       });
       const disconnectedPage = await (await fetch(`${origin}/settings/connectors`)).text();
       assert.match(disconnectedPage, /data-connectors-settings/);
-      assert.match(disconnectedPage, /class="settings-connection-item" id="connector-github" data-connection-item data-open="false" data-connector-item="github"/);
+      assert.match(disconnectedPage, /<section class="connection-flow" data-connector-item="github" hidden>/);
       assert.match(disconnectedPage, /type="password"[^>]*data-connector-token="github"/);
       assert.doesNotMatch(disconnectedPage, new RegExp(TOKEN));
       const mcp = await (await fetch(`${origin}/settings/runtimes`)).text();

@@ -27,6 +27,16 @@ export const COMMON_ACTION_FIELD_KEYS = {
   expected_revision: "common.action-field.expected-version", expected_version: "common.action-field.expected-version", id: "common.action-field.object",
   item: "common.action-field.content", markdown: "common.action-field.body", folder_id: "common.action-field.folder",
   project_id: "common.action-field.project", starred: "common.action-field.starred",
+  // The names services share for what an account sends or changes.
+  account: "common.action-field.account", to: "common.action-field.to", cc: "common.action-field.cc", subject: "common.action-field.subject",
+  message: "common.action-field.message", comment: "common.action-field.comment", file: "common.action-field.file", path: "common.action-field.path",
+  start: "common.action-field.start-time", end: "common.action-field.end-time", location: "common.action-field.place", channel: "common.action-field.channel",
+  channel_id: "common.action-field.channel", owner: "common.action-field.owner", repository: "common.action-field.repository", number: "common.action-field.number",
+  state: "common.action-field.status", topic: "common.action-field.topic", duration: "common.action-field.duration", agenda: "common.action-field.agenda",
+  assignees: "common.action-field.assignees", version: "common.action-field.version", parent: "common.action-field.parent", task_id: "common.action-field.task",
+  page_id: "common.action-field.page", message_id: "common.action-field.message", team_id: "common.action-field.team", fields: "common.action-field.fields",
+  properties: "common.action-field.properties", table: "common.action-field.table", records: "common.action-field.records", in_reply_to: "common.action-field.reply-to",
+  thread_id: "common.action-field.thread", threadId: "common.action-field.thread",
 } as const;
 
 type CommonActionField = keyof typeof COMMON_ACTION_FIELD_KEYS;
@@ -42,6 +52,12 @@ const COMMON_FIELD_LABELS = {
   date: "Date", start_date: "Start date", end_date: "End date", due_date: "Due date", start_time: "Start time", end_time: "End time", time_zone: "Time zone",
   starts_at: "Start time", ends_at: "End time", remind_at: "Reminder time", expected_revision: "Base version", expected_version: "Base version", id: "Item", item: "Content",
   markdown: "Body", folder_id: "Folder", project_id: "Project", starred: "Starred",
+  account: "Account", to: "To", cc: "Cc", subject: "Subject", message: "Message", comment: "Comment",
+  file: "File", path: "Location", start: "Start time", end: "End time", location: "Place", channel: "Channel",
+  channel_id: "Channel", owner: "Owner", repository: "Repository", number: "Number", state: "Status", topic: "Topic",
+  duration: "Duration", agenda: "Agenda", assignees: "Assignees", version: "Version", parent: "Where it goes", task_id: "Task",
+  page_id: "Page", message_id: "Message", team_id: "Team", fields: "What changes", properties: "Properties", table: "Table",
+  records: "Records", in_reply_to: "In reply to", thread_id: "Conversation", threadId: "Conversation",
 } as const satisfies Record<CommonActionField, string>;
 
 /** The stable `common.action-field.*` key for a common schema field name, or `undefined` when it is not a common field. */
@@ -49,16 +65,21 @@ export function actionFieldLabelKey(key: string): string | undefined {
   return isCommonActionField(key) ? COMMON_ACTION_FIELD_KEYS[key] : undefined;
 }
 
-export function actionFieldLabelSource(key: string, declared?: { title?: string; description?: string }, readText?: ActionFieldTextReader): { label: string; defaultKey?: CommonActionField } {
-  if (declared?.title) return { label: declared.title };
+/** What a schema says of one input field for a person. `title_text` is a word of the declaring plugin's own dictionary; `title` stands in where it cannot be read. */
+export interface ActionFieldWords { readonly title?: string; readonly title_text?: TextRef; readonly description?: string }
+
+export function actionFieldLabelSource(key: string, declared?: ActionFieldWords, readText?: ActionFieldTextReader): { label: string; title_text?: TextRef; defaultKey?: CommonActionField } {
+  if (declared?.title || declared?.title_text) return { label: declared.title ?? key, ...(declared.title_text ? { title_text: declared.title_text } : {}) };
   if (isCommonActionField(key)) {
     return { label: readText?.(COMMON_ACTION_FIELD_KEYS[key]) || COMMON_FIELD_LABELS[key], defaultKey: key };
   }
   return { label: declared?.description && declared.description.length <= 24 ? declared.description : key };
 }
 
-export function actionFieldLabel(key: string, declared?: { title?: string; description?: string }, readText?: ActionFieldTextReader): string {
-  return actionFieldLabelSource(key, declared, readText).label;
+/** `readTitle` reads the declaring plugin's own words in the person's language. */
+export function actionFieldLabel(key: string, declared?: ActionFieldWords, readText?: ActionFieldTextReader, readTitle?: (title: TextRef) => string | undefined): string {
+  const { label, title_text } = actionFieldLabelSource(key, declared, readText);
+  return title_text && readTitle?.(title_text) || label;
 }
 
 /** Text keys shared by the declarations and readers of annotated choices. A schema cannot name arbitrary words. */

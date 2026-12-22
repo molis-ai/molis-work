@@ -36,13 +36,13 @@ test("工作流是分区插件（第 107 批起），排在左边栏，词条齐
   assert.doesNotMatch(module, /window\.confirm/);
   const used = new Set<string>();
   // The bundle carries its copy as double-quoted stable keys, and every one of them is defined.
-  for (const match of module.matchAll(/"(workflows\.[a-z.-]+)"/g)) used.add(match[1]!);
+  for (const match of module.matchAll(/"(workflows\.[a-z.-]+)"/g)) if (!WORKFLOWS_ACTIONS.some(action => action.capability_id === match[1])) used.add(match[1]!);
   assert.ok(used.size > 80, `found only ${used.size} keys; the pattern no longer matches the client`);
   assertPageWords("workflows", used);
 });
 
 test("a workflow joins what real plugins can do: one makes a document, the next takes it by its id and hands it on, and each step keeps what it made", { timeout: 120_000 }, async t => {
-  const s = await openWorkflowsHome(t, { plugins: ["pages", "inbox", "ppt"] });
+  const s = await openWorkflowsHome(t, { plugins: ["pages", "feed", "inbox"] });
   const abilities = await workflowChoices(async cursor => await s.ok<Page<Ability>>("GET", "/workflows/abilities" + (cursor ? `?cursor=${encodeURIComponent(cursor)}` : "")));
   const ability = (capability_id: string) => { const found = abilities.find(row => row.action.capability_id === capability_id); assert.ok(found, `${capability_id} is offered`); return found; };
   const step = (step_id: string, capability_id: string, input: Record<string, unknown>) => { const { action, title, group } = ability(capability_id); return { step_id, type: "ability", action, title, group, input }; };
@@ -73,7 +73,7 @@ test("publishing an editable workflow definition creates no run and never overwr
   const [write, keep] = copy.steps;
   assert.notEqual(write!.step_id, workflow.steps[0]!.step_id);
   assert.deepEqual((keep as { input: unknown }).input, { text: { step: write!.step_id, path: "text" } }, "the copy's steps read each other, not the original's");
-  assert.ok(gaps[keep!.step_id]);
+  assert.deepEqual(Object.keys(gaps).includes(keep!.step_id), true, "it says that step cannot run here");
   assert.equal((await project.invoke(workflowsActions.runs, { id })).total, 0);
   await project.invoke(workflowsActions.update, { id, title: "Edited in project" });
   assert.equal((await personal.invoke(workflowsActions.get, { id: workflow.workflow_id })).workflow.title, workflow.title);

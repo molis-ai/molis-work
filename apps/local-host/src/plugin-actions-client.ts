@@ -222,6 +222,8 @@ function buildDependencyActionCaller(
   const enclosing = enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id);
   const assertAuthority = () => { options.assertActive(); assertCapturedPluginActionCurrent(outer, context); };
   return {
+    // Background work its command accepted belongs to that operation still, though the call itself has answered (OCL-08).
+    ...(outer?.caller.call_id ? { call_id: outer.caller.call_id } : {}),
     actor_id: options.actor_id, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)),
     host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
     ...(pin ? { allowed_actions: [pin] } : {}),

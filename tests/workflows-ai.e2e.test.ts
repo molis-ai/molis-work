@@ -86,6 +86,7 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
   await click("[data-wf=new]");
   await waitFor("document.activeElement?.matches('[data-wf-query]')");
+  await frameCommand("Input.insertText", { text: "AI" });
   await waitFor("document.querySelector('[data-wf=choose-own][data-own=ai]')");
   await click("[data-wf=choose-own][data-own=ai]");
   await waitFor("document.activeElement?.matches('[data-wf-ask]')");
@@ -107,4 +108,18 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   }
   assert.equal((await web.get<{ total: number }>(`${path}/${(await saved()).workflow_id}/runs`)).total, 0);
   assert.equal(await evaluate("document.querySelectorAll('[data-wf-step]').length"), 1);
+
+  // A step that could not be done says why where it stands, and the person tries it again there; the run goes on in the same run.
+  const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "读一篇", steps: [
+    { step_id: "step-read1", type: "ability", title: "读取", group: "Pages", action: { capability_id: "pages.content.read", provider_id: PAGES_PLUGIN_ID }, input: { item_id: { value: "00000000-0000-4000-8000-000000000000", label: "没了的一篇" } } }] });
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  await waitFor("document.querySelector('[data-wf=start]')");
+  await click("[data-wf=start]");
+  await waitFor("document.querySelector('.wf-problem [data-wf=again]')", 20_000);
+  assert.equal(await evaluate("document.querySelector('.wf-problem span').textContent"), words("zh")("common.error.not-found"));
+  const runs = async () => (await web.get<{ items: { run_id: string; updated_at: string }[] }>(`${path}/${workflow.workflow_id}/runs`)).items, [first] = await runs();
+  await click("[data-wf=again]");
+  for (const end = Date.now() + 15_000; (await runs())[0]!.updated_at === first!.updated_at; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the step is tried again");
+  assert.deepEqual((await runs()).map(run => run.run_id), [first!.run_id], "the same run, not a new one");
 });

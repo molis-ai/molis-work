@@ -135,10 +135,13 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-say-it:hover { background: var(--nav-hover); color: var(--ink); }
   ${W} .wf-away { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0 10px 8px; color: var(--muted); font-size: 13px; line-height: 1.7; }
 
+  /* Every word that goes out can be read without scrolling inside a box, up to most of a screen. */
+  ${W} .wf-card textarea { field-sizing: content; max-height: 60vh; }
+
   @keyframes wf-come { from { opacity: 0; transform: translateY(4px); } }
   @keyframes wf-turning { to { transform: rotate(1turn); } }
   @keyframes wf-blink { 50% { opacity: 0; } }
-  @container (max-width: 800px) { ${W} .wf-step { padding-right: 34px; } ${W} .wf-dots { right: 0; } }
+  @container (max-width: 800px) { ${W} .wf-steps:not([data-locked]) .wf-step { padding-right: 34px; } ${W} .wf-dots { right: 0; } }
   @container (max-width: 640px) {
     ${W} .wf-page { padding: 24px 16px 96px; }
     ${W} .wf-title { font-size: 22px; }

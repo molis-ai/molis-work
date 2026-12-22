@@ -113,7 +113,7 @@ function held(home: string, projectId: string): Record<string, number> {
     answers: countIn(home, projectId, "form", "SELECT COUNT(*) n FROM submissions"),
     datasets: countIn(home, projectId, "dataset", "SELECT COUNT(*) n FROM datasets"),
     ppt: countIn(home, projectId, "ppt", "SELECT COUNT(*) n FROM presentations"),
-    workflows: countIn(home, projectId, "workflows", "SELECT COUNT(*) n FROM workflows"),
+    workflows: countIn(home, projectId, "workflows", "SELECT COUNT(*) n FROM workflow_definitions"),
     todos: countIn(home, projectId, "todo", "SELECT COUNT(*) n FROM todo_items"),
     todoHistory: countIn(home, projectId, "todo", "SELECT COUNT(*) n FROM todo_changes"),
     sparks: countIn(home, projectId, "lingguang", "SELECT COUNT(*) n FROM sparks"),

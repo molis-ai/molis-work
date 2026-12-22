@@ -30,6 +30,7 @@ type Home = Awaited<ReturnType<typeof openWorkflowsHome>>;
 const agent = (s: Home, allowed?: readonly ActionReference[]): ActionCallContext => ({ actor_id: "agent:wf-test", audience: "agent", principal: { kind: "assistant" }, project_id: s.projectId,
   permissions: [...WORKFLOWS_ACTION_PERMISSIONS], ...(allowed ? { allowed_actions: allowed.map(item => ({ ...item })) } : {}) });
 const offered = async (s: Home) => (await workflowChoices(async cursor => await s.ok<Page<Ability>>("GET", "/workflows/abilities" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : "")))).map(row => row.action.capability_id);
+const ref = ({ capability_id }: { capability_id: string }): ActionReference => ({ capability_id });
 const own = (action: { capability_id: string }) => ({ capability_id: action.capability_id, provider_id: WORKFLOWS_PLUGIN_ID });
 
 test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs, and start succeeds when one grant is withheld (P1-34 lazy checks)", async () => {
@@ -49,7 +50,7 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
     requireGrant: permission => { if (!grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`, { key: "" }); } });
   const unused = async (): Promise<never> => { throw new Error("unused"); };
   const services: NonNullable<PluginStartContext["services"]> = { database, actions: { directory, availability: () => ({ available: false, code: "actions.unavailable", reason: "unused" }), discoverOne: async () => undefined, discover: async () => [], invoke: unused, invokeQuery: unused },
-    ui: { register: () => {}, unregister: () => {}, invalidate: () => {} } };
+    ui: { register: () => {}, unregister: () => {}, invalidate: () => {} }, background: { start: unused, keep: () => { throw new Error("unused"); } } as never, fixedVersions: {} as never };
   const { database: omittedDatabase, ...noDatabase } = services;
   const { actions: omittedActions, ...noActions } = services;
   const started = await createWorkflowsPlugin().start(contextWith(required, services));

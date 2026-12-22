@@ -5,7 +5,7 @@ import {
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { ACTION_ERROR_TEXT_KEYS, isActionErrorKind, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, isActionErrorKind, platformErrorKind, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { assistantHandedActions, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -41,11 +41,11 @@ export interface ExecutionPorts extends WorkflowsStores {
   report(run: WorkflowRun, index: number, outcome: "succeeded" | "failed" | "refused"): Promise<void>;
 }
 
-/** Why a step stands still, as words any page can read later in its own language: this plugin's or the shared ones, never another plugin's. */
+/** Why a step stands still, as words any page can read later in its own language: this plugin's or the platform's, never another plugin's. */
 export function problemOf(error: unknown): OwnedTextRef {
   const coded = asCodedError(error);
   if (coded?.text_key) {
-    const owner = coded.text_key.startsWith("workflows.") ? { owner: WORKFLOWS_PLUGIN_ID } : coded.text_key.startsWith("common.") ? WORKBENCH_TEXT_OWNER : undefined;
+    const owner = coded.text_key.startsWith("workflows.") ? { owner: WORKFLOWS_PLUGIN_ID } : isPlatformTextKey(coded.text_key) ? WORKBENCH_TEXT_OWNER : undefined;
     const words = owner && tryOwnedTextRef({ key: coded.text_key, ...(coded.text_args ? { args: textArgs(coded.text_args) } : {}) }, owner as typeof WORKBENCH_TEXT_OWNER);
     if (words) return words;
   }

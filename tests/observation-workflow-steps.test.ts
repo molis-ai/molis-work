@@ -30,9 +30,8 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
     assert.ok(record.install_id, "reported as the installation");
     assert.deepEqual([record.detail.action, record.detail.action_provider, record.detail.step], [TICKET.capability_id, DESK_PROVIDER, 1]);
     assert.equal(record.work.call_id, carriers[index]!.work.call_id, "in the call of the person's press that carried it");
-    // OCL-03: a nested call names the call that made it.
-    const done = calls(TICKET.capability_id).find(one => one.work.call_id === record.work.call_id);
-    assert.equal(done?.work.parent_invocation_id, carriers[index]!.work.invocation_id);
+    // The press has answered by the time the step runs, so the two are joined by the operation they belong to, not as a call inside a call.
+    assert.equal(calls(TICKET.capability_id).find(one => one.work.call_id === record.work.call_id)?.outcome, record.outcome);
   }
   assert.notEqual(steps[0]!.work.call_id, steps[1]!.work.call_id);
   assert.ok(!JSON.stringify(steps).includes("客户的周报导出一直失败"), "what the step was given is the run's, not copied");

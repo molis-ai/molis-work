@@ -281,7 +281,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const permissions = createPermissions({ readText, reload: refresh, getWork, session, choices, island });
   const layout = createLayout({ conversation: () => ({ id: session.curEvent ? "event:" + session.curEvent : session.curId ?? "", begun: Boolean(session.curId && session.justSent?.work === session.curId), tasks: hasTasks(session) }), changed: () => { board.draw(); if (!panel.hidden) restoreList(); }, signal: lifetime.signal, paintStrip: () => stripPanel.paintStrip(), syncComposer: () => composer.syncComposer(), side, sideToggle, display, island, panel });
   const connection = createConnection({ api, thread, session });
-  const kit = createSideKit({ island, host, showObject: (...args) => conversation.showObject(...args), store, session });
+  const kit = createSideKit({ island, host, showObject: (...args) => conversation.showObject(...args), store });
   const reviews = createReview({ kit, bindReviewCode: (...args) => conversation.bindReviewCode(...args) });
   const conversation = createConversation({ paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, input, showWorkError, connection, api, readText, redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
   const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal, () => renderer.earlierPage());

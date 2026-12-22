@@ -1,7 +1,7 @@
-import type { AssistantWorkObject, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createProcess, createRetries } from "./process.js";
 import { el, keyed, placer, setText } from "./stage.js";
-import type { Host, Session, Store } from "./types.js";
+import type { Host, Store } from "./types.js";
 
 interface SideCard {
   icon?: string | HTMLElement; tone?: string; title: string; sub?: string; subTone?: string;
@@ -14,10 +14,9 @@ interface Options {
   host: Host;
   showObject: (object: AssistantWorkObject) => void;
   store: Store;
-  session: Session;
 }
 
-export function createSideKit({ island, host, showObject, store, session }: Options) {
+export function createSideKit({ island, host, showObject, store }: Options) {
   const sideText = globalThis.t.text;
   // Short on the card; the versions behind it are in its title.
   const objectState = (object: AssistantWorkObject) => object.state === "changed" ? sideText("workbench.assistant-side-kit.changed-since") : object.state === "missing" ? sideText("workbench.assistant-side-kit.no-longer-exists") : object.state === "unavailable" ? sideText("workbench.assistant-side-kit.cannot-be-read-now")

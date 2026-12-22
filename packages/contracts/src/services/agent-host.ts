@@ -1,6 +1,5 @@
 import type { AgentRuntimeAdapter, AgentRuntimeDescriptor, AgentRuntimeCapabilityMatrix } from "./agent-host-runtime.js";
 import type { AgentReviewQueueApi } from "./agent-host-reviews.js";
-import type { PluginModelSchemaOutput } from "../platform/plugin-host-specs.js";
 
 export type { AgentOriginalInputRef, AgentOriginalInputDraft, AgentOriginalInput } from "./agent-inputs.js";
 export type { ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionRecord, ReviewNotice } from "../platform/placement-review-types.js";
@@ -260,28 +259,3 @@ export interface AgentHostApi {
   readonly reviews: AgentReviewQueueApi;
 }
 
-/** What to draft: the registered instruction that says so, and the material it is drawn from. */
-export interface AgentDraftTextRequest {
-  /** Registered instruction owned by the trusted calling Plugin. It says what to draft. */
-  prompt: string;
-  material: string;
-  model_selection?: { provider_id: string; model_id: string };
-  /**
-   * With `{ schema }` the Host requests structured output according to protocol ability (decision Q7) and hands the decoded
-   * answer over as `value` (JSON `null` is valid). When no valid structured value is returned, the paid answer is still kept
-   * in `text` with `json_invalid` (decision 70). The default is "text".
-   */
-  output?: "text" | PluginModelSchemaOutput;
-}
-
-export interface AgentDraftTextResult {
-  text: string;
-  /** The model reached its output limit. The available text is kept, even for a structured request. */
-  truncated: boolean;
-  /** With a schema, the decoded answer that fits it. */
-  value?: unknown;
-  /** With a schema, a paid answer that failed the check is kept in `text` (decision 70). */
-  json_invalid?: true;
-  /** Tokens the call used, when the provider reported them. */
-  usage: { input: number; output: number } | null;
-}

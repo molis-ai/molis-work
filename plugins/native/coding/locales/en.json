@@ -2410,6 +2410,8 @@
     "coding.action.plans-save.description": "Build a plan from a planning turn or save an edited plan",
     "coding.action.plans-confirm.title": "Confirm coding plan",
     "coding.action.plans-confirm.description": "Confirm the current plan as a fixed version ready for execution",
+    "coding.action.drafts-write.title": "Write Coding draft",
+    "coding.action.drafts-write.description": "Draft a commit message, a digest of earlier rounds or a session title from the supplied material",
     "coding.action.background-stop.title": "Stop background command",
     "coding.action.background-stop.description": "Stop a running background command in the session, matching the stop action in the session panel",
     "coding.action.presentation-values.title": "Coding session display fields",

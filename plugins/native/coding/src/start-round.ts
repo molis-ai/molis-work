@@ -7,7 +7,8 @@ import { memoryLearningActions, type MemoryLearningOwnedSource } from "@molis-ai
 import { ActionError, parseExactActionReferences, type ExactActionReference, defineErrorCodes, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginStartContext, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_ACTIONS, gitAnswers } from "./executor.js";
-import { projectFolders, codingDraft, codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite, skillSelection, mcpSelection, mcpSources, savedActions } from "./route-entry.js";
+import { codingDraft } from "./drafts.js";
+import { projectFolders, codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite, skillSelection, mcpSelection, mcpSources, savedActions } from "./route-entry.js";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
@@ -491,11 +492,6 @@ export async function requireLocalPlanningRun(api: PluginActionClient, record: C
 }
 
 // Merged from session-naming.ts
-const SESSION_TITLE_OUTPUT = {
-  name: "coding_session_title",
-  schema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string", pattern: "\\S" } } },
-};
-
 /**
  * A session still under its untitled marker gets a title the model writes from the person's first request (decision 91): the
  * request stays whole where it is and is never cut into a title. A session the person already named keeps its name, and so does
@@ -513,7 +509,7 @@ export async function nameUntitledSession(a: CodingActivation, execution: Coding
   if (!first) return;
   const words = roundTask(withRound(a.context, await actions.invoke(agent.readRun, [session, first]))).trim();
   if (!words) return;
-  const drafted = await codingDraft(a.context, { prompt: "coding.session-title", output: SESSION_TITLE_OUTPUT, material: words,
+  const drafted = await codingDraft(a.context, { prompt: "coding.session-title", material: words,
     ...(model ? { model_selection: model } : {}) }, beforeWrite);
   if (drafted.json_invalid) {
     // A title attempt belongs to the round that asked, including a retry in a later round.

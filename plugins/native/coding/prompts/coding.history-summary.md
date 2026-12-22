@@ -8,4 +8,4 @@ Cover the following topics in the language of the source materials.
 6. Next steps: list only things the user already asked for that remain unfinished; if everything requested is done, write "None" and do not invent new directions.
 If the materials include a previous summary covering earlier rounds, merge it with the subsequent rounds into one complete replacement summary rather than writing only an incremental delta.
 Preserve exact identifiers: file paths, functions, commands, error messages, and numbers. Report only what appears in the materials — do not fabricate or assume unseen results; do not say tests passed unless the materials state so.
-Keep total length under 6,000 characters.
+Keep total length under 6,000 characters. Return only the summary, without commentary.

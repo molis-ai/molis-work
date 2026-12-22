@@ -13,7 +13,7 @@ import { declaresActionDelegation, pluginActionDirectory } from "./plugin-action
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { activeLocale, captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { checkedReference, invokePluginQuery, pluginActionDependencies, pluginActionProvider, pluginActionView } from "./plugin-action-query.js";
-import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, notePageCommand, routedPluginCaller, snapshotDraftInput } from "./plugin-callers.js";
+import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, notePageCommand, routedPluginCaller } from "./plugin-callers.js";
 import { requestHost } from "./web-http.js";
 
 type CommandPage = { readonly plugin_id: string; readonly origin_page?: string };
@@ -348,14 +348,13 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       const trustedControl = control && { ...control, locale: activeLocale() ?? undefined };
       if (own && !job && ownCaller) return passed(outer, own, await buildRoutedActionsClient(context, manifest, options, required, scope, own, outer).invoke(own, input, trustedControl, transport) as Output);
       // Inside a job the installation's own actions too are reached as the plugin audience, not as the person who kept the job.
-      const request = snapshotDraftInput(definition, input);
       const providerId = own ? ownProvider : await pluginActionProvider(scope.client, { ...buildDependencyActionCaller(context, options, projectId, outer), ...(control?.signal ? { signal: control.signal } : {}) }, definition);
       options.assertActive();
       const pinned = { ...definition, provider_id: providerId };
       // What the person is working on stays readable for what this call causes (`context.*`): from the action it is made in, or the page request.
       const context_reader = outer ? outer.caller.context_reader : "caller" in scope ? scope.caller?.context_reader : undefined;
       return passed(outer, definition, await bindActionClient(scope.client, () => ({ ...buildDependencyActionCaller(context, options, projectId, outer,
-        own ? { capability_id: own.capability_id, provider_id: providerId } : undefined), context_reader })).invoke(pinned, request, trustedControl, transport));
+        own ? { capability_id: own.capability_id, provider_id: providerId } : undefined), context_reader })).invoke(pinned, input, trustedControl, transport));
     }),
   };
 }

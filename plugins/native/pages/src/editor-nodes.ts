@@ -599,7 +599,7 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
     const width = safePagesImageWidth(current.attrs.width);
     frame.style.width = width ? width + "px" : "";
     if (!src) broken(alt);
-    else if (shown !== src && !(shown && pictures?.same(shown, src))) {
+    else if (shown !== src) {
       const img = document.createElement("img");
       img.className = "pages-image";
       img.dataset.pagesImage = "1";

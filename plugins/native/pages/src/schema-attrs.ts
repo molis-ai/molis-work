@@ -1,6 +1,6 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PagesBody } from "./contract.js";
-import { dataPicture, isNewPicture, isPictureRef } from "./picture-refs.js";
+import { dataPicture, isPictureRef } from "./picture-refs.js";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import type { DOMOutputSpec, Node } from "prosemirror-model";
 
@@ -195,7 +195,7 @@ const MAX_IMAGE_WIDTH = 1600;
 /** An https image address, a picture the library keeps, or a png/jpeg/gif/webp carried whole. Scripts and svg data stay empty. */
 export function safePagesImageSrc(value: unknown): string {
   const raw = String(value ?? "").trim();
-  if (isPictureRef(raw) || isNewPicture(raw)) return raw;
+  if (isPictureRef(raw)) return raw;
   if (raw.startsWith("data:")) return dataPicture(raw) ? raw : "";
   const href = safePagesHref(raw);
   if (!href.startsWith("https:")) return "";

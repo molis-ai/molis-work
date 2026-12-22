@@ -155,4 +155,7 @@ test("Pages: a passage pasted from a web page keeps its words and its picture, a
   const saved = JSON.stringify(inStore(store => store.get(doc.id)).body);
   assert.match(saved, /picture:[0-9a-f]{64}/u);
   assert.doesNotMatch(saved, /data:image/u);
+  // Saving it does not cost the person their undo.
+  for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "z", code: "KeyZ", windowsVirtualKeyCode: 90, modifiers: process.platform === "darwin" ? 4 : 2 }, sessionId);
+  await frame.waitFor("!document.querySelector('.ProseMirror .pages-image') && !document.querySelector('.ProseMirror').textContent.includes('网页里的一段')");
 });

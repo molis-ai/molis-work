@@ -8,10 +8,8 @@ import { nodesInSpan } from "./reorder.js";
 
 /** The library's pictures as an editor reaches them. A surface without a library leaves them whole in the document. */
 export interface PagesPictures {
-  /** Holds a picture put into the document until the next save keeps it, and answers what stands for it there meanwhile (`newPicture`). */
+  /** Holds a picture put into the document while the library keeps it, and answers its reference at once. */
   carry(src: string): string;
-  /** Whether `ref` is only the library's name for the picture that stood as `before`, so what is on show can stay. */
-  same(before: string, ref: string): boolean;
   /** Keeps a picture given whole in the library and answers its reference. */
   add(src: string): Promise<string>;
   /** Draws a kept picture. One that cannot be read makes the image say `error`. */
@@ -68,7 +66,7 @@ export function shownPictures(doc: Node): string[] {
 const HELD_CHARS = 64_000_000;
 
 function selectedPictures(state: EditorState): string[] {
-  const refs = new Set<string>(), note = (node: Node) => { if (node.type.name === "image" && String(node.attrs.src).startsWith("picture:")) refs.add(node.attrs.src); };
+  const refs = new Set<string>(), note = (node: Node) => { if (node.type.name === "image" && isPictureRef(node.attrs.src)) refs.add(node.attrs.src); };
   const hover = hoverKey.getState(state);
   if (hover && hover.anchor >= 0 && hover.head >= 0) for (const node of nodesInSpan(state.doc, hover.anchor, hover.head) ?? []) { note(node); node.descendants(note); }
   if (!state.selection.empty) state.doc.nodesBetween(state.selection.from, state.selection.to, note);

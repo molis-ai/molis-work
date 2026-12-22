@@ -17,14 +17,6 @@ export const isPictureRef = (value: unknown): value is PictureRef => typeof valu
 export const pictureRef = (sha256: string): PictureRef => `picture:${sha256}`;
 export const pictureDigest = (ref: string) => ref.slice("picture:".length);
 
-/**
- * How a picture put into an open document stands there until its first save: the page holds its bytes, and the save keeps them and puts the
- * reference in its place. It never reaches a library.
- */
-const NEW_PICTURE = /^picture:new-[0-9a-f-]{36}$/u;
-export const isNewPicture = (value: unknown): value is `picture:new-${string}` => typeof value === "string" && NEW_PICTURE.test(value);
-export const newPicture = () => `picture:new-${crypto.randomUUID()}`;
-
 /** The type and Base64 of a picture carried whole; null for an address, a reference, another kind, or one over the limit. */
 export function dataPicture(src: unknown): { readonly media_type: string; readonly base64: string } | null {
   if (typeof src !== "string" || !src.startsWith("data:") || src.length > MAX_PICTURE_DATA_CHARS) return null;

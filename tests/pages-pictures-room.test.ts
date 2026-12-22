@@ -3,13 +3,19 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
+import { EditorState } from "prosemirror-state";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import type { PagesPictures } from "../plugins/native/pages/src/editor-pictures.js";
 import { pictureSources } from "../plugins/native/pages/src/picture-refs.js";
+import { sha256OfBase64 } from "../plugins/native/pages/src/picture-digest.js";
+import { carriedPicturesPlugin, type PagesPictures } from "../plugins/native/pages/src/editor-pictures.js";
+import { insertImage } from "../plugins/native/pages/src/commands.js";
+import { pagesSchema } from "../plugins/native/pages/src/schema.js";
 import { readSharedPage } from "../plugins/native/pages/src/realtime-join.js";
 import { createRoomPictures, picturePart } from "../plugins/native/pages/src/realtime-pictures.js";
 import { dataUrl, noisePng } from "./fixtures/noise-png.js";
 
+// The editor's own history, as the plugin installs it: the root package does not depend on it.
+const { history, redo, undo } = await import(new URL("../plugins/native/pages/node_modules/prosemirror-history/dist/index.js", import.meta.url).href) as typeof import("../plugins/native/pages/node_modules/prosemirror-history/dist/index.js");
 const refOf = (bytes: Uint8Array) => "picture:" + createHash("sha256").update(bytes).digest("hex");
 
 /** One member's library, and a log everyone in the room reads in the same order. */
@@ -19,7 +25,7 @@ function member(held: readonly string[] = []) {
     add: async src => { const ref = refOf(Buffer.from(src.split(",")[1]!, "base64")); library.set(ref, src); return ref; },
     read: async ref => { const src = library.get(ref); if (!src) throw new Error("not here"); return src; },
     missing: async refs => refs.filter(ref => !library.has(ref)),
-    carry: src => src, same: () => false, show() {}, arrived() {}, refused() {}, leftBehind() {}, failed() {},
+    carry: src => src, show() {}, arrived() {}, refused() {}, leftBehind() {}, failed() {},
   };
   return { library, pictures };
 }
@@ -83,4 +89,28 @@ test("joining a shared document takes its text from the log and passes over the 
   } } }, "room");
   assert.equal(result.body.room_checkpoint, "seed", "the place in the log is the last edit's");
   assert.deepEqual(pictureSources(result.body), [src]);
+});
+
+test("the page's own digest of a picture is the library's, whatever its length", () => {
+  for (const length of [0, 1, 2, 3, 54, 55, 56, 57, 63, 64, 65, 119, 120, 1_000_003]) {
+    const bytes = Buffer.alloc(length, 7).map((byte, index) => byte * index);
+    assert.equal(sha256OfBase64(Buffer.from(bytes).toString("base64")), createHash("sha256").update(bytes).digest("hex"), String(length));
+  }
+  for (const spare of ["iVBORw0KGg", "AAAAA", "/+8"]) assert.equal(sha256OfBase64(spare), createHash("sha256").update(Buffer.from(spare, "base64")).digest("hex"), spare);
+});
+
+test("a picture stands in the document by its reference from the edit that adds it, and undo and redo treat that as one step", () => {
+  const src = dataUrl(noisePng(12)), ref = refOf(noisePng(12)), { pictures } = member(), carried: string[] = [];
+  let state = EditorState.create({ schema: pagesSchema, doc: pagesSchema.node("doc", null, [pagesSchema.node("paragraph")]),
+    plugins: [history({ newGroupDelay: 0 }), carriedPicturesPlugin({ ...pictures, carry: given => { carried.push(given); return ref; } })] });
+  const act = (tr: typeof state.tr) => { state = state.apply(tr); }, shown = () => pictureSources(state.doc.toJSON());
+  act(state.tr.insertText("前", 1));
+  act(insertImage(state, src)!);
+  assert.deepEqual([shown(), carried], [[ref], [src]], "never its bytes, not even for a moment");
+  act(state.tr.insertText("后", 2));
+  assert.equal(carried.length, 1, "typing beside it does not take it out again");
+  undo(state, act); assert.deepEqual([state.doc.textContent, shown()], ["前", [ref]]);
+  undo(state, act); assert.deepEqual([state.doc.textContent, shown()], ["前", []]);
+  redo(state, act); assert.deepEqual(shown(), [ref]);
+  undo(state, act); undo(state, act); assert.equal(state.doc.textContent, "");
 });

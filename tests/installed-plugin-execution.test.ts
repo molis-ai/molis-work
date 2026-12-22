@@ -177,7 +177,7 @@ for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an inst
   // A plugin that ignores a refused wait and writes anyway, with a wait of its own that checks nothing: the write is refused on its own.
   await install(codePackage(TABLES_ID, { permissions: ['storage:private', TABLES.read_permission, TABLES.write_permission], databases: { partition: TABLES }, actions: {
     'tables.notes.save': { permissions: [TABLES.write_permission, TABLES.read_permission], body: `await services.actions.invoke(${WAIT}, input.text).catch(() => null);
-      await services.database.transaction(async () => {}, tx => { tx.run("INSERT INTO sbxtables_notes (text) VALUES (?)", [input.text]); });
+      await services.database.transaction(tx => { tx.run("INSERT INTO sbxtables_notes (text) VALUES (?)", [input.text]); });
       return services.database.get("SELECT text FROM sbxtables_notes WHERE text = ?", [input.text]).text;` },
     'tables.notes.list': { operation: 'query', permissions: [TABLES.read_permission],
       body: 'return services.database.all("SELECT text FROM sbxtables_notes ORDER BY id").map(row => ({ text: String(row.text) }));' },
@@ -395,8 +395,8 @@ test('UPP-34 113 item 20 S1 an installed code package\'s write through the Exten
   const permissions = ['storage:private', partition.read_permission, partition.write_permission];
   const insert = `tx.run("INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, status, updated_at) VALUES ('task', ?, ?, 'open', '2026-12-04T09:00:00.000Z')", [input.text, input.text])`;
   await install(codePackage(OVERVIEW_ID, { permissions, databases: { partition }, overview: { kinds: ['task'] }, actions: {
-    'ovw.tasks.add': { permissions, body: `await services.database.transaction(async () => {}, tx => { ${insert}; }); return true;` },
-    'ovw.tasks.fail': { permissions, body: `await services.database.transaction(async () => {}, tx => { ${insert}; throw new Error("the body fails after its insert"); });` },
+    'ovw.tasks.add': { permissions, body: `await services.database.transaction(tx => { ${insert}; }); return true;` },
+    'ovw.tasks.fail': { permissions, body: `await services.database.transaction(tx => { ${insert}; throw new Error("the body fails after its insert"); });` },
   } }));
   const client = host.actionClient(reference!), caller = { ...person(), permissions };
   const views = await operationsOf(client, caller, OVERVIEW_ID);

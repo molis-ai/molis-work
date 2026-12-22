@@ -217,13 +217,14 @@ test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async
   let evicting = false;
   const stores = ownPartitionStores<FormStore>(run => run(forms));
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
-    write: async (caller, run) => {
+    write: async run => {
       if (failWrite) {
         failWrite = false;
         if (reason !== "cancellation") throw new Error("落库失败");
         controller.abort();
+        controller.signal.throwIfAborted(); // as the platform's write refuses a cancelled call
       }
-      return stores.write(caller, run);
+      return stores.write(run);
     },
     complete: async (_, request) => ({ ...answer(evicting ? ASK : replies.shift()), ...(request.retain_for_retry ? { retry: {
       async recheck() { events.push("rechecked"); }, release() { events.push("released"); },

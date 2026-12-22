@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import type { PluginDatabase, PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginDatabase, PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSyncDatabaseDeclaration, pluginSyncNamespace, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
@@ -55,10 +56,17 @@ function probe(name: string, schema: string): Probe {
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", declaration.read_permission, declaration.write_permission].map(permission => ({ permission, reason: "读写自己的表" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
-    databases: { partition: declaration } };
+    routes: [{ route_id: "save", method: "POST", path: "/save" }], databases: { partition: declaration } };
   let services: PluginHostServices | undefined;
   return { id, declaration, services: () => services ?? assert.fail(`${name} has not started`),
-    definition: { manifest, async start(context) { services = context.services; return { views: [], actions: [] }; } } };
+    definition: { manifest, async start(context) {
+      services = context.services;
+      return { views: [], actions: [], routes: [{ route_id: "save", async handle({ body }) {
+        const { sql, parameters } = body as { sql: string; parameters: string[] };
+        await context.services!.database!.transaction(tx => tx.run(sql, parameters));
+        return { status: 200, body: {} };
+      } }] };
+    } } };
 }
 
 const notes = () => probe("libprobe", `
@@ -113,7 +121,7 @@ async function platform(t: TestContext, trackNotes = false) {
 }
 
 const write = (database: PluginDatabase, sql: string, parameters: Array<string | number | null> = []) =>
-  database.transaction(async () => {}, tx => tx.run(sql, parameters));
+  database.transaction(tx => tx.run(sql, parameters));
 
 test("S-46 trusted sync journals are atomic but confer no direct or transitive foreign-table access", async t => {
   const { mine, mineDb, database, count } = await platform(t, true);
@@ -131,7 +139,7 @@ test("S-46 trusted sync journals are atomic but confer no direct or transitive f
   await assert.rejects(write(db, "INSERT INTO libprobe_notes(project_id,text) VALUES(?,(SELECT name FROM sqlite_sequence LIMIT 1))", [DEMO_PROJECT_ID]), isRefused);
   assert.throws(() => db.all(`SELECT * FROM ${log}`), isRefused);
   await assert.rejects(write(db, `INSERT INTO ${log}(key) VALUES('forbidden')`), isRefused);
-  await assert.rejects(db.transaction(async () => {}, tx => {
+  await assert.rejects(db.transaction(tx => {
     tx.run("INSERT INTO libprobe_notes(project_id,text) VALUES(?,?)", [DEMO_PROJECT_ID, "rolled back"]);
     throw new Error("revoke-before-commit");
   }), /revoke-before-commit/);
@@ -160,7 +168,7 @@ test("PLIB-06 a plugin that declares databases.partition gets services.database:
   assert.ok(otherDb.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='libother_items'").get());
   const db = database(mine);
   await write(db, "INSERT INTO libprobe_notes (project_id, text) VALUES (?, ?)", [DEMO_PROJECT_ID, "一行"]);
-  await db.transaction(async () => {}, tx => {
+  await db.transaction(tx => {
     const note = tx.get("SELECT id FROM libprobe_notes WHERE text = ?", ["一行"])!;
     tx.run("INSERT INTO libprobe_tags (note_id, tag) VALUES (?, ?)", [Number(note.id), "标签"]);
     tx.run("UPDATE libprobe_notes SET text = ? WHERE id = ?", ["改过", Number(note.id)]);
@@ -270,7 +278,7 @@ test("PLIB-06 a read method refuses a statement with a write step, and runs noth
   assert.throws(() => db.all(sql, [DEMO_PROJECT_ID]), isRefused);
   assert.throws(() => db.all("WITH x AS (SELECT 1) DELETE FROM libprobe_notes RETURNING id"), isRefused);
   // The same statement through the transaction's read methods: still a read.
-  await assert.rejects(db.transaction(async () => {}, tx => tx.get(sql, [DEMO_PROJECT_ID])), isRefused);
+  await assert.rejects(db.transaction(tx => tx.get(sql, [DEMO_PROJECT_ID])), isRefused);
   assert.equal(count("libprobe_notes"), 0);
 });
 
@@ -285,17 +293,30 @@ test("PLIB-06 one statement at a time", async t => {
 test("PLIB-06 a write body must finish in the same turn, and the transaction's handle is refused once the transaction is over", async t => {
   const { mine, mineDb, database, count } = await platform(t);
   const db = database(mine);
-  await assert.rejects(db.transaction(async () => {}, async tx => {
+  await assert.rejects(db.transaction(async tx => {
     tx.run("INSERT INTO libprobe_notes (project_id, text) VALUES (?, ?)", [DEMO_PROJECT_ID, "异步"]);
     await Promise.resolve();
   }), { code: "actions.async_required" });
   assert.equal(count("libprobe_notes"), 0, "rolled back");
   assert.equal(mineDb.isTransaction, false);
-  let kept: Parameters<Parameters<PluginDatabase["transaction"]>[1]>[0] | undefined;
-  await db.transaction(async () => {}, tx => { kept = tx; });
+  let kept: Parameters<Parameters<PluginDatabase["transaction"]>[0]>[0] | undefined;
+  await db.transaction(tx => { kept = tx; });
   assert.throws(() => kept!.run("INSERT INTO libprobe_notes (project_id, text) VALUES (?, ?)", [DEMO_PROJECT_ID, "之后"]), { code: "actions.forbidden" });
   assert.throws(() => kept!.get("SELECT 1 FROM libprobe_notes"), { code: "actions.forbidden" });
   assert.equal(count("libprobe_notes"), 0);
+});
+
+test("PLIB-06 S-18 a page's route writes for its request: once the request ended the write is refused, though the route hands the service no check", async t => {
+  const { mine, runtimeOf, installId, count } = await platform(t);
+  const save = runtimeOf(mine).contribution(installId(mine))!.routes![0]!;
+  const request = (text: string, refusal?: Error) => save.handle({ params: {}, query: new URLSearchParams(), method: "POST", pathname: "/save",
+    body: { sql: "INSERT INTO libprobe_notes(project_id,text) VALUES(?,?)", parameters: [DEMO_PROJECT_ID, text] },
+    execution: { beforeEffect: async () => { if (refusal) throw refusal; } } } as unknown as PluginRouteRequest);
+  const ended = new ActionError("actions.forbidden", "the page signed out", { text_key: "common.error.forbidden" });
+  assert.equal((await request("signed out", ended)).status, 403);
+  assert.equal(count("libprobe_notes"), 0, "nothing is written for a request that ended");
+  assert.equal((await request("current")).status, 200);
+  assert.equal(count("libprobe_notes"), 1);
 });
 
 test("PLIB-06 a stopped plugin's client is refused, the same after it starts again", async t => {
@@ -368,7 +389,7 @@ test("PLIB-08 SQLD-05 one SQLite library per file: the reader is read-only and o
     third.close();
     assert.equal(writeLockFromOutside(file), 5, "and after a reader opened and closed while it was held");
   } finally { mineDb.exec("ROLLBACK"); }
-  await database(mine).transaction(async () => {}, tx => {
+  await database(mine).transaction(tx => {
     tx.run("INSERT INTO libprobe_notes (project_id, text) VALUES (?, ?)", [DEMO_PROJECT_ID, "经宿主连接"]);
   });
   assert.deepEqual(mineDb.prepare("SELECT text FROM libprobe_notes").all().map(row => (row as { text: string }).text), ["经宿主连接"]);
@@ -383,7 +404,7 @@ async function bridged(t: TestContext) {
     return { refused: String(error.code ?? error.message), ...(error.text_key && { text_key: error.text_key }), ...(error.details?.reason && { reason: error.details.reason }) };
   }`;
   const plugin = await (await codePackageServices(t)).start(servicesCode({
-    write: attempt("await services.database.transaction(async () => {}, tx => input.map(s => tx.run(s.sql, s.parameters)))"),
+    write: attempt("await services.database.transaction(tx => input.map(s => tx.run(s.sql, s.parameters)))"),
     all: attempt("services.database.all(...input)"),
     get: attempt("services.database.get(...input)"),
   }), { database: database(mine) }, { plugin_id: mine.id, install_id: installId(mine), installation_generation: record.installation_generation, project_id: DEMO_PROJECT_ID });

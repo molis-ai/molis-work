@@ -10,7 +10,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { outwardDocument } from "./outward.js";
 import { pagesNodeJSON } from "./schema.js";
 import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionExecutionContext, PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./contract.js";
 import { pagesTemplateById } from "./templates.js";
 import type { PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -32,7 +32,7 @@ export interface PagesSql {
 export interface PagesStores {
   readonly pendingSaves?: Map<string, PendingGenerationSave>;
   read<T>(run: (store: PagesStore) => T): T;
-  write<T>(caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">, run: (store: PagesStore) => T): Promise<T>;
+  write<T>(run: (store: PagesStore) => T): Promise<T>;
 }
 
 const PAGE_CREATION_TOKENS = createCreationTokenStore({

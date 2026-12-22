@@ -1,8 +1,8 @@
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type PluginDatabase, type PluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginJournalReader, type PluginJournalWriter, type PluginSqlRow, type PluginSqlValue, type PluginStartContext, PROJECT_JOURNAL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDatabase, type PluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginJournalReader, type PluginJournalWriter, type PluginSqlRow, type PluginSqlValue, type PluginWriteOptions, type PluginStartContext, PROJECT_JOURNAL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inertAfterStop, inPluginInstance, type PluginInstance, type StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginActionCurrent, assertPluginReadCurrent, awaitPluginEffect, currentPluginInvocation, inertAfterStop, inPluginInstance, type PluginInstance, pluginSceneEffectPassed, type StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { type AfterCommit, type JournalSqliteDatabase, type LibraryTransactionHooks, type LocalSqliteJournal, readSqlStatementShape, runLibraryTransaction } from "@molis-ai/molis-work-storage";
 import { type ProjectReviewCommit, projectReviewCommitControl, projectReviewForWrite } from "./project-review-commands.js";
 
@@ -188,13 +188,13 @@ export interface PluginDatabaseConnections<Connection extends PluginDatabaseConn
 }
 
 /**
- * A plugin database's write, for a caller whose wait between the checks and the write is not this client's own: the ExtensionHost's
- * database bridge (`extension-host/host-adapters.ts`), whose plugin awaits its `beforeEffect` in its worker. The same two halves
- * `transaction` runs, with nothing between them but that wait.
+ * A plugin database's write in its two halves, for the ExtensionHost's database bridge (`extension-host/host-adapters.ts`), whose
+ * plugin may wait for a check of its own in its worker (`PluginWriteOptions.before`). The same halves `transaction` runs, with nothing
+ * between them but that wait.
  */
 export interface PluginDatabaseWrites {
-  /** The checks before the plugin's own wait (`beforeEffect`). */
-  prepare(): void;
+  /** The checks before it, with the running call's own `beforeEffect` (`awaitPluginEffect`). */
+  prepare(): Promise<void>;
   /** The checks after it, and the whole transaction around the synchronous `write`, in this one turn. */
   writeNow<T>(write: (transaction: PluginDatabaseTransaction) => T): T;
 }
@@ -264,14 +264,20 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     ...(journal ? { journal: journal.reader(permitRead) } : {}),
     ...(connections.approvalRules ? { approvalRules: connections.approvalRules } : {}),
     ...(connections.approvalHistory ? { approvalHistory: connections.approvalHistory } : {}),
-    async transaction<T>(beforeEffect: () => Promise<void>, write: (transaction: PluginDatabaseTransaction) => T): Promise<T> {
-      permitWrite();
-      await beforeEffect();
+    async transaction<T>(write: (transaction: PluginDatabaseTransaction) => T, options?: PluginWriteOptions): Promise<T> {
+      await prepare();
+      await options?.before?.();
       return writeNow(write);
     },
   });
+  async function prepare(): Promise<void> {
+    permitWrite();
+    await awaitPluginEffect();
+  }
   function writeNow<T>(write: (transaction: PluginDatabaseTransaction) => T): T {
     permitWrite();
+    const scope = currentPluginInvocation();
+    if (scope && "scene" in scope && !pluginSceneEffectPassed(scope)) throw new ActionError("actions.forbidden", "A scene callback writes only after its beforeEffect returned", { text_key: "common.error.forbidden" });
     const decision = projectReviewForWrite(connections.projectId, instance);
     if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "Personal decision requires a project transaction", { text_key: "common.error.forbidden" });
     const decisionControl = decision && projectReviewCommitControl(instance);
@@ -323,7 +329,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
       },
     }) as T;
   }
-  databaseWrites.set(client, { prepare: permitWrite, writeNow });
+  databaseWrites.set(client, { prepare, writeNow });
   return client;
 }
 

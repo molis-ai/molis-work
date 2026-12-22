@@ -523,8 +523,8 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
   const database: PluginDatabase = {
     get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
     all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
-    transaction: async (beforeWrite, run) => {
-      await beforeWrite();
+    transaction: async (run, options) => {
+      await options?.before?.();
       db.exec("BEGIN IMMEDIATE");
       try {
         const result = run(sqlOf());
@@ -833,8 +833,8 @@ test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades g
   const database: PluginDatabase = {
     get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
     all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
-    transaction: async (beforeWrite, run) => {
-      await beforeWrite();
+    transaction: async (run, options) => {
+      await options?.before?.();
       db.exec("BEGIN IMMEDIATE");
       try { const result = run(sqlOf()); db.exec("COMMIT"); return result; }
       catch (error) { db.exec("ROLLBACK"); throw error; }

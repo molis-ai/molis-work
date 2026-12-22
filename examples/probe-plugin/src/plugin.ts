@@ -53,20 +53,20 @@ export function createProbePlugin(): PluginDefinition {
           readNotes.handler,
           notebook.read, notebook.write,
           bindActionHandler(probeActions.list, () => ({ notes: read(), delivered, received, due: due.list().items.map(item => item.entry_key) })),
-          bindActionHandler(probeActions.create, async ({ title }, caller) => {
+          bindActionHandler(probeActions.create, async ({ title }) => {
             const now = new Date().toISOString(), id = crypto.randomUUID();
-            await database.transaction(caller.beforeEffect, tx => tx.run("INSERT INTO notes VALUES (?, ?, ?, ?)", [id, title, now, now]));
+            await database.transaction(tx => tx.run("INSERT INTO notes VALUES (?, ?, ?, ?)", [id, title, now, now]));
             events.publish({ ...CREATED, payload: id });
             return { note: find(id) };
           }),
-          bindActionHandler(probeActions.remove, async ({ id, expected_updated_at }, caller) => {
+          bindActionHandler(probeActions.remove, async ({ id, expected_updated_at }) => {
             if (find(id).updated_at !== expected_updated_at) throw new ActionError("actions.conflict", "Note changed before removal", { text_key: "probe.error.note-changed" });
-            await database.transaction(caller.beforeEffect, tx => tx.run("DELETE FROM notes WHERE id = ?", [id]));
+            await database.transaction(tx => tx.run("DELETE FROM notes WHERE id = ?", [id]));
             return { ok: true };
           }),
-          bindActionHandler(probeActions.share, async ({ id }, caller) => {
+          bindActionHandler(probeActions.share, async ({ id }) => {
             const note = find(id);
-            await database.transaction(caller.beforeEffect, tx => attentionEntries(tx, attention).create({ subject_type: PROBE_SUBJECT_KIND, subject_id: id, reason: "shared" }));
+            await database.transaction(tx => attentionEntries(tx, attention).create({ subject_type: PROBE_SUBJECT_KIND, subject_id: id, reason: "shared" }));
             due.register({ entry_key: id, due_at: new Date(Date.now() + 86_400_000).toISOString() });
             // The note is fixed as the probe keeps it (`services.fixedVersions`); the 成果库 lists the version and the port carries it.
             const { version } = await fixedVersions.fix({ ...NOTE_TYPE, object_kind: PROBE_SUBJECT_KIND, object_id: id, title: note.title,

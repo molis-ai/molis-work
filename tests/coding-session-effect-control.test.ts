@@ -122,7 +122,7 @@ function routesOver(services: { agent?: Pick<PluginActionClient, "invoke"> }) {
   installHostUiText();
   const database = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
   const hooks = { onWrite: () => {} };
-  const watched: PluginDatabase = { ...database, transaction: (beforeEffect, write) => { hooks.onWrite(); return database.transaction(beforeEffect, write); } };
+  const watched: PluginDatabase = { ...database, transaction: (write, options) => { hooks.onWrite(); return database.transaction(write, options); } };
   const sessions = new CodingSessionStore(watched);
   // The fixture redeems Coding's own actions; the Agent Host's (R8) answer from `agent`, and one the test does not give answers nothing.
   const agentHost = services.agent ?? { invoke: async (definition: { capability_id: string }) => { throw new Error(`unexpected action ${definition.capability_id}`); } };

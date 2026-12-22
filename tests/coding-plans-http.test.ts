@@ -451,7 +451,7 @@ test("Coding routes obey Ruling A6: uncoded internal throws return 500 without l
           get: (sql: string, params: readonly unknown[] = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
           all: (sql: string, params: readonly unknown[] = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
           run: (sql: string, params: readonly unknown[] = []) => db.prepare(sql).run(...params),
-          transaction: async <T>(beforeEffect: () => Promise<void>, run: () => T) => { await beforeEffect(); return db.transaction(run).immediate(); },
+          transaction: async <T>(run: () => T) => db.transaction(run).immediate(),
         },
         background: { keep: () => ({ done: Promise.resolve(), stop: async () => {} }) },
         actions: {

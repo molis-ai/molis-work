@@ -80,12 +80,12 @@ function publicationHandlers(fixed: PluginFixedVersionsClient, stores: CogniaSto
         return { title: record.name };
       }),
       preview: value => ({ media_type: "text/plain", text: value.title }),
-      save: (value, caller, id) => stores.write(caller, store => savedRef(id, store.createDomain(value.title, id).name)),
+      save: (value, _caller, id) => stores.write(store => savedRef(id, store.createDomain(value.title, id).name)),
     }),
     ...sourcePub.bind(fixed, {
       snapshot: id => stores.read(store => { const record = store.userSource(id); return { title: record.name, kind: record.kind }; }),
       preview: value => ({ media_type: "text/plain", text: value.title + "\n" + value.kind }),
-      save: (value, caller, id) => stores.write(caller, store => savedRef(id, store.copySource(id, value.title, value.kind).name)),
+      save: (value, _caller, id) => stores.write(store => savedRef(id, store.copySource(id, value.title, value.kind).name)),
     }),
     ...materialPub.bind(fixed, {
       snapshot: id => stores.read(store => {
@@ -97,7 +97,7 @@ function publicationHandlers(fixed: PluginFixedVersionsClient, stores: CogniaSto
       preview: ({ body, attachment }) => attachment
         ? { media_type: attachment.mime, bytes: Buffer.from(attachment.data, "base64") }
         : { media_type: "text/markdown", text: body },
-      save: ({ title, body, attachment }, caller, id) => stores.write(caller, store => savedRef(id, store.createMaterial({ title, body }, id, attachment).title)),
+      save: ({ title, body, attachment }, _caller, id) => stores.write(store => savedRef(id, store.createMaterial({ title, body }, id, attachment).title)),
     }),
   ];
 }
@@ -224,36 +224,35 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     })),
     bindActionHandler(cogniaActions.read, input => ports.read(store => store.detail(input.id, input.revision))),
     bindActionHandler(cogniaActions.download, input => ports.read(store => { const { material, bytes } = store.download(input.id, input.revision); return { data: bytes.toString("base64"), filename: material.path.split("/").at(-1) ?? "material", mime: material.mime }; })),
-    bindActionHandler(cogniaActions.createDomain, (input, caller) => ports.write(caller, store => ({ domain: store.createDomain(input.name) }))),
-    bindActionHandler(cogniaActions.updateDomain, (input, caller) => ports.write(caller, store => ({ domain: store.renameDomain(input.id, input.name) }))),
-    bindActionHandler(cogniaActions.deleteDomain, (input, caller) => ports.write(caller, store => { store.deleteDomain(input.id); return { deleted: true }; })),
-    bindActionHandler(cogniaActions.updateSource, (input, caller) => ports.write(caller, store => ({ source: store.renameSource(input.id, input.name) }))),
-    bindActionHandler(cogniaActions.deleteSource, (input, caller) => ports.write(caller, store => { store.deleteSource(input.id); return { deleted: true }; })),
-    bindActionHandler(cogniaActions.createMaterial, (input, caller) => ports.write(caller, store => ({ material: store.createMaterial(input) }))),
-    bindActionHandler(cogniaActions.updateMaterial, (input, caller) => ports.write(caller, store => {
+    bindActionHandler(cogniaActions.createDomain, (input) => ports.write(store => ({ domain: store.createDomain(input.name) }))),
+    bindActionHandler(cogniaActions.updateDomain, (input) => ports.write(store => ({ domain: store.renameDomain(input.id, input.name) }))),
+    bindActionHandler(cogniaActions.deleteDomain, (input) => ports.write(store => { store.deleteDomain(input.id); return { deleted: true }; })),
+    bindActionHandler(cogniaActions.updateSource, (input) => ports.write(store => ({ source: store.renameSource(input.id, input.name) }))),
+    bindActionHandler(cogniaActions.deleteSource, (input) => ports.write(store => { store.deleteSource(input.id); return { deleted: true }; })),
+    bindActionHandler(cogniaActions.createMaterial, (input) => ports.write(store => ({ material: store.createMaterial(input) }))),
+    bindActionHandler(cogniaActions.updateMaterial, (input) => ports.write(store => {
       const previous = store.read(input.id);
       return { material: store.updateMaterial(input.id, input), previous };
     })),
-    bindActionHandler(cogniaActions.deleteMaterial, (input, caller) => ports.write(caller, store => { store.deleteMaterial(input.id); return { deleted: true }; })),
-    bindActionHandler(cogniaActions.preview, (input, caller) => ports.write(caller, store => ({ preview: store.preview({ ...input, locator: input.locator ?? "upload" }) }))),
+    bindActionHandler(cogniaActions.deleteMaterial, (input) => ports.write(store => { store.deleteMaterial(input.id); return { deleted: true }; })),
+    bindActionHandler(cogniaActions.preview, (input) => ports.write(store => ({ preview: store.preview({ ...input, locator: input.locator ?? "upload" }) }))),
     bindActionHandler(cogniaActions.scan, (input, caller) => ports.scan(input.grant_id, input.path, caller.signal)),
     bindActionHandler(cogniaActions.previewDirectory, async (input, caller) => {
       const scanned = await invokeNested(ports.actions, cogniaActions.scan, { grant_id: input.grant_id, path: input.path }, caller);
-      await caller.beforeEffect(); caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       const name = directoryLocatorName(input.locator, scanned.name);
       return invokeNested(ports.actions, cogniaActions.preview, { ...scanned, name, ...(input.locator === undefined ? {} : { locator: input.locator }), kind: input.kind, source_id: input.source_id, domain_id: input.domain_id }, caller);
     }),
-    bindActionHandler(cogniaActions.commit, (input, caller) => ports.write(caller, store => ({ receipt: store.commit(input.preview_id) }))),
-    bindActionHandler(cogniaActions.cancel, (input, caller) => ports.write(caller, store => { store.cancelPreview(input.preview_id); return { cancelled: true }; })),
-    bindActionHandler(cogniaActions.synthesize, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "synthesize" }, { ...ports.ai(caller), beforeEffect: caller.beforeEffect }), { availability: available }),
-    bindActionHandler(cogniaActions.query, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "query" }, { ...ports.ai(caller), beforeEffect: caller.beforeEffect }), { availability: available }),
+    bindActionHandler(cogniaActions.commit, (input) => ports.write(store => ({ receipt: store.commit(input.preview_id) }))),
+    bindActionHandler(cogniaActions.cancel, (input) => ports.write(store => { store.cancelPreview(input.preview_id); return { cancelled: true }; })),
+    bindActionHandler(cogniaActions.synthesize, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "synthesize" }, ports.ai(caller)), { availability: available }),
+    bindActionHandler(cogniaActions.query, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "query" }, ports.ai(caller)), { availability: available }),
     bindActionHandler(cogniaActions.draft, input => ports.read(store => {
       const draft = store.drafts().find(d => d.id === input.id);
       requireCognia(draft, "Active draft not found", { key: "cognia.error.draft-not-found" }, cogniaErrors.not_found);
       return { draft: { ...draft, references: store.citedNow(draft.references) } };
     })),
-    bindActionHandler(cogniaActions.saveDraft, (input, caller) => ports.write(caller, store => ({ material: store.saveDraft(input.id) }))),
-    bindActionHandler(cogniaActions.archiveDraft, (input, caller) => ports.write(caller, store => { store.archiveDraft(input.id); return { deleted: true }; })),
+    bindActionHandler(cogniaActions.saveDraft, (input) => ports.write(store => ({ material: store.saveDraft(input.id) }))),
+    bindActionHandler(cogniaActions.archiveDraft, (input) => ports.write(store => { store.archiveDraft(input.id); return { deleted: true }; })),
     bindDirectoryListHandler(cogniaActions.directoryList, () => ports.read(store => {
       const sections = new Map<string | null, DirectoryListSection>();
       for (const domain of store.domains()) sections.set(domain.id, { title: domain.name, rows: [] });

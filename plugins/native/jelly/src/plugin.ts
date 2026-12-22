@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type PluginDefinition, type PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPartitionStores, localDate, readOnlyPluginDatabase } from "@molis-ai/molis-work-plugin-sdk";
 import { createJellyActionHandlers } from "./actions.js";
 import { jellyManifest } from "./manifest.js";
@@ -19,23 +19,19 @@ export function createJellyPlugin(): PluginDefinition {
       const services = context.services;
       if (!services?.database) throw new ActionError("actions.unredeemed", "The host did not provide the Jelly database", { text_key: "common.error.unavailable" });
       const { database, due, ui } = services;
-      const roll = async (check: () => void, nowMs = Date.now()) => {
-        const changed = await database.transaction(
-          async () => check(),
-          transaction => {
-            // Only membership can change as the clock advances; the facts themselves did not change.
-            const ids = () => transaction.all(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'event' ORDER BY row_id`).map(row => row.row_id);
-            const before = ids();
-            rollJellySeriesOverview(transaction, nowMs);
-            const after = ids();
-            return before.length !== after.length || before.some((id, index) => id !== after[index]);
-          },
-        );
+      const roll = async (nowMs = Date.now(), options?: PluginWriteOptions) => {
+        const changed = await database.transaction(transaction => {
+          // Only membership can change as the clock advances; the facts themselves did not change.
+          const ids = () => transaction.all(`SELECT row_id FROM ${OVERVIEW_TABLE} WHERE kind = 'event' ORDER BY row_id`).map(row => row.row_id);
+          const before = ids();
+          rollJellySeriesOverview(transaction, nowMs);
+          const after = ids();
+          return before.length !== after.length || before.some((id, index) => id !== after[index]);
+        }, options);
         armJellyWindow(database, due, true, nowMs);
         if (changed) ui.invalidate({ topics: ["overview"] });
       };
-      if (jellyWindowNeeded(database, localDate()) && (!due || !jellyWindowPending(due)))
-        await roll(() => context.requireGrant("storage:private"));
+      if (jellyWindowNeeded(database, localDate()) && (!due || !jellyWindowPending(due))) await roll();
       const stores: JellyStores = createPartitionStores(database, db => new JellyStore(db), {
         label: "Jelly",
         afterWrite: () => armJellyWindow(database, due),
@@ -47,7 +43,7 @@ export function createJellyPlugin(): PluginDefinition {
         onDue: async (entry, delivery) => {
           if (entry.source === "plugin" && entry.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) {
             const deliveredAt = entry.delivered_at ? Date.parse(entry.delivered_at) : Number.NaN;
-            await roll(delivery.beforeEffect, Number.isFinite(deliveredAt) ? deliveredAt : Date.now());
+            await roll(Number.isFinite(deliveredAt) ? deliveredAt : Date.now(), { before: async () => delivery.beforeEffect() });
             return {};
           }
           return jellyDue(readOnlyPluginDatabase(database, "Jelly"), entry.entry_key, entry.due_at);

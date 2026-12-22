@@ -149,7 +149,7 @@ const refreshSelection = bindListboxSelection(list, {
 refreshSelection()
 ```
 
-Space toggles a row, Shift selects a range, ⌘/Ctrl adds to the selection and Escape clears it. A click or Enter calls `open`. Omit it in a picker to toggle selection instead. Pass the row button selector as `action` so Left and Right can move focus between the row and its button. The page handles button clicks. Pass a checkbox selector as `checkbox` to mirror the selection. After removing a row, you can use `await waitForMotion(list)` from the SDK’s `/browser` module to let nearby rows settle before redrawing. Canceling an animation leaves the write result unchanged.
+Space toggles a row, Shift selects a range, ⌘/Ctrl adds to the selection and Escape clears it. A click or Enter calls `open`. Omit it in a picker to toggle selection instead. Pass the row button selector as `action` so Left and Right can move focus between the row and its button. The page handles button clicks. Pass a checkbox selector as `checkbox` to mirror the selection. Pass the selection bar element as `bar` (and optional `clearSelector`, default `"[data-selection-clear]"`) so Escape inside the bar or clicking its clear button clears the selection and returns focus to the list. For animated DOM updates, wrap mutations in `reflow(list, change, options?)` from `/browser` (or check `isCraftStill()` directly) so `data-craft-still` and `prefers-reduced-motion: reduce` are respected automatically. After removing a row, you can use `await waitForMotion(list)` from the SDK’s `/browser` module to let nearby rows settle before redrawing. Canceling an animation leaves the write result unchanged.
 
 An editor that saves by itself stays open to typing while something is being written. `createPageWork(root)` from `/page-work` runs writes and openings in the order they were asked for (`inTurn`), lets a long one such as a model’s answer hold nothing up (`track`), opens the last thing the person chose instead of every one on the way (`choose`) and shows the wait on the pressed button alone (`press`). `followSave(line, { words, save, retry })` keeps the line beside the title: silent at rest, then unsaved, saving, saved for a moment, or failed with a button that tries again. Send each save as what changed since the version last read (`/merge`), so an edit made meanwhile is the next save’s.
 
@@ -297,7 +297,7 @@ A plugin that runs things on a schedule itself (scheduled tasks, reminders, pull
 - `defineRunDecisionAction("<plugin>.runs.decide", "<title>", [write permission], same scope)` (command): input `{ run_id, decision: "run_now" | "skip" }`, returns `{ state: "started" | "skipped" | "gone" }`. `run_now` must run once along the same path as when the time comes; `started` only means the run was taken on and does not wait for it to finish; `gone` means this run no longer exists.
 - Past the grace period (`RUN_MISSED_GRACE_MS`, 10 minutes), do not make up the run automatically: record a missed row and schedule the next run as usual. The missed fact stays in your own database; the platform only summarizes by type and stores no copy.
 - The summary the Host reads goes through its own two routes (`GET /api/runtime/overview`, `POST /api/runtime/runs/decide`), not through actions: the page holds no action reference, and for a decision the Host finds you again at that one place by `scope_project_id` + `provider_id`.
-- The SDK's declaration check (`inspectActionDeclarations`) checks the shape of this pair the same way as for due reminders. Production examples: Schedule, Feed and the assistant's scheduled runs.
+- The SDK's declaration check (`inspectActionDeclarations`) checks the shape of this pair the same way as for due reminders. Production examples: Schedule and the assistant's scheduled runs (Feed declares `runs.overview` only).
 
 
 ## The plugin install table, per-partition running and plugin SQLite
@@ -1271,7 +1271,7 @@ After changing the author chapters, check offline the text the assistant reads w
 
 ### Changing the platform
 
-When adding packages, SDK types, Home database ownership or purge lists, keep them all in step; when changing a public API or action declarations, state the impact on plugin authors in the PR. A new resource needs its own budget review and cannot raise existing resource limits. Implementation and acceptance: [Issue V0](../../specs/archive/issue-home-v0/spec.md).
+When adding packages, SDK types, Home database ownership or purge lists, keep them all in step; when changing a public API or action declarations, state the impact on plugin authors in the PR. A new resource needs its own budget review and cannot raise existing resource limits.
 
 Sync: do not add business payload branches for a plugin to the Server.
 

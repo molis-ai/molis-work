@@ -8,6 +8,7 @@ import type {
   PlacementOpen,
   PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
+import { enablePlugin, spacePlugins } from "../browser-utils.js";
 import { readSideFileSources } from "../side-tools/files/sources.js";
 import type { PlacementHost } from "./ports.js";
 import { placeOfObject, requestTransfer } from "./spatial-transfer.js";
@@ -549,6 +550,27 @@ export async function carry(env: PlacementCtx, view: PlacementDescription, mode:
     "done",
   );
   repaint();
+}
+
+/**
+ * Keeps an object the person just made in the personal space. Its plugin may be off there (a new Home has almost none on), so the person
+ * is asked to turn it on first; saying no leaves the object where it was made.
+ */
+export async function keepPersonally(env: PlacementCtx, view: PlacementDescription, note?: string) {
+  const { t: readText } = env, plugin = view.plugin!;
+  const keep = () => carry(env, view, "move", PERSONAL_SPACE_PROJECT_ID, note);
+  if ((await spacePlugins(PERSONAL_SPACE_PROJECT_ID))?.plugins.includes(plugin.plugin_id) !== false) return keep();
+  openPlacementDialog(
+    env,
+    readText("workbench.placement.keep-personally-title", { name: plugin.title }),
+    readText("workbench.placement.keep-personally-lead", { name: plugin.title, title: view.title }),
+    [],
+    readText("workbench.placement.keep-personally-ok"),
+    async () => {
+      await enablePlugin(PERSONAL_SPACE_PROJECT_ID, plugin.plugin_id);
+      await keep();
+    },
+  );
 }
 
 // The target opens where its owner shows what is attached to it (the list part's open_view), in its own project.

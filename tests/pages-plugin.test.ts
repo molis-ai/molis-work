@@ -512,7 +512,7 @@ test("Pages 是分区插件（第 107 批起），按分区启用，不再是个
   assert.equal(entry?.glyph, "note");
   const market = runWithLocale("zh", () => pluginMarketCards(pagePluginDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
   assert.equal(market?.id, pagesManifest.plugin_uuid);
-  assert.equal(market?.copy, "写文档，可导出 Markdown / PDF。");
+  assert.equal(market?.copy, "写文档，可导出 Word / Markdown / PDF。");
 });
 
 test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
@@ -5032,7 +5032,7 @@ test("动作能从模板新建、改收藏，搜和文件夹入口挂在工作�
     const first = await actions.invoke(pagesActions.templates, { page_size: 4 });
     assert.ok(first.next_cursor);
     const remaining = await actions.invoke(pagesActions.templates, { cursor: first.next_cursor });
-    assert.deepEqual([...first.items, ...remaining.items].map(template => template.id), PAGES_TEMPLATES.map(template => template.id).sort());
+    assert.deepEqual([...first.items, ...remaining.items].map(template => template.id), PAGES_TEMPLATES.map(template => template.id));
     assert.equal(remaining.next_cursor, null);
     const { document } = await actions.invoke(pagesActions.create, { template_id: "weekly-report" });
     assert.equal(document.title, "Weekly report");

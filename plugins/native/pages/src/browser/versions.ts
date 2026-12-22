@@ -136,44 +136,28 @@ function chooseVersions({ page, sel, dialog, selects, more, status, initial, cha
 // ── Comparing two ──
 
 const changeLabel = {
-  equal: "pages.version.equal", modified: "pages.version.modified", added: "pages.version.added", removed: "pages.version.removed",
+  modified: "pages.version.modified", added: "pages.version.added", removed: "pages.version.removed",
 } as const;
 
+/** What changed, block by block: what went struck out, what came under it. Blocks that stayed are only counted, in the line above. */
 function renderVersionDiff(container: HTMLElement, diff: PagesVersionDiffResult) {
-  const doc = container.ownerDocument;
-  const fragment = doc.createDocumentFragment();
-  const appendText = (parent: Node, tag: string, text: string) => {
-    const element = doc.createElement(tag);
-    element.textContent = text;
-    parent.appendChild(element);
-  };
-  if (diff.title_changed) {
-    const title = doc.createElement("section");
-    appendText(title, "h3", uiText.text("pages.version.title-change"));
-    appendText(title, "p", uiText.text("pages.version.previous-title", { title: diff.before_title }));
-    appendText(title, "p", uiText.text("pages.version.next-title", { title: diff.after_title }));
-    fragment.append(title);
-  }
-  const list = doc.createElement("ul");
-  for (const row of diff.paragraphs) {
-    const item = doc.createElement("li");
+  const doc = container.ownerDocument, list = doc.createElement("ul");
+  const change = (label: string, before: string | null, after: string | null) => {
+    const item = doc.createElement("li"), head = doc.createElement("small");
     item.className = "pages-version-block";
-    appendText(item, "h3", uiText.text(changeLabel[row.kind]));
-    if (row.before_text !== null && row.before_index !== null && row.kind !== "equal") {
-      appendText(item, "p", uiText.text("pages.version.previous-block", { index: row.before_index }));
-      appendText(item, "pre", row.before_text);
-    }
-    if (row.after_text !== null && row.after_index !== null) {
-      const location = row.kind === "equal" && row.before_index !== null
-        ? uiText.text("pages.version.same-block", { before: row.before_index, after: row.after_index })
-        : uiText.text("pages.version.next-block", { index: row.after_index });
-      appendText(item, "p", location);
-      appendText(item, "pre", row.after_text);
-    }
+    head.textContent = label;
+    item.append(head);
+    for (const [tag, text] of [["del", before], ["ins", after]] as const) if (text !== null) item.append(Object.assign(doc.createElement(tag), { textContent: text }));
     list.append(item);
+  };
+  if (diff.title_changed) change(uiText.text("pages.version.title-change"), diff.before_title, diff.after_title);
+  for (const row of diff.paragraphs) {
+    if (row.kind === "equal") continue;
+    const kind = uiText.text(changeLabel[row.kind]);
+    change(row.after_index === null ? uiText.text("pages.version.block-gone", { index: row.before_index!, change: kind }) : uiText.text("pages.version.block", { index: row.after_index, change: kind }),
+      row.before_text, row.after_text);
   }
-  fragment.append(list);
-  container.replaceChildren(fragment);
+  container.replaceChildren(list);
 }
 
 export function openVersionDiff(page: PagesPage) {
@@ -189,8 +173,9 @@ export function openVersionDiff(page: PagesPage) {
     const current = () => dialog.open && requested === sequence && !signal?.aborted;
     if (!current()) return;
     result.replaceChildren();
+    // Only once the comparison stands: until then the button would move under the pointer, and what cannot be read here cannot be exported from here.
+    word.disabled = true;
     const problem = !before.value || !after.value ? "pages.version.missing" : before.value === after.value ? "pages.version.different" : null;
-    word.disabled = problem !== null;
     if (problem) { status.textContent = uiText.text(problem); return; }
     status.textContent = uiText.text("pages.version.loading");
     const query = new URLSearchParams({ before: before.value, after: after.value });
@@ -199,14 +184,11 @@ export function openVersionDiff(page: PagesPage) {
       if (!current()) return;
       status.textContent = uiText.text(diff.identical ? "pages.version.identical" : "pages.version.summary", { ...diff.summary });
       renderVersionDiff(result, diff);
+      word.disabled = false;
     } catch (error) {
-      if (!current()) return;
-      // What cannot be read here cannot be exported from here either.
-      word.disabled = true;
-      molisWorkRequest.show(status, error, statusOf(error) === 404 ? uiText.text("pages.version.missing") : uiText.text("pages.error.request"));
+      if (current()) molisWorkRequest.show(status, error, statusOf(error) === 404 ? uiText.text("pages.version.missing") : uiText.text("pages.error.request"));
     }
   };
-  word.disabled = true;
   word.onclick = () => { openWordExport(page, after.value); };
   result.replaceChildren();
   status.textContent = uiText.text("pages.version.loading");

@@ -407,6 +407,9 @@ test("S-30 a side view hands the page only the events on the one list; any other
   const made = forwarded.event("molis:placement-result", { verb: "received" });
   assert.equal(made?.type, "molis:placement-result");
   assert.deepEqual(made?.init.detail, { verb: "received" });
+  // Whose page asked is for a frame's own port to say: from a side view it is dropped, so the request keeps the dialog that asks where to.
+  const asked = forwarded.event("molis:placement-request", { action: "move", object: { kind: "note", id: "1" }, to_project_id: "personal", plugin_id: "another-plugin" });
+  assert.equal((asked?.init.detail as { plugin_id?: unknown }).plugin_id, undefined);
   for (const name of ["molis:side-open", "molis:shelf-admit", "molis-work:open-settings-path", "constructor", "toString", "__proto__", "hasOwnProperty", "", 7, null, undefined, ["molis:placement-result"]]) {
     assert.equal(forwarded.event(name, {}), null, `name ${JSON.stringify(name)}`);
   }

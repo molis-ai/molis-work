@@ -347,6 +347,10 @@ The personal space (`projects/personal/`) and every ordinary project are partiti
 
 Preview and save-a-copy read the body with `services.fixedVersions.readJson(version UUID, artifact type id)` or `open(version UUID)`. Compare with the current snapshot through `services.fixedVersions.matchesJson(version UUID, artifact type id, current snapshot)`; local references are handled the same way as when pinning. A project can read only the versions published to it. After the plugin is disabled, published content can still be viewed; save-a-copy works again only after it is re-enabled.
 
+`services.fixedVersions.published(object kind)` lists what was published into this project of one of the plugin's own kinds, each at the version the project uses now. Use it when the plugin offers published objects in its own page, as Pages offers templates. Withdrawn versions, other plugins' publications and anything still only in the personal space are not listed. The personal space's own instance gets an empty list. A listed version may be withdrawn before you read it, so treat `actions.not_found` from `readJson` as gone.
+
+A plugin page asks the workbench to publish or move one of its objects with the `molis:placement-request` event, after a click by the person. `{ action: "publish", object }` opens the publish window for an object of the personal space. `{ action: "move", object, to_project_id: "personal", note }` keeps an object the plugin just made in the personal space without asking where. This works only for the plugin's own object. When the plugin is off there, the workbench asks the person to turn it on first. Every other request opens the shared dialog.
+
 When saving a copy from a project preview, pass `version.version.asset_uuid` from the open result as `version_uuid`. One click creates only one `request_id`, and a retry sends it unchanged. Omitting the version number means saving the version the project had selected at the first request, and local retries keep using it. The original needs no revision number.
 
 

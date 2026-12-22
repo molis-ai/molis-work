@@ -11,8 +11,8 @@ import { platformSearchRows } from "../../client-directory.js";
 import {
   addTargetInput,
   bindToTarget,
-  carry,
   domNode,
+  keepPersonally,
   moveOrCopy,
   namedVerb,
   titledNode,
@@ -154,7 +154,7 @@ function bindPlacementWindowEvents(env: PlacementCtx) {
       // own port names (`plugin_id`), and only there, where nobody but the person reads. Anything else goes through the dialog.
       const own = Boolean(detail.plugin_id) && view.plugin?.plugin_id === detail.plugin_id;
       if (detail.action === "move" && detail.to_project_id === PERSONAL_SPACE_PROJECT_ID && own && view.can.move)
-        await carry(env, view, "move", PERSONAL_SPACE_PROJECT_ID, typeof detail.note === "string" ? detail.note : undefined);
+        await keepPersonally(env, view, typeof detail.note === "string" ? detail.note : undefined);
       else if (detail.action === "publish") {
         const publish = env.pub(view);
         if (publish) publish();

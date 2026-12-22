@@ -1,0 +1,151 @@
+// Templates and the Word export (batch 123-3b), as a person goes through them: a project, the personal space and back.
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import test from "node:test";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const chrome = sharedGoalChrome(), PAGES = builtinPluginUuid("pages");
+
+async function pages(t: test.TestContext) {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
+  if (!b) return null;
+  await b.setViewport(1280, 860);
+  const frame = await pluginFrameBrowser(t, b, PAGES), river = `/projects/${b.projectId}`, personal = "/projects/personal";
+  const api = (space: string, tail = "") => `${space}/api/plugins/${PAGES}/pages${tail}`;
+  const open = async (space: string, id = "") => {
+    await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}${space}/?openPlugin=${PAGES}${id && `&openItem=${id}`}` }, b.sessionId));
+    await frame.clientReady();
+    if (id) await frame.waitFor("document.querySelector('.ProseMirror')?.textContent && !document.querySelector('[data-pages-stage-workspace]').closest('[inert]')");
+  };
+  const text = (selector: string) => frame.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/gu, " ").trim() ?? ""`);
+  /** The window as it is, and narrow and dark, when a run is asked for pictures. */
+  const shot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
+    const folder = reviewEvidenceUrl("pages-templates/");
+    await mkdir(folder, { recursive: true });
+    const save = async (file: string) => {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      const { data } = await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId);
+      await writeFile(new URL(`${file}.png`, folder), Buffer.from(data, "base64"));
+    };
+    await save(name);
+    await b.setViewport(390, 780);
+    await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }, b.sessionId);
+    await save(`${name}-narrow-dark`);
+    await b.command("Emulation.setEmulatedMedia", { features: [] }, b.sessionId);
+    await b.setViewport(1280, 860);
+  };
+  return { ...b, frame, river, personal, api, open, text, shot };
+}
+
+test("Word export starts from the menu's newest version or the comparison's later one, and saves a first version when there is none", { timeout: 180_000 }, async t => {
+  const b = await pages(t);
+  if (!b) return;
+  const { frame, web, river, api, open, text, shot } = b;
+  const { document } = await web.post<{ document: { id: string } }>(api(river), { title: "Guide", markdown: "South gate opens at 19:00.\n\n- Bring water" });
+  await b.evaluate("0");
+  await open(river, document.id);
+  const listenForFile = () => b.evaluate(`(() => {
+    window.savedFile = null;
+    document.addEventListener("click", event => {
+      const file = event.target.closest?.("a[download]");
+      if (!file) return;
+      event.preventDefault();
+      window.savedFile = file.download;
+    }, { capture: true, once: true });
+  })()`);
+
+  await frame.click("[data-pages-more]");
+  await shot("menu");
+  await frame.click("[data-pages-word]");
+  await frame.waitFor("document.querySelector('[data-pages-word-pin]')?.checkVisibility()");
+  await shot("word-no-version");
+  await frame.click("[data-pages-word-pin]");
+  await frame.waitFor("document.querySelector('[data-pages-word-preview]')?.checkVisibility() && !document.querySelector('[data-pages-word-export]').disabled");
+  assert.equal(await text("[data-pages-word-preview]"), "Guide South gate opens at 19:00. Bring water");
+  await frame.evaluate("document.querySelector('[data-pages-word-dialog]').close()");
+
+  await web.post(api(river, `/${document.id}`), { markdown: "East gate opens at 18:30.\n\n- Bring water\n\nIf it rains, use the hall." });
+  await web.post(api(river, `/${document.id}/promote`), {});
+  await open(river, document.id);
+  await frame.click("[data-pages-compare-versions]");
+  await frame.waitFor("!document.querySelector('[data-pages-version-word]').disabled && document.querySelector('[data-pages-version-result] li')");
+  assert.deepEqual(await frame.evaluate("[...document.querySelectorAll('.pages-version-block')].map(block => [...block.children].map(part => part.textContent))"),
+    [["第 1 段 · 修改", "South gate opens at 19:00.", "East gate opens at 18:30."], ["第 3 段 · 新增", "If it rains, use the hall."]], "what stayed is only counted");
+  await shot("compare");
+  // The comparison turned round: the file is of what it calls 「对比后」, not of the newest version.
+  await frame.evaluate(`(() => {
+    const [before, after] = ["before", "after"].map(name => document.querySelector("[data-pages-version-" + name + "]")), older = before.value;
+    before.value = after.value; after.value = older;
+    after.dispatchEvent(new Event("change"));
+  })()`);
+  await frame.waitFor("!document.querySelector('[data-pages-version-word]').disabled");
+  await frame.click("[data-pages-version-word]");
+  await frame.waitFor("document.querySelector('[data-pages-word-preview]')?.innerText.includes('South gate')");
+  await shot("word");
+  await listenForFile();
+  await frame.click("[data-pages-word-export]");
+  await b.waitFor("window.savedFile");
+  assert.equal(await b.evaluate("window.savedFile"), "Guide · 第 1 版.docx");
+  assert.equal(await frame.evaluate("document.querySelector('[data-pages-version-diff]').open"), true, "only the export closes; the comparison is still there");
+  await frame.evaluate("document.querySelector('[data-pages-version-diff]').close()");
+  await frame.click("[data-pages-more]");
+  await frame.click("[data-pages-word]");
+  await frame.waitFor("document.querySelector('[data-pages-word-preview]')?.innerText.includes('East gate')");
+});
+
+test("a personal template kept from a project is published back to it, and starts the person's new documents", { timeout: 240_000 }, async t => {
+  const b = await pages(t);
+  if (!b) return;
+  const { frame, web, river, personal, api, open, text, shot } = b;
+  const { document } = await web.post<{ document: { id: string } }>(api(river), { title: "Screening", markdown: "## Doors\n\nEast gate, 18:30." });
+  await open(river, document.id);
+  await frame.click("[data-pages-more]");
+  await frame.click("[data-pages-save-template]");
+  await frame.waitFor("document.querySelector('[data-pages-template-save]').open && document.activeElement.matches('[data-template-name]')");
+  assert.equal(await frame.evaluate("document.activeElement.value"), "Screening");
+  await frame.evaluate("document.activeElement.value = 'Guide'");
+  await shot("save-template");
+  await frame.click("[data-template-store]");
+  // Pages is off in a new personal space: the workbench asks before it turns it on.
+  await b.waitFor("document.querySelector('.placement-dialog [data-placement-confirm]')", 20_000);
+  await shot("turn-on-pages");
+  await b.click(".placement-dialog [data-placement-confirm]");
+  await b.waitFor("!document.querySelector('.placement-dialog')", 30_000);
+  await shot("saved");
+  await frame.waitFor("![...document.querySelectorAll('[data-pages-rows] strong')].some(row => row.textContent === 'Guide')", 20_000);
+
+  await open(personal);
+  await frame.waitFor("document.querySelector('[data-folder-id=templates] button[data-page-id]')");
+  await frame.click("[data-pages-create-more]");
+  assert.equal(await frame.evaluate("document.querySelector('[data-pages-new-blank]').checkVisibility()"), false, "with no default, 「新建文档」 is blank already");
+  await frame.click("[data-pages-create-menu] [data-pages-templates]");
+  await frame.waitFor("document.querySelector('[data-template-default]')");
+  assert.match(await text(".pages-template-group"), /^个人模板 Guide Doors East gate, 18:30\. /u);
+  await frame.click(".pages-template-group [data-template-default]");
+  await frame.waitFor("document.querySelector('.pages-template-row[data-default]')");
+  await shot("templates-personal");
+  await frame.click("[data-template-publish]");
+  await b.waitFor(`document.querySelector('[data-bar-panel=publish] [data-publish-project="${b.projectId}"]')`, 20_000);
+  await shot("publish");
+  await b.click(`[data-publish-project="${b.projectId}"]`);
+  await b.click("[data-publish=send]");
+  await b.waitFor("document.querySelector('[data-publish=done]')", 30_000);
+
+  await open(river);
+  await frame.waitFor("document.querySelector('[data-pages-new]')");
+  await frame.click("[data-pages-create-more]");
+  await frame.click("[data-pages-create-menu] [data-pages-templates]");
+  await frame.waitFor("document.querySelector('.pages-template-row[data-default]')");
+  assert.match(await text(".pages-template-group"), /^发布到这个项目的模板 Guide 第 1 版 · Doors East gate, 18:30\. 默认 /u);
+  assert.equal(await frame.evaluate("document.querySelectorAll('[data-template-publish], [data-template-edit]').length"), 0, "a published version is only used here");
+  await shot("templates-project");
+  await frame.evaluate("document.querySelector('[data-pages-template-dialog]').close()");
+  await frame.click("[data-pages-new]");
+  await frame.waitFor("document.querySelector('.ProseMirror')?.textContent === 'DoorsEast gate, 18:30.'", 20_000);
+  assert.equal(await frame.evaluate("document.querySelector('[data-pages-title]').value"), "Guide");
+  assert.equal(await frame.evaluate("document.querySelector('[data-pages-is-template]').hidden"), true, "an ordinary document of the project");
+});

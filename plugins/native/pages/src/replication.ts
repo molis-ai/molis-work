@@ -42,8 +42,8 @@ export const syncError = definePluginSyncErrors("pages", {
 interface Folder { id: string; title: string; created_at: string; updated_at: string }
 interface Document extends Folder {
   body: PagesBody; folder_id: string; starred: boolean; goal_id: string;
-  /** Empty for a document that is no template. */
-  template_key: string;
+  /** Only on a template. A record without it says nothing about one, so an ordinary document travels as it always did (additive only). */
+  template_key?: string;
 }
 interface Payload { folders: Folder[]; documents: Document[] }
 const PORTABLE_URL = /^(https?:\/\/|mailto:|#|data:image\/(png|jpeg|gif|webp);base64,)/i;
@@ -61,16 +61,17 @@ export function parsePayload(input: unknown, projectId?: string): Payload {
   unique(folders);
   const folderIds = new Set(folders.map(row => row.id));
   const documents = object.documents.map((value): Document => {
-    const row = record(value, ["id", "title", "created_at", "updated_at", "body", "folder_id", "starred", "goal_id", "template_key"]);
+    const { template_key, ...fields } = value && typeof value === "object" ? value as Record<string, unknown> : {};
+    const row = record(fields, ["id", "title", "created_at", "updated_at", "body", "folder_id", "starred", "goal_id"]);
     const folder_id = text(row.folder_id, 80, true);
     if (folder_id && !folderIds.has(folder_id)) missing("pages.error.sync_snapshot_folder_missing");
     if (typeof row.starred !== "boolean") invalid("pages.error.sync_metadata_invalid");
-    if (row.template_key !== "" && !isUuid(row.template_key)) invalid("pages.error.sync_metadata_invalid");
+    if (template_key !== undefined && !isUuid(template_key)) invalid("pages.error.sync_metadata_invalid");
     if (!row.body) invalid("pages.error.sync_body_missing");
     portable(row.body, 0, projectId);
     let body: PagesBody;
     try { body = parsePagesBody(row.body); } catch { invalid("pages.error.sync_body_invalid"); }
-    return { ...base(row), body, folder_id, starred: row.starred, goal_id: text(row.goal_id, 80, true), template_key: row.template_key as string };
+    return { ...base(row), body, folder_id, starred: row.starred, goal_id: text(row.goal_id, 80, true), ...(template_key === undefined ? {} : { template_key: template_key as string }) };
   });
   unique(documents);
   const sort = (a: Folder, b: Folder) => compareCodeUnits(a.id, b.id);
@@ -269,8 +270,7 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
         db.prepare(`INSERT INTO pages(id,title,body_json,block_stamps_json,folder_id,starred,goal_id,created_at,updated_at,version) VALUES (?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT(id) DO UPDATE SET title=excluded.title,body_json=excluded.body_json,block_stamps_json=excluded.block_stamps_json,folder_id=excluded.folder_id,starred=excluded.starred,goal_id=excluded.goal_id,created_at=excluded.created_at,updated_at=excluded.updated_at,version=excluded.version`)
           .run(id,row.title,JSON.stringify(written.body),JSON.stringify(written.stamps),row.folder_id,row.starred?1:0,row.goal_id,row.created_at,row.updated_at,version);
-        db.prepare('DELETE FROM page_templates WHERE page_id=?').run(id);
-        if(row.template_key)db.prepare('INSERT INTO page_templates(page_id,template_key) VALUES (?,?)').run(id,row.template_key);
+        if(row.template_key)db.prepare('INSERT INTO page_templates(page_id,template_key) VALUES (?,?) ON CONFLICT(page_id) DO UPDATE SET template_key=excluded.template_key').run(id,row.template_key);
       }
       caller.authorize();
     },
@@ -305,8 +305,8 @@ function readRecord(db:PluginSyncBusinessDatabase,projectId:string,kind:'folder'
  const row=db.prepare('SELECT id,title,body_json,folder_id,starred,goal_id,created_at,updated_at FROM pages WHERE id=?').get(id);
  if(!row)return null;
  const {body_json,starred,...record}=row;
- const template_key=String(db.prepare('SELECT template_key FROM page_templates WHERE page_id=?').get(id)?.template_key??'');
- return parsePayload({folders:dependencyFolder(db,row.folder_id),documents:[{...record,template_key,body:JSON.parse(String(body_json)),starred:!!starred}]},projectId).documents[0];
+ const template=db.prepare('SELECT template_key FROM page_templates WHERE page_id=?').get(id);
+ return parsePayload({folders:dependencyFolder(db,row.folder_id),documents:[{...record,...(template?{template_key:template.template_key}:{}),body:JSON.parse(String(body_json)),starred:!!starred}]},projectId).documents[0];
 }
 
 /** Folders are structural dependencies of documents, not an independently switchable option. */

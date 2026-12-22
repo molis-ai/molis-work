@@ -517,10 +517,13 @@ const PAGES_BASE_STYLES = `
   .pages-folder-actions button svg { width: 12px; height: 12px; }
   .pages-folder-actions button:hover { background: var(--nav-hover); color: var(--ink); }
   .pages-version-pickers { display: flex; flex-wrap: wrap; gap: 12px; }
-  .pages-version-diff :is(h3, p, pre) { margin: 0; }
+  .pages-version-diff p { margin: 0; }
   .pages-version-diff ul { padding: 0; margin: 0; list-style: none; }
-  .pages-version-block { display: grid; gap: 8px; padding-block: 12px; border-top: 1px solid var(--line); }
-  .pages-version-block pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pages-version-block { display: grid; gap: 6px; padding-block: 14px; border-top: 1px solid var(--line); }
+  .pages-version-block > small { font-size: 12px; color: var(--muted); }
+  .pages-version-block > :is(del, ins) { padding: 6px 10px; border-radius: 8px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .pages-version-block > del { background: var(--red-soft); color: var(--red); }
+  .pages-version-block > ins { background: var(--green-soft); text-decoration: none; }
   .mw-dialog.pages-word { width: min(560px, calc(100vw - 32px)); }
   .pages-word [data-pages-word-status] { margin: 0; }
   .pages-word-preview {
@@ -532,24 +535,26 @@ const PAGES_BASE_STYLES = `
   .pages-word-preview :is(p, ul, ol, table, pre) { margin: 0 0 0.7em; }
   .pages-word-preview img { max-width: 100%; height: auto; }
   .pages-word-preview :is(td, th) { padding: 4px 8px; border: 1px solid var(--line); text-align: left; }
-  .mw-dialog.pages-template-dialog { width: min(480px, calc(100vw - 32px)); }
+  .mw-dialog.pages-template-dialog { width: min(600px, calc(100vw - 32px)); container: pages-templates / inline-size; }
   .mw-dialog.pages-template-save { width: min(420px, calc(100vw - 32px)); }
   .pages-template-name { display: grid; gap: 6px; }
   .pages-template-groups { display: grid; gap: 20px; }
-  .pages-template-group { display: grid; gap: 4px; }
-  .pages-template-group > h3 { margin: 0 12px 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
-  :is(.pages-template-group > p, .pages-template-manage) { margin: 0 12px; font-size: 13px; line-height: 1.6; color: var(--muted); }
-  .pages-template-manage { margin-top: -12px; }
-  .pages-template-row { display: flex; align-items: center; gap: 4px; border-radius: 10px; }
-  .pages-template-row > .pages-template-item { flex: 1; min-width: 0; }
-  .pages-template-tools { display: flex; flex: none; opacity: 0; transition: opacity var(--dur-hover, 130ms) var(--ease-quint); }
-  .pages-template-row:is(:hover, :focus-within, [data-default]) > .pages-template-tools { opacity: 1; } @media (hover: none) { .pages-template-tools { opacity: 1; } }
+  .pages-template-group { display: grid; gap: 8px; }
+  .pages-template-group[data-source=builtin] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pages-template-group > h3 { grid-column: 1 / -1; margin: 0; font-size: 12px; font-weight: 500; color: var(--muted); }
+  :is(.pages-template-group > p, .pages-template-manage) { margin: 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+  .pages-template-manage { margin-top: -8px; }
+  .pages-template-row { display: flex; align-items: center; min-width: 0; border: 1px solid var(--line); border-radius: 10px; transition: background var(--dur-hover, 130ms) var(--ease-quint); }
+  .pages-template-row:hover { background: var(--nav-hover); }
+  .pages-template-row > .pages-template-item { flex: 1; min-width: 0; border-color: transparent; background: transparent; box-shadow: none; }
+  .pages-template-tools { display: flex; flex: none; padding-right: 8px; color: var(--muted); }
+  @container pages-templates (max-width: 460px) { .pages-template-group[data-source=builtin] { grid-template-columns: minmax(0, 1fr); } }
   .pages-template-item {
-    display: flex; flex-direction: row; align-items: flex-start; gap: 12px;
+    display: flex; flex-direction: row; align-items: center; gap: 12px;
     width: 100%; height: auto; min-height: 48px; padding: 8px 12px; text-align: left;
   }
   .pages-template-mark {
-    display: grid; place-items: center; width: 32px; height: 32px; flex: none; margin-top: 1px;
+    display: grid; place-items: center; width: 32px; height: 32px; flex: none;
     border-radius: 8px; background: var(--content-field, var(--rail)); color: var(--mark-slate, var(--muted));
   }
   .pages-template-item svg, .pages-template-mark svg { width: 16px; height: 16px; }

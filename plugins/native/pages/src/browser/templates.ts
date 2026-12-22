@@ -78,14 +78,15 @@ function templateRow(template: PagesTemplateChoice, mine: boolean): string {
 }
 
 function drawTemplates(page: PagesPage): void {
-  const home = personal(page), of = (source: PagesTemplateChoice["source"]) => page.templates.filter(template => template.source === source);
-  const group = (title: string, rows: readonly PagesTemplateChoice[], none = "") => !rows.length && !none ? ""
-    : `<section class="pages-template-group"><h3>${title}</h3>${rows.map(row => templateRow(row, home && row.source === "saved")).join("") || `<p>${none}</p>`}</section>`;
+  const home = personal(page);
+  const of = (source: PagesTemplateChoice["source"]) => page.templates.filter(template => template.source === source);
+  const group = (title: string, source: PagesTemplateChoice["source"], none = "", rows = of(source)) => !rows.length && !none ? ""
+    : `<section class="pages-template-group" data-source="${source}"><h3>${title}</h3>${rows.map(row => templateRow(row, home && row.source === "saved")).join("") || `<p>${none}</p>`}</section>`;
   required(page.bench, "[data-pages-template-list]").innerHTML = home
-    ? group(uiText("pages.template.personal"), of("saved"), uiText("pages.template.none-personal")) + group(uiText("pages.template.builtin"), of("builtin"))
-    : group(uiText("pages.template.published"), of("published"), uiText("pages.template.none-published")) + group(uiText("pages.template.here"), of("saved"))
+    ? group(uiText("pages.template.personal"), "saved", uiText("pages.template.none-personal")) + group(uiText("pages.template.builtin"), "builtin")
+    : group(uiText("pages.template.published"), "published", uiText("pages.template.none-published")) + group(uiText("pages.template.here"), "saved")
       + `<p class="pages-template-manage"><a href="${escapeHtml(objectLink(PERSONAL_SPACE_PROJECT_ID, { surface: page.host.pluginId }))}">${uiText("pages.template.manage")}</a></p>`
-      + group(uiText("pages.template.builtin"), of("builtin"));
+      + group(uiText("pages.template.builtin"), "builtin");
 }
 
 export async function openTemplates(page: PagesPage): Promise<void> {

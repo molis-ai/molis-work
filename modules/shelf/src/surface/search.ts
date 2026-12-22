@@ -152,7 +152,7 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
   } catch (error) {
     signal?.throwIfAborted();
     // S-39: cancellation and lost authority must escape the reader. Never expose raw parser diagnostics or paths.
-    if (error instanceof ActionError && (!error.code.startsWith("material.") || error.code === "material.cancelled")) throw error;
+    if (error instanceof ActionError && !error.code.startsWith("material.")) throw error;
     if (error instanceof ActionError && error.code === "material.locked_pdf") {
       return { text: tryUiText("shelf.subject.locked-pdf") ?? "无法读取文字：PDF 已加密。" };
     }

@@ -4,6 +4,8 @@ import test, { type TestContext } from "node:test";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialDocumentBatch, MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 import { createPluginMaterialsClient, type PluginMaterialsDispatch, type PluginMaterialsPort } from "@molis-ai/molis-work-plugin-runtime";
+// The built module, as the Host runs it: the call channel it asks through is the package's own.
+import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
 import { code, codePackageServices, SERVICES_PLUGIN_ID, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 
 // S-60 for `services.materials` (PG-017 P2): an installed code package's own code, in its ExtensionHost worker, reads files it already holds
@@ -28,15 +30,21 @@ const CODE = servicesCode({
   "example.sbx.read": `
     const file_name = "note.md", bytes = new TextEncoder().encode(${JSON.stringify(TEXT)});
     if (input.method === "readDocuments") return services.materials.readDocuments([{ file_name, bytes }]);
+    if (input.method === "busy") {
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const read = services.materials.extract({ file_name, blob: { info: { size: bytes.byteLength }, async *stream() { yield bytes; } } });
+      const until = Date.now() + 400; while (Date.now() < until);
+      return { busy_until: Date.now(), text: (await read).text };
+    }
     const blob = { info: { size: bytes.byteLength }, async *stream() { yield bytes.subarray(0, 5); yield bytes.subarray(5); } };
     return services.materials.extract({ file_name, blob }, { textFormat: "markdown" });`,
 });
 
 async function rig(t: TestContext) {
   const reads: Array<{ method: string; name: string; bytes?: Buffer; options: PluginMaterialsDispatch }> = [];
-  const state = { granted: true, active: true };
+  const state: { granted: boolean; active: boolean; extract?: PluginMaterialsPort["extract"] } = { granted: true, active: true };
   const port: PluginMaterialsPort = {
-    async extract(source, options) { await options.beforeEffect(); reads.push({ method: "extract", name: source.file_name, bytes: await buffer(source.blob.stream()), options }); return extraction("正文"); },
+    async extract(source, options) { if (state.extract) return state.extract(source, options); await options.beforeEffect(); reads.push({ method: "extract", name: source.file_name, bytes: await buffer(source.blob.stream()), options }); return extraction("正文"); },
     async readDocuments(files, options) { await options.beforeEffect(); reads.push({ method: "readDocuments", name: files[0]!.file_name, options }); return batch(); },
     async readSource() { throw new Error("not asked"); },
   };
@@ -78,4 +86,16 @@ test("S-60 RAC-231 a stopped installation, a taken-back grant and a cancelled ca
   // And once nothing is taken back it reads.
   assert.equal((await r.read() as { text: string }).text, "正文");
   assert.equal(r.reads.length, 1);
+});
+
+test("S-60 the Host goes on working while a plugin that handed over its own file handle keeps its worker busy", { timeout: 60_000 }, async t => {
+  const r = await rig(t);
+  let hostWorkedAt = Infinity;
+  r.state.extract = (source, options) => {
+    setTimeout(() => { hostWorkedAt = Date.now(); }, 20);
+    return extractMaterial(source, { signal: options.signal });
+  };
+  const answer = await r.read({ method: "busy" }) as { busy_until: number; text: string };
+  assert.equal(answer.text, TEXT);
+  assert.ok(hostWorkedAt < answer.busy_until, `the Host stood still for ${hostWorkedAt - answer.busy_until} ms past the plugin's busy stretch`);
 });

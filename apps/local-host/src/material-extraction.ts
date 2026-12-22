@@ -18,6 +18,7 @@ import {
 import { activeUiIntlLocale, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { activeLocale, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { untilAborted } from "./connectors/store-lifecycle.js";
+import { nonBlockingStub } from "./extension-host/peer.js";
 import type { DocumentWorkerWarning, RawMaterialDocumentBatch } from "./material-documents-parser.js";
 import type { PdfWorkerIssue, RawPdfExtraction } from "./material-pdf-worker.js";
 import {
@@ -211,18 +212,26 @@ export function materialOcrLanguages(): Promise<readonly string[]> {
 
 const fileSizeRefused = () => materialErrors.invalid_data("Empty file or extraction limit exceeded", { key: "workbench.material.error.file-size" });
 
+/** What a member of the handle answers. A plugin's own handle is asked without holding the Host while the plugin's worker is busy. */
+async function asked<Answer>(owner: object, member: () => Answer): Promise<Awaited<Answer>> {
+  const remote = nonBlockingStub(member);
+  return await (remote ? remote([]) : member.call(owner)) as Awaited<Answer>;
+}
+
 /**
  * The handle's parts, counted as they come: a plugin can hand in a handle of its own, so the size it states bounds nothing. A cancelled read
  * ends at once, even while the handle's owner has not answered.
  */
 async function* boundedParts(blob: BlobSource, maxBytes: number, signal?: AbortSignal): AsyncGenerator<Uint8Array, void> {
-  const parts = blob.stream()[Symbol.asyncIterator]();
+  const within = <Answer>(answer: Promise<Answer>) => signal ? untilAborted(answer, signal) : answer;
+  const stream = await within(asked(blob, blob.stream)), parts = await within(asked(stream, stream[Symbol.asyncIterator]));
   let total = 0, ended = false;
   try {
     for (;;) {
-      const next = Promise.resolve(parts.next()), part = await (signal ? untilAborted(next, signal) : next);
+      const part = await within(Promise.resolve(parts.next()));
       if (part.done) { ended = true; break; }
       if (!(part.value instanceof Uint8Array)) throw materialErrors.invalid_data("Material handle did not answer bytes", { key: "common.error.invalid" });
+      if (!part.value.byteLength) continue;
       total += part.value.byteLength;
       if (total > maxBytes) throw fileSizeRefused();
       yield part.value;
@@ -370,7 +379,7 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
   return async (source, options = {}) => {
     options.signal?.throwIfAborted();
     const limits = checkedLimits(options), startPage = checkedStartPage(options), format = materialFormatOf(source.file_name), type = format?.extractor;
-    if (typeof source.blob?.stream !== "function") throw materialErrors.invalid_data("Material source has no blob handle", { key: "common.error.invalid" });
+    if (typeof source.blob?.stream !== "function" || typeof source.blob.info?.size !== "number") throw materialErrors.invalid_data("Material source has no blob handle", { key: "common.error.invalid" });
     if (!source.blob.info.size || source.blob.info.size > limits.maxBytes) throw fileSizeRefused();
     if (!type && !format?.office) throw materialErrors.unsupported("Unsupported material format", { key: "workbench.material.error.format" });
     let normalizedOptions = options;

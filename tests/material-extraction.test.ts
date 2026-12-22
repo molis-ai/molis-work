@@ -125,6 +125,9 @@ test("a handle is read in parts, bounded by what it answers rather than the size
   assert.deepEqual([started, closed], [1, 1], "a handle that answers more than it stated is stopped at the limit and closed");
   await assert.rejects(extractMaterial(handle(4, async function* () {})), refused, "nothing came");
   await assert.rejects(extractMaterial(handle(4, async function* () { yield "text" as never; })), { code: "material.invalid_data", text_key: "common.error.invalid" });
+  let empty = 0;
+  assert.equal((await extractMaterial(handle(text.length, async function* () { while (empty++ < 3) yield new Uint8Array(); yield text; }))).text, "第一段\n第二段", "empty parts are passed over");
+  await assert.rejects(extractMaterial({ file_name: "note.txt", blob: { stream: async function* () { yield text; } } } as never), { code: "material.invalid_data", text_key: "common.error.invalid" }, "a handle states its size");
   await assert.rejects(extractMaterial({ file_name: "note.txt", bytes: text } as never), { code: "material.invalid_data", text_key: "common.error.invalid" }, "bytes are not a handle");
   const revoked = new Error("permission revoked");
   await assert.rejects(extractMaterial(handle(8, async function* () { yield text; throw revoked; })), error => error === revoked);

@@ -81,6 +81,20 @@ export function resolveLiveHandle(channel: string, token: string): object | unde
 const isBlobSource = (value: object): value is BlobSource => "stream" in value && typeof value.stream === "function"
   && "info" in value && isRecord(value.info) && typeof value.info.size === "number";
 
+/**
+ * What a file's handle stands for once the plugin hands it back: the Host's own object, usable only inside the call it was given in. Another
+ * call of the plugin, or another plugin the Host passes it on to, is refused as if it had called the handle's functions itself.
+ */
+function blobWithin(call: HostCall, blob: BlobSource): BlobSource {
+  return Object.freeze(Object.fromEntries(Object.entries(blob).map(([name, member]) => [name, typeof member !== "function" ? member
+    : (...args: unknown[]): unknown => {
+      const running = calling.getStore();
+      // Another plugin called from inside this very call runs within it too, and still is not the one the handle was given to.
+      if (!call.live || running?.owner !== call.owner || !running.belongsTo(call)) throw refused("The file handle belongs to another call");
+      return Reflect.apply(member, blob, args);
+    }]))) as unknown as BlobSource;
+}
+
 /** From now on, a plugin database, a routed execution control or a file's handle crosses the ExtensionHost as its bridged form. */
 export function sendDatabaseBridges(): void {
   sendBridgesAs((value, binding, onDrop) => {
@@ -90,8 +104,10 @@ export function sendDatabaseBridges(): void {
     if (channel && (isRoutedControl(value) || isActivePluginRouteControl(value))) {
       return { tag: "route_control", form: { token: registerCallHandle(channel, value, onDrop), ...value } };
     }
-    // Only a call's: what the activation is given lives until the plugin stops, and the Host's readers take a handle inside a call.
-    if (binding instanceof HostCall && binding !== binding.owner.activation && isBlobSource(value)) return { tag: "blob", form: { token: registerCallHandle(channel, value, onDrop), ...value } };
+    // Only a live call's: the activation's would be held until the plugin stops, and an ended call's would never be dropped.
+    if (binding instanceof HostCall && binding.live && binding !== binding.owner.activation && isBlobSource(value)) {
+      return { tag: "blob", form: { token: registerCallHandle(channel, blobWithin(binding, value), onDrop), ...value } };
+    }
     return undefined;
   });
 }
@@ -221,6 +237,8 @@ export class HostCall {
   readonly #parent = calling.getStore();
   #context = AsyncLocalStorage.snapshot();
   constructor(readonly owner: PluginChannel) { this.channel = owner.plugin; }
+  /** Whether what is handed out in this call is still dropped at its end. */
+  get live(): boolean { return this.owner.calls.has(this.token) || this.owner.kept.has(this); }
   /** The activation's context is the one of its latest lifecycle call. */
   renew(): void { this.#context = AsyncLocalStorage.snapshot(); }
   /** Run a call the plugin made back, in this call's Host context. */

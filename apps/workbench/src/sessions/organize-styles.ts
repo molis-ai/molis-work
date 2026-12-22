@@ -12,6 +12,7 @@ dialog.sessions-organizer{width:min(578px,calc(100vw - 28px));max-height:min(680
 .sessions-organizer h3{font-size:15px;line-height:1.65;font-weight:var(--weight-title)}
 .sessions-organizer .so-hint{color:var(--muted);font-size:13px;line-height:1.65}
 .sessions-organizer :is(.so-error,[data-draft-error]){color:var(--red);font-size:13px}
+.sessions-organizer [data-draft-error]:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .so-allow,.so-pick,.so-choose,.so-choose label{display:flex;align-items:center;gap:10px;min-width:0}
 .so-allow{flex-wrap:wrap;justify-content:space-between;background:var(--surface-soft);padding:12px 14px;border-radius:var(--r-card)}
 .so-allow>div{flex:1 1 190px;min-width:0}

@@ -10575,6 +10575,7 @@
     "workbench.sessions.organize-changed": "読み取り範囲またはプロジェクトが変更されました。もう一度選択してください。",
     "workbench.sessions.organize-check": "進捗を確認",
     "workbench.sessions.organize-check-save": "保存結果を確認",
+    "workbench.sessions.organize-close-unsaved": "保存せずに閉じる",
     "workbench.sessions.organize-decisions": "決定事項",
     "workbench.sessions.organize-discard": "下書きを破棄",
     "workbench.sessions.organize-discard-note": "破棄すると、この下書きと編集内容は元に戻せません。",

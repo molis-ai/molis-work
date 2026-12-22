@@ -42,6 +42,19 @@ Use `settings_overview` for rows that can be shown without running plugin code. 
 
 For ordinary fields without a custom page, declare `settings_entries`. The workbench mounts the editor in an isolated frame and submits changes against the selected installation, layer and revision. This editor runs without plugin scripts, plugin styles or a page grant.
 
+## Making something from words
+
+Declare `intake` on your create command and the workbench offers it for selected text, on your own page and in "Jot it down". Before you finish, check that:
+
+- `describe` says what belongs here and what does not, and `examples` holds one to three sentences. Both are for the model.
+- `prepare` works out the input without a model wherever it can. Use `passageDraft(input)` to keep a passage as it is.
+- `needs` lists what to have ready first: an input `field`, a `title`, and `blank` for what leaving out an optional one means. Required fields come from the input schema. Point `title_text` and `blank_text` at your own keys in every language.
+- `multiple: true` is set only if each item stands alone. Every item is created by its own call.
+- `undo` is declared on the action when it really restores the state before. Without one, none is offered.
+- Your page has a button with `data-context-new="<intake_id>"` beside its own "New". It works with the directory closed. Clear words you passed in `data-context-text` when the button receives `molis:context-made`.
+
+To take words into an existing object, declare `attach`. Add `find: true` if they can go at the end of one the person looks up by name.
+
 ## Opening a dialog
 
 A start form names its action's `intake.start.open.view_id` and `panel`. Declare that panel as a `workbench.overlay` surface on the same contribution as the view. Handle `molis-work:select-item` on the mounted root and read `event.detail.panel`. Open the dialog in the existing main frame and focus its first field. The panel has no separate mount. Escape closes it and returns focus. Only a confirmed submit calls the action.

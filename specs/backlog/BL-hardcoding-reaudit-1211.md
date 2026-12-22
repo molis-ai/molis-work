@@ -61,7 +61,7 @@
 | L2 | `horizontal/knowledge/src/organize.ts` | 本分支对只预览前 60 个锚点的资料附上可见原文章节总数。仍可按需读原文，资料提供方的截断信号保留。 |
 | L3 | `horizontal/agent-host/src/adapters/ending-review.ts:40`、`announce-guard.ts:140` | 「声称做了但没做」复查只看回复末尾 3,000 字（另见 BL-docs-code-divergence-1211 A7） |
 | L4 | `apps/local-host/src/mainline-http.ts` 和 `computer/computer-http.ts` | 放入置物架时有额外字数限制。本分支去掉正文 20 万字和电脑记录标题 200 字的拒绝条件，保留原有 JSON 字节上限，超出时返回 413。 |
-| L5 | `packages/kernel/src/contextual.ts:121-139` | 情境推荐用手调权重，只交前 8 个去处给模型判断；缺 R8 注释和决定出处 |
+| L5 | `apps/local-host/src/contextual/ranking.ts:121-139` | 情境推荐用手调权重，只交前 8 个去处给模型判断；缺 R8 注释和决定出处 |
 | L6 | `apps/workbench/src/assistant-text-parts.ts:51,65-67` | 回复里的对象链接只认直角引号，并按标题找对象 |
 | L7 | `plugins/native/coding/src/timeline-words.ts:55-76` | 失败卡片用正则读停止原因的文字，不读 `stop_category` 和 `error_code`（2026-12-14 本分支已修：改读结构化 `error_code` 与 `stop_category`，删除停止原因文本正则，并移除未引用词条 `coding.failure.dropped*`） |
 | L8 | `plugins/native/pages/src/editor-browser.ts:87,94-100` | 日历块写死从周日开始 |

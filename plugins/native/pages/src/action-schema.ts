@@ -74,6 +74,8 @@ const source = object({ title: { type: "string", minLength: 1 }, url: { type: "s
 export const landingInput = object(landingFields);
 export const quoteInput = object({ ...landingFields, source });
 export type PagesQuote = InferActionInput<typeof quoteInput>;
+/** Into a document the person found by name, not one open in front of them: there is no position, so it goes at the end. */
+export const appendInput = object({ id, text: landingFields.text, source }, ["id", "text"]);
 export type PagesLanding = (InferActionInput<typeof landingInput> & { readonly mode: "insert" | "replace" })
   | (PagesQuote & { readonly mode: "quote" });
 

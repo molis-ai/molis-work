@@ -227,6 +227,7 @@ export function createInboxPlugin(): PluginDefinition {
       readSubject: async (subject, caller, owner) => (await resolveActionSubject(subjects, caller, subject, undefined, owner ? { plugin_id: owner } : undefined)).context,
       readFeed: id => ask<WorkflowPayload>(FEED.read, { item_id: id }),
       receiveFeed: input => ask<WorkflowItemRef>(FEED.receive, input),
+      receiveAvailability: () => own.availability(FEED.receive),
       admit: async (itemId, caller) => {
         const manualEntry = () => attention.findForSubject({ owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: "feed_item", subject_id: itemId }).find(entry => entry.reason === "manual");
         const before = manualEntry();

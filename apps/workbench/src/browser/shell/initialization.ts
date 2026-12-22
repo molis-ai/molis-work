@@ -1,9 +1,11 @@
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { readClientPluginDirectory } from "../../client-directory.js";
 import type { Host, Subject } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
 import { mount as mountContext } from "../contextual/entry.js";
+import { takeFirstTask } from "../first-task.js";
 import { materialsReader } from "../materials/reader.js";
 import { mountMaterialsStage } from "../materials/reader.js";
 import type { FrameScope } from "../plugin-frame/types.js";
@@ -227,6 +229,7 @@ function mountHomeAndDeferred(
     picker: () => setTimeout(() => barMenus.open("plugins")),
     write: () => refs.assistantIsland?.toNow(),
     settingsHref: (section) => route("/settings/" + section),
+    ...(project.project_id && project.project_id !== PERSONAL_SPACE_PROJECT_ID ? { arrangeHref: "/onboarding?mode=new-project&project=" + encodeURIComponent(project.project_id) } : {}),
     offers: (offerHost) => createHomeOffers({ ...offerHost, records: refs.workRecords ?? undefined }),
     projectKey: project.project_id,
     translate: readText,
@@ -396,6 +399,9 @@ function mountAssistantAndSurfaces(
     onExecutors: (partitionId, offers) => refs.pluginWorkbench?.syncExecutors?.(partitionId, offers),
     teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
   });
+  // A space that was just set up opens with its first task written in the input. Sending it stays the person's.
+  const firstTask = takeFirstTask(project.project_id);
+  if (firstTask) refs.assistantIsland?.fill(firstTask);
   mountContext(
     {
       translate: readText,

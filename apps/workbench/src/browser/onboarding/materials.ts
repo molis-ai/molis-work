@@ -1,3 +1,4 @@
+import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { bar, btn, chip, errorLine, esc, glyph, pick, picks, primary, say, secondary, size, spoken, token, type Step } from "./parts.js";
 import { folderName, sourceLabel, type AskHost } from "./ask.js";
 import { directory, included, sourceIcons } from "./selection.js";
@@ -9,15 +10,17 @@ const EXTENSIONS = {
   image: ["png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "bmp", "tif", "tiff"],
   code: ["js", "ts", "tsx", "jsx", "mjs", "cjs", "py", "go", "rs", "java", "kt", "swift", "c", "h", "cc", "cpp", "cs", "rb", "php", "sh", "sql", "vue", "css", "scss", "json", "yaml", "yml", "toml", "xml"],
 } as const;
-type FileKind = keyof typeof EXTENSIONS | "document";
+type FileKind = keyof typeof EXTENSIONS | "document" | "secret";
+/** A file that looks like it holds passwords is its own kind, whatever its ending: the Host holds it back and asks before it is read. */
 const kindOf = (path: string): FileKind => {
+  if (contextFileSkip(path) === "secret") return "secret";
   const ending = path.split("/").pop()!.toLowerCase().split(".").pop()!;
   return (Object.keys(EXTENSIONS) as (keyof typeof EXTENSIONS)[]).find(kind => (EXTENSIONS[kind] as readonly string[]).includes(ending)) ?? "document";
 };
-const icons: Record<FileKind, string> = { document: "note", table: "database", slides: "presentation", image: "image", code: "code" };
+const icons: Record<FileKind, string> = { document: "note", table: "database", slides: "presentation", image: "image", code: "code", secret: "shield" };
 const kindWords = (kind: FileKind, n: number): string => ({
   document: say("workbench.arrange.kind.document", { n }), table: say("workbench.arrange.kind.table", { n }), slides: say("workbench.arrange.kind.slides", { n }),
-  image: say("workbench.arrange.kind.image", { n }), code: say("workbench.arrange.kind.code", { n }),
+  image: say("workbench.arrange.kind.image", { n }), code: say("workbench.arrange.kind.code", { n }), secret: say("workbench.arrange.materials.secret", { n }),
 })[kind];
 
 interface Group { key: string; icon: string; label: string; on: boolean; count: number }
@@ -27,7 +30,7 @@ const listed = ({ selection, page }: AskHost) => selection.journey!.sources.filt
 /** What was brought, by what it is. A folder is told apart by kind of file; anything else is one line of its own. */
 export function groupsOf(host: AskHost): Group[] {
   const all = listed(host), files = all.flatMap(source => filed(source).map(file => ({ source, file }))), kept = new Set(all.flatMap(source => included(source).map(file => source.kind + "\0" + file.path)));
-  const kinds = (["document", "table", "slides", "image", "code"] as const).flatMap(kind => {
+  const kinds = (["document", "table", "slides", "image", "code", "secret"] as const).flatMap(kind => {
     const mine = files.filter(({ file }) => kindOf(file.path) === kind);
     return mine.length ? [{ key: "kind:" + kind, icon: icons[kind], label: kindWords(kind, mine.length), count: mine.length, on: mine.some(({ source, file }) => source.selected && kept.has(source.kind + "\0" + file.path)) }] : [];
   });

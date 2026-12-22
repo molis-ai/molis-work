@@ -58,7 +58,7 @@ function planText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
   const name = editable("ob-title-word", host.title(), say("workbench.arrange.plan.name"));
   const where = selection.existing() ? esc(say("workbench.arrange.plan.into", { name: selection.journey!.project_title ?? "" }))
     : sentence(say("workbench.arrange.plan.called", { name: FIRST, where: SECOND }), name, token(choices.personal ? say("workbench.arrange.plan.personal") : say("workbench.arrange.plan.new-project"), { "data-where": true, title: say("workbench.arrange.press-to-change") }));
-  return `<div class="ob-plan"><p>${where}</p><p>${plugins.length ? `${esc(say("workbench.arrange.plan.plugins", { n: plugins.length }))} ${plugins.map(part => chip({ label: named(host, part, part.proposal.name) })).join(" ")} ${
+  return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}><p>${where}</p><p>${plugins.length ? `${esc(say("workbench.arrange.plan.plugins", { n: plugins.length }))} ${plugins.map(part => chip({ label: named(host, part, part.proposal.name) })).join(" ")} ${
     token(say("workbench.arrange.plan.what"), opens("ob-what", "dialog"))}` : esc(say("workbench.arrange.plan.no-plugins"))}${roles.length ? " " + esc(say("workbench.arrange.plan.roles", { roles: list(roles.map(part => named(host, part, part.proposal.template.title))) })) : ""}</p>${
     others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => named(host, part, undefined))) }))}</p>` : ""}${materialsLine(host)}<p>${
     sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>${
@@ -132,7 +132,7 @@ function tidyText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
   const name = (part: BlueprintPreviewPart) => named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : part.proposal.kind === "role" ? part.proposal.template.title : undefined);
   const change = (part: BlueprintPreviewPart, on: string, off: string) => `${esc(name(part))} ${token(choices.left.has(part.part_id) ? off : on, { "data-part": part.part_id, id: "ob-part-" + part.part_id, title: say("workbench.arrange.press-to-change") })}`;
   const gaps = host.selection.journey!.arrangement?.proposal?.gaps ?? [];
-  return `<div class="ob-plan">${added.length ? `<p><b>${esc(say("workbench.arrange.tidy.add"))}</b> ${added.map(part => change(part, say("workbench.arrange.tidy.adding"), say("workbench.arrange.tidy.not-adding"))).join(" · ")}</p>` : ""}${
+  return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}>${added.length ? `<p><b>${esc(say("workbench.arrange.tidy.add"))}</b> ${added.map(part => change(part, say("workbench.arrange.tidy.adding"), say("workbench.arrange.tidy.not-adding"))).join(" · ")}</p>` : ""}${
     away.length ? `<p><b>${esc(say("workbench.arrange.tidy.away"))}</b> ${away.map(part => change(part, say("workbench.arrange.tidy.put-away"), say("workbench.arrange.tidy.keep"))).join(" · ")}</p>` : ""}${
     stay.length ? `<p><b>${esc(say("workbench.arrange.tidy.stay"))}</b> ${esc(list(stay))}</p>` : ""}${gaps.length ? `<p class="ob-quiet">${gaps.map(esc).join("<br>")}</p>` : ""}</div>`;
 }

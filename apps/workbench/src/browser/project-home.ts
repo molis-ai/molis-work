@@ -31,6 +31,8 @@ interface HomeHost {
   picker?(): void;
   write?(): void;
   settingsHref?(section: string): string;
+  /** Where a ready-made scene is picked for this space; absent where none is offered. */
+  arrangeHref?: string;
   projectKey: string;
   translate(key: string): string;
   changed(): void;
@@ -391,7 +393,7 @@ export function mountHome(host: HomeHost) {
     const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
     const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll, opened,
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting, starting: Boolean(firstRun && !firstRun.hidden),
-      personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#" }, corrections.rendering(result));
+      personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#", arrangeHref: host.arrangeHref }, corrections.rendering(result));
     reconcileSurfaceRows(groups, page.column, rowMarkup); syncBlocks(result); margin.innerHTML = page.margin;
     for (const area of [groups, margin]) for (const line of area.querySelectorAll<HTMLElement>("[data-home-recent-issue]")) {
       const issue = result.recent?.issues[Number(line.dataset.homeRecentIssue)];

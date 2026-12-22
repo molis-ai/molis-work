@@ -260,7 +260,7 @@ export const ARRIVAL_STYLES = String.raw`
   .ob-chip.is-new { background: var(--accent-soft); color: var(--accent); }
   .ob-token { display: inline; min-width: 0; padding: 0 1px; border: 0; border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 2px; background: none; color: inherit; font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
   .ob-token:hover { border-color: var(--accent); background: var(--accent-soft); }
-  .ob-token.is-editable { cursor: text; }
+  .ob-token.is-editable { cursor: text; } [inert] .ob-token { border-color: transparent; }
   .ob-page-text { display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r-card, 12px); background: var(--surface-soft); }
   .ob-page-text > .mw-btn { justify-self: start; }
   .ob-count { display: grid; gap: 8px; justify-items: start; max-width: 420px; }

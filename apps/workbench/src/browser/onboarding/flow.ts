@@ -3,6 +3,7 @@ import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/ag
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { BlueprintAdoptionApplyResult, BlueprintAdoptionPreviewResult, BlueprintAdoptionTarget, BlueprintApplyStep, BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { readEventStream } from "../browser-utils.js";
+import { keepFirstTask } from "../first-task.js";
 import type { AskHost, Pack } from "./ask.js";
 import { heldOf } from "./materials.js";
 import { say, type Render } from "./parts.js";
@@ -23,7 +24,6 @@ interface FlowHost extends Pick<AskHost, "selection" | "page" | "progress" | "so
   firstRun: boolean;
   installWords(journey: Journey): Promise<boolean>;
 }
-export const FIRST_TASK_KEY = "molis-work:first-task";
 
 /**
  * The round's own course. The Host owns the round and its phase, the Assistant its conversation, and the scene service what is adopted;
@@ -232,7 +232,7 @@ export function createFlow(host: FlowHost) {
   }
   function land() {
     const journey = journeyOf(), home = inProject(journey.project_id) + "/", task = page.tidy ? "" : firstTask().trim();
-    if (task && adopting.state !== "undone") try { sessionStorage.setItem(FIRST_TASK_KEY, JSON.stringify({ project_id: journey.project_id, text: task })); } catch { /* Without it the project opens with an empty input. */ }
+    if (task && adopting.state !== "undone") keepFirstTask(journey.project_id, task);
     const take = journey.adoption?.take, opened = journey.take_result?.open;
     location.assign(take && !journey.take_result?.not_taken ? objectLinkAt(home.slice(0, -1), opened ? { surface: take.surface, id: opened.item_id, title: opened.title } : { surface: take.surface }) : home);
   }

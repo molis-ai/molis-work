@@ -340,7 +340,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     return doneText("Coordinator finished.");
   });
 
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["proj-sym"] }) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "69f9c557-42a5-442c-861b-475bf17058bc", appVersion: "1.0.0" },
     storageRoot: join(runtimeDir, "sdk"),

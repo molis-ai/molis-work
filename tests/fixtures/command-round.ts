@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunRef, AgentRunView, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /** One model turn: run a command (the SDK's `run-command`, a program and its argv, never a shell string), read or write a file in the folder, or finish with text. */
-export type ScriptedTurn = { executable: string; argv: string[] } | { read: string } | { write: { path: string; text: string } } | { text: string };
+export type ScriptedTurn = { executable: string; argv: string[]; grants?: { network?: boolean } } | { read: string } | { write: { path: string; text: string } } | { text: string };
 const toolOf = (turn: Exclude<ScriptedTurn, { text: string }>) => "write" in turn ? { name: "write", input: turn.write } : "read" in turn ? { name: "read", input: { path: turn.read } } : { name: "run-command", input: turn };
 
 const sse = (id: string, turn: ScriptedTurn) => {
@@ -41,10 +41,12 @@ export async function commandRounds(t: { after(fn: () => unknown): void }, optio
   await mkdir(directory);
   const script: ScriptedTurn[] = [];
   let turns = 0;
+  const requests: string[] = [];
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { tools?: unknown[] };
     // A request without tools is the Host's own text work (titles, review notes), never a turn of the round.
     if (!body.tools?.length) return sse(`aside-${turns}`, { text: "{}" });
+    requests.push(JSON.stringify(body));
     return sse(`turn-${++turns}`, script.shift() ?? { text: "Done." });
   });
   const owner = { project_id: options.project_id ?? "project-commands", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "person" };
@@ -66,16 +68,18 @@ export async function commandRounds(t: { after(fn: () => unknown): void }, optio
   const defaultFolder = "work";
   return {
     directory, owner, permissions, script, folder: defaultFolder,
+    /** What the round's model was sent, one entry per call. */
+    requests,
     get queue() { return current.queue; }, get adapter() { return current.adapter; },
     /** `beforeDispatch` is the Host's recheck at every real dispatch (a model call or an approved operation). */
-    async start(task: string, turnsToRun: ScriptedTurn[], { workspace = defaultFolder, ...hooks }: { workspace?: "work" | "other"; beforeDispatch?: () => void | Promise<void> } = {}): Promise<AgentRunRef> {
+    async start(task: string, turnsToRun: ScriptedTurn[], { workspace = defaultFolder, session: held, ...hooks }: { workspace?: "work" | "other"; session?: AgentSessionRef; beforeDispatch?: () => void | Promise<void> } = {}): Promise<AgentRunRef> {
       const directory = join(root, workspace);
       await mkdir(directory, { recursive: true });
       const location = { canonical_path: directory, realpath_verified: true };
       const folder = { workspace_id: workspace, canonical_path: directory };
       const directories = { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: false };
       script.push(...turnsToRun);
-      const session = await current.adapter.createSession({ ...owner, title: task });
+      const session = held ?? await current.adapter.createSession({ ...owner, title: task });
       const handle = await current.host.start("prologue", { ...owner, session, directory: location, role_id: "runner", task },
         { ...runner, authorizedDirectories: [directory], directories, ...hooks });
       return handle.ref;

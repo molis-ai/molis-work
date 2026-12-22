@@ -58,7 +58,7 @@ test("APR-07/12: a real business review restores its saved person source without
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "must remain unwritten" } } }),
   ]);
   let restored: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
-  const history = new AgentReviewQueue({ permissions: testPermissionService() });
+  const history = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["assistant-guided", "board", "elsewhere", "p", "project"] }) });
   try {
     const sent = await f.service.send({ text: "Prepare a note", request_id: "source-000001" }, { project_ref: f.project });
     const view = await until(async () => { const value = await f.service.read(sent.work.work_id); return value.reviews.length ? value : undefined; }, "business review");
@@ -222,7 +222,7 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
   ]);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let closing: Promise<void> | undefined, answering: ReturnType<AgentReviewQueue["respond"]> | undefined;
-  const history = new AgentReviewQueue({ permissions: testPermissionService() }); let restored: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
+  const history = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["assistant-guided", "board", "elsewhere", "p", "project"] }) }); let restored: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   try {
     const sent = await f.service.send({ text: "Prepare a note", request_id: `close-saved-${decision}` }, { project_ref: f.project });
     const view = await until(async () => { const value = await f.service.read(sent.work.work_id); return value.reviews.length ? value : undefined; });
@@ -1285,7 +1285,7 @@ test("APR-08/11: an owner reply after adapter shutdown cannot write through its 
       await returnReceipt.promise;
       return { saved: true };
     } }] });
-  const history = new AgentReviewQueue({ permissions: testPermissionService() });
+  const history = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["assistant-guided", "board", "elsewhere", "p", "project"] }) });
   try {
     const sent = await f.service.send({ text: "Save before close", request_id: "close-receipt-01" }, { project_ref: f.project });
     const pending = await until(async () => (await f.service.read(sent.work.work_id)).reviews[0], "approval");
@@ -1778,7 +1778,7 @@ type RegisteredTool = NonNullable<NonNullable<Parameters<ObservedSdk["sessions"]
 /** Pause the SDK when the adapter hands it the round's tools. Refusing the open tears down that same round. */
 async function registeredAction(t: TestContext, sdk: () => ObservedSdk, mode: "gateway" | "fixed", view: ActionView, client: AgentActionClient) {
   const root = await mkdtemp(join(tmpdir(), "registered-round-action-"));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["assistant-guided", "board", "elsewhere", "p", "project"] }) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, storageRoot: root, app: { appId: "molis.test.round-tools", appVersion: "1.0.0" },
     boardPermission: sameProjectBoards, reviewQueue: queue, modelConfiguration: async () => ({
       protocol: "anthropic-compatible", endpoint: "http://127.0.0.1", model: "fixture", credential_ref: "fixture",

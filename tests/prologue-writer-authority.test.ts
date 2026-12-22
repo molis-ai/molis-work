@@ -43,7 +43,7 @@ test("PG035-WRITER-03 directory checks allow a held text inference but still ref
     await release.promise;
     return toolResponse();
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   const model = { protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" };
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "molis.writer.inference", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
@@ -70,7 +70,7 @@ test("PG035-WRITER-03 directory checks allow a held text inference but still ref
 test("PG035-WRITER-03 an unindexed SDK run needs proof even in an ephemeral session", t => withObservedSdk(t, import.meta.url, async sdk => {
   const root = await mkdtemp(join(tmpdir(), "molis-writer-unknown-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["b"] }), boardPermission: sameProjectBoards,
     app: { appId: "molis.writer.unknown", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => null });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const endpoint = await loopbackModel(t, async () => { entered.resolve(); await release.promise; return toolResponse(); });
@@ -90,7 +90,7 @@ test("PG035-WRITER-03 an inference that starts and finishes inside the scan excu
   t.after(() => rm(root, { recursive: true, force: true }));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const endpoint = await loopbackModel(t, async () => { entered.resolve(); await release.promise; return toolResponse(); });
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["b"] }), boardPermission: sameProjectBoards,
     app: { appId: "molis.writer.scan", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => null });
   try {
     const runtime = sdk(), list = runtime.listOpenWork.bind(runtime);
@@ -186,7 +186,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     return toolResponse("dispatch-subagent", { instruction: "CHILD_WRITE: update sample.txt in your own root only.",
       tools: ["read", "write", ...(decision === "command" ? ["run-command"] : [])], workspace: "writer-a", character, idempotencyKey: "writer-a", maxTurns: 3 });
   });
-  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   if (decision === "bridge-failure") {
     const original = queue.request.bind(queue);
     t.mock.method(queue, "request", (input: Parameters<typeof original>[0]) => {
@@ -254,7 +254,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
           writeReview = review.review_id;
           if (decision === "restart-pending") {
             const count = calls;
-            await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
+            await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) }); adapter = await make();
             await queue.refresh("b");
             assert.equal(calls, count, "restart at pending cannot call the provider");
             await assert.rejects(queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
@@ -311,7 +311,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     // so the time the Host noticed the end is not kept (S-review-decision-provenance). Everything a person or a rule decided is.
     const terminal = (request: AgentReviewRequest) => { const receipt = queue.receipt(request.review_id); return { request, receipt: receipt && !receipt.source ? { ...receipt, decided_at: null } : receipt }; };
     const originalReviews = queue.list("b").map(terminal);
-    const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
+    const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref), before); await queue.refresh("b");
     const restoredReviews = queue.list("b").map(terminal);
     assert.deepEqual(restoredReviews.filter(row => originalReviews.some(old => old.request.review_id === row.request.review_id)), originalReviews,
@@ -322,7 +322,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     if (newlyRecovered.length) {
       assert.equal(newlyRecovered[0]!.receipt?.status, "cancelled");
       assert.equal(newlyRecovered[0]!.receipt?.decided_at, null, "the unknown cancellation time is not the restart time");
-      await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); await queue.refresh("b");
+      await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) }); adapter = await make(); await queue.refresh("b");
       assert.deepEqual(queue.list("b").map(request => ({ request, receipt: queue.receipt(request.review_id) })), restoredReviews);
     }
     assert.equal(calls, count, "restoring children never replays model or file operations");
@@ -391,7 +391,7 @@ test("production writers role runs two isolated children concurrently with indep
     return toolResponse();
   });
   let parentLooked = "";
-  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "7a5498c9-42f2-4226-8e40-671f179c9e42", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
@@ -449,7 +449,7 @@ test("production writers role runs two isolated children concurrently with indep
     assert.ok(prompts.uses(`${owner.plugin_id}/coding-builder`).some(use => use.call_id === revisions[0]!.call_id));
     assert.notEqual(revisions[0]!.call_id, prompts.uses("system:agent-host/children.isolated")[0]!.call_id);
     assert.deepEqual(before.map(child => child.workspace_path).sort(), [...childPaths].sort());
-    const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
+    const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref), before); await queue.refresh("b"); assert.equal(calls, count);
     assert.equal(queue.list("b").filter(review => review.kind === "text-edit").length, 2);
     for (const review of queue.list("b").filter(review => review.kind === "text-edit")) assert.equal(queue.receipt(review.review_id)?.effect_settled, review.document.kind === "text-edit" && review.document.workspace_path === childPaths[0]);

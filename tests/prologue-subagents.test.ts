@@ -62,7 +62,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     assert.ok(messages.includes('REPORT_END'),'parent must read the terminal result beyond the bounded summary');
     return response('Parent received child report; acceptance pending.');
   });
-  let queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
   const make=()=>createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
@@ -111,7 +111,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     await assert.rejects(host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'must not start'},
       {manifest:forbidden,prompts:codingPrompts,authorizedDirectories:[root]}),
       { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.child-tools" });
-    const callCount=calls;await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService() });adapter=await make();
+    const callCount=calls;await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });adapter=await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref),before);assert.equal(calls,callCount,'restart never redispatches child');
     assert.equal((await adapter.readSession(session)).recovery,undefined);
   }finally{await adapter.close();await rm(root,{recursive:true,force:true});}
@@ -132,7 +132,7 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
     afterRefusal = JSON.stringify(body.messages);
     return response('Observed child outcome, no acceptance claim.');
   });
-  const queue=new AgentReviewQueue({ permissions: testPermissionService() });const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'d4068db1-11f9-4368-b4e4-e15ed63ac01c'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
+  const queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'d4068db1-11f9-4368-b4e4-e15ed63ac01c'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture'});
   const release = Promise.withResolvers<void>();
   try{
@@ -218,7 +218,7 @@ test('a named child role brings its own tools: an empty tools list still gives t
     }
     return response('Both children reported.');
   });
-  const queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
   const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   try{
@@ -282,7 +282,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   const address = model.address(); assert.ok(address && typeof address !== "string");
-  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "4cc75501-757a-436c-b6a9-ac9706659e39", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   let adapter = await make();
@@ -306,7 +306,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
     assert.equal(child.continuation_task?.status, "available");
     assert.deepEqual(child.continuation_task, { status: "available", text: "EXACT_NEW_CHILD: inspect the source, no changes." });
     const before = requests.length;
-    await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
+    await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(parent.ref), children, "the original parent's body-free generation fact restores the exact child task");
     assert.equal(requests.length, before);
     if (indexed) {
@@ -392,7 +392,7 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
     if (parentCalls === 2 && ref) return response("", { name: "await-subagents", input: { refs: [ref], mode: "all", timeoutMs: 0 } });
     return response("Child stopped at its turn limit.");
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "d7ab8854-71da-490f-8461-21ad6c2eeb5f", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
@@ -473,7 +473,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
     return response("Parent done.");
   });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
-  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
   const make = () => createPrologueNodeAdapter({
     permissions: queue.permissions,
     boardPermission: sameProjectBoards,
@@ -516,7 +516,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
 
     // Reopen adapter (simulating restart) and run Round 2 with a different reply_language.
     await adapter.close();
-    queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
     adapter = await make();
     const host2 = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host2.register(adapter);
     const run2 = await host2.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Round 2" },

@@ -27,7 +27,7 @@ function fixture() {
   const request: AgentStartRequest = { session: { runtime_id: "probe", session_id: "s" }, project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user",
     task: "Read the repository.", role_id: "reader", directory: { canonical_path: "/tmp/ws", realpath_verified: true }, character: { kind: "personal", character_id: "profile" } };
   const captured: AgentStartRequest[] = []; let cancelled = 0, widen = false, previous: AgentFrozenCharacter | null = null;
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService(), projectGuidance: async () => [guidanceEntry("project")] });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: ["another-project", "board"] }), projectGuidance: async () => [guidanceEntry("project")] });
   host.register({ descriptor: { runtime_id: "probe", display_name: "Probe", provider_version: "1", supports_action_tools: true, capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported", skills: "supported" } },
     async readSession(session: AgentSessionRef) { return { session, owner: { project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user" }, title: "Read", runs: [], latest_run: previous ? { ref: { run_id: "r0", session_id: "s" }, frozen: { character: previous } } : null } as never; },
     async start(input: AgentStartRequest) {

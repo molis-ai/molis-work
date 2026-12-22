@@ -85,6 +85,8 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     workspaceFor: projectId => withCatalog({ homeDirectory: home }, catalog => workspaceRefFor(catalog, projectId)),
     directoriesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(projectId)),
   }), controlToken = randomUUID();
+  // Asked about every command, as the cases here count: a project is an efficient workspace until its person says otherwise (115-2).
+  for (const row of [project, other]) await host.permissions!.service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: row.project_id }, row.project_id, "cautious");
   const withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: host, controlToken });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));

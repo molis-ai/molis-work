@@ -64,7 +64,7 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 }
 
 async function fixture(t: TestContext, tool: "run-command" | "start-command", execution: AgentStartExecution) {
-  const root = await mkdtemp(join(tmpdir(), "molis-run-dispatch-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const root = await mkdtemp(join(tmpdir(), "molis-run-dispatch-")), queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project", "project-assistant-c09", "project-c09", "project-tools"] }) });
   let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => ++requests === 1
     ? cogniaScriptedResponse({ name: tool, input: { executable: "node", argv: ["-e", "require('node:fs').writeFileSync('effect.txt','executed')"] } })
@@ -135,8 +135,9 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   const check = () => { if (!directoryAvailable) throw new Error("original directory revoked"); };
   const permissionDb = memoryPermissionDatabase();
   const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
+  await permissions.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: owner.project_id }, owner.project_id, "cautious");
   const make = async () => {
-    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project", "project-assistant-c09", "project-c09", "project-tools"] }) });
     const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "c00c6e3a-7b6e-497c-bf8e-97a11a85bd26", appVersion: "1.0.0" },
       storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdCommandWorkspace: async (project, id, path) => {
@@ -388,7 +389,7 @@ test("APR-11: interactive spawns are fail-closed without control, with revoked n
 test("APR-11: an async final Run fence is refused before a model request", { timeout: 20_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-run-sync-fence-")); let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => { requests++; return cogniaScriptedResponse(); });
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "856a8af6-3d90-409b-ab28-ce0a93f7131b", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["project", "project-assistant-c09", "project-c09", "project-tools"] }), boardPermission: sameProjectBoards, app: { appId: "856a8af6-3d90-409b-ab28-ce0a93f7131b", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" };
@@ -555,7 +556,7 @@ test("P1-15 ai-05 C-09: unified tool-before hook blocks local SDK tools session-
     }
     return cogniaScriptedResponse();
   });
-  const permissions = testPermissionService();
+  const permissions = testPermissionService({ cautious: ["project", "project-assistant-c09", "project-c09", "project-tools"] });
   const adapter = await createPrologueNodeAdapter({
     permissions,
     boardPermission: sameProjectBoards,
@@ -708,7 +709,7 @@ test("P0-12 C-09: roundGateway never writes tool_refusals to SessionIndex after 
     },
   };
   roundGateway(
-    { state, runtime, options: {}, index } as never,
+    { state, runtime, options: {}, index, network: { open: () => true } } as never,
     {
       session_id: "sess-1",
       character: { tools: [] },

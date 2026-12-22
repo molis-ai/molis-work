@@ -224,7 +224,7 @@ test("a queued Skill receipt rechecks the tool, round and original authority und
       await store.update(...args);
     } };
     let hook!: (input: unknown) => Promise<{ kind: string }>;
-    const gateway = roundGateway({ state, index, runtime: { tools: runtime.tools, hooks: {
+    const gateway = roundGateway({ state, index, network: { open: () => true } as never, runtime: { tools: runtime.tools, hooks: {
       register: ({ handler }: { handler: typeof hook }) => { hook = handler; } } } as never,
       options: { budgets: { observationBytes: 400 } } as never },
       { character: { tools: [] }, session_id: session.ref.id, actions: { tools: [view], client } } as never, false, () => false, undefined, undefined);

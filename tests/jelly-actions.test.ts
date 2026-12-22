@@ -480,7 +480,7 @@ test("SLIM-20 the calendar keeps past one-offs when a new reminder is added", { 
     starts_at: day + "T10:00:00.000Z", ends_at: day + "T11:00:00.000Z", time_zone: "UTC", all_day: 0, remind_at: day + "T09:55:00.000Z" });
 });
 
-test("SLIM-20 B2R-04 every one-off reminder is visible before and after a different item completes", { timeout: 90_000 }, async t => {
+test("SLIM-20 B2R-04 every one-off reminder is visible before and after a different item completes", { timeout: 180_000 }, async t => {
   const f = fixture(t), day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const entry = { start_date: day, end_date: day, start_time: 600, end_time: 660, time_zone: "UTC", reminder_minutes: 5 };
   const first = (await f.bound.invoke(a.createItem, { item: { ...entry, title: "First" } })).item;

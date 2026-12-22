@@ -23,6 +23,9 @@
     "clickup.task.update": "ClickUp · Update a task",
     "clickup.task.update.help": "Change the name, status, assignees or due date in Unix milliseconds.",
     "clickup.task.comment": "ClickUp · Comment on a task",
-    "clickup.task.comment.help": "Post a plain-text comment and choose whether to notify the task creator."
+    "clickup.task.comment.help": "Post a plain-text comment and choose whether to notify the task creator.",
+    "clickup.does.things": "tasks",
+    "clickup.does.writes": "creating, changing or commenting",
+    "clickup.does.watches": "task updates"
   }
 }

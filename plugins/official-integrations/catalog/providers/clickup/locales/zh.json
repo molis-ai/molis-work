@@ -23,6 +23,9 @@
     "clickup.task.update": "ClickUp · 修改任务",
     "clickup.task.update.help": "修改标题、状态、负责人或到期时间。时间用 Unix 毫秒时间戳填写。",
     "clickup.task.comment": "ClickUp · 评论任务",
-    "clickup.task.comment.help": "发表纯文本评论，并选择是否通知任务创建者。"
+    "clickup.task.comment.help": "发表纯文本评论，并选择是否通知任务创建者。",
+    "clickup.does.things": "任务",
+    "clickup.does.writes": "建任务、修改、评论",
+    "clickup.does.watches": "任务更新"
   }
 }

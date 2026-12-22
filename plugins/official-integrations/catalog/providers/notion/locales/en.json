@@ -44,6 +44,9 @@
     "notion.import.error.network": "The document service couldn’t be reached. Check your connection and try again.",
     "notion.import.error.empty": "No text was available to import. Check the document and your read access.",
     "notion.import.error.page-missing": "The page couldn’t be found. Check the link or look in the trash.",
-    "notion.import.error.incomplete": "Only part of the document could be read. Check sharing for subpages or split the document and try again."
+    "notion.import.error.incomplete": "Only part of the document could be read. Check sharing for subpages or split the document and try again.",
+    "notion.does.things": "pages and data sources",
+    "notion.does.writes": "creating, adding to, changing or commenting",
+    "notion.does.watches": "page updates"
   }
 }

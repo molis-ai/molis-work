@@ -10,12 +10,16 @@ export const ASSISTANT_ROLE_ID = "assistant";
 /** A work another work delegated: it runs on the same base, with what being a part of another work means. */
 export const ASSISTANT_DELEGATED_ROLE_ID = "assistant-delegated";
 
+/** A conversation that arranges a space (118-2): it holds the arranging tools and nothing else. */
+export const ASSISTANT_ARRANGE_ROLE_ID = "assistant-arrange";
+
 /** The one round of a conversation the system opened to report a task no conversation started (`reports_to: "assistant"`): it reads, nothing else. */
 export const ASSISTANT_REPORT_ROLE_ID = "assistant-report";
 /** The first round of a conversation a schedule opened: unattended, so it only reads. */
 export const ASSISTANT_SCHEDULED_ROLE_ID = "assistant-scheduled";
 
 const PROMPT_TITLES = {
+  "assistant-arrange": "workbench.agent-assistant-prompt.assistant-arrange.title",
   "assistant-base": "workbench.agent-assistant-prompt.assistant-base.title",
   "assistant-compaction": "workbench.agent-assistant-prompt.assistant-compaction.title",
   "assistant-delegated": "workbench.agent-assistant-prompt.assistant-delegated.title",
@@ -31,9 +35,15 @@ export const ASSISTANT_PROMPTS: readonly PromptDefinition[] = [
   prompt("assistant-base", { layer: "base" }),
   prompt("assistant-work"),
   prompt("assistant-delegated"),
+  prompt("assistant-arrange"),
   // The working snapshot is internal to the round.
   prompt("assistant-compaction", { reply_language: "none", purpose: { key: "workbench.agent-assistant-prompt.assistant-compaction.purpose" } }),
 ];
+
+/** The role a work's rounds run in, by what the work is. A report round names its own. */
+export function assistantRoleOf(work: { readonly reply_target?: unknown; readonly delegated_by?: unknown; readonly arrangement?: unknown }): string {
+  return work.reply_target ? "thread-reply" : work.delegated_by ? ASSISTANT_DELEGATED_ROLE_ID : work.arrangement ? ASSISTANT_ARRANGE_ROLE_ID : ASSISTANT_ROLE_ID;
+}
 
 /**
  * The Assistant's roles. A round has no folder unless the person gave it one; its real work is the unified actions the Host gives it for the
@@ -56,6 +66,10 @@ export const ASSISTANT_AGENT: AgentManifest = {
     // a browser only looked at), no host tools, and only the base prompt (no delegate/memory tool hints).
     role_id: ASSISTANT_REPORT_ROLE_ID, name: "后台任务的汇报", execution: "read-only",
     prompts: ["assistant-base"], host_tools: [], skills: [assistantMethod("project-materials")],
+  }, {
+    // It asks the person and proposes; the arranging actions are the only ones its rounds see (`agent_session`).
+    role_id: ASSISTANT_ARRANGE_ROLE_ID, name: "整理空间", execution: "operate",
+    prompts: ["assistant-base", "assistant-arrange"], host_tools: ["ask-user", "context-remaining"],
   }, {
     role_id: ASSISTANT_SCHEDULED_ROLE_ID, name: "定时办的事", execution: "read-only",
     prompts: ["assistant-base"], host_tools: ["read-file", "list", "search"], skills: [assistantMethod("project-materials")],

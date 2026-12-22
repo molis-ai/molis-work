@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import type { ExactRef, HookContext, HookVerdict } from "@prologue/sdk";
-import { DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
+import { DEVELOPMENT_PACKAGE_HOSTS, type CommandDispatchContext } from "@prologue/sdk/node";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { agentErrors } from "../errors.js";
 import { toolReply, GATEWAY_FEEDBACK } from "../gateway-prompts.js";
@@ -25,13 +26,19 @@ export interface RoundNetwork {
   setConversation(sessionId: string, open: boolean): Promise<void>;
   /** The hosts a networked command started from this folder may reach now. */
   commandHosts(root: ExactRef<"authorized-root">): readonly string[];
+  /**
+   * Whether a command started from this folder may use this Mac's own ports (115-2). It goes with the network: a proxy the person runs
+   * here, or a local service that sends things on, would otherwise carry an offline conversation's work out.
+   */
+  localPorts(root: ExactRef<"authorized-root">): boolean;
   /** Refuses a command or MCP call that needs the network while it is off, with what the model should do instead. */
   toolVerdict(context: HookContext): HookVerdict;
   /**
    * The last check before a command starts, after any approval: without a sandbox nothing keeps it off the network, so none starts for a
-   * conversation that is offline by now. With one, the relay refuses its connections instead.
+   * conversation that is offline by now. With one, the relay refuses its connections instead. From here on a command given this Mac's
+   * ports is known, as the system cannot take them back from it: going offline stops it.
    */
-  assertCommand(root: ExactRef<"authorized-root"> | null): void;
+  starting(command: Pick<CommandDispatchContext, "rootRef" | "commandId" | "localPorts">): void;
   /** Whether a message from one session to another would have an online conversation work for an offline one. An answer to its own request may go. */
   leavesOffline(from: string, to: string): boolean;
   /** Runs one tool attempt as its round's, so a conversation opened while it works is known to be opened by it. */
@@ -44,13 +51,15 @@ export interface RoundNetwork {
   close(): void;
 }
 
-/** A command under way that can reach the network, and the session whose turn started it: known for as long as it runs, past that turn too. */
+/** A command under way that can reach the network or this Mac's ports, and the session whose turn started it: known for as long as it runs, past that turn too. */
 interface Running { readonly root: string; readonly session: string | undefined; stop(): Promise<unknown> }
 
 export interface NetworkCommands {
   /** The Host with its commands followed, so those using the network can be stopped. */
   readonly host: Pick<NodeHost, "runCommand" | "startBackgroundCommand">;
   running(): readonly Running[];
+  /** The Host is about to start this command with this Mac's ports open to it. */
+  portsOpened(commandId: string, rootId: string): void;
 }
 
 /** The session whose running turn works in this root; each turn is authorized one of its own. */
@@ -59,30 +68,34 @@ function sessionAt(state: Pick<RoundState, "runRoots" | "runSessions">, rootId: 
   return undefined;
 }
 
-/** Follow the commands that can reach the network: those granted it, and every one on a computer whose sandbox cannot keep them off it. */
+/** Follow the commands that can reach the network: those granted it or this Mac's ports, and every one on a computer whose sandbox cannot keep them off it. */
 export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean, state: Pick<RoundState, "runRoots" | "runSessions">): NetworkCommands {
-  const held = new Set<Running>();
+  const held = new Map<string, Running>();
+  const hold = (commandId: string, rootId: string) => { held.set(commandId, { root: rootId, session: sessionAt(state, rootId), stop: () => node.cancelCommand(commandId) }); };
   const reaches = (grants: { readonly network?: boolean } | undefined) => grants?.network === true || !sandboxed();
   return {
     host: {
       async runCommand(request, onProgress) {
         const { commandId } = request;
-        if (!commandId || !reaches(request.grants)) return node.runCommand(request, onProgress);
-        const entry: Running = { root: request.rootRef.id, session: sessionAt(state, request.rootRef.id), stop: () => node.cancelCommand(commandId) };
-        held.add(entry);
-        try { return await node.runCommand(request, onProgress); } finally { held.delete(entry); }
+        if (!commandId) return node.runCommand(request, onProgress);
+        // A start refused for reusing the id of a command under way must not drop that one.
+        const running = held.has(commandId);
+        if (reaches(request.grants)) hold(commandId, request.rootRef.id);
+        try { return await node.runCommand(request, onProgress); } finally { if (!running) held.delete(commandId); }
       },
       async startBackgroundCommand(request) {
-        const session = sessionAt(state, request.rootRef.id), started = await node.startBackgroundCommand(request);
-        if (reaches(request.grants)) {
-          const entry: Running = { root: request.rootRef.id, session, stop: () => node.cancelCommand(started.commandId) };
-          held.add(entry);
-          void node.waitBackgroundCommand(started.commandId).catch(() => undefined).finally(() => { held.delete(entry); });
-        }
-        return started;
+        // Named here, so it is followed, and can be stopped, from before it starts.
+        const commandId = request.commandId ?? `bg-${randomUUID()}`, running = held.has(commandId);
+        if (reaches(request.grants)) hold(commandId, request.rootRef.id);
+        try {
+          const started = await node.startBackgroundCommand({ ...request, commandId });
+          if (held.has(commandId)) void node.waitBackgroundCommand(commandId).catch(() => undefined).finally(() => { held.delete(commandId); });
+          return started;
+        } catch (error) { if (!running) held.delete(commandId); throw error; }
       },
     },
-    running: () => [...held],
+    running: () => [...held.values()],
+    portsOpened: hold,
   };
 }
 
@@ -93,7 +106,7 @@ export function createRoundNetwork(deps: {
   readonly permissions: UnifiedPermissionService;
   readonly index: Pick<SessionIndexStore, "peek" | "update">;
   readonly state: Pick<RoundState, "runRoots" | "runSessions" | "activeRuns">;
-  readonly commands: Pick<NetworkCommands, "running">;
+  readonly commands: Pick<NetworkCommands, "running" | "portsOpened">;
   readonly sandboxed: () => boolean;
   readonly toolAttempt?: RunToolAttempt;
 }): RoundNetwork {
@@ -139,6 +152,7 @@ export function createRoundNetwork(deps: {
       if (!isOpen) await stopClosed();
     },
     commandHosts: root => openAt(root.id) ? DEVELOPMENT_PACKAGE_HOSTS : [],
+    localPorts: root => openAt(root.id),
     toolVerdict(context) {
       const session = context.origin?.session, name = context.toolName;
       if (!session || !name || open(session)) return { kind: "allow" };
@@ -148,9 +162,10 @@ export function createRoundNetwork(deps: {
       if (COMMAND_TOOLS.has(name) && !deps.sandboxed()) return { kind: "deny", why: toolReply(GATEWAY_FEEDBACK.commandsNeedNetworkOff, select) };
       return { kind: "allow" };
     },
-    assertCommand(root) {
-      const session = root && !deps.sandboxed() ? sessionAt(state, root.id) : undefined;
+    starting({ rootRef, commandId, localPorts }) {
+      const session = rootRef && !deps.sandboxed() ? sessionAt(state, rootRef.id) : undefined;
       if (session !== undefined) this.assertOpen(session);
+      if (localPorts && rootRef && commandId) deps.commands.portsOpened(commandId, rootRef.id);
     },
     leavesOffline: (from, to) => !open(from) && open(to),
     attempt: (attempt, run) => askedBy.run({ session: state.runSessions.get(attempt.run_id) }, () => deps.toolAttempt ? deps.toolAttempt(attempt, run) : run()),

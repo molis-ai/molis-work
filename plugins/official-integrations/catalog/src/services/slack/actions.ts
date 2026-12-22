@@ -21,7 +21,7 @@ const searchScopes = ["search:read"];
 const search = serviceAction("slack.message.search", {
   title: "Search Slack messages", description: "Search Slack messages using a user token with search access.",
   title_text: { key: "slack.message.search" }, description_text: { key: "slack.message.search.description" },
-  account: { service_id: "slack", methods: ["token"], scopes: searchScopes }, effect: "read",
+  account: { service_id: "slack", methods: ["token"], scopes: searchScopes }, effect: "read", finds: true,
   input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(match), next_cursor: cursor, omitted: { type: "integer" } }),
 }, async ({ query }, { request, cursor, refuse }) => {

@@ -1,3 +1,4 @@
+import { SYSTEM_LIBRARY_WORDS } from "../system-action-words.js";
 import { type AgentSubagentConversation, agentHostNoticeText, isAgentPeerNotice, readReviewWords, isTerminalOrReconcilingAgentPhase, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -432,6 +433,12 @@ function cardField(field: AssistantCard["fields"][number], question: string | un
   return { id: field.key, label, control: { kind: "text", value: field.value, multiline: field.value.includes("\n") || field.value.length > 60 } };
 }
 
+/** What a card acts with. A platform action is called what the reader's own language calls it; its registered name is for the model. */
+function cardTarget({ provider_id, capability_id, provider, capability_title }: AssistantCard, say: (text: string) => string): { prefix: string; label: string } {
+  const title = provider_id ? SYSTEM_LIBRARY_WORDS[`${provider_id}/${capability_id}`]?.title : undefined;
+  return title ? { prefix: say("workbench.assistant-card-view.action"), label: "literal" in title ? title.literal : stored.text({ ...title, owner: "workbench" }) } : { prefix: provider, label: capability_title };
+}
+
 /**
  * The card drawn: what it does and to what, the fields the person may change while it can run, the rest as the exact
  * values that would run, and once it ran (or could not), how it stands, with its result's 「打开」 as the control the row's
@@ -459,7 +466,7 @@ export function assistantCardView(card: AssistantCard, say: (text: string, value
     // The badge names one of the five effects. A value outside them (a card stored before 113 W1-d held `write` or `irreversible`; the
     // development Home is rebuilt, not migrated) draws no badge rather than a blank word; running the card reads the action's own effect anyway.
     ...(Object.hasOwn(EFFECT, card.effect) ? { badge: { label: say(EFFECT[card.effect]), tone: isIrreversible(card.effect) ? "failed" as const : "quiet" as const, state: null } } : {}),
-    target: { prefix: card.provider, label: card.capability_title }, ...(origin ? { about: origin } : {}), impact: card.summary,
+    target: cardTarget(card, say), ...(origin ? { about: origin } : {}), impact: card.summary,
     ...(editable.length ? { fields: editable.map(field => cardField(field, asked(field.key), say, zone)) } : {}),
     // The buttons come after everything that would run: under the exact values when there are any, else under the fields.
     ...(shown.length ? { preview: { title: say("workbench.assistant-card-view.what-will-be-used"), rows: shown.map((field): [string, string] => [asked(field.key) ?? field.label, field.value]), ...(actions.length ? { actions } : {}) } }
@@ -490,7 +497,7 @@ export function assistantCardHtml(...args: Parameters<typeof assistantCardView>)
 function adoptionConfirmation(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string): string {
   const title = say("workbench.automation-adoption.review-title");
   return `<div data-assistant-adoption-confirm hidden>${renderInteractionOperation({
-    id: `${card.card_id}-confirm`, kicker: "", title, target: { prefix: card.provider, label: card.capability_title },
+    id: `${card.card_id}-confirm`, kicker: "", title, target: cardTarget(card, say),
     preview: { title: say("workbench.automation-adoption.review-changes"), rows: card.fields.map(field => [field.label, ""]),
       actions: [{ id: "edit-adoption", label: say("common.control.back") },
         { id: "confirm-adoption", label: say("common.control.confirm"), variant: "primary" }] },

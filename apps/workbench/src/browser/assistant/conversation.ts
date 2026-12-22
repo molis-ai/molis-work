@@ -279,6 +279,8 @@ function createCardRenderer(
         const next = await api<Card>("/works/" + encodeURIComponent(work.work_id) + "/cards/" + encodeURIComponent(card.card_id) + "/" + (run ? "run" : id), "POST", run ? { revision: card.revision, values: approved || client.read() } : {});
         if (id === "redo") { await reload(); poll(); return; }
         if (session.view && session.view.work.work_id === work.work_id) session.view.cards = session.view.cards.map((one) => one.card_id === next.card_id ? next : one);
+        // A card that changed nothing and answered with a place was only the way there.
+        if (run && next.status === "done" && next.effect === "read" && next.presentation?.link) { location.assign(next.presentation.link.href); return; }
         if (next.status === "done") window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: next.capability_id } }));
         if (session.curId === work.work_id) { render(); void reload(); }
         const to = hadFocus && session.curId === work.work_id ? (node.isConnected ? node.querySelector<HTMLElement>("[data-ix-action], [data-ix-operation]") : (neighbour && neighbour.isConnected && neighbour.querySelector("button")) || input) : null;

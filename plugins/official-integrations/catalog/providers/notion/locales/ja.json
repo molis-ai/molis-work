@@ -44,6 +44,9 @@
     "notion.import.error.network": "文書サービスに接続できませんでした。ネットワークを確認してからもう一度お試しください。",
     "notion.import.error.empty": "取り込める本文がありません。文書の内容と閲覧権限を確認してください。",
     "notion.import.error.page-missing": "ページが見つかりません。リンクやごみ箱を確認してください。",
-    "notion.import.error.incomplete": "文書の一部しか読み込めませんでした。子ページの共有設定を確認するか、文書を分割してからもう一度お試しください。"
+    "notion.import.error.incomplete": "文書の一部しか読み込めませんでした。子ページの共有設定を確認するか、文書を分割してからもう一度お試しください。",
+    "notion.does.things": "ページとデータソース",
+    "notion.does.writes": "作成・追記・変更・コメント",
+    "notion.does.watches": "ページの更新"
   }
 }

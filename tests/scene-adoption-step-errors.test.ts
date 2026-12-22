@@ -17,7 +17,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { assertJsonMatches } from "@molis-ai/molis-work-plugin-sdk";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { blueprintProvider, type DiscoveredSetting, type SettingBinding, type SettingsAccess } from "@molis-ai/molis-work-service-blueprints";
+import { blueprintProvider, type DiscoveredSetting, type AdoptionAccess, type SettingBinding } from "@molis-ai/molis-work-service-blueprints";
 import { renderSceneReview, sceneReviewPage } from "../apps/workbench/src/browser/scene-onboarding.js";
 import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -349,7 +349,9 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
   ]);
 
   let mode: "apply" | "undo" = "apply";
-  const access: SettingsAccess = {
+  const access: AdoptionAccess = {
+    installedPlugins: () => new Map(), contentOwners: () => [], connected: async () => false,
+    invoke: async () => assert.fail("only settings are adopted here"),
     async discover() { return discovered; },
     async read(_binding, keys) {
       return keys.map(k => state.get(k)!);
@@ -414,6 +416,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
     home,
     locale: () => "zh",
     access: async () => access,
+    packs: () => [],
     projectExists: async () => true,
     ensureProject: async () => {},
     notify: () => {},

@@ -30,6 +30,9 @@
     "jira.task.transition": "Jira · Change task status",
     "jira.task.transition.help": "Apply a workflow transition to one Jira issue by transition ID.",
     "jira.task.comment": "Jira · Comment on a task",
-    "jira.task.comment.help": "Post a text comment on a Jira issue by key or ID."
+    "jira.task.comment.help": "Post a text comment on a Jira issue by key or ID.",
+    "jira.does.things": "tasks",
+    "jira.does.writes": "creating, changing, moving or commenting",
+    "jira.does.watches": "task updates"
   }
 }

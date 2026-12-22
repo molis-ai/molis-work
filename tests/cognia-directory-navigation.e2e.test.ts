@@ -114,6 +114,29 @@ test("Cognia opens a directory material beyond the loaded page or outside the fi
   assert.equal(await frame.evaluate(bar), false);
 });
 
+test("Cognia reads a material with the platform's Markdown and opens the one its link names", { timeout: 90_000 }, async t => {
+  const { browser, library, create, enter } = await libraryPage(t);
+  const map = await create("Map");
+  const { material: guide } = await browser.web.post<{ material: Material }>(library + "/materials", { title: "Guide", body: [
+    "# Route", "", "- North", "  - Ford", "", "| Stop | Hours |", "| --- | --- |", "| Mill | 2 |", "",
+    "Ask <your name> about [[Map|the map]] and [[Nowhere]].",
+  ].join("\n") });
+  const frame = await enter();
+  await frame.waitFor(visible(row(guide)));
+  await frame.click(row(guide));
+  await frame.waitFor(shown(guide));
+  const text = (selector: string) => frame.evaluate(`document.querySelector('.cognia-body ${selector}')?.textContent.trim()`);
+  assert.equal(await text("h3"), "Route");
+  assert.equal(await text("li li"), "Ford");
+  assert.equal(await text("tbody td"), "Mill");
+  assert.equal(await text(".cognia-lost"), "Nowhere");
+  assert.ok((await frame.evaluate<string>(reading)).includes("Ask <your name> about the map and Nowhere."));
+  const link = `.cognia-body [data-cognia-action=link][data-id="${map.id}"]`;
+  assert.equal(await frame.evaluate(`document.querySelector('${link}').textContent`), "the map");
+  await frame.click(link);
+  await frame.waitFor(shown(map));
+});
+
 test("Cognia opens the editable current version from the directory while reading a fixed citation of the same material", { timeout: 90_000 }, async t => {
   const { browser, library, create, enter } = await libraryPage(t, async (_data, options) => {
     if (options?.structured?.name === "knowledge_card") return organizedCard;

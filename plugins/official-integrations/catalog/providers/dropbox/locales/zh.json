@@ -22,6 +22,9 @@
     "dropbox.file.read": "读取 Dropbox 文件",
     "dropbox.file.read.description": "按路径或文件 ID 下载 Dropbox 文件，保存为资料。",
     "dropbox.file.upload": "上传到 Dropbox",
-    "dropbox.file.upload.description": "将选中的文件上传到 Dropbox。填写包含文件名的新路径。"
+    "dropbox.file.upload.description": "将选中的文件上传到 Dropbox。填写包含文件名的新路径。",
+    "dropbox.does.things": "文件",
+    "dropbox.does.writes": "上传、改名",
+    "dropbox.does.watches": "新改的文件"
   }
 }

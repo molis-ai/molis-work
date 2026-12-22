@@ -2925,6 +2925,12 @@
     "workbench.catalog-board.tr.more": "再试试",
     "workbench.catalog-board.tr.feel": "手感",
     "workbench.catalog.language.went-elsewhere": "东西送到了别处",
-    "workbench.catalog.language.lifts-arcs-gathers-caught": "原样抬起，走弧线收成一枚，落点接一下"
+    "workbench.catalog.language.lifts-arcs-gathers-caught": "原样抬起，走弧线收成一枚，落点接一下",
+    "workbench.catalog-onboarding.title": "引导的零件",
+    "workbench.catalog-onboarding.hint": "引导页自己的几样：助理说一句、按了就换的字、原地打勾、小工作台。",
+    "workbench.catalog-onboarding.spoken": "助理说一句，下面选一样",
+    "workbench.catalog-onboarding.plan": "一段话里能改的字",
+    "workbench.catalog-onboarding.ticks": "原地打勾：好了、正在弄、还没开始、没成",
+    "workbench.catalog-onboarding.mini": "小工作台，摆好一样亮一样"
   }
 }

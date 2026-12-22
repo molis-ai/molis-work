@@ -80,7 +80,7 @@ test("a Home with no project opens on the personal space and offers the first pr
   assert.match(html, /data-selected="personal"[^>]*data-projects="0"/);
   assert.match(html, /data-act="enter" href="\/projects\/personal\/"[\s\S]*?进入个人空间/);
   assert.match(html, /欢迎来到 Molis Work/);
-  assert.match(html, /<template data-tpl="nobody">[\s\S]*?从一个真实项目开始[\s\S]*?带入材料新建[\s\S]*?<\/template>/);
+  assert.match(html, /<template data-tpl="nobody">[\s\S]*?从一个真实项目开始[\s\S]*?新建项目[\s\S]*?<\/template>/);
 });
 
 test("a project list that could not be read says so where the list would be, and the personal space still opens", () => {

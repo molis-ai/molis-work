@@ -558,7 +558,7 @@ export async function manageProjectMcp(home: string, port: ProjectMcpManagementP
   } else {
     await library.save(owner, {
       id: server.id, expected_version: server.version, label: server.label, enabled: input.action === "enable",
-      timeout_ms: server.timeout_ms, transport: server.transport,
+      connect_timeout_ms: server.connect_timeout_ms, idle_timeout_ms: server.idle_timeout_ms, transport: server.transport,
       ...(server.transport === "stdio"
         ? { directory: server.directory, executable: server.executable, argv: server.argv }
         : { endpoint: server.endpoint, auth: { kind: server.credential === "present" ? "keep-existing" : "none" } }),

@@ -2,6 +2,7 @@ import { ACTION_ERROR_CODE, defineErrorCodes } from "../platform/action-errors-a
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { ACTION_REFERENCE_SCHEMA, type ActionDefinition, type ActionReference, type ActionSchema } from "../platform/actions.js";
 import type { PluginConnectionServiceDeclaration, ConnectorAuthKind, ConnectorDirectoryGroupId, ConnectorCapability, ConnectorSetupLink, ConnectorMethodKind, ConnectorMethodSupport } from "../platform/plugin-integrations.js";
+import type { McpWaits } from "../platform/mcp-connection.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { PluginConnectionDescription, PluginConnectionRequest, PluginConnectionResponse } from "../platform/plugin-connections.js";
 
@@ -268,9 +269,16 @@ export interface ConnectorDirectoryEntry extends Pick<PluginConnectionServiceDec
   readonly uses?: readonly ConnectorUse[];
   /** The categories the service declares (`category` is in `uses` exactly when there are some). */
   readonly categories?: readonly string[];
+  /** Absent on a service the platform declares for its own use. */
+  readonly does?: ConnectorDoes;
   /** What the card says or asks beyond the shared shape, in the page's language. */
   readonly card?: ConnectorCardView;
 }
+
+/** What an account of a service can do here: `verbs` from its plugin's actions and sources, the words from its `card.does`. */
+export const CONNECTOR_VERBS = ["read", "find", "write", "watch"] as const;
+export type ConnectorVerb = (typeof CONNECTOR_VERBS)[number];
+export interface ConnectorDoes { readonly verbs: readonly ConnectorVerb[]; readonly things?: string; readonly writes?: string; readonly watches?: string }
 
 /** The service's `card` declaration (`PluginConnectionCardDeclaration`) with its words read. */
 export interface ConnectorCardView {
@@ -324,6 +332,10 @@ export type ConnectorConnectionView = Pick<ConnectorConnectionRecord,
     readonly confirmation?: { readonly revision: string; readonly generation: string; readonly previous: ConnectorAddressFacts | null; readonly current: ConnectorAddressFacts };
     readonly mcp_endpoint?: string;
     readonly mcp_authentication?: "oauth" | "bearer" | "none";
+    readonly mcp_transport?: "http" | "sse";
+    /** The name of the header the sign-in goes out in, never its value. */
+    readonly mcp_sign_in_header?: string;
+    readonly mcp_waits?: McpWaits;
     readonly agent_available?: boolean;
   };
 

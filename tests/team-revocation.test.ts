@@ -69,7 +69,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     const caller: ActionExecutionContext = {actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId,
       principal: {kind: "human", entry: "workbench"}, permissions: [], beforeEffect: async () => {}};
     const replica = projectGuidanceReplica(project.replicationDatabase, projectId, team.spaceId, () => {});
-    const input = {kind: "context", reason: "", confirmation_summary: "", user_confirmed: true, idempotency_key: "first", content: "共享原文"};
+    const input = {kind: "context", reason: "", confirmation_summary: "", idempotency_key: "first", content: "共享原文"};
     const add = provider.handlers.find(row => row.capability_id === projectGuidanceActions.add.capability_id)!;
     const edit = provider.handlers.find(row => row.capability_id === projectGuidanceActions.update.capability_id)!;
     const {entry} = await add.handle(caller, input) as {entry: {guidance_id: string}};

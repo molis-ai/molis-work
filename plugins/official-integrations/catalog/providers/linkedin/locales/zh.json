@@ -15,6 +15,7 @@
     "linkedin.setup.open-linkedin-developer-dashboard": "打开 LinkedIn 开发者后台",
     "linkedin.permission.network.reason": "读取 LinkedIn 账号信息，经你确认后公开发帖",
     "linkedin.permission.connections.reason": "使用你选择的账号执行你请求的操作",
-    "linkedin.permission.secret.reason": "使用已安全保存的 LinkedIn 连接凭据"
+    "linkedin.permission.secret.reason": "使用已安全保存的 LinkedIn 连接凭据",
+    "linkedin.does.writes": "发帖"
   }
 }

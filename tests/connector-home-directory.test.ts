@@ -10,6 +10,7 @@ import type { ConnectorDirectoryEntry } from "@molis-ai/molis-work-contracts/ser
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { renderConnectorMark } from "../apps/workbench/dist/settings-connectors.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
 // RAC-2466 to RAC-2470 (BL-740, T-119): the settings cards and the new-connection paths read the Home's integration registry, so a service an
@@ -127,7 +128,7 @@ test("RAC-2471 a package whose service id is an Object.prototype member still ge
   assert.match(page, /data-connector-item="constructor"/u);
   assert.match(page, /Example feed fixture/u, "the card says what the package declared");
   assert.doesNotMatch(page, /native code/u, "nothing inherited from Object.prototype is shown as the card's text");
-  assert.match(page, /settings-connector-mark--fallback" data-connector-mark="constructor"[^>]*>CO</u, "its mark is the two-letter placeholder");
+  assert.match(renderConnectorMark("constructor", String), /settings-connector-mark--fallback" data-connector-mark="constructor"[^>]*>CO</u, "its mark is the two-letter placeholder");
   assert.doesNotMatch(page, /native%20code/u, "nor as its icon");
 });
 

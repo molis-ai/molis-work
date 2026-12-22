@@ -480,6 +480,25 @@ When a settings page needs extra address parameters, declare `settings_address: 
 
 The Host finds settings pages from the Manifest. Entering from the workbench settings directory uses the current project by default. When a link inside a settings page switches projects, the link's `project` wins; leaving it out returns to the project picker. The workbench's own project stays the same. When you need only generic settings fields, you may declare `settings_entries`. The workbench shows the form in an isolated frame and submits changes by the declared project, installation and settings level. The form loads no plugin script or style and issues no page grant. Switching settings sections keeps the form's unsaved input, and the form takes part in the draft check before the person leaves the workbench. Removing the settings entry releases the form with it. How to organize a settings page: see the [design guide](../design/DESIGN.md#surfaces).
 
+### Scene content
+
+A scene can put starting content in your plugin when the person adopts it. Declare each content type you take in `adopts`:
+
+```ts
+adopts: [{
+  type: "notes.outline.v1", title: { key: "notes.adopts.outline" }, schema: OUTLINE_SCHEMA,
+  adopt: { capability_id: "notes.outline.adopt" }, read: { capability_id: "notes.outline.read" }, revert: { capability_id: "notes.outline.revert" },
+}]
+```
+
+Build the three actions' schemas with `contentAdoptionInputSchema(schema)`, `contentAdoptionReadInputSchema(schema)`, `contentAdoptionReadOutputSchema()` and the `CONTENT_ADOPTION_*` schemas from `@molis-ai/molis-work-contracts/platform/blueprints`; `parsePluginManifest` refuses anything else. They share one scope, and `user` is in their audiences because the person starts every adoption.
+
+- `adopt` writes and stores its receipt in one transaction. The same `request_id` returns the first receipt.
+- `read` answers every query in the order asked. Tell "not there" (`missing`) apart from "could not be read" (`unavailable`).
+- `revert` is optional. Compare `expected_revision` in the same transaction and refuse with a `conflict` when the content has changed since. Without `revert`, undoing the scene leaves the content and says so.
+
+The platform writes no adoption code for any plugin. When a scene also opens your plugin, it opens it first and then calls `adopt`.
+
 ### Stage data
 
 A stage's business data comes from queries the plugin itself declares. When it needs another plugin's content, the actual consumer gets it through a public read contract.
@@ -506,7 +525,7 @@ Declare the parameters of the first asset-list query in `stage_data.frame_assets
 
 Use `host.frameAssets.readBlock(target, signal)` to read a cross-page reference. The object query provides `body`, `source`, `time`, `empty` and an optional `original` (link and label) in `frame_reading`. An authorized page receives only these display fields. An artifact reference returns the translated type name, the version number and the visible content of the given `version_uuid`. An imported document returns `source_url` only when its source is a valid HTTP(S) address. Local paths, original files and private metadata are never sent with a reference.
 
-Draw it inside the frame with `renderFrameReading(block)` from `@molis-ai/molis-work-plugin-sdk/rich-text`; plain fields show as text. A rich body keeps only the content elements and links the SDK allows. When you show a source link yourself, `safeExternalHref(value)` from `@molis-ai/molis-work-plugin-sdk/ui` gives you the HTTP(S) address. When it returns `null`, show only the body. Opening a link still needs the person to act.
+Draw it inside the frame with `renderFrameReading(block)` from `@molis-ai/molis-work-plugin-sdk/rich-text`; plain fields show as text. A rich body keeps only the content elements and links the SDK allows. Draw your own Markdown with `renderRichText(value, options)` from the same entry instead of writing a parser: `as_written` keeps a person's angle brackets as typed, and `link(target, words)` lets a page that knows where its links lead, `[[target]]` included, draw them. When you show a source link yourself, `safeExternalHref(value)` from `@molis-ai/molis-work-plugin-sdk/ui` gives you the HTTP(S) address. When it returns `null`, show only the body. Opening a link still needs the person to act.
 
 The main area refreshes with `await host.view.readData({ input, signal })`; `input` passes only declared string parameters. Fields the address and the page share go in `stage_data.input`; fields only for paging or refreshing inside the frame go in `stage_data.read_input`, for example `["cursor"]`. Without `input`, a list refresh keeps the parameters the page opened with. Pass `input: {}` to clear them. With `stage_data.object_action` set, you can also pass `object: { id, surface }` to read a main-area object declared by this contribution. An object read carries only the `object_id` in the path and the parameters passed explicitly this time. Both reads return `UiPageData`, and the same frame draws them. When `host.onRefresh` notifies you, pass the event's `signal` to the query, and before drawing call `host.scope.assertCurrent(signal)` and confirm the current selection has not changed. Details: [the note example](../../examples/plugin-sample/client.mjs).
 
@@ -926,6 +945,10 @@ After the person connects an account, the plugin that provides the service can u
 This example adapts [Probe](../../examples/probe-plugin). Create an empty `probe` directory and save the three files below there. Use the [same product archive](#create-and-run) as the CLI. The navigator opens a stage showing the plugin name. Reading notes is a separate action. For your own plugin, replace the UUID, service ID and origin. The example address serves no data.
 
 `serviceAction` turns this read into a query, sets `scheduling: "concurrent"` and the action's `connections:use` permission, and adds an optional `account` selector to the input schema. Declare `connections:use` in the Manifest too. Keep the selector out of your own `input`. The Host uses it to choose the account and gives the handler a `request` function bound to that account.
+
+**What the connections page says of an account.** The line under a connected account is composed from the declarations, never from an action's name. A read that looks things up by the words or conditions its caller gives sets `finds: true`; the other verbs come from `effect` and from a declared `source`. `card.does` in `connection_services[]` names what, as short phrases that fit "reads and searches {things}", "asks before {writes}" and "can bring in {watches} by itself". Without a phrase the verb is still said, without its object.
+
+**Names of input fields.** A confirmation card shows each input field by name. Common names (`to`, `subject`, `repository` and the rest of `COMMON_ACTION_FIELD_KEYS`) already read in the person's language. Give any other field a `title_text` key from your own dictionary, with an English `title` beside it for where the dictionary cannot be read. Neither is sent to a model.
 
 `index.mjs`
 

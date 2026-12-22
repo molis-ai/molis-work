@@ -22,13 +22,13 @@ async function find(query: string, { request, cursor }: ServiceCall) {
 const search = serviceAction("github.issue.search", {
   title: "Search issues", description: "Search GitHub issues visible to the selected account.",
   title_text: { key: "github.issue.search" }, description_text: { key: "github.issue.description" },
-  account, effect: "read", input: searchInput, output: searchOutput,
+  account, effect: "read", finds: true, input: searchInput, output: searchOutput,
 }, ({ query }, call) => find(query + " is:issue", call));
 
 const pulls = serviceAction("github.pull.search", {
   title: "GitHub · Search pull requests", description: "Search GitHub pull requests visible to this account.",
   title_text: { key: "github.pull.search" }, description_text: { key: "github.pull.search.help" },
-  account, effect: "read", input: searchInput, output: searchOutput,
+  account, effect: "read", finds: true, input: searchInput, output: searchOutput,
 }, ({ query }, call) => find(query + " is:pr", call));
 
 const repo = { owner: segment, repository: segment };

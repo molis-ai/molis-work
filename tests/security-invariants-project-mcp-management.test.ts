@@ -13,7 +13,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
 const input = { label: "Original", expected_version: 0, enabled: true, transport: "http" as const,
-  timeout_ms: 5_000, endpoint: "https://mcp.example.test/", auth: { kind: "none" as const } };
+  connect_timeout_ms: 5_000, idle_timeout_ms: 5_000, endpoint: "https://mcp.example.test/", auth: { kind: "none" as const } };
 
 async function fixture(t: TestContext, configure?: (home: string) => Partial<PrologueNodeAdapterOptions>) {
   const home = await mkdtemp(join(tmpdir(), "project-mcp-owner-"));

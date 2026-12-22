@@ -5,23 +5,6 @@ import { definePlatformPrompt, internalPrompt } from "@molis-ai/molis-work-contr
 const promptBody = (id: string) => readFileSync(new URL(`../../prompts/${id}.md`, import.meta.url), "utf8").trimEnd();
 
 /** Prompts the Host itself sends outside any Plugin manifest. A leaf module: the register and the callers both import it. */
-/** Project onboarding reads imported materials in parts and proposes a project to continue from. */
-export const ONBOARDING_OWNER = "system:onboarding";
-
-export const ONBOARDING_NOTES = definePlatformPrompt({
-  owner_id: ONBOARDING_OWNER, prompt_id: "onboarding.notes", kind: "instruction", class: "editable", reply_language: "follow",
-  title: { key: "workbench.agent-onboarding-prompt.onboarding-notes.title" }, purpose: { key: "workbench.agent-onboarding-prompt.onboarding-notes.purpose" },
-  used_by: [{ key: "workbench.agent-onboarding-prompt.onboarding-notes.used-by-1" }],
-  body: promptBody("onboarding.notes"),
-});
-
-export const ONBOARDING_PROPOSAL = definePlatformPrompt({
-  owner_id: ONBOARDING_OWNER, prompt_id: "onboarding.proposal", kind: "instruction", class: "editable", reply_language: "follow",
-  title: { key: "workbench.agent-onboarding-prompt.onboarding-proposal.title" }, purpose: { key: "workbench.agent-onboarding-prompt.onboarding-proposal.purpose" },
-  used_by: [{ key: "workbench.agent-onboarding-prompt.onboarding-proposal.used-by-1" }],
-  body: promptBody("onboarding.proposal"),
-});
-
 /** Settings › 能力包 › 新建技能: one sentence becomes the form's fields for the person to change (batch 41, 定样 B). It only proposes. */
 export const SKILL_DRAFT = definePlatformPrompt({
   owner_id: "system:skills", prompt_id: "skills.draft", kind: "instruction", class: "editable", reply_language: "follow",
@@ -130,6 +113,14 @@ export const KNOWLEDGE_LOCATE = definePlatformPrompt({
   title: { key: "workbench.agent-knowledge-prompt.knowledge-locate.title" }, purpose: { key: "workbench.agent-knowledge-prompt.knowledge-locate.purpose" },
   used_by: [{ key: "workbench.agent-knowledge-prompt.knowledge-locate.used-by-1" }],
   body: promptBody("knowledge.locate"),
+});
+
+/** The person chose external sessions to review into a project: their decisions and next steps, each with the words it rests on. */
+export const SESSIONS_ORGANIZE = definePlatformPrompt({
+  owner_id: "system:sessions", prompt_id: "sessions.organize", kind: "instruction", class: "editable", reply_language: "follow",
+  title: { key: "workbench.agent-sessions-prompt.sessions-organize.title" }, purpose: { key: "workbench.agent-sessions-prompt.sessions-organize.purpose" },
+  used_by: [{ key: "workbench.agent-sessions-prompt.sessions-organize.used-by-1" }],
+  body: promptBody("sessions.organize"),
 });
 
 /** External sessions asks the model for non-binding project filing suggestions over directory groups (`sessions.attribution.suggest@1`). */

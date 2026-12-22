@@ -6,7 +6,7 @@ import type { BlueprintPartOrigin } from "@molis-ai/molis-work-contracts/modules
 import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterErrors, parseCharacterTools, type CharacterDefaultSelection, type CharacterDefaults, type CharacterRecord, type CharacterMemberEntry, type CharacterOriginalEntry,
   type CharacterRole, type CharacterRoleAvailability, type CharacterRoleCatalog, type CharacterRoleContent, type CharacterRoleReadQuery, type CharacterRoleReadResult, type CharacterRoleSection,
-  type CharacterTemplateAdoptionResult, type CharacterRoleSnapshot, type CharacterRoleResolution,
+  type CharacterTemplateAdoptionResult, type CharacterTemplateRevertInput, type CharacterTemplateRevertResult, type CharacterRoleSnapshot, type CharacterRoleResolution,
   type CharacterRoleRef, type CharacterSectionStatus, type CharacterTaskSelection, type CharacterTemplateAdoptionInput, type EffectiveCharacterSelection, type PersonalCharacterRef,
   type ProjectCharacterMemberRef, type ProjectCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
@@ -315,6 +315,36 @@ export class CharacterRoles {
     this.db.prepare("INSERT INTO character_adoptions (owner_actor_id, scope, request_id, request_digest, receipt, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(this.actorId, scope, input.request_id, digest, JSON.stringify(receipt), this.now());
     return receipt;
+  }
+
+  /** The role one adoption created here, or null when that request adopted nothing or only reused a role. */
+  createdBy(project: string | null, { adopt_request_id, layer }: CharacterTemplateRevertInput): { found: boolean; role: CharacterRoleRef | null } {
+    const row = layer === "project" && !project ? undefined : this.db.prepare("SELECT receipt FROM character_adoptions WHERE owner_actor_id = ? AND scope = ? AND request_id = ?")
+      .get(this.actorId, layer === "personal" ? "" : project, adopt_request_id) as { receipt: string } | undefined;
+    if (!row) return { found: false, role: null };
+    const { outcome, role } = JSON.parse(row.receipt) as CharacterTemplateAdoptionResult;
+    return { found: true, role: outcome === "created" ? role.current : null };
+  }
+
+  /**
+   * Takes back what one adoption created, in the caller's transaction. A role the person has edited, switched off, made a default or taken
+   * into another project is theirs by now and stays. Asked again after it is gone, the answer is the same.
+   */
+  revertAdoption(project: string | null, input: CharacterTemplateRevertInput, deleteOriginal: (characterId: string) => void): CharacterTemplateRevertResult {
+    const { found, role } = this.createdBy(project, input);
+    if (!role) return { outcome: found ? "kept" : "missing", role: null };
+    const characterId = role.kind === "personal" ? role.character_id : role.original.character_id;
+    const original = this.records.get(characterId), live = original !== null && original.state !== "tombstoned";
+    const member = role.kind === "project" ? readMemberRow(this.db, this.actorId, project!, role.member_id) : null;
+    const removed = { outcome: "removed", role } as const, defaults = this.defaults(project);
+    if (role.kind === "project" ? !member || member.state === "removed" : !live) return removed;
+    const picked = role.kind === "project" ? defaults.project?.kind === "project" && defaults.project.member_id === role.member_id : defaults.personal?.character_id === characterId;
+    const changed = live && (original.updated_at !== original.created_at || original.state !== "active")
+      || member !== null && (member.state !== "active" || SECTIONS.some(section => member.sections[section].mode === "override"));
+    if (picked || changed || role.kind === "personal" && this.memberUse().has(characterId)) return { outcome: "kept", role: null };
+    if (role.kind === "project") this.setMemberState(project!, role.member_id, "removed");
+    if (live && !this.memberUse().has(characterId)) deleteOriginal(characterId);
+    return removed;
   }
 
   /** Batch read of roles and adoption receipts, in the order asked; another project's or person's is `missing`. */

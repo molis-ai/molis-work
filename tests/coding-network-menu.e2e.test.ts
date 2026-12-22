@@ -113,5 +113,7 @@ test("115-2: the network menu switches a conversation and its project off, lists
     await page.wait(`${open} && !!document.querySelector('[data-agent-network-switch=project]')`);
     assert.equal(await page.evaluate(`(() => { const r = document.querySelector('${menu}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`), true);
     await shot("narrow");
+    // Taking the rule back stops the turns that used it, not what the page was reading: a command rule is no grant of the plugin's page.
+    assert.deepEqual(await page.evaluate("performance.getEntriesByType('resource').filter(entry => entry.responseStatus === 403).map(entry => entry.name.replace(location.origin, ''))"), []);
   } finally { await browser.close(); }
 });

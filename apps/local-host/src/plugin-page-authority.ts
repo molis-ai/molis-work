@@ -16,6 +16,7 @@ import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/pl
 import { homeConnectionSlot } from "./plugin-local-tools-service.js";
 import { pluginActivationOpen, pluginRouteMatcher, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { onHomePermissionRevoked } from "./permission-host.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import type { PageActionRequest } from "./plugin-actions-client.js";
@@ -280,7 +281,8 @@ function openPluginPages(home: string): { readonly pages: PluginPageAuthority; r
   // A plugin's grant to refresh its pages in a scope ends with any of its grants there (X1, C-09). It listens from the moment it is made, so
   // there is no page registry that a revocation does not reach.
   const stopRevocations = onHomePermissionRevoked(key, event => {
-    if (!event.subjectKey.startsWith("plugin:")) return;
+    // A lasting command allow is its AI turns' (`holdForRun` stops them); no page rests on it.
+    if (!event.subjectKey.startsWith("plugin:") || event.capability.startsWith(capability.exec(""))) return;
     pages.revokeRefresh(event.subjectKey.slice("plugin:".length), event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
   });
   return { pages, stopRevocations };

@@ -198,6 +198,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   const arrived = () => { acknowledge(); taken(); };
   (s.sendingSessions ??= new Set()).add(id);
   (s.composerSendingSessions ??= new Set()).add(id);
+  refs.draft.sending(id, input.request_id);
   controls(page);
   try {
     if (run) {

@@ -81,7 +81,16 @@ export interface Queued {
   operation: string;
   payload: string;
 }
+/** One message its author can still see, take back or delete: it waits for the connection, or the server refused it for good. */
+export interface WaitingMessage extends Queued {
+  /** The author's own words, exactly as written. */
+  text: string;
+  /** The status the server refused it with; 0 while it waits. */
+  refused: number;
+}
 
+// `cloud_im_outbox.held`: 0 waits to be sent, 1 is a draft kept from a discussion that closed, any other value is the status the
+// server refused the message with. Only 0 is ever sent.
 export const CLOUD_IM_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
@@ -233,6 +242,18 @@ export class CloudImCache {
         room: String(row.room), client: String(row.client), operation: String(row.operation), payload: String(row.payload),
       }));
   }
+  /** What did not reach the others, oldest first: still waiting, or refused for good. */
+  waiting(room: string) {
+    return this.db
+      .prepare("SELECT * FROM cloud_im_outbox WHERE room=? AND held<>1 ORDER BY rowid")
+      .all(room).map((row): WaitingMessage => ({
+        room: String(row.room), client: String(row.client), operation: String(row.operation), payload: String(row.payload),
+        text: String(row.own_body), refused: Number(row.held),
+      }));
+  }
+  refuse(room: string, client: string, status: number) {
+    this.db.prepare("UPDATE cloud_im_outbox SET held=? WHERE room=? AND client=? AND held=0").run(status, room, client);
+  }
   drafts(room: string) {
     return this.db
       .prepare("SELECT own_body FROM cloud_im_outbox WHERE room=? AND held=1 AND own_body<>'' ORDER BY rowid")
@@ -270,6 +291,10 @@ export function cloudImStatus(error: unknown) {
   return typeof upstream === "number" ? upstream : actionHttpStatus(error);
 }
 
+/** The service could not be reached or could not answer now; the same request may work later. */
+export const cloudImOffline = (err: unknown) =>
+  err instanceof TypeError || [429, 502, 503, 504].includes(cloudImStatus(err));
+
 type Page = { messages: CloudMessage[]; threads: CloudThread[]; afterSequence: number; lastSequence: number };
 
 export class CloudImClient {
@@ -302,6 +327,11 @@ export class CloudImClient {
     const current = this.cache(c => c.link(link.project));
     if (!current || current.revoked || current.room !== link.room || current.tenant !== link.tenant
       || this.teamId && (link.tenant !== this.teamId || link.remote !== link.project)) throw cloudImFailure(403);
+  }
+  /** The discussion is still open to this person here, whatever one refused request said. */
+  private linked(link: Binding): boolean {
+    const current = this.cache(c => c.link(link.project));
+    return !!current && !current.revoked && current.room === link.room;
   }
   fenceTenant(tenant: string) { this.tenantEpochs.set(tenant, (this.tenantEpochs.get(tenant) ?? 0) + 1); }
   private async request<T>(
@@ -347,7 +377,9 @@ export class CloudImClient {
       if (tenant && (failure?.error === "TEAM_MEMBERSHIP_REVOKED" || failure?.error === "TEAM_SEAT_REVOKED")) {
         revokeCachedTeamIm(this.home, tenant);
         if (tenant === this.teamId) this.onTeamRevoked?.();
-      } else if (link && res.status === 403 && (!this.teamId || body === undefined)) {
+      } else if (link && res.status === 403 && (body === undefined || !this.teamId && failure?.error === "FORBIDDEN")) {
+        // A read refused is access gone. So is a write the Worker answers FORBIDDEN (the author left the team, the share was
+        // withdrawn). Any other refused write, such as TENANT_DISABLED, leaves a discussion its owner may still read.
         this.cache(c => c.revoke(link.room));
         this.notifyChanged();
       }
@@ -443,9 +475,39 @@ export class CloudImClient {
     const previous = this.inflight.get(link.room);
     if (previous) await previous;
     await this.refresh(link);
-    const sent = this.cache(c => c.byClient(link.room, this.lease.userId, client));
-    if (!sent) throw cloudImFailure(503);
+    const { sent, refused } = this.cache(c => ({
+      sent: c.byClient(link.room, this.lease.userId, client),
+      refused: c.waiting(link.room).find(row => row.client === client)?.refused,
+    }));
+    if (!sent) throw cloudImFailure(refused || 503);
     return sent;
+  }
+  /**
+   * Takes a message its author no longer wants sent out of the queue, or answers the one that already went out. A send under way
+   * finishes first, and a send whose answer was lost shows in what arrived since. Offline that cannot be asked, so the message is given back.
+   */
+  async withdraw(link: Binding, client: string): Promise<{ withdrawn: WaitingMessage } | { sent: CloudMessage }> {
+    this.assertLink(link);
+    for (let asked = false; ;) {
+      const underway = this.inflight.get(link.room);
+      if (underway) await underway.catch(() => { /* Its own caller hears why. */ });
+      else if (asked) break;
+      else {
+        asked = true;
+        await this.pull(link).catch(err => { if (!cloudImOffline(err)) throw err; });
+      }
+    }
+    this.assertLink(link);
+    return this.cache(c => {
+      const withdrawn = c.waiting(link.room).find(row => row.client === client);
+      if (withdrawn) {
+        c.ack(link.room, client);
+        return { withdrawn };
+      }
+      const sent = c.byClient(link.room, this.lease.userId, client);
+      if (!sent) throw cloudImFailure(404);
+      return { sent };
+    });
   }
   async refresh(link: Binding, incomingOnly = false): Promise<void> {
     this.assertLink(link);
@@ -457,6 +519,7 @@ export class CloudImClient {
   }
   pull(link: Binding): Promise<void> { return this.refresh(link, true); }
   private async sync(link: Binding, incomingOnly: boolean) {
+    let refused = false;
     for (const row of incomingOnly || this.readOnly() ? [] : this.cache(c => c.pending(link.room))) {
       if (this.readOnly()) break;
       try {
@@ -474,10 +537,15 @@ export class CloudImClient {
         });
         this.notifyChanged();
       } catch (err) {
-        if (cloudImStatus(err) === 400 || this.teamId && cloudImStatus(err) === 403) this.cache(c => c.ack(link.room, row.client));
-        throw err;
+        const status = cloudImStatus(err);
+        if (status !== 400 && status !== 403 || !this.linked(link)) throw err;
+        // Refused for good, in a discussion that is still open: its author sees why, and the rest goes on.
+        this.cache(c => c.refuse(link.room, row.client, status));
+        refused = true;
+        this.notifyChanged();
       }
     }
+    if (refused && this.teamId) return; // In a team space every read asks for what is new itself.
     this.assertLink(link);
     let after = this.cache(c => c.link(link.project))!.cursor;
     while (!this.closed) {

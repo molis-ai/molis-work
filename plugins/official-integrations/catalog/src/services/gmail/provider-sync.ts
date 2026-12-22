@@ -9,7 +9,7 @@ import {
 } from "./history-cursor.js";
 import type { GmailFetch } from "./provider.js";
 import {
-  classifyGmailHttpBoundaryFailure, gmailSays, gmailScopeMatchesLabels, networkFailure, providerFailure, staleHistoryFailure,
+  classifyGmailHttpBoundaryFailure, gmailSays, gmailScopeMatchesLabels, networkFailure, providerFailure,
   type GmailScope,
 } from "./scope.js";
 
@@ -263,7 +263,7 @@ async function gmailGetJson(
   ctx: GmailFetchContext,
   url: string,
   stage: "profile" | "list" | "history" | "detail",
-  opts?: { checkRouteId?: string; skipStatuses?: readonly number[]; staleOn404?: boolean },
+  opts?: { checkRouteId?: string; skipStatuses?: readonly number[] },
 ): Promise<{ ok: true; json: Record<string, unknown> } | { ok: true; skipped: true } | ConnectorSyncFailure> {
   let res: Response;
   try { res = await ctx.fetchImpl(url, { headers: { Authorization: `Bearer ${ctx.token}` }, redirect: "error" }); }
@@ -275,7 +275,6 @@ async function gmailGetJson(
   if (opts?.skipStatuses?.includes(res.status)) return { ok: true, skipped: true };
   const boundaryFailure = await classifyGmailHttpBoundaryFailure(res, stage, ctx.nowMs);
   if (boundaryFailure) return boundaryFailure;
-  if (opts?.staleOn404 && res.status === 404) return staleHistoryFailure();
   if (!res.ok) return providerFailure(stage, { httpStatus: res.status, reason: "http" });
   let json: unknown;
   try { json = await res.json(); } catch { return providerFailure(stage, { reason: "malformed" }); }
@@ -349,9 +348,10 @@ export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailL
 
   for (let i = 0; i < GMAIL_HISTORY_PAGE_LIMIT; i += 1) {
     const url = buildHistoryListUrl({ startHistoryId: startCursor.historyId, pageToken, maxResults: HISTORY_PAGE_RESULTS, historyTypes: HISTORY_TYPES });
-    const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${url}`, "history", { staleOn404: true });
+    const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${url}`, "history", { skipStatuses: [404] });
     if (!result.ok) return result;
-    if ("skipped" in result) return providerFailure("history", { reason: "malformed" });
+    // Gmail no longer keeps the position: history cannot say what changed since it, so the whole range is read again, once.
+    if ("skipped" in result) return runFullSync(ctx);
     const decision = reduceGmailHistoryPage(state, {
       historyId: result.json.historyId, nextPageToken: result.json.nextPageToken, history: result.json.history,
     }, { at: nowIso(ctx.nowMs), scope: ctx.scope, accountEmail: profile.emailAddress });
@@ -372,7 +372,7 @@ export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailL
     const item = details.byId.get(id);
     if (item) items.push(item);
   }
-  return { ok: true, mode: "live", items, cursor: completed.candidateCursor };
+  return { ok: true, mode: "live", items, cursor: completed.candidateCursor, ...(completed.more ? { more: true } : {}) };
 }
 
 async function fetchDetails(opts: { ctx: GmailFetchContext; ids: string[]; accountEmail: string }): Promise<{ ok: true; byId: Map<string, IntegrationProviderItem>; raceSkipped: Set<string> } | ConnectorSyncFailure> {

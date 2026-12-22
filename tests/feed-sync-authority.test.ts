@@ -12,7 +12,7 @@ import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/pla
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedSourceHandlers, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedRouteHandlers, createFeedSourceHandlers, feedManifest, feedQueryActions, feedSourceActions, type FeedRouteHandlerPorts } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase, partitionPluginScope, runningPartitionPlatformServices, startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host";
 import { sourceContentReplicationDefinition } from '@molis-ai/molis-work-plugin-feed/store';
@@ -246,6 +246,9 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
       enabled = true; upstreamFails = false;
       if (mode === "paused") sources.setEnabled(source.source_id, true);
       await served.grant(mcpCaller.actor_id, PROJECT, [view]);
+      // The refused pull wrote nothing after its refusal, not even the end of its own run. It holds the source no more, so no reader is told it is still pulling.
+      const shown = await typedActionClient(host.actionClient(reference)).invoke(owner, feedQueryActions.snapshot, {});
+      assert.deepEqual(shown.runs.filter(run => run.phase === "running"), [], "a pull nobody is running does not read as running");
       const restored = await authorizeMcpActions(host, mcpCaller, reference);
       const restoredService = typedActionClient(restored.service);
       const recovered = await restoredService.invoke(restored.context, feedSourceActions.sync, input);
@@ -313,6 +316,52 @@ test("BFR-01 a binding for a different Feed source cannot authorize this source'
     await assert.rejects(sync.sync(source.source_id, { idempotencyKey: "unbound-record" }), code("feed.connector_failed"));
     assert.equal(asked, false);
   });
+});
+
+test("an account message that keeps failing to be read in is set aside, later ones arrive, and the person's retry reads it in", { timeout: 20_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "feed-set-aside-")), database = join(home, "project.sqlite");
+  seedDemoBoard(database);
+  const store = new LocalProjectDatabase(database);
+  let pulls = 0, broken = true;
+  const item = (externalId: string) => ({ externalId, title: externalId, summary: "Provider evidence", kind: "issue" as const, priority: "medium" as const, tags: ["github"], attention: false as const });
+  // The provider offers the message on every pull, with a newer one beside it.
+  const provider: IntegrationProviderPort = { type: "github", async health() { return { ok: true, status: "connected", message: "Fixture" }; },
+    async sync() { pulls++; return { ok: true, mode: "live", items: [item("unreadable"), item("later-" + pulls)], cursor: { pull: pulls } }; } };
+  const feed = createLocalFeedApplication(store.db), ingest = feed.ingestItem.bind(feed);
+  t.mock.method(feed, "ingestItem", (input: Parameters<typeof ingest>[0]) => {
+    if (broken && input.externalId.endsWith(":unreadable")) throw new Error("this message cannot be read in");
+    return ingest(input);
+  });
+  const connectorSync = createLocalFeedConnectorSync(store.db, DEMO_PROJECT_ID, home, () => provider, feed);
+  const sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
+  await startService(home, "github");
+  const account = withConnectorConnections(home, rows => rows.createToken({ serviceId: "github", displayName: "Fixture account", token: "fixture-account-token" }));
+  const source = feed.sources.upsert(accountSourceRecord("github", { status: "active" }));
+  bindLocalFeedSourceAccount(home, source, account.connection_id);
+  const actions = typedActionClient(new ActionService());
+  const dispose = actions.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: FEED_SOURCE_ACTIONS,
+    handlers: createFeedSourceHandlers(DEMO_PROJECT_ID, { feed: () => feed, sources: () => sources, connectorSync: () => connectorSync }) });
+  try {
+    const sync = () => actions.invoke(caller, feedSourceActions.sync, { source_id: source.source_id });
+    // The page's retry goes through Feed's route, which carries what was asked to the action.
+    const routes = createFeedRouteHandlers({ actions: { invoke: ((definition, input) => actions.invoke(caller, definition, input)) as FeedRouteHandlerPorts["actions"]["invoke"] } });
+    const retry = () => routes["feed.sources.action"]!({ params: { source_id: source.source_id, action: "sync" },
+      request: { method: "POST", pathname: "", query: new URLSearchParams(), body: { retry_set_aside: true } } });
+    const arrived = () => feed.snapshot(DEMO_PROJECT_ID).feed_items.filter(row => row.source_id === source.source_id).map(row => row.title).sort();
+    const setAside = () => feed.directory(DEMO_PROJECT_ID, { limit: 50, offset: 0 }).set_aside[source.source_id] ?? 0;
+    for (let attempt = 1; attempt <= 4; attempt++) await assert.rejects(sync(), code("feed.source_sync_interrupted"));
+    assert.equal(setAside(), 0);
+    assert.equal((await sync()).run.outcome, "completed", "the fifth failure sets the message aside and the pull goes on");
+    assert.equal(setAside(), 1);
+    assert.deepEqual(arrived(), ["later-5"]);
+    assert.equal(feed.sources.get(DEMO_PROJECT_ID, source.source_id).status, "active");
+    broken = false;
+    await sync();
+    assert.equal(setAside(), 1, "a pull does not try it again by itself");
+    await retry();
+    assert.equal(setAside(), 0);
+    assert.deepEqual(arrived(), ["later-5", "later-6", "later-7", "unreadable"]);
+  } finally { dispose(); store.close(); await rm(home, { recursive: true, force: true }); }
 });
 
 for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound", "revoked-provider-failure", "scheduled-revoked"] as const) {
@@ -391,6 +440,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       assert.deepEqual(bindings.at(-1), handed);
       assert.equal(signals.query.list(DEMO_PROJECT_ID, source.source_id).length, 1);
       assert.equal(snapshot().feed.feed_items.filter(item => item.source_id === source.source_id).length, 1);
+      assert.deepEqual(snapshot().feed.runs.filter(run => run.phase === "running"), [], "the run the refused pull could not end is settled by the next one");
       const recovered = feed.sources.get(DEMO_PROJECT_ID, source.source_id);
       assert.deepEqual(recovered.cursor, { position: "after-one" });
       assert.equal(recovered.credential_ref, null);

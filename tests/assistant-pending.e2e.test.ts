@@ -124,6 +124,35 @@ for (const fault of ["Request", "Response", "truncated JSON", "missing receipt",
   } finally { off(); await barrier.close(); }
 });
 
+for (const place of ["a new conversation", "a saved conversation"] as const) test(`a refused send displaced by newer words comes back exactly after a reload in ${place}`, { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const id = place === "a saved conversation" ? await seedWork(browser, "本周") : null;
+  const open = async () => { if (id) await openWork(browser, id); await browser.waitFor(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`); };
+  await open();
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+  try {
+    await putInput(browser, a); await browser.click(send);
+    const post = await barrier.next();
+    await putInput(browser, b);
+    await browser.command("Fetch.fulfillRequest", { requestId: post.requestId, responseCode: 400,
+      responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ code: "assistant.invalid", error: "Refused" })).toString("base64") }, browser.sessionId);
+    await browser.waitFor(`document.querySelector('${restore}')?.checkVisibility()`);
+  } finally { await barrier.close(); }
+  const reload = async () => { await browser.evaluate(flush); await browser.reloadPage(); await open(); await browser.waitFor(`document.querySelector('${restore}')?.checkVisibility()`); };
+  await reload();
+  assert.equal(await browser.evaluate(`${field}.value`), b);
+  await browser.click(restore);
+  assert.equal(await browser.evaluate(`${field}.value`), a, "the original words, exactly");
+  await reload();
+  assert.equal(await browser.evaluate(`${field}.value`), a, "taken back: these words are the draft now");
+  await browser.click(send);
+  await browser.waitFor(`${CURRENT_WORK} && ${idle} && ${field}.value === ""`);
+  const view = await waitWork(browser, await browser.evaluate<string>(CURRENT_WORK), one => one.work.state === "completed" && one.rounds.at(-1)?.text === a);
+  assert.deepEqual(view.work.held_drafts?.map(one => one.text), [b], "what was sent has left the store");
+  await browser.click(restore);
+  assert.equal(await browser.evaluate(`${field}.value`), b);
+});
+
 test("CUI-18: a missing draft acknowledgement keeps the edit without claiming that Send is pending", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const id = await seedWork(browser, "等待草稿");
@@ -200,6 +229,7 @@ test("CUI-18: a refresh restores the check for A and never posts or clears B", {
     await browser.reloadPage(); await openWork(browser, id);
     const notice = "[data-assistant-composer] [data-composer-notice]";
     await browser.waitFor(`document.querySelector('${notice}') && ${field}.value === ${JSON.stringify(b)}`);
+    await browser.waitFor(`document.querySelector('${restore}')`);
     const requests: string[] = [];
     await browser.command("Network.enable", {}, browser.sessionId);
     const off = browser.on("Network.requestWillBeSent", event => {
@@ -211,7 +241,8 @@ test("CUI-18: a refresh restores the check for A and never posts or clears B", {
       await browser.waitFor("!document.querySelector('[data-assistant-composer] .mw-composer__notice')");
       assert.deepEqual(requests, ["GET /projects/" + browser.projectId + "/api/assistant/requests/" + body.request_id]);
       assert.equal(await browser.evaluate(`${field}.value`), b);
-      const view = await waitWork(browser, id, v => v.work.state === "completed");
+      const view = await waitWork(browser, id, v => v.work.state === "completed" && !v.work.held_drafts);
+      assert.equal(await browser.evaluate(`!!document.querySelector('${restore}')`), false, "a delivered A is not offered again");
       assert.deepEqual(view.rounds.map(round => round.text), ["未核对的回执", a]);
       assert.equal(view.work.draft, b);
       assert.equal(browser.model!.requests.length, 2);

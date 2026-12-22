@@ -1,3 +1,4 @@
+import { spreadsheetCell } from "@molis-ai/molis-work-plugin-sdk";
 import { NO_FAVICON_LINK, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, safeJsonScriptLiteral as scriptJson, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn } from "./pagination.js";
 import { questionContent, type FormRecord, type FormSubmissionRecord } from "./contract.js";
@@ -143,9 +144,11 @@ export function formResultsTable(form: FormRecord, submissions: readonly FormSub
 /** Responses as a table a spreadsheet opens: one row per response, one column per question (UTF-8 with BOM for Excel). */
 export function formResultsCsv(form: FormRecord, submissions: readonly FormSubmissionRecord[]): string {
   const { header, rows } = formResultsTable(form, submissions);
-  // RFC 4180: a cell with a quote, comma or line break is quoted, so a multi-line answer keeps its line breaks. A cell that a spreadsheet
-  // would run as a formula gets a leading ' in the file only (CSV injection guard, C-05); the stored answer is unchanged.
-  const cell = (value: string) => /[",\r\n]/u.test(value) || /^[=+\-@\t\r]/u.test(value) ? '"' + (/^[=+\-@\t\r]/u.test(value) ? "'" : "") + value.replaceAll('"', '""') + '"' : value;
+  // RFC 4180: a cell with a quote, comma or line break is quoted, so a multi-line answer keeps its line breaks. The stored answer is unchanged.
+  const cell = (value: string) => {
+    const safe = spreadsheetCell(value);
+    return safe !== value || /[",\r\n]/u.test(value) ? '"' + safe.replaceAll('"', '""') + '"' : value;
+  };
   return "\ufeff" + [header, ...rows].map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 

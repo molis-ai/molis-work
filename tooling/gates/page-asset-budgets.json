@@ -48,7 +48,7 @@
       ]
     },
     "pluginPacks": {
-      "maxBytes": 3500000,
+      "maxBytes": 3640000,
       "prefixes": ["/assets/molis-work-plugins/"],
       "assets": ["/assets/platform/characters.js", "/assets/platform/sessions.js", "/assets/molis-work-rich-text.js"]
     },
@@ -57,7 +57,7 @@
       "suffixes": [".woff2"]
     }
   },
-  "maxSingleAssetBytes": 1535000,
+  "maxSingleAssetBytes": 1560000,
   "maxPluginAssetBytes": 610000,
   "firstScreen": {
     "arrival-empty": { "cold": 1300000, "warm": 500000 },

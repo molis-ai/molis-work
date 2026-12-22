@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { ComputerSettings } from "@molis-ai/molis-work-app-local-host";
+import { ComputerSettings, handleComputerHttp } from "@molis-ai/molis-work-app-local-host";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
+import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isHostSurfaceRefusal, type HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { helperTransport } from "./fixtures/surface-transport.js";
 import { desktopState, observeSurface, performSurface, surfaceTarget } from "./fixtures/surface-target.js";
@@ -21,7 +24,8 @@ function context() {
 async function fixture(t: TestContext, document?: (home: string) => string) {
   const f = await helperTransport(t), started = f.helper.ensure(); await f.connected; f.hello(); await started;
   const settings = new ComputerSettings(f.home); settings.setEnabled(true);
-  const records = new ComputerRecords(f.home), desk = new ComputerDesk({ helper: f.helper, settings, records });
+  const records = new ComputerRecords(f.home), revocations = new Set<(event: PermissionRevokedEvent) => void>();
+  const desk = new ComputerDesk({ helper: f.helper, settings, records, onRevoked: listener => { revocations.add(listener); return () => { revocations.delete(listener); }; } });
   const surface = desk.driver(); t.after(async () => { await surface.close(); desk.close(); });
   const app = desktopState({ bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 42, front_pid: 42, active: true, hidden: false,
     window: { title: "Original document", frame: [100, 100, 500, 400], window_id: 7, document: document?.(f.home) ?? "/private/Original.txt" }, windows: [] });
@@ -42,7 +46,7 @@ async function fixture(t: TestContext, document?: (home: string) => string) {
     await performSurface(surface, { what: "app", app: app.bundle_id }, original.control);
     const id = desk.state().record_id; assert.ok(id); return id;
   };
-  return { ...f, desk, records, surface, settings, app, open,
+  return { ...f, desk, revocations, records, surface, settings, app, open,
     inputs: () => f.frames.filter(frame => frame.op.startsWith("input.") || frame.op === "app.open" || frame.op === "file.give") };
 }
 
@@ -271,4 +275,68 @@ test("the native partial flag takes precedence over a generic presence refusal",
     held.reject("presence.unavailable", "availability changed", partial);
     await refused;
   }
+});
+
+test("a round the Host was closed on, or a process that went away under, ends its record as stopped, so its pictures go after the usual time", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), closing = context(), id = await f.open(closing);
+  await observeSurface(f.surface, "screenshot", closing.control);
+  const shot = f.records.get(id)!.steps.find(step => step.shot)!.shot!;
+  f.desk.close();
+  const closed = f.records.get(id)!;
+  assert.equal(closed.outcome, "stopped"); assert.ok(closed.ended_at);
+  await f.surface.release!(closing.control, "completed");
+  assert.deepEqual(f.records.get(id), closed, "the round letting go afterwards changes nothing");
+
+  // A crash leaves the record open; the Host that starts next ends it at its last step, not at the time it noticed.
+  const crashed = f.records.start({ session_id: "crashed", run_id: null, project_id: null, goal: "Edit" });
+  const file = join(f.home, "computer", "records", crashed.id, "record.json"), at = "2026-01-02T03:04:05.000Z";
+  f.records.step(crashed.id, { kind: "look", app: null, summary: "Looked" }, new Uint8Array([1]));
+  f.records.step(crashed.id, { kind: "refused", app: null, summary: "Refused" });
+  const open = JSON.parse(await readFile(file, "utf8")) as { steps: Array<Record<string, unknown>> };
+  await writeFile(file, JSON.stringify({ ...open, steps: open.steps.map(step => ({ ...step, at })) }));
+  assert.equal(f.records.sweep(Date.parse(at) + 365 * 86_400_000), 0, "a round that may still run keeps its pictures");
+  f.records.endInterrupted();
+  const ended = f.records.get(crashed.id)!;
+  assert.deepEqual([ended.outcome, ended.ended_at, ended.unfinished], ["stopped", at, [1]]);
+  assert.deepEqual(f.records.get(id), closed, "a record that had ended stays as it was");
+  assert.equal(f.records.sweep(Date.parse(at) + 31 * 86_400_000), 1);
+  assert.equal(f.records.shot(crashed.id, "001.png"), null);
+  assert.ok(f.records.shot(id, shot), "the round closed today keeps its own for its own time");
+});
+
+for (const withdrawal of ["switch", "grant"] as const) test(`turning computer use off by its ${withdrawal} while no round holds the computer leaves nothing to hand back`, { timeout: 15_000 }, async t => {
+  const f = await fixture(t), first = context(), second = context();
+  const server = createServer((request, response) => { void handleComputerHttp(request, response, new URL(request.url!, "http://127.0.0.1"),
+    { settings: f.settings, helper: f.helper, desk: f.desk, records: f.records, shelf: () => { throw new Error("not used"); }, endRound: async () => {} }); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve)); t.after(() => { server.close(); });
+  const off = async () => {
+    if (withdrawal === "grant") {
+      f.settings.setEnabled(false);
+      for (const listener of f.revocations) listener({ capability: capability.operateComputer, subjectKey: "assistant", scopeKey: "home", grantId: "grant" });
+      return;
+    }
+    const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/computer/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: false }) });
+    assert.deepEqual([response.status, await response.json()], [200, { enabled: false }]);
+  };
+  await off();
+  assert.equal(f.desk.state().control.mode, "idle");
+  await assert.rejects(f.open(first), error => isHostSurfaceRefusal(error) && error.refusal === "driver-unavailable", "off is still refused");
+  f.settings.setEnabled(true);
+  await f.open(first);
+  assert.equal(f.desk.state().control.mode, "assistant", "the next round simply starts");
+
+  // With a round on the computer it stops at once and waits for the person (C-07, C-09).
+  await off();
+  assert.notEqual(f.desk.state().control.mode, "assistant");
+  f.settings.setEnabled(true);
+  await assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, first.control), error => isHostSurfaceRefusal(error) && error.refusal === "person-present");
+  await f.surface.release!(first.control, "stopped");
+  await assert.rejects(f.open(second), error => isHostSurfaceRefusal(error) && error.refusal === "person-present");
+  f.desk.handBack();
+  await f.open(second);
+
+  // The person's own emergency stop waits for them even when nothing runs (C-07).
+  await f.surface.release!(second.control, "completed");
+  f.desk.panicStop();
+  await assert.rejects(f.open(context()), error => isHostSurfaceRefusal(error) && error.refusal === "person-present");
 });

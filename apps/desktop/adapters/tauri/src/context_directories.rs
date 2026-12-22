@@ -451,51 +451,39 @@ fn stage_on_host(
     use crate::context_directory_files::{stream_one, ChunkedSink, StreamFailure};
     use std::io::Write;
     let unreachable = || text(words::FOLDERS_CANT_REACH_MOLIS_WORK_SERVICE).to_string();
-    let token = crate::web_identity::control_token()?;
     let mut target = Url::parse(&format!(
         "{}/api/onboarding/context/{journey}/files",
         crate::host_port::origin()
     ))
     .map_err(|_| text(words::FOLDERS_SETUP_SESSION_ISNT_VALID_REFRESH))?;
     target.query_pairs_mut().append_pair("path", &expected.path);
-    let mut stream = loopback_http::open(
-        crate::host_port::address(),
-        &token,
-        std::time::Duration::from_millis(800),
-    )
-    .map_err(|failure| match failure {
-        loopback_http::Failure::Refused(message) => message,
-        _ => unreachable(),
-    })?;
-    let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(120)));
-    let key = format!(
-        "context-directory-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|value| value.as_nanos())
-            .unwrap_or(0)
-    );
     let request_target = format!("{}?{}", target.path(), target.query().unwrap_or(""));
-    let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
     // Use chunked transfer so the terminating zero-length chunk is sent only after `after.metadata()`
     // confirms the file did not change mid-read; dropping early makes the Host discard the staging file.
-    let head = loopback_http::Head {
+    let call = loopback_http::ShellCall {
         method: "POST",
         target: &request_target,
-        host: &host,
-        origin: &origin,
         content_type: Some("application/octet-stream"),
         content_length: None,
-        headers: &[
-            ("transfer-encoding", "chunked"),
-            ("x-molis-work-control-token", token.as_str()),
-            ("x-molis-work-idempotency-key", key.as_str()),
-        ],
+        headers: &[("transfer-encoding", "chunked")],
     };
-    let wire = head.wire().map_err(|_| unreachable())?;
-    stream
-        .write_all(wire.as_bytes())
-        .map_err(|_| unreachable())?;
+    let mut stream = loopback_http::shell_call(&call, |control, head| {
+        let mut stream = loopback_http::open(
+            crate::host_port::address(),
+            control,
+            std::time::Duration::from_millis(800),
+        )
+        .map_err(|failure| match failure {
+            loopback_http::Failure::Refused(message) => message,
+            _ => unreachable(),
+        })?;
+        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(120)));
+        let wire = head.wire().map_err(|_| unreachable())?;
+        stream
+            .write_all(wire.as_bytes())
+            .map_err(|_| unreachable())?;
+        Ok(stream)
+    })?;
     let mut chunked = ChunkedSink::new(&mut stream);
     match stream_one(directory, expected, &mut chunked) {
         Ok(()) => {

@@ -124,6 +124,73 @@ test("S-team-discussion a send the Worker refuses at commit after the author lef
   }
 });
 
+// `server/src/im/access.rs`: a disabled team refuses every write with TENANT_DISABLED while its owner and administrators still read.
+test("S-team-discussion a disabled team refuses its owner's writes, and the discussion they may still read stays; a refused read ends it at once", async (t) => {
+  const originalLocal = process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_LOCAL = "1";
+  t.after(() => {
+    if (originalLocal === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL;
+    else process.env.MOLIS_WORK_SYNC_LOCAL = originalLocal;
+  });
+  const runtime = await serveHomeRuntime(t, {}, { cloudImLease: {
+    userId: "owner", authOrigin: "https://auth.invalid", applicationId: "work",
+    signal: new AbortController().signal,
+    assertCurrent() {},
+    async accessToken() { return "fixture-account"; },
+  } });
+  const project = await runtime.project("Disabled team");
+  const base = "/projects/" + project.project_id + "/api/cloud-im";
+  const room = { id: "room-off", projectId: "remote-off", tenantId: "team", title: "Disabled team", lastSequence: 1 };
+  const message = (sequence: number, body: string) => ({ id: "m-" + sequence, roomId: room.id, threadId: null, body, sequence, createdAt: 1700000000,
+    authorUserId: "peer", authorDisplayName: "Peer", quoteId: null, sharedMessageId: null, clientId: "c-" + sequence });
+  let offline = false, withdrawn = false;
+  const originalFetch = globalThis.fetch;
+  const writes: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+    if (typeof input !== "string" || !input.startsWith("http://127.0.0.1:8788/")) return originalFetch(input, init);
+    const { pathname } = new URL(input);
+    switch (pathname) {
+      case "/v1/im/shares": return Response.json({ projectId: room.projectId });
+      case "/v1/im/rooms/ensure": return Response.json(room);
+      case "/v1/im/rooms/room-off/bootstrap": return Response.json({ room, threads: [], messages: [message(1, "first")], reads: [] });
+      case "/v1/im/rooms/room-off/changes":
+        if (withdrawn) return Response.json({ error: "FORBIDDEN" }, { status: 403 });
+        return Response.json({ afterSequence: 2, lastSequence: 2, threads: [], messages: [message(2, "still readable")] });
+      case "/v1/im/rooms/room-off/messages": case "/v1/im/rooms/room-off/read":
+        writes.push(pathname.split("/").at(-1)!);
+        if (offline) throw new TypeError("Offline");
+        return Response.json({ error: "TENANT_DISABLED" }, { status: 403 });
+      default: throw new Error("Unexpected Worker path " + pathname);
+    }
+  });
+  assert.equal((await runtime.request(base + "/publish", { method: "POST", body: { tenantId: "team" } })).status, 200);
+  const at = base + "/rooms/room-off";
+  const shown = async () => (await (await runtime.request(at + "/messages")).json() as { messages: Array<{ body: string }> }).messages.map(row => row.body);
+  const linked = async () => { const state = await (await runtime.request(base + "/state")).json() as { linked: boolean; revoked: boolean }; return [state.linked, state.revoked]; };
+
+  // Reading to the end marks the room read by itself: that refused write is reported and nothing more.
+  assert.equal((await runtime.request(at + "/read", { method: "POST", body: { message_id: "m-1" } })).status, 403);
+  assert.deepEqual(await linked(), [true, false]);
+  assert.deepEqual(await shown(), ["first"]);
+
+  // A message kept from an offline moment is refused too: the person hears it when they send, and the discussion still opens and moves on.
+  offline = true;
+  assert.equal((await runtime.request(at + "/messages", { method: "POST", body: { client_id: "kept", body: "my words" } })).status, 503);
+  offline = false;
+  assert.equal((await runtime.request(at + "/messages", { method: "POST", body: { client_id: "second", body: "again" } })).status, 403);
+  assert.equal((await runtime.request(base + "/session")).status, 200);
+  assert.equal((await runtime.request(at + "/refresh", { method: "POST", body: {} })).status, 200);
+  assert.deepEqual(await shown(), ["first", "still readable"]);
+  assert.deepEqual(await linked(), [true, false]);
+  assert.deepEqual([...new Set(writes)].sort(), ["messages", "read"]);
+
+  withdrawn = true;
+  assert.equal((await runtime.request(at + "/refresh", { method: "POST", body: {} })).status, 403);
+  assert.deepEqual(await linked(), [false, true], "a refused read is access gone");
+  const state = await (await runtime.request(base + "/state")).json() as { drafts: string[] };
+  assert.deepEqual(state.drafts, ["my words", "again"], "their own unsent words stay with them");
+});
+
 test("P1-11 / localhost-02 cloud-im retires per-room SSE/polling and publishes room changes on /api/events (`cloud-im` topic)", async (t) => {
   const originalLocal = process.env.MOLIS_WORK_SYNC_LOCAL;
   process.env.MOLIS_WORK_SYNC_LOCAL = "1";

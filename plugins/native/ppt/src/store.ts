@@ -54,6 +54,9 @@ export const updateInput = object({ ...identity, read_version: version, edited: 
   slides: { ...array(object(slideFields, [])), minItems: 1 } }, ["id"]);
 export type PptUpdate = InferActionInput<typeof updateInput>;
 
+/** Longer than the page offers to undo a removal. */
+const REMOVED_SLIDE_KEPT_MS = 10 * 60_000;
+
 /** The PPT baseline defines the schema for new stores and the expected version and column order for existing stores. */
 const PPT_SCHEMA = `
   CREATE TABLE presentations (
@@ -75,6 +78,15 @@ const PPT_SCHEMA = `
     media_type TEXT NOT NULL,
     data TEXT NOT NULL,
     PRIMARY KEY (presentation_id, id)
+  );
+  CREATE TABLE presentation_removed_slides (
+    presentation_id TEXT NOT NULL,
+    slide_id TEXT NOT NULL,
+    slide_json TEXT NOT NULL,
+    media_type TEXT,
+    data TEXT,
+    removed_at INTEGER NOT NULL,
+    PRIMARY KEY (presentation_id, slide_id)
   );
   CREATE TABLE presentation_copies (request_id TEXT PRIMARY KEY, version_uuid TEXT, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
@@ -219,6 +231,11 @@ export class PptStore {
 
   private updated(id: string, patch: DeepReadonly<Omit<PptUpdate, "id">>): PptRecord {
     const current = this.get(id);
+    this.db.run("DELETE FROM presentation_removed_slides WHERE removed_at < ?", [Date.now() - REMOVED_SLIDE_KEPT_MS]);
+    const back = new Map((patch.slides ?? []).flatMap(slide => {
+      const removed = slide.id && !current.slides.some(own => own.id === slide.id) ? this.removedSlide(id, slide.id) : undefined;
+      return removed ? [[removed.slide.id, removed] as const] : [];
+    }));
     const version = current.version + 1;
     const colorOf = (next: string | undefined, prev: string) => next !== undefined ? checkedColor(next).toLowerCase() : prev;
     const next: PptRecord = {
@@ -227,7 +244,7 @@ export class PptStore {
       color_primary: colorOf(patch.color_primary, current.color_primary),
       color_background: colorOf(patch.color_background, current.color_background),
       color_text: colorOf(patch.color_text, current.color_text),
-      slides: patch.slides !== undefined ? mergeSlides(current.slides, patch.slides, patch.read_version, patch.edited, version) : current.slides,
+      slides: patch.slides !== undefined ? mergeSlides(current.slides, patch.slides, patch.read_version, patch.edited, version, [...back.values()].map(({ slide }) => slide)) : current.slides,
       updated_at: new Date().toISOString(),
       version,
     };
@@ -239,8 +256,28 @@ export class PptStore {
         return slide.id === old.id && slide.copy_of === old.copy_of && slide.order === old.order && sameSlide(slide, old);
       });
     if (unchanged) return current;
+    for (const slide of current.slides) if ((slide.image || slide.chart) && !next.slides.some(kept => kept.id === slide.id)) this.keepRemoved(id, slide);
+    for (const slide of next.slides) {
+      const picture = back.get(slide.id)?.picture;
+      if (picture && slide.image?.id === picture.id) this.keepPicture(id, picture.id, picture);
+      if (back.has(slide.id)) this.db.run("DELETE FROM presentation_removed_slides WHERE presentation_id = ? AND slide_id = ?", [id, slide.id]);
+    }
     this.write(next, false, current.version);
     return next;
+  }
+
+  /** What a removed slide showed stays for as long as the page offers to undo that, because a save never carries it (`keptVisuals`). */
+  private keepRemoved(id: string, slide: PptSlide): void {
+    const picture = slide.image && this.picture(id, slide.image.id);
+    this.db.run("INSERT OR REPLACE INTO presentation_removed_slides (presentation_id, slide_id, slide_json, media_type, data, removed_at) VALUES (?, ?, ?, ?, ?, ?)",
+      [id, slide.id, JSON.stringify(slide), picture?.media_type ?? null, picture?.data ?? null, Date.now()]);
+  }
+
+  private removedSlide(id: string, slideId: string): { readonly slide: PptSlide; readonly picture?: PptPicture & { readonly id: string } } | undefined {
+    const row = this.db.get("SELECT slide_json, media_type, data FROM presentation_removed_slides WHERE presentation_id = ? AND slide_id = ?", [id, slideId]);
+    if (!row) return undefined;
+    const slide = JSON.parse(String(row.slide_json)) as PptSlide;
+    return { slide, ...(slide.image && row.data !== null ? { picture: { id: slide.image.id, media_type: row.media_type as PptPicture["media_type"], data: String(row.data) } } : {}) };
   }
 
   /** Puts a new picture on one slide in place of the one it has. */
@@ -287,8 +324,9 @@ export class PptStore {
     return this.db.all("SELECT id, media_type, data FROM presentation_pictures WHERE presentation_id = ? ORDER BY id", [id]) as unknown as (PptPicture & { id: string })[];
   }
 
+  /** Two copies of one slide share a picture, so it may be here already. */
   private keepPicture(deck: string, id: string, { media_type, data }: PptPicture): void {
-    this.db.run("INSERT INTO presentation_pictures (presentation_id, id, media_type, data) VALUES (?, ?, ?, ?)", [deck, id, media_type, data]);
+    this.db.run("INSERT OR IGNORE INTO presentation_pictures (presentation_id, id, media_type, data) VALUES (?, ?, ?, ?)", [deck, id, media_type, data]);
   }
 
   /** The deck as it stands on its own, its pictures in it: what is fixed, copied, compared and exported. */
@@ -298,6 +336,7 @@ export class PptStore {
 
   private remove(id: string): boolean {
     this.db.run("DELETE FROM presentation_pictures WHERE presentation_id = ?", [id]);
+    this.db.run("DELETE FROM presentation_removed_slides WHERE presentation_id = ?", [id]);
     return this.db.run("DELETE FROM presentations WHERE id = ?", [id]).changes === 1;
   }
 
@@ -422,12 +461,15 @@ function sameSlide(a: PptSlide, b: PptSlide): boolean {
 
 /**
  * A saved slide list on the latest record (decision 70): what another writer added or changed after the read stays, a
- * slide both changed is kept twice (the person's, then the other as a marked copy), and every slide is stamped.
+ * slide both changed is kept twice (the person's, then the other as a marked copy), and every slide is stamped. `back` are slides
+ * removed a moment ago that the list has again.
  */
-function mergeSlides(current: readonly PptSlide[], input: readonly PptSlideInput[], readVersion: number | undefined, edited: readonly string[] | undefined, version: number): PptSlide[] {
+function mergeSlides(current: readonly PptSlide[], input: readonly PptSlideInput[], readVersion: number | undefined, edited: readonly string[] | undefined, version: number,
+  back: readonly PptSlide[]): PptSlide[] {
   const prior = new Map(current.map(slide => [slide.id, slide]));
-  const images = new Map(current.flatMap(({ image }) => image ? [[image.id, image]] : []));
-  const body = normalizeSlides(input, slide => keptVisuals(slide, slide.id ? prior.get(slide.id) : undefined, images)).map(({ copy_of: _copy, ...slide }) => {
+  const shown = new Map([...back, ...current].map(slide => [slide.id, slide]));
+  const images = new Map([...back, ...current].flatMap(({ image }) => image ? [[image.id, image]] : []));
+  const body = normalizeSlides(input, slide => keptVisuals(slide, slide.id ? shown.get(slide.id) : undefined, images)).map(({ copy_of: _copy, ...slide }) => {
     const old = prior.get(slide.id);
     return old?.copy_of && sameSlide(old, slide) ? { ...slide, copy_of: old.copy_of } : slide;
   });

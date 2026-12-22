@@ -68,6 +68,9 @@ export function presentComputerRecord(record: ComputerRecord) {
   return { ...record, steps, unfinished: record.unfinished.map(index => steps[index]!.summary) };
 }
 
+const unfinishedSteps = (record: ComputerRecord): number[] =>
+  record.steps.flatMap((step, index) => step.kind === "refused" || step.kind === "failed" || step.kind === "declined" ? [index] : []);
+
 export class ComputerRecords {
   private readonly root: string;
 
@@ -127,11 +130,27 @@ export class ComputerRecords {
     return this.save({ ...record, steps: [...record.steps, next] });
   }
 
-  finish(id: string, input: { readonly outcome: "completed" | "failed" | "stopped"; readonly unfinished: readonly number[] }): ComputerRecord | null {
+  finish(id: string, input: { readonly outcome: "completed" | "failed" | "stopped"; readonly unfinished: readonly number[]; readonly ended_at?: string }): ComputerRecord | null {
     const record = this.get(id);
     if (!record || record.ended_at) return record;
-    return this.save({ ...record, ended_at: new Date().toISOString(), outcome: input.outcome,
+    return this.save({ ...record, ended_at: input.ended_at ?? new Date().toISOString(), outcome: input.outcome,
       unfinished: [...input.unfinished] });
+  }
+
+  /** Ends the record of a round that is over; the steps that were refused, failed or declined are what it left undone. */
+  settle(id: string, outcome: "completed" | "failed" | "stopped"): void {
+    const record = this.get(id);
+    if (record) this.finish(id, { outcome, unfinished: unfinishedSteps(record) });
+  }
+
+  /**
+   * The records a process that went away left open end as stopped, at the last step they have, so their pictures are kept the same time
+   * as any other's. Only the Host that is starting calls this: no round can hold the computer yet.
+   */
+  endInterrupted(): void {
+    for (const record of this.list()) {
+      if (!record.ended_at) this.finish(record.id, { outcome: "stopped", unfinished: unfinishedSteps(record), ended_at: record.steps.at(-1)?.at ?? record.started_at });
+    }
   }
 
   /** The bytes of one screenshot of a record; null when it is gone (deleted, or past the retention period). */

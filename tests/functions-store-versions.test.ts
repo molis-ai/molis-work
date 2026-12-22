@@ -185,6 +185,62 @@ test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remo
   assert.equal((dbB.prepare("SELECT COUNT(*) AS n FROM personal_judgment_rules_replica_extras").get() as { n: number }).n, 0);
 });
 
+/** Two devices of one person, and what each uploads arriving at the other. */
+async function pair(t: TestContext, name: string) {
+  const devices = await Promise.all(["a", "b"].map(async side => {
+    const { store, home } = await fixture(t, `${name}-${side}`), db = new DatabaseSync(homeSqlitePath(home, FUNCTIONS_HOME_TABLES.block));
+    t.after(() => db.close());
+    return { store, replica: judgmentConfigReplica(db, "space-1", () => {}) };
+  }));
+  const [a, b] = devices as [(typeof devices)[number], (typeof devices)[number]];
+  let revision = 0;
+  const send = (from: typeof a, to: typeof a) => {
+    for (let change = from.replica.next(); change; change = from.replica.next()) {
+      to.replica.receive({ ...change, revision: ++revision });
+      from.replica.acknowledge(change.key, change.operationId, revision);
+    }
+  };
+  return { a, b, send };
+}
+
+test("two devices that each make a rule named in Chinese keep both", async t => {
+  const { a, b, send } = await pair(t, "chinese");
+  const made = [a.store.create({ name: "判断要不要留" }).id, b.store.create({ name: "整理收件" }).id];
+  send(a, b); send(b, a);
+  for (const { store } of [a, b]) assert.deepEqual(made.map(id => store.get(id).name), ["判断要不要留", "整理收件"]);
+});
+
+test("a key both devices already use never costs the other device its rule: keeping this side leaves the other rule out here, and it can come in later", async t => {
+  const { a, b, send } = await pair(t, "same-key");
+  const theirs = a.store.create({ name: "Theirs", function_key: "keep_note" }), mine = b.store.create({ name: "Mine", function_key: "keep_note" });
+  send(a, b);
+  assert.deepEqual(b.replica.conflicts(), [{ key: theirs.id, reason: "functions.key_conflict", waiting: false }]);
+  const seen = b.replica.inspectConflict!(theirs.id)!;
+  assert.equal(seen.local, null);
+  b.replica.resolve(theirs.id, "local", seen.revision, seen.state);
+  assert.deepEqual(b.replica.counts(), { pending: 1, conflicts: 0 }, "only this device's own rule is waiting to be sent");
+  assert.equal(b.replica.next()!.key, mine.id);
+
+  // The other rule stays among the kept versions: putting back "nothing here" sends nothing either, and it comes in once the key is free.
+  const kept = b.replica.recoveries!().find(row => row.key === theirs.id)!;
+  b.replica.restoreRecovery!(kept.id, "local", kept.revision);
+  assert.equal(b.replica.next({ excludeKeys: [mine.id] }), null);
+  b.store.update(mine.id, { function_key: "keep_note_here" });
+  b.replica.restoreRecovery!(kept.id, "remote", kept.revision);
+  assert.equal(b.store.get(theirs.id).name, "Theirs");
+});
+
+test("a rule this person deleted here, and another device changed, is still deleted there when the person keeps this device's side", async t => {
+  const { a, b, send } = await pair(t, "deleted"), rule = a.store.create({ name: "Shared" });
+  send(a, b);
+  a.store.update(rule.id, { name: "Changed there" });
+  b.store.delete(rule.id);
+  send(a, b);
+  b.replica.resolve(rule.id, "local");
+  const deletion = b.replica.next()!;
+  assert.deepEqual([deletion.key, deletion.base, deletion.value], [rule.id, 2, null]);
+});
+
 test("untitled scores retain their default endpoints and distinguish person-authored labels", async t => {
   const { store } = await fixture(t, "score-endpoints");
   const score = store.create({ primitive: "score" });

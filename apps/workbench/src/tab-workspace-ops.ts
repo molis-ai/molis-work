@@ -393,49 +393,85 @@ export function withLayout(base) {
   return { ...base, create: () => ({ ...base.create(), solo: null }), locate, movable, moveToSide, moveToMain, toggleSolo, settleSolo, mergePanes, splitBeside, splitDirection, turnSplit, paneNumber };
 }
 
-/** Saved tabs use only the fields written by this workspace; a plugin's page is its plugin tab, shown through pane.viewPlugin.
- * Only the shape is checked (口径 4): a plugin id is a value, so a tab of a plugin this build and Home no longer know (one
- * uninstalled from Home) is read as it is and drawn removed, never a reason to start the whole layout again. */
-export function isCurrentTabWorkspace(value) {
-  if (!value || !Array.isArray(value.panes) || !value.panes.length || typeof value.focusedPaneId !== "string") return false;
-  if (!Object.keys(value).every(key => ["panes", "layout", "focusedPaneId", "exclusive", "side", "solo"].includes(key))) return false;
-  if (value.exclusive !== null && typeof value.exclusive !== "string") return false;
-  // 独看 (口径 2) is part of the shape too: a layout saved without it, or with a home tab (口径 3), is started again (口径 4).
-  const solo = value.solo;
-  if (solo !== null && !(solo && typeof solo.paneId === "string" && typeof solo.side === "boolean" && Object.keys(solo).length === 2)) return false;
-  // The right side is part of the shape too: a layout saved with another one is started again.
-  const side = value.side;
-  if (!side || side.id !== "side" || !Array.isArray(side.blocks) || !Array.isArray(side.recent) || typeof side.open !== "boolean") return false;
-  if (side.width !== null && !Number.isFinite(side.width)) return false;
-  if (!Object.keys(side).every(key => ["id", "blocks", "recent", "open", "width"].includes(key))) return false;
-  if (!side.recent.every(id => typeof id === "string") || new Set(side.blocks.map(block => block?.itemId)).size !== side.blocks.length) return false;
-  if (!side.blocks.every(block => block && typeof block.id === "string" && typeof block.itemId === "string" && typeof block.title === "string" && typeof block.plugin === "string"
-    && (block.folded === undefined || block.folded === true)
-    && (block.kind === "side" && Object.keys(block).every(key => ["id", "kind", "plugin", "itemId", "title", "folded"].includes(key))
-      || block.kind === "pane" && block.itemId.startsWith("pane:") && (block.item === undefined || typeof block.item === "string") && (block.view === undefined || typeof block.view === "string")
-        && Object.keys(block).every(key => ["id", "kind", "plugin", "itemId", "title", "folded", "item", "view"].includes(key))))) return false;
-  const layout = value.layout;
-  if (!layout || !["row", "column"].includes(layout.direction) || !Array.isArray(layout.sizes)) return false;
-  if (!Object.keys(layout).every(key => ["direction", "sizes", "tree"].includes(key))) return false;
-  return value.panes.every(pane => {
-    if (!pane || typeof pane.id !== "string" || !Array.isArray(pane.tabs) || !Array.isArray(pane.groups)) return false;
-    const heads = pane.tabs.filter(tab => tab?.kind === "plugin").map(tab => tab.plugin);
-    if (new Set(heads).size !== heads.length) return false;
-    if (!Object.keys(pane).every(key => ["id", "tabs", "activeTabId", "groups", "viewPlugin"].includes(key))) return false;
-    if (pane.activeTabId !== null && typeof pane.activeTabId !== "string") return false;
-    if (pane.viewPlugin !== null && (typeof pane.viewPlugin !== "string" || pane.viewPlugin === "")) return false;
-    return pane.tabs.every(tab => tab && typeof tab.id === "string" && typeof tab.title === "string"
-      && typeof tab.plugin === "string"
-      && (tab.kind === "system" && tab.plugin === "" && typeof tab.owner === "string" && tab.owner !== "" && typeof tab.itemId === "string" && tab.itemId !== ""
-        || tab.plugin !== "" && (tab.kind === "item" && typeof tab.itemId === "string" || tab.kind === "plugin" && tab.plugin !== "home"))
-      && (tab.collapsed === undefined || tab.kind === "plugin" && tab.collapsed === true)
-      && (tab.pinned === undefined || typeof tab.pinned === "boolean") && (tab.groupId === undefined || typeof tab.groupId === "string")
-      && (tab.view === undefined || typeof tab.view === "string")
-      && Object.keys(tab).every(key => (tab.kind === "system"
-        ? ["id", "plugin", "kind", "owner", "itemId", "title", "pinned", "groupId"]
-        : ["id", "plugin", "kind", "itemId", "title", "pinned", "groupId", "view", "collapsed"]).includes(key)))
-      && pane.groups.every(group => group && typeof group.id === "string" && typeof group.title === "string"
-        && typeof group.color === "string" && typeof group.collapsed === "boolean"
-        && Object.keys(group).every(key => ["id", "title", "color", "collapsed"].includes(key)));
-  });
+/* A saved layout read back, level by level. */
+
+const text = (value) => typeof value === "string";
+const filled = (value) => text(value) && value !== "";
+/** Every one read, or null when one cannot be. */
+const readAll = (list, read) => {
+  const found = Array.isArray(list) ? list.map(read) : [null];
+  return found.includes(null) ? null : found;
+};
+
+function readTab(tab) {
+  if (!tab || !text(tab.id) || !text(tab.title)) return null;
+  const { id, plugin, kind, owner, itemId, title } = tab;
+  const placed = { ...(typeof tab.pinned === "boolean" ? { pinned: tab.pinned } : {}), ...(text(tab.groupId) ? { groupId: tab.groupId } : {}) };
+  if (kind === "system") return plugin === "" && filled(owner) && filled(itemId) ? { id, kind, owner, plugin, itemId, title, ...placed } : null;
+  if (!filled(plugin)) return null;
+  if (text(tab.view)) placed.view = tab.view;
+  if (kind === "item") return text(itemId) ? { id, plugin, kind, itemId, title, ...placed } : null;
+  // The project home is not a tab (口径 3).
+  if (kind !== "plugin" || plugin === "home") return null;
+  return { id, plugin, kind, title, ...placed, ...(tab.collapsed === true ? { collapsed: true } : {}) };
+}
+
+function readGroup(group) {
+  if (!group || !text(group.id) || !text(group.title) || !text(group.color) || typeof group.collapsed !== "boolean") return null;
+  return { id: group.id, title: group.title, color: group.color, collapsed: group.collapsed };
+}
+
+function readPane(pane) {
+  if (!pane || !text(pane.id) || pane.activeTabId !== null && !text(pane.activeTabId) || pane.viewPlugin !== null && !filled(pane.viewPlugin)) return null;
+  const tabs = readAll(pane.tabs, readTab), groups = readAll(pane.groups, readGroup);
+  if (!tabs || !groups) return null;
+  const heads = tabs.filter((tab) => tab.kind === "plugin").map((tab) => tab.plugin);
+  if (new Set(heads).size !== heads.length) return null;
+  return { id: pane.id, tabs, activeTabId: pane.activeTabId, groups, viewPlugin: pane.viewPlugin };
+}
+
+function readBlock(block) {
+  if (!block || ![block.id, block.itemId, block.title, block.plugin].every(text)) return null;
+  const { id, kind, plugin, itemId, title } = block;
+  const read = { id, kind, plugin, itemId, title, ...(block.folded === true ? { folded: true } : {}) };
+  if (kind === "side") return read;
+  if (kind !== "pane" || !itemId.startsWith("pane:")) return null;
+  return { ...read, ...(text(block.item) ? { item: block.item } : {}), ...(text(block.view) ? { view: block.view } : {}) };
+}
+
+function readSide(side) {
+  if (!side || side.id !== "side" || typeof side.open !== "boolean" || side.width !== null && !Number.isFinite(side.width)) return null;
+  const blocks = readAll(side.blocks, readBlock);
+  if (!blocks || new Set(blocks.map((block) => block.itemId)).size !== blocks.length) return null;
+  if (!Array.isArray(side.recent) || !side.recent.every(text)) return null;
+  return { id: "side", blocks, recent: [...side.recent], open: side.open, width: side.width };
+}
+
+/** The split tree, or null when it is not one: it only arranges the panes, and normalizeLayout lays them side by side without it. */
+function readTree(node) {
+  if (text(node?.paneId)) return { paneId: node.paneId };
+  if (!text(node?.id) || !["row", "column"].includes(node.direction) || !Number.isFinite(node.ratio)) return null;
+  const children = readAll(node.children, readTree);
+  return children?.length === 2 ? { id: node.id, direction: node.direction, ratio: node.ratio, children } : null;
+}
+const leaves = (node) => node.paneId ? [node.paneId] : node.children.flatMap(leaves);
+
+/**
+ * A saved layout as this version uses it, or null when a new one has to be started (口径 4). A field this version does not know, at any
+ * level, is left out, so it is gone with the next save; the same goes for an optional one of another shape. What every layout is written
+ * with has to be there and right. A plugin id is a value, not shape: a tab of a plugin this build and Home no longer know (one
+ * uninstalled from Home) is read as it is and drawn removed.
+ */
+export function readTabWorkspace(value): any {
+  if (!value || !text(value.focusedPaneId) || value.exclusive !== null && !text(value.exclusive)) return null;
+  const { solo, layout } = value;
+  // 独看 (口径 2) and the right side are part of every layout.
+  if (solo !== null && !(solo && text(solo.paneId) && typeof solo.side === "boolean")) return null;
+  if (!layout || !["row", "column"].includes(layout.direction) || !Array.isArray(layout.sizes)) return null;
+  const side = readSide(value.side), panes = readAll(value.panes, readPane);
+  if (!side || !panes?.length) return null;
+  const tree = readTree(layout.tree), placed = tree ? leaves(tree) : [];
+  const whole = placed.length === panes.length && panes.every((pane) => placed.includes(pane.id));
+  return { panes, focusedPaneId: value.focusedPaneId, exclusive: value.exclusive, side, solo: solo && { paneId: solo.paneId, side: solo.side },
+    layout: { direction: layout.direction, sizes: [...layout.sizes], ...(whole ? { tree } : {}) } };
 }

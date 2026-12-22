@@ -150,6 +150,7 @@ export function createFeedRouteHandlers(options: FeedRouteHandlerPorts): Record<
             source_id: sourceId,
             ...(typeof request.body.idempotency_key === "string" ? { idempotency_key: request.body.idempotency_key } : {}),
             ...(request.body.mode === "rebuild_cursor" ? { mode: "rebuild_cursor" as const } : {}),
+            ...(request.body.retry_set_aside === true ? { retry_set_aside: true } : {}),
           });
       return { status: 200, body: result };
     },

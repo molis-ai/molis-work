@@ -88,7 +88,7 @@ test("Host-provided Capabilities satisfy requirements without adding an ordering
     manifests: [
       manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "artifacts.read.v1" }] }),
     ],
-    hostCapabilities: [{ capability_id: "artifacts.read.v1" }],
+    offered: capabilityId => capabilityId === "artifacts.read.v1",
   });
   assert.deepEqual(resolution.order, ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
   assert.deepEqual(resolution.diagnostics, []);

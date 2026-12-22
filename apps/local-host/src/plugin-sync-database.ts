@@ -1,21 +1,25 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ATTENTION_SYNC_COLLECTION_ID, type PluginDatabaseDeclaration, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { PluginSyncBinding, PluginSyncBusinessDatabase, PluginSyncCollectionOwner, PluginSyncIdentity, PluginSyncLibrary, SyncAggregateDefinition, SyncSectionsDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { CONTEXT_LEDGER_SCHEMA, relationEdgesReplicationDefinition, relationEdgesTriggerCondition } from "@molis-ai/molis-work-module-context-ledger";
-import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
+import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { assertPluginSyncDeclarations, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
 import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createSyncConflictIndex, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
-import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
-import { createSqliteReplica, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, replicaSchemaSql, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
+import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, rollbackPreservingError, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
+import { createSqliteReplica, dueLocalDeletions, readReplicaExtras, type ReplicaDatabase, replicaDeletionSchemaSql, replicaMarkSql, replicaSchemaSql, sweepLocalDeletions, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
 import { withAttentionExtras } from "./attention-reader.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
+import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
+import { assertPersonalSpaceAuthority } from "./personal-space.js";
 import { projectApprovalSyncSelection } from "./platform-sync-catalog.js";
 import { hasApprovalOutcomes, verifyPluginApprovalLinks } from "./project-replication-content.js";
 import { createProjectChunkedContent } from "./project-replication-content.js";
@@ -308,7 +312,7 @@ CREATE TRIGGER ${namespace}_gone AFTER DELETE ON ${FIXED_VERSIONS_TABLE} BEGIN $
 }
 
 function pluginSyncJournalSchema(namespace: string): string {
-  return replicaSchemaSql(namespace) + `
+  return replicaSchemaSql(namespace) + replicaDeletionSchemaSql(namespace) + `
 CREATE TABLE IF NOT EXISTS ${namespace}_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS ${namespace}_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
 INSERT OR IGNORE INTO ${namespace}_context(id,project_id) VALUES(1,NULL);
@@ -346,6 +350,51 @@ export function pluginSyncDatabase(db: ReplicaDatabase, namespace: string): Repl
     .replace(/\baggregate_editor_versions\b/gu, namespace + '_aggregate_editor_versions')
     .replace(/\bsync_context\b/gu, namespace + '_context');
   return { exec: text => db.exec(sql(text)), prepare: text => db.prepare(sql(text)) };
+}
+
+/**
+ * Clears the originals of deleted records that a partition's libraries have kept for 30 days (`services.sync.retain`), whether sync is
+ * selected or not and whether the plugin is enabled or not: it reads the library files that exist and starts no plugin. Only the personal
+ * space of the account signed in now is touched. `assertCurrent` is asked before each library and before each commit (C-09), and what it
+ * throws ends the sweep; a library that cannot be read or written is logged and left for the next one.
+ */
+export function sweepDeletedOriginals(home: string, partitionId: string, assertCurrent: () => void, now = Date.now()): void {
+  const space = readStorageSpace(home);
+  if (space?.kind !== "personal") return;
+  const check = () => { assertCurrent(); assertPersonalSpaceAuthority(home, space.spaceId); };
+  check();
+  const directory = join(partitionRoot(home, partitionId), PLUGIN_LIBRARIES_DIRECTORY);
+  if (!existsSync(directory)) return;
+  for (const name of readdirSync(directory)) {
+    const pluginId = name.endsWith(".db") ? name.slice(0, -".db".length) : "";
+    if (!isPluginUuid(pluginId)) continue;
+    check();
+    try { sweepLibrary(home, partitionId, pluginId, space.spaceId, check, now); }
+    catch (error) {
+      check();
+      hostLog.warn("sync", "deleted_originals_not_swept", error, { plugin_id: pluginId, partition_id: partitionId });
+    }
+  }
+}
+
+function sweepLibrary(home: string, partitionId: string, pluginId: string, spaceId: string, check: () => void, now: number): void {
+  const scope = partitionPluginScope(home, partitionId, pluginId, pluginId);
+  const file = assertOwnPartitionFile(home, partitionId, scope.assertOwnPath(scope.libraryPath()));
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
+  const reader = openHomeSqliteFile(file, { readOnly: true, waitForLock: true });
+  let due: string[];
+  try { due = readDatabaseSpace(reader)?.spaceId === spaceId ? dueLocalDeletions(reader as unknown as ReplicaDatabase, now) : []; }
+  finally { reader.close(); }
+  if (!due.length) return;
+  const db = openHomeSqliteFile(file, { waitForLock: true });
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const namespace of due) sweepLocalDeletions(db as unknown as ReplicaDatabase, namespace, now);
+      check();
+      db.exec("COMMIT");
+    } catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
+  } finally { db.close(); }
 }
 
 /** Compare compiled triggers to the actual baseline before registering their narrowly scoped SQL effects. */

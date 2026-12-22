@@ -29,9 +29,6 @@ export const githubIntegrationManifest = {
     { permission: "secret:github", reason: "使用已安全保存的 GitHub 连接凭据", reason_text: { key: "github.permission.secret.reason" } },
     { permission: "connections:use", reason: "使用你选择的账号读取来源更新，并执行你请求的操作", reason_text: { key: "github.permission.connections.reason" } },
   ],
-  capabilities: {
-    provides: ["connector.driver.github.v1", "signal.adapter.github.v1"],
-  },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },
   actions: githubActions.actions.map(action => action.definition),

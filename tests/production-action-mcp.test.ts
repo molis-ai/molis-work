@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -64,4 +65,23 @@ test("production MCP reads persisted scoped grants on every list/call, shares re
     assert.equal((await names(restarted)).includes(createName), false);
     assert.deepEqual((await restarted.callTool({ name: listName, arguments: {} })).structuredContent, state.structuredContent, "the kept read grant reads the same documents after restart");
   } finally { await Promise.all(clients.map(client => client.close())); }
+});
+
+test("an external tool that was never connected is told so instead of receiving a shortened tool list", { timeout: 120_000 }, async t => {
+  const testHome = await openTestHome(t), project = await testHome.createProject("未接入项目", [builtinPluginUuid("pages")]);
+  const client = new Client({ name: "never-connected", version: "1" });
+  const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx", fileURLToPath(new URL("./fixtures/production-action-mcp-server.ts", import.meta.url)),
+    testHome.home, project.project_id, "stranger", project.database_path, testHome.origin], stderr: "pipe" });
+  try {
+    await client.connect(transport);
+    // No connection tool can hand out the missing credential, so listing them alone would read as "Molis Work cannot do this".
+    await assert.rejects(client.listTools(), (error: unknown) => {
+      const message = String((error as Error).message);
+      assert.match(message, /"code":\s*"actions\.connection_required"/u);
+      assert.ok(message.includes(readWorkbenchText("workbench.mcp-access.error.not-connected")), message);
+      return true;
+    });
+    changeMcpClientCredential(testHome.home, "runtime:stranger", "connect");
+    assert.ok((await client.listTools()).tools.length > 0, "once connected in settings, the same client lists its tools");
+  } finally { await client.close(); }
 });

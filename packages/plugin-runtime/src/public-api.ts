@@ -36,7 +36,7 @@ export { assertContributionMatchesManifest, offeredManifest, viewContributionId,
 /** What a platform part with a fixed identity (Shelf, `ShelfPart` in local-host) starts from without a Runtime: its activation and its action provider. */
 export { createActivationContext } from "./activation-jobs.js";
 export { pluginActionProvider } from "./action-provider.js";
-export { resolvePluginActivation } from "./resolution.js";
+export { offeredCapabilities, requiredCapabilities, resolvePluginActivation } from "./resolution.js";
 export { PluginEventBus } from "./events.js";
 export { PluginHostEvents } from "./host-events.js";
 export type { HostEventInput, HostEventRecipient, PluginHostEventsLifecycle } from "./host-events.js";
@@ -64,7 +64,7 @@ export type {
   PluginSupervisorStatus,
 } from "./supervisor.js";
 export type {
-  PluginCapabilityProvider,
+  PluginCapabilityOffered,
   PluginResolution,
   PluginResolutionDiagnostic,
   PluginResolutionDiagnosticCode,

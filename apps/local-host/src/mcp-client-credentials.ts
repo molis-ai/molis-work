@@ -89,7 +89,7 @@ export function changeMcpClientCredential(home: string, clientId: string, action
 /** A short-lived transport proof. Its key stays in the secret store, never in a Runtime's config or HTTP body. */
 export function createMcpClientProof(credentialHome: string, clientId: string, targetHome: string, instanceId: string | null): string {
   const credential = readCredential(credentialHome, clientId);
-  if (!credential) throw new ActionError("actions.connection_required", "No Runtime connection credential", { text_key: "common.error.connection-required" });
+  if (!credential) throw new ActionError("actions.connection_required", "No Runtime connection credential", { text_key: "workbench.mcp-access.error.not-connected" });
   const claims: ClientProof = { client_id: clientId, key_id: credential.key_id, home_id: actionGatewayHomeId(targetHome), instance_id: instanceId, expires_at: Date.now() + PROOF_TTL_MS };
   const encoded = Buffer.from(JSON.stringify(claims)).toString("base64url");
   return `mcp1.${encoded}.${createHmac("sha256", Buffer.from(credential.secret, "hex")).update(encoded).digest("hex")}`;

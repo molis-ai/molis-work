@@ -1,8 +1,9 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { createSaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { DatasetEditedCell, DatasetTable } from "../contract.js";
+import type { DatasetTaken } from "../actions.js";
 import { appendMoreButton, datasetUrl, uiText } from "./page.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
 
@@ -25,7 +26,7 @@ const editedIds = (before: Table, after: Table) => {
 };
 
 /** The cells of rows already in `before` whose value the person changed since then. */
-const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCell[] => {
+export const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCell[] => {
   const rows = new Map(before.rows.map(row => [row.id, row]));
   return after.rows.flatMap(row => {
     const was = rows.get(row.id);
@@ -54,9 +55,8 @@ const afterSave = (read: Dataset, sent: Sent, now: Draft, saved: Dataset): Datas
   });
   return {
     ...saved, columns, rows,
-    // The Host keeps a title without its outer spaces; the space just typed before the next word stays in the field.
-    title: now.title !== sent.title || saved.title === sent.title.trim() ? now.title : saved.title,
-    description: now.description !== sent.description ? now.description : saved.description,
+    title: fieldAfterSave(now.title, sent.title, saved.title),
+    description: fieldAfterSave(now.description, sent.description, saved.description),
   };
 };
 
@@ -116,17 +116,24 @@ function createSaver(page: DatasetPage) {
       try {
         // Sent with the version this page read, the columns and rows changed since and the cells typed in: what another writer added or
         // changed meanwhile stays. A field goes only when the person changed it, so a page that read earlier does not put back another's.
-        const changed = Object.fromEntries((["title", "description"] as const).filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
+        // The space kept in the title while the next word is on its way is no change.
+        const changed = { ...(draft.title.trim() !== read.title ? { title: draft.title } : {}), ...(draft.description !== read.description ? { description: draft.description } : {}) };
         const edited = editedIds(read, draft), cells = editedCells(read, draft);
         const touched = new Set([...edited, ...cells.map(cell => cell.row_id)]);
         const removed = [...s.removedRows], known = new Set(read.rows.map(row => row.id));
-        const payload = await page.request<{ dataset: DatasetTable; rows: readonly Row[] }>("POST", datasetUrl(page, savingId), {
+        const { removal } = s, taking = removal !== null && !removal.kept && !draft.columns.some(column => column.id === removal.id) && !draft.rows.some(row => row.id === removal.id);
+        const payload = await page.request<{ dataset: DatasetTable; rows: readonly Row[]; removed?: DatasetTaken }>("POST", datasetUrl(page, savingId), {
           ...changed, read_version: read.version, edited, edited_cells: cells,
           columns: itemsForSave(read.columns, draft.columns, touched),
           rows: draft.rows.filter(row => touched.has(row.id)),
           removed_rows: removed,
+          ...(taking ? { keep_removed: true } : {}),
+        }).catch((error: unknown) => {
+          if (taking && unanswered(error)) removal.lost = true;
+          throw error;
         });
         scope.assertCurrent();
+        if (taking && payload.removed && [...payload.removed.columns, ...payload.removed.rows].some(({ id }) => id === removal.id)) removal.kept = { taken: payload.removed, version: payload.dataset.version };
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
         s.unconfirmed = false;

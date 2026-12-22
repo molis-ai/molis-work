@@ -516,7 +516,7 @@ export type DiffOp =
 export interface TextDiff {
   readonly identical: boolean;
   readonly empty: boolean;
-  /** True when the budget was exceeded and the middle degraded to delete+insert. */
+  /** True when the middle was too large to line up within the budget, or large with no line in common: it is listed as deleted and inserted in full. */
   readonly coarse: boolean;
   readonly ops: readonly DiffOp[];
 }

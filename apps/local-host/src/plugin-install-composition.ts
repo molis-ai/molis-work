@@ -5,13 +5,15 @@ import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platf
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
+import { offeredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
 import { activeScopeSkillScenes, skillModel } from "./agent-definitions/skill-catalog-host.js";
 import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
 import { holdAssetEditPermission, hostAssetEditPermission } from "./board-permission.js";
 import { bundledPackagesDirectory } from "./bundled-packages.js";
-import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
+import { capabilityOffered, homeInstallationDirectory, installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { type HostCompleteText, textModelAvailability } from "./host-complete-text.js";
@@ -26,6 +28,7 @@ import { PluginInstallService } from "./plugin-install-service.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
+import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
 import { draftSkill, SkillAuthoringService } from "./skill-authoring.js";
 import { localSkillScan, type SkillImportPorts, SkillImportService } from "./skill-authoring.js";
 
@@ -145,9 +148,13 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),
     installed: (projectId, keptFor) => installedPluginsInProject(source, projectId, keptFor),
-    offers: (projectId, reference) => {
+    offers: (projectId, { capability_id }, pluginId) => {
       const project = source.host.projects().find(row => row.project_id === projectId);
-      return project !== undefined && source.host.client(project).availability(reference).available;
+      return project !== undefined && capabilityOffered(projectId, home, capability_id, pluginId, reference => source.host.client(project).availability(reference).available);
+    },
+    offeredWhenOn: (capabilityId, pluginId) => {
+      const entry = installedProjectPlugins(home).find(({ plugin_id, manifest }) => plugin_id !== pluginId && manifest && offeredCapabilities(manifest).has(capabilityId));
+      return entry?.manifest && projectDirectoryWords(entry.manifest, directoryWordResolver(declarationText(entry, home))).name;
     },
     repair: (input, caller) => repairInstalledPackage(source, input, caller),
     control: (projectId, input) => controlPackageInProject(source, projectId, input),

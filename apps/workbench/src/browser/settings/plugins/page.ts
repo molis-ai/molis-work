@@ -41,7 +41,7 @@ export interface Preview {
     excerpt: string;
     change?: "added" | "body_changed" | "removed";
   }[];
-  requires?: { capability_id: string; reason: string; satisfied: boolean }[];
+  requires?: { capability_id: string; reason: string; satisfied: boolean; provider?: string }[];
   origins?: { title: string; origins: string[]; added?: string[] }[];
   auth_pins?: { title: string; method: string; addresses: string[]; added?: string[] }[];
   local_access?: { files: boolean; network: boolean; reason: string };
@@ -311,7 +311,8 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
         readText("workbench.settings-plugins.required-capabilities"),
         "",
         shown.requires.map((item) =>
-          row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")),
+          row(item.capability_id, item.reason, item.satisfied ? readText("workbench.settings-agent-diagnostics.present")
+            : item.provider ? readText("workbench.settings-plugins.turn-on-provider", { plugin: item.provider }) : readText("workbench.settings-plugins.not-available")),
         ),
       ),
     );

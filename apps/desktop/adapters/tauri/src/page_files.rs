@@ -1,15 +1,16 @@
 //! Files a plugin page owns, as the shell acts on them (PG-113).
 //!
-//! A page names its own files by relative path. The shell does not take an absolute path from the window: it asks the Host
-//! which files those are (the Host checks the page's installation, its grants and the file entries the Manifest declares),
-//! checks what comes back, and only then opens, copies or drags them. A page, or anything that can call `invoke` in the main
+//! A page names its own files by relative path, and registers the operation and those files with the Host through its own
+//! session. The shell does not take an absolute path from the window: it asks the Host which files those are (the Host gives
+//! them once, for that registration only, and checks the page's session, installation, its grants and the file entries the
+//! Manifest declares), checks what comes back, and only then opens, copies or drags them. A page, or anything that can call `invoke` in the main
 //! window, therefore gets no way to name a file outside what the Host would give that page anyway.
 //!
 //! What comes back is held to the layout the Host promises: an owner file sits under the Home's own directory, inside a store
 //! directory the plugin declared, and the path the Host named is the real path (no link on the way).
 
 use crate::native_language::{text, words};
-use crate::shelf_http::post_json_with;
+use crate::shelf_http::post_json;
 use crate::web_service::molis_work_home;
 use std::path::Path;
 
@@ -18,6 +19,24 @@ const MAX_PAGE_ID_BYTES: usize = 100;
 const MIN_PAGE_ID_BYTES: usize = 8;
 const MAX_PROJECT_ID_BYTES: usize = 100;
 const ROUTE: &str = "api/host/plugin-page-files";
+
+/// What the page registered with the Host and the shell is about to do.
+#[derive(Clone, Copy, Debug)]
+pub enum Operation {
+    Open,
+    Copy,
+    Drag,
+}
+
+impl Operation {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Copy => "copy",
+            Self::Drag => "drag",
+        }
+    }
+}
 
 /// What the page-files route is called as: the Host's own, with the project prefix a project's page carries.
 fn valid_endpoint(endpoint: &str) -> bool {
@@ -131,15 +150,15 @@ fn parse_paths(payload: &str) -> Result<Vec<String>, String> {
 
 /// The absolute files a page's relative paths stand for, checked once more here. The caller acts on them straight away.
 pub fn plugin_page_files(
+    operation: Operation,
     endpoint: &str,
     page_id: &str,
     relative: &[String],
 ) -> Result<Vec<String>, String> {
     let relative = checked_request(endpoint, page_id, relative)?;
-    let payload = post_json_with(
+    let payload = post_json(
         endpoint,
-        &serde_json::json!({ "paths": relative }),
-        &[("x-molis-plugin-page", page_id)],
+        &serde_json::json!({ "page_id": page_id, "operation": operation.name(), "paths": relative }),
     )?;
     let home = molis_work_home()
         .canonicalize()

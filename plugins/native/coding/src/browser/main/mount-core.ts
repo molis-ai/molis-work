@@ -43,7 +43,7 @@ function phaseWords(_L: Page["readText"]): Record<string, string> {
 function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" | "earlierWatch" | "roundSizes"> {
   return {
     ROLE_NAMES: roleNames(), SECTION_SHORT: {}, SESSION_STATE: sessionStateWords(readText),
-    actionSelections: new Map(), adoptedConfigurations: new Map(), allRuns: [], answeredQuestions: new Set(), artifactRows: [], artifactTicket: 0,
+    actionSelections: new Map(), allRuns: [], answeredQuestions: new Set(), artifactRows: [], artifactTicket: 0,
     board: null, boardAsk: null, boardBeside: false, boardOffered: new Set(), changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, checkpointKey: "", checkpointLoading: false,
     choiceDialogs: ["workspace", "goal", "writer-directories", "method", "mcp", "actions", "character", "delegate"], composerDrawn: "", composerSending: false, composerSendingSessions: new Set(),
@@ -235,10 +235,10 @@ async function takeMaterials(page: Page, picked: KnowledgePicked) {
   if (owner !== "coding" || id !== s.current || Number(ticket) !== s.materialTicket || picked.outcome !== "confirmed") return;
   const previous = s.materialSelections.get(id);
   const selection = (picked.items || []).map(item => ({ ref: item.ref, title: item.hint ? item.title + " · " + item.hint : item.title }));
-  // Held before saving so an overlapping composer keystroke save cannot write the old materials back over this choice.
+  // Held before saving, so an overlapping composer keystroke save carries this choice.
   s.materialSelections.set(id, selection);
   try {
-    await refs.draft.save(id, refs.draft.local(id) ?? "", { materials: selection });
+    await refs.draft.saveChoices(id);
     if (s.current !== id) return;
     controls(page);
     input.focus();
@@ -391,12 +391,12 @@ function mountDraft(page: Page) {
   page.refs.draft = codingDraft({
     lifetime: page.lifetime, input, current: () => s.current, onTheWay: id => page.refs.inputReceipts.onTheWay(id), key: id => draftKey(page, id),
     write: (id, body, premise) => page.refs.inputEditor.write(id, body, undefined, premise),
+    hold: (id, held) => api(page, sessionPath(id), "PATCH", { held }),
     premise: id => page.refs.inputEditor.premise(id),
     confirmed: id => page.refs.inputEditor.confirmed(id),
-    choices: {
-      action_tools: s.actionSelections, character: s.characterSelections, character_skill_ids: s.characterSkills, configuration: s.configurations, materials: s.materialSelections,
-      mcp_sources: s.mcpSourceSelections, mcp_tools: s.mcpSelections, skills: s.methodSelections, question_drafts: s.questionDrafts,
-    },
+    questions: s.questionDrafts,
+    choices: [{ action_tools: s.actionSelections }, { character: s.characterSelections, character_skill_ids: s.characterSkills }, { configuration: s.configurations }, { materials: s.materialSelections },
+      { mcp_sources: s.mcpSourceSelections }, { mcp_tools: s.mcpSelections }, { skills: s.methodSelections }],
   });
 }
 
@@ -434,17 +434,13 @@ function mountCooperation(page: Page) {
     rounds: () => s.allRuns.map((run, index) => ({ run_id: run.ref.run_id, number: index + 1, phase: run.phase })),
     prefill: text => prefill(page, text, false), task: () => input.value,
     // The Host attached a taken delivery to the session's materials; the page's selection follows, or the next send would drop it.
-    materialsChanged: async () => {
-      const id = s.current, data = await api<{ materials?: unknown[] }>(page, "/sessions/" + encodeURIComponent(id) + "?window=1");
-      if (id !== s.current) return;
-      s.materialSelections.set(id, data.materials || []);
-      controls(page);
-    },
+    materialsChanged: async () => { await readCurrent(page); },
   });
   refs.inputReceipts = inputReceipts({
     api: s.ports.api, translate: readText, q, refresh: s.ports.refresh, show: () => { if (page.lifetime.alive && refs.draft.owns(s.current)) renderRuns(page, s.allRuns.slice(-1), s.allRuns); },
     find: <Found extends Element = HTMLElement>(selector: string) => root.querySelector<Found>(selector), receipts: host.receipts,
     landed: (sent, said) => { if (s.current === sent.id) status(page, said); },
+    identified: (id, input) => refs.draft.identified(id, input),
   });
 }
 

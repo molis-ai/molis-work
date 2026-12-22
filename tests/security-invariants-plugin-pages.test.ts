@@ -1322,3 +1322,35 @@ m_plugin_page_files_test("S-47 a partition owner hands off its own file only whi
   await platform.runtime.stop(install.install_id);
   m_plugin_page_files_assert.equal((await resolve("catalog.json")).status, 403);
 });
+
+m_plugin_page_files_test("S-47 files a page registered for the desktop shell are given once and only while that page, its grant and the account are current", async t => {
+  const probe = partitionOwnerFilesProbe("pagehandoff");
+  const f = await m_plugin_page_files_serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const { space, run, root, platform, install } = await partitionOwnerFiles(f, probe);
+  await run.write(writer => { writer.writeFile("catalog.json", Buffer.from("{}"), "create"); });
+  const prefix = `/projects/${space.project_id}/api/host/`, authority = pluginPagesFor(f.home);
+  const register = async () => {
+    const opened = await f.request(prefix + "plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
+    const page_id = (await opened.json()).page_id as string;
+    const registered = await f.request(prefix + "plugin-page-files", { method: "POST", headers: { "x-molis-plugin-page": page_id }, body: { operation: "open", paths: ["catalog.json"] } });
+    m_plugin_page_files_assert.deepEqual([registered.status, await registered.json()], [200, {}], "the page is told nothing about where its files are");
+    return page_id;
+  };
+  const given: Array<readonly string[]> = [], current = () => {};
+  const take = (page_id: string, account = current) => authority.takeFiles({ page_id, project_id: space.project_id, operation: "open", paths: ["catalog.json"] }, account, paths => { given.push(paths); });
+  const refused = { code: "actions.forbidden" };
+  const first = await register();
+  const twice = await Promise.allSettled([take(first), take(first)]);
+  m_plugin_page_files_assert.deepEqual(twice.map(result => result.status), ["fulfilled", "rejected"], "two requests at once are given them once");
+  m_plugin_page_files_assert.deepEqual(given.splice(0), [[m_plugin_page_files_join(await realpath(root), "catalog.json")]]);
+  // Each change below lands after the request was let in and before its answer.
+  const closing = await register(), closed = take(closing); authority.close(closing);
+  await m_plugin_page_files_assert.rejects(closed, refused);
+  let checks = 0;
+  await m_plugin_page_files_assert.rejects(take(await register(), () => { if (++checks === 3) throw new Error("account changed"); }), /account changed/u);
+  m_plugin_page_files_assert.equal(checks, 3, "the account is checked again after the files are read, right before the answer");
+  const revoked = await register();
+  await platform.runtime.stop(install.install_id);
+  await m_plugin_page_files_assert.rejects(take(revoked), refused);
+  m_plugin_page_files_assert.deepEqual(given, []);
+});

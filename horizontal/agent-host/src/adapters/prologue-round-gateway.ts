@@ -8,6 +8,7 @@ import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { childAnswerTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery } from "./prologue-action-invocation.js";
+import { noteRefusalCode } from "./internal-ids.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { agentActionToolName, pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
 import { actionRefOf } from "./prologue-common.js";
@@ -48,6 +49,8 @@ export function roundGateway(
     if (origin?.session !== input.session_id || !origin.run || !origin.toolCall) return;
     const runId = origin.run;
     try { assertCanPersistRefusal(runId); } catch { return; }
+    const issued = state.replyIds.get(runId);
+    if (issued) noteRefusalCode(issued, refusal.code);
     if (!await deps.index.read(input.session_id)) return;
     try {
       await deps.index.update(input.session_id, saved => {

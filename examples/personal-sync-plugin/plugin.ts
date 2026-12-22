@@ -60,7 +60,7 @@ export function createPersonalNotesSample() {
         [{ permission: 'storage:private', reason: 'Save notes and atomic sync logs' }],
         { 'storage:private': { reason: 'Save notes and atomic sync logs', key: 'syncnotes.permission.storage-private' } },
       ),
-      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+      artifacts: { produces: [], consumes: [] },
       ui: { contributions: [], locales: { default: 'en', available: ['en', 'zh', 'ja'], text_prefix: 'syncnotes' } },
       actions: localizeManifestActions([readAction, changeAction], {
         'com.example.personal-notes.read': ['syncnotes.action.read.title', 'syncnotes.action.read.description'],

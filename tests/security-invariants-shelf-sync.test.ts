@@ -130,12 +130,15 @@ test('S-139 PCSYNC-12/15 Shelf live work waits on its own asset, while healthy i
 });
 
 
-test('Shelf keeps complete never-uploaded binary and folder children in the deletion CAS, with offline undo',async t=>{
+test('Shelf deletes a never-uploaded binary, a folder and a copy whose stored file is already gone without keeping any of them on this device',async t=>{
  const f=fixture(t),s=f.open(),binary=(await s.admit({filename:'unique.bin',bytes:Buffer.from([255,0,17,128])})),folder=(await s.admitFolder({name:'folder',entries:[{relative:'nested/a.bin',bytes:Buffer.from([1,2,255])}]}));
- for(const id of [binary.item_id,folder.item_id])(await s.deleteCopy(id));
- const records=s.replica().recoveries!().filter(row=>row.choice==='local_delete');assert.equal(records.length,2);assert.equal(s.replica().cursor(),0);
- for(const row of records){assert.equal(row.revision,0);s.replica().restoreRecovery!(row.id,'local',0);}
- assert.deepEqual(s.readFile(binary.item_id).bytes,Buffer.from([255,0,17,128]));assert.deepEqual(s.readChild(folder.item_id,'nested/a.bin').bytes,Buffer.from([1,2,255]));assert.equal(s.replica().cursor(),0);
+ const lost=(await s.admit({filename:'lost.bin',bytes:Buffer.from([7,7,7])})),changed=(await s.admit({filename:'changed.bin',bytes:Buffer.from([8,8,8])}));
+ rmSync(join(s.root,lost.relative_path));writeFileSync(join(s.root,changed.relative_path),'changed outside Shelf');
+ for(const id of [binary.item_id,folder.item_id,lost.item_id,changed.item_id])(await s.deleteCopy(id));
+ assert.deepEqual(s.replica().recoveries!(),[]);assert.equal(s.replica().cursor(),0);assert.deepEqual((await s.snapshot()).materials,[]);
+ const stored=readFileSync(f.filename,'utf8');for(const bytes of [[255,0,17,128],[1,2,255]])assert.equal(stored.includes(Buffer.from(bytes).toString('base64')),false);
+ const deleted=[];for(let next=s.replica().next();next;next=s.replica().next()){assert.equal(next.value,null);deleted.push(next.key);s.replica().acknowledge(next.key,next.operationId,deleted.length);}
+ assert.deepEqual(deleted,[binary,folder,lost,changed].map(item=>JSON.stringify(['item',item.item_id])),'every deletion still reaches the other devices');
  const original=(await s.admit({filename:'reject.bin',bytes:Buffer.from([254,22])})),port=f.options.storage,loser=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,storage:{files:port.files,read:port.read,compareAndSet:()=>false}});
  (await assert.rejects(async ()=>(await loser.deleteCopy(original.item_id)),{code:'plugin.sync_conflict'}));assert.deepEqual(s.readFile(original.item_id).bytes,Buffer.from([254,22]),'CAS failure must not remove the only original file');
 });
@@ -151,7 +154,7 @@ test('Shelf bounded collection keeps current/shared paths, and checked CAS refus
  (await assert.rejects(async ()=>(await racer.writeCopy(item.item_id,'reusable old body',hashBytes(current))),{code:'shelf.sync_unavailable'}));assert.equal(competed,true);assert.equal(existsSync(oldPath),false);assert.deepEqual(s.readFile(item.item_id).bytes,current);
  assert.equal(readFileSync(join(filename,'must-stay'),'utf8'),'unknown');assert.equal(readFileSync(external,'utf8'),'outside owner');
  const lost=(await s.admit({filename:'old-delete.bin',bytes:Buffer.from([255,23])})),deletedPath=join(s.root,lost.relative_path);utimesSync(deletedPath,aged,aged);(await s.deleteCopy(lost.item_id));assert.equal(existsSync(deletedPath),false);
- const record=s.replica().recoveries!().find(row=>row.choice==='local_delete'&&JSON.stringify(s.replica().inspectRecovery!(row.id)).includes(lost.item_id))!;assert.ok(record);s.replica().restoreRecovery!(record.id,'local',0);assert.deepEqual(s.readFile(lost.item_id).bytes,Buffer.from([255,23]),'retained snapshot is self-contained after physical cleanup');
+ assert.deepEqual(s.replica().recoveries!(),[],'no copy of the deleted file stays behind its physical cleanup');
 });
 
 test('Shelf bounded collection advances beyond a large retained prefix across passes and restarts safely',async t=>{

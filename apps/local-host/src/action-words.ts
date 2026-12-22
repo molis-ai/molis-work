@@ -12,6 +12,7 @@ import {
   ACTION_USAGES_INPUT_TYPE,
   ACTION_USAGES_OUTPUT_TYPE,
   defineActionUsagesAction,
+  intakeMaterial,
   sceneConfigurationActions,
   type ActionCallContext,
   type ActionClient,
@@ -84,8 +85,8 @@ function sceneLabels(project: ActionLocaleReaders | undefined, home: string | un
   };
 }
 
-/** A destination's words in the reader's language: its button, and what it needs first. */
-interface DestinationWords { readonly intake?: string; readonly attach?: string; readonly needs?: readonly IntakeNeed[] }
+/** A destination's words in the reader's language: its name, its button, what it needs first, and what dropping a file on it does. */
+interface DestinationWords { readonly title?: string; readonly intake?: string; readonly attach?: string; readonly needs?: readonly IntakeNeed[]; readonly file?: string }
 
 /** People read the action's declared display words, including those owned by the system library. */
 export function resolveActionLibraryWords<T extends Omit<ActionView, "availability">>(
@@ -182,7 +183,9 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     const attachVerb = attach?.verb_text ? resolveManifestText(owner, attach.verb, attach.verb_text, resolve) : undefined;
     const needs = intake && "needs" in intake ? intake.needs?.map(need => ({ ...need, title: need.title_text ? resolveManifestText(owner, need.title, need.title_text, resolve) : need.title,
       ...(need.blank !== undefined && need.blank_text ? { blank: resolveManifestText(owner, need.blank, need.blank_text, resolve) } : {}) })) : undefined;
-    if (intakeVerb !== undefined || attachVerb !== undefined || needs) verbs.set(view, { ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }), ...(needs ? { needs } : {}) });
+    const intakeTitle = intake && "title_text" in intake && intake.title_text ? resolveManifestText(owner, intake.title, intake.title_text, resolve) : undefined;
+    const file = intakeMaterial(intake, "file"), fileHint = file?.hint_text ? resolveManifestText(owner, file.hint, file.hint_text, resolve) : undefined;
+    if (intakeTitle !== undefined || intakeVerb !== undefined || attachVerb !== undefined || needs || fileHint !== undefined) verbs.set(view, { ...(intakeTitle === undefined ? {} : { title: intakeTitle }), ...(fileHint === undefined ? {} : { file: fileHint }), ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }), ...(needs ? { needs } : {}) });
   }
   return { titles, descriptions, providers, verbs, fragments };
 }

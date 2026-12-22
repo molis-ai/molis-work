@@ -5,6 +5,7 @@ import { toastFailure } from "../browser-utils.js";
 import { barReceivers } from "../plugin-frame/bar-receivers.js";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import { sessionsApi } from "./detail-view.js";
+import { sessionName } from "./list-view.js";
 
 const uiText = globalThis.t;
 
@@ -114,7 +115,7 @@ export function createSessionControl({ detailEl, reload, handoff, signal }: Opti
   function options(session: ExternalSessionRow): ComposerOptions {
     return {
       kind: "ai", entry: "external-session", labels: {} as Extract<ComposerOptions, { kind: "ai" }>["labels"], draft: { conversation: session.session_key }, sources: false,
-      receiver: () => ({ label: session.tool.display_name, icon: "terminal", detail: session.title?.trim() || undefined }),
+      receiver: () => ({ label: session.tool.display_name, icon: "terminal", detail: sessionName(session) }),
       stop: async () => { await act("stop"); },
       submit: sent => send(session.session_key, sent),
     };

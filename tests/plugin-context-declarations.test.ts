@@ -56,6 +56,19 @@ test("W1-04 P1-10: a creation entry validates structure without arbitrary 40/240
   ]) assert.deepEqual(problems(writing({ intake: intake(longOk) })), [], JSON.stringify(longOk));
 });
 
+test("119-3: an entry may take files beside words or alone; it says what dropping one does, computes the input itself and can be taken back", () => {
+  const undo = { capability_id: "example.undo", input: { id: "id" } }, prepare = { capability_id: "example.prepare" }, FILE = { kind: "file", hint: "建一条，标题用文件名", prepare };
+  const taking = (over: Part, action: Part = { undo }) => problems(writing({ intake: intake({ prepare, ...over }), ...action })).filter(problem => problem.includes("intake"));
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }, { ...FILE, hint_text: { key: "example.file.hint" } }] }), []);
+  assert.deepEqual(taking({ accepts: [FILE], material_field: undefined, prepare: undefined, examples: [] }), [], "files alone need no words for a model");
+  const needs = `Action ${KEY} intake accepting files requires an undo on the action, and must not be effect "proposes"`;
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }, FILE] }, {}), [needs]);
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }, FILE], effect: "proposes" }), [needs]);
+  const shape = `Action ${KEY} intake may only accept selected text, files or artifacts (omit accepts, [], [{ kind: "text" }, { kind: "file", hint, hint_text?, prepare }] or either alone, or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`;
+  for (const file of [{ kind: "file" }, { ...FILE, prepare: undefined }, { ...FILE, hint: " " }, { ...FILE, hint_text: "key" }, { ...FILE, extensions: [".png"] }]) assert.deepEqual(taking({ accepts: [{ kind: "text" }, file] }), [shape], JSON.stringify(file));
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }, FILE, FILE] }), [shape], "once");
+});
+
 test("119-2: an entry says what it needs first; each names an input field once, and an optional one says what leaving it out means", () => {
   const schema = { type: "object", required: ["title"], properties: { title: { type: "string" }, due: { type: "string" }, sheet_id: { type: "string" }, text: { type: "string" } } };
   const needing = (needs: unknown) => problems(writing({ input_schema: schema, intake: intake({ needs }) }));
@@ -140,6 +153,12 @@ test("W1-04: a Manifest's declarations that refer to each other are checked toge
   assert.equal(manifestProblems(twice), "Duplicate intake id: item；Duplicate attach id: into-doc");
   const missing = manifest([writing({ intake: intake({ prepare: { capability_id: "example.nothing" } }) }), reader, itemReader]);
   assert.equal(manifestProblems(missing), `Action ${KEY} intake.prepare example.nothing is not a fragment offers query declared by this plugin (defineFragmentOffersAction)`);
+  const missingFile = manifest([writing({ intake: intake({ accepts: [{ kind: "text" }, { kind: "file", hint: "收下", prepare: { capability_id: "example.nothing" } }] }), undo: { capability_id: "example.undo", input: { id: "id" } } }), reader, itemReader]);
+  assert.match(manifestProblems(missingFile), /intake\.accepts file prepare example\.nothing is not a fragment offers query declared by this plugin/u);
+  const made = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
+  const misnamed = manifest([writing({ intake: intake({ accepts: [{ kind: "text" }, { kind: "file", hint: "收下", hint_text: { key: "someone-else.file.hint" }, prepare: { capability_id: "example.prepare" } }] }), output_schema: made, undo: { capability_id: "example.undo", input: { id: "id" } } }),
+    writing({ input_schema: made }, { capability_id: "example.undo" }), prepare, reader, itemReader]);
+  assert.match(manifestProblems(misnamed), /intake\.accepts\.file\.hint_text/u, "a hint nobody can read is refused like the entry's other words");
   const notQuery = manifest([writing({ attach: attach({ prepare: { capability_id: "example.create" } }) }), reader, itemReader]);
   assert.equal(manifestProblems(notQuery), `Action ${KEY} attach.prepare example.create is not a fragment offers query declared by this plugin (defineFragmentOffersAction)`);
   const plainQuery = manifest([writing({ intake: intake({ prepare: { capability_id: "example.plain" } }) }), { ...prepare, capability_id: "example.plain", action: { ...(prepare.action as unknown as Part), input_type: undefined, output_type: undefined } }, reader, itemReader]);
@@ -155,6 +174,8 @@ test("W4-1: an offers query with no choices of its own is allowed only as some e
   const bare = { ...prepare, action: { ...(prepare.action as unknown as Part), fragment_offer_choices: [] } };
   assert.equal(manifestProblems(manifest([writing({ intake: intake({ prepare: { capability_id: "example.prepare" } }) }), bare, itemReader])), "");
   assert.equal(manifestProblems(manifest([writing({ intake: intake() }), bare, itemReader])), "Action example.prepare has no fragment offer choices and is not referenced as prepare by any intake or attach");
+  const fileOnly = writing({ intake: intake({ accepts: [{ kind: "text" }, { kind: "file", hint: "收下", prepare: { capability_id: "example.prepare" } }] }), undo: { capability_id: "example.undo", input: { id: "id" } } });
+  assert.doesNotMatch(manifestProblems(manifest([fileOnly, bare, itemReader])), /not referenced as prepare/u, "a query named only by a file material is used");
   assert.deepEqual(inspectActionDeclarations([bare], []).filter(message => message.includes("片段动作选项")), [], "by itself, an empty list is a query that only prepares");
   const broken = { ...prepare, action: { ...(prepare.action as unknown as Part), fragment_offer_choices: undefined, input_type: "molis.fragment-offers.input.v1" } };
   assert.ok(inspectActionDeclarations([broken], []).some(message => message.includes("片段动作选项")), "no list at all is still refused");

@@ -124,7 +124,7 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       const output = input.recipe === "extract_structure" && optionId === "json" ? { schema: { type: "object" }, name: "shelf_extract_structure" } : "text";
       let execution: BoundedInferenceReceipt | undefined;
       try {
-        const result = await model.complete(call, { ...(input.recipe === "shortcut" ? {} : { system: SHELF_PREAMBLE }), selection: input.selection, signal: control.signal, images, output });
+        const result = await model.complete(call, { system: SHELF_PREAMBLE, selection: input.selection, signal: control.signal, images, output });
         execution = result.execution;
         await check();
         if (result.truncated || result.stop_reason === "max_tokens") {

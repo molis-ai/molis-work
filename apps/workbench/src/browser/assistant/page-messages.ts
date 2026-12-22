@@ -22,7 +22,7 @@ export const pageRequestKey = async (id: string) => {
 
 type Incoming = Omit<AssistantPluginMessage, "executor"> & { executor?: string };
 type OpenMaterial = PageMessage["materials"][number] & { ref?: MaterialRef; subject?: Subject };
-type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; materials?: OpenMaterial[] };
+type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; materials?: OpenMaterial[]; files?: File[] };
 
 interface Options {
   threadReply: ReturnType<typeof createThreadReply>; display: Display; editorState: Editor;
@@ -123,6 +123,9 @@ export function createPageMessages(options: Options) {
     const source = tidySource(detail.source);
     const count = appendOpenMaterials(tray, detail, source, tidyMessage);
     if (count) tray.sel = null; materials.paintMats();
+    // The message box reads files like any given to it; only this window itself can hand one over. Cancelling says it has what came.
+    const attached = Array.isArray(detail.files) && detail.files.length > 0 && composer.addFiles(detail.files);
+    if (count || attached) event.preventDefault();
     if (count && source?.surface !== "knowledge") requestTransfer({ to: { kind: "assistant-composer" }, count });
     if (detail.open !== false) setPanel(true);
     if (detail.open !== false && (document.activeElement === before || document.activeElement === document.body) && (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement))) typeableOrCap(input, session.signal);

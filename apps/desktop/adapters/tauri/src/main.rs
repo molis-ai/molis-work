@@ -8,11 +8,17 @@ mod context_directory_files;
 mod desktop_config;
 mod drop_wheel;
 #[cfg(target_os = "macos")]
+mod drop_wheel_drawing_macos;
+#[cfg(target_os = "macos")]
 mod drop_wheel_macos;
 mod external_links;
+#[cfg(target_os = "macos")]
+mod hand_over;
 mod host_log;
 mod host_port;
 mod loopback_http;
+#[cfg(target_os = "macos")]
+mod native_card_macos;
 mod native_language;
 mod page_files;
 mod personal_session;
@@ -519,6 +525,8 @@ fn next_zoom(current: f64, larger: bool) -> f64 {
 fn apply_zoom(app: &tauri::AppHandle, zoom: f64) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.set_zoom(zoom);
+        #[cfg(target_os = "macos")]
+        drop_wheel_macos::note_page_zoom(zoom);
         traffic_lights::pin_main_traffic_lights(&main, Some(zoom));
     }
 }
@@ -1527,7 +1535,10 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
     let window = builder.build()?;
     #[cfg(target_os = "macos")]
     traffic_lights::install(&window);
-    let _ = window.set_zoom(desktop_config::zoom(&home));
+    let zoom = desktop_config::zoom(&home);
+    let _ = window.set_zoom(zoom);
+    #[cfg(target_os = "macos")]
+    drop_wheel_macos::note_page_zoom(zoom);
     Ok(())
 }
 

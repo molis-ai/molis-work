@@ -186,6 +186,8 @@
     "risk.actions.create.description": "在当前项目记下新风险，填写标题、说明、影响和可能性，可选填应对方式、负责人与关联内容；新建后为打开状态。",
     "risk.actions.update.title": "修改风险",
     "risk.actions.update.description": "修改未关闭风险的指定字段，以最后一次保存为准；已关闭的风险需先重新打开。",
+    "risk.actions.status-restore.title": "撤销风险状态的改动",
+    "risk.actions.status-restore.description": "把风险改回原来的状态；复查如果是那次改动暂停的，一起恢复。",
     "risk.actions.status-set.title": "改风险状态",
     "risk.actions.status-set.description": "修改风险状态，可附说明。关闭后会按你的权限暂停定时复查，重新打开后可以恢复。若无法访问 Schedule，复查可能仍会按时运行。",
     "risk.actions.links-add.title": "给风险关联内容",

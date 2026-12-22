@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, bindActionClient, declaredUndo, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, createRiskPlugin, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview, type RiskStatusSet } from "@molis-ai/molis-work-plugin-risk";
@@ -21,6 +21,7 @@ import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleManifest } from "@molis-ai
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { undoInput } from "./fixtures/declared-undo.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
@@ -440,9 +441,7 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.equal(await code(as(riskReviewActions.schedule, { risk_id: risk.risk_id, at })), "risk.closed");
   assert.equal(await code(as(riskReviewActions.enabled, { risk_id: risk.risk_id, enabled: true })), "risk.closed", "a closed risk's review does not run");
   // The undo the close declares brings the status and its review back; a plain reopening leaves the review for the person to resume.
-  const undo = declaredUndo({ ...riskActions.setStatus, provider: { provider_id: "risk" } } as unknown as ActionView, closed)!;
-  assert.equal(undo.reference.capability_id, riskActions.setStatus.capability_id);
-  const back = await as<RiskStatusSet>(riskActions.setStatus, undo.input);
+  const back = await as<RiskStatusSet>(riskActions.restoreStatus, undoInput(riskActions.setStatus, riskActions.restoreStatus, closed));
   assert.equal(back.risk.status, "open");
   assert.equal((await review_of())?.state, "scheduled", "the review is on again at its time");
   await as(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" });

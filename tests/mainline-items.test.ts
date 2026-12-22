@@ -1,3 +1,4 @@
+import { undoInput } from "./fixtures/declared-undo.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -232,8 +233,20 @@ test("MLC-06 putting in and taking out change only the relation; removing an ite
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsRelease, { subject: N1, target: at }), { targets: [] });
   assert.ok(notes.state.notes.has("n1"), "taken out, not deleted");
   await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at });
-  await me.invoke(mainlineItemActions.remove, { item_id: light.item_id });
+  // A removal is taken back whole: the item, its place, its pin and what it held; its undo is the one it declares.
+  await me.invoke(mainlineItemActions.move, { item_id: light.item_id, group_id: "waiting", index: 0, pinned: true });
+  const arranged = (await me.invoke(mainlineItemActions.read, {})).mainline, removed = await me.invoke(mainlineItemActions.remove, { item_id: light.item_id });
+  assert.equal(removed.mainline.items.some(item => item.item_id === light.item_id), false);
+  const back = (await me.invoke(mainlineItemActions.restore, undoInput(mainlineItemActions.remove, mainlineItemActions.restore, removed))).mainline;
+  assert.deepEqual([back.items, back.groups], [arranged.items, arranged.groups]);
+  assert.deepEqual((await me.invoke(mainlineItemActions.contents, { item_id: light.item_id })).held, [N1]);
+  await assert.rejects(me.invoke(mainlineItemActions.restore, { item_id: light.item_id }), code("mainline.item_missing"), "nothing is taken back twice");
+  // An object that became another item meanwhile stays that item.
   await me.invoke(mainlineItemActions.remove, { item_id: from.item_id });
+  const again = (await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n2" } })).item;
+  await assert.rejects(me.invoke(mainlineItemActions.restore, { item_id: from.item_id }), code("mainline.conflict"));
+  await me.invoke(mainlineItemActions.remove, { item_id: again.item_id });
+  await me.invoke(mainlineItemActions.remove, { item_id: light.item_id });
   assert.deepEqual([notes.state.notes.has("n1"), notes.state.notes.has("n2")], [true, true], "neither what it held nor its source");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: N1 }), { targets: [] }, "the relation went with the item");
   await assert.rejects(me.invoke(mainlineItemActions.contents, { item_id: light.item_id }), code("mainline.item_missing"));

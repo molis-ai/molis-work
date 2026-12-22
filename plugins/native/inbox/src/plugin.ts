@@ -194,7 +194,7 @@ export function createInboxPlugin(): PluginDefinition {
     const sceneRuntime = createInboxSceneRuntime({ projectId, scenes, judgments,
       bindings: {
         get: () => bindings.get(INBOX_NEXT_SCENE_ID),
-        save: async (_caller, binding, options) => {
+        save: async (caller, binding, options) => {
           const changed = await database.transaction(tx => {
             const store = new InboxSceneBindings(sqlOf(tx)), current = store.get(binding.scene_id);
             if (current && (options?.expected_revision === undefined || options.expected_revision === current.revision)
@@ -204,7 +204,7 @@ export function createInboxPlugin(): PluginDefinition {
               && current.function.provider_id === binding.function.provider_id) return false;
             store.save(binding, options?.expected_revision);
             return true;
-          });
+          }, { before: caller.beforeEffect });
           if (changed) invalidate(["self", "home"]);
         },
       },

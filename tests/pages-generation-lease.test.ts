@@ -171,7 +171,7 @@ test("F-pm3-14: a refused write inside fail() still releases the attempt lease i
   try {
     const req = { ...record, request_id: "fail-write-revoked" };
     await assert.rejects(
-      generatePagesFromMaterials(stores, revokingCaller, req, async () => { throw new Error("model timeout"); }),
+      generatePagesFromMaterials({ ...stores, write: run => stores.write(run, { before: revokingCaller.beforeEffect }) }, revokingCaller, req, async () => { throw new Error("model timeout"); }),
       { code: "actions.revoked" },
     );
     assert.equal(store.generation(req.request_id)?.status, "running");
@@ -205,8 +205,7 @@ test("plugins-07: startup recovery marks lease-expired running generations as fa
     };
     const adapter = {
       ...tx,
-      async transaction<T>(beforeEffect: () => Promise<void> | void, run: (inner: typeof tx) => T): Promise<T> {
-        await beforeEffect();
+      async transaction<T>(run: (inner: typeof tx) => T): Promise<T> {
         db.exec("BEGIN IMMEDIATE");
         try {
           const result = run(tx);

@@ -11,7 +11,7 @@ import { outwardDocument } from "./outward.js";
 import { pagesNodeJSON } from "./schema.js";
 import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./contract.js";
+import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord, PagesRemovedFolder } from "./contract.js";
 import { pagesTemplateById } from "./templates.js";
 import type { PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";

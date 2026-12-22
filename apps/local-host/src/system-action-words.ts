@@ -110,6 +110,7 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-characters--characters-search-entries.description" } },
   "system.characters/characters.delete": { title: { key: "workbench.capability-library.system-characters--characters-delete.title" } },
   "system.characters/characters.state": { title: { key: "workbench.capability-library.system-characters--characters-state.title" } },
+  "system.characters/characters.state.restore": { title: { key: "workbench.capability-library.system-characters--characters-state-restore.title" } },
   "system.characters/characters.subject.read": { title: { key: "workbench.capability-library.system-characters--characters-subject-read.title" },
     description: { key: "workbench.capability-library.system-characters--characters-subject-read.description" } },
   "system.characters/characters.update": { title: { key: "workbench.capability-library.system-characters--characters-update.title" },

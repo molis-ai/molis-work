@@ -186,6 +186,8 @@
     "risk.actions.create.description": "現在のプロジェクトに新しいリスクを記録します。タイトル、説明、影響度、発生可能性に加え、対応策や担当者、関連対象も指定できます。",
     "risk.actions.update.title": "リスクを編集",
     "risk.actions.update.description": "未解決リスクの指定項目を更新します。最後に保存した内容が反映されます。クローズ済みリスクは再開後に編集できます。",
+    "risk.actions.status-restore.title": "リスク状態の変更を取り消す",
+    "risk.actions.status-restore.description": "リスクを元の状態に戻し、その変更で一時停止した見直しも再開します。",
     "risk.actions.status-set.title": "リスクの状態を変更",
     "risk.actions.status-set.description": "リスクの状態を変更し、必要に応じてメモを付けます。クローズすると、あなたの権限で定期見直しを一時停止します。再オープン後に再開できます。Schedule にアクセスできない場合は予定どおり実行されることがあります。",
     "risk.actions.links-add.title": "リスクに対象を関連付ける",

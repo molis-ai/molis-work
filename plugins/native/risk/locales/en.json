@@ -186,6 +186,8 @@
     "risk.actions.create.description": "Records a new open risk in this project with title, description, impact, and likelihood, plus optional mitigation, owner, and linked items.",
     "risk.actions.update.title": "Update risk",
     "risk.actions.update.description": "Updates specified fields on an open risk; the last save wins. Closed risks must be reopened first.",
+    "risk.actions.status-restore.title": "Undo a risk status change",
+    "risk.actions.status-restore.description": "Put the risk back to its previous status, and resume its review if that change paused it.",
     "risk.actions.status-set.title": "Change risk status",
     "risk.actions.status-set.description": "Change the risk status and optionally add a note. Closing pauses the scheduled review with your permissions; you can resume it after reopening. The review may still run if you can’t access Schedule.",
     "risk.actions.links-add.title": "Link item to risk",

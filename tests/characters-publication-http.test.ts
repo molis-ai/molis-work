@@ -11,6 +11,7 @@ import { readCurrentRole, resolveRoleCharacter } from "../apps/local-host/dist/c
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { renderCharacters, platformSurfaceClientScript } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, frozen and listed through the real project routes without requiring Coding", async t => {
@@ -99,7 +100,7 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   const reopened = await a("GET", "/roles"); assert.equal(reopened.status, 200);
   assert.deepEqual([reopened.body.originals[0].ref.character_id, reopened.body.members[0].availability.available], [id, false]);
   // Deleting the original ends access for new and running rounds alike.
-  assert.equal((await a("POST", path + "/state", { state: "tombstoned" })).status, 200);
+  const records = openCharacters(home, "web-user"); records.service.setState(id, "tombstoned"); records.close();
   assert.throws(() => readCurrentRole(home, "web-user", first.project_id, frozen.ref), { code: "characters.not_found", kind: "not_found", text_key: "workbench.characters.error.not-found" });
   // Plan C: the project's roles page is 项目设置 › 角色, embedded in project settings.
   const page = await fetch(`${origin}/projects/${first.project_id}/settings/characters?embed=1`, { headers: { "x-molis-work-control-token": token } }); assert.equal(page.status, 200);

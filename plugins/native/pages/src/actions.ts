@@ -15,7 +15,7 @@ import { nodesToMarkdown } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
 import { cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID } from "./contract.js";
-import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord } from "./contract.js";
+import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord, PagesRemovedFolder } from "./contract.js";
 import { readPagesText } from "./schema-attrs.js";
 import type { PagesAiResult } from "./schema-attrs.js";
 import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
@@ -41,6 +41,7 @@ const pageProperties = { id, project_id: id, title: text, body, folder_id: text,
   fixed_ordinal: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: { type: "integer", minimum: 1 } };
 const page = object({ ...pageProperties, template_key: { ...text, description: "Only on a document kept as a template." } }, Object.keys(pageProperties));
 const folder = object({ id, project_id: id, title: text, created_at: text, updated_at: text });
+const removedFolder = object({ id, title: text, document_ids: array(id) });
 const pagesLandingActions = definePagesLandingActions(page);
 /** L5-16: the Markdown converter buffers the source and parsed document together. */
 const MAX_MARKDOWN_CHARS = 1_000_000;

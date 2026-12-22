@@ -5,10 +5,10 @@ import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page
 import { addLocalDays, escapeHtml as esc, icon, listArg, localDate, renderAlert, renderBadge, renderButton, renderCalendar,
   renderCollapsible, renderEmpty, renderFrame, renderInput, renderMenu, renderMenuItem, renderPopover, renderSeverityGrid,
   renderStatusMark, renderTextarea, renderToggle, renderField, tryUiText, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { RISK_LEVELS, RISK_STATUSES, riskSeverity, type RiskEvent, type RiskLevel, type RiskLink, type RiskRecord, type RiskRow, type RiskStatus } from "../model.js";
+import { RISK_LEVELS, RISK_STATUSES, riskSeverity, type RiskEvent, type RiskLevel, type RiskLink, type RiskRecord, type RiskRow, type RiskStatus, type RiskStatusSet } from "../model.js";
 import type { RiskReview } from "../actions.js";
 
-export type { RiskEvent, RiskLevel, RiskLink, RiskRecord, RiskReview, RiskRow, RiskStatus };
+export type { RiskEvent, RiskLevel, RiskLink, RiskRecord, RiskReview, RiskRow, RiskStatus, RiskStatusSet };
 
 // --- Page contracts & state types ---------------------------------------------------------------------------------------------
 

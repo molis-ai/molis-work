@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID, issuesActions, issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 const openIssueDb = (home: string) => {
   const scope = partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test");
   mkdirSync(scope.root, { recursive: true });
@@ -102,6 +103,12 @@ test("ISSUE-38 discard takes back only a record nobody changed since it was made
   const changed = await store.update({ id: edited.id, title: "改过的标题" });
   await assert.rejects(store.discard({ id: edited.id, creation_token: edited.creation_token! }), { code: "actions.conflict", text_key: "issues.error.undo-edited" });
   assert.deepEqual(store.read(edited.id), changed);
+  // Inside an action whose caller was revoked, the database itself refuses the discard: the store hands it no check.
+  const blocked = await store.create({ title: "撤权后", type: "bug", description: "原文" }, caller);
+  const revoked = { ...caller, beforeEffect: async () => { throw new Error("revoked"); } };
+  await assert.rejects(runInPluginAction({ install_id: "issues-test", installation_generation: "1", definition: issuesActions.discard, caller: revoked },
+    () => store.discard({ id: blocked.id, creation_token: blocked.creation_token! })), /revoked/);
+  assert.equal(store.read(blocked.id).version, 1);
   // Both ways of making a record say how it is taken back via one-time creation_token (Decision 88 / Ruling 28 D1, C-08).
   for (const definition of [issuesActions.capture, issuesActions.create]) {
     assert.deepEqual(definition.action.undo, { capability_id: "issues.discard", input: { id: "id", creation_token: "creation_token" } });

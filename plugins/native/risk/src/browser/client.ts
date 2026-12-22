@@ -7,7 +7,7 @@ import { RISK_PAGE_SIZE, RISK_PLUGIN_ID } from "../model.js";
 import { blankDraft, changes, clock, customAt, draftOf, linkedKinds, pastDay, readDraft, renderDraftForm, renderOverview,
   renderRecord, renderReview, reviewAt, reviewCalendar, reviewPick, settleCalendar, statusLabel, stepDay,
   type ReviewPick, type RiskDraft, type RiskEvent, type RiskHost, type RiskLevel, type RiskLink, type RiskPage,
-  type RiskPageState, type RiskRecord, type RiskReview, type RiskRow, type RiskStatus } from "./views.js";
+  type RiskPageState, type RiskRecord, type RiskReview, type RiskRow, type RiskStatus, type RiskStatusSet } from "./views.js";
 
 /**
  * The risk page (specs/risk-plugin/implementation.md §4.1): the overview, one risk's record and the new-risk form on the stage; one risk,

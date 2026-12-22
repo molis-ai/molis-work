@@ -9,7 +9,7 @@ import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/p
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-import { RISK_KIND, RISK_PAGE_SIZE, RISK_PLUGIN_ID, riskSeverity, type RiskEvent, type RiskLink, type RiskRecord, type RiskRow, type RiskStatusSet } from "./model.js";
+import { RISK_KIND, RISK_PAGE_SIZE, RISK_PLUGIN_ID, riskSeverity, type RiskEvent, type RiskLink, type RiskRecord, type RiskRow, type RiskStatus, type RiskStatusSet } from "./model.js";
 import { riskErrors, type RiskStore } from "./store.js";
 
 export const RISK_READ = ["risk:read"], RISK_WRITE = ["risk:read", "risk:write"];
@@ -57,6 +57,8 @@ const reviewSchema = object({ task_id: id, at: nullableSchema(text), state: { en
 /** The project's search, run as the caller (`actions:delegate`) so it reaches every source the person can read. */
 const SEARCH_QUERY: ActionReference = { capability_id: searchActions.query.capability_id };
 
+const statusSet = object({ risk, previous_status: status, review_paused: { type: "boolean" }, review_left: object({ task_id: nullableSchema(id) }) }, ["risk", "previous_status", "review_paused"]);
+
 type DefineOptions = { concurrent?: true; result?: "record" | "id"; undo?: ActionMetadata["undo"]; audiences?: ["user"]; invalidates?: readonly ("view:overview" | "view:record" | "home" | "search")[] };
 
 /** `define<Output>()(…)`: the input type comes from the schema, so no handler below writes an input type of its own. */
@@ -87,10 +89,12 @@ export const riskActions = {
     "local_write", updateInput, changed, { result: "record" }),
   // A close only pauses the Schedule task, so all of it can be taken back.
   setStatus: define<RiskStatusSet>()("risk.status.set", "改风险状态",
-    "Set status to open, mitigating, accepted or closed with an optional note. Setting closed, even again, pauses the scheduled review under the caller's permissions; reopening leaves it paused unless resume_review is true. Report review_left if present: that review may still run. A null task_id indicates a failed lookup. If Schedule is inaccessible, a review can stay on even without review_left.",
-    "local_write", object({ risk_id: id, status, note: text, resume_review: { type: "boolean", description: "When reopening, resume the review the close paused." } }, ["risk_id", "status"]),
-    object({ risk, previous_status: status, review_paused: { type: "boolean" }, review_left: object({ task_id: nullableSchema(id) }) }, ["risk", "previous_status", "review_paused"]),
-    { concurrent: true, result: "record", undo: { capability_id: "risk.status.set", input: { risk_id: "risk.risk_id", status: "previous_status", resume_review: "review_paused" } } }),
+    "Set status to open, mitigating, accepted or closed with an optional note. Setting closed, even again, pauses the scheduled review under the caller's permissions; reopening leaves it paused. Report review_left if present: that review may still run. A null task_id indicates a failed lookup. If Schedule is inaccessible, a review can stay on even without review_left.",
+    "local_write", object({ risk_id: id, status, note: text }, ["risk_id", "status"]), statusSet,
+    { concurrent: true, result: "record", undo: { capability_id: "risk.status.restore", input: { risk_id: "risk.risk_id", status: "previous_status", resume_review: "review_paused" } } }),
+  restoreStatus: define<RiskStatusSet>()("risk.status.restore", "撤销风险状态的改动",
+    "Take a status change back, using exactly what risk.status.set returned: put the previous status back, and resume the scheduled review when that change paused it.",
+    "local_write", object({ risk_id: id, status, resume_review: { type: "boolean" } }), statusSet, { concurrent: true, result: "record" }),
   addLink: define<{ risk_id: string; links: RiskLink[] }>()("risk.links.add", "给风险关联内容",
     "Link any item with an owner-provided reader after checking it exists and is accessible. A repeated link is not duplicated.",
     "local_write", object({ risk_id: id, subject }), object({ risk_id: id, links: array(link) }), { concurrent: true, result: "id" }),
@@ -251,29 +255,32 @@ function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerBinding[
         throw error;
       }
     }),
-    bindActionHandler(riskReviewActions.schedule, async ({ risk_id, at, focus }) => oneAtATime(risk_id, async () => {
+    bindActionHandler(riskReviewActions.schedule, async ({ risk_id, at, focus }, caller) => oneAtATime(risk_id, async () => {
       const risk = ports.read(store => store.get(risk_id));
       if (risk.status === "closed") throw riskErrors.closed("The risk is closed; a review needs it reopened", { key: "risk.error.closed-review" });
       const words = focus?.trim() || risk.statement.trim() || risk.title;
       // The review task carries the risk's whole title; Schedule shortens it only where it shows it.
       const fields = { title: risk.title, instructions: words, at, subject: { kind: RISK_KIND, id: risk_id } };
       const task = await reviewTask(ports, risk_id);
+      await caller.beforeEffect();
       if (task) await ask(ports, SCHEDULE_TASKS.update, { task_id: task.id, ...fields });
       else await ask(ports, SCHEDULE_TASKS.create, fields);
       const review = await current(risk_id);
       if (!review) throw riskErrors.review_unavailable("The scheduler no longer has the review", { key: "risk.error.review-missing" });
       return { risk_id, review };
     })),
-    bindActionHandler(riskReviewActions.enabled, async ({ risk_id, enabled }) => oneAtATime(risk_id, async () => {
+    bindActionHandler(riskReviewActions.enabled, async ({ risk_id, enabled }, caller) => oneAtATime(risk_id, async () => {
       const found = await existing(risk_id);
       if (enabled && ports.read(store => store.get(risk_id)).status === "closed") throw riskErrors.closed("The risk is closed; its review resumes once it is reopened", { key: "risk.error.closed-review" });
+      await caller.beforeEffect();
       await ask(ports, SCHEDULE_TASKS.enabled, { id: found.task_id, enabled });
       return { risk_id, review: (await current(risk_id)) ?? found };
     })),
-    bindActionHandler(riskReviewActions.cancel, async ({ risk_id }) => oneAtATime(risk_id, async () => {
+    bindActionHandler(riskReviewActions.cancel, async ({ risk_id }, caller) => oneAtATime(risk_id, async () => {
       ports.read(store => store.get(risk_id));
       const found = await current(risk_id);
       if (!found) return { risk_id, cancelled: false };
+      await caller.beforeEffect();
       await ask(ports, SCHEDULE_TASKS.delete, { id: found.task_id });
       return { risk_id, cancelled: true };
     })),
@@ -295,6 +302,15 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       throw error;
     }
   };
+  // The status commits first. Schedule access is checked separately under the same caller.
+  const changeStatus = async (riskId: string, next: RiskStatus, note: string | null, resume: boolean, actorId: string): Promise<RiskStatusSet> => {
+    const { risk, previous_status } = await write((store, tx) => {
+      const before = store.get(riskId, tx).status;
+      return { risk: store.setStatus(tx, riskId, next, note, actorId, ports.now()), previous_status: before };
+    });
+    const closed = risk.status === "closed", reviews = closed || resume ? await switchRiskReviews(ports, riskId, !closed) : undefined;
+    return { risk, previous_status, review_paused: closed && !!reviews?.switched, ...(reviews?.left ? { review_left: reviews.left } : {}) };
+  };
   return [
     bindDirectoryListHandler(riskActions.directoryList, () => read(store => [{
       rows: store.all().filter(risk => risk.status !== "closed").map(risk => ({ id: risk.risk_id, title: risk.title, kind: RISK_KIND })),
@@ -308,16 +324,8 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     }),
     bindActionHandler(riskActions.update, ({ risk_id, ...changes }, caller) => write((store, tx) => ({
       risk: store.update(tx, risk_id, changes, caller.actor_id, ports.now()) }))),
-    bindActionHandler(riskActions.setStatus, async ({ risk_id, status: next, note, resume_review }, caller) => {
-      const { risk, previous_status } = await write((store, tx) => {
-        const before = store.get(risk_id, tx).status;
-        return { risk: store.setStatus(tx, risk_id, next, note ?? null, caller.actor_id, ports.now()), previous_status: before };
-      });
-      // The status commits first. Schedule access is checked separately under the same caller.
-      const reviews = risk.status === "closed" ? await switchRiskReviews(ports, risk_id, false)
-        : resume_review && previous_status === "closed" ? await switchRiskReviews(ports, risk_id, true) : undefined;
-      return { risk, previous_status, review_paused: risk.status === "closed" && !!reviews?.switched, ...(reviews?.left ? { review_left: reviews.left } : {}) };
-    }),
+    bindActionHandler(riskActions.setStatus, ({ risk_id, status: next, note }, caller) => changeStatus(risk_id, next, note ?? null, false, caller.actor_id)),
+    bindActionHandler(riskActions.restoreStatus, ({ risk_id, status: next, resume_review }, caller) => changeStatus(risk_id, next, null, resume_review, caller.actor_id)),
     bindActionHandler(riskActions.addLink, async ({ risk_id, subject: linked }, caller) => {
       if (linked.kind === RISK_KIND && linked.id === risk_id) throw riskErrors.invalid("A risk cannot link to itself", { key: "risk.error.link-self" });
       read(store => store.get(risk_id));

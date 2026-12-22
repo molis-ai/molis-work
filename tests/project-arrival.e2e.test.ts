@@ -657,7 +657,7 @@ test("a Home with no project opens on the personal space and offers to begin the
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/onboarding" }, sessionId));
-  await navigate(() => click("#cx-exit"));
+  await navigate(() => click("#cx-skip"));
   // Leaving the first run goes back to the person's own space with its card; only 「以后再说」 puts it off, and then the way in is the chooser.
   assert.equal(await evaluate("location.pathname"), "/projects/personal/");
   await click("[data-first-run-later]");

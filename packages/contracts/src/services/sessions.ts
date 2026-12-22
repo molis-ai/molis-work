@@ -452,6 +452,60 @@ export interface ExternalSessionControlCheckInput { session_key: string; message
 export interface ExternalSessionControlAnswerInput { session_key: string; ask_id: string; decision: "allow" | "deny" }
 export interface ExternalSessionControlStopInput { session_key: string; force?: boolean }
 
+/** Who goes on with the work: the Assistant, a plugin of the project that carries work (the work-executor protocol), or another tool. */
+export type ExternalSessionHandoffReceiver = { kind: "assistant" } | { kind: "plugin"; plugin_id: string } | { kind: "tool"; entry_id: string };
+/**
+ * What the person decided about the session they hand over from. It is always theirs to say and never assumed: `stop` ends the run
+ * first, `parallel` leaves it running, `stopped` is for a session that does no work now.
+ */
+export type ExternalSessionHandoffOriginal = "stop" | "parallel" | "stopped";
+/**
+ * `stopping`: the run is asked to stop, and nothing is handed over before it has. `ready`: the receiver may be started; the page does
+ * that for the Assistant and a plugin, with `request_id`, so a repeat starts nothing twice. `joining`: another tool is starting.
+ * `copied`: the text is for the person to paste, and Molis cannot see whether they did. `failed` keeps everything for another try.
+ */
+export type ExternalSessionHandoffStage = "stopping" | "ready" | "joining" | "copied" | "failed" | "taken";
+export interface ExternalSessionHandoffView {
+  handoff_id: string;
+  session_key: string;
+  project_id: string | null;
+  to: ExternalSessionHandoffReceiver;
+  original: ExternalSessionHandoffOriginal;
+  /** What to do next, exactly as the person wrote it. */
+  task: string;
+  carried: string[];
+  /** Whether the receiver may read the whole conversation. */
+  whole: boolean;
+  /** The message another tool gets, whole: for the person to paste, or as it was sent. Null for the Assistant and a plugin. */
+  message: string | null;
+  stage: ExternalSessionHandoffStage;
+  request_id: string;
+  target: { kind: "work"; id: string } | { kind: "session"; id: string } | null;
+  failure: ExternalSessionControlFailure | null;
+  created_at: string;
+}
+export interface ExternalSessionHandoffReadInput { session_key: string }
+/** `tools`: the other tools of this computer the person lets Molis read. `starts` is false for one that can only be pasted into. */
+export interface ExternalSessionHandoffReadOutput { handoff: ExternalSessionHandoffView | null; tools: Array<{ entry_id: ExternalToolId; display_name: string; starts: boolean }> }
+export interface ExternalSessionHandoffPrepareInput { session_key: string }
+/** What a model picked from the conversation for the person to keep or drop; each item names the entry it was read from. */
+export interface ExternalSessionHandoffDraft { task: string; items: Array<{ text: string; position: string }> }
+export interface ExternalSessionHandoffBeginInput {
+  handoff_id: string;
+  session_key: string;
+  project_id?: string;
+  to: ExternalSessionHandoffReceiver;
+  original: ExternalSessionHandoffOriginal;
+  task: string;
+  carried: string[];
+  whole: boolean;
+  /** For another tool: the lines above what is carried and above the conversation's file, in the person's language. */
+  headings?: { carried: string; whole: string };
+}
+/** What became of the start the page made with `request_id`: the work that has it now, or none when it was refused. */
+export interface ExternalSessionHandoffSettleInput { handoff_id: string; request_id: string; work_id: string | null }
+export interface ExternalSessionHandoffRefInput { handoff_id: string }
+
 /**
  * The refusals of the Sessions actions, declared here so the service and the callers that must tell them apart name one table. `not_found`
  * does not say whether a session exists: a key not in the index, out of scope or not in the caller's project are one answer. A cloud
@@ -479,6 +533,8 @@ export const sessionsErrors = /* @__PURE__ */ defineErrorCodes("sessions", {
   control_unavailable: "unavailable",
   /** The state the person acted on is gone: the run ended, or the question was answered or withdrawn. */
   control_changed: "conflict",
+  /** No text model is there to pick what a handoff carries; the person can still write it. */
+  handoff_unprepared: "unavailable",
 });
 
 const text = { type: "string" };
@@ -507,6 +563,19 @@ const controlView = { type: "object", properties: { session_key: sessionKey, con
   messages: { type: "array", items: { type: "object", properties: { message_id: messageId, text, state: { enum: ["sending", "unconfirmed", "missing"] }, created_at: text }, required: ["message_id", "text", "state", "created_at"] } },
   delivered: nullableText, failure: { enum: [null, "tool_missing", "folder_missing", "needs_login", "tool_failed"] } },
   required: ["session_key", "controllable", "state", "revision", "working_on", "ask", "messages", "delivered", "failure"] };
+
+const receiver = { anyOf: [
+  { type: "object", properties: { kind: { const: "assistant" } }, required: ["kind"] },
+  { type: "object", properties: { kind: { const: "plugin" }, plugin_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["kind", "plugin_id"] },
+  { type: "object", properties: { kind: { const: "tool" }, entry_id: entryId }, required: ["kind", "entry_id"] },
+] } as const;
+const original = { enum: ["stop", "parallel", "stopped"] } as const;
+const carried = { type: "array", items: { type: "string", minLength: 1 } } as const;
+const handoffView = { type: "object", properties: { handoff_id: messageId, session_key: sessionKey, project_id: nullableText, to: receiver, original, task: text, carried, whole: bool, message: nullableText,
+  stage: { enum: ["stopping", "ready", "joining", "copied", "failed", "taken"] }, request_id: messageId,
+  target: { anyOf: [{ type: "null" }, { type: "object", properties: { kind: { enum: ["work", "session"] }, id: text }, required: ["kind", "id"] }] },
+  failure: { enum: [null, "tool_missing", "folder_missing", "needs_login", "tool_failed"] }, created_at: text },
+  required: ["handoff_id", "session_key", "project_id", "to", "original", "task", "carried", "whole", "message", "stage", "request_id", "target", "failure", "created_at"] };
 
 const suggestion = { type: "object", properties: { reason_code: { enum: ["material_too_large", "material_capacity_full"] }, status: { enum: ["ready", "no_match", "failed"] }, project: { anyOf: [{ type: "null" }, project] }, alternatives: projects,
   reason: { type: "string", maxLength: EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS },
@@ -694,6 +763,33 @@ export const sessionsActions = {
     title: "Stop an external session", description: "Interrupt the run started from here and the commands it launched. With force, end the tool and those commands at once. Files already written stay as they are.",
     input_schema: inputSchemaFor<ExternalSessionControlStopInput>()({ type: "object", properties: { session_key: sessionKey, force: bool }, required: ["session_key"] }),
     output_schema: controlView } } as ActionDefinition<ExternalSessionControlStopInput, ExternalSessionControlView>,
+  handoffRead: { capability_id: "sessions.handoff.read", operation: "query", action: { ...query, audiences: personal, permissions: [SESSIONS_CONTROL_PERMISSION],
+    title: "See how a handoff stands", description: "Return the session's latest handoff and the other tools it could go to. Start nothing.",
+    input_schema: inputSchemaFor<ExternalSessionHandoffReadInput>()({ type: "object", properties: { session_key: sessionKey }, required: ["session_key"] }),
+    output_schema: { type: "object", properties: { handoff: { anyOf: [{ type: "null" }, handoffView] }, tools: { type: "array", items: { type: "object", properties: { entry_id: entryId, display_name: text, starts: bool }, required: ["entry_id", "display_name", "starts"] } } }, required: ["handoff", "tools"] } } } as ActionDefinition<ExternalSessionHandoffReadInput, ExternalSessionHandoffReadOutput>,
+  handoffPrepare: { capability_id: "sessions.handoff.prepare", operation: "command", action: { ...control, effect: "local_write" as const, execution: { cost: "metered" },
+    title: "Pick what a handoff carries", description: "Have a model read the conversation once and propose the next step and what the receiver needs to know, each with the entry it comes from. Hand nothing over and save nothing.",
+    input_schema: inputSchemaFor<ExternalSessionHandoffPrepareInput>()({ type: "object", properties: { session_key: sessionKey }, required: ["session_key"] }),
+    output_schema: { type: "object", properties: { task: text, items: { type: "array", items: { type: "object", properties: { text, position }, required: ["text", "position"] } } }, required: ["task", "items"] } } } as ActionDefinition<ExternalSessionHandoffPrepareInput, ExternalSessionHandoffDraft>,
+  handoffBegin: { capability_id: "sessions.handoff.begin", operation: "command", action: { ...control, execution: { cost: "metered" },
+    title: "Hand over an external session", description: "Keep the person's choice, then stop the session if they said so and start another tool in a new session once it has stopped. The same handoff_id is one handoff. For the Assistant or a plugin, stop at ready for the caller to start it.",
+    input_schema: inputSchemaFor<ExternalSessionHandoffBeginInput>()({ type: "object", properties: { handoff_id: messageId, session_key: sessionKey, project_id: { type: "string", minLength: 1, maxLength: 200 }, to: receiver, original,
+      task: { type: "string", minLength: 1, pattern: "\\S" }, carried, whole: bool,
+      headings: { type: "object", properties: { carried: { type: "string", minLength: 1 }, whole: { type: "string", minLength: 1 } }, required: ["carried", "whole"] } },
+      required: ["handoff_id", "session_key", "to", "original", "task", "carried", "whole"] }),
+    output_schema: handoffView } } as ActionDefinition<ExternalSessionHandoffBeginInput, ExternalSessionHandoffView>,
+  handoffSettle: { capability_id: "sessions.handoff.settle", operation: "command", action: { ...control, effect: "local_write" as const,
+    title: "Record who took a handoff", description: "Record the work that took the handoff, or that its start was refused. Start nothing.",
+    input_schema: inputSchemaFor<ExternalSessionHandoffSettleInput>()({ type: "object", properties: { handoff_id: messageId, request_id: messageId, work_id: { anyOf: [{ type: "null" }, { type: "string", minLength: 1, maxLength: 200 }] } }, required: ["handoff_id", "request_id", "work_id"] }),
+    output_schema: handoffView } } as ActionDefinition<ExternalSessionHandoffSettleInput, ExternalSessionHandoffView>,
+  handoffRetry: { capability_id: "sessions.handoff.retry", operation: "command", action: { ...control, execution: { cost: "metered" },
+    title: "Try a failed handoff again", description: "Start the receiver again with everything the failed handoff kept. The original session is not started or stopped.",
+    input_schema: inputSchemaFor<ExternalSessionHandoffRefInput>()({ type: "object", properties: { handoff_id: messageId }, required: ["handoff_id"] }),
+    output_schema: handoffView } } as ActionDefinition<ExternalSessionHandoffRefInput, ExternalSessionHandoffView>,
+  handoffCancel: { capability_id: "sessions.handoff.cancel", operation: "command", action: { ...control, effect: "local_write" as const,
+    title: "Drop a handoff", description: "Forget a handoff nobody has taken. A session already asked to stop still stops; nothing else is started.",
+    input_schema: inputSchemaFor<ExternalSessionHandoffRefInput>()({ type: "object", properties: { handoff_id: messageId }, required: ["handoff_id"] }),
+    output_schema: { type: "object", properties: {} } } } as ActionDefinition<ExternalSessionHandoffRefInput, Record<string, never>>,
   /** The workbench directory while the Sessions page is in front: the current project's sessions, or all of them in the Home, newest first. */
   directory: defineDirectoryListAction("sessions.directory.list", [SESSIONS_READ_PERMISSION], "home"),
 };

@@ -32,6 +32,7 @@ import {
   ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionControl } from "./control.js";
+import { SessionHandoffs } from "./handoff.js";
 import { DiscoveryCoordinator } from "./discovery.js";
 import type { SessionsPorts } from "./ports.js";
 import { assertPersonalCaller, type SessionsCaller } from "./runtime-view.js";
@@ -77,6 +78,8 @@ export {
   type SessionControlPort,
   type SessionControlRun,
   type SessionDirectoryEntry,
+  type SessionHandoffDraft,
+  type SessionHandoffPort,
   type SessionPermissionsPort,
   type SessionPermissionWriteOp,
   type SessionPortFailureKind,
@@ -123,6 +126,7 @@ export class SessionsService {
   private readonly activeOps = new ActiveSessionOperations();
   /** The person's control of a session, apart from reading it (SRB-11). */
   readonly control: SessionControl;
+  readonly handoffs: SessionHandoffs;
   private readonly stopRevocations: () => void;
   private inOwnScopeWrite = false;
   private closed = false;
@@ -135,6 +139,7 @@ export class SessionsService {
     this.store = new SessionsStore(homeDirectory, ports.permissions);
     this.discovery = new DiscoveryCoordinator(this.store, ports);
     this.control = new SessionControl(this.store, ports, this.discovery);
+    this.handoffs = new SessionHandoffs(this.store, ports, this.control, (input, caller) => this.historyRead(input, caller));
     this.stopRevocations = ports.permissions.onRevoked(event => {
       if (this.closed) return;
       if (event.capability === capability.sessionsRead) {

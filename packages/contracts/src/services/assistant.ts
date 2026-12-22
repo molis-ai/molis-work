@@ -581,6 +581,11 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   text: string;
   context?: AssistantContextSnapshot;
   materials?: AssistantMaterial[];
+  /**
+   * For a new work: the external session handoff this Send starts, by its id; `title` names what is carried, in the person's language. The
+   * Host adds what the handoff keeps and refuses a Send that is not the start it waits for, so a page cannot claim its content.
+   */
+  session_handoff?: { handoff_id: string; title: string };
   /** On a new work, the explicit material whose object the person handed over to start it. This only records the origin. */
   origin_material_id?: string;
   /**

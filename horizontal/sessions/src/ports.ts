@@ -210,10 +210,22 @@ export interface SessionControlPort {
   /** Refuses with the failure a run would end with when the tool or the folder is not there; starts nothing. */
   ready(entry: ExternalToolId, directory: string | null, signal: AbortSignal): Promise<ExternalSessionControlFailure | null>;
   start(input: { entry: ExternalToolId; native_id: string; directory: string; on(event: SessionControlEvent): void }): SessionControlRun;
+  /** Starts the tool on a session of its own that is not there yet, and names it once the tool has made it. */
+  create(input: { entry: ExternalToolId; directory: string; on(event: SessionControlEvent): void }): Promise<{ native_id: string; run: SessionControlRun } | ExternalSessionControlFailure>;
+}
+
+/** What a model picks for a handoff; `entry` is an index into the entries it was given. */
+export interface SessionHandoffDraft { task: string; items: Array<{ text: string; entry: number }> }
+export interface SessionHandoffPort {
+  /** Null when no text model is there. */
+  prepare: ((entries: readonly { who: "person" | "tool"; text: string }[], signal: AbortSignal, beforeDispatch: () => void | Promise<void>) => Promise<SessionHandoffDraft>) | null;
+  /** Writes the conversation where the person's own tools can read it, and nobody else, and returns the file's path. */
+  writeConversation(handoffId: string, pages: AsyncIterable<string>): Promise<string>;
 }
 
 export interface SessionsPorts {
   control?: SessionControlPort;
+  handoff?(): SessionHandoffPort;
   commands: {
     run(entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult>;
   };

@@ -1,0 +1,69 @@
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+
+/**
+ * Stand-ins that speak the two tools' protocols as measured on Claude Code 2.1.295 and Codex 0.177.3 (specs/sessions-rebuild/control-design.md).
+ * What a message says decides what they do: "ask" wants a command approved, "slow" runs one, "deaf" also ignores a stop, "crash" dies unread.
+ */
+const COMMON = `
+const fs = require("node:fs"), path = require("node:path"), { spawn } = require("node:child_process");
+const home = process.env.HOME, note = (name, text) => fs.appendFileSync(path.join(home, name), text + "\\n");
+const say = o => process.stdout.write(JSON.stringify(o) + "\\n");
+// Like the real tools, a command gets a process group of its own.
+const work = () => { const c = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" }); note("commands", String(c.pid)); return c; };
+const lines = on => require("node:readline").createInterface({ input: process.stdin }).on("line", l => on(JSON.parse(l)));
+note("starts", JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), nested: process.env.CLAUDECODE ?? null, launch: process.env.NODE_OPTIONS ?? null }));`;
+const CLAUDE = `#!${process.execPath}
+if (process.argv[2] === "--version") { console.log("2.1.295 (Claude Code)"); process.exit(0); }
+if (process.argv[2] === "agents") { try { process.stdout.write(require("node:fs").readFileSync(process.env.HOME + "/open.json")); } catch { console.log("[]"); } process.exit(0); }
+${COMMON}
+const at = Math.max(process.argv.indexOf("--resume"), process.argv.indexOf("--session-id")), id = process.argv[at + 1], projects = path.join(home, ".claude/projects"), file = fs.readdirSync(projects).map(dir => path.join(projects, dir, id + ".jsonl")).find(one => fs.existsSync(one)) ?? path.join(projects, fs.readdirSync(projects)[0], id + ".jsonl");
+let child = null, deaf = false;
+const keep = o => fs.appendFileSync(file, JSON.stringify({ sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), ...o }) + "\\n");
+const end = (extra = {}) => { if (!extra.is_error) keep({ type: "assistant", message: { role: "assistant", content: "Done." } }); say({ type: "result", subtype: "success", is_error: false, session_id: id, ...extra }); };
+lines(m => {
+  if (m.type === "user") {
+    const text = m.message.content;
+    if (text === "crash") process.exit(3);
+    keep({ type: "user", uuid: m.uuid, message: m.message });
+    if (text === "crash after") process.exit(3);
+    say({ type: "user", uuid: m.uuid, isReplay: true, message: m.message });
+    if (text === "signed out") { say({ type: "assistant", error: "authentication_failed", message: { content: [] } }); return end({ is_error: true }); }
+    if (text === "ask") return say({ type: "control_request", request_id: "ask-1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npm test", description: "x" } } });
+    if (text === "slow" || text === "deaf") { deaf = text === "deaf"; child = work(); return say({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: {} }] } }); }
+    end();
+  } else if (m.type === "control_response") { note("answers", JSON.stringify(m.response.response)); end(); }
+  else if (m.request?.subtype === "interrupt" && !deaf) { child?.kill("SIGKILL"); say({ type: "control_response", response: { subtype: "success", request_id: m.request_id } }); end({ subtype: "error_during_execution", is_error: true }); }
+}).on("close", () => process.exit(0));`;
+const CODEX = `#!${process.execPath}
+if (process.argv[2] === "--version") { console.log("codex-cli 0.177.3"); process.exit(0); }
+${COMMON}
+const file = path.join(home, "thread.json"), read = () => JSON.parse(fs.readFileSync(file, "utf8"));
+let child = null, turn = null, n = 0;
+const reply = (id, result) => say({ jsonrpc: "2.0", id, result }), tell = (method, params) => say({ jsonrpc: "2.0", method, params });
+const done = status => { const t = turn; turn = null; tell("turn/completed", { threadId: "t", turn: { id: t, status, error: null } }); };
+lines(m => {
+  if (m.method === "initialize") return reply(m.id, {});
+  if (m.method === "thread/list") return reply(m.id, { data: [{ id: read().id, name: "Signup", cwd: read().cwd, updatedAt: 1797000000, status: { type: "notLoaded" } }], nextCursor: null });
+  if (m.method === "thread/read") return reply(m.id, { thread: { id: read().id, status: { type: "notLoaded" }, turns: [{ items: read().items }] } });
+  if (m.method === "thread/start") { fs.writeFileSync(file, JSON.stringify({ id: "01a29bf4-0000-7920-a60f-c403add62498", cwd: m.params.cwd, items: [] })); return reply(m.id, { thread: { id: read().id } }); }
+  if (m.method === "thread/resume") return fs.existsSync(path.join(home, "taken")) ? say({ jsonrpc: "2.0", id: m.id, error: { code: -32600, message: "thread t already has an active writer" } }) : reply(m.id, { thread: { id: "t" } });
+  if (m.method === "turn/start" || m.method === "turn/steer") {
+    if (m.method === "turn/start") { turn = "turn-" + ++n; reply(m.id, { turn: { id: turn, status: "inProgress" } }); } else reply(m.id, { turnId: turn });
+    const item = { type: "userMessage", id: "i", clientId: m.params.clientUserMessageId, content: m.params.input }, t = read(), text = m.params.input[0].text;
+    t.items.push(item); fs.writeFileSync(file, JSON.stringify(t));
+    tell("item/started", { item });
+    if (text === "ask") return say({ jsonrpc: "2.0", id: 900, method: "item/commandExecution/requestApproval", params: { threadId: "t", turnId: turn, itemId: "c", command: "npm test", cwd: read().cwd } });
+    if (text === "slow") { child = work(); return tell("item/started", { item: { type: "commandExecution", id: "c" } }); }
+    return done("completed");
+  }
+  if (m.id === 900) { note("answers", JSON.stringify(m.result)); return done("completed"); }
+  if (m.method === "turn/interrupt") { reply(m.id, {}); return done("interrupted"); }
+  if (m.method === "thread/backgroundTerminals/clean") { child?.kill("SIGKILL"); return reply(m.id, {}); }
+}).on("close", () => process.exit(0));`;
+
+/** Puts the two stand-ins on a search path of their own. */
+export async function writeSessionTools(bin: string): Promise<void> {
+  await writeFile(path.join(bin, "claude"), CLAUDE, { mode: 0o755 });
+  await writeFile(path.join(bin, "codex"), CODEX, { mode: 0o755 });
+}

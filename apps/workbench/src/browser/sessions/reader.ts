@@ -7,6 +7,8 @@ import {
   type ExternalSessionSource,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { toastFailure } from "../browser-utils.js";
+import type { SessionControlPane } from "./control.js";
+import type { SessionHandoffPane } from "./handoff.js";
 import {
   nextRovingTab,
   populateAttributionDialog,
@@ -25,6 +27,8 @@ interface Reader {
   pageCursors: Array<string | null>;
   total: number;
   droidRows: ExternalSessionRow[] | null;
+  control?: SessionControlPane;
+  handoff?: SessionHandoffPane;
 }
 
 export function paintReader(ctx: Reader, loading = false) {
@@ -32,6 +36,27 @@ export function paintReader(ctx: Reader, loading = false) {
   const index = rows.findIndex((row) => row.session_key === ctx.detail?.row.session_key);
   const offset = ctx.droidRows ? 0 : (ctx.pageCursors.length - 1) * EXTERNAL_SESSION_LIST_DEFAULT;
   renderDetailPane(ctx.detailEl, ctx.detail, index < 0 ? -1 : offset + index, ctx.droidRows?.length ?? ctx.total, loading);
+  ctx.handoff?.drawn(ctx.detail?.row ?? null);
+  ctx.control?.drawn(ctx.detail?.row ?? null);
+}
+
+/** Brings one entry into sight and marks it, reading the part of the record around it when that is not here; null takes the mark away. Resolves to what it says. */
+export async function showEntry(ctx: Reader, position: string | null): Promise<string> {
+  const node = () => {
+    const index = ctx.detail?.entries.findIndex(entry => entry.position === position) ?? -1;
+    return index < 0 ? null : ctx.detailEl.querySelector<HTMLElement>(".mw-transcript__log")?.children[index] as HTMLElement | undefined ?? null;
+  };
+  if (position !== null && !node() && ctx.detail) {
+    const seq = ++ctx.detailSeq, next = await sessionsApi.history({ session_key: ctx.detail.row.session_key, from: { around: position } });
+    if (seq !== ctx.detailSeq || !ctx.detail) return "";
+    ctx.detail = { ...ctx.detail, entries: next.entries, olderCursor: next.older_cursor, history: next };
+    paintReader(ctx);
+  }
+  ctx.detailEl.querySelector("[data-shown]")?.removeAttribute("data-shown");
+  const found = position === null ? null : node();
+  found?.setAttribute("data-shown", "true");
+  found?.scrollIntoView({ block: "center" });
+  return ctx.detail?.entries.find(entry => entry.position === position)?.text ?? "";
 }
 
 export async function readHistory(key: string, query: string, current: () => boolean) {
@@ -123,6 +148,8 @@ export function closeReaderLayer(root: HTMLElement): boolean {
 export type SessionsViewMode = "project" | "all" | "unfiled";
 
 export interface SessionsSurfaceMutable {
+  control?: SessionControlPane;
+  handoff?: SessionHandoffPane;
   readonly root: HTMLElement;
   readonly detailEl: HTMLElement;
   readonly droidHint: HTMLElement;

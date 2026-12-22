@@ -8,6 +8,13 @@ import {
   type ExternalSessionAttributionInput,
   type ExternalSessionAttributionSuggestInput,
   type ExternalSessionAttributionSuggestOutput,
+  type ExternalSessionControlAnswerInput,
+  type ExternalSessionControlCheckInput,
+  type ExternalSessionControlOpenInput,
+  type ExternalSessionControlReadInput,
+  type ExternalSessionControlSendInput,
+  type ExternalSessionControlStopInput,
+  type ExternalSessionControlView,
   type ExternalSessionDiscoveryRunInput,
   type ExternalSessionDiscoveryRunOutput,
   type ExternalSessionEntry,
@@ -25,11 +32,20 @@ import {
   type ExternalSessionSuggestion,
   type ExternalSessionToolSearchInput,
   type ExternalSessionToolSearchOutput,
+  type ExternalSessionHandoffBeginInput,
+  type ExternalSessionHandoffDraft,
+  type ExternalSessionHandoffPrepareInput,
+  type ExternalSessionHandoffReadInput,
+  type ExternalSessionHandoffReadOutput,
+  type ExternalSessionHandoffRefInput,
+  type ExternalSessionHandoffSettleInput,
+  type ExternalSessionHandoffView,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-design-system/session-sources";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, icon, listArg, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AssistantExecutorOffer, AssistantSendInput, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { announceSessionWrite, formatActivityTime } from "./changes.js";
 import { sessionMark } from "./list-view.js";
 
@@ -95,6 +111,24 @@ export const sessionsApi = {
   discoveryRun: (input: ExternalSessionDiscoveryRunInput = {}) => post<ExternalSessionDiscoveryRunOutput>("/api/sessions/discovery", input),
   attributionSet: (input: ExternalSessionAttributionInput) => post<ExternalSessionRow>("/api/sessions/attribution", input).then((row) => announceSessionWrite("scope", row)),
   attributionSuggest: (input: ExternalSessionAttributionSuggestInput) => post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", input),
+  control: (input: ExternalSessionControlReadInput, signal?: AbortSignal) => query<ExternalSessionControlView>("/api/sessions/control", input, signal),
+  controlOpen: (input: ExternalSessionControlOpenInput) => post<ExternalSessionControlView>("/api/sessions/control/open", input),
+  controlSend: (input: ExternalSessionControlSendInput) => post<ExternalSessionControlView>("/api/sessions/control/send", input),
+  controlCheck: (input: ExternalSessionControlCheckInput) => post<ExternalSessionControlView>("/api/sessions/control/check", input),
+  controlAnswer: (input: ExternalSessionControlAnswerInput) => post<ExternalSessionControlView>("/api/sessions/control/answer", input),
+  controlStop: (input: ExternalSessionControlStopInput) => post<ExternalSessionControlView>("/api/sessions/control/stop", input),
+  handoff: (input: ExternalSessionHandoffReadInput, signal?: AbortSignal) => query<ExternalSessionHandoffReadOutput>("/api/sessions/handoff", input, signal),
+  handoffPrepare: (input: ExternalSessionHandoffPrepareInput, signal?: AbortSignal) => query<ExternalSessionHandoffDraft>("/api/sessions/handoff/prepare", input, signal),
+  handoffBegin: (input: ExternalSessionHandoffBeginInput) => post<ExternalSessionHandoffView>("/api/sessions/handoff/begin", input),
+  handoffSettle: (input: ExternalSessionHandoffSettleInput) => post<ExternalSessionHandoffView>("/api/sessions/handoff/settle", input),
+  handoffRetry: (input: ExternalSessionHandoffRefInput) => post<ExternalSessionHandoffView>("/api/sessions/handoff/retry", input),
+  handoffCancel: (input: ExternalSessionHandoffRefInput) => post<Record<string, never>>("/api/sessions/handoff/cancel", input),
+  /** Who can carry work in this project besides the Assistant, and the Assistant's own way to start one. */
+  executors: async (signal?: AbortSignal) => (await req()(endpoint("/api/assistant/executors"), { method: "GET", signal }) as { executors: AssistantExecutorOffer[] }).executors,
+  startWork: (input: AssistantSendInput) => post<AssistantSendResult>("/api/assistant/send", input),
+  work: async (workId: string) => (await req()(endpoint(`/api/assistant/works/${encodeURIComponent(workId)}`), { method: "GET" }) as AssistantWorkView).work,
+  /** What became of a start, by its request id. Only `not-sent` says nothing was started. */
+  startReceipt: (requestId: string) => req()(endpoint(`/api/assistant/requests/${encodeURIComponent(requestId)}`), { method: "GET" }) as Promise<{ state: "unknown" | "not-sent" } | { state: "sent"; result: AssistantSendResult }>,
   toolSearch: (input: ExternalSessionToolSearchInput, signal?: AbortSignal) => query<ExternalSessionToolSearchOutput>("/api/sessions/tool-search", input, signal),
 };
 
@@ -472,8 +506,9 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
   const total = state.history?.matches.reduce((n, m) => n + m.ranges.length, 0) ?? 0;
   const incomplete = state.history?.search?.scanned_all === false;
   container.innerHTML = `<div class="sessions-axis"><header class="sessions-detail-head">
-    <div class="sessions-detail-top"><button type="button" data-sessions-back aria-label="${uiText("workbench.sessions.back-to-list")}">${icon("chevron-left")}<span>${uiText("workbench.sessions.navigation-name")}</span></button>
+    <div class="sessions-detail-bar"><div class="sessions-detail-top"><button type="button" data-sessions-back aria-label="${uiText("workbench.sessions.back-to-list")}">${icon("chevron-left")}<span>${uiText("workbench.sessions.navigation-name")}</span></button>
       ${index < 0 ? "" : `${iconButton("prev", "chevron-left", previous, !index)}<span>${index + 1} / ${count}</span>${iconButton("next", "chevron-right", next, index + 1 >= count)}`}
+      <div class="sessions-control" data-session-bar></div>
       ${iconButton("find", "search", uiText("workbench.sessions.search-in-session"))}
       <details class="sessions-menu"><summary aria-label="${uiText("workbench.sessions.more")}">${icon("more")}</summary><div>
         ${canOrganize ? `<button type="button" data-session-organize>${icon("note")}${uiText("workbench.sessions.organize-one")}</button>` : ""}
@@ -489,16 +524,16 @@ export function renderDetailPane(container: HTMLElement, state: DetailViewState 
       ${iconButton("hit-prev", "chevron-up", uiText("workbench.sessions.prev-hit"), !total)}
       ${iconButton("hit-next", "chevron-down", uiText("workbench.sessions.next-hit"), !total)}
       ${iconButton("dismiss", "x", uiText("common.control.close"))}
-    </div>
+    </div></div>
     <h2 class="sessions-detail-title">${escapeHtml(title)}</h2>
     <div class="sessions-detail-meta"><button type="button" data-detail-origin>${sessionMark(row.tool)}${escapeHtml(row.tool.display_name)}</button> ·
       <button type="button" data-detail-change-attr>${escapeHtml(attributionLabel(row))}${icon("chevron-down")}</button> ·
-      <time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time> · <span title="${uiText("workbench.sessions.readonly-notice")}">${icon("lock")}${uiText("workbench.sessions.read-only")}</span>
+      <time>${escapeHtml(formatActivityTime(row.last_activity_at))}</time> <span data-session-read-only hidden title="${uiText("workbench.sessions.readonly-notice")}">· ${icon("lock")}${uiText("workbench.sessions.read-only")}</span>
     </div>
     <div class="sessions-origin" hidden tabindex="-1">${row.directory ? `<code>${escapeHtml(row.directory)}</code>` : ""}
       ${ret.quietLine}${ret.button || (ret.quietLine ? "" : uiText("workbench.sessions.no-return"))}</div>
     ${renderAttributionBanner(row)}</header>
-    <div class="sessions-detail-scroll">${stoppedBanner}${body}</div>
+    <div class="sessions-detail-scroll">${stoppedBanner}${body}<div class="sessions-tail" data-session-tail aria-live="polite"></div></div>
     <footer class="sessions-reader-footer"><button type="button" data-detail-origin>${icon("external")}${uiText("workbench.sessions.origin")}</button>
       ${state.error ? "" : `<button type="button" data-detail-cite>${icon("note")}${uiText("workbench.sessions.cite")}</button>`}</footer>
   </div>`;

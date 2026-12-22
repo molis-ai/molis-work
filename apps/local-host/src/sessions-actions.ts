@@ -70,6 +70,12 @@ export function createHostSessions(
     sessionsActions.controlCheck as ActionDefinition<unknown, unknown>,
     sessionsActions.controlAnswer as ActionDefinition<unknown, unknown>,
     sessionsActions.controlStop as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffRead as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffPrepare as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffBegin as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffSettle as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffRetry as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffCancel as ActionDefinition<unknown, unknown>,
   ];
 
   const handlers: ActionHandlerBinding[] = [
@@ -93,6 +99,12 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.controlCheck, (input, caller) => service.control.checkMessage(input, caller)),
     bindActionHandler(sessionsActions.controlAnswer, (input, caller) => service.control.answer(input, caller)),
     bindActionHandler(sessionsActions.controlStop, (input, caller) => service.control.stop(input, caller)),
+    bindActionHandler(sessionsActions.handoffRead, (input, caller) => service.handoffs.read(input, caller)),
+    bindActionHandler(sessionsActions.handoffPrepare, (input, caller) => service.handoffs.prepare(input, caller)),
+    bindActionHandler(sessionsActions.handoffBegin, (input, caller) => service.handoffs.begin(input, caller)),
+    bindActionHandler(sessionsActions.handoffSettle, (input, caller) => service.handoffs.settle(input, caller)),
+    bindActionHandler(sessionsActions.handoffRetry, (input, caller) => service.handoffs.retry(input, caller)),
+    bindActionHandler(sessionsActions.handoffCancel, (input, caller) => service.handoffs.cancel(input, caller)),
   ];
 
   let closed = false;
@@ -255,6 +267,11 @@ const CONTROL_ROUTES = {
   "/api/sessions/control/check": sessionsActions.controlCheck,
   "/api/sessions/control/answer": sessionsActions.controlAnswer,
   "/api/sessions/control/stop": sessionsActions.controlStop,
+  "/api/sessions/handoff/prepare": sessionsActions.handoffPrepare,
+  "/api/sessions/handoff/begin": sessionsActions.handoffBegin,
+  "/api/sessions/handoff/settle": sessionsActions.handoffSettle,
+  "/api/sessions/handoff/retry": sessionsActions.handoffRetry,
+  "/api/sessions/handoff/cancel": sessionsActions.handoffCancel,
 } as const;
 
 export async function handleSessionsHttp(
@@ -337,13 +354,23 @@ export async function handleSessionsHttp(
         sendJson(response, 200, await invokeBody(client, sessionsActions.controlRead, await readBody(request)));
         return true;
       }
+      case "/api/sessions/handoff": {
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+        sendJson(response, 200, await invokeBody(client, sessionsActions.handoffRead, await readBody(request)));
+        return true;
+      }
       case "/api/sessions/control/open":
       case "/api/sessions/control/send":
       case "/api/sessions/control/check":
       case "/api/sessions/control/answer":
-      case "/api/sessions/control/stop": {
+      case "/api/sessions/control/stop":
+      case "/api/sessions/handoff/prepare":
+      case "/api/sessions/handoff/begin":
+      case "/api/sessions/handoff/settle":
+      case "/api/sessions/handoff/retry":
+      case "/api/sessions/handoff/cancel": {
         if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
-        sendJson(response, 200, await invokeBody(client, CONTROL_ROUTES[url.pathname], await readBody(request)));
+        sendJson(response, 200, await invokeBody(client, CONTROL_ROUTES[url.pathname] as ActionDefinition<unknown, unknown>, await readBody(request)));
         return true;
       }
       case "/api/sessions/tool-search": {

@@ -7,6 +7,7 @@ import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/ext
 import type {
   ExternalSessionActivity,
   ExternalSessionControlMessage,
+  ExternalSessionHandoffView,
   ExternalSessionListInput,
   ExternalSessionSourceReason,
   ExternalSessionSourceState,
@@ -136,6 +137,15 @@ const EXTERNAL_SESSIONS_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS session_control_messages_session_idx
     ON session_control_messages (session_key, created_at);
+  CREATE TABLE IF NOT EXISTS session_handoffs (
+    handoff_id TEXT PRIMARY KEY,
+    session_key TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    record TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS session_handoffs_session_idx
+    ON session_handoffs (session_key, created_at DESC);
   CREATE TABLE IF NOT EXISTS session_meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -479,6 +489,31 @@ export class SessionsStore {
 
   removeControlMessage(messageId: string): void {
     this.db.prepare("DELETE FROM session_control_messages WHERE message_id = ?").run(messageId);
+  }
+
+  handoff(handoffId: string): ExternalSessionHandoffView | null {
+    const row = this.db.prepare("SELECT stage, record FROM session_handoffs WHERE handoff_id = ?").get(handoffId) as { stage: string; record: string } | undefined;
+    return row ? { ...JSON.parse(row.record), stage: row.stage } as ExternalSessionHandoffView : null;
+  }
+
+  joiningHandoffs(): ExternalSessionHandoffView[] {
+    const rows = this.db.prepare("SELECT handoff_id FROM session_handoffs WHERE stage = 'joining'").all() as Array<{ handoff_id: string }>;
+    return rows.map(row => this.handoff(row.handoff_id)!);
+  }
+
+  latestHandoff(sessionKey: string): ExternalSessionHandoffView | null {
+    const row = this.db.prepare("SELECT handoff_id FROM session_handoffs WHERE session_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").get(sessionKey) as { handoff_id: string } | undefined;
+    return row ? this.handoff(row.handoff_id) : null;
+  }
+
+  saveHandoff(handoff: ExternalSessionHandoffView): void {
+    const { stage, ...record } = handoff;
+    this.db.prepare("INSERT INTO session_handoffs (handoff_id, session_key, stage, record, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(handoff_id) DO UPDATE SET stage = excluded.stage, record = excluded.record")
+      .run(handoff.handoff_id, handoff.session_key, stage, JSON.stringify(record), handoff.created_at);
+  }
+
+  removeHandoff(handoffId: string): void {
+    this.db.prepare("DELETE FROM session_handoffs WHERE handoff_id = ?").run(handoffId);
   }
 
   /** Whatever was on its way when the last Host stopped lost its receipt: it is checked, never sent again on its own. */

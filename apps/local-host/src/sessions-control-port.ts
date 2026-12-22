@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, externalTool, type ExternalToolEntry, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
@@ -156,7 +157,7 @@ const words = (value: unknown): string | null => typeof value === "string" && va
 
 /** Claude Code over its stream-json protocol: one user message a line in, its events a line out. */
 class ClaudeRun extends ToolRun {
-  static readonly argv = (nativeId: string) => ["-p", "--resume", nativeId, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
+  static readonly argv = (nativeId: string, fresh: boolean) => ["-p", fresh ? "--session-id" : "--resume", nativeId, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages",
     "--permission-prompt-tool", "stdio",
     // A choice of answers has no place to be made here; without the tool the model asks in words, and the person replies in words.
     "--disallowedTools", "AskUserQuestion"];
@@ -227,14 +228,23 @@ class CodexRun extends ToolRun {
   private turn: string | null = null;
   private lastId = 0;
 
-  constructor(emit: Emit, private readonly threadId: string) { super(emit); }
+  /** Without a thread it makes one of its own in the folder it runs in, and says its id. */
+  constructor(emit: Emit, private threadId: string | null, private readonly directory: string, private readonly made: (id: string) => void) { super(emit); }
 
   begin(): void {
     // `experimentalApi` is what lets a stopped turn's commands be ended (`thread/backgroundTerminals/clean`).
     this.request("initialize", { clientInfo: { name: "molis-work", version: PRODUCT_VERSION }, capabilities: { experimentalApi: true } }, (_result, error) => {
       if (error) { this.finish("tool_failed"); return; }
       this.write({ jsonrpc: "2.0", method: "initialized" });
-      this.request("thread/resume", { threadId: this.threadId, excludeTurns: true }, (_thread, refused) => {
+      if (this.threadId === null) {
+        this.request("thread/start", { cwd: this.directory }, (result, refused) => {
+          const id = isRecord(result) && isRecord(result.thread) ? words(result.thread.id) : null;
+          if (refused || !id) { this.finish("tool_failed"); return; }
+          this.threadId = id;
+          this.made(id);
+          this.open();
+        });
+      } else this.request("thread/resume", { threadId: this.threadId, excludeTurns: true }, (_thread, refused) => {
         if (!refused) this.open();
         // Third-party words: Codex 0.177.3 gives this refusal no code of its own. Read any other way it is an ordinary failure, never a second writer.
         else this.finish(/active writer/iu.test(String(refused.message)) ? "away" : "tool_failed");
@@ -321,10 +331,15 @@ class CodexRun extends ToolRun {
 }
 
 interface PreparedRun { run: ToolRun; argv: string[]; begin(): void }
+/** `nativeId` null: a session of its own, whose id `made` hears once there is one. */
+interface RunRequest { nativeId: string | null; directory: string; emit: Emit; made(nativeId: string): void }
 /** One driver a protocol; the register says which protocol a tool takes messages by. */
-const DRIVERS: Readonly<Record<string, (nativeId: string, emit: Emit) => PreparedRun>> = {
-  "claude stream-json": (nativeId, emit) => { const run = new ClaudeRun(emit); return { run, argv: ClaudeRun.argv(nativeId), begin: () => run.begin() }; },
-  "codex app-server": (nativeId, emit) => { const run = new CodexRun(emit, nativeId); return { run, argv: ["app-server"], begin: () => run.begin() }; },
+const DRIVERS: Readonly<Record<string, (request: RunRequest) => PreparedRun>> = {
+  "claude stream-json": ({ nativeId, emit, made }) => {
+    const run = new ClaudeRun(emit), id = nativeId ?? randomUUID();
+    return { run, argv: ClaudeRun.argv(id, nativeId === null), begin: () => { if (nativeId === null) made(id); run.begin(); } };
+  },
+  "codex app-server": ({ nativeId, directory, emit, made }) => { const run = new CodexRun(emit, nativeId, directory, made); return { run, argv: ["app-server"], begin: () => run.begin() }; },
 };
 function driverOf(entry: ExternalToolId) {
   const send = externalTool(entry)?.sessions.send;
@@ -350,9 +365,22 @@ export function createHostSessionControlPort({ homeRoot, sourceEnv, resolveBinar
     start({ entry, native_id: nativeId, directory, on }) {
       const tool = externalTool(entry), make = driverOf(entry);
       if (!tool || !make || nativeId.startsWith("-") || !EXTERNAL_SESSION_NATIVE_ID_PATTERN.test(nativeId)) throw new Error("Unsupported session control request");
-      const { run, argv, begin } = make(nativeId, on);
+      const { run, argv, begin } = make({ nativeId, directory, emit: on, made: () => {} });
       void run.launch(command(tool, new AbortController().signal), argv, directory, begin);
       return run;
+    },
+    create({ entry, directory, on }) {
+      const tool = externalTool(entry), make = driverOf(entry);
+      if (!tool || !make) throw new Error("Unsupported session control request");
+      return new Promise(resolve => {
+        const { run, argv, begin } = make({ nativeId: null, directory, made: native_id => { resolve({ native_id, run }); },
+          emit: event => {
+            // Over before there was a session: nothing to go on with, and nothing was said to it.
+            if (event.kind === "ended") resolve(event.outcome === "done" || event.outcome === "stopped" || event.outcome === "away" ? "tool_failed" : event.outcome);
+            on(event);
+          } });
+        void run.launch(command(tool, new AbortController().signal), argv, directory, begin);
+      });
     },
   };
 }

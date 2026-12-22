@@ -61,15 +61,18 @@ const scope: ExternalSessionScopeView = { project_ai_reads: [permit], scope_revi
 test("SRB-11: Sessions declares these actions, and control is a permission and an audience apart from reading", () => {
   assert.deepEqual(definitions.map(reference), ["sessions.list", "sessions.history.read", "sessions.history.authorize", "sessions.scope.read", "sessions.scope.set", "sessions.project_ai_read.set", "sessions.discovery.run",
     "sessions.attribution.set", "sessions.attribution.suggest", "sessions.search.entries", "sessions.subject.read", "sessions.tool.search", "sessions.connector.usages",
-    "sessions.control.read", "sessions.control.open", "sessions.control.send", "sessions.control.message.check", "sessions.control.answer", "sessions.control.stop", "sessions.directory.list"]);
+    "sessions.control.read", "sessions.control.open", "sessions.control.send", "sessions.control.message.check", "sessions.control.answer", "sessions.control.stop",
+    "sessions.handoff.read", "sessions.handoff.prepare", "sessions.handoff.begin", "sessions.handoff.settle", "sessions.handoff.retry", "sessions.handoff.cancel", "sessions.directory.list"]);
   assert.equal(SESSIONS_PROVIDER_ID, "system.sessions");
   assert.deepEqual([...SESSIONS_PERMISSIONS], ["sessions:read", "sessions:history", "sessions:manage", "sessions:control"]);
   for (const definition of definitions) {
-    const control = definition.capability_id.startsWith("sessions.control.");
+    const control = /^sessions\.(control|handoff)\./u.test(definition.capability_id);
     assert.equal(definition.action.permissions.includes("sessions:control"), control, reference(definition));
     if (control) {
       assert.deepEqual([[...definition.action.permissions], [...definition.action.audiences]], [["sessions:control"], ["user"]], reference(definition));
-      if (definition.operation === "command") assert.equal(definition.action.effect, "destructive", reference(definition));
+      // Picking what to carry, recording who took it and dropping it start and stop nothing.
+      const records = ["sessions.handoff.prepare", "sessions.handoff.settle", "sessions.handoff.cancel"].includes(definition.capability_id);
+      if (definition.operation === "command") assert.equal(definition.action.effect, records ? "local_write" : "destructive", reference(definition));
     }
   }
 });
@@ -348,7 +351,7 @@ test("SRB-13: the refusals are distinct codes of the sessions owner, none of the
     ["project_required", "sessions.project_required", "invalid"], ["project_unavailable", "sessions.project_unavailable", "invalid"],
     ["cursor_invalid", "sessions.cursor_invalid", "invalid"], ["too_many_groups", "sessions.too_many_groups", "too_large"],
     ["material_too_large", "sessions.material_too_large", "too_large"], ["open_elsewhere", "sessions.open_elsewhere", "conflict"],
-    ["control_unavailable", "sessions.control_unavailable", "unavailable"], ["control_changed", "sessions.control_changed", "conflict"],
+    ["control_unavailable", "sessions.control_unavailable", "unavailable"], ["control_changed", "sessions.control_changed", "conflict"], ["handoff_unprepared", "sessions.handoff_unprepared", "unavailable"],
   ]);
   const { details } = sessionsErrors.project_ai_read_off("这个项目的 AI 读取许可关着", { key: "" }, { next_step: "open_project_ai_read" });
   assert.deepEqual(details, { next_step: "open_project_ai_read" });

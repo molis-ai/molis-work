@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
@@ -8,74 +8,15 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-w
 import type { ExternalSessionControlState, ExternalSessionControlView } from "@molis-ai/molis-work-contracts/services/sessions";
 import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
+import { writeSessionTools } from "./fixtures/session-tools.js";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-
-/**
- * Stand-ins that speak the two tools' protocols as measured on Claude Code 2.1.295 and Codex 0.177.3 (specs/sessions-rebuild/control-design.md).
- * What a message says decides what they do: "ask" wants a command approved, "slow" runs one, "deaf" also ignores a stop, "crash" dies unread.
- */
-const COMMON = `
-const fs = require("node:fs"), path = require("node:path"), { spawn } = require("node:child_process");
-const home = process.env.HOME, note = (name, text) => fs.appendFileSync(path.join(home, name), text + "\\n");
-const say = o => process.stdout.write(JSON.stringify(o) + "\\n");
-// Like the real tools, a command gets a process group of its own.
-const work = () => { const c = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" }); note("commands", String(c.pid)); return c; };
-const lines = on => require("node:readline").createInterface({ input: process.stdin }).on("line", l => on(JSON.parse(l)));
-note("starts", JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), nested: process.env.CLAUDECODE ?? null, launch: process.env.NODE_OPTIONS ?? null }));`;
-const CLAUDE = `#!${process.execPath}
-if (process.argv[2] === "--version") { console.log("2.1.295 (Claude Code)"); process.exit(0); }
-if (process.argv[2] === "agents") { try { process.stdout.write(require("node:fs").readFileSync(process.env.HOME + "/open.json")); } catch { console.log("[]"); } process.exit(0); }
-${COMMON}
-const id = process.argv[process.argv.indexOf("--resume") + 1], file = path.join(home, ".claude/projects/p", id + ".jsonl");
-let child = null, deaf = false;
-const end = (extra = {}) => say({ type: "result", subtype: "success", is_error: false, session_id: id, ...extra });
-lines(m => {
-  if (m.type === "user") {
-    const text = m.message.content;
-    if (text === "crash") process.exit(3);
-    fs.appendFileSync(file, JSON.stringify({ type: "user", uuid: m.uuid, sessionId: id, message: m.message }) + "\\n");
-    if (text === "crash after") process.exit(3);
-    say({ type: "user", uuid: m.uuid, isReplay: true, message: m.message });
-    if (text === "signed out") { say({ type: "assistant", error: "authentication_failed", message: { content: [] } }); return end({ is_error: true }); }
-    if (text === "ask") return say({ type: "control_request", request_id: "ask-1", request: { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npm test", description: "x" } } });
-    if (text === "slow" || text === "deaf") { deaf = text === "deaf"; child = work(); return say({ type: "assistant", message: { content: [{ type: "tool_use", name: "Bash", input: {} }] } }); }
-    end();
-  } else if (m.type === "control_response") { note("answers", JSON.stringify(m.response.response)); end(); }
-  else if (m.request?.subtype === "interrupt" && !deaf) { child?.kill("SIGKILL"); say({ type: "control_response", response: { subtype: "success", request_id: m.request_id } }); end({ subtype: "error_during_execution", is_error: true }); }
-}).on("close", () => process.exit(0));`;
-const CODEX = `#!${process.execPath}
-if (process.argv[2] === "--version") { console.log("codex-cli 0.177.3"); process.exit(0); }
-${COMMON}
-const file = path.join(home, "thread.json"), read = () => JSON.parse(fs.readFileSync(file, "utf8"));
-let child = null, turn = null, n = 0;
-const reply = (id, result) => say({ jsonrpc: "2.0", id, result }), tell = (method, params) => say({ jsonrpc: "2.0", method, params });
-const done = status => { const t = turn; turn = null; tell("turn/completed", { threadId: "t", turn: { id: t, status, error: null } }); };
-lines(m => {
-  if (m.method === "initialize") return reply(m.id, {});
-  if (m.method === "thread/list") return reply(m.id, { data: [{ id: read().id, name: "Signup", cwd: read().cwd, updatedAt: 1797000000, status: { type: "notLoaded" } }], nextCursor: null });
-  if (m.method === "thread/read") return reply(m.id, { thread: { id: read().id, status: { type: "notLoaded" }, turns: [{ items: read().items }] } });
-  if (m.method === "thread/resume") return fs.existsSync(path.join(home, "taken")) ? say({ jsonrpc: "2.0", id: m.id, error: { code: -32600, message: "thread t already has an active writer" } }) : reply(m.id, { thread: { id: "t" } });
-  if (m.method === "turn/start" || m.method === "turn/steer") {
-    if (m.method === "turn/start") { turn = "turn-" + ++n; reply(m.id, { turn: { id: turn, status: "inProgress" } }); } else reply(m.id, { turnId: turn });
-    const item = { type: "userMessage", id: "i", clientId: m.params.clientUserMessageId, content: m.params.input }, t = read(), text = m.params.input[0].text;
-    t.items.push(item); fs.writeFileSync(file, JSON.stringify(t));
-    tell("item/started", { item });
-    if (text === "ask") return say({ jsonrpc: "2.0", id: 900, method: "item/commandExecution/requestApproval", params: { threadId: "t", turnId: turn, itemId: "c", command: "npm test", cwd: read().cwd } });
-    if (text === "slow") { child = work(); return tell("item/started", { item: { type: "commandExecution", id: "c" } }); }
-    return done("completed");
-  }
-  if (m.id === 900) { note("answers", JSON.stringify(m.result)); return done("completed"); }
-  if (m.method === "turn/interrupt") { reply(m.id, {}); return done("interrupted"); }
-  if (m.method === "thread/backgroundTerminals/clean") { child?.kill("SIGKILL"); return reply(m.id, {}); }
-}).on("close", () => process.exit(0));`;
 
 async function setup(t: TestContext, entry: "claude-code" | "codex") {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "molis-session-control-")));
   const user = path.join(root, "user"), bin = path.join(root, "bin"), folder = path.join(root, "web"), id = randomUUID();
   for (const dir of [path.join(root, "home"), path.join(user, ".claude/projects/p"), bin, folder]) await mkdir(dir, { recursive: true });
-  await writeFile(path.join(bin, "claude"), CLAUDE, { mode: 0o755 });
-  await writeFile(path.join(bin, "codex"), CODEX, { mode: 0o755 });
+  await writeSessionTools(bin);
   await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId: id, cwd: folder, timestamp: "2026-12-21T06:00:00Z", message: { role: "user", content: "Signup" } })}\n`);
   await writeFile(path.join(user, "thread.json"), JSON.stringify({ id, cwd: folder, items: [] }));
   const open = () => new SessionsService(path.join(root, "home"), createHostSessionsPorts(path.join(root, "home"), () => undefined, () => {}, {
@@ -180,6 +121,19 @@ test("SRB-04: a lost receipt is checked against the original record, and only a 
   const again = randomUUID();
   await send("fine now", again, { replaces: lost });
   assert.deepEqual([(await at("idle")).delivered, (await control().read({ session_key: s.key }, PERSON)).messages], [again, []]);
+});
+
+test("SRB-04: words that reached the record after all are not sent a second time", async t => {
+  const { s, control, send, at, lines } = await setup(t, "claude-code");
+  const late = randomUUID();
+  await send("crash", late);
+  await at("idle");
+  assert.equal((await control().checkMessage({ session_key: s.key, message_id: late }, PERSON)).messages[0]!.state, "missing");
+  await appendFile(path.join(s.user, ".claude/projects/p", `${s.id}.jsonl`), `${JSON.stringify({ type: "user", uuid: late, sessionId: s.id, cwd: s.folder, timestamp: "2026-12-21T06:20:00Z", message: { role: "user", content: "crash" } })}\n`);
+  const starts = (await lines("starts")).length;
+  const view = await send("crash", randomUUID(), { replaces: late });
+  assert.deepEqual([view.state, view.delivered, view.messages], ["idle", late, []]);
+  assert.equal((await lines("starts")).length, starts);
 });
 
 test("SRB-04: a message on its way when the Host stopped is unconfirmed afterwards, and is not sent again", async t => {

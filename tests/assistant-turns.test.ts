@@ -1,4 +1,4 @@
-import "./fixtures/host-text-tools-source.js";
+import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRunView, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";

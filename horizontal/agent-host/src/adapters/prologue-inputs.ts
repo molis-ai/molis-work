@@ -22,7 +22,7 @@ const INPUT_EVENTS = new Set(["prompt", "steer-applied", "steer-read", "steer-wi
   "pending-settled", "pending-expired", "pending-cancelled", "completed", "failed", "cancelled", "tripped"]);
 
 /** What people see of an input the Host gave the model: words of theirs or of a page, or which note it was with its facts and no text. */
-export type ShownHostInput = Pick<AgentTurnView, "text" | "notice" | "reminder" | "review_id" | "other_session">;
+export type ShownHostInput = Pick<AgentTurnView, "text" | "notice" | "reminder" | "other_session">;
 
 /**
  * The model's wording, its fenced data and the ids in it are for the model only (specs/conversation-execution-ui §8.4). People get the

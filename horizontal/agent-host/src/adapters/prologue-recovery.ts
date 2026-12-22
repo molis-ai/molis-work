@@ -263,8 +263,12 @@ export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
  return {runs:value.runs.map(run=>{
   const messages:AgentSavedHistoryMessage[]=[];
   for(const event of run.events){const row:Record<string,unknown>={...event},type=String(row.type);
-   const role=type==='prompt'?(row.role==='user'?'user':'system'):type==='text-delta'||type==='reasoning-delta'?'assistant':type==='tool-call'||type==='tool-result'?'tool':'event';
-   const text=typeof row.text==='string'?row.text:JSON.stringify(row);
+   // A transcript is what was said and done. The runtime's own events and what was only for the model (system parts, the Host's notes,
+   // other sessions' reports, whose sender only a live record can check) are not in it.
+   const role=type==='prompt'?'user':type==='text-delta'||type==='reasoning-delta'?'assistant':type==='tool-call'||type==='tool-result'?'tool':undefined;
+   const said=event.type==='prompt'?(event.role!=='user'||event.source==='peer'?'':event.source==='app'?shownHostInput(event).text:event.text):undefined;
+   if(!role||said==='')continue;
+   const text=said??(typeof row.text==='string'?row.text:JSON.stringify(row));
    const prior=messages.at(-1);if((type==='text-delta'||type==='reasoning-delta')&&prior?.role===role)prior.text+=text;else messages.push({role,text});
   }
   return {run_id:run.runId,outcome:String(run.events.at(-1)!.type),messages};

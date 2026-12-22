@@ -135,10 +135,7 @@ function subagentConversation(
     const { session, view, attempts, personOpenings, retryOpenings } = await project(run, child);
     const messages: AgentSubagentConversation["messages"] = [];
     // The notes a subtask is given are kept with its parent's session (`steerNotice`).
-    const visible = (event: ModelEvent) => {
-      const seen = projectPeerNotice(runtime, session.ref, event);
-      return hooks.inputs ? projectHostInput(hooks.inputs, run.session_id, seen) : seen;
-    };
+    const visible = (event: ModelEvent) => projectHostInput(hooks.inputs, run.session_id, projectPeerNotice(runtime, session.ref, event));
     let latest = emptyPrologueStreamState();
     for (const attempt of attempts) {
       const person = attempt === attempts[0] ? undefined : personOpenings?.[attempt.ref.id];
@@ -307,7 +304,8 @@ interface PrologueSubagentProvenance {
 }
 
 export interface PrologueSubagentHooks {
-  inputs?: Pick<SessionIndexStore, "supplement">;
+  /** The Host's record of what it told each session's rounds and their subtasks. */
+  inputs: Pick<SessionIndexStore, "supplement">;
   unconfirmedQueues?: WeakSet<SubagentHandle>;
   waitingForSlot?(session: string): boolean;
   defaultMaxTurns?: number;
@@ -458,7 +456,7 @@ function childView(
 export function createPrologueSubagents(
   runtime: Runtime,
   provenanceOf: (run: AgentRunRef) => Promise<PrologueSubagentProvenance>,
-  hooks: PrologueSubagentHooks = {},
+  hooks: PrologueSubagentHooks,
 ): NonNullable<PrologueRuntimePort["subagents"]> {
   const owned = (run: AgentRunRef) => runtime.subagents.list().filter(child => child.parentSession.id === run.session_id && child.parentRun.id === run.run_id);
   const defaultMaxTurns = hooks.defaultMaxTurns ?? DEFAULT_ASSISTANT_BUDGETS.childTurns;

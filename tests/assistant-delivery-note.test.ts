@@ -45,7 +45,7 @@ const full = (end: "completed" | "failed" | "stopped" | "cancelled" = "completed
 ], {
   objects: [result("a", "周报"), result("b", "纪要", { state: "missing" }), result("c", "附件", { open: undefined }), { ...result("d", "来源页"), relation: "origin" }, { ...result("e", "素材"), relation: "material" }],
   delegated: [{ work_id: "c1", title: "查数据", state: "completed", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }, { work_id: "c2", title: "排版", state: "running", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }, { work_id: "c3", title: "被收回的", state: "running", follow_ups: 0, taken_back: true, created_at: "2026-10-02T09:00:00.000Z" }],
-  queued_inputs: [{ input_id: "q1", text: "顺便发给团队", source: "person" }, { input_id: "q2", text: "Molis 补的一句", source: "host" }, { input_id: "q3", text: "另一个会话说的", source: "peer" }] satisfies AgentQueuedInput[],
+  queued_inputs: [{ input_id: "q1", text: "顺便发给团队", source: "person" }, { input_id: "q2", text: "Molis 补的一句", source: "host" }, { input_id: "q3", text: "", source: "peer" }, { input_id: "q4", text: "", source: "host" }] satisfies AgentQueuedInput[],
 });
 
 test("RCPT-369: the note exists only after the work's rounds have ended, and only when the person added something", () => {
@@ -134,7 +134,7 @@ test("RCPT-370: a correction points back to its original, a notice is not listed
   const queue = groups(whole)["还差什么"]!;
   assert.match(queue, /排在队里：「顺便发给团队」<\/li>/, "the person's own: no mark");
   assert.match(queue, /排在队里：「Molis 补的一句」 · Molis 写的/);
-  assert.match(queue, /排在队里：「另一个会话说的」 · 别的会话写的/);
+  assert.match(queue, /<li>排在队里：别的会话发来的更新<\/li>/);
   assert.equal(groups(html(view("completed", [turn("t1", "补充", steer("s1", "withdrawn"))])))["AI 自己说的，Molis 没有核对"], undefined, "no step reported: that group is not drawn");
 });
 

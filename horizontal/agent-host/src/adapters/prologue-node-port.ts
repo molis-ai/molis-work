@@ -263,7 +263,7 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
     for (const target of targets) {
       const run = state.liveSessions.get(target), active = run ? state.activeRuns.get(run) : undefined;
       if (!active?.live()) continue;
-      await active.steer(text, PRIORITY, { note: { notice: "session-priority", other_session: { title: mine.title } } }).then(() => notified.push(target), () => undefined);
+      await active.steer(text, PRIORITY, { note: { notice: "session-priority", ...(mine.title ? { other_session: { title: mine.title } } : {}) } }).then(() => notified.push(target), () => undefined);
     }
     return { notified, paths };
   };

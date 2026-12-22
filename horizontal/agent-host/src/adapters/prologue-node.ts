@@ -79,10 +79,10 @@ function createNodeConversationBoards(options: PrologueNodeAdapterOptions, host:
 /** Messages between sessions, waits and background commands, and the rounds' step boards. */
 function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, state: RoundState, boards: ConversationBoards) {
   /** Tell a session's main round that is running now; false when it has none. */
-  const steerSession = async (sessionId: string, text: string, from: string) => {
+  const steerSession = async (sessionId: string, text: string, from: string | undefined) => {
     const run = state.liveSessions.get(sessionId), active = run ? state.activeRuns.get(run) : undefined;
     if (!active?.live()) return false;
-    await active.steer(text, SESSION_HANDOFF, { note: { notice: "session-message", other_session: { title: from } } });
+    await active.steer(text, SESSION_HANDOFF, { note: { notice: "session-message", ...(from ? { other_session: { title: from } } : {}) } });
     return true;
   };
   const messages = createSessionMessages(runtime, {
@@ -94,8 +94,9 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       const parent = child && await index.read(child.parentSession.id).catch(() => undefined);
       return parent ? { project: parent.owner.project_id, ref: child!.session, subtask: true } : undefined;
     },
-    async title(_project, sessionId) {
-      return (await index.read(sessionId).catch(() => undefined))?.title ?? sessionId;
+    // The conversation's latest round names it as its plugin does now; the session's own title is the one it was made with.
+    async title(project, sessionId) {
+      return await boards.project.title(project, sessionId) || (await index.read(sessionId).catch(() => undefined))?.title || undefined;
     },
     steer: steerSession,
     async overlapping(sessionId) {

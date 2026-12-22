@@ -540,7 +540,7 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
           return queue.settle(review_id, { ok: true });
         }
         try {
-          if (decision.note?.trim()) await active.steer(hostNote(REJECTED_EDIT, { source: "review-rejected", review_id, target: document.next.title, reason: decision.note }), REJECTED_EDIT, { note: { notice: "review-declined", review_id } });
+          if (decision.note?.trim()) await active.steer(hostNote(REJECTED_EDIT, { source: "review-rejected", review_id, target: document.next.title, reason: decision.note }), REJECTED_EDIT, { note: { notice: "review-declined" } });
         } finally {
           answer(false);
         }

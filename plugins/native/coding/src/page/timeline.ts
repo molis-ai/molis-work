@@ -53,6 +53,7 @@ export interface TimelineActivity {
   output?: string;
   compaction?: AgentToolActivity["compaction"];
   error_code?: AgentToolActivity["error_code"];
+  ended_by?: AgentToolActivity["ended_by"];
   command_end?: AgentToolActivity["command_end"];
   output_truncated?: boolean;
   /** Lines the Host left out of a display copy of the output; the timeline never shows them either. */
@@ -342,6 +343,8 @@ export function createCodingTimeline(
       return { tone, label: childStepLabel(item) };
     }
     if (item.state === "failed") {
+      // The person's own decision, not something that went wrong: it is not counted among what did not succeed.
+      if (item.ended_by === "person-declined") return { tone: "quiet", label: uiText.text("coding.timeline.declined") };
       if (items && wasRetry(item, items)) return { tone: "retry", label: uiText.text("coding.timeline.retried") };
       return { tone: "failed", label: uiText.text("coding.timeline.failed") };
     }

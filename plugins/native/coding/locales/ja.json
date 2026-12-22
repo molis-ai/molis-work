@@ -1746,6 +1746,7 @@
     "coding.timeline.end.timed-out": "タイムアウト",
     "coding.timeline.end.unknown": "結果不明",
     "coding.timeline.failed": "失敗",
+    "coding.timeline.declined": "拒否したため実行されませんでした",
     "coding.timeline.held": "待機中",
     "coding.timeline.hours": "{hours} 時間 {minutes} 分",
     "coding.timeline.minutes": "{minutes} 分 {seconds} 秒",

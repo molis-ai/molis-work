@@ -290,9 +290,12 @@ export type SupplementAuthority = HostOfferedOriginalInput & {
   readonly delivery?: { readonly text: string; readonly roles: readonly PromptUse[] };
 };
 
+/** Words a page wrote for the person, on their way through a plugin that carries the work: from the Host's own stamp on that call, for that one input. */
+export interface RelayedWords { readonly key: string; readonly text: string }
+
 /** A supplement's author comes from its protected operation, never the plugin's source field. */
 export function trustedSupplementInput(input: Omit<AgentInputSendRequest, "runtime_id" | "session_id" | "run_id">,
-  offered: SupplementAuthority | undefined, installId: string, canReadOriginal = false): AgentInputSend {
+  offered: SupplementAuthority | undefined, installId: string, canReadOriginal = false, relayed?: RelayedWords): AgentInputSend {
   const { source: _source, materials, material_notice_offsets, ...send } = input;
   const prompts: OwnedPrompt[] = [];
   const marked = verifiedNotices(input.text, material_notice_offsets).length > 0;
@@ -308,7 +311,8 @@ export function trustedSupplementInput(input: Omit<AgentInputSendRequest, "runti
     if (!marked) prompts.push(MATERIALS_NOTICE);
     materialNote = `\n\n${SUPPLEMENT_FILES.body}\n${supplementMaterial({ source: "attachments", references }, input.key).text}`;
   }
-  if (offered?.use !== "supplement") return hostSupplement({ ...send, text: input.text + materialNote, source: "host" }, prompts);
+  if (offered?.use !== "supplement") return hostSupplement({ ...send, text: input.text + materialNote, source: "host" }, prompts,
+    [], undefined, undefined, relayed && relayed.key === input.key ? relayed.text : undefined);
   if (offered.install_id !== installId || offered.written_by !== "person" || input.key !== `send.${offered.input_id}`) {
     throw agentErrors.capability_unavailable("Missing proof of original supplement", { key: "common.error.invalid" });
   }

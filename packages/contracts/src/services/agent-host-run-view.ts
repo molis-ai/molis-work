@@ -200,9 +200,8 @@ export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice 
  * wording, the fenced data and the ids the model reads are never part of a run's record.
  */
 export type AgentHostNoteFacts =
-  | { readonly notice: "review-declined"; readonly review_id: string }
-  | { readonly notice: "session-message" | "session-priority"; readonly other_session: { readonly title: string } }
-  | { readonly notice: "plan-updated" };
+  | { readonly notice: "review-declined" | "plan-updated" }
+  | { readonly notice: "session-message" | "session-priority"; readonly other_session?: { readonly title: string } };
 
 export type AgentRecoveredOperationOutcome = "completed" | "failed" | "not-dispatched" | "unknown";
 
@@ -216,15 +215,15 @@ const RECOVERED_OPERATION_KEYS = {
 /**
  * A Host notice in words (decision 97), read with the page's own reader of platform words; undefined for any other turn. A recovered
  * round says it ended, then one line per operation the runtime settled, its own summary in a slot; held-back history says how many parts;
- * a message or a priority names the other conversation as it was called then.
+ * a message or a priority names the other conversation as it was called then, or says only that there is one when it had no title yet.
  */
 export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recovered" | "history" | "other_session">,
   read: (key: string, args?: Record<string, string | number>) => string): string | undefined {
   if (turn.notice === "recovered") return [read("common.agent.recovered.notice"),
     ...(turn.recovered?.operations ?? []).map(operation => read(RECOVERED_OPERATION_KEYS[operation.outcome], { summary: operation.summary }))].join("\n");
   if (turn.notice === "history-omitted") return read("common.agent.history.omitted", { count: turn.history?.omitted ?? 0 });
-  if (turn.notice === "session-message") return read("common.agent.note.session-message", { title: turn.other_session?.title ?? "" });
-  if (turn.notice === "session-priority") return read("common.agent.note.session-priority", { title: turn.other_session?.title ?? "" });
+  if (turn.notice === "session-message") return turn.other_session ? read("common.agent.note.session-message", { ...turn.other_session }) : read("common.agent.note.session-message-untitled");
+  if (turn.notice === "session-priority") return turn.other_session ? read("common.agent.note.session-priority", { ...turn.other_session }) : read("common.agent.note.session-priority-untitled");
   if (turn.notice === "plan-updated") return read("common.agent.note.plan-updated");
   return undefined;
 }
@@ -236,7 +235,7 @@ export interface AgentTurnView {
   /**
    * Localized presentation for an empty notice only; never authorship, authority or a model instruction. `repeat`: the runtime noted
    * that the round keeps repeating itself (`repeat`); `execution-reminder`: the platform reminded the round of something it did
-   * (`reminder`, 62-4B-1f); `review-declined`: the model was told of a refusal (`review_id`); `recovered`, `history-omitted`,
+   * (`reminder`, 62-4B-1f); `review-declined`: the model was told of a refusal; `recovered`, `history-omitted`,
    * `session-message`, `session-priority` and `plan-updated`: the Host's own notices (`recovered`, `history`, `other_session`), worded
    * through `agentHostNoticeText`; `host-note`: a note to the model with nothing for people.
    */
@@ -249,9 +248,7 @@ export interface AgentTurnView {
   recovered?: { operations: ReadonlyArray<{ summary: string; outcome: AgentRecoveredOperationOutcome }> };
   /** With `notice: "history-omitted"`: how many parts of the earlier background could not be traced to their source and were not sent. */
   history?: { omitted: number };
-  /** With `notice: "review-declined"`: the review the person declined, whose step shows the decision. */
-  review_id?: string;
-  /** With `notice: "session-message"` or `"session-priority"`: the other conversation, by its title when the note was given. */
+  /** With `notice: "session-message"` or `"session-priority"`: the other conversation, by its title when the note was given; absent when it had none. */
   other_session?: { title: string };
   /** An empty update from the recipient session itself, verified against the original envelope. */
   self_update?: true;

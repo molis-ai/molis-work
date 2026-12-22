@@ -1763,6 +1763,7 @@
     "coding.timeline.end.timed-out": "Timed out",
     "coding.timeline.end.unknown": "Result unknown",
     "coding.timeline.failed": "Failed",
+    "coding.timeline.declined": "You declined it, nothing was done",
     "coding.timeline.held": "Waiting",
     "coding.timeline.hours": "{hours}h {minutes}m",
     "coding.timeline.minutes": "{minutes}m {seconds}s",

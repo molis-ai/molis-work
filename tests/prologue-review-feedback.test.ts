@@ -62,7 +62,7 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     const completed=await until(async()=>{const view=await adapter.read(handle.ref);return view.phase==='completed'?view:null;});
     assert.equal(await readFile(join(project,'a.ts'),'utf8'),'revised\n');assert.equal(requests.length,4);
     // The Host's forwarding is a notice, not the person's words (ai-input-receipts D18); its receipt reached the model (applied, then read: D17).
-    const steer=completed.turns.find(turn=>turn.kind==='notice' && (turn.steer?.state==='applied' || turn.steer?.state==='read') && turn.text.includes(note));assert.ok(steer,'SDK keeps the original durable feedback event: '+JSON.stringify(completed.turns));
+    const steer=completed.turns.find(turn=>turn.kind==='notice' && (turn.steer?.state==='applied' || turn.steer?.state==='read') && turn.notice==='review-declined' && turn.text==='');assert.ok(steer,'SDK keeps the original durable feedback event: '+JSON.stringify(completed.turns));
     await queue.refresh('board');const before=[queue.receipt(first.review_id),queue.receipt(second.review_id)];
     const originalRequests=queue.list('board');
     await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService() });adapter=await make();const restored=await adapter.readSession(session);await queue.refresh('board');
@@ -111,7 +111,8 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
     assert.equal(next.split(note).length - 1, 1, "the reason reaches the model once");
     assert.equal(prompts.uses("system:agent-host/review.revise").length, 1);
     assert.ok(next.includes('touch ran.txt'),'the refused command is named, not just its kind');
-    assert.ok(completed.turns.some(turn=>turn.kind==='notice' && turn.text.includes(note)),'the refusal reaches the run as the Host\'s notice, not as the person\'s words (ai-input-receipts D18)');
+    assert.ok(completed.turns.some(turn=>turn.kind==='notice' && turn.notice==='review-declined'),'the refusal reaches the run as the Host\'s notice, not as the person\'s words (ai-input-receipts D18)');
+    assert.ok(!JSON.stringify(completed.turns).includes(note),'its wording is the model\'s (134-2); the reason stays on the review\'s receipt');
     await assert.rejects(access(join(project,'ran.txt')),{code:'ENOENT'},'a refused command never runs');
   }finally{await adapter.close();await rm(root,{recursive:true,force:true});}
 });

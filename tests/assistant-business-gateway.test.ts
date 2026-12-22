@@ -1361,7 +1361,7 @@ for (const note of ["先别存", undefined]) test(`the person's 拒绝 reaches o
     const live = await f.adapter.read(run);
     clean(live.turns, "the live round");
     const told = live.turns.find(turn => turn.kind === "notice")!;
-    assert.deepEqual([told.text, told.notice, told.review_id, told.steer?.state], ["", "review-declined", held.reviews[0]!.review_id, "read"], "the record still says which decision reached the model");
+    assert.deepEqual([told.text, told.notice, told.steer?.state], ["", "review-declined", "read"], "the record still says the decision reached the model");
     await f.reopen();
     clean((await f.service.read(sent.work.work_id)).rounds[0]!.turns, "the Assistant's page after a restart");
     const read = await f.adapter.read(run);

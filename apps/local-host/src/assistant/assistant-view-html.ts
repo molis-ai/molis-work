@@ -8,7 +8,7 @@ import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis
 import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionHtml } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay, NEXT_STEP, cardOutcomeSteps, CARD_RESULT_OPEN } from "../agent-question-card.js";
-import { assistantReviewDisplay } from "./assistant-present.js";
+import { assistantReviewDisplay, shownInQueue } from "./assistant-present.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { isIrreversible, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -262,8 +262,7 @@ export function deliveryNote(view: AssistantWorkView): DeliveryNote | null {
     subtasks: (view.delegated ?? []).filter(child => !child.taken_back).map(child => ({ title: child.title, state: child.state })),
     results: view.objects.flatMap((object, index): DeliveryResult[] => object.relation !== "result" ? []
       : [{ index, kind: object.subject.kind, id: object.subject.id, title: object.title, state: object.state, movedTo: object.moved_to?.title ?? null, open: isOpenable(object) }]),
-    // A note of the Host's has no words for people, so it is not listed; another session's update is named by whose it is.
-    queue: view.queued_inputs ? view.queued_inputs.filter(item => item.text || item.source === "peer").map(item => ({ text: item.text, source: item.source })) : null,
+    queue: view.queued_inputs ? view.queued_inputs.filter(shownInQueue).map(item => ({ text: item.text, source: item.source })) : null,
   };
 }
 
@@ -326,7 +325,7 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
     ...note.changes.filter(unsure).map(change),
     ...note.results.filter(item => item.state === "missing" || item.state === "unavailable").map(item => esc(say("workbench.assistant-delivery.result-that-can-t-be-read", { title: item.title, state: resultState(item, say) }))),
     ...note.queue === null ? [] : note.queue.length ? note.queue.map(item => esc(say("workbench.assistant-delivery.waiting-queue", { text: item.text ? quoted(item.text) : say("common.input-receipts.another-session") }))
-      + (item.source === "host" ? DOT + esc(say("workbench.assistant-delivery.written-molis")) : item.source === "peer" && item.text ? DOT + esc(say("workbench.assistant-delivery.written-another-session")) : "")) : [esc(say("workbench.assistant-delivery.nothing-waiting-queue"))],
+      + (item.source === "host" ? DOT + esc(say("workbench.assistant-delivery.written-molis")) : "")) : [esc(say("workbench.assistant-delivery.nothing-waiting-queue"))],
   ];
   const title = note.end === "completed" ? say("workbench.assistant-delivery.latest-turn-has-ended") : note.end === "failed" ? say("workbench.assistant-delivery.latest-turn-failed") : say("workbench.assistant-delivery.latest-turn-was-stopped");
   return `<div class="mw-receipt" data-ix-record="${esc(note.record)}" aria-live="off"><div class="mw-receipt__body"><p class="mw-receipt__who">${esc(title)}</p>`

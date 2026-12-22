@@ -485,7 +485,7 @@ const childCallId = (id: string) => `subagent-${id}`;
 function applyPrompt(state: PrologueStreamState, event: PrologueEvent, at: string | null): boolean {
   const prompt = event as Extract<PrologueEvent, { type: "prompt" }>;
   // An input of the Host's is kept as what people may see of it, never the wording the model read. An event that did not come through
-  // the Host's projection (a subtask's record, a record read without its session's index) shows no more than the event itself proves.
+  // the Host's projection (a record read without its session's index) shows no more than the event itself proves.
   const host = prompt.role === "user" && prompt.source === "app" ? prompt.shown ?? shownHostInput(prompt) : undefined;
   if (prompt.text === "" && !(prompt.source === "peer" && prompt.notice) && !host) return false;
   closeStreaming(state);

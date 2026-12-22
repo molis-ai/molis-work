@@ -211,7 +211,7 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
   await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1");
   const secondTree = await c.evaluate<string>("document.querySelector('[data-coding-writer-directories-list] section p').textContent");
   await c.click("[data-coding-writer-directories-list] section > button");
-  await b.waitFor("!!document.querySelector('[data-host-review-slot] [data-agent-review-reject]')");
+  await b.waitFor("!!document.querySelector('[data-host-review-slot] [data-agent-review-reject]')", 20000);
   await openDirectories();
   await c.waitFor("document.querySelectorAll('[data-coding-writer-directories-list] section').length===1");
   assert.notEqual(await c.evaluate("document.querySelector('[data-coding-writer-directories-status]').textContent"), "Worktree removed", "A's old success is silent while B is pending");

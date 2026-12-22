@@ -1,6 +1,6 @@
 {
   "revision": "7606ed2b6e895bb27174bfee73a4b4ee8516d56a",
-  "generatedAt": "2026-12-22T04:54:35Z",
+  "generatedAt": "2026-12-22T04:57:27Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -10226,6 +10226,10 @@
     {
       "number": 3680,
       "title": "fix(workbench): preserve active multi-tab section when moveBefore is unavailable"
+    },
+    {
+      "number": 3681,
+      "title": "fix(permissions): 插件打开项目文件夹时执行权限服务的完整答复"
     }
   ]
 }

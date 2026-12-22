@@ -284,7 +284,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const connection = createConnection({ api, thread, session });
   const kit = createSideKit({ island, host, showObject: (...args) => conversation.showObject(...args), store, session });
   const terminal = createTerminalPane({ island, session, host, api, say: readText, signal: lifetime.signal, getWork, adoptView, discussing: () => display.discussionMode, kit, showError, reload: refresh, input,
-    draw: () => { board.draw(); display.stepRow?.paint(); }, render: () => renderer.render() });
+    draw: () => { board.draw(); display.stepRow?.paint(); }, render: () => renderer.render(), fold: () => setPanel(false),
+    reveal: () => { if (layout.spacious() && !layout.sideOpen()) layout.setSide(true); } });
   const reviews = createReview({ kit, bindReviewCode: (...args) => conversation.bindReviewCode(...args) });
   const conversation = createConversation({ terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, input, showWorkError, connection, api, readText, redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
   const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal, () => renderer.earlierPage());

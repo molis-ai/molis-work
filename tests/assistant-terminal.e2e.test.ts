@@ -63,6 +63,8 @@ test("117-10 · a split is the same terminal, and ending asks while something ru
   await plainShell(t);
   const browser = await sendBrowser(t); if (!browser) return;
   const id = await seedWork(browser, "你好");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}` }, browser.sessionId));
+  await browser.waitFor(visible("[data-tab-panes]"));
   await openWork(browser, id);
   await browser.waitFor(visible(KEY)); await browser.click(KEY);
   await browser.waitFor(`${screen}.trim() !== '' && document.activeElement?.closest('.assistant-terminal') !== null`);
@@ -70,11 +72,12 @@ test("117-10 · a split is the same terminal, and ending asks while something ru
   await browser.click(".assistant-board-tabs [data-terminal-split]");
   await browser.waitFor(`${visible(".assistant-terminal-split .xterm")} && ${screen}.includes('split-line')`);
   assert.equal(await browser.evaluate("document.querySelectorAll('.assistant-terminal-view').length"), 1);
+  assert.equal(await browser.evaluate("document.querySelector('[data-assistant-panel]').hidden"), true, "the conversation does not lie over it");
   await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis-work:system-view-close', { detail: { owner: 'assistant-terminal', id: '${id}' } }))`);
   await openWork(browser, id);
-  await browser.waitFor(`document.querySelector('${KEY}')?.getAttribute('aria-pressed') === 'false'`);
-  await browser.click(KEY);
-  await browser.waitFor(`${visible(".assistant-side .assistant-terminal .xterm")} && ${screen}.includes('split-line') && document.activeElement?.closest('.assistant-terminal') !== null`);
+  await browser.waitFor(`${visible(".assistant-side .assistant-terminal .xterm")} && ${screen}.includes('split-line')`);
+  await browser.click(".assistant-terminal-view");
+  await browser.waitFor("document.activeElement?.closest('.assistant-terminal') !== null");
   await type(browser, "sleep 60");
   await browser.waitFor(`${screen}.includes('sleep 60')`);
   await browser.click("[data-terminal-end]");

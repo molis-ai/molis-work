@@ -404,7 +404,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
   const cache = { tabs: "", body: "", retry: "", ring: "", glance: "" };
   let information = false, land = true, timer = 0, frame = 0;
   // The terminal's own word on whether it is in front, and what the tabs in the conversation's place last said of it.
-  let told: boolean | undefined, wide = false, drawing = false, again = false;
+  let told: boolean | undefined, shownAt = "", drawing = false, again = false;
   const clear = () => { clearTimeout(timer); cancelAnimationFrame(frame); timer = frame = 0; };
   const here = () => !document.hidden && !panel.hidden;
   const focusTop = () => {
@@ -455,9 +455,10 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     side.toggleAttribute("data-terminal-front", front && beside);
     panel.toggleAttribute("data-with-terminal", shown);
     const split = island.querySelector<HTMLElement>("[data-assistant-terminal-split]");
-    if (split) split.hidden = !front || beside || window.innerWidth <= 760;
-    // The column is as wide as what stands in it: laid out again once, when that changes, and opened if the terminal is to be seen there.
-    if (wide !== (front && beside)) { wide = front && beside; if (wide && !layout.sideOpen()) layout.setSide(true); else layout.paintLayout(); }
+    if (split) split.hidden = !front || beside || !terminal.canSplit();
+    // The column is as wide as what stands in it: laid out again once when that changes, and opened there if the terminal is to be seen.
+    const stage = front && beside ? panel.hasAttribute("data-max") ? "maximized" : "beside" : "";
+    if (stage !== shownAt) { shownAt = stage; if (stage && !layout.sideOpen()) layout.setSide(true); else layout.paintLayout(); }
     return front && beside;
   };
   const drawColumn = (tasks: boolean, front: boolean) => {
@@ -466,7 +467,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     const html = renderRecordTabs({ label: say("workbench.work-line.info-column"), tabs: [
       ...(tasks ? [tab("tasks", say("workbench.assistant-board.tasks"), pane.id)] : []), tab("info", say("workbench.assistant-dock.information"), "info-pane"),
       ...(terminal.on() ? [{ ...tab("terminal", say("workbench.assistant-terminal.title"), terminal.pane.id), close: { label: say("workbench.assistant-terminal.end"), attrs: { "data-terminal-end": "" } } }] : []),
-    ] }) + (front && window.innerWidth > 760 ? renderButton({ variant: "ghost", size: "sm", icon: "columns", iconOnly: true, label: say("workbench.assistant-terminal.split"), attrs: { "data-terminal-split": "" } }) : "");
+    ] }) + (front && terminal.canSplit() ? renderButton({ variant: "ghost", size: "sm", icon: "columns", iconOnly: true, label: say("workbench.assistant-terminal.split"), attrs: { "data-terminal-split": "" } }) : "");
     if (cache.tabs !== html) { cache.tabs = html; column.innerHTML = html; }
   };
   function draw() {

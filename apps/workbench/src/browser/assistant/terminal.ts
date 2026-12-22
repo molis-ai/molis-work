@@ -39,6 +39,10 @@ interface Options {
   kit: Pick<ReturnType<typeof createSideKit>, "glyph">; showError: (error: unknown) => void; reload: () => Promise<unknown>;
   /** Lay the conversation out again: which tab is in front, or whether there is one, has changed. */
   draw: () => void; render: () => void; input: HTMLTextAreaElement;
+  /** Fold the conversation away: it would lie over the split the terminal goes to. */
+  fold: () => void;
+  /** Open the column beside the conversation if the person had closed it. */
+  reveal: () => void;
 }
 
 /**
@@ -46,7 +50,7 @@ interface Options {
  * beside the conversation, in its place where there is no room, or in a split; those are one terminal, moved. The Assistant reads it
  * when the person says something here and never types in it.
  */
-export function createTerminalPane({ island, session, host, api, say, signal, getWork, adoptView, discussing, kit, showError, reload, draw, render, input }: Options) {
+export function createTerminalPane({ island, session, host, api, say, signal, getWork, adoptView, discussing, kit, showError, reload, draw, render, input, fold, reveal }: Options) {
   const pane = el("section", "assistant-terminal"); pane.id = "assistant-terminal"; pane.setAttribute("role", "tabpanel"); pane.setAttribute("aria-label", say("workbench.assistant-terminal.title")); pane.hidden = true;
   const ask = el("div", "assistant-terminal-ask"), askEnd = el("button", "mw-btn mw-btn--secondary mw-btn--sm", say("workbench.assistant-terminal.stop"));
   ask.setAttribute("role", "alertdialog"); ask.setAttribute("aria-label", say("workbench.assistant-terminal.end")); ask.hidden = true; askEnd.type = "button";
@@ -111,6 +115,8 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
     if (keyNode) { keyNode.hidden = !work; keyNode.setAttribute("aria-pressed", String(front || inSplit())); }
   };
 
+  /** A conversation's details cover the column the terminal stands in; asked for, it comes out from under them. */
+  const details = () => island.querySelector<HTMLElement>("[data-info-details]:not([hidden]) [data-info-details-close]");
   /** Starts it, or brings the running one to the front. False when it did not start. */
   const show = async (): Promise<boolean> => {
     const work = offered(); if (!work || opening) return false;
@@ -122,7 +128,7 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
       finally { opening = false; }
       if (session.curId !== work.work_id || !running()) return false;
     }
-    front = true; draw(); focus(work.work_id);
+    details()?.click(); front = true; draw(); reveal(); focus(work.work_id);
     return true;
   };
   const hide = () => { front = false; ask.hidden = true; draw(); input.focus(); };
@@ -139,12 +145,14 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
   askEnd.addEventListener("click", () => { void end(true); });
   ask.addEventListener("keydown", event => { if (event.key !== "Escape") return; event.preventDefault(); event.stopPropagation(); ask.hidden = true; if (session.curId) focus(session.curId); });
   holder.addEventListener("focusin", () => { ask.hidden = true; });
-  keyNode?.addEventListener("click", () => { if (front) hide(); else void show(); });
+  keyNode?.addEventListener("click", () => { if (front && pane.checkVisibility() && !details()) hide(); else void show(); });
 
+  /** A split is a pane of the project's workspace: there is none before a project is entered, nor room for one on a phone. */
+  const canSplit = () => window.innerWidth > 760 && Boolean(document.querySelector<HTMLElement>("[data-tab-panes]")?.checkVisibility());
   const toSplit = () => {
-    const work = offered(); if (!work || !running()) return;
+    const work = offered(); if (!work || !running() || !canSplit()) return;
     document.dispatchEvent(new CustomEvent("molis-work:system-view-open", { cancelable: true, detail: { owner: TERMINAL_VIEW_OWNER, id: work.work_id, title: say("workbench.assistant-terminal.title"), beside: true } }));
-    focus(work.work_id);
+    fold(); focus(work.work_id);
   };
   splitNode?.addEventListener("click", toSplit);
 
@@ -154,7 +162,10 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
   document.addEventListener("molis-work:system-view-changed", event => {
     const open = ((event as CustomEvent<{ open?: Array<{ owner: string; id: string; tab_id: string }> }>).detail?.open ?? []).filter(tab => tab.owner === TERMINAL_VIEW_OWNER);
     let changed = false;
-    for (const [work, split] of splits) if (!open.some(tab => tab.id === work && tab.tab_id === split.tab)) { splits.delete(work); changed = true; }
+    for (const [work, split] of splits) if (!open.some(tab => tab.id === work && tab.tab_id === split.tab)) {
+      // Its page closed and it still runs: it is back in the conversation, in front there.
+      splits.delete(work); changed = true; if (work === session.curId) front = true;
+    }
     for (const tab of open) {
       const root = document.querySelector<HTMLElement>(`[data-system-tab="${CSS.escape(tab.tab_id)}"]`);
       if (!root || splits.get(tab.id)?.root === root) continue;
@@ -193,7 +204,7 @@ export function createTerminalPane({ island, session, host, api, say, signal, ge
   };
 
   return {
-    pane, on, sync, show, hide, end, toSplit, running,
+    pane, on, sync, show, hide, end, toSplit, canSplit, running,
     /** Whether it is the tab in front, beside the conversation or in its place. */
     front: () => front && on(), setFront: (next: boolean) => { front = next; },
     /** The person's words are on their way: what the terminal printed goes with them, and in its place the conversation comes back. */

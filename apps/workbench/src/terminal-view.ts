@@ -57,7 +57,8 @@ export const terminalPalette = () => document.documentElement.dataset.resolvedTe
 /** The page's own ink on no ground of its own, following the page's theme (`PageTerminalOptions.plain`). */
 function plainPalette(element: HTMLElement) {
   const ink = getComputedStyle(element).color, paper = getComputedStyle(document.documentElement).getPropertyValue("--paper").trim() || "#ffffff";
-  return { ...(document.documentElement.dataset.resolvedTheme === "dark" ? DARK : LIGHT), background: "rgba(0, 0, 0, 0)", foreground: ink, cursor: ink, cursorAccent: paper };
+  return { ...(document.documentElement.dataset.resolvedTheme === "dark" ? DARK : LIGHT), background: "rgba(0, 0, 0, 0)", foreground: ink, cursor: ink, cursorAccent: paper,
+    scrollbarSliderBackground: "rgba(128, 128, 128, .22)", scrollbarSliderHoverBackground: "rgba(128, 128, 128, .36)", scrollbarSliderActiveBackground: "rgba(128, 128, 128, .5)" };
 }
 
 /** Both terminal mounts use the same code role as the rest of the rendered document. */

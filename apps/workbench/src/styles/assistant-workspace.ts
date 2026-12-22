@@ -267,7 +267,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   const PANEL = "html body [data-assistant-island] .assistant-panel";
   return `
   ${PANEL}[data-personal-thread] :is(.work-lists,.work-place-card,.info-tabs [data-info-tab]:not([data-info-tab=info])) { display:none }
-  ${PANEL}[data-personal-thread] .assistant-side:not([data-details], [data-task-list]) .info-pane { display:flex }
+  ${PANEL}[data-personal-thread] .assistant-side:not([data-details], [data-task-list], [data-terminal-front]) .info-pane { display:flex }
   ${PANEL}[data-personal-thread] .assistant-head { box-shadow:none }
   ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-body { grid-template-columns:minmax(0,1fr) }
   ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-side:not([data-details]) .info-context { display:flex }
@@ -278,14 +278,14 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   [data-thread-scope] [data-work-state], [data-thread-scope] [data-work-pop] { display:none }
   ${PANEL}[data-with-board] :is(.info-tabs, .assistant-strip-state, .assistant-strip-now), ${PANEL}[data-with-terminal] .info-tabs,
   ${PANEL}[data-with-board] .assistant-strip:not(:has(.assistant-strip-actions button:not([hidden]))),
-  ${PANEL} .assistant-side[data-details] :is(.assistant-board-tabs,.assistant-board),
+  ${PANEL} .assistant-side[data-details] :is(.assistant-board-tabs,.assistant-board,.assistant-terminal),
   ${PANEL} .assistant-side[data-task-list] .info-pane { display:none }
   .assistant-board { flex:1; min-height:0; padding:4px 8px 8px 14px; overflow:auto; overscroll-behavior:contain }
   .assistant-board-tabs,.assistant-record-path { flex:none; min-width:0 }
   .assistant-board-tabs { margin:-2px 4px 2px }
   .assistant-board-tabs:not([hidden]):has([data-terminal-split]) { display:flex; align-items:center; justify-content:space-between }
   /* The terminal is only itself: no ground, frame, caption or ring. It stands on the page it is in. */
-  ${PANEL} .assistant-side[data-terminal-front] > :not(.assistant-board-tabs,.assistant-terminal),
+  ${PANEL} .assistant-side[data-terminal-front]:not([data-details]) > :not(.assistant-board-tabs,.assistant-terminal),
   ${PANEL} .assistant-terminal[hidden], ${PANEL}[data-record=terminal] :is(.assistant-thread,.assistant-jump,.assistant-strip) { display:none }
   ${PANEL} .assistant-side[data-terminal-front] { overflow:hidden }
   .assistant-terminal { flex:1; min-height:0; min-width:0; display:flex; flex-direction:column; gap:8px; padding:4px 0 4px 10px; color:var(--ink) }
@@ -295,6 +295,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   .assistant-terminal-view :is(.xterm,.xterm-viewport,.xterm-screen,.xterm-scrollable-element) { background:none!important }
   .assistant-terminal-view .xterm { outline:none; box-shadow:none }
   .assistant-terminal-split { padding:16px 8px 16px 24px }
+  @media (max-width:760px) { [data-assistant-terminal-split],[data-terminal-split] { display:none!important } }
   .assistant-terminal-ask { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:13px; line-height:1.5 }
   .assistant-terminal-ask[hidden] { display:none }
   .assistant-terminal-ask p { margin:0 }

@@ -34,8 +34,8 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   await stage.waitFor("document.querySelector('[data-jelly-note-mode=write]')?.checkVisibility()");
   // Read as every other text on the platform is: tables, nested lists, a list's own numbers and done tasks.
   assert.deepEqual(await stage.evaluate(`(note => [note.querySelector('td').textContent, note.querySelector('ul ul li').textContent, note.querySelector('ol').start,
-    note.querySelector('li').firstChild.textContent.trim(), note.querySelector('script') === null, getComputedStyle(note.querySelector('p')).whiteSpace])(document.querySelector('.jelly-md'))`),
-    ["Tea", "Chairs", 3, "☑ Book the hall", true, "pre-line"]);
+    note.querySelector('li').firstChild.textContent.trim(), note.querySelector('script') === null, note.querySelector('p').textContent, getComputedStyle(note.querySelector('p')).whiteSpace])(document.querySelector('.jelly-md'))`),
+    ["Tea", "Chairs", 3, "☑ Book the hall", true, text.split("\n\n")[0], "pre-line"]);
   await stage.click("[data-jelly-note-mode=write]");
   await stage.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
   assert.equal(await stage.evaluate("document.querySelector('[data-jelly-note-body]').value"), text);

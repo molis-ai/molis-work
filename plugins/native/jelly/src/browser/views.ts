@@ -241,7 +241,7 @@ export function noteMarks(editor: NoteEditor): string {
 function noteBox(editor: NoteEditor, label: string, read: boolean): string {
   const conflict = editor.conflict ? conflictAlert(uiText.text("jelly.conflict.note-title"), "reload-note") : "";
   const body = read && editor.note
-    ? `<div class="jelly-md">${renderRichText(editor.body)}</div>`
+    ? `<div class="jelly-md">${renderRichText(editor.body, { as_written: true })}</div>`
     : `<textarea class="jelly-md-src" spellcheck="false" data-fit data-draft-kept data-jelly-note-body aria-label="${label}" placeholder="${uiText("jelly.note.placeholder")}"></textarea>`;
   return `${conflict}<div class="jelly-note-marks" data-jelly-note-marks></div>${body}`;
 }

@@ -6,7 +6,7 @@ import { materialFormats, type MaterialDocumentFormat, type MaterialFormat, type
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus } from "./conversation-attachments.js";
 
 export { documentExtensions, materialFormats, type MaterialAttachmentClass, type MaterialFormat, type MaterialType } from "./material-formats.js";
-export { CONVERSATION_ATTACHMENT_LIMITS } from "./conversation-attachments.js";
+export { CONVERSATION_ATTACHMENT_LIMITS, MATERIAL_FILE_MAX_BYTES } from "./conversation-attachments.js";
 
 export { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus };
 
@@ -35,11 +35,6 @@ export interface MaterialExtraction {
     issues: string[];
   };
 }
-/**
- * The most bytes of one file the platform takes whole: reading it, keeping it in the Shelf (a folder too, its files together) and reading
- * an original again. A memory guard (L5-16); a caller may only lower it.
- */
-export const MATERIAL_FILE_MAX_BYTES = 32 * 1024 * 1024;
 export interface MaterialLimits {
   maxBytes: number;
   maxCharacters: number;

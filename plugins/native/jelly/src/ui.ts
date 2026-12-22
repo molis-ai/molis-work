@@ -192,8 +192,8 @@ export const JELLY_STYLES = `
     blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--line-strong); color: var(--ink-soft); }
     :is(h1, h2, h3, h4, h5, h6) { margin: 1.4em 0 .4em; font-size: 15px; font-weight: var(--weight-title, 600); line-height: 1.35; }
     h1 { font-size: 20px; } h2 { font-size: 17px; }
-    /* A line the person ended stays its own line. */
-    p { white-space: pre-line; }
+    /* A line the person ended stays its own line; one ended the Markdown way is not ended twice. */
+    p { white-space: pre-line; br { display: none; } }
     table { display: block; overflow: auto; border-collapse: collapse; }
     :is(th, td) { padding: 4px 10px; border: 1px solid var(--line); text-align: start; }
   }

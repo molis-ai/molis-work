@@ -1,5 +1,5 @@
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DEFAULT_SHORTCUT_KINDS, type ShelfDeviceSettings, type ShelfItemKind } from "../../contract.js";
 import { applyDeviceValues, batchFailure, bufferToBase64, closest, deviceChange, failureCode, post } from "./dom.js";

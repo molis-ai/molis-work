@@ -33,8 +33,9 @@ export function compoundFile(streams: Record<string, Buffer>): Buffer {
   entry(0, "Root Entry", 5, END, 0, NONE, names.length ? 1 : NONE);
   names.forEach((name, index) => entry(index + 1, name, 2, put(streams[name]!), streams[name]!.length, index + 2 <= names.length ? index + 2 : NONE, NONE));
   const directoryStart = put(directory), fatStart = body.length;
-  let fatSectors = 1;
-  while ((body.length + fatSectors) * 4 > fatSectors * SECTOR) fatSectors += 1;
+  // The header lists the first 109 table sectors. A file past some 7 MB lists the rest in sectors of their own.
+  let fatSectors = 1, listSectors = 0;
+  while ((body.length + fatSectors + listSectors) * 4 > fatSectors * SECTOR) { fatSectors += 1; listSectors = Math.ceil(Math.max(0, fatSectors - 109) / 127); }
   const fat = Buffer.alloc(fatSectors * SECTOR, 0xff);
   chains.forEach((next, index) => fat.writeUInt32LE(next, index * 4));
   const header = Buffer.alloc(SECTOR);
@@ -42,10 +43,16 @@ export function compoundFile(streams: Record<string, Buffer>): Buffer {
   header.writeUInt16LE(9, 30);
   header.writeUInt16LE(6, 32);
   // No stream is short enough for the mini stream: the real files cover that.
-  for (const [offset, value] of [[48, directoryStart], [56, 0], [60, END], [68, END]] as const) header.writeUInt32LE(value, offset);
+  for (const [offset, value] of [[48, directoryStart], [56, 0], [60, END], [68, listSectors ? fatStart + fatSectors : END]] as const) header.writeUInt32LE(value, offset);
   header.fill(0xff, 76);
-  for (let index = 0; index < fatSectors; index += 1) header.writeUInt32LE(fatStart + index, 76 + index * 4);
-  return Buffer.concat([header, ...body, fat]);
+  const lists = Buffer.alloc(listSectors * SECTOR, 0xff);
+  for (let index = 0; index < fatSectors; index += 1) {
+    const listed = index - 109, list = Math.floor(listed / 127);
+    if (listed < 0) header.writeUInt32LE(fatStart + index, 76 + index * 4);
+    else lists.writeUInt32LE(fatStart + index, list * SECTOR + listed % 127 * 4);
+  }
+  for (let list = 0; list < listSectors; list += 1) lists.writeUInt32LE(list === listSectors - 1 ? END : fatStart + fatSectors + list + 1, (list + 1) * SECTOR - 4);
+  return Buffer.concat([header, ...body, fat, lists]);
 }
 
 const u16 = (...values: number[]) => { const out = Buffer.alloc(values.length * 2); values.forEach((value, index) => out.writeUInt16LE(value, index * 2)); return out; };

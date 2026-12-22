@@ -32,6 +32,13 @@ test("a long Word document keeps every paragraph in order", () => {
     Array.from({ length: 400 }, (_, index) => `第${index + 1}段：这是一份足够长的中文正文，用来跨越多个扇区与格式页。paragraph ${index + 1} café`));
 });
 
+test("a file too large for the header's own sector list is read to its end", () => {
+  const line = "一份很大的文件，正文要跨过文件头列得下的扇区。\r", count = 200_000;
+  const text = extractBinaryOffice(wordPieces([{ text: line.repeat(count), wide: true }, { text: "最后一行\r", wide: true }]));
+  assert.equal(text.length, count * (line.length + 1) + 4);
+  assert.ok(text.endsWith("扇区。\n\n最后一行"));
+});
+
 test("Word text in narrow and wide pieces reads as one text", () => {
   assert.equal(extractBinaryOffice(wordPieces([{ text: "It’s €5 caf\u00e9 ", wide: false }, { text: "，合计五元\r", wide: true }, { text: "Second\r", wide: false }])),
     "It’s €5 café ，合计五元\n\nSecond");

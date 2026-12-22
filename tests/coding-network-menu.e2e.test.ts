@@ -40,7 +40,14 @@ test("115-2: the network menu switches a conversation and its project off, lists
   assert.ok(browser);
   try {
     const page = await browser.page();
-    const shot = async (name: string) => { if (shouldSaveReviewScreenshots()) await page.screenshot(join(process.env.MOLIS_WORK_SHOTS ?? ".impeccable/qa/review", `115-2-${name}.png`)); };
+    const shot = async (name: string) => {
+      if (!shouldSaveReviewScreenshots()) return;
+      for (const theme of ["dark", "light"]) {
+        await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] });
+        await page.wait(`getComputedStyle(document.body).colorScheme.includes(${JSON.stringify(theme)})`);
+        await page.screenshot(join(process.env.MOLIS_WORK_SHOTS ?? ".impeccable/qa/review", `115-2-${name}-${theme}.png`));
+      }
+    };
     await page.viewport(1440, 900);
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
     const host = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };

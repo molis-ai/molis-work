@@ -51,6 +51,20 @@ async function fileOf(subject: ActionSubject, views: readonly ActionView[], acti
     targets: [{ kind: "object", text: text ? file.data : "" }], file: { media_type: file.media_type, ...(text ? {} : { bytes_base64: file.data }) } };
 }
 
+/** What was let go, each to be read when its turn comes; a malformed request is refused before any of it is. */
+function readGiven(space: string, { text, subjects }: Record<string, unknown>, views: readonly ActionView[], actions: ContextualDirectory): (() => Fragment | Promise<Fragment>)[] {
+  if (text !== undefined && subjects === undefined) {
+    const said = words(readString(text, "text"), space);
+    return [() => said];
+  }
+  if (text !== undefined || !Array.isArray(subjects) || !subjects.length) throw invalid("subjects");
+  return subjects.map((raw: unknown, index) => {
+    if (!isRecord(raw)) throw invalid(`subjects[${index}]`);
+    const subject = { kind: readString(raw.kind, `subjects[${index}].kind`), id: readString(raw.id, `subjects[${index}].id`) };
+    return () => fileOf(subject, views, actions);
+  });
+}
+
 export type HandedOver<Made> = Made | { readonly error: string };
 
 /**
@@ -63,20 +77,12 @@ export async function handOver<Made>(space: string, body: Record<string, unknown
   const view = views.find(item => item.capability_id === entry.capability_id && item.provider.provider_id === entry.provider_id && item.action.intake?.intake_id === entry.intake_id);
   if (view && !view.availability.available) throw unavailableChoice(view.availability);
   if (!view || !takesFile(view, views)) throw contextualErrors.stale("Creation entry no longer takes files", { key: "workbench.contextual.error.entry-missing" });
-  const { text, subjects } = body;
-  if ((text === undefined) === (subjects === undefined)) throw invalid("subjects");
-  const given: (() => Fragment | Promise<Fragment>)[] = text !== undefined ? [() => words(readString(text, "text"), space)]
-    : Array.isArray(subjects) && subjects.length ? subjects.map((raw: unknown, index) => {
-      if (!isRecord(raw)) throw invalid(`subjects[${index}]`);
-      const subject = { kind: readString(raw.kind, `subjects[${index}].kind`), id: readString(raw.id, `subjects[${index}].id`) };
-      return () => fileOf(subject, views, context.actions);
-    }) : (() => { throw invalid("subjects"); })();
   const made: HandedOver<Made>[] = [];
-  for (const [index, fragment] of given.entries()) {
+  for (const [index, fragment] of readGiven(space, body, views, context.actions).entries()) {
     context.signal.throwIfAborted();
     try {
       const offer = await offerFor(view, views, context.actions, { fragment: await fragment(), request_id: `${requestId}:${index}` });
-      if (!offer || offer.missing?.length) throw contextualErrors.not_offered("The entry has nothing to make from this", { key: "workbench.contextual.error.nothing-to-make", args: { place: view.action.intake.title } });
+      if (!offer || offer.missing?.length) throw contextualErrors.not_offered("The entry has nothing to make from this", { key: "workbench.contextual.error.nothing-to-make", args: { place: view.provider.title } });
       context.signal.throwIfAborted();
       made.push(await make(view, offer.input));
     } catch (error) {

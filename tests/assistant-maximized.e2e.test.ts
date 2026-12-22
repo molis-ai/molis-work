@@ -511,7 +511,7 @@ async function project(page: SendBrowser) {
   await page.evaluate(talkHelpers);
 }
 async function maximize(page: SendBrowser) {
-  if (!await page.evaluate("shown('[data-assistant-expand]')")) await page.click("button[data-dialog-open]");
+  if (!await page.evaluate("shown('[data-assistant-expand]')")) await page.click(".work-expand");
   await page.waitFor("shown('[data-assistant-expand]')");
   await page.click("[data-assistant-expand]");
 }

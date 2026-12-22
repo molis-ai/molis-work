@@ -1,4 +1,3 @@
-import { openWorkOverview } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -709,7 +708,10 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     const event = '[data-work-event*="' + feedItem.item_id + '"]';
     await page.wait("Number(document.querySelector('[data-info-tab=done] [data-n]')?.textContent) > 0");
     await page.wait("document.querySelector(" + JSON.stringify("[data-work-list-rows=done] " + event) + ")");
-    await openWorkOverview(page);
+    await page.click("[data-work-state]");
+    if (await page.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
+      await page.click("[data-work-overview-open]");
+    }
     await page.click("[data-work-overview] " + event);
     await page.wait("document.querySelector('[data-assistant-panel]')?.checkVisibility()");
     await page.wait("document.querySelector('[data-info-tab=info]')?.getAttribute('aria-selected') === 'true'");

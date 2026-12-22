@@ -77,6 +77,7 @@ test("VOICE-01: the first press says what happens; then the words go where the c
   await c.act("finish");
   assert.deepEqual((await c.sent()).at(-1), { type: "finish" });
   await c.tell({ type: "transcribing", route: DEVICE });
+  assert.equal(await c.page.evaluate("document.querySelector('[data-assistant-composer] [data-composer-voice]').checkVisibility()"), false, "one recording at a time");
   await c.shot("transcribing");
   await c.tell({ type: "text", text: "周六提前半小时开门。" });
   await c.page.wait("!document.querySelector('.mw-voice')");

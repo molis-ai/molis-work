@@ -234,14 +234,23 @@ ${BAR} .mw-return-bar{
 }
 @media (max-width:600px),(pointer:coarse){${BAR} .mw-return-bar{margin-bottom:6px}}
 @media (prefers-reduced-motion:reduce){${BAR} .mw-return-bar [data-return-bar-back]:hover svg{translate:none}}
-${BAR} [data-assistant-island]{--capsule-state:var(--capsule-h)}
-${BAR} [data-thread-scope] [data-assistant-island]:has([data-composer-tools-in-add]):not(:has([data-board-open]:not([hidden]))){--capsule-state:0px}
-/* A reply came while the conversation was closed. */
-${BAR} .mw-capsule__state[data-unread]::after{content:"";position:absolute;top:1px;right:1px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--paper)}
+/* With no anchor positioning, keep the conversation key beside the state circle. A fixed offset
+   from the right would put it on top of Stop when the delivery menu appears. */
+${BAR} [data-assistant-island]{--capsule-state:calc(2 * var(--capsule-h) + var(--capsule-gap));--capsule-key:var(--capsule-h)}
+${BAR} .work-keys{position:absolute;z-index:2;left:calc(var(--capsule-pad) + var(--capsule-h) + var(--capsule-gap));bottom:var(--capsule-pad);height:var(--capsule-h)}
+@supports (anchor-name:--x){
+  ${BAR} [data-assistant-island]{--capsule-state:var(--capsule-h);--capsule-before-add:calc(var(--capsule-key) + 2 * var(--capsule-gap))}
+  ${BAR} .work-keys{position-anchor:--composer-add;left:auto;right:calc(anchor(left) + var(--capsule-gap))}
+  ${BAR} [data-assistant-island]:has([data-composer-tools-in-add]){--capsule-before-add:calc(var(--capsule-key) + 1px)}
+  ${BAR} [data-thread-scope] [data-assistant-island]:has([data-composer-tools-in-add]):not(:has([data-board-open]:not([hidden]))){--capsule-state:0px}
+  ${BAR} .work-line-slot:has([data-composer-tools-in-add]) .work-keys{right:calc(anchor(left) + 1px)}
+}
+${BAR} .work-expand>svg{transition:rotate var(--dur-move) var(--ease-quint)}
+${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}
 /* While the line is read again the circle's mark is faint; its name and the list it opens say since when. */
 ${BAR} [data-checking] .mw-capsule__state>svg{opacity:.45}
-/* What the circle is about: the card that waits, and the list; over the conversation when that is open. */
-${BAR} .work-pop{position:absolute;z-index:56;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(420px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
+/* What the circle is about: the card that waits, and the list. */
+${BAR} .work-pop{position:absolute;z-index:45;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(420px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
 ${BAR} .work-pop[hidden]{display:none}
 ${BAR} .work-pop .work-stack[hidden]{display:none}
 .work-pop-all{display:flex;align-items:center;gap:4px;align-self:flex-start;min-height:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer}

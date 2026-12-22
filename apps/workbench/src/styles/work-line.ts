@@ -48,13 +48,15 @@ const WL_MOVE = "var(--dur-move) var(--ease-quint)";
 const WL_ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const WL_PRESSABLE = ".work-event";
 const WL_BUTTON_GROUNDS = ":is(.work-reply-placed,.work-reply-waiting,.work-reply-actions,.work-task-row,.work-task-facts,.work-card-actions)";
-const WL_ANIMATED = ":is(.work-event[data-fresh],.work-task-panel,.work-reply-placed,.work-reply-waiting[data-waiting=\"open\"])";
+const WL_ANIMATED = ":is(.work-event[data-fresh],.work-task-panel,.work-reply-placed,.work-reply-waiting[data-waiting=\"open\"],.work-expand>svg)";
 
 const WL_SHEET_0 = /* @__PURE__ */ (() => `
 /* Where the input, the circles and the tools stand is the frame's (workbench-frame.ts); the input itself is the design system's
    capsule (capsule-composer.ts). A reply that came while the conversation was closed is a dot on its key; amber when the
    Assistant waits for the person's confirmation (POLISH-65). */
-:is(.work-stack-more, .work-stack-open):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
+:is(.work-expand, .work-stack-more, .work-stack-open):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
+.work-expand-dot{position:absolute;top:5px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--paper)}
+.work-expand-dot[hidden]{display:none}
 .work-stack-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 10px 12px;border-radius:12px;cursor:pointer}
 .work-stack-card:hover{background:var(--nav-hover)}
 .work-stack-head,.work-stack-body{display:flex;align-items:center;gap:6px;min-width:0}

@@ -375,19 +375,19 @@ function stackFocusTarget(active: Element | null, stack: HTMLElement): string | 
 
 export interface StackItem { readonly id: string; draw(more: number): string }
 
-export function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { settled(draw: () => void): void; waiting(): StackItem[]; named(state: string): string; counted(): void; checking(): string; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
+export function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { settled(draw: () => void): void; waiting(): StackItem[]; counted(): void; checking(): string; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
   let front = "", all = false;
   const close = (give = false) => {
     if (pop.hidden) return;
     pop.hidden = true; all = false;
+    state.setAttribute("aria-expanded", "false");
     if (give) state.focus();
   };
   const paint = (prefer?: string) => {
     read.counted();
     const waiting = read.waiting(), checking = read.checking(), now = workState(waiting.length, read.running(), checking);
     if (state.dataset.state !== now.state) { state.dataset.state = now.state; state.innerHTML = icon(now.glyph); }
-    const name = read.named(now.label);
-    if (state.title !== name) state.title = state.ariaLabel = name;
+    if (state.title !== now.label) state.title = state.ariaLabel = now.label;
     stack.hidden = !waiting.length;
     drawIfChanged(overview, pop.hidden ? "" : renderWorkOverview(read.groups(), { checking, issues: read.issues(), folded: waiting.length > 0 && !all }));
     if (!waiting.length) {
@@ -407,9 +407,10 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
   const settledPaint = () => { const prefer = pendingPrefer; pendingPrefer = undefined; paint(prefer); };
   const schedulePaint = (prefer?: string) => { pendingPrefer = prefer; read.settled(settledPaint); };
   const open = () => {
-    pop.hidden = false;
+    pop.hidden = false; state.setAttribute("aria-expanded", "true");
     schedulePaint(); (pop.querySelector<HTMLElement>("button") ?? pop).focus({ preventScroll: true });
   };
+  state.addEventListener("click", () => { if (pop.hidden) open(); else close(); });
   pop.addEventListener("click", event => {
     const target = event.target as Element;
     if (target.closest("[data-work-stack-next]")) {
@@ -429,5 +430,5 @@ export function installStack({ state, stack, pop, overview }: Pick<FootParts, "s
   document.addEventListener("molis-work:place-changed", () => close());
   window.addEventListener("molis:surface-interaction", () => close());
   window.addEventListener("blur", () => close());
-  return { paint: schedulePaint, close, open, says: () => read.waiting().length > 0 || Boolean(read.checking() || read.issues()), toggle: () => { if (pop.hidden) open(); else close(); } };
+  return { paint: schedulePaint, close, open };
 }

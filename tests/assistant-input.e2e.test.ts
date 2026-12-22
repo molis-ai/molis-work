@@ -284,9 +284,9 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
       requestAnimationFrame(() => requestAnimationFrame(() => {
         const entries = [];
         const bounds = document.querySelector('[data-assistant-composer]').getBoundingClientRect();
-        for (const [name, selector] of Object.entries({ field: 'textarea', add: '[data-composer-add]', voice: '[data-composer-voice]', clock: '[data-work-state]',
+        for (const [name, selector] of Object.entries({ field: 'textarea', add: '[data-composer-add]', voice: '[data-composer-voice]', clock: '[data-work-state]', expand: '[data-dialog-open]',
           send: '[data-composer-send]', menu: '[data-compose-menu-toggle]', stop: '[data-composer-stop]' })) {
-          const el = document.querySelector((name === 'clock' ? '.work-line-slot ' : '[data-assistant-composer] ') + selector);
+          const el = document.querySelector((name === 'clock' || name === 'expand' ? '.work-line-slot ' : '[data-assistant-composer] ') + selector);
           if (!el?.checkVisibility()) continue;
           const { left, top, width: w, height: h } = el.getBoundingClientRect();
           const x = left + w / 2, y = top + h / 2;
@@ -297,15 +297,16 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
         resolve(Object.fromEntries(entries));
       })))`);
     assert.equal(await evaluate("!!document.querySelector('[data-assistant-composer] :is(.mw-composer__to, [data-composer-more])')"), false);
-    for (const name of ["field", "add", "voice", "clock", "send", "menu", ...(running ? ["stop"] : [])]) {
+    // The narrowest row has no room for the microphone beside Stop.
+    for (const name of ["field", "add", ...(running && width === 320 ? [] : ["voice"]), "clock", "expand", "send", "menu", ...(running ? ["stop"] : [])]) {
       const box = boxes[name];
       assert.ok(box?.hit && box.x - box.w / 2 >= 0 && box.x + box.w / 2 <= width && (!touch || box.w >= 44 && box.h >= 44), `${width} ${name}: ${JSON.stringify(box)}`);
       if (!["field", "send", "menu"].includes(name)) assert.ok(box.round, `${width} ${name} has a round target`);
       if (name !== "field") assert.ok(Math.abs(box.y - boxes.send!.y) < 1, `${width} ${name} shares the action row`);
     }
-    const { send, menu, add, voice, clock } = boxes;
+    const { send, menu, add, expand } = boxes;
     assert.ok(Math.abs(send!.x + send!.w / 2 - menu!.x + menu!.w / 2) < 1, `${width} the two send targets share an edge`);
-    assert.ok(clock!.x + clock!.w / 2 <= add!.x - add!.w / 2 + 1 && add!.x + add!.w / 2 <= voice!.x - voice!.w / 2 && voice!.x + voice!.w / 2 <= send!.x - send!.w / 2, `${width} ＋ is before the words, voice and send after them`);
+    assert.ok(expand!.x + expand!.w / 2 <= add!.x - add!.w / 2, `${width} expand and add stay separate`);
     if (width > 760) {
       const left = await evaluate<number>("(() => { const r = document.querySelector('.mw-bar-circle:not([hidden])').getBoundingClientRect(); return r.top + r.height / 2; })()");
       assert.ok(Math.abs(left - boxes.clock!.y) < 1, `${width} the clock aligns with the outer buttons`);

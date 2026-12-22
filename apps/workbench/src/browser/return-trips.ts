@@ -449,7 +449,7 @@ function slideReturn(bar: HTMLElement, change: () => void) {
     change();
     return;
   }
-  const moving = slot.querySelectorAll<HTMLElement>("[data-work-state], .assistant-composer .mw-composer__text");
+  const moving = slot.querySelectorAll<HTMLElement>("[data-work-state], .assistant-composer .mw-composer__text, [data-work-keys]");
   const from = input.getBoundingClientRect().width, shown = chip.getBoundingClientRect().width;
   const left = Array.from(moving, node => node.getBoundingClientRect().left);
   const timing = { id: "settings-return", duration: motionDuration(), easing: motionCurve() };
@@ -557,7 +557,7 @@ export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
     ready.delete(trip.id); owner.drop(trip.id, true);
     const line = bar.closest("[data-work-line-slot]");
     const state = line?.querySelector<HTMLButtonElement>("[data-work-state]");
-    (state?.checkVisibility() ? state : line?.querySelector<HTMLElement>("[data-assistant-composer] textarea"))?.focus({ preventScroll: true });
+    (state?.checkVisibility() ? state : line?.querySelector<HTMLButtonElement>("[data-dialog-open]"))?.focus({ preventScroll: true });
   });
   const claim = (event: Event) => { const detail = detailOf(event); if (detail) detail.answer = owner.claim(detail); };
   document.addEventListener("molis-work:return-claim", claim);

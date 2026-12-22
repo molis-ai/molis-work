@@ -249,23 +249,27 @@ function bindWorkBarInteractions(
 
 function queryWorkBarDom() {
   const bar = document.querySelector<HTMLElement>("[data-work-bar]"), line = bar?.querySelector<HTMLElement>("[data-work-line]");
-  const state = line?.querySelector<HTMLElement>("[data-work-state]"), pop = line?.querySelector<HTMLElement>("[data-work-pop]");
+  const state = line?.querySelector<HTMLElement>("[data-work-state]"), keys = line?.querySelector<HTMLElement>("[data-work-keys]"), pop = line?.querySelector<HTMLElement>("[data-work-pop]");
   const stack = pop?.querySelector<HTMLElement>("[data-work-stack]"), overview = pop?.querySelector<HTMLElement>("[data-work-overview]");
   const dialog = document.querySelector<HTMLElement>("[data-assistant-panel]"), column = dialog?.querySelector<HTMLElement>("[data-assistant-side]"), tabs = column?.querySelector<HTMLElement>("[data-info-tabs]");
   const lists = column?.querySelector<HTMLElement>("[data-work-lists]"), body = lists?.querySelector<HTMLElement>("[data-work-lists-body]"), sources = lists?.querySelector<HTMLElement>("[data-work-lists-sources]") ?? null, heading = lists?.querySelector<HTMLElement>("[data-work-lists-title]");
   const { molisWorkRequest: request } = globalThis as typeof globalThis & { molisWorkRequest?: UiRequest };
-  if (!bar || !line || !state || !pop || !stack || !overview || !dialog || !column || !tabs || !lists || !body || !heading || !request) return undefined;
-  return [bar, line, state, pop, stack, overview, dialog, column, tabs, lists, body, sources, heading, request] as const;
+  if (!bar || !line || !state || !keys || !pop || !stack || !overview || !dialog || !column || !tabs || !lists || !body || !heading || !request) return undefined;
+  return [bar, line, state, keys, pop, stack, overview, dialog, column, tabs, lists, body, sources, heading, request] as const;
 }
 
-/**
- * The circle opens the conversation. What it has to say besides — something waits for the person, the line could not be read — is laid
- * over it at once, or shown again where it is open already.
- */
-function pressCircle(dialog: HTMLElement, host: WorkBarHost, cardStack: ReturnType<typeof installStack>): void {
-  const says = cardStack.says();
-  if (dialog.hidden) host.dialog?.(true); else if (!says) { host.dialog?.(false); return; }
-  if (says) cardStack.toggle();
+function bindWorkBarDialog(keys: HTMLElement, dialog: HTMLElement, host: WorkBarHost, onDialogToggle: () => void): (unread: boolean) => void {
+  const expand = keys.querySelector<HTMLElement>("[data-dialog-open]"), dot = expand?.querySelector<HTMLElement>("[data-work-expand-dot]");
+  const paintExpand = (unread: boolean) => {
+    if (!expand || !dot) return;
+    const open = !dialog.hidden, said = !open && unread;
+    dot.hidden = !said; expand.setAttribute("aria-expanded", String(open));
+    const name = uiText.text(open ? "workbench.work-line.close-conversation" : said ? "workbench.work-line.open-conversation-reply" : "workbench.work-line.open-conversation");
+    expand.setAttribute("aria-label", name); expand.title = name;
+  };
+  expand?.addEventListener("click", () => host.dialog?.(dialog.hidden));
+  bindDialogDismissal(dialog, host, onDialogToggle);
+  return paintExpand;
 }
 
 function paintScopeToggle(scopeGroup: HTMLElement | null, activeItemId: string | null): void {
@@ -300,7 +304,7 @@ function createWaitingLog(
 export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const dom = queryWorkBarDom();
   if (!dom) return undefined;
-  const [bar, line, state, pop, stack, overview, dialog, column, tabs, lists, body, sources, heading, request] = dom;
+  const [bar, line, state, keys, pop, stack, overview, dialog, column, tabs, lists, body, sources, heading, request] = dom;
   const craft = () => (globalThis as typeof globalThis & { molisCraft?: { ask?(node: Element | null): void; carry?(from: Element, change: () => unknown): unknown } }).molisCraft;
   installWorkLineLayout(bar);
 
@@ -335,18 +339,15 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     carry: (from, change) => (craft()?.carry ?? ((_from: Element, run: () => unknown) => run()))(from, change),
   });
   const [getAsOf, checking] = createCheckingLabel(line, () => cardStack.paint());
-  const conversationName = () => uiText.text(!dialog.hidden ? "workbench.work-line.close-conversation" : unread ? "workbench.work-line.open-conversation-reply" : "workbench.work-line.open-conversation");
   const cardStack = installStack({ state, stack, pop, overview }, {
-    settled, named: said => [conversationName(), said].join(" · "), waiting: () => buildStackItems(dialog, line, focused, waitingEvents(), tasks, toLook().length, itemScope() && otherItemsWaiting > 0 ? otherItemsWaiting : 0),
+    settled, waiting: () => buildStackItems(dialog, line, focused, waitingEvents(), tasks, toLook().length, itemScope() && otherItemsWaiting > 0 ? otherItemsWaiting : 0),
     counted: () => paintWaiting(waitingCount()), checking: getAsOf, running: () => wing("now").length,
     groups: () => (["now", "next", "done"] as const).map(id => ({ id, n: wing(id).length, rows: list.rows(id) })), issues: renderIssues,
   });
 
-  const paintConversation = () => { state.setAttribute("aria-expanded", String(!dialog.hidden)); state.toggleAttribute("data-unread", dialog.hidden && unread); };
-  state.addEventListener("click", () => pressCircle(dialog, host, cardStack));
-  bindDialogDismissal(dialog, host, () => {
+  const paintExpand = bindWorkBarDialog(keys, dialog, host, () => {
     if (!dialog.hidden) unread = false;
-    paintConversation();
+    paintExpand(unread);
     cardStack.paint(dialog.hidden ? [...events.values()].find(one => keyOf(one.subject) === focused)?.id : undefined);
   });
 
@@ -438,12 +439,12 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     paintScopeToggle(scopeGroup, activeItemId); list.draw(); cardStack.paint();
   });
   const [waiting, goWaiting] = createWaitingLog(tasks, () => activeItemId, () => tasksReady, id => events.get(id), openPressed);
-  restoreScopeLine(); paintConversation();
+  restoreScopeLine(); paintExpand(unread);
   return {
     event(subject) { const found = eventOf(subject); return found ? { ...pressOf(found, focused), group: groupOf(found) } : null; },
     card: cards.mount, events: () => [...events.values()].map(ev => pressOf(ev, focused)),
     placed: task => renderPlacedReply(events, task), place: subject => tasks.place(subject), waiting, goWaiting,
     focus(subject) { focused = subject ? keyOf(subject) : ""; try { sessionStorage.setItem(focusKey(), focused); } catch { /* window only */ } pressing = ""; list.draw(); cardStack.paint(); },
-    conversation(st) { if (st.unread && dialog.hidden) unread = true; paintConversation(); cardStack.paint(); },
+    conversation(st) { if (st.unread && dialog.hidden) unread = true; paintExpand(unread); cardStack.paint(); },
   };
 }

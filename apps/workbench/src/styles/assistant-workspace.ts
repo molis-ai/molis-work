@@ -31,7 +31,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .workbench-bar .work-line-row { box-sizing:border-box; min-height:calc(var(--capsule-h) + 2 * var(--capsule-pad) + 32px) }
   & .workbench-bar .mw-bar-circles { justify-self:start; margin-left:14px }
   /* The circle stays only while something waits for the person. */
-  & .workbench-bar [data-work-state]:not([data-state=wait]) { display:none }
+  & .workbench-bar :is(.work-keys,[data-work-state]:not([data-state=wait])) { display:none }
   &[data-assistant-start] .workbench-bar .work-line-input { --capsule-pad:11px }
   &[data-assistant-start] .workbench-bar .work-pop { max-height:min(560px,var(--talk-top) - var(--conversation-top) - 20px) }
   &[data-assistant-attention] [data-assistant-info-toggle][aria-expanded=false] { position:relative }
@@ -189,11 +189,21 @@ html body.immersive-workbench[data-assistant-max] {
   & .talk-unsent__key:focus-visible { outline:var(--focus-stroke); outline-offset:-1px }
   & .talk-unsent__key svg { width:16px; height:16px }
 
-  /* The same editor. The new conversation gives the words a line of their own. */
+  /* The same editor with ＋ at its start. The new conversation gives the words a line of their own. */
   & [data-assistant-island]:not([data-receiver=page]) {
+    --capsule-key:0px; --capsule-before-add:0px;
     /* With the column open its board says how the tasks stand. */
     &[data-side-shown] > .assistant-board-ring { display:none }
     &:is([data-side-shown],:not(:has(> .assistant-board-ring:not([hidden])))) { --capsule-state:0px }
+    & .assistant-composer > .mw-composer > .mw-composer__box {
+      grid-template-columns:var(--capsule-state) auto auto auto minmax(0,1fr) auto auto; column-gap:0;
+      & .mw-composer__start > .mw-compose__anchor { grid-area:7/2; margin:0 }
+      & .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right:auto; left:0 }
+      & .mw-composer__to { grid-area:7/3 }
+      & .mw-composer__more { grid-area:7/6 }
+      & .mw-composer__end { grid-area:7/7/8/-1; margin-left:var(--capsule-gap) }
+    }
+    & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text { grid-area:7/5/8/6 }
   }
   & .work-line:not([data-thread-scope]) .work-line-input:has(> [data-work-state][data-state=wait]) > .bar-center:not([data-receiver=page]) { --capsule-state:var(--capsule-h) }
   &[data-assistant-start] [data-assistant-island]:not([data-receiver=page]) {
@@ -264,7 +274,7 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL}[data-with-board]:not([data-max]) {
     top:auto; min-height:0; height:var(--reading-height,min(62dvh,400px,var(--assistant-room-y))); max-height:var(--assistant-room-y);
   }
-  [data-thread-scope] [data-work-state] { display:none }
+  [data-thread-scope] [data-work-state], [data-thread-scope] [data-work-pop] { display:none }
   ${PANEL}[data-with-board] :is(.info-tabs, .assistant-strip-state, .assistant-strip-now),
   ${PANEL}[data-with-board] .assistant-strip:not(:has(.assistant-strip-actions button:not([hidden]))),
   ${PANEL} .assistant-side[data-details] :is(.assistant-board-tabs,.assistant-board),

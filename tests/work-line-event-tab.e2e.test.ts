@@ -1,4 +1,4 @@
-import { foldConversation, openWorkOverview, selectMatter } from "./fixtures/workbench-bar.js";
+import { foldConversation, selectMatter } from "./fixtures/workbench-bar.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -125,7 +125,7 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
     channel.close();
   })()`));
   // The reloaded page keeps the conversation on this event and its card, with the conversation folded: open it again.
-  const expand = "[data-work-bar] button[data-dialog-open][aria-controls=assistant-panel]";
+  const expand = "[data-work-bar] .work-expand[aria-controls=assistant-panel]";
   await waitFor(`document.readyState === 'complete' && document.documentElement.lang === 'en' && document.querySelector(${JSON.stringify(approval)})?.textContent.trim() === 'Approve' && document.querySelector(${JSON.stringify(expand)})`, 20_000);
   if (await evaluate(`document.querySelector(${JSON.stringify(expand)}).getAttribute('aria-expanded') === 'false'`)) await click(expand);
   await showInformation();
@@ -171,7 +171,10 @@ type EventBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 async function openEvent(browser: EventBrowser, row: string) {
   await foldConversation(browser);
   const target = row.replace("[data-work-lists]", "[data-work-overview]");
-  await openWorkOverview(browser);
+  await browser.click("[data-work-state]");
+  if (await browser.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
+    await browser.click("[data-work-overview-open]");
+  }
   await browser.waitFor(`document.querySelector(${JSON.stringify(target)})?.checkVisibility()`);
   await browser.click(target);
 }
@@ -656,7 +659,8 @@ test("an event pressed as the line changes still opens: its row stays until the 
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor(`document.querySelector('[data-work-lists] [data-work-event*="todo-planned:${id}"]')`, 20_000);
   await foldConversation(browser);
-  await openWorkOverview(browser);
+  await click("[data-work-state]");
+  if (await evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) await click("[data-work-overview-open]");
   await waitFor(`${ROW}?.checkVisibility()`);
   const point = await evaluate<{ x: number; y: number }>(`(() => { window.__row = ${ROW}; const box = __row.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
   const mouse = (type: string) => command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
@@ -670,7 +674,7 @@ test("an event pressed as the line changes still opens: its row stays until the 
   await mouse("mouseReleased");
   await waitFor(`${ABOUT} === '给王总回电话'`);
   await foldConversation(browser);
-  await openWorkOverview(browser);
+  await click("[data-work-state]");
   await waitFor(`${OVERVIEW}.textContent.includes('核对合同')`);
 });
 

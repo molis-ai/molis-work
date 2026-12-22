@@ -41,7 +41,6 @@ export const ACTION_TEXT = {
   "feed.sources.enabled": ["feed.actions.sources-enabled.title", "feed.actions.sources-enabled.description"],
   "feed.sources.disconnect": ["feed.actions.sources-disconnect.title", "feed.actions.sources-disconnect.description"],
   "feed.sources.sync": ["feed.actions.sources-sync.title", "feed.actions.sources-sync.description"],
-  "feed.sources.tick": ["feed.actions.sources-tick.title", "feed.actions.sources-tick.description"],
   "feed.items.admission": ["feed.actions.items-admission.title", "feed.actions.items-admission.description"],
   "feed.items.material": ["feed.actions.items-material.title", "feed.actions.items-material.description"],
   "feed.items.content": ["feed.actions.items-content.title", "feed.actions.items-content.description"],

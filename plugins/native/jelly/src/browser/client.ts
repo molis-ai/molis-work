@@ -2,22 +2,25 @@ import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform
 import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import { localDate, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { recurrenceReadAction, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import { sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
+import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
+import { bindListboxSelection, dateArg, listArg, localDate, mountPluginStage, recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND, noteName } from "../ui.js";
 import { bindPageEvents } from "./events.js";
 import { createNotesController, noteSummaryOf } from "./notes.js";
-import { blankNote, call, clockLabel, homeZone, isConflict, isoWeekday, parseClock, readPages, type Draft, type Failure, type JellyCategory, type JellyHost, type JellyItem, type JellyOccurrence, type JellyRestoreReceipt, type JellySeries, type JellyState, type Rows } from "./util.js";
-import { period, renderBody, renderCategories, renderDay, renderDayNote, renderFilters, renderHead, renderMain, renderNoteEditor, renderNoteRows, renderPanel, renderShell } from "./views.js";
+import { blankNote, call, clockLabel, homeZone, isConflict, isoWeekday, parseClock, shortDate, readPages, type Draft, type Failure, type JellyCategory, type JellyHost, type JellyItem, type JellyOccurrence, type JellyRestoreReceipt, type JellySeries, type JellyState, type Rows, type Scope } from "./util.js";
+import { period, renderAsk, renderBody, renderCategories, renderDay, renderDayNote, renderFilters, renderHead, renderMain, renderNoteEditor, renderNoteRows, renderPanel, renderShell } from "./views.js";
 
 const uiText = globalThis.t;
 const FOCUS_KEYS = ["data-jelly-tab", "data-jelly-mode", "data-jelly-step", "data-jelly-act", "data-jelly-filter", "data-jelly-toggle", "data-jelly-open",
-  "data-jelly-day", "data-jelly-note", "data-jelly-note-mode", "data-jelly-note-body", "data-jelly-note-day", "data-jelly-kind", "data-jelly-weekday",
-  "data-jelly-draft-category", "data-jelly-all-day", "data-jelly-repeat", "data-jelly-category-name", "data-jelly-category-delete"];
+  "data-jelly-day", "data-jelly-note", "data-jelly-note-mode", "data-jelly-note-body", "data-jelly-note-day", "data-jelly-kind", "data-jelly-row",
+  "data-jelly-draft-category", "data-jelly-all-day", "data-jelly-category-name", "data-jelly-category-delete"];
 
 /** What the person can write in the entry's form, as one text to compare. */
 const written = (draft: Draft): string =>
   JSON.stringify([draft.title, draft.kind, draft.allDay, draft.start_date, draft.end_date, draft.start_time, draft.end_time,
-    draft.reminder_minutes, draft.repeat, draft.weekdays, draft.until, draft.category_id, draft.notes, draft.scope]);
+    draft.reminder_minutes, draft.rule, draft.zone, draft.category_id, draft.notes]);
 
 function buildDraft(entry: JellyOccurrence | null, day: string): Draft {
   const draft: Draft = {
@@ -26,8 +29,8 @@ function buildDraft(entry: JellyOccurrence | null, day: string): Draft {
     start_time: entry ? clockLabel(entry.start_time) || "09:00" : "09:00",
     end_time: entry ? clockLabel(entry.end_time) || "10:00" : "10:00",
     reminder_minutes: entry?.reminder_minutes == null ? "" : String(entry.reminder_minutes),
-    repeat: Boolean(entry?.series_id), weekdays: entry ? [] : [isoWeekday(day)], until: "",
-    category_id: entry?.category_id ?? "uncategorized", notes: entry?.notes ?? "", scope: "onlyThis",
+    rule: null, zone: entry?.series_id ? entry.time_zone : null, editingRepeat: false,
+    category_id: entry?.category_id ?? "uncategorized", notes: entry?.notes ?? "",
     conflict: false, error: null, busy: false, opened: "",
   };
   draft.opened = written(draft);
@@ -44,7 +47,6 @@ function readDraftForm(draft: Draft | null, view: HTMLElement): void {
   draft.end_date = value("end_date") || draft.end_date;
   draft.reminder_minutes = value("reminder_minutes");
   if (!draft.allDay) { draft.start_time = value("start_time") || draft.start_time; draft.end_time = value("end_time") || draft.end_time; }
-  draft.until = form.elements.namedItem("until") ? value("until") : draft.until;
   draft.notes = value("notes");
 }
 
@@ -85,6 +87,10 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
   paintStatus: () => void;
   refresh: () => Promise<void>;
   saveEntry: () => Promise<void>;
+  /** The panel was drawn with the repeat editor's box in it, empty. */
+  mountRepeat: (box: HTMLElement) => void;
+  /** The list was drawn anew, or its rows were. */
+  listDrawn: (list: HTMLElement | null, anew: boolean) => void;
   fail: (error: unknown) => void;
 }) {
   const { root } = host;
@@ -132,6 +138,8 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     if (!draft) { panelOf = null; showSheet(sheets.panel, false); return; }
     if (box && draft !== panelOf) drawn.delete(box);
     const redrawn = draw("panel", renderPanel(state, draft));
+    const repeat = redrawn && view.querySelector<HTMLElement>("[data-jelly-recurrence]");
+    if (repeat) hooks.mountRepeat(repeat);
     const line = view.querySelector<HTMLElement>(".jelly-form-error");
     if (line) {
       line.hidden = !draft.error;
@@ -165,7 +173,8 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     setField("[data-jelly-search]", state.query);
     const framed = draw("body", renderBody(state));
     if (calendar) {
-      draw("main", renderMain(state, hooks.getNoteDays()));
+      const rows = draw("main", renderMain(state, hooks.getNoteDays()));
+      if (framed || rows) hooks.listDrawn(view.querySelector<HTMLElement>("[data-jelly-list]"), framed);
       draw("day", renderDay(state));
       draw("day-note", renderDayNote(state));
     } else {
@@ -224,11 +233,13 @@ interface EntryCtx {
   adding: boolean;
   pendingToggles: number;
   toggling: Set<string>;
+  /** Asks one question over the page; the answer's place among its options, or null when it was closed. */
+  ask: (question: Parameters<typeof renderAsk>[0]) => Promise<number | null>;
 }
 
 const landEntry = (view: HTMLElement, id: string): void => {
   if (!window.molisCraft) return;
-  for (const node of view.querySelectorAll(`[data-jelly-open="${CSS.escape(id)}"]`)) window.molisCraft?.land(node);
+  for (const node of view.querySelectorAll(`[data-jelly-open="${CSS.escape(id)}"], [data-jelly-row="${CSS.escape(id)}"]`)) window.molisCraft?.land(node);
 };
 
 async function loadCalendar(ctx: EntryCtx, signal: AbortSignal): Promise<void> {
@@ -265,9 +276,9 @@ async function openEntry(ctx: EntryCtx, id: string): Promise<void> {
     const { series } = await call<{ series: JellySeries }>(host, "jelly.item.get", { id: entry.series_id });
     if (series && state.draft?.occurrence?.id === id) {
       const untouched = written(state.draft) === state.draft.opened;
-      state.draft.weekdays = series.weekdays;
-      state.draft.until = series.until ?? "";
-      state.draft.originalRule = { weekdays: [...series.weekdays], until: state.draft.until };
+      state.draft.series = series;
+      state.draft.rule = series.rule;
+      state.draft.zone = series.time_zone;
       if (untouched) state.draft.opened = written(state.draft);
     }
   }
@@ -290,30 +301,48 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
     return ctx.refuse(draft, uiText.text("jelly.error.reminder-range"), "reminder_minutes");
   if (!draft.allDay && (schedule.start_time === null || schedule.end_time === null || (end === draft.start_date && schedule.end_time <= schedule.start_time)))
     return ctx.refuse(draft, uiText.text("jelly.error.time-order"), "end_time");
-  if (!draft.occurrence && draft.repeat && !draft.weekdays.length) return ctx.refuse(draft, uiText.text("jelly.error.weekdays"));
   const fields = { title: draft.title.trim(), kind: draft.kind, category_id: draft.category_id, notes: draft.notes, ...schedule };
-  const rule = { weekdays: draft.weekdays, until: draft.until || null };
+  const entry = draft.occurrence, before = draft.series;
+  const newRule = Boolean(before && draft.rule) && (!sameRecurrenceDays(draft.rule!, before!.rule) || draft.rule!.until !== before!.rule.until
+    || draft.rule!.count !== before!.rule.count || draft.zone !== before!.time_zone);
+  const patch = entry ? changedFields(entry, fields) : {};
+  let scope: Scope = "thisAndFuture";
+  // A changed rule is for this one and later ones by what it is. Any other change to one of several asks which it is for.
+  if (entry?.series_id && draft.rule && !newRule && Object.keys(patch).length) {
+    const date = shortDate(entry.start_date), answer = await ctx.ask({
+      title: uiText.text("jelly.scope.ask-change", { title: entry.title }), note: uiText.text("jelly.scope.ask-note", { rule: recurrenceText(before!.rule), date }),
+      options: [{ label: uiText.text("jelly.scope.change-one"), hint: uiText.text("jelly.scope.change-one-hint", { date: shortDate(draft.start_date) }) },
+        { label: uiText.text("jelly.scope.change-rest"), hint: uiText.text("jelly.scope.change-rest-hint", { date: shortDate(draft.start_date) }) }, { label: uiText.text("jelly.scope.change-none") }],
+    });
+    if (state.draft !== draft || draft.busy) return;
+    if (answer === null) return;
+    if (answer === 2) { state.draft = null; ctx.paint(); return; }
+    scope = answer === 0 ? "onlyThis" : "thisAndFuture";
+  }
   draft.busy = true;
   draft.error = null;
   draft.invalid = undefined;
   ctx.paintPanel();
   try {
-    const entry = draft.occurrence;
     let created: string | undefined;
+    const zoned = { ...fields, time_zone: entry?.time_zone ?? homeZone() };
     if (!entry) {
-      if (draft.repeat) await call(host, "jelly.series.create", { series: { ...fields, ...rule, time_zone: homeZone() } });
-      else created = (await call<{ item?: JellyItem }>(host, "jelly.item.create", { item: { ...fields, time_zone: homeZone() } })).item?.id;
+      if (draft.rule) await call(host, "jelly.series.create", { series: { ...fields, rule: draft.rule, time_zone: draft.zone } });
+      else created = (await call<{ item?: JellyItem }>(host, "jelly.item.create", { item: zoned })).item?.id;
+    } else if (entry.series_id && !draft.rule) {
+      await stopRepeating(ctx, entry, zoned);
     } else if (entry.series_id) {
-      const patch = changedFields(entry, fields), originalRule = draft.originalRule;
-      if (draft.scope !== "onlyThis" && originalRule) {
-        if (draft.weekdays.join() !== originalRule.weekdays.join()) patch.weekdays = draft.weekdays;
-        if (draft.until !== originalRule.until) patch.until = rule.until;
+      if (newRule) Object.assign(patch, { rule: draft.rule, time_zone: draft.zone });
+      if (Object.keys(patch).length) await call(host, "jelly.series.update", { id: entry.series_id, original_date: entry.original_date, scope, patch });
+    } else if (draft.rule) {
+      // The one-off entry becomes the first of a series. It goes only once the series is there.
+      const { series } = await call<{ series: JellySeries }>(host, "jelly.series.create", { series: { ...fields, rule: draft.rule, time_zone: draft.zone } });
+      try { await call(host, "jelly.item.delete", { id: entry.id }); }
+      catch (error) {
+        await call(host, "jelly.series.delete", { id: series.id, original_date: series.start_date, scope: "all" });
+        throw error;
       }
-      if (Object.keys(patch).length) await call(host, "jelly.series.update", { id: entry.series_id, original_date: entry.original_date, scope: draft.scope, patch });
-    } else {
-      const patch = changedFields(entry, fields);
-      if (Object.keys(patch).length) await call(host, "jelly.item.update", { id: entry.id, patch });
-    }
+    } else if (Object.keys(patch).length) await call(host, "jelly.item.update", { id: entry.id, patch });
     state.draft = null;
     if (!state.dayNote.dirty && !state.dayNote.saving) state.selected = draft.start_date;
     ctx.paint();
@@ -325,6 +354,17 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
     else if (!isAbort(error)) draft.error = error;
     ctx.paint();
   }
+}
+
+/** "Do not repeat": this occurrence stays as an entry of its own, the ones before it stay as they are, and later ones go. Undo brings the series back. */
+async function stopRepeating(ctx: EntryCtx, entry: JellyOccurrence, fields: Record<string, unknown>): Promise<void> {
+  const { host } = ctx;
+  const { item, creation_token } = await call<{ item: JellyItem; creation_token: string }>(host, "jelly.item.create", { item: { ...fields, completed: entry.completed_at !== null } });
+  const discard = () => call(host, "jelly.item.discard", { id: item.id, creation_token });
+  let restore: JellyRestoreReceipt;
+  try { ({ restore } = await call<{ restore: JellyRestoreReceipt }>(host, "jelly.series.delete", { id: entry.series_id, original_date: entry.original_date, scope: "thisAndFuture" })); }
+  catch (error) { await discard(); throw error; }
+  ctx.toast(uiText.text("jelly.repeat.stopped", { date: shortDate(item.start_date) }), () => { void discard().then(() => undoRows(ctx, restore)).catch(ctx.fail); });
 }
 
 async function undoRows(ctx: EntryCtx, rows: JellyRestoreReceipt): Promise<void> {
@@ -340,14 +380,45 @@ async function undoRows(ctx: EntryCtx, rows: JellyRestoreReceipt): Promise<void>
   }
 }
 
-async function deleteEntry(ctx: EntryCtx, entry: JellyOccurrence, entryScope: Draft["scope"] = "onlyThis"): Promise<void> {
+async function deleteEntry(ctx: EntryCtx, entry: JellyOccurrence): Promise<void> {
+  let scope: Scope = "onlyThis";
+  if (entry.series_id) {
+    const rule = ctx.state.draft?.series?.rule, date = shortDate(entry.start_date);
+    const answer = await ctx.ask({ title: uiText.text("jelly.scope.ask-delete", { title: entry.title }), note: rule ? uiText.text("jelly.scope.ask-note", { rule: recurrenceText(rule), date }) : "",
+      options: [{ label: uiText.text("jelly.scope.delete-one", { date }) }, { label: uiText.text("jelly.scope.delete-rest") }, { label: uiText.text("jelly.scope.delete-none") }] });
+    if (answer === null || answer === 2) return;
+    scope = answer === 0 ? "onlyThis" : "thisAndFuture";
+  }
   const { restore } = entry.series_id
-    ? await call<{ restore: JellyRestoreReceipt }>(ctx.host, "jelly.series.delete", { id: entry.series_id, original_date: entry.original_date, scope: entryScope })
+    ? await call<{ restore: JellyRestoreReceipt }>(ctx.host, "jelly.series.delete", { id: entry.series_id, original_date: entry.original_date, scope })
     : await call<{ restore: JellyRestoreReceipt }>(ctx.host, "jelly.item.delete", { id: entry.id });
   ctx.state.draft = null;
   ctx.paint();
   await ctx.refresh();
   ctx.toast(uiText.text("jelly.item.deleted", { title: entry.title }), () => { void undoRows(ctx, restore); });
+}
+
+/** One change to every entry picked in the list. Among several, a repeating one deleted asks first which of its times go. */
+async function changePicked(ctx: EntryCtx, change: "complete" | "delete" | "move", day?: string): Promise<void> {
+  const { state } = ctx;
+  let picked = state.occurrences.filter(entry => state.picked.has(entry.id));
+  if (!picked.length) return;
+  let scope: Scope = "onlyThis";
+  const repeating = change === "delete" ? picked.filter(entry => entry.series_id) : [];
+  if (repeating.length) {
+    const others = picked.length - repeating.length;
+    const answer = await ctx.ask({ title: uiText.text("jelly.batch.ask-title", { count: picked.length }), note: uiText.text("jelly.batch.ask-note", { titles: listArg([...new Set(repeating.map(entry => entry.title))]) }),
+      options: [{ label: uiText.text("jelly.batch.ask-one") }, { label: uiText.text("jelly.batch.ask-rest") }, { label: uiText.text(others ? "jelly.batch.ask-others" : "jelly.scope.delete-none") }] });
+    if (answer === null || (answer === 2 && !others)) return;
+    if (answer === 2) picked = picked.filter(entry => !entry.series_id);
+    scope = answer === 1 ? "thisAndFuture" : "onlyThis";
+  }
+  const { changed, restore } = await call<{ changed: number; restore: JellyRestoreReceipt }>(ctx.host, "jelly.entries.change",
+    { entries: picked.map(entry => entry.id), change, scope, ...(day ? { start_date: day } : {}) });
+  state.picked.clear();
+  await ctx.refresh();
+  ctx.toast(change === "complete" ? uiText.text("jelly.batch.completed", { count: changed }) : change === "delete" ? uiText.text("jelly.batch.deleted", { count: changed })
+    : uiText.text("jelly.batch.moved", { count: changed, date: dateArg(day!, "month-day") }), () => { void undoRows(ctx, restore); });
 }
 
 /** Done shows at once and is written after; a write that fails takes the mark back and says why. */
@@ -423,6 +494,90 @@ async function deleteCategory(ctx: EntryCtx, id: string): Promise<void> {
   ctx.toast(uiText.text("jelly.category.deleted", { name: category.name }), () => { void undoRows(ctx, restore); });
 }
 
+/** The question dialog: its answers are its buttons, or their numbers. */
+function createAsk(view: HTMLElement): EntryCtx["ask"] {
+  const dialog = view.querySelector<HTMLDialogElement>("[data-jelly-ask]")!, form = dialog.querySelector("form")!;
+  return question => new Promise(resolve => {
+    form.innerHTML = renderAsk(question);
+    dialog.returnValue = "";
+    const buttons = form.querySelectorAll<HTMLButtonElement>("button");
+    const onKey = (event: KeyboardEvent) => {
+      const button = /^[1-9]$/u.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey ? buttons[Number(event.key) - 1] : undefined;
+      if (button) { event.preventDefault(); dialog.close(button.value); }
+    };
+    dialog.addEventListener("keydown", onKey);
+    dialog.addEventListener("close", () => { dialog.removeEventListener("keydown", onKey); resolve(dialog.returnValue === "" ? null : Number(dialog.returnValue)); }, { once: true });
+    dialog.showModal();
+  });
+}
+
+/** The shared repeat editor over the entry's form. It is there while the panel shows its box, and goes with it. */
+function createRepeatPanel(host: JellyHost, view: HTMLElement, state: JellyState, paint: () => void) {
+  let editor: RecurrenceEditor | undefined, life: AbortController | undefined, readable: boolean | undefined;
+  const reads = async (): Promise<boolean> => (await host.actionAvailability({ capability_id: recurrenceReadAction.capability_id })).available;
+  return {
+    open(): void {
+      const draft = state.draft;
+      if (!draft) return;
+      readDraftForm(draft, view);
+      // Whether a sentence can be read decides if its line is drawn, so it is known before the editor opens.
+      void reads().catch(() => false).then(can => {
+        if (state.draft !== draft) return;
+        readable = can;
+        draft.editingRepeat = true;
+        paint();
+      });
+    },
+    mount(box: HTMLElement): void {
+      const draft = state.draft!;
+      life?.abort();
+      life = new AbortController();
+      const rule: RecurrenceRule = draft.rule ?? { unit: "week", every: 1, weekdays: [isoWeekday(draft.start_date)] };
+      editor = mountRecurrenceEditor(box, {
+        value: { rule, start: draft.start_date, time: draft.allDay ? null : draft.start_time, time_zone: draft.zone },
+        signal: AbortSignal.any([host.scope.signal, life.signal]), timeElsewhere: true,
+        onChange: () => { const done = view.querySelector<HTMLButtonElement>('[data-jelly-act="repeat-done"]'); if (done) done.disabled = !editor?.usable(); },
+        ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.start_date }) } : {}),
+      });
+    },
+    close(outcome: "back" | "done" | "stop"): void {
+      const draft = state.draft;
+      if (!draft?.editingRepeat || (outcome === "done" && !editor?.usable())) return;
+      if (outcome === "done") { const value = editor!.value(); draft.rule = value.rule; draft.zone = value.time_zone; }
+      if (outcome === "stop") { draft.rule = null; draft.zone = null; }
+      life?.abort();
+      editor = undefined;
+      draft.editingRepeat = false;
+      paint();
+      view.querySelector<HTMLElement>('[data-jelly-act="repeat"]')?.focus();
+    },
+  };
+}
+
+/** Picking several entries in the list, on the SDK's one way of doing it. The list is drawn anew with its tab, so it is bound again then. */
+function createPicking(host: JellyHost, view: HTMLElement, state: JellyState, open: (id: string) => void) {
+  let refresh: (() => void) | undefined, life: AbortController | undefined;
+  return (list: HTMLElement | null, anew: boolean): void => {
+    if (!list) { life?.abort(); life = undefined; refresh = undefined; state.picked.clear(); return; }
+    if (anew || !refresh) {
+      life?.abort();
+      life = new AbortController();
+      const bar = view.querySelector<HTMLElement>("[data-jelly-bar]");
+      refresh = bindListboxSelection(list, {
+        signal: AbortSignal.any([host.scope.signal, life.signal]), selected: state.picked, keyOf: row => row.dataset.jellyRow!, action: "[data-jelly-toggle]", checkbox: "[data-jelly-pick]", bar, open,
+        onChange: rows => {
+          list.toggleAttribute("data-picking", rows.length > 0);
+          if (!bar) return;
+          bar.hidden = rows.length === 0;
+          const count = bar.querySelector<HTMLElement>("[data-selection-count]");
+          if (count) count.textContent = rows.length ? uiText.text("jelly.batch.count", { count: rows.length }) : "";
+        },
+      });
+    }
+    refresh();
+  };
+}
+
 function createEntryOps(deps: Omit<EntryCtx, "calendarSeq" | "adding" | "pendingToggles" | "toggling">) {
   const ctx: EntryCtx = { ...deps, calendarSeq: 0, adding: false, pendingToggles: 0, toggling: new Set() };
   return {
@@ -430,7 +585,8 @@ function createEntryOps(deps: Omit<EntryCtx, "calendarSeq" | "adding" | "pending
     openEntry: (id: string) => openEntry(ctx, id),
     saveEntry: () => saveEntry(ctx),
     undo: (rows: JellyRestoreReceipt) => undoRows(ctx, rows),
-    deleteEntry: (entry: JellyOccurrence, scope?: Draft["scope"]) => deleteEntry(ctx, entry, scope),
+    deleteEntry: (entry: JellyOccurrence) => deleteEntry(ctx, entry),
+    changePicked: (change: "complete" | "delete" | "move", day?: string) => changePicked(ctx, change, day),
     toggleDone: (entry: JellyOccurrence) => toggleDone(ctx, entry),
     quickAdd: (input: HTMLInputElement) => quickAdd(ctx, input),
     saveCategory: (id: string, patch: { name?: string; color?: string }) => saveCategory(ctx, id, patch),
@@ -507,7 +663,7 @@ export function mountJelly(host: JellyHost): void {
   const state: JellyState = {
     tab: "calendar", mode: "month", anchor: today, selected: today, categories: [], occurrences: [], loaded: null,
     filter: new Set(), query: "", load: "loading", error: null, draft: null, dayNote: blankNote(), note: blankNote(),
-    notes: [], notesCursor: null, noteQuery: "", noteRead: false, notesRead: false, categoriesOpen: false, notice: null,
+    notes: [], notesCursor: null, noteQuery: "", noteRead: false, notesRead: false, categoriesOpen: false, picked: new Set(), notice: null,
   };
   const toast = (message: string, undo?: () => void) => host.showToast(message, undo ? { undo } : undefined);
   const failureToast = createFailureToast(root, scope);
@@ -516,11 +672,15 @@ export function mountJelly(host: JellyHost): void {
 
   let notes!: ReturnType<typeof createNotesController>;
   let entries!: ReturnType<typeof createEntryOps>;
+  const repeat = createRepeatPanel(host, view, state, () => painter.paint());
+  const picking = createPicking(host, view, state, id => run(async () => { await entries.openEntry(id); painter.paint(); }));
   const painter = createPainter(host, view, state, {
     getNoteDays: () => notes.getNoteDays(),
     paintStatus: () => notes.paintStatus(),
     refresh: () => refresh(),
     saveEntry: () => entries.saveEntry(),
+    mountRepeat: repeat.mount,
+    listDrawn: picking,
     fail,
   });
   notes = createNotesController({ host, view, state, composing, paint: painter.paint, fail, toast, undo: rows => entries.undo(rows) });
@@ -548,7 +708,7 @@ export function mountJelly(host: JellyHost): void {
     if (!signal.aborted && state.tab === tab) painter.paint(Boolean(event));
   }
 
-  entries = createEntryOps({ host, view, state, work, paint: painter.paint, paintPanel: painter.paintPanel, refuse: painter.refuse, refresh, toast, fail, failureToast });
+  entries = createEntryOps({ host, view, state, work, paint: painter.paint, paintPanel: painter.paintPanel, refuse: painter.refuse, refresh, toast, fail, failureToast, ask: createAsk(view) });
 
   async function show(change: () => void): Promise<void> {
     const editor = state.tab === "notes" ? state.note : state.dayNote;
@@ -568,7 +728,7 @@ export function mountJelly(host: JellyHost): void {
     draftFor: (entry, day = state.selected) => buildDraft(entry, day),
     openEntry: entries.openEntry, readForm: () => readDraftForm(state.draft, view),
     saveEntry: () => work.press(view.querySelector<HTMLButtonElement>("[data-jelly-save]"), entries.saveEntry),
-    closePanel: painter.closePanel, deleteEntry: entries.deleteEntry, toggleDone: entries.toggleDone,
+    closePanel: painter.closePanel, openRepeat: repeat.open, closeRepeat: repeat.close, changePicked: entries.changePicked, deleteEntry: entries.deleteEntry, toggleDone: entries.toggleDone,
     quickAdd: entries.quickAdd, saveCategory: entries.saveCategory, deleteCategory: entries.deleteCategory,
   });
   bindSelectItem(host, state, today, { run, show, paint: painter.paint, openNote: notes.openNote, loadNotes: notes.loadNotes, openEntry: entries.openEntry });

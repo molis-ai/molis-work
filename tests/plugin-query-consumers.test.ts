@@ -43,7 +43,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     const source = (await createLocalFeedSourceService(runtime.store.db, projectId).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "query-fixture" } })).source;
     const item = feed.ingestItem({ source, externalId: "one", title: "独立材料", summary: "目录摘要", body: "正文只在获得读取权限后提供", occurredAt: new Date().toISOString(), attention: false }).item;
     feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual");
-    await actions.invoke(scheduleActions.createTask, { title: "原任务", instructions: "查阅原材料", time: "10:00" });
+    await actions.invoke(scheduleActions.create, { title: "原任务", instructions: "查阅原材料", at: new Date(Date.now() + 86_400_000).toISOString() });
     const address = server.address(); assert.ok(address && typeof address === "object");
     const base = `http://127.0.0.1:${address.port}/projects/${encodeURIComponent(projectId)}`;
     const view = async () => {
@@ -55,7 +55,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     const scheduleTasks = async () => {
       const response = await schedulePage();
       assert.equal(response.status, 200);
-      return (await response.json()).page.data.tasks.length;
+      return (await response.json()).page.data.items.length;
     };
     const inboxPage = () => fetch(base + "/api/stage/" + INBOX_PLUGIN_ID);
     const inboxEntries = async () => {

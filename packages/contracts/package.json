@@ -10,6 +10,10 @@
   },
   "sideEffects": false,
   "exports": {
+    "./platform/recurrence": {
+      "types": "./dist/platform/recurrence.d.ts",
+      "import": "./dist/platform/recurrence.js"
+    },
     "./platform/timer": {
       "types": "./dist/platform/timer.d.ts",
       "import": "./dist/platform/timer.js"
@@ -245,6 +249,10 @@
     "./services/assistant-budgets": {
       "types": "./dist/services/assistant-budgets.d.ts",
       "import": "./dist/services/assistant-budgets.js"
+    },
+    "./services/assistant-scheduled": {
+      "types": "./dist/services/assistant-scheduled.d.ts",
+      "import": "./dist/services/assistant-scheduled.js"
     },
     "./services/assistant": {
       "types": "./dist/services/assistant.d.ts",

@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { renderCalendar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountRecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
+import { localDate, renderCalendar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RING_STATE_KEY } from "../status-ring-catalog.js";
 import { wireCatalogKeepEdits, wireCatalogPresentation, wireCatalogSplit, wireCatalogCapabilityPacks, wireCatalogDisplay, wireCatalogStage, wireCatalogBudget, wireCatalogWorkspace } from "./catalog-workspace.js";
 import { wireCatalogAppearance, wireCatalogPatterns, wireCatalogLanguage, wireCatalogTransfer } from "./catalog-language.js";
@@ -510,3 +511,8 @@ document.addEventListener("keydown", (event) => {
   trigger?.setAttribute("aria-expanded", "false");
   trigger?.focus();
 });
+
+// The one repeat editor, as pages mount it. It has no model here, so the line that reads a sentence is not drawn.
+for (const box of all<HTMLElement>("[data-catalog-recurrence]")) {
+  mountRecurrenceEditor(box, { value: { rule: { unit: "month", every: 1, day: { on: "date", date: 31 } }, start: localDate(), time: "09:00", time_zone: null }, signal: new AbortController().signal });
+}

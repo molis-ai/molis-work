@@ -10,7 +10,6 @@ import { attentionErrors } from "@molis-ai/molis-work-contracts/modules/attentio
 import { projectGuidanceErrors } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { projectCatalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { schedulerErrors } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 import { parseSkillRefs } from "@molis-ai/molis-work-contracts/services/skills";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -58,7 +57,6 @@ test("P1-20 S2C-03: a reason that names denied, not found, conflict or unavailab
     [projectCatalogErrors.plugin_not_found("Plugin not found", words), 404],
     [projectCatalogErrors.workspace_membership_not_found("Membership not found", words), 404],
     [connectorErrors["connector.connection.not_found"]("Connection not found", words), 400],
-    [schedulerErrors.job_not_found("Job not found", words), 404],
     [materialSourceErrors.unavailable("Source unavailable", words), 503],
     [materialSourceErrors.dns_unavailable("DNS unavailable", words), 503],
   ];

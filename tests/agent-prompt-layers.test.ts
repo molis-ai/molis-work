@@ -1,4 +1,4 @@
-import { codingPrompts, schedulePrompts } from "./fixtures/shipped-prompts.js";
+import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { declaredPrompts, agentPrompt, declarationsOf, guidanceEntry } from "./fixtures/agent-prompts.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
@@ -21,7 +21,6 @@ const renderCodingIdentity: typeof drawCodingIdentity = (...args) => withPageTex
 
 // Coding's renderers word stable keys; the page words them through the shipped table (the default language, Chinese, here).
 const zh = pageText("zh", "coding");
-import { scheduleAgentManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -70,7 +69,6 @@ test("Coding 自己的声明是合法的，且 base 那一段独立成层", () =
   // Coding's roles carry catalog Skills, so its Manifest declares `skills:read` (127-3).
   assert.equal(manifestProblems(declarationManifest({ agent: codingAgentManifest, prompts: declarationsOf(codingPrompts),
     permissions: [{ permission: "skills:read", reason: "Read the Skills its roles carry" }] })), "");
-  assert.equal(manifestProblems(declarationManifest({ agent: scheduleAgentManifest, prompts: declarationsOf(schedulePrompts) })), "");
   const base = codingPrompts.find((prompt) => prompt.prompt_id === "coding-base");
   assert.equal(base?.layer, "base", "产品约束不能被角色的措辞悄悄顶替");
   const roleOnly = codingPrompts.filter((prompt) => prompt.prompt_id !== "coding-base");

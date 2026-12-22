@@ -425,7 +425,7 @@ const defineFollowUp = <const S extends ActionSchema>(capability: string, operat
 export const ASSISTANT_FOLLOW_UP_ACTIONS = {
   list: defineFollowUp("assistant.followups.list", "query", "List scheduled turns", "List scheduled turns for this work, their instructions, next run and previous outcome (started, missed, skipped or failed).", { type: "object", properties: {} }),
   add: defineFollowUp("assistant.followups.add", "local_write", "Add scheduled turn",
-    "Schedule a turn for this work at the person’s request. Use text as the new task at the exact time at, with an explicit time zone offset. A daily or weekly repeat runs at the same local time. Molis Work must be running here then. Missed runs are reported and never replayed automatically. Use the person’s wording for label.",
+    "Schedule a turn for this work at the person’s request. Use text as the new task at the exact time at, with an explicit time zone offset. Set repeat for a turn by day, week, month, quarter or year, always at the same local time. Molis Work must be running here then. Missed runs are reported and never replayed automatically. Use the person’s wording for label.",
     addFollowUpInput),
   remove: defineFollowUp("assistant.followups.remove", "local_write", "Cancel scheduled turn", "Cancel a scheduled turn for this work. Use a followup_id returned by assistant.followups.list.",
     { type: "object", required: ["followup_id"], properties: { followup_id: { type: "string", title: "Follow-up ID" } } }),

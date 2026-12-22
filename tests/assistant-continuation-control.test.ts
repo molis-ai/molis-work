@@ -50,7 +50,7 @@ async function scheduledAssistant(t: TestContext) {
 
 test("assistant web shutdown while the schedule loads leaves no job or delegation subscribers", async t => {
   const f = await scheduledAssistant(t), server = createServer();
-  const attached = Promise.withResolvers<boolean>();
+  const attached = Promise.withResolvers<boolean>(), followUps = t.mock.method(f.service.followUps, "attach");
   const attach = f.service.notices.attachSchedule.bind(f.service.notices);
   t.mock.method(f.service.notices, "attachSchedule", (...args: Parameters<typeof attach>) => {
     f.hold();
@@ -64,18 +64,14 @@ test("assistant web shutdown while the schedule loads leaves no job or delegatio
   f.release();
   await attached.promise;
   assert.deepEqual(f.events, []);
-  assert.equal(await f.service.followUps.claim(), null);
+  assert.equal(followUps.mock.callCount(), 0, "no follow-up is taken for a Host that is closing");
 });
 
 for (const step of ["jobs", "delegations"]) {
   test(`assistant close while loading ${step} prevents late graph subscriptions`, async t => {
     const f = await scheduledAssistant(t);
-    if (step === "jobs") {
-      const schedule = f.service.notices.schedule.bind(f.service.notices);
-      t.mock.method(f.service.notices, "schedule", async () => { const value = await schedule(); f.hold(); return value; });
-    } else {
-      t.mock.method(f.service.followUps, "attach", async () => { f.hold(); });
-    }
+    if (step === "jobs") f.hold();
+    else t.mock.method(f.service.followUps, "attach", () => { f.hold(); return () => {}; });
     const attaching = f.service.notices.attachSchedule();
     await f.entered;
     f.service.close();

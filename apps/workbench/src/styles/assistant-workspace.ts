@@ -3,10 +3,43 @@ export const ASSISTANT_WORKSPACE_STYLES = `
 html body.immersive-workbench[data-assistant-max] {
   --conversation-top:var(--workbench-titlebar-bottom,var(--desktop-titlebar-height,var(--arrival-titlebar-h,48px)));
   --conversation-width:clamp(190px,20vw,260px);
-  & [data-assistant-directory=open] { --conversation-start:var(--conversation-width) }
+  /* The words and the input share one column, 704px at most. It leans away from the one side that is open, by the specimen's .74. */
+  & [data-assistant-directory] {
+    --talk-left:0px; --talk-right:var(--talk-side,0px); --talk-pad:clamp(22px,3.6vw,58px); --talk-rest:20px;
+    --talk-room:calc(100vw - var(--talk-left) - var(--talk-right) - 2 * var(--talk-pad));
+    --talk-spare:max(0px,var(--talk-room) - 704px);
+    --talk-lean:clamp(-1 * var(--talk-spare),(var(--talk-right) - var(--talk-left)) * .74,var(--talk-spare));
+    --talk-w:min(704px,var(--talk-room));
+    --talk-l:calc(var(--talk-pad) + (var(--talk-room) - var(--talk-w) + var(--talk-lean)) / 2);
+    --talk-r:calc(var(--talk-pad) + (var(--talk-room) - var(--talk-w) - var(--talk-lean)) / 2);
+    --talk-bottom:calc(max(var(--talk-rest),env(safe-area-inset-bottom)) + var(--talk-note,0px));
+    --talk-foot:calc(var(--talk-bottom) + var(--talk-h,56px) + var(--talk-rise,0px) + 10px);
+  }
+  & [data-assistant-directory=open] { --talk-left:var(--conversation-width) }
+  &[data-assistant-start] [data-assistant-directory] {
+    /* In the middle, unless a tall draft needs the height below it. */
+    --talk-top:max(var(--conversation-top) + 8px,min(var(--conversation-top) + (100dvh - var(--conversation-top) - clamp(20px,9dvh,132px)) / 2 - 2px,100dvh - var(--talk-h,0px) - var(--talk-rise,0px) - var(--talk-note,0px) - var(--talk-rest)));
+    --talk-foot:calc(100dvh - var(--talk-top) + 10px);
+  }
+  & .workbench-bar :is(.work-line-slot,.bar-center:not(.work-line-slot *)) { position:fixed; left:calc(var(--talk-left) + var(--talk-l)); right:auto; top:auto; bottom:var(--talk-bottom); width:var(--talk-w); box-sizing:border-box }
+  &[data-assistant-start] .workbench-bar :is(.work-line-slot,.bar-center:not(.work-line-slot *)) { top:var(--talk-top); bottom:auto }
+  /* A container may also contain its fixed descendants (WebKit), and the conversation is one of them. */
+  & .workbench-bar .work-line-slot { container-type:normal }
+  & .arrival-bar > .mw-composer-requirement { position:fixed; left:calc(var(--talk-left) + var(--talk-l)); bottom:calc(var(--talk-bottom) + var(--talk-h,56px) + 9px); width:var(--talk-w); margin:0 }
+  &[data-assistant-start] .arrival-bar > .mw-composer-requirement { bottom:calc(100dvh - var(--talk-top) + 9px) }
+  /* The input has left its row; the row keeps its height, so the directory and the toasts keep their foot. */
+  & .workbench-bar .work-line-row { box-sizing:border-box; min-height:calc(var(--capsule-h) + 2 * var(--capsule-pad) + 32px) }
+  & .workbench-bar .mw-bar-circles { justify-self:start; margin-left:14px }
+  /* The circle stays only while something waits for the person. */
+  & .workbench-bar :is(.work-keys,[data-work-state]:not([data-state=wait])) { display:none }
+  &[data-assistant-start] .workbench-bar .work-line-input { --capsule-pad:11px }
+  &[data-assistant-start] .workbench-bar .work-pop { max-height:min(560px,var(--talk-top) - var(--conversation-top) - 20px) }
+  &[data-assistant-attention] [data-assistant-info-toggle][aria-expanded=false] { position:relative }
+  &[data-assistant-attention] [data-assistant-info-toggle][aria-expanded=false]::after { content:""; position:absolute; top:4px; right:4px; width:6px; height:6px; border-radius:50%; background:var(--amber) }
   & :is(.arrival-stage,[data-plugin-stage],.side-panel-divider,.tree-resizer,.titlebar-layout) { visibility:hidden }
   & .workbench-header.immersive-titlebar>.titlebar-layout { display:none }
-  & .workbench-bar[data-work-bar] .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools) { opacity:1; visibility:visible }
+  & .workbench-bar[data-work-bar] .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools):not([data-talk-crowded]) { opacity:1; visibility:visible }
+  & .workbench-bar :is(.mw-bar-circles,.mw-bar-tools,.bar-start,.bar-end)[data-talk-crowded] { opacity:0; visibility:hidden }
   & :is(.workbench-header,.workbench-directory) { opacity:1; pointer-events:auto }
   & [data-assistant-chrome] { display:inline-flex; flex:none; align-items:center; justify-content:center; width:32px; height:32px; padding:0; color:var(--muted); border:0; background:none; border-radius:9px; cursor:pointer }
   & [data-assistant-chrome]:is(:hover,[aria-expanded=true]) { background:var(--nav-hover); color:var(--ink) }
@@ -54,29 +87,41 @@ html body.immersive-workbench[data-assistant-max] {
   }
 
   & [data-assistant-island] .assistant-panel[data-max] {
-    position:fixed; inset:var(--conversation-top) var(--frame-gap,10px) var(--dock-h) var(--conversation-start,10px);
+    position:fixed; inset:var(--conversation-top) 0 var(--talk-foot) var(--talk-left);
     width:auto; height:auto; min-height:0; max-height:none; animation:none;
-    & .assistant-body { min-width:0; grid-template-rows:minmax(0,1fr) }
-    & .assistant-main { border-radius:14px; background:var(--paper); box-shadow:none }
-    & .assistant-head { height:56px; padding-inline:22px 14px }
+    & .assistant-body { min-width:0; grid-template:minmax(0,1fr) / minmax(0,1fr) var(--talk-right); gap:0 }
+    & .assistant-main { border-radius:0; background:none; box-shadow:none; padding-inline:var(--talk-l) var(--talk-r) }
+    & .assistant-head { height:55px; padding-inline:0 }
+    & .assistant-head-mark { display:none }
     & .assistant-head-title { font-size:17px; line-height:24px }
-    & .assistant-thread { padding:10px max(24px,calc((100% - 728px)/2)) 24px; gap:16px }
-    & .assistant-thread::before { margin:0 0 -16px }
+    & .assistant-head-actions { margin-right:-7px }
+    & .assistant-thread {
+      margin-inline:calc(-1 * var(--talk-l)) calc(-1 * var(--talk-r)); padding:22px var(--talk-r) 26px var(--talk-l); gap:27px; font-size:15px; line-height:1.82;
+      &[data-overflow-fade][data-more] { --mw-fd:to bottom }
+    }
+    & .assistant-thread::before { margin:0 0 -27px }
+    & .assistant-round { gap:10px 8px }
+    & .assistant-msg--user { max-width:86%; margin-bottom:12px; padding:10px 17px; border-radius:19px; line-height:1.68 }
+    & .assistant-msg--assistant { position:relative; max-width:100% }
+    & .assistant-rich p { margin-bottom:12px }
+    & .assistant-round > :has(+ :is(.assistant-copy,.assistant-reply-keys)) { grid-column:1/-1 }
+    & .assistant-round > :is(.assistant-copy,.assistant-reply-keys) { grid-column:1/-1; justify-self:start; margin-left:-6px }
+    & .assistant-main > :is(.assistant-strip,.assistant-placed,.assistant-board) { margin-inline:0; border-radius:10px }
     & .assistant-head [data-assistant-retract] { display:inline-grid }
     & .assistant-head [data-assistant-side-toggle] { display:none }
-    &[data-side=closed] .assistant-body { grid-template-columns:minmax(0,1fr) }
-    &[data-side=closed] .assistant-side { display:none }
-    & .assistant-side { gap:10px; padding:0; background:none; box-shadow:none; border-radius:0; overflow:visible }
-    & .assistant-side[data-info=info]:not([data-details]) { overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; padding:8px; margin:-8px }
-    & .assistant-side[data-info=info]:not([data-details]) .info-pane { flex:none; padding:0; margin:0; gap:10px; overflow:visible }
+    &[data-side=closed] .assistant-side, & .assistant-side[data-handoff] > :not(.assistant-handoff) { display:none }
+    & .assistant-side [data-assistant-block=attention] .assistant-block-head { min-height:38px; padding:0 }
+    & .assistant-side [data-assistant-block=attention] .assistant-block-title { font-size:13px }
+    & .assistant-side { gap:22px; margin-bottom:calc(var(--dock-h) - var(--talk-foot)); padding:4px 24px 20px 18px; background:none; box-shadow:none; border-radius:0; animation:talk-side var(--dur-move) var(--ease-quint) }
+    & .assistant-side[data-info=info]:not([data-details]) { overflow:auto; scrollbar-width:thin; overscroll-behavior:contain }
+    & .assistant-side[data-info=info]:not([data-details]) .info-pane { flex:none; padding:0; margin:0; gap:22px; overflow:visible }
     /* Keep decisions first. Completed work and place summaries follow the conversation's sources and context. */
     & .info-pane > :is(.work-place-card,.assistant-event-card:has([data-card-ask][data-tone=done])) { order:1 }
-    & .assistant-side:is([data-details],:not([data-info=info])) { background:var(--paper); border-radius:14px; padding:12px; box-shadow:var(--sheet-shadow); overflow:hidden }
-    & .assistant-side[data-info=info]:not([data-details])>.info-tabs { margin:0 2px }
+    & .assistant-side:is([data-details],:not([data-info=info])) { overflow:hidden }
     & .info-tabs:not(:has([data-info-tab]:not([data-info-tab=info]):not([hidden]))), &[data-personal-thread] .info-tabs { display:none }
-    & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) { flex:none; padding:8px 16px 14px; background:var(--paper); box-shadow:var(--sheet-shadow); border-radius:14px }
-    & .assistant-side .assistant-board { max-height:min(52dvh,520px); overflow:auto; scrollbar-width:thin }
-    & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head { box-shadow:none; padding:8px 0; min-height:36px; gap:8px; align-items:center; cursor:pointer }
+    & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) { flex:none; padding:0; background:none; box-shadow:none; border-radius:0 }
+    & .assistant-side .assistant-board { max-height:min(52dvh,520px); margin-inline:-8px; padding-inline:8px; overflow:hidden auto; scrollbar-width:thin }
+    & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head { box-shadow:none; padding:0; min-height:38px; gap:8px; align-items:center; cursor:pointer }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-title { font-size:13px; font-weight:600 }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-chevron { margin-left:auto; order:1 }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head .assistant-glyph-icon svg { height:15px; width:15px }
@@ -84,6 +129,9 @@ html body.immersive-workbench[data-assistant-max] {
     & .info-context { flex-direction:column; align-items:stretch }
     & .info-context dl { margin-block:4px 0 }
     & .info-context-row { min-height:28px }
+    /* What this message carries is on the input already, and the title says how this conversation stands. */
+    & .info-context-row[data-context-row=carry], & .assistant-body:has(> .assistant-main > .assistant-head:not([data-about^="event:"])) .assistant-event-card .work-card-now > :is(.work-card-part-head,.work-card-name,.work-card-facts) { display:none }
+    & .assistant-event-card .work-card-part { padding:0; border:0; border-radius:0; background:none; box-shadow:none }
     & [data-assistant-block=references] .assistant-tiles { grid-template-columns:minmax(0,1fr) }
     & [data-assistant-block=references] .assistant-block-body::before { display:none }
     & [data-assistant-block=references] .assistant-side-action { box-shadow:none; border:none; padding:0; justify-self:start; color:var(--muted) }
@@ -93,13 +141,84 @@ html body.immersive-workbench[data-assistant-max] {
     & [data-assistant-block=references] .assistant-glyph { color:var(--accent); background:none; width:18px }
     & [data-assistant-block=references] .assistant-item-title { font-weight:500; font-size:13px }
     & [data-assistant-block=references] .assistant-item-sub { font-size:11px }
-    &[data-layout=drawer][data-side=open] .assistant-side { position:absolute; inset:0 0 0 auto; width:min(330px,95%); margin:0; padding:10px; border-radius:16px; background:var(--paper); box-shadow:var(--lift-3) }
+    &[data-layout=drawer][data-side=open] .assistant-side { position:absolute; inset:0 0 calc(-1 * var(--talk-foot)) auto; width:min(330px,94%); margin:0; padding:12px 21px 24px; border-radius:18px 0 0 18px; background:var(--paper); box-shadow:var(--lift-3) }
+  }
+  @media (max-width:1120px) {
+    & [data-assistant-island] .assistant-panel[data-max] .assistant-thread { gap:21px; line-height:1.75 }
+    & [data-assistant-island] .assistant-panel[data-max] .assistant-thread::before { margin-bottom:-21px }
+  }
+  /* The plane beside an answer is the skin's accent through the folds' own strength. It gives way where the margin is narrow. */
+  @media (min-width:1151px) {
+    & [data-assistant-island] .assistant-panel[data-max] .assistant-round > :nth-child(1 of .assistant-msg--assistant)::before {
+      content:""; position:absolute; top:3px; left:-34px; width:22px; height:22px; background:var(--accent);
+      mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='83 6 88 72'%3E%3Cpath opacity='.5' d='M86 37 167 10 111 48Z'/%3E%3Cpath d='M111 48 167 10 114 71Z'/%3E%3Cpath opacity='.62' d='M114 71 123 52 167 10Z'/%3E%3Cpath opacity='.86' d='M119 51 167 10 145 67Z'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+  }
+
+  /* Nothing said yet: a greeting over the input, a few ways to begin under it. While the first message is on its way its own words
+     stand where they will stay; the input goes down once it is accepted. */
+  &[data-assistant-start] [data-assistant-island] .assistant-panel[data-max]:not([data-posting]) .assistant-main > * { visibility:hidden }
+  & .talk-hello { position:absolute; inset:auto 0 calc(100% + var(--talk-rise,0px) + 32px); display:grid; justify-items:center; gap:11px; text-align:center; pointer-events:none }
+  & .talk-hello[data-tight] { visibility:hidden }
+  & .talk-hello > svg { width:190px; height:auto; overflow:visible; fill:var(--accent) }
+  & .talk-hello path { stroke:none }
+  & .talk-hello [data-fold=light] { fill:color-mix(in oklab,var(--accent) 46%,#fff) }
+  & .talk-hello [data-fold=deep] { fill:color-mix(in oklab,var(--accent) 76%,#000) }
+  & .talk-hello path.talk-trail { fill:none; stroke:color-mix(in srgb,var(--accent) 55%,transparent); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:3.4 5.3 }
+  & .talk-greeting { margin:0; color:var(--ink); font-size:30px; font-weight:570; line-height:1.35; overflow-wrap:anywhere }
+  & .talk-offers { position:absolute; inset:calc(100% + 18px) 0 auto; display:flex; justify-content:center; gap:clamp(4px,1.3vw,20px) }
+  & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; min-height:34px; gap:7px; border:0; background:none; box-shadow:none; color:var(--muted); font-size:13px; font-weight:400 }
+  & .talk-offers > .mw-btn:hover { background:var(--nav-hover); color:var(--ink) }
+  & .talk-offers .assistant-glyph-icon { display:grid; flex:none }
+  & .talk-offers svg { width:15px; height:15px }
+  & .talk-offers > .mw-btn > span:last-child { line-height:1.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  & :is(.talk-hello,.talk-offers,.talk-unsent)[hidden], & [data-assistant-island]:has(.mw-composer__files:not(:empty),.assistant-strip-chip:not(.is-optional)) > .talk-offers, &[data-assistant-start] .assistant-panel[data-posting] ~ :is(.talk-hello,.talk-offers) { display:none }
+  & .talk-unsent { position:absolute; inset:calc(100% + 8px) 0 auto; display:flex; justify-content:center; gap:0 4px; color:var(--ink-soft); font-size:13px; line-height:1.55 }
+  &[data-assistant-start] .talk-unsent { top:calc(100% + 14px) }
+  /* Sent again: the old reason goes with the words. */
+  & .assistant-panel[data-posting] ~ .talk-unsent, & [data-assistant-island]:is([data-receiver=page],[data-receiver=discussion]) > .talk-unsent { display:none }
+  & .talk-unsent p { flex:0 1 auto; min-width:0; margin:0; padding-top:4px; text-align:center; overflow-wrap:anywhere }
+  & .talk-unsent .mw-failure-actions { display:contents }
+  & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent); background:none; box-shadow:none; font-size:13px; font-weight:500 }
+  & .talk-unsent .mw-btn:hover { background:var(--nav-hover) }
+  & .talk-unsent [data-molis-call-id] { display:flex; margin:4px auto 0; color:var(--muted); font-weight:400 }
+  & .talk-unsent:not([data-diagnostics]) [data-molis-call-id] { display:none }
+  & .talk-unsent__key { flex:none; display:grid; place-items:center; width:28px; height:28px; padding:0; border:0; border-radius:8px; color:var(--red); background:none; cursor:pointer }
+  & .talk-unsent__key:disabled { cursor:default }
+  & .talk-unsent__key:not(:disabled):hover { background:var(--nav-hover) }
+  & .talk-unsent__key:focus-visible { outline:var(--focus-stroke); outline-offset:-1px }
+  & .talk-unsent__key svg { width:16px; height:16px }
+
+  /* The same editor with ＋ at its start. The new conversation gives the words a line of their own. */
+  & [data-assistant-island]:not([data-receiver=page]) {
+    --capsule-key:0px; --capsule-before-add:0px;
+    /* With the column open its board says how the tasks stand. */
+    &[data-side-shown] > .assistant-board-ring { display:none }
+    &:is([data-side-shown],:not(:has(> .assistant-board-ring:not([hidden])))) { --capsule-state:0px }
+    & .assistant-composer > .mw-composer > .mw-composer__box {
+      grid-template-columns:var(--capsule-state) auto auto auto minmax(0,1fr) auto auto; column-gap:0;
+      & .mw-composer__start > .mw-compose__anchor { grid-area:7/2; margin:0 }
+      & .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right:auto; left:0 }
+      & .mw-composer__to { grid-area:7/3 }
+      & .work-item-pill { grid-area:7/4 }
+      & .mw-composer__more { grid-area:7/6 }
+      & .mw-composer__end { grid-area:7/7/8/-1; margin-left:var(--capsule-gap) }
+    }
+    & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text { grid-area:7/5/8/6 }
+  }
+  & .work-line:not([data-thread-scope]) .work-line-input:has(> [data-work-state][data-state=wait]) > .bar-center:not([data-receiver=page]) { --capsule-state:var(--capsule-h) }
+  &[data-assistant-start] [data-assistant-island]:not([data-receiver=page]) {
+    --capsule-pad:11px; --capsule-corner:24px;
+    & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text { grid-area:5/1/6/-1; padding:7px 8px 11px }
+    & .assistant-composer > .mw-composer > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { max-height:min(154px,21dvh); font-size:16px; line-height:25px }
+    & .assistant-composer > .mw-composer[data-rest] > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height:27px; max-height:27px }
   }
 
   /* Returning to the cited sentence uses the same file reader as the ordinary conversation. */
   &[data-side-reading] .mw-side-column[data-side-panel] { visibility:visible; z-index:48 }
   @media (min-width:761px) {
-    &[data-side-reading] [data-assistant-island] .assistant-panel[data-max] { right:calc(var(--side-panel-width,320px) + 20px) }
+    &[data-side-reading] [data-assistant-directory] { --talk-right:calc(var(--side-panel-width,320px) + 20px) }
+    &[data-side-reading] [data-assistant-island] .assistant-panel[data-max] { right:var(--talk-right) }
     &[data-side-reading] [data-assistant-island] .assistant-panel[data-max] .assistant-body { grid-template-columns:minmax(0,1fr) }
     &[data-side-reading] [data-assistant-island] .assistant-panel[data-max] .assistant-side { display:none }
   }
@@ -110,14 +229,36 @@ html body.immersive-workbench[data-assistant-max] {
     & .conversation-row .conversation-link { line-height:42px }
     & :is(.arrival-brand,.arrival-caption) { display:none }
     & .arrival-tools { min-width:0; overflow-x:auto; scrollbar-width:none }
-    & [data-assistant-island] .assistant-panel[data-max] .assistant-thread { padding:6px 16px 16px }
-    & [data-assistant-island] .assistant-panel[data-max] .assistant-head { padding-inline:14px 6px }
+    & [data-assistant-directory] { --talk-pad:18px; --talk-rest:16px }
+    & [data-assistant-island] .assistant-panel[data-max] .assistant-msg--user { max-width:92% }
     & [data-assistant-island] .assistant-panel[data-max] .assistant-head-title { font-size:15px }
+    & .talk-hello { bottom:calc(100% + var(--talk-rise,0px) + 26px); gap:8px }
+    & .talk-hello > svg { width:168px }
+    & .talk-greeting { font-size:24px }
+    & .talk-offers { flex-wrap:wrap; gap:0 6px; top:calc(100% + 10px) }
+    & .talk-offers > .mw-btn { max-width:100%; padding-inline:7px; gap:5px; font-size:12px }
+    & .talk-unsent { font-size:12px }
   }
+  @media (max-width:374px) {
+    & [data-assistant-directory] { --talk-pad:13px }
+    & .talk-offers .assistant-glyph-icon { display:none }
+  }
+  @media (max-height:565px) {
+    & .talk-hello { bottom:calc(100% + var(--talk-rise,0px) + 16px); gap:6px }
+    & .talk-hello > svg { width:115px }
+    & .talk-greeting { font-size:20px }
+    & .talk-offers { top:calc(100% + 7px) }
+  }
+  @media (max-height:455px) { & .talk-hello > svg { display:none } }
+  @media (max-height:359px) { & :is(.talk-hello,.talk-offers) { display:none } }
   @media (pointer:coarse) {
     & .arrival-titlebar [aria-controls=assistant-directory] { min-width:44px; min-height:44px }
+    & .talk-offers > .mw-btn, & .talk-unsent .mw-btn { min-height:44px; margin-block:-6px }
+    & .talk-unsent__key { width:44px; height:44px }
   }
+  @media (prefers-reduced-motion:reduce) { & .assistant-side { animation:none } }
 }
+@keyframes talk-side { from { opacity:0; transform:translateX(10px) } }
 `.replace(/\n\s*/g, "");
 
 // The board and its records use the SDK parts. Only their placement belongs

@@ -4,7 +4,7 @@ Publishing keeps notes and single or recurring events. Saving as a copy keeps th
 
 Jelly is a calendar and notes. Wherever it is enabled, in the personal space or in a project, it has its own set of data there (per partition since batch 108). It does only two things:
 
-- **Calendar**: view by month, week or list. An event is either a single event or a weekly recurring one, and can be filed under a category.
+- **Calendar**: view by month, week or list. An event is either a single event or one that repeats by the platform's rule (every N days, weeks, months, quarters or years), and can be filed under a category. In the list, several can be chosen at once and marked done, moved or deleted, and undone together; when a repeating one is among them, the person first says whether only these dates or the whole series is meant.
 - **Notes**: plain text or Markdown, which may be attached to a day or not.
 
 Batch 112 (decided 2026-11-25) cut Jelly down to these two things. The following were removed and do not come back:
@@ -27,7 +27,7 @@ Each partition has one database (`database.jelly_database` version 1, Clean v1, 
 | --- | --- |
 | `jelly_categories` | Categories: name, color, order. "Uncategorized" can only change its color. |
 | `jelly_items` | Single events or items: start and end dates, optional start and end minutes, time zone, remark, completion time. |
-| `jelly_series` | Weekly recurring series: weekdays, end date, and the exceptions of each day (changed or deleted) and completion records. |
+| `jelly_series` | Recurring series: the repeat rule (`RecurrenceRule` of the platform), the start date, and the exceptions of each day (changed or deleted) and completion records. The dates come from the SDK's calendar arithmetic (`packages/plugin-sdk/src/recurrence.ts`). |
 | `jelly_notes` | Notes: title, body (plain text or Markdown), optional date. |
 
 - Each write changes only the rows it needs to change, in one transaction, on their content at that moment. The same statement is still written conditionally on the `revision` just read, so that two writes at the same moment do not overwrite each other.
@@ -37,11 +37,11 @@ Each partition has one database (`database.jelly_database` version 1, Clean v1, 
 
 ## Actions
 
-Core and search together make 20 actions. All input types are derived from the schema (`InferActionInput`), and handlers do not write `input as`:
+Core and search together make 21 actions. All input types are derived from the schema (`InferActionInput`), and handlers do not write `input as`:
 
-- **17 core actions** (`src/actions.ts`), all with names starting with `jelly.`:
+- **18 core actions** (`src/actions.ts`), all with names starting with `jelly.`:
   - `calendar.list` reads the events in a range by page and attaches the categories on the first page. `item.get` reads one event. In the notes read group, `note.days` lists the days that have notes by page, `note.list` lists note summaries by page and can filter by date and text, and `note.get` reads the body.
-  - Events: `item.create`, `item.update`, `item.delete`, `series.create`, `series.update`, `series.delete`
+  - Events: `item.create`, `item.update`, `item.delete`, `series.create`, `series.update`, `series.delete`, and `entries.change` (several at once: done, moved or deleted, in one transaction)
   - Categories: `category.save`, `category.delete`
   - Notes: `note.save`, `note.delete`
   - Undo: `restore`, `item.discard` (undo a create)
@@ -60,7 +60,7 @@ Write rules:
 
 - Delete actions return the deleted rows, and undo puts them back with `jelly.restore`. Deleting a category moves its events to "Uncategorized". For these events, and for a series from which only some dates were deleted, undo must match, item by item, the rows the delete left behind. Rows changed or deleted elsewhere afterwards are listed in `skipped`, and the rest are put back as usual. The page's Undo button is in the Host's `host.showToast` (when the page is in a frame, the frame passes the press back for it).
 - A change to a recurring series has three scopes: only this one (`onlyThis`), this and later ones (`thisAndFuture`: the old series ends on the previous day and a new series starts), and all (`all`).
-  - Moving a date is measured from where this occurrence is now (a separately moved one counts too). The whole series moves by the same number of days, and the weekday follows. `weekdays` counts as a rule change only when it differs from the original.
+  - Moving a date is measured from where this occurrence is now (a separately moved one counts too). The whole series moves by the same number of days, and a weekly rule's weekdays follow. The rule counts as changed only when it differs from the original.
   - Days that were changed separately and completion records move along, and only those that no longer fall on the series are removed.
 - Note `note.save` and category `category.save` merge on save (roadmap item 75). Changing an existing one carries the `read_revision` that was read and the text at that time (`read_title`, `read_body`, `read_name`). If it was also changed elsewhere after the read, the body is merged by line (SDK `mergeLines`): a paragraph changed on one side only takes that side; for a paragraph changed on both sides, the person's own is kept and the other side's lines are placed right after it and recorded in `body_marks` (each write keeps only those still in the body, `liveMarks`). When the title or category name was changed differently on both sides, the person's own is kept and the other side's goes to `other_title` / `other_name`, which are cleared the next time the person changes it. Without `read_body`, the lines common to both sides are the base, so a line deleted elsewhere may come back. Without `read_revision` it is a deliberate whole replacement: it writes as given and does not merge. The page's save always carries `read_revision`. When `read_revision` is carried but the item was already deleted, it fails with `jelly.not_found` (it does not re-create what was deleted elsewhere), and the page keeps the draft and asks the person to load the latest.
 - Changes to events and recurring events write only the changed fields (the page sends only what was changed this time). Deletes carry no version either, and land on the content of the row at that moment (simultaneous changes from several devices go through the sync conflict exit, C-12). A delete and a category move can be undone with `jelly.restore`.

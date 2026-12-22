@@ -153,6 +153,31 @@ for (const executor of ["assistant", "plugin"] as const) {
   });
 }
 
+// CUI-25: the browser hand-back and a page's own request reach a work Coding carries too; its round shows the page's sentence, only the model gets the rest.
+test("words a page wrote show as written in a plugin's running round, without the selection sent along", { timeout: 150_000 }, async t => {
+  const gate = Promise.withResolvers<void>();
+  const f = await codingProductHost(t, async (_, count) => { if (count === 1) await gate.promise; return cogniaModelResponse("Done."); }, { memoryExtractAside: true });
+  const project = f.project.project_id, text = "我把浏览器交还给你了";
+  const send = (data: object) => f.call<AssistantSendResult>(project, "/api/assistant/send", { scope: project, request_id: randomUUID(), ...data }, "zh");
+  try {
+    const first = await send({ text: "看看登录", executor: { kind: "plugin", plugin_id: CODING }, mode: "discuss" });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const work_id = first.body.work.work_id, session = (first.body.work.executor as { session_id: string }).session_id;
+    await untilSetup(async () => f.requests[0], "first request in flight");
+    const page = await send({ work_id, text, written_by: "page", context: { source: { surface: "notes" }, selection: { text: "SENT_BY_PAGE" }, captured_at: new Date().toISOString() } });
+    assert.equal(page.status, 200, JSON.stringify(page.body));
+    assert.equal(page.body.outcome, "steered");
+    gate.resolve();
+    const read = async () => (await f.call<AssistantWorkView>(project, `/api/assistant/works/${work_id}`)).body;
+    const done = await untilSetup(async () => { const view = await read(); return view.work.state === "completed" ? view : undefined; }, "finished with the page's words");
+    assert.ok(f.requests.some(request => JSON.stringify(request.messages).includes("SENT_BY_PAGE")), "the model gets the selection");
+    const said = (turns: readonly { kind: string; text: string; steer?: unknown }[]) => turns.filter(turn => turn.steer).map(turn => [turn.kind, turn.text]);
+    assert.deepEqual(said(done.rounds.at(-1)!.turns), [["notice", text]], "the Assistant's page");
+    const own = await f.call<{ runs: Array<{ turns: Array<{ kind: string; text: string; steer?: unknown }> }> }>(project, `/api/plugins/${CODING}/sessions/${session}`);
+    assert.deepEqual(said(own.body.runs.at(-1)!.turns), [["notice", text]], "Coding's own page");
+  } finally { gate.resolve(); }
+});
+
 test("A role handed to an executor at start keeps its original body and shares that agent call", { timeout: 150_000 }, async t => {
   const f = await codingProductHost(t, async () => cogniaModelResponse("Done."), { plugins: [CODING, provider], memoryExtractAside: true });
   const project = f.project.project_id;

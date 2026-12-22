@@ -121,7 +121,7 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   await assert.rejects(replay("replaced"), { code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
   const queueBefore = (await service.read(workId)).queued_inputs!.filter(item => item.key === "send." + key);
   assert.equal(queueBefore.length, 1);
-  assert.ok(queueBefore[0]!.text.includes(original));
+  assert.equal(queueBefore[0]!.text, "use this reference", "what waits is shown in the words sent; the material goes to the model (below)");
   const noticeUses = () => homePrompts(home).uses("system:agent-host/untrusted-materials").length;
   const before = noticeUses();
   const wireCount = wires.length;

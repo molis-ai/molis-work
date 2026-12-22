@@ -1,7 +1,7 @@
 import { sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { actionDigest } from "./review-decisions.js";
 import { agentErrors } from "./errors.js";
-import { checkOrigin, type SupplementAuthority, trustedSupplementInput } from "./material-instructions.js";
+import { checkOrigin, type RelayedWords, type SupplementAuthority, trustedSupplementInput } from "./material-instructions.js";
 import { ActionError, actionErrorFromAvailability, exactBoundActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -29,6 +29,7 @@ interface SessionActionPorts<C extends Call> {
   /** The round belongs to this session, and the session to the caller's project and plugin; gives the session's owner. */
   requireRun(call: C, session: AgentSessionRef, run: AgentRunRef): Promise<{ owner: { actor_id: string; install_id: string } }>;
   originalInput(call: C): SupplementAuthority | undefined;
+  relayedInput(call: C): RelayedWords | undefined;
   /** The actions the plugin's rounds are granted through this runtime, as that grant reads now, carrying the session the Host checked; absent when it grants none. */
   actions(call: C, runtimeId: string, session: AgentSessionRef): Promise<AgentActionClient | undefined>;
 }
@@ -97,7 +98,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
         && givenAnything((await adapter.read(run)).frozen);
       await fresh(call);
       try {
-        return await adapter.inputs.send(run, trustedSupplementInput(send, offered, session.owner.install_id, canReadOriginal), () => call.invocation.assertAuthorityCurrent());
+        return await adapter.inputs.send(run, trustedSupplementInput(send, offered, session.owner.install_id, canReadOriginal, ports.relayedInput(call)), () => call.invocation.assertAuthorityCurrent());
       } catch (error) {
         // The runtime's own code does not leave the Host (C-02); this refusal is the caller's, so it leaves under ours.
         if ((error as { code?: unknown }).code !== "RUNTIME_IDEMPOTENCY_CONFLICT") throw error;

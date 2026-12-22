@@ -3,7 +3,7 @@ import type { PagesPictures } from "../editor-pictures.js";
 import type { PagesHost, PagesRequest } from "./dom.js";
 
 /** The library's pictures as this page reaches them, and a body's two forms: with references, and with the pictures themselves. */
-export interface PagePictures extends Omit<PagesPictures, "refused" | "failed"> {
+export interface PagePictures extends Omit<PagesPictures, "refused" | "leftBehind" | "failed"> {
   /** The body to send: a picture still whole in it (pasted from elsewhere, taken from a fixed version) is kept first. */
   stored<T>(body: T): Promise<T>;
   /** The body for a file or a print, and how many of its pictures could not be read. */

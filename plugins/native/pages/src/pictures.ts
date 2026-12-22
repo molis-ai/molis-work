@@ -31,9 +31,12 @@ export function keepPicture(db: PictureSql, src: string): string {
   return pictureRef(sha256);
 }
 
-/** A body as the library stores it: every picture carried whole is kept apart, and its reference stands in its place. */
+/**
+ * A body as the library stores it: every picture carried whole is kept apart, and its reference stands in its place. A data address that is no
+ * picture (an agent may write one) stays in the text, where it counts against the text's own limit and shows as broken.
+ */
 export const keepPictures = (db: PictureSql, body: PagesBody): PagesBody =>
-  mapPictures(body, src => src.startsWith("data:") ? keepPicture(db, src) : src);
+  mapPictures(body, src => dataPicture(src) ? keepPicture(db, src) : src);
 
 export function readPicture(db: PictureSql, ref: string): { readonly media_type: string; readonly bytes: Uint8Array } | null {
   const row = isPictureRef(ref) ? db.get("SELECT media_type, bytes FROM page_pictures WHERE sha256 = ?", [pictureDigest(ref)]) : null;
@@ -83,14 +86,18 @@ export function picturesOf(db: PictureSql, id: string): string[] {
   return [...new Set(bodies.flatMap(pictureSources))].filter(isPictureRef);
 }
 
-/** After a document is deleted, its pictures go with it, except the ones another document shows. */
+/**
+ * After a document is deleted its pictures go with it at the next start, except the ones another document shows. Not at once: the document may
+ * still be open somewhere with unsaved words, which the person can keep as a new document.
+ */
 export function dropPictures(db: PictureSql, refs: readonly string[]): void {
-  if (!refs.length) return;
-  const used = usedPictures(db);
-  for (const sha256 of refs.map(pictureDigest)) if (!used.has(sha256)) db.run("DELETE FROM page_pictures WHERE sha256 = ?", [sha256]);
+  for (const ref of refs) db.run("UPDATE page_pictures SET unused_since = '' WHERE sha256 = ?", [pictureDigest(ref)]);
 }
 
-/** Once per start: a picture taken out of its document is noted, and deleted when no document has shown it for the retention time. */
+/**
+ * Once per start: deletes the pictures of deleted documents, and notes a picture taken out of its document, which is deleted when none has shown
+ * it for the retention time.
+ */
 export function sweepPictures(db: PictureSql, now = new Date()): void {
   const kept = db.all("SELECT sha256, unused_since FROM page_pictures");
   if (!kept.length) return;

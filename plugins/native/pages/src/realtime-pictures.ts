@@ -1,6 +1,6 @@
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/realtime-room";
-import { pictureArrived } from "./editor-pictures.js";
+import { onPictureArrived, pictureArrived } from "./editor-pictures.js";
 import type { PagesPictures } from "./editor-pictures.js";
 import { dataPicture, isPictureRef } from "./picture-refs.js";
 
@@ -24,17 +24,16 @@ export function picturePart(value: JsonValue): PicturePart | null {
 export function createRoomPictures(room: Pick<RealtimeRoom, "submit">, pictures: PagesPictures, shown: () => readonly string[]) {
   /** What the log has shown so far: the parts of a picture still incomplete, and the pictures that are complete. */
   const partial = new Map<string, (string | undefined)[]>(), complete = new Set<string>();
-  /** Complete before the room was ready: which of them this library lacks is asked once, for the ones the document shows. */
+  /** Complete before the room was ready: which of them this library lacks is asked once. One taken out of the text is kept too, since an undo can bring it back. */
   const early = new Map<string, string>();
   const acknowledged = new Map<string, () => void>();
-  /** Not in this library, so not ours to send. */
+  /** Not in this library, so not ours to send until it arrives. */
   const elsewhere = new Set<string>();
   let ready = false, writable = false, closed = false, sending = false;
 
   async function keep(ref: string, src: string) {
-    try { await pictures.add(src); } catch { pictures.arrived(ref, src); }
-    elsewhere.delete(ref);
-    pictureArrived(ref);
+    const kept = await pictures.add(src).catch(() => { pictures.arrived(ref, src); return ref; });
+    if (kept === ref) pictureArrived(ref);
   }
 
   async function send() {
@@ -60,6 +59,8 @@ export function createRoomPictures(room: Pick<RealtimeRoom, "submit">, pictures:
     } finally { sending = false; }
   }
   const offer = () => { if (ready && writable && !closed) void send().catch(() => { /* The room closed or took no more; opening it again resumes. */ }); };
+  // A picture pasted from another space is in the text a moment before it is in this library.
+  const stopArrivals = onPictureArrived(ref => { if (elsewhere.delete(ref)) offer(); });
 
   return {
     /** A part from the log, sent by anyone. */
@@ -84,12 +85,12 @@ export function createRoomPictures(room: Pick<RealtimeRoom, "submit">, pictures:
     settled(id: string) { const done = acknowledged.get(id); acknowledged.delete(id); done?.(); },
     opened(canWrite: boolean) {
       ready = true; writable = canWrite;
-      const held = new Set(shown()), found = new Map([...early].filter(([ref]) => held.has(ref)));
+      const found = new Map(early);
       early.clear();
       void pictures.missing([...found.keys()]).catch(() => [...found.keys()]).then(async refs => { for (const ref of refs) if (!closed) await keep(ref, found.get(ref)!); });
       offer();
     },
     changed: offer,
-    close() { closed = true; for (const done of acknowledged.values()) done(); acknowledged.clear(); early.clear(); partial.clear(); },
+    close() { closed = true; stopArrivals(); for (const done of acknowledged.values()) done(); acknowledged.clear(); early.clear(); partial.clear(); },
   };
 }

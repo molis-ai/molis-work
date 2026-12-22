@@ -1,5 +1,5 @@
 import { MarkSpec, Node, NodeSpec, Schema } from "prosemirror-model";
-import { heldPictures, isPictureRef } from "./picture-refs.js";
+import { heldPictures, isPictureRef, pictureAddress } from "./picture-refs.js";
 import { EMPTY_PAGES_BODY, bookmarkLabel, calloutIconFor, cardDom, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesCalloutIcon, safePagesCalloutTone, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 
 const MIN_COLUMN_WIDTH = 80;
@@ -50,8 +50,7 @@ export function safePagesHeadingLevel(value: unknown): 1 | 2 | 3 {
   return 2;
 }
 
-/** A picture in pasted or copied HTML: by its reference when it has one, else by its address. */
-const pictureOf = (img: Element | null) => safePagesImageSrc(img?.getAttribute("data-pages-picture") ?? img?.getAttribute("src"));
+const pictureOf = (img: Element | null) => safePagesImageSrc(pictureAddress(img));
 
 const NOTE = { note: { default: "" } };
 

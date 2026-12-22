@@ -126,3 +126,30 @@ test("Pages: large pictures are drawn in the document itself, also after it is o
   await open();
   await frame.waitFor("document.querySelector('.ProseMirror .pages-image.is-broken')?.textContent.length > 4");
 });
+
+test("Pages: a passage pasted from a web page keeps its words and its picture, and the document only refers to the picture", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  await browser.setViewport(1440, 1050);
+  const { projectId, homeDirectory, command, sessionId, origin } = browser;
+  const id = builtinPluginUuid("pages"), frame = await pluginFrameBrowser(t, browser, id);
+  const inStore = <T>(run: (store: ReturnType<typeof openPagesStore>) => T): T => { const store = openPagesStore(homeDirectory, projectId!); try { return run(store); } finally { store.close(); } };
+  const doc = inStore(store => store.create({ title: "摘录", body: { type: "doc", content: [{ type: "paragraph" }] } }));
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}` }, sessionId));
+  await frame.waitFor("document.querySelector('[data-pages-editor] .ProseMirror > p')");
+  await frame.click(".ProseMirror > p");
+  await frame.waitFor("document.activeElement.matches('.ProseMirror')");
+  await frame.evaluate(`(() => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 64, height: 64 }), data = new DataTransfer();
+    canvas.getContext("2d").fillRect(0, 0, 64, 64);
+    data.setData("text/html", '<p>网页里的一段</p><img src="' + canvas.toDataURL("image/png") + '" alt="网页图">');
+    data.setData("text/plain", "网页里的一段");
+    document.querySelector(".ProseMirror").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  })()`);
+  await frame.waitFor(drawn(1, 64));
+  await frame.waitFor("document.querySelector('.ProseMirror').textContent.includes('网页里的一段')");
+  await frame.waitFor("[undefined, 'saved'].includes(document.querySelector('[data-pages-editor-status]').dataset.mwState)");
+  const saved = JSON.stringify(inStore(store => store.get(doc.id)).body);
+  assert.match(saved, /picture:[0-9a-f]{64}/u);
+  assert.doesNotMatch(saved, /data:image/u);
+});

@@ -366,7 +366,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     handleTextInput: handlePagesTextInput,
     handleTripleClick: handlePagesTripleClick,
     handleClick: handlePagesClick,
-    handlePaste(current, event) {
+    handlePaste(current, event, slice) {
       if (event.isTrusted) {
         const plain = event.clipboardData?.getData("text/plain") ?? "";
         const html = event.clipboardData?.getData("text/html") ?? "";
@@ -374,7 +374,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
       } else {
         input = undefined;
       }
-      return handlePaste(current,event);
+      return handlePaste(current,event,slice);
     },
     handleDrop,
     handleDOMEvents: {

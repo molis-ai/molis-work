@@ -1,14 +1,14 @@
 import { Fragment, Slice } from "prosemirror-model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "prosemirror-state";
-import type { PluginView } from "prosemirror-state";
+import type { EditorState, PluginView, Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import type { EditorView } from "prosemirror-view";
 import { dropSelectedBlock, hoverKey, hoveredGroup } from "./editor-block-menu.js";
 import { blockPos, commitGap, deleteSpan, replaceSpanWithNodes } from "./commands.js";
-import { overlayRoot, readPagesImage, t } from "./editor-ui.js";
+import { atHeldPlace, overlayRoot, readPagesImage, t } from "./editor-ui.js";
 import type { Translate } from "./editor-ui.js";
-import { picturesFor, pictureArrived } from "./editor-pictures.js";
-import { dataPicture, isPictureRef } from "./picture-refs.js";
+import { carriedPictures, picturesFor, pictureArrived } from "./editor-pictures.js";
+import { dataPicture, isPictureRef, pictureAddress } from "./picture-refs.js";
 import { toneFromCssColor } from "./schema-attrs.js";
 import { nodesInSpan } from "./reorder.js";
 import { markdownLooksStructured } from "./written-markdown.js";
@@ -47,7 +47,7 @@ function leafFromDom(node: globalThis.Node): PasteLeaf | string | null {
     tag,
     href: el.getAttribute("href") ?? undefined,
     // A picture copied from a document carries its reference and, for another space, itself (`keepPastedPictures`).
-    src: el.getAttribute("data-pages-picture") ?? el.getAttribute("src") ?? undefined,
+    src: pictureAddress(el) ?? undefined,
     ...(ink ? { ink } : {}),
     ...(wash ? { wash } : {}),
     ...(el.hasAttribute("data-pages-bookmark") ? { bookmark: true } : {}),
@@ -58,7 +58,7 @@ function leafFromDom(node: globalThis.Node): PasteLeaf | string | null {
   };
 }
 
-export function handlePaste(current: EditorView, event: ClipboardEvent): boolean {
+export function handlePaste(current: EditorView, event: ClipboardEvent, slice?: Slice): boolean {
   const file = clipboardImage(event.clipboardData);
   if (file) {
     event.preventDefault();
@@ -90,34 +90,55 @@ export function handlePaste(current: EditorView, event: ClipboardEvent): boolean
     current.dispatch(linked.scrollIntoView());
     return true;
   }
-  const html = event.clipboardData?.getData("text/html") ?? "";
+  const html = event.clipboardData?.getData("text/html") ?? "", body = html && typeof DOMParser !== "undefined" ? new DOMParser().parseFromString(html, "text/html").body : null;
+  if (body) keepPastedPictures(current, body);
   const marks = /data-pages-ink|data-pages-wash|<\s*u[\s>]|<\s*mark[\s>]/i.test(html);
-  if (html && typeof DOMParser !== "undefined" && (!markdownLooksStructured(text) || marks)) {
-    const body = new DOMParser().parseFromString(html, "text/html").body;
+  if (body && (!markdownLooksStructured(text) || marks)) {
     const nodes = leavesFromDom(body);
-    const rich = nodes.length ? pasteHtml(current.state, nodes) : null;
-    if (rich) {
+    if (nodes.length && putPasted(current, state => pasteHtml(state, nodes))) {
       event.preventDefault();
-      current.dispatch(rich.scrollIntoView());
-      keepPastedPictures(current, body);
       return true;
     }
   }
-  const pasted = pasteMarkdown(current.state, text);
-  if (!pasted) return false;
+  // Anything else goes in the way the editor puts it, which is left to it unless a picture stands whole in it.
+  if (!putPasted(current, state => pasteMarkdown(state, text))
+    && !(slice && carriedPictures(slice.content).length && putPasted(current, state => state.tr.replaceSelection(slice)))) return false;
   event.preventDefault();
-  current.dispatch(pasted.scrollIntoView());
   return true;
 }
 
-/** The pictures a pasted document passage brought along: kept here too, in case it came from another space. */
+/** Puts a paste in. A picture standing whole in it, from a web page or a file, is kept first, so no edit of the document carries its bytes. */
+function putPasted(view: EditorView, make: (state: EditorState) => Transaction | null): boolean {
+  const made = make(view.state);
+  if (!made) return false;
+  const pictures = picturesFor(view), before = new Set(carriedPictures(view.state.doc)), given = pictures ? carriedPictures(made.doc).filter(src => !before.has(src)) : [];
+  if (!pictures || !given.length) { view.dispatch(made.scrollIntoView()); return true; }
+  atHeldPlace(view, async () => {
+    const refs = new Map<string, string>();
+    for (const src of given) refs.set(src, await pictures.add(src));
+    return refs;
+  }, (state, refs) => {
+    const tr = make(state);
+    tr?.doc.descendants((node, pos) => { const ref = node.type.name === "image" && refs.get(node.attrs.src); if (ref) tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: ref }); });
+    return tr;
+  });
+  return true;
+}
+
+/**
+ * The pictures a passage copied from a document brought along: kept here too, in case it came from another space. One that came as a reference
+ * alone (copied before it was read, or too much at once) and is not here stayed behind, and the person is told.
+ */
 function keepPastedPictures(view: EditorView, body: HTMLElement): void {
-  const pictures = picturesFor(view);
+  const pictures = picturesFor(view), alone = new Set<string>();
   if (!pictures) return;
-  for (const img of body.querySelectorAll("img[data-pages-picture][src]")) {
-    const src = img.getAttribute("src")!;
-    if (isPictureRef(img.getAttribute("data-pages-picture")) && dataPicture(src)) pictures.add(src).then(pictureArrived, error => pictures.failed(error));
+  for (const img of body.querySelectorAll("img[data-pages-picture]")) {
+    const ref = img.getAttribute("data-pages-picture"), src = img.getAttribute("src");
+    if (!isPictureRef(ref)) continue;
+    if (dataPicture(src)) pictures.add(src!).then(kept => { if (kept === ref) pictureArrived(ref); }, error => pictures.failed(error));
+    else alone.add(ref);
   }
+  if (alone.size) pictures.missing([...alone]).then(missing => { if (missing.length) pictures.leftBehind(missing.length); }, () => { /* The pictures say themselves that they are not here. */ });
 }
 
 export function handleDrop(current: EditorView, event: DragEvent): boolean {

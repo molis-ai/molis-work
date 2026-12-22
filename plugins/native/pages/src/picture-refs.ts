@@ -48,7 +48,13 @@ export function pictureSources(body: unknown): string[] {
 }
 
 /** The body as its text is measured: the data of a picture carried whole is not text. */
-export const withoutPictureData = (body: PagesBody): PagesBody => mapPictures(body, src => src.startsWith("data:") ? "" : src);
+export const withoutPictureData = (body: PagesBody): PagesBody => mapPictures(body, src => dataPicture(src) ? "" : src);
+
+/** The address of a picture in HTML: its reference when it has a real one, else where it says it is. */
+export const pictureAddress = (img: Element | null | undefined): string | null => {
+  const ref = img?.getAttribute("data-pages-picture");
+  return isPictureRef(ref) ? ref : img?.getAttribute("src") ?? null;
+};
 
 /** The selected pictures, whole (`heldPicturesPlugin`): what the clipboard carries beside the reference. */
 export const heldPictures = new Map<string, string>();

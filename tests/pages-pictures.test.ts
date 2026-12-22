@@ -2,17 +2,12 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { setImmediate } from "node:timers/promises";
-import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PagesBody } from "@molis-ai/molis-work-plugin-pages/contract";
 import { PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { pagesContentActions } from "../plugins/native/pages/src/content-actions.js";
-import { MAX_BODY_CHARS, assertPagesBodySize } from "../plugins/native/pages/src/document.js";
-import { MAX_PICTURE_BYTES, pictureSources } from "../plugins/native/pages/src/picture-refs.js";
-import { sweepPictures } from "../plugins/native/pages/src/pictures.js";
-import type { PagesPictures } from "../plugins/native/pages/src/editor-pictures.js";
-import { createRoomPictures, picturePart } from "../plugins/native/pages/src/realtime-pictures.js";
-import { readSharedPage } from "../plugins/native/pages/src/realtime-join.js";
+import { pagesContentActions } from "../plugins/native/pages/dist/content-actions.js";
+import { MAX_BODY_CHARS, assertPagesBodySize } from "../plugins/native/pages/dist/document.js";
+import { MAX_PICTURE_BYTES, pictureSources } from "../plugins/native/pages/dist/picture-refs.js";
+import { sweepPictures } from "../plugins/native/pages/dist/pictures.js";
 import { dataUrl, noisePng } from "./fixtures/noise-png.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pagesIn, servePages } from "./fixtures/pages-runtime.js";
@@ -62,14 +57,15 @@ test("a document holds several large pictures, and every way out of the library 
   assert.equal((await elsewhere.request("/pictures/" + refOf(first).slice(8))).status, 200, "and the other space has the bytes");
 });
 
-test("deleting a document deletes its pictures, except the ones another document shows; one taken out is kept for an undo", async t => {
+test("a deleted document's pictures go at the next start, except the ones another document shows; one taken out is kept for an undo", async t => {
   const pages = await servePages(t), { http, request } = pages;
   const shared = noisePng(30, "shared"), own = noisePng(30, "own"), removed = noisePng(30, "removed");
   const there = async (bytes: Buffer) => (await request("/pictures/" + refOf(bytes).slice(8))).status === 200;
   const one = (await http<Answer>("", { title: "一", body: doc(image(dataUrl(shared)), image(dataUrl(own))) })).document;
   const two = (await http<Answer>("", { title: "二", body: doc(image(dataUrl(shared)), image(dataUrl(removed))) })).document;
   await http("/" + one.id + "/delete", {});
-  assert.deepEqual([await there(shared), await there(own)], [true, false]);
+  // The document was still open somewhere, and the person keeps its words as a new one: they still have their picture.
+  const again = (await http<Answer>("", { title: "一（留下的）", body: one.body })).document;
   await http("/" + two.id, { body: doc(image(refOf(shared))) });
   assert.equal(await there(removed), true, "an undo in the editor still finds it");
 
@@ -78,7 +74,9 @@ test("deleting a document deletes its pictures, except the ones another document
   const sql: Parameters<typeof sweepPictures>[0] = { get: (query, values = []) => database.prepare(query).get(...values), all: (query, values = []) => database.prepare(query).all(...values),
     run: (query, values = []) => database.prepare(query).run(...values) };
   const day = (n: number) => new Date(Date.UTC(2026, 11, n));
-  sweepPictures(sql, day(1)); assert.equal(await there(removed), true);
+  sweepPictures(sql, day(1)); assert.deepEqual([await there(removed), await there(own)], [true, true]);
+  await http("/" + again.id + "/delete", {});
+  sweepPictures(sql, day(1)); assert.deepEqual([await there(shared), await there(own)], [true, false], "gone with the last document that shows it");
   sweepPictures(sql, day(14)); assert.equal(await there(removed), true);
   sweepPictures(sql, day(16)); assert.deepEqual([await there(removed), await there(shared)], [false, true]);
 });
@@ -86,69 +84,14 @@ test("deleting a document deletes its pictures, except the ones another document
 test("the text keeps its own limit whatever the pictures weigh, and a picture over the limit is refused with the reason", async t => {
   assertPagesBodySize(doc(image(dataUrl(noisePng(1000))), text("字")));
   assert.throws(() => assertPagesBodySize(doc(text("字".repeat(MAX_BODY_CHARS)))), { code: "pages.body_too_large" });
-  const { request } = await servePages(t);
+  const { http, request } = await servePages(t);
+  // What only looks like a picture (an agent may write one) is text: it stays as written and counts as text.
+  const unfit = ["data:image/svg+xml;base64,PHN2Zw==", "data:image/png;base64,iVBOR..."];
+  const kept = (await http<Answer>("", { title: "写坏的图", body: doc(...unfit.map(src => image(src))) })).document;
+  assert.deepEqual(pictureSources((await http<Answer>("/" + kept.id, { body: doc(text("照常保存"), ...unfit.map(src => image(src))) })).document.body), unfit);
+  assert.throws(() => assertPagesBodySize(doc(image("data:image/svg+xml;base64," + "a".repeat(MAX_BODY_CHARS)))), { code: "pages.body_too_large" });
   const over = await request("/pictures", { src: dataUrl(Buffer.alloc(MAX_PICTURE_BYTES + 3)) });
   assert.equal(over.status, 400, await over.clone().text());
   assert.match(await over.text(), /32 MB/u);
   assert.equal((await request("/pictures", { src: dataUrl(Buffer.alloc(MAX_PICTURE_BYTES)) })).status, 200);
-});
-
-/** One member's library, and a log everyone in the room reads in the same order. */
-function member(held: readonly string[] = []) {
-  const library = new Map(held.map(src => [refOf(Buffer.from(src.split(",")[1]!, "base64")), src]));
-  const pictures: PagesPictures = {
-    add: async src => { const ref = refOf(Buffer.from(src.split(",")[1]!, "base64")); library.set(ref, src); return ref; },
-    read: async ref => { const src = library.get(ref); if (!src) throw new Error("not here"); return src; },
-    missing: async refs => refs.filter(ref => !library.has(ref)),
-    show() {}, arrived() {}, refused() {}, failed() {},
-  };
-  return { library, pictures };
-}
-
-test("a picture reaches everyone in a shared document through the room, in parts, once, and also whoever joins later", async t => {
-  Object.assign(globalThis, { document: new EventTarget() });
-  t.after(() => { Reflect.deleteProperty(globalThis, "document"); });
-  const src = dataUrl(noisePng(1100)), ref = refOf(noisePng(1100)), log: { id: string; value: JsonValue }[] = [];
-  const open: ReturnType<typeof createRoomPictures>[] = [];
-  const settle = async () => { for (let turn = 0; turn < 20; turn += 1) await setImmediate(); };
-  const join = (pictures: PagesPictures) => {
-    const room = createRoomPictures({ submit(value) {
-      const id = randomUUID();
-      assert.ok(JSON.stringify(value).length < 2 * 1024 * 1024, "one frame of the room holds it");
-      queueMicrotask(() => { log.push({ id, value }); for (const each of open) each.receive(id, picturePart(value)!); });
-      return id;
-    } }, pictures, () => [ref]);
-    for (const { id, value } of log) room.receive(id, picturePart(value)!);
-    open.push(room);
-    return room;
-  };
-  const alice = member([src]), bob = member();
-  join(bob.pictures).opened(true);
-  await settle();
-  assert.equal(log.length, 0, "who does not have it does not send it");
-  join(alice.pictures).opened(true);
-  await settle();
-  assert.equal(bob.library.get(ref), src);
-  const parts = log.length;
-  assert.ok(parts > 1);
-
-  const carol = member(), reader = member();
-  join(carol.pictures).opened(true);
-  join(reader.pictures).opened(false);
-  await settle();
-  assert.deepEqual([carol.library.get(ref), reader.library.get(ref)], [src, src]);
-  assert.equal(log.length, parts, "what the log already holds is not sent again");
-  open.forEach(room => room.close());
-});
-
-test("joining a shared document takes its text from the log and passes over the pictures", async () => {
-  const src = "picture:" + "a".repeat(64), seed: JsonValue = { type: "doc", content: [{ type: "image", attrs: { src, alt: "图" } }] };
-  const result = await readSharedPage({ realtime: { open(_room, _after, listen) {
-    listen({ type: "op", seq: 1, id: "seed", participant: { kind: "human", userId: "a", id: "a" }, value: { seed, title: "共享" } });
-    listen({ type: "op", seq: 2, id: "part", participant: { kind: "human", userId: "a", id: "a" }, value: { picture: { ref: src, part: 0, parts: 1, data: "data:" } } });
-    listen({ type: "ready", readOnly: false } as Parameters<typeof listen>[0]);
-    return { send() {}, close() {} };
-  } } }, "room");
-  assert.equal(result.body.room_checkpoint, "seed", "the place in the log is the last edit's");
-  assert.deepEqual(pictureSources(result.body), [src]);
 });

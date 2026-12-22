@@ -1,9 +1,9 @@
-import type { Node } from "prosemirror-model";
+import type { Fragment, Node } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
 import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { hoverKey } from "./editor-block-menu.js";
-import { heldPictures, isPictureRef } from "./picture-refs.js";
+import { dataPicture, heldPictures, isPictureRef } from "./picture-refs.js";
 import { nodesInSpan } from "./reorder.js";
 
 /** The library's pictures as an editor reaches them. A surface without a library leaves them whole in the document. */
@@ -20,6 +20,8 @@ export interface PagesPictures {
   arrived(ref: string, src: string): void;
   /** A file that is no picture a document can hold: the person is told, instead of nothing happening. */
   refused(name: string): void;
+  /** Pictures pasted by reference only, from a space whose pictures are not here: the person is told how many stayed behind. */
+  leftBehind(count: number): void;
   /** Keeping a picture failed. */
   failed(error: unknown): void;
 }
@@ -37,13 +39,20 @@ export function onPictureArrived(listen: (ref: string) => void): () => void {
   return () => document.removeEventListener(ARRIVED, heard);
 }
 
+/** The pictures standing whole in a document. */
+export function carriedPictures(doc: Pick<Node, "descendants"> | Fragment): string[] {
+  const given = new Set<string>();
+  doc.descendants(node => { if (node.type.name === "image" && dataPicture(node.attrs.src)) given.add(node.attrs.src); });
+  return [...given];
+}
+
 export function shownPictures(doc: Node): string[] {
   const refs = new Set<string>();
   doc.descendants(node => { if (node.type.name === "image" && isPictureRef(node.attrs.src)) refs.add(node.attrs.src); });
   return [...refs];
 }
 
-/** How much is read ahead for one selection. Beyond it a copied picture is only a reference, which still pastes inside this space. */
+/** L5-16: how much is held whole for one selection. Beyond it a copied picture is only a reference, which still pastes inside this space. */
 const HELD_CHARS = 64_000_000;
 
 function selectedPictures(state: EditorState): string[] {

@@ -211,6 +211,13 @@
     "pages.editor.idea": "Idea",
     "pages.editor.image": "Image",
     "pages.editor.picture-not-here": "This picture isn’t on this computer yet",
+    "pages.editor.pictures-left-behind": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} picture didn’t come along. Go back to the original document, select it on its own and copy it again.",
+        "other": "{count} pictures didn’t come along. Go back to the original document, select them on their own and copy them again."
+      }
+    },
     "pages.editor.insert-block": "Insert block",
     "pages.editor.insert-here": "Insert here",
     "pages.editor.italic": "Italic",
@@ -451,6 +458,13 @@
     "pages.leave.deleted": "This document was deleted elsewhere",
     "pages.leave.deleted-hint": "What you wrote here is not saved. You can keep it as a new document.",
     "pages.leave.keep-new": "Keep as new document",
+    "pages.leave.pictures-missing": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} picture can’t be read and won’t be in the file. Press again to download the rest.",
+        "other": "{count} pictures can’t be read and won’t be in the file. Press again to download the rest."
+      }
+    },
     "pages.list.empty": "No pages yet",
     "pages.list.empty-hint": "Create a page and start writing. Everything stays saved after a refresh.",
     "pages.list.no-match": "No matching pages",

@@ -206,6 +206,7 @@ function ensureEditor(page: PagesPage, body: unknown) {
     openPanel: (panel) => Boolean(page.focusShown || !panel.node) && sendPanel(page, panel),
     translate: readText,
     pictures: { ...page.pictures,
+      leftBehind: count => showNote(page, uiText.text("pages.editor.pictures-left-behind", { count }), true),
       refused: name => showNote(page, uiText.text("pages.error.picture-refused", { name: name || uiText.text("pages.editor.image") }), true),
       failed: error => noteFailure(page, error, uiText.text("pages.error.save")),
     },
@@ -324,6 +325,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   const roomKey = page.host.realtime && JSON.stringify([page.host.projectId(), record.id]);
   const sameRoom = Boolean(roomKey && page.roomKey === roomKey);
   if (!sameRoom) leaveRoom(page);
+  page.prepared = undefined;
   clearTimeout(page.saveTimer);
   page.saveTimer = 0;
   page.filling = true;
@@ -533,11 +535,6 @@ const fileOf = ({ html, title, markdown }: Written) => ({
   name: safeName(title) + (markdown ? ".md" : ".html"), format: markdown ? "Markdown" : uiText.text("pages.export.web"),
 });
 
-/** The open document as a Markdown file, for words that cannot be stored. */
-export async function draftFile(page: PagesPage) {
-  const written = await writtenDocument(page, "md");
-  return written && fileOf(written);
-}
 
 /** Reads the pictures for a press. When that took longer than the press holds, what was read is kept and the person is asked to press again. */
 async function forPress(page: PagesPage, format: string): Promise<Written | null> {
@@ -547,6 +544,14 @@ async function forPress(page: PagesPage, format: string): Promise<Written | null
   page.prepared = written;
   showNote(page, uiText.text("pages.export.press-again"), false);
   return null;
+}
+
+/** The open document as a Markdown file for this press, for words that cannot be stored. What it answers also serves the next press. */
+export async function draftFile(page: PagesPage) {
+  const written = await forPress(page, "md");
+  if (!written) throw new Error(uiText.text("pages.export.press-again"));
+  page.prepared = written;
+  return { ...fileOf(written), missing: written.missing };
 }
 
 const leftOut = (missing: number) => missing ? { note: uiText.text("pages.export.pictures-left-out", { count: missing }) } : {};

@@ -226,8 +226,6 @@
     "form.cap.placement-put.description": "把从另一个位置带来的问卷放进这里：移动时还是原来那一份，复制时成为新的一份。",
     "form.cap.placement-remove.title": "移走已搬走的问卷",
     "form.cap.placement-remove.description": "问卷搬到别处以后，从这里移走；只在它还是被带走时的那一版时才移走。",
-    "form.cap.promote.description": "把当前问卷结构保存为成果库里的固定版本，不会包含已收集的答卷，原问卷仍可继续编辑。",
-    "form.cap.promote.title": "问卷存为成果",
     "form.cap.publish.description": "开始在这台电脑上收集答卷：可在本机填写页提交，也可导出填写页文件发给别人填写后再导回。只有收集状态下才接受助理、工作流、插件和 MCP 的提交与导入；不会生成外网链接，也不会固定为成果。",
     "form.cap.publish.title": "开始收集答卷",
     "form.cap.questions-add.description": "按你输入的文字直接追加一道填空题；全程在本地完成，不调用 AI 模型。",

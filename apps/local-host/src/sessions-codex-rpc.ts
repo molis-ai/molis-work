@@ -233,6 +233,17 @@ export function createHostSessionFilesPort(homeRoot: string, sourceEnv: NodeJS.P
 const COMMAND_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 const UNREAD_ATTACHMENT_NOTE = "[附件未读取]";
 
+/** What a step of Codex's is called on the page: its protocol's own names (`commandExecution`) are for programs. Null for an item that is no step. */
+export function codexStepName(item: Record<string, unknown>): string | null {
+  switch (item.type) {
+    case "commandExecution": return "Shell";
+    case "fileChange": return "Edit";
+    case "webSearch": return "Web search";
+    case "mcpToolCall": return typeof item.tool === "string" && item.tool ? item.tool : "MCP";
+    default: return null;
+  }
+}
+
 function mapCodexStatus(status: unknown): ExternalSessionActivity {
   if (typeof status === "string") {
     const lower = status.toLowerCase();
@@ -366,7 +377,7 @@ function parseCodexThreadItems(turns: readonly unknown[]): ExternalSessionEntry[
         const stepStatus: "ok" | "failed" | "unknown" =
           rawStatus === "completed" || rawStatus === "ok" || rawStatus === "succeeded" ? "ok"
             : rawStatus === "failed" || rawStatus === "error" || rawStatus === "declined" ? "failed" : "unknown";
-        entries.push({ position, role: "tool_step", at: null, text: stepText, truncated: false, step: { name: type, status: stepStatus } });
+        entries.push({ position, role: "tool_step", at: null, text: stepText, truncated: false, step: { name: codexStepName(rec) ?? type, status: stepStatus } });
       }
     }
   }

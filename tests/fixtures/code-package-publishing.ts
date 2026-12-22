@@ -16,7 +16,7 @@ const save = `await services.database.transaction(caller.beforeEffect, tx => {
 const pin = `const note = services.database.get("SELECT text FROM notes WHERE id = ?", [input.subject_id]);
   if (!note) throw Object.assign(new Error("gone"), { name: "ActionError", code: "package.not_found", kind: "not_found" });
   const kept = await services.fixedVersions.fix({ object_kind: kind, object_id: input.subject_id, title: "Note", artifact_type_id: type, schema_version: 1, content: { json: snapshot(note, input.subject_id) } });
-  return { artifact: { version_uuid: kept.version.version_uuid }, recovered: !kept.created };`;
+  return { artifact: { version_uuid: kept.version.version_uuid }, ordinal: kept.version.ordinal, recovered: !kept.created };`;
 const preview = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid, type);
   return { subject: { kind: "artifact", id: input.artifact.version_uuid }, revision: String(input.artifact.version), title: input.artifact.title, media_type: "text/plain", encoding: "utf8", data: content.text, truncated: false };`;
 const resume = `const content = await services.fixedVersions.readJson(input.artifact.version_uuid, type), id = input.request_id;

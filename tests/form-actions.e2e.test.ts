@@ -333,7 +333,7 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
     const observed = window.observedPin = { posts: 0, committed: null, reread: null };
     window.molisWorkRequest = Object.assign(async (url, init) => {
       const path = new URL(url, 'http://plugin.invalid').pathname;
-      const pin = init?.method === "POST" && path.endsWith(formPath + "/promote");
+      const pin = init?.method === "POST" && path.endsWith(formPath + "/pin");
       if (pin) observed.posts++;
       const response = await original(url, init);
       if (pin && observed.posts === 1 && response.ordinal === 1) {

@@ -33,7 +33,7 @@ test('AC-11: packed SDK: stop withdraws waiting reviews and never surfaces one a
     emit('content_block_stop',{index:0});emit('message_delta',{delta:{stop_reason:'tool_use',stop_sequence:null},usage:{output_tokens:10}});emit('message_stop',{});
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
-  const queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) });
   const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'molis.stop-review.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   try{

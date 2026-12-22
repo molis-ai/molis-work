@@ -19,20 +19,21 @@ import type { SurfacePlace } from "../services/contextual.js";
 export const ARTIFACT_PIN_INPUT_TYPE = "molis.artifacts.pin.request.v1";
 export const ARTIFACT_PIN_OUTPUT_TYPE = "molis.artifacts.pin.v1";
 export interface ArtifactPinInput { subject_id: string }
-/** `recovered`: an interrupted earlier pin of the same revision was finished instead of writing another version. */
-export interface ArtifactPinResult { artifact: ArtifactReference; recovered: boolean }
+/** `ordinal` is the version's display number. `recovered`: the contents had not changed, so the version already kept was answered instead of another. */
+export interface ArtifactPinResult { artifact: ArtifactReference; ordinal: number; recovered: boolean }
 
 const id = { type: "string", minLength: 1 } as const;
 export const ARTIFACT_PIN_INPUT_SCHEMA = { type: "object", properties: { subject_id: id }, required: ["subject_id"] } as const;
 export const ARTIFACT_PIN_OUTPUT_SCHEMA = { type: "object", properties: {
   artifact: ARTIFACT_REFERENCE_SCHEMA,
-  recovered: { type: "boolean" } }, required: ["artifact", "recovered"] };
+  ordinal: { type: "integer", minimum: 1 },
+  recovered: { type: "boolean" } }, required: ["artifact", "ordinal", "recovered"] };
 
 export function defineArtifactPinAction(capabilityId: string, subjectKind: string, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactPinInput, ArtifactPinResult> {
   return { capability_id: capabilityId, operation: "command", action: {
     title: `Pin current version · ${typeTitle}`, description: "Pin the current contents and return the fixed version. If the owner reuses an unchanged version, its identifier stays the same. The original remains editable. Later edits cannot change this version.",
     kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: [...permissions], subject_kinds: [subjectKind],
-    input_type: ARTIFACT_PIN_INPUT_TYPE, output_type: ARTIFACT_PIN_OUTPUT_TYPE, input_schema: inputSchemaFor<ArtifactPinInput>()(ARTIFACT_PIN_INPUT_SCHEMA), output_schema: ARTIFACT_PIN_OUTPUT_SCHEMA } };
+    input_subject: { id: "subject_id" }, input_type: ARTIFACT_PIN_INPUT_TYPE, output_type: ARTIFACT_PIN_OUTPUT_TYPE, input_schema: inputSchemaFor<ArtifactPinInput>()(ARTIFACT_PIN_INPUT_SCHEMA), output_schema: ARTIFACT_PIN_OUTPUT_SCHEMA } };
 }
 
 export function isArtifactPinAction(action: { input_type?: string; output_type?: string }): boolean {

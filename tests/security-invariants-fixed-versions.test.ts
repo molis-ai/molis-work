@@ -57,8 +57,8 @@ async function inPages<T>(device: Device, run: (library: ReturnType<typeof openP
       context: { ...record, project_id: partitionId, provider_id: PAGES_PLUGIN_ID, requireGrant },
       connections: library.fixedVersions!, database: library.client, permissions: () => device.host.permissions?.service,
       assertActive() {}, record: () => ({ ...record, state: 'running' }) })!;
-    const caller = { ...person(pagesActions.promote.action.permissions, partitionId), async beforeEffect() {} };
-    return await runInPluginAction({ ...record, caller, definition: pagesActions.promote }, () => run(library, fixed));
+    const caller = { ...person(pagesActions.artifactPin.action.permissions, partitionId), async beforeEffect() {} };
+    return await runInPluginAction({ ...record, caller, definition: pagesActions.artifactPin }, () => run(library, fixed));
   } finally { library.close(); }
 }
 

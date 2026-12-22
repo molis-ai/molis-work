@@ -1,4 +1,4 @@
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DATASET_TABLE_BODY_BYTES, datasetContent } from "../contract.js";
 import { datasetDisplayTitle } from "../display-title.js";
@@ -87,12 +87,13 @@ async function backToList(page: DatasetPage): Promise<void> {
 
 /** A pin leaves the editor's read version and any later edits alone. */
 async function pinFixed(page: DatasetPage): Promise<void> {
-  const id = page.s.selected!.id;
+  const opened = page.s.selected!, { id } = opened;
   await page.save();
   if (!page.scope.alive) return;
-  const payload = await page.request<Reply & { artifact: ArtifactReference; ordinal: number }>("POST", datasetUrl(page, id, "/promote"), {});
+  const { title } = page.s.selected?.id === id ? page.s.selected : opened;
+  const payload = await page.request<ArtifactPinResult>("POST", datasetUrl(page, id, "/pin"), {});
   page.scope.assertCurrent();
-  page.placed({ verb: "versioned", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id }, artifact: payload.artifact,
+  page.placed({ verb: "versioned", title: datasetDisplayTitle({ title }), object: { kind: "dataset", id }, artifact: payload.artifact,
     note: uiText.text("dataset.fixed.done-note", { version: payload.ordinal }) });
   await page.loadList();
 }

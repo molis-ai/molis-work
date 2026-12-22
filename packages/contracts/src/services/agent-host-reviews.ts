@@ -75,6 +75,8 @@ export interface AgentCommandReviewDocument {
   background?: boolean;
   /** A background command that keeps running after the round ends, until it ends or is stopped. */
   outlives_run?: boolean;
+  /** The person may let this command run again with another file: which argument, under which folder of the workspace, with which ending. */
+  same_files?: { argument: number; directory: string; suffix: string };
   /** Explicit work permissions disable creating a session rule from this command. */
   session_rule_blocked?: true;
   /** The person's after-write check this command is: which checker, from which version of its workspace's list. */
@@ -210,6 +212,9 @@ export interface AgentReviewRequest {
   requested_at: string;
 }
 
+export const AGENT_REVIEW_REMEMBER = ["permanent", "files"] as const;
+export type AgentReviewRemember = typeof AGENT_REVIEW_REMEMBER[number];
+
 export interface AgentReviewDecisionInput {
   review_id: string;
   /** Version of the card the person actually saw, not a version fetched just before submission. */
@@ -217,8 +222,11 @@ export interface AgentReviewDecisionInput {
   decision: "approve" | "reject";
   actor_id: string;
   note?: string;
-  /** "permanent" stores a lasting UPS allow for this in-boundary command, MCP tool or ordinary desktop app (Decision 70). */
-  remember?: "permanent";
+  /**
+   * "permanent" stores a lasting UPS allow for this in-boundary command, MCP tool or ordinary desktop app (Decision 70); "files" stores one for
+   * the same command with another file of the folder and ending the card names (`AgentCommandReviewDocument.same_files`, 115-2).
+   */
+  remember?: AgentReviewRemember;
   /** Explicit "once" records a single-use call-bound grant in UnifiedPermissionService (`lifespan: "once"`). */
   lifespan?: "permanent" | "once";
 }

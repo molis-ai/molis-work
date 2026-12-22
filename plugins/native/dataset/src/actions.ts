@@ -1,12 +1,11 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { listArg, t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, subjectContextPage, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionAvailabilityForCaller, actionAvailabilityReason, modelReadsAction, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, searchText, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type DeepReadonly, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ArtifactPinInput, type ArtifactPinResult, actionAvailabilityForCaller, actionAvailabilityReason, modelReadsAction, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, searchText, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type DeepReadonly, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUGIN_ID, type DatasetGroup, type DatasetRecord, type DatasetRow, type DatasetRowsPage, type DatasetSummary, type DatasetTable, type DatasetTotal, type DatasetVersionRecord, datasetContent } from "./contract.js";
 import { datasetErrors } from "./errors.js";
 import { fixedDatasetContent, fixedDatasetCsv, pageFields, readFixedDataset, toCsv, type DatasetStore, type DatasetStores } from "./store.js";
@@ -141,13 +140,13 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   createActionDefinition<InferActionInput<S>, O>(`dataset.${name}`, operation, { title, description,
     ...(operation !== "query" ? { invalidates: name === "snapshot" ? ["view:directory"] : tableTopics,
       ...(name === "delete" ? {} : { result_subject: { id: name === "snapshot" ? "version.dataset_id" : "dataset.id" } }) } : {}),
-    ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["dataset"], input_schema: input, output_schema: output, permissions, ...(name === "columns.ai" || name === "promote" ? { scheduling: "concurrent" as const } : {}) });
+    ...(execution ? { execution } : {}), audiences: ["user", "workflow", "agent", "mcp"], subject_kinds: ["dataset"], input_schema: input, output_schema: output, permissions, ...(name === "columns.ai" ? { scheduling: "concurrent" as const } : {}) });
 const artifactPin = defineArtifactPinAction("dataset.artifacts.pin", "dataset", "数据表", [...write, "artifact:write"]);
 
 export const datasetActions = {
   /** A pinned version as the 成果库 and side panel show it (artifact-positioning A4). */
   artifactPreview: defineArtifactPreviewAction("dataset.artifacts.preview", "数据表", read),
-  /** Pins the current revision on the spot, for a Goal handing it in (A5); the same publication as `promote`. */
+  /** Pins the current revision on the spot: the page's own save, a Goal handing it in (A5), an agent or an outside client. */
   artifactPin: { ...artifactPin, action: { ...artifactPin.action, invalidates: tableTopics, scheduling: "concurrent" as const } },
   /** Whether a pinned version still matches the dataset object it came from (A4b, 「原文已改」); compares content, not revisions. */
   artifactCompare: defineArtifactCompareAction("dataset.artifacts.compare", "数据表", read),
@@ -173,9 +172,6 @@ export const datasetActions = {
   versions: define<Page<DatasetVersionRecord>>()("versions", "版本列表", "Page through the local snapshots of a table with their stable version IDs.", "query", object({ id, ...pageFields }, ["id"]), object({ items: array(snapshot), next_cursor: pageFields.cursor })),
   snapshot: define<{ version: DatasetVersionRecord }>()("snapshot", "保存版本", "Save a local snapshot of the current table for later rollback.", "local_write", object({ ...identity, note: text }, ["id"]), object({ version: snapshot })),
   rollback: define<{ dataset: DatasetRecord }>()("rollback", "回滚版本", "Restore the table from a saved local snapshot. Keep the fixed versions and all other snapshots.", "local_write", object({ ...identity, version_id: id }, ["id", "version_id"]), changed),
-  promote: define<{ dataset: DatasetRecord; artifact: ArtifactReference; ordinal: number; recovered: boolean }>()("promote",
-    "发布数据表", "Pin the current table without its rollback snapshots. Reuse the latest unwithdrawn version if its content matches. Return artifact.version_uuid and the display ordinal.", "local_write", object(identity),
-    object({ dataset: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
   searchEntries: datasetSearchActions.entries,
   directoryList: defineDirectoryListAction("dataset.directory.list", read),
   subject: datasetSearchActions.subject,
@@ -211,7 +207,7 @@ function columnNamingReason(caller: ActionExecutionContext, access: ActionAvaila
 export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHandlerBinding[] {
   const { read, write, fixed } = ports;
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, DATASET_ARTIFACT_TYPE_ID));
-  const promote = async (id: string, caller: ActionExecutionContext) => {
+  const pin = async ({ subject_id: id }: ArtifactPinInput, caller: ActionExecutionContext): Promise<ArtifactPinResult> => {
     callerProject(caller);
     if (!fixed) throw datasetErrors.unavailable("Dataset pinning needs the fixed version service", { key: "dataset.error.fixed-unavailable" });
     await caller.beforeEffect();
@@ -219,7 +215,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     const { version, created } = await fixed.fix({ object_kind: "dataset", object_id: id, source_revision: String(dataset.version),
       artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION,
       title: dataset.title, content: { json: fixedDatasetContent(dataset) } });
-    return { dataset, artifact: { version_uuid: version.version_uuid }, ordinal: version.ordinal, recovered: !created };
+    return { artifact: { version_uuid: version.version_uuid }, ordinal: version.ordinal, recovered: !created };
   };
   const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "dataset.unavailable", kind: "conflict" as const,
     reason: "Dataset pinning needs the fixed version service", text_key: "dataset.error.fixed-unavailable" };
@@ -270,11 +266,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     bindActionHandler(datasetActions.versions, (input) => read(store => store.versionPage(input.id, input))),
     bindActionHandler(datasetActions.snapshot, (input, caller) => write(caller, store => ({ version: store.saveVersion(input.id, input.note) }))),
     bindActionHandler(datasetActions.rollback, (input, caller) => write(caller, store => ({ dataset: store.rollback(input.id, input.version_id) }))),
-    bindActionHandler(datasetActions.promote, (input, caller) => promote(input.id, caller), { availability: publishable }),
-    bindActionHandler(datasetActions.artifactPin, async (input, caller) => {
-      const { artifact, recovered } = await promote(input.subject_id, caller);
-      return { artifact, recovered };
-    }, { availability: publishable }),
+    bindActionHandler(datasetActions.artifactPin, pin, { availability: publishable }),
     bindArtifactContinue(datasetActions.artifactContinue, [DATASET_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact))
         throw datasetErrors.invalid("Continuing a dataset requires a fixed version", { key: "dataset.error.fixed-required" });

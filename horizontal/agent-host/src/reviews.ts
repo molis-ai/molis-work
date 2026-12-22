@@ -131,8 +131,9 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /**
-   * The one automatic answer a command, MCP tool or file write can have (105-1a): for a command, the person's lasting allow of exactly this plan,
-   * or the project's efficient workspace tier while the command stays inside a working system sandbox (`sandboxed`, the Host's own report);
+   * The one automatic answer a command, MCP tool or file write can have (105-1a): for a command, the person's lasting allow of exactly this plan
+   * or of it with another file (115-2), or the project's efficient workspace tier while the command stays inside a working system sandbox
+   * (`sandboxed`, the Host's own report), a dependency download from the package sources included;
    * for a write into the round's own read-write folder, that folder while it stays read-write (spec §5.9 item 38). Anything else is asked.
    */
   matchRule(permission: ReviewPermission, sandboxed: boolean): Promise<{ source: PolicySource; assertCurrent(): void } | undefined> {
@@ -143,7 +144,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   holdForRun(source: PolicySource, request: AgentReviewRequest, permission: ReviewPermission | undefined, stop: () => Promise<void>) {
     const run = request.run;
     if (!run) throw agentErrors.review_not_permitted("Reused permission belongs to another run", { key: "common.error.forbidden" });
-    const check = checkRequestForPolicy(source, request, permission);
+    const check = checkRequestForPolicy(this.#permissions, source, request, permission);
     if (!check) throw agentErrors.review_not_permitted("Reused permission belongs to another run", { key: "common.error.forbidden" });
     assertRuleCurrent(this.#permissions, source, check);
     const target = policyHoldTarget(source, check);

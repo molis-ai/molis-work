@@ -208,7 +208,7 @@ async function consumers() {
   const processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) });
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   // What a plugin may use of the platform services is the person's switch in the permission service (perm-11b).
-  const permissions = testPermissionService();
+  const permissions = testPermissionService({ cautious: [DEMO_PROJECT_ID] });
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "owner", artifacts, processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest) }), { owners: ISOLATED_OWNERS, actions,
     servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID) });

@@ -54,7 +54,7 @@ async function fixture(t: TestContext) {
   const unregister = service.registerProvider({ provider, definitions: PAGES_ACTIONS, handlers: createPagesActionHandlers({ ...ownPartitionStores(run => run(pages)),
     modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "fixture" }),
     prepareImport: async () => { throw new Error("unused"); },
-    promote: async () => assert.fail("a permission decision must not publish a document") }) });
+    pin: async () => assert.fail("a permission decision must not publish a document") }) });
   t.after(async () => { await store.close(); memory.close(); unregister(); pages.close(); db.close(); });
   const caller: ActionCallContext = { actor_id: "person", audience: "agent", principal: { kind: "assistant" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS,
     assert_authority_current: () => { if (!flags.action) throw new Error("original action revoked"); } };
@@ -101,7 +101,7 @@ test("APR-08: declared unsupported and confirmation-only inputs cannot borrow an
   const f = await fixture(t);
   for (const [p, reason] of [
     [f.proposal("update", { id: f.doc.id, goal_id: "foreign-goal" }), "target-unsupported"],
-    [f.proposal("promote", { id: f.doc.id }), "target-missing"],
+    [f.proposal("artifactPin", { subject_id: f.doc.id }), "confirmation-only"],
     [f.proposal("revert", { change_id: "original-change" }), "confirmation-only"],
   ] as const) {
     await f.grant([f.exact(p)]);

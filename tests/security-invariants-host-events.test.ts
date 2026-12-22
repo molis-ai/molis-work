@@ -88,14 +88,14 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID), privateStorage = new SqlitePluginPrivateStorage(store.db);
   // What each plugin holds is the person's switch in the permission service, as the Host's Runtime asks it (perm-11b).
-  const permissions = testPermissionService();
+  const permissions = testPermissionService({ cautious: [DEMO_PROJECT_ID] });
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), home: null,
     servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID) });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), forwarder = reviewSettlementForwarder(running.hostEvents);
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: [DEMO_PROJECT_ID] }), decisions: reviewDecisionStorage().store }), forwarder = reviewSettlementForwarder(running.hostEvents);
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   forwarder.update(listener => observeReviewSettlements(queue, DEMO_PROJECT_ID, listener, places));
   const failures: PluginEventDeliveryFailure[] = [];

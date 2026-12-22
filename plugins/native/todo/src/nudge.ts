@@ -56,7 +56,7 @@ export function nudgePrompt(items: readonly TodoItem[], today: string) {
       passages: sources.filter(source => source.excerpt).map(source => ({ from: source.title, text: source.excerpt })) })),
   }, "What is waited on", NUDGE_DATA_MAX_CHARS, "nudge-evidence");
   const prompt: PromptCall = { prompt_id: "todo.nudge.draft", data: "", materials: evidence.materials };
-  return { prompt, ...(evidence.text_materials ? { text_materials: evidence.text_materials } : {}) };
+  return { ...(evidence.text_materials ? { text_materials: evidence.text_materials } : {}), prompt };
 }
 
 export function createTodoNudgeHandlers(ports: Pick<TodoStores, "read" | "write"> & {

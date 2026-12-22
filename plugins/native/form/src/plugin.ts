@@ -51,7 +51,7 @@ function formRoutes(context: PluginStartContext) {
     route(formActions.get, "form.get", id),
     route(formActions.update, "form.update", identified),
     route(formActions.publish, "form.publish", identified),
-    route(formActions.promote, "form.promote", identified),
+    route(formActions.artifactPin, "form.pin", request => ({ subject_id: request.params.id })),
     route(formActions.delete, "form.delete", identified),
     route(formActions.generate, "form.generate", identified),
     route(formActions.draft, "form.draft", identified),

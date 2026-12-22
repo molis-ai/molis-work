@@ -341,7 +341,7 @@ test("a restored Goal frame expands the pinned artifact version with a scoped st
   const caller = await b.localHost.localPersonContext(project);
   const actions = bindActionClient(b.localHost.actionClient(project), () => caller);
   const { document } = await actions.invoke(pagesActions.create, { title: "报价说明", markdown: "已确认的报价" });
-  const { artifact } = await actions.invoke(pagesActions.promote, { id: document.id });
+  const { artifact } = await actions.invoke(pagesActions.artifactPin, { subject_id: document.id });
   const version = artifact.version_uuid;
   const pinned = openProjectVersionStores(b.store).artifacts.query.getArtifactVersion(project_id, artifact);
   assert.ok(pinned);

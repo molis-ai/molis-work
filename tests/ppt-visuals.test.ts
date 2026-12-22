@@ -211,7 +211,7 @@ test("a chart adds up its table in code, keeps its figures while the table chang
   assert.deepEqual([chart.title, chart.points, chart.total], ["人数 · 按场次", [{ label: "黄昏", value: "40" }, { label: "夜场", value: "2.3" }], "42.3"]);
   assert.deepEqual(await states(client, deck.id), ["current"]);
 
-  const { artifact } = await client.invoke(pptActions.promote, { id: deck.id });
+  const { artifact } = await client.invoke(pptActions.artifactPin, { subject_id: deck.id });
   await client.invoke(datasetActions.edit, { id, read_version: dataset.version, rows: [{ id: dataset.rows[0]!.id, cells: { [key("人数")]: "75" } }], edited_cells: [{ row_id: dataset.rows[0]!.id, column_id: key("人数") }] });
   assert.deepEqual(await states(client, deck.id), ["changed"]);
   assert.deepEqual((await client.invoke(pptActions.get, { id: deck.id })).presentation.slides[0]!.chart, chart, "asking changes nothing");
@@ -226,7 +226,7 @@ test("a chart adds up its table in code, keeps its figures while the table chang
   assert.deepEqual([continued.slides[0]!.chart!.source.table, await states(client, continued.id)], [undefined, ["detached"]]);
   assert.equal((await client.invoke(pptActions.refreshCharts, { id: continued.id })).presentation.version, continued.version, "there is nothing to read it from again");
   await assert.rejects(client.invoke(pptActions.refreshCharts, { id: continued.id, slide_id: continued.slides[0]!.id }), { code: "ppt.chart_source_missing", text_key: "ppt.chart.detached-refresh" });
-  await assert.rejects(client.invoke(pptActions.promote, { id: deck.id, read_version: presentation.version }), { code: "ppt.seen_changed", text_key: "ppt.error.seen-changed" }, "a version of figures the person did not see is not fixed");
+  await assert.rejects(client.invoke(pptActions.artifactPin, { subject_id: deck.id, read_version: presentation.version }), { code: "ppt.seen_changed", text_key: "ppt.error.seen-changed" }, "a version of figures the person did not see is not fixed");
 
   // The column, then the table, go: the figures stay, and the reason is one a person can act on.
   await client.invoke(datasetActions.edit, { id, read_version: dataset.version + 1, columns: dataset.columns.filter(column => column.id !== key("场次")) });

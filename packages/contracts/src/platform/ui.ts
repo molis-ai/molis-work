@@ -233,6 +233,15 @@ export interface UiPageReviews<Element = unknown> {
   show(element: Element, query: UiPageReviewQuery, options?: { signal?: AbortSignal; onDecision?: (outcome: UiPageReviewOutcome) => void }): Promise<void>;
 }
 
+/**
+ * The platform's network menu beside an AI conversation of the page (115-2): `element` is an empty place the page keeps for its button. The
+ * shell draws the button and the menu, reads the person's switches and takes their changes; the page learns none of it. Called again when the
+ * page shows another conversation, `null` while the one shown has not started.
+ */
+export interface UiPageNetwork<Element = unknown> {
+  show(element: Element, session: import("../services/agent-host.js").AgentSessionRef | null): void;
+}
+
 /** Structured confirmation dialog options (Decision 60 / UXP-05): separates title, body, and destructive tone. */
 export interface UiConfirmOptions {
   readonly title: string;

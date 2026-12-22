@@ -215,6 +215,7 @@ export type FrameUp =
   | { type: "interaction" } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "page-data-cancel"; id: number }
   | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
+  | { type: "context-new"; id: number; intake_id: string; text: string; rect: { left: number; top: number; bottom: number }; credential?: string }
   | { type: "copy"; id: number; text: string; credential?: string }
   | { type: "announce"; text: string; urgent?: boolean }
   | { type: "draft"; room?: true; id: number; key: string; value?: string | null; expected?: string | null; typedBase?: string; typedFields?: {name:string; base:string}[] }
@@ -253,6 +254,8 @@ export type FrameReadError = { message: string } & Partial<Pick<UiRequestFailure
 export type FrameDown =
   | { type: "refresh"; trigger: RefreshTrigger; target?: InvalidateTarget } | { type: "refresh-revoke" }
   | { type: "task-opened"; id: number; error?: string }
+  /** What the page's 「说一句就建」 control asked for was made. */
+  | { type: "context-made"; id: number }
   /** The person pressed 「撤销」 on a toast this page showed; `token` names the `undo` the page kept. */
   | { type: "toast-undo"; token: string }
   /** The side panel's reading this page handed it came back (返回 or closing it): the page runs the `back` it kept for it. */

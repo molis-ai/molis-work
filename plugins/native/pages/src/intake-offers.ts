@@ -1,4 +1,5 @@
 import type { FragmentActionOffer, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { passageDraft } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -9,17 +10,11 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
  */
 export const PAGES_DOCUMENT_INTAKE = "document";
 
-const firstLine = (text: string) => text.split(/\r?\n/u).map(line => line.trim()).find(Boolean) ?? "";
-
 export function preparePagesIntakeOffers(input: FragmentOffersInput): FragmentActionOffer[] {
-  const { fragment, request_id } = input;
-  if (fragment.granularity === "word" || fragment.granularity === "object" || fragment.granularity === "objects") return [];
-  const parts = fragment.targets;
-  if (!parts.some(part => part.text.trim())) return [];
-  const nearest = (fragment.heading_path ?? []).map(heading => heading.trim()).filter(Boolean).at(-1) ?? "";
-  const title = (parts[0]!.role === "heading" ? firstLine(parts[0]!.text) : nearest) || firstLine(parts[0]!.text);
-  const source = fragment.object.title?.trim();
-  const content = parts.map(part => ({
+  const draft = passageDraft(input);
+  if (!draft) return [];
+  const { title, source } = draft;
+  const content = input.fragment.targets.map(part => ({
     ...(part.role === "heading" ? { type: "heading", attrs: { level: 2 } } : { type: "paragraph" }),
     content: part.text ? [{ type: "text", text: part.text }] : [],
   }));
@@ -28,6 +23,6 @@ export function preparePagesIntakeOffers(input: FragmentOffersInput): FragmentAc
   ] });
   const verb = tryUiText("pages.intake.document.verb") ?? "存为文档";
   return [{ offer_id: PAGES_DOCUMENT_INTAKE, title: verb, action: { capability_id: "pages.create" },
-    input: { ...(title ? { title } : {}), body: { type: "doc", content }, request_id },
-    summary: title ? tryUiText("pages.intake.summary", { title }) ?? `${verb}「${title}」` : verb, editable: ["title"] }];
+    input: { title, body: { type: "doc", content }, request_id: input.request_id },
+    summary: tryUiText("pages.intake.summary", { title }) ?? `${verb}「${title}」`, editable: ["title"] }];
 }

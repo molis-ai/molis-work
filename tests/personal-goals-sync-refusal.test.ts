@@ -25,8 +25,8 @@ test('GSYNC-05 invalid journal anchors, cross-project rows and decisions fail at
     [w => { w.facts.goals!.goal_work_events![0]!.journal_seq = '@start'; }, { code: 'host.replica_references_invalid' }],
     [w => { w.facts.goals!.goal_event_applied_decisions![0]!.authority_source = 'runtime_dialogue'; }, { code: 'actions.conflict' }],
     [w => { w.facts.goals!.goals![0]!.in_scope_json = '{invalid'; }, { name: 'SyntaxError' }],
-    // RISK-01: a concern's cited objects arrive only as Goals writes them (a JSON list of at most 8 distinct, trimmed, nonempty {kind, id}).
-    ...['not json', '{"kind":"risk","id":"r"}', JSON.stringify(Array.from({ length: 9 }, (_, i) => ({ kind: 'risk', id: `r${i}` }))),
+    // RISK-01: a concern's cited objects arrive only as Goals writes them (a JSON list of distinct, trimmed, nonempty {kind, id}).
+    ...['not json', '{"kind":"risk","id":"r"}',
       '[{"kind":"","id":"r"}]', '[{"kind":"risk","id":"r","title":"copied"}]', '[{"kind":" risk","id":"r"}]',
       '[{"kind":"risk","id":"r "}]', '[{"kind":"risk","id":"r"},{"kind":"risk","id":"r"}]'].map((cited): [(w: GoalWire) => void, object] => [w => { citeConcern(w, cited); }, cited === 'not json' ? { name: 'SyntaxError' } : { code: 'goals.replica_invalid' }]),
   ];
@@ -45,11 +45,12 @@ test('GSYNC-05 invalid journal anchors, cross-project rows and decisions fail at
   assert.ok(f.edit(1, (_app, _db, goalsDb) => goalsDb.readEventsDescending(p).some(e => e.event_id === 'unrelated-target')));
   assert.equal(f.replica(1, r => r.next()), null);
   // RISK-01 control: a concern citing objects the way Goals writes them is taken, so the refusals above are about the shape.
-  const cited = structuredClone(f.events[0]!.value); citeConcern(goalWire(cited) as GoalWire, '[{"kind":"risk","id":"r"}]');
+  const nine = Array.from({ length: 9 }, (_, i) => ({ kind: 'risk', id: `r${i}` }));
+  const cited = structuredClone(f.events[0]!.value); citeConcern(goalWire(cited) as GoalWire, JSON.stringify(nine));
   const legal = { ...f.events[0]!, value: cited, revision: ++revision, operationId: 'legal-cite' };
   f.replica(1, r => { r.receive(legal); for (const held of r.conflicts()) r.resolve(held.key, 'remote'); });
   assert.equal(f.replica(1, r => r.conflicts().length), 0);
-  assert.deepEqual(f.edit(1, app => app.goalEvents.readState(p, 'goal-main').concerns.find(c => c.concern_id === 'concern-cited')?.cited_subjects), [{ kind: 'risk', id: 'r' }]);
+  assert.deepEqual(f.edit(1, app => app.goalEvents.readState(p, 'goal-main').concerns.find(c => c.concern_id === 'concern-cited')?.cited_subjects), nine);
 });
 
 test('APR-19 a received Goal outcome waits for its original decision before replacing any local facts', async t => {

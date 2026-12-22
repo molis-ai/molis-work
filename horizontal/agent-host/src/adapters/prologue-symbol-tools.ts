@@ -47,7 +47,7 @@ export function withSymbolTool(input: {
 
 /** The registered prompt behind each sentence a lookup can answer with. */
 const SYMBOL_REPLIES: Readonly<Record<SymbolWord, OwnedPrompt>> = {
-  path: TOOL_PROMPTS.symbolPath, outside: TOOL_PROMPTS.symbolOutside, noFile: TOOL_PROMPTS.symbolNoFile, name: TOOL_PROMPTS.symbolName,
+  path: TOOL_PROMPTS.symbolPath, outside: TOOL_PROMPTS.symbolOutside, noFile: TOOL_PROMPTS.symbolNoFile,
   size: TOOL_PROMPTS.symbolSize, noServer: TOOL_PROMPTS.symbolNoServer, missing: TOOL_PROMPTS.symbolMissing, failed: TOOL_PROMPTS.symbolFailed,
   closed: TOOL_PROMPTS.symbolClosed, list: TOOL_PROMPTS.symbolList, locations: TOOL_PROMPTS.symbolLocations, none: TOOL_PROMPTS.symbolNone,
   external: TOOL_PROMPTS.symbolExternal, unknown: TOOL_PROMPTS.symbolUnknown, invalidPage: TOOL_PROMPTS.symbolInvalidPage,

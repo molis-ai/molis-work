@@ -108,11 +108,15 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
       [[0, title], [2, "已删除的页"]]);
     // Coding has the Host check the picks before it opens anything: no session is made and no round starts.
     assert.deepEqual([created, starts.length], [0, 0]);
-    // Malformed, duplicated or too many picks are refused as they are.
-    for (const materials of [[{ kind: "page", id: "p1", title: "" }], [{ ref: { subject: { kind: "page", id: "p1" }, pin: { mode: "loose" } }, title: "" }], [pick("page", "p1"), pick("page", "p1")],
-      Array.from({ length: 201 }, (_, index) => pick("page", `p${index}`))]) {
+    // Malformed or duplicated picks are refused as they are.
+    for (const materials of [[{ kind: "page", id: "p1", title: "" }], [{ ref: { subject: { kind: "page", id: "p1" }, pin: { mode: "loose" } }, title: "" }], [pick("page", "p1"), pick("page", "p1")]]) {
       assert.equal((await request("", "PATCH", { materials })).status, 400, JSON.stringify(materials).slice(0, 80));
     }
+
+    // The number of picks is the person's to choose.
+    const many = Array.from({ length: 201 }, (_, index) => pick("page", `p${index}`, `资料 ${index}`));
+    assert.equal((await request("", "PATCH", { materials: many, expected_input_revision: (await request()).body.input_revision })).status, 200);
+    assert.deepEqual((await request()).body.materials, many);
 
     // The saved choice is kept with the draft and survives a restart; the round reads each piece now, through knowledge.read.
     const chosen = [pick("page", "p1", "试用说明"), pick("artifact", REPORT, "执行报告"), pick("page", "long", "长文")];

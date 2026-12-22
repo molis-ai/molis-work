@@ -289,8 +289,6 @@ export const TOOL_PROMPTS = {
     "This tool can read only files inside the directory for this round. The requested file is outside it."),
   symbolNoFile: internalPrompt("system:agent-host", "tool.symbol.no-file",
     "The file could not be opened. Check the path against the files in this directory."),
-  symbolName: internalPrompt("system:agent-host", "tool.symbol.name",
-    "Pass a symbol name of at most {{limit}} characters."),
   symbolSize: internalPrompt("system:agent-host", "tool.symbol.size",
     "This tool cannot read files larger than {{limit}} characters."),
   symbolSettings: internalPrompt("system:agent-host", "tool.symbol.settings",

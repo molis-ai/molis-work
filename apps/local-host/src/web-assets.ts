@@ -16,6 +16,7 @@ import {
   renderMolisWorkMainlineClientScript,
   renderMolisWorkMemorySettingsClientScript,
   renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet,
+  renderMolisWorkMakeClientScript,
   renderMolisWorkPublishingClientScript,
   renderMolisWorkRichTextClientScript,
   renderMolisWorkWorkRecordsClientScript,
@@ -208,6 +209,7 @@ export function createLocalWebAssets(ports: {
         : pathname === "/assets/molis-work-work-records.js" ? { body: renderMolisWorkWorkRecordsClientScript(), contentType: "text/javascript; charset=utf-8" }
         : pathname === "/assets/molis-work-evaluation.js" ? { body: renderMolisWorkEvaluationClientScript(), contentType: "text/javascript; charset=utf-8" }
         : pathname === "/assets/molis-work-chooser-search.js" ? { body: renderMolisWorkChooserSearchClientScript(), contentType: "text/javascript; charset=utf-8" }
+        : pathname === "/assets/molis-work-make.js" ? { body: renderMolisWorkMakeClientScript(), contentType: "text/javascript; charset=utf-8" }
         : pathname === "/assets/molis-work-publishing.js" ? { body: renderMolisWorkPublishingClientScript(), contentType: "text/javascript; charset=utf-8" }
         : isSurfaceClientPath(pathname) ? { body: platformSurfaceClientScript(pathname), contentType: "text/javascript; charset=utf-8" }
         : pathname === "/assets/molis-work-arrival.css" ? arrivalSheet()

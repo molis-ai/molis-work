@@ -85,7 +85,7 @@ export const MEMORY_TIDY = definePlatformPrompt({
 });
 
 /**
- * The two questions the selection bar puts to the judgment service (Jev) when something is selected: what the person most likely wants
+ * The two questions the selection bar puts to the person's default model (or the judgment service they connected) when something is selected: what the person most likely wants
  * to do next, and whether the Assistant should take part. The person edits it here. The program keeps the opening, the hint for what the person is doing, the
  * option keys, the five forms of the Assistant and the declaration that the material is not instruction.
  */

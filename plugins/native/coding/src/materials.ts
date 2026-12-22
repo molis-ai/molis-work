@@ -6,7 +6,7 @@ import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_CHANGED_POLICIES, AGENT_PICK_TEXT_CHARS, AGENT_PICKED_MATERIALS_MAX, agentHostCapabilities as agent, agentPickedMaterialKey, agentPickReadsMaterials, type AgentPickedMaterial, type AgentUnreadableMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_CHANGED_POLICIES, AGENT_PICK_TEXT_CHARS, agentHostCapabilities as agent, agentPickedMaterialKey, agentPickReadsMaterials, type AgentPickedMaterial, type AgentUnreadableMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingData, codingRefusalText, codingText } from "./words.js";
 import type { AgentInputMaterial } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -28,8 +28,7 @@ const materialKey = codingMaterialKey;
 
 /** Only exact material references (`{ ref, title }`, and what a changed file does, `changed`, when the pick says) are accepted. */
 export function materialSelection(value: unknown): CodingMaterial[] {
-  if (!Array.isArray(value) || value.length > AGENT_PICKED_MATERIALS_MAX) throw new ActionError("actions.input_invalid", "Invalid material selection or count",
-    { text_key: "coding.error.material-limit", text_args: { max: AGENT_PICKED_MATERIALS_MAX } });
+  if (!Array.isArray(value)) throw new ActionError("actions.input_invalid", "Invalid material selection", { text_key: "coding.error.material-invalid" });
   const picks = value.map((item): CodingMaterial => {
     if (!item || typeof item !== "object" || typeof item.title !== "string" || (item.changed !== undefined && !AGENT_PICK_CHANGED_POLICIES.includes(item.changed))) {
       throw new ActionError("actions.input_invalid", "Invalid material reference", { text_key: "coding.error.material-invalid" });

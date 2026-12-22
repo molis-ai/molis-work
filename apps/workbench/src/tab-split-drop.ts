@@ -6,9 +6,9 @@ export const TAB_SPLIT_EDGE_Y = 0.24;
 /** Same value as splitPane's `ratio: .5` in tab-workspace-ops. Preview reads the tree after that op, not this constant. */
 export const TAB_SPLIT_RATIO = 0.5;
 /** Visible canvas gap between split panes. */
-export const TAB_SASH_GUTTER = 8;
+export const TAB_SASH_GUTTER = 20;
 /** Pointer hit strip centered on the gap. */
-export const TAB_SASH_HIT = 12;
+export const TAB_SASH_HIT = 20;
 export const TAB_SASH_INSET = TAB_SASH_GUTTER / 2;
 export const TAB_SASH_HALF = TAB_SASH_HIT / 2;
 

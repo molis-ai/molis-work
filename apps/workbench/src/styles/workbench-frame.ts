@@ -5,7 +5,7 @@
  * The window is one ground without an edge, in both themes: the page, the directory, the tabs and the bar stand on it, and none of
  * them has a line, a shadow or a tone of its own. What reaches the bar goes out over the same short stretch everywhere, so a split
  * and the directory read as one fade across the window, and nothing a plugin draws has to know. Two pages side by side or one under
- * the other have a single hairline between them that goes out at both ends. Only the right column's blocks have a hairline round
+ * the other are parted by space and one short line, the handle between them. Only the right column's blocks have a hairline round
  * them and a shadow: they float over the ground and the work gives way.
  *
  * These rules come after every other sheet of the shell (page-assets.ts) and are the last word on where its parts stand.
@@ -30,7 +30,7 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET_0 = /* @__PURE__ */ (() => `
-${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--page:var(--paper);background:var(--page)}
+${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--frame-gap);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--page:var(--paper);background:var(--page)}
 @media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 ${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
@@ -86,11 +86,11 @@ ${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolu
 /* The return control can wrap a kept question onto another line. Keep the settings' scroll edge
    above the measured dock so the last action is reachable without clearing the question. */
 ${STAGE} .tab-workspace:is([data-exclusive="settings"],[data-exclusive="project-settings"])>.tab-workspace-exclusive{--foot:var(--dock-h)}
-${STAGE} ${SHEET_BODY}>*{border-radius:0;background:none}
+${STAGE} ${SHEET_BODY}>*{border-radius:0;background:none;mask-image:${FADE}}
 ${SETTINGS}{background:none}
-${STAGE} ${FOOT}>*{bottom:calc(var(--foot) - 4px);block-size:auto;mask-image:${FADE}}
+${STAGE} ${FOOT}>*{bottom:var(--foot);block-size:auto}
 ${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{mask-image:none}
-/* Split: one hairline stands between two pages, going out at both its ends. The strips at the top stand
+/* Split: space parts two pages, and one short line half way along it, which is also what one takes hold of. The strips at the top stand
    in the top strip itself, each over its own page and clear of the keys at the two ends; what they leave empty still drags the window. */
 ${STAGE}[data-split]{z-index:31;pointer-events:none}
 ${STAGE} .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{margin-top:calc(var(--desktop-titlebar-height)*-1)}
@@ -102,19 +102,19 @@ ${PANE}:is([data-at-top],${EXPANDED})>.tab-strip{height:var(--desktop-titlebar-h
 /* A tab's icon stands over the first words of its own page: 12px in, its own padding, and the scroller's 2px. */
 ${PANE}[data-at-top]:not([data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:10px}
 ${PANE}:is([data-at-top][data-at-start],${EXPANDED})>.tab-strip{padding-inline-start:max(10px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
-${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:max(0px,calc(var(--strip-layout,53px) - var(--stage-end)))}
-${STAGE} .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:var(--desktop-titlebar-height) calc(50% - .5px) 0;width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none;mask-image:linear-gradient(transparent,#000 40px,#000 calc(100% - 40px),transparent)}
-${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) 0;mask-image:linear-gradient(90deg,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
-${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"]>.tab-sash{height:calc(100% - var(--foot) + 4px)}
-${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:4px;height:44px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
-${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:44px;height:4px}
+${PANE}:is([data-at-top][data-at-end],${EXPANDED})>.tab-strip{padding-inline-end:var(--strip-layout,53px)}
+${STAGE} .tab-workspace[data-split] .tab-sash::before{content:"";position:absolute;inset:calc(50% - 28px) calc(50% - .5px);width:auto;height:auto;border:0;border-radius:0;background:var(--line);opacity:1;transform:none}
+${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash::before{inset:calc(50% - .5px) calc(50% - 28px)}
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-split[data-direction="row"]>.tab-sash{height:calc(100% - var(--foot))}
+${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:3px;height:56px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
+${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:56px;height:3px}
 ${STAGE} .tab-workspace[data-split] .tab-sash-handle>svg{display:none}
 ${STAGE} .tab-workspace[data-split] .tab-sash:is(:hover,:focus-visible,.is-dragging)>.tab-sash-handle{opacity:1}
 ${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{background:var(--accent)}
 .tab-menu-hint{margin:0;padding:6px 12px 8px;color:var(--muted);font-size:12px}
 
 /* The directory: words on the same ground as the page beside it, with nothing between the two; it goes out at the bar as the page does. */
-${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:calc(var(--foot) - 4px);background:none}
+${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:var(--foot);background:none}
 ${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;mask-image:${FADE}}
 @media not (forced-colors:active){${PAGE} .workbench-directory>*{scrollbar-width:none}}
 ${PAGE} .workbench-directory>[hidden]{display:none}
@@ -163,15 +163,13 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
   @keyframes directory-line{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
 }
 
-/* The lowest open block of the right column stands on the bar: its line goes out with its words. */
+/* The right column is the one thing that floats: whole cards from the top of the window to the bar, a tone up in the dark. What scrolls
+   in a card goes out over the padding at its foot; a writing field or a plugin's own view keeps its foot whole. */
 @media (min-width:761px){
-  ${PAGE} .mw-side-column>.mw-side-block:nth-last-child(1 of :not([hidden])):not([data-folded]){
-    position:relative;isolation:isolate;overflow:visible;
-    &::before{content:"";position:absolute;z-index:-1;pointer-events:none;inset:auto calc(var(--frame-gap)*-1) -24px;height:64px;background:var(--page);mask-image:linear-gradient(transparent,rgb(0 0 0/.05) 8px,rgb(0 0 0/.2) 16px,rgb(0 0 0/.5) 24px,rgb(0 0 0/.82) 32px,#000 40px)}
-    /* A field kept at its foot stays whole. */
-    & >.mw-side-block__body:not(:has(textarea,[contenteditable])){mask-image:${FADE}}
-  }
+  html body[data-side-open=true].immersive-workbench:not(.arrival-page,[data-assistant-max]) .workbench-header.immersive-titlebar{margin-right:calc(var(--stage-end) - var(--frame-gap))}
+  ${PAGE} .mw-side-column>.mw-side-block>.mw-side-block__body:not(:has(textarea,[contenteditable],iframe)){mask-image:linear-gradient(#000 calc(100% - 20px),transparent)}
 }
+${PAGE} .mw-side-column>.mw-side-block{--paper:var(--popover)}
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
 ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
 ${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-events:auto}

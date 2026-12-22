@@ -380,7 +380,7 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
    只有右侧栏的一块块是浮卡：四边细线、浅影，停在底栏上方，渐变不盖到它。 */
 :root{--fade:72px;--veil:linear-gradient(transparent,color-mix(in srgb,var(--paper) 18%,transparent) 14px,color-mix(in srgb,var(--paper) 62%,transparent) 36px,color-mix(in srgb,var(--paper) 92%,transparent) 58px,var(--paper) var(--fade));--up:var(--paper)}
 :root.dark{--up:color-mix(in srgb,var(--ink) 3.5%,var(--paper))}
-:root[data-edge=flat]{
+:root:is([data-edge=flat],[data-edge=short]){
   --bg:var(--paper);
   & .app,& .app.dside{--bg:var(--paper)}
   & .app .main .pn .paper>.ct,& .app .main .pn .paper.dside>.ct,& .app .main:is(.h,.v) .pn.foc .paper>.ct{background:none;box-shadow:none;border-radius:0}
@@ -403,6 +403,20 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
   & .app.phone .main{margin:0}& .app.phone .strip{margin-inline:0}
   /* 引导本来就是一整张，直接铺满 */
   & .app.bare{--ftb:0px}& .app.bare .strip{height:0}& .app.bare .win::after{content:none}& .app.bare .main .pn .paper>.ct{margin:0;border-radius:0}& .app.bare .main .pn .paper>.ct>.sc{padding-bottom:40px}
+}
+
+/* ==== 第七版外壳 · 定稿（用户 2026-12-21，决定 110） ====
+   在「右侧浮卡」上改三处：两页之间只有中段一小截 56px 的短线，它也是调大小的把手；右侧栏从窗口顶上开始，是整张的浮卡，内容在卡里淡掉；
+   当前页签是一块浅底。整个窗口一片底，没有外框，目录没有灰底。 */
+:root[data-edge=short]{
+  --cut:56px;
+  & .strip .tab.cur{background:var(--hov);box-shadow:none}& .pn:not(.foc) .strip .tab.cur{background:none}
+  & .main.v .pn.foc:last-child .strip .tab.cur{background:var(--hov);box-shadow:none}
+  & .app:not(.phone) .main.h .dv{width:20px;margin:0 -20px 0 0;z-index:3}& .app:not(.phone) .main.h .dv+.pn{margin-left:20px}
+  & .dv::before{content:"";position:absolute;left:50%;top:50%;width:1px;height:var(--cut);margin:calc(var(--cut)/-2) 0 0 -.5px;background:var(--line);transition:opacity .16s}& .dv:hover::before{opacity:0}
+  & .dv::after{left:50%;top:50%;width:3px;height:var(--cut);margin:calc(var(--cut)/-2) 0 0 -1.5px}
+  & .main.v .dv::before{width:var(--cut);height:1px;margin:-.5px 0 0 calc(var(--cut)/-2)}& .main.v .dv::after{width:var(--cut);height:3px;margin:-1.5px 0 0 calc(var(--cut)/-2)}
+  & .app:not(.phone) .side{padding-top:var(--gap)}& .app.sd:not(.phone) .lay{transform:translateX(calc(-1*var(--sw) - 10px))}& .app:not(.phone) .side .fc:not(:has(textarea,input,.fcft,.im-editor))>.sc:last-child{mask-image:linear-gradient(#000 calc(100% - 20px),transparent)}
 }
 
 /* ==== 第五版外壳 · 建议稿（2026-12-21 第三轮） ====

@@ -370,8 +370,8 @@ export const SETTINGS_DOCUMENT_STYLES = `
   .mw-settings-section[hidden] { display: none; }
   .mw-settings-section__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; margin: 0 0 8px; }
   .mw-settings-section__head > h2 { min-width: 0; margin: 0; color: var(--ink); font-size: 15px; font-weight: var(--weight-title, 600); line-height: 1.4; letter-spacing: -.01em; }
-  /* One card per section; the last hairline inside it is tucked under the card's own edge. The last thing shown, that is: a message
-     kept hidden at the end of the card (an error that has not happened) or a template is not it. The rule weighs what
+  /* The last hairline of a group is tucked out of sight. The last thing shown, that is: a message
+     kept hidden at the end of the group (an error that has not happened) or a template is not it. The rule weighs what
      a plain last-child rule weighed, so a page's own margin on its last block still wins as it did. */
   /* A group is its rows: the title, the space and the hairlines between rows hold it (decision 110 ⑥). The side padding is the focus ring's room. */
   .mw-settings-section__rows { min-width: 0; margin-inline: -4px; padding: 0 4px; overflow: hidden; }
@@ -390,8 +390,8 @@ export const SETTINGS_DOCUMENT_STYLES = `
   .mw-setting-row[aria-disabled="true"] .mw-setting-row__copy > strong { color: var(--muted); }
   /* A row that opens a choice in place: while open the row keeps no line, the opened part closes the pair. */
   .mw-setting-fold { min-width: 0; }
-  .mw-setting-fold > summary { list-style: none; cursor: pointer; border-radius: 8px; transition: background-color var(--dur-hover, 130ms) var(--ease-quint); }
-  .mw-setting-fold > summary:hover { background: var(--nav-hover); margin-inline: -8px; padding-inline: 8px; }
+  .mw-setting-fold > summary { list-style: none; cursor: pointer; transition: background-color var(--dur-hover, 130ms) var(--ease-quint); }
+  .mw-setting-fold > summary:hover { background: var(--nav-hover); margin-inline: -4px; padding-inline: 4px; border-radius: 8px; border-bottom-color: transparent; }
   .mw-setting-fold > summary::-webkit-details-marker { display: none; }
   .mw-setting-fold > summary:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   .mw-setting-fold[open] > summary { border-bottom-color: transparent; }

@@ -23,7 +23,7 @@ export const CODING_STYLES = `
 .coding-layout { display:grid; grid-template-columns:240px minmax(0,1fr); height:100%; min-height:0; }
 .coding-layout .coding-stage { min-width:0; }
 .coding-directory-back { display:none; }
-.coding-directory { height:100%; min-height:0; }
+.coding-directory { box-sizing:border-box; height:100%; min-height:0; padding-top:8px; }
 .coding-directory .mw-dir__body { min-height:0; }
 [data-coding-workbench]:not([data-coding-detail=true]) :is(.coding-dialogue,.coding-tools) { display:none; }
 [data-coding-detail=true] .coding-start { display:none; }
@@ -459,8 +459,6 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 
 .coding-start { display:grid; place-items:center; min-height:0; height:100%; padding:24px; }
 .coding-start-hero { display:grid; justify-items:center; gap:12px; max-width:420px; text-align:center; animation:craft-rise var(--dur-move) var(--ease-quint); }
-.coding-start-mark { display:grid; place-items:center; width:44px; height:44px; border-radius:12px; background:var(--rail); color:var(--ink); }
-.coding-start-mark svg { width:20px; height:20px; stroke-width: 1.6; }
 .coding-start-hero h2 { margin:8px 0 0; font-size:24px; font-weight:500; color:var(--ink); }
 .coding-start-hero p { margin:0 0 8px; color:var(--muted); font-size:13px; line-height:1.6; }
 .coding-start-hero small { color:var(--faint); font-size:12px; }

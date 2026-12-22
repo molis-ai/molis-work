@@ -24,7 +24,7 @@ export function installNudge(page: TodoPage): void {
     letters.set(person.key, letter);
     page.openSide("nudge", { title: uiText.text("todo.nudge.title"), back: `[data-todo-nudge="${CSS.escape(person.key)}"]` }, (body, signal) => {
       const follows: [string, string][] = [[inDays(today, 1), "todo.nudge.follow-tomorrow"], [inDays(today, 2), "todo.nudge.follow-two-days"], [inDays(today, 7), "todo.nudge.follow-week"], ["", "todo.nudge.follow-never"]];
-      const follow = renderSelect({ size: "sm", attrs: { "data-nudge-follow": true, "aria-label": uiText.text("todo.nudge.follow-label") }, optionsHtml: follows.map(([day, key]) =>
+      const follow = renderSelect({ size: "sm", attrs: { "data-nudge-follow": true }, optionsHtml: follows.map(([day, key]) =>
         `<option value="${day}"${day === letter.follow ? " selected" : ""}>${escapeHtml(day ? uiText.text(key, { date: dateArg(day, "month-day") }) : uiText.text(key))}</option>`).join("") });
       body.innerHTML = `<div class="todo-nudge-to"><span data-nudge-who></span><span data-nudge-known>${escapeHtml(letter.address)}</span>${
           renderButton({ label: uiText.text("todo.nudge.change-address"), variant: "link", size: "sm", attrs: { "data-nudge-change": true } })}${renderInput({ type: "email", size: "sm", value: letter.address, attrs: { "data-nudge-address": true, spellcheck: "false",
@@ -41,7 +41,7 @@ export function installNudge(page: TodoPage): void {
         <div class="todo-side-acts">${renderButton({ label: uiText.text("todo.nudge.copy"), attrs: { "data-nudge-copy": true } })}${
           renderButton({ label: uiText.text("todo.nudge.sent"), variant: "secondary", attrs: { "data-nudge-sent": true } })}${
           renderButton({ label: uiText.text("todo.nudge.later"), variant: "ghost", attrs: { "data-nudge-later": true } })}</div>
-        <p class="todo-nudge-after">${escapeHtml(uiText.text("todo.nudge.follow-before"))}${follow}${escapeHtml(uiText.text("todo.nudge.follow-after"))}</p>`;
+        <label class="todo-nudge-after"><span>${escapeHtml(uiText.text("todo.nudge.follow-label"))}</span>${follow}</label>`;
       const $ = <T extends HTMLElement = HTMLElement>(selector: string) => body.querySelector<T>(selector)!;
       const subject = $<HTMLInputElement>("[data-nudge-subject]"), area = $<HTMLTextAreaElement>("[data-nudge-text]"), address = $<HTMLInputElement>("[data-nudge-address]");
       const copy = $<HTMLButtonElement>("[data-nudge-copy]"), sent = $<HTMLButtonElement>("[data-nudge-sent]"), note = $("[data-nudge-note]"), error = $("[data-nudge-error]");

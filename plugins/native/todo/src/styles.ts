@@ -79,10 +79,12 @@ export const TODO_STYLES = `
   .todo-person-who > strong { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
   .todo-person-nudged { text-align: right; text-wrap: balance; }
   .todo-person-facts { display: flex; flex-wrap: wrap; min-width: 0; font-variant-numeric: tabular-nums; }
-  .todo-person-facts > span + span::before { content: "·"; margin: 0 5px; }
+  .todo-person-facts > span { white-space: nowrap; }
+  .todo-person-facts > span:not(:last-child)::after { content: "·"; margin: 0 5px; }
   .todo-days { grid-column: 4; min-width: 5em; color: var(--ink-soft); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-  .todo-repeat { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; max-width: 18em; padding: 0 6px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .todo-repeat { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; max-width: 24em; padding: 0 6px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
   .todo-repeat > svg { width: 12px; height: 12px; flex: none; }
+  .todo-repeat > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .todo-repeat:is(:hover, :focus-visible) { background: var(--nav-hover); color: var(--ink); }
   .todo-repeat:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
 
@@ -135,10 +137,10 @@ export const TODO_STYLES = `
     body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] { > .plugin-stage-list { margin-right: 0; visibility: hidden; } > .plugin-stage-workspace { right: 0; visibility: hidden; } > .todo-side { inset: 0; width: auto; max-height: none; border-radius: 0; box-shadow: none; } }
   }
 
-  .todo-section-head { display: flex; align-items: baseline; gap: 8px; min-height: 28px; margin-top: 26px; color: var(--muted); font-size: 13px; }
+  .todo-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-height: 28px; margin-top: 26px; color: var(--muted); font-size: 13px; }
   .todo-section-head:first-child { margin-top: 6px; }
-  .todo-section-head > strong { font-weight: 400; color: var(--ink-soft); }
-  .todo-section-hint { margin-left: auto; font-size: 12px; text-align: right; }
+  .todo-section-head > strong { font-weight: 400; color: var(--ink-soft); white-space: nowrap; }
+  .todo-section-hint { margin-left: auto; font-size: 12px; }
   .todo-closed-fold { align-items: center; width: fit-content; min-height: 32px; padding: 0 8px 0 4px; border: 0; border-radius: var(--r-control); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
   .todo-closed-fold > svg { width: 12px; height: 12px; transition: transform var(--dur-move) var(--ease-quint); }
   .todo-closed-fold[aria-expanded="true"] > svg { transform: rotate(90deg); }
@@ -148,12 +150,12 @@ export const TODO_STYLES = `
   .todo-entry:not(:has(> .todo-days)) > .todo-meta { grid-column: 3 / -1; }
   /* Where there is room at the left, the pick box and the tick hang outside the column, so every name starts where the headings do. */
   @container plugin-stage (min-width: 1040px) {
-    .todo-row { margin-left: -62px; }
+    .todo-row { width: auto; margin-inline: -66px -8px; }
     .todo-closed-fold { margin-left: -20px; }
   }
   .todo-row { display: grid; grid-template-columns: 22px 28px minmax(0, 1fr); align-items: center; column-gap: 2px; min-width: 0; border-radius: var(--r-row, 8px); cursor: pointer; }
-  .todo-row { position: relative; }
-  .todo-row + .todo-row::before { content: ""; position: absolute; top: 0; left: 62px; right: 0; height: 1px; background: var(--line); }
+  .todo-row { position: relative; box-sizing: border-box; padding: 0; }
+  .todo-row + .todo-row::before { content: ""; position: absolute; top: 0; left: 62px; right: 8px; height: 1px; background: var(--line); }
   .todo-row:hover { background: var(--nav-hover); }
   .todo-row:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
   .todo-row.is-current { background: var(--nav-active); }
@@ -165,7 +167,7 @@ export const TODO_STYLES = `
   .todo-done.is-done { color: var(--tone-done, var(--ink)); }
   .todo-done:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
   /* The tick answers the press once; a redrawn done row does not play it again. */
-  body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { display: grid; grid-template-columns: minmax(8em, 1fr) auto fit-content(46%) auto; align-items: center; gap: 2px 16px; width: auto; min-width: 0; height: auto; min-height: 44px; padding: 7px 0 7px 8px; text-align: left; }
+  body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { display: grid; grid-template-columns: minmax(8em, 1fr) auto fit-content(46%) auto; align-items: center; gap: 2px 16px; width: auto; min-width: 0; height: auto; min-height: 44px; padding: 7px 8px; text-align: left; }
   .todo-title { grid-column: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; color: var(--ink); }
   .todo-trail:empty { display: none; }
   .todo-meta { grid-column: 3; display: flex; justify-content: flex-end; gap: 2px 12px; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; }

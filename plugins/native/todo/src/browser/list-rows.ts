@@ -147,12 +147,13 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
   }
   const days = byPerson(page, item) ? daysWaited(page, item.waiting?.since ?? null) : null;
   if (item.repeat && !closed) {
-    const repeat = make("button", "todo-repeat", recurrenceText(item.repeat.rule));
+    const repeat = make("button", "todo-repeat");
     repeat.type = "button";
     repeat.tabIndex = -1;
     repeat.title = uiText.text("todo.repeat.change");
     repeat.dataset.todoRepeatOpen = item.id;
-    repeat.insertAdjacentHTML("afterbegin", iconSvg("refresh"));
+    repeat.innerHTML = iconSvg("refresh");
+    repeat.append(make("span", "", recurrenceText(item.repeat.rule)));
     trail.prepend(repeat);
   }
   entry.append(title, trail, line);

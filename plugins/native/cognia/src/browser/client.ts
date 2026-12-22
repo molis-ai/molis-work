@@ -215,7 +215,6 @@ function installActions(page: CogniaPage): void {
   const { root } = page, { signal } = page.host.scope, search = q<HTMLTextAreaElement>(page, "[data-cognia-search]");
   root.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("[data-selection-clear]")) { page.picks.clear(); page.paintPicks(); return; }
     const element = target?.closest<HTMLElement>("[data-cognia-action]");
     if (!target?.closest("[data-cognia-synthesis]") && !element?.matches("[data-cognia-action^=synthesize]")) closeSynthesis(page);
     if (element) void press(page, element);

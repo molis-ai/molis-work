@@ -113,7 +113,13 @@ function paintBar(page: CogniaPage, rows: readonly HTMLElement[]): void {
 
 export function bindRows(page: CogniaPage, open: (id: string) => void): void {
   page.paintPicks = bindListboxSelection(q(page, "[data-cognia-rows]"), {
-    signal: page.host.scope.signal, selected: page.picks, keyOf: row => row.dataset.cogniaId ?? "", checkbox: "[data-cognia-select]", open, onChange: rows => paintBar(page, rows),
+    signal: page.host.scope.signal,
+    selected: page.picks,
+    keyOf: row => row.dataset.cogniaId ?? "",
+    checkbox: "[data-cognia-select]",
+    bar: q(page, "[data-selection-bar]"),
+    open,
+    onChange: rows => paintBar(page, rows),
   });
 }
 

@@ -93,3 +93,122 @@ test("Cognia reader URL-encodes revision query values and localizes assistant su
   const context = JSON.parse(attrs["data-assistant-context"] ?? "{}") as { plugin_id?: string; surface_title?: string };
   assert.deepEqual(context, { plugin_id: "cognia-id", surface_title: "Localized Cognia Surface" });
 });
+
+test("P2-7b: Cognia selection bar Escape and clear button clear picks and restore focus to the first picked row", () => {
+  class FakeEl extends EventTarget {
+    hidden = false;
+    disabled = false;
+    title = "";
+    textContent = "";
+    innerHTML = "";
+    isConnected = true;
+    focused = 0;
+    dataset: Record<string, string> = {};
+    private attrs = new Map<string, string>();
+    private children: FakeEl[] = [];
+    parent: FakeEl | null = null;
+    constructor(readonly kind: string, readonly selectors: readonly string[] = []) { super(); }
+    append(...kids: FakeEl[]) {
+      for (const kid of kids) { kid.parent = this; this.children.push(kid); }
+    }
+    focus() { this.focused += 1; }
+    matches(selector: string) {
+      return selector.split(",").some(part => this.selectors.includes(part.trim()));
+    }
+    closest(selector: string): FakeEl | null {
+      for (let cur: FakeEl | null = this; cur; cur = cur.parent) {
+        if (cur.matches(selector)) return cur;
+      }
+      return null;
+    }
+    contains(node: FakeEl | null): boolean {
+      for (let cur = node; cur; cur = cur.parent) if (cur === this) return true;
+      return false;
+    }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); }
+    toggleAttribute(name: string, force?: boolean) {
+      const next = force === undefined ? !this.attrs.has(name) : force;
+      if (next) this.attrs.set(name, ""); else this.attrs.delete(name);
+      return next;
+    }
+    querySelector(selector: string): FakeEl | null {
+      return this.querySelectorAll(selector)[0] ?? null;
+    }
+    querySelectorAll(selector: string): FakeEl[] {
+      const found: FakeEl[] = [];
+      const walk = (list: FakeEl[]) => {
+        for (const kid of list) {
+          if (kid.matches(selector)) found.push(kid);
+          walk(kid.children);
+        }
+      };
+      walk(this.children);
+      return found;
+    }
+  }
+
+  const list = pageModule<{
+    bindRows: (page: Record<string, unknown>, open: (id: string) => void) => void;
+  }>('export { bindRows } from "./list.ts";', { Element: FakeEl, navigator: { platform: "MacIntel" } });
+
+  const root = new FakeEl("root");
+  const directory = new FakeEl("directory", ["[data-cognia=directory]"]);
+  const rowsEl = new FakeEl("rows", ["[data-cognia-rows]", '[role="listbox"]']);
+  const bar = new FakeEl("bar", ["[data-selection-bar]"]);
+  bar.hidden = true;
+  const countEl = new FakeEl("count", ["[data-selection-count]"]);
+  const synthBtn = new FakeEl("synth", ["[data-cognia-action=synthesize]"]);
+  const clearBtn = new FakeEl("clear", ["[data-selection-clear]"]);
+  bar.append(countEl, synthBtn, clearBtn);
+
+  const row1 = new FakeEl("row1", ['[role="option"]']);
+  row1.dataset.cogniaId = "m1";
+  const row2 = new FakeEl("row2", ['[role="option"]']);
+  row2.dataset.cogniaId = "m2";
+  rowsEl.append(row1, row2);
+  root.append(directory, rowsEl, bar);
+
+  const scopeController = new AbortController();
+  const page = {
+    root,
+    host: { scope: { signal: scopeController.signal } },
+    picks: new Set<string>(),
+    paintPicks: () => {},
+    state: {
+      materials: [
+        { id: "m1", role: "document" },
+        { id: "m2", role: "document" },
+      ],
+    },
+  };
+
+  list.bindRows(page, () => {});
+
+  // 1. Escape inside [data-selection-bar] clears selection and returns focus to the first picked row.
+  page.picks.add("m2");
+  page.paintPicks();
+  assert.equal(bar.hidden, false);
+  const esc = Object.assign(new Event("keydown", { cancelable: true }), {
+    key: "Escape", isComposing: false, keyCode: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false,
+  });
+  Object.defineProperty(esc, "target", { value: clearBtn });
+  bar.dispatchEvent(esc);
+  assert.equal(esc.defaultPrevented, true, "Escape in selection bar is handled by bindListboxSelection");
+  assert.equal(page.picks.size, 0);
+  assert.equal(bar.hidden, true);
+  assert.equal(row2.focused, 1, "Escape returns focus to the first previously picked row");
+
+  // 2. Clicking [data-selection-clear] inside [data-selection-bar] clears selection and restores focus to row1.
+  page.picks.add("m1");
+  page.paintPicks();
+  assert.equal(bar.hidden, false);
+  const click = Object.assign(new Event("click", { cancelable: true }), { button: 0 });
+  Object.defineProperty(click, "target", { value: clearBtn });
+  bar.dispatchEvent(click);
+  assert.equal(click.defaultPrevented, true, "clear button click is handled by bindListboxSelection");
+  assert.equal(page.picks.size, 0);
+  assert.equal(bar.hidden, true);
+  assert.equal(row1.focused, 1, "clear button returns focus to the first previously picked row");
+  scopeController.abort();
+});

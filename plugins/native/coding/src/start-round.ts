@@ -1,6 +1,6 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { recordDigestUsage } from "./session-window.js";
-import { type CodingRound, saveRound, withRound, readRound, roundTask } from "./rounds.js";
+import { type CodingRound, saveRound, saveStart, readStart, withRound, readRound, roundTask } from "./rounds.js";
 import { tellSessionChanged, nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions, type MemoryLearningOwnedSource } from "@molis-ai/molis-work-contracts/services/memory";
@@ -90,7 +90,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
         // A call refused after its Run was accepted has that Run's result recorded, and nothing set off in its name: the loop that
         // would start the next round is not asked for here (§12.10).
-        if (round.receipted) a.waits.wakeLoop(api, execution, session.runtime_id);
+        if (round.receipted) a.waits.roundOver(api, execution, session.runtime_id);
       }
       if (round.receipted && view.phase === "completed") {
         const beforeWrite = codingJobWrite(control);
@@ -427,14 +427,14 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     saveRound(context.services!.storage!, run.ref, { ...receipt,
       ...(history === "digest" && digest ? { digest: { account: digest.account, truncated: digest.truncated, by: digest.source, rounds: digest.rounds } } : {}),
       ...(writers ? { writers } : {}), ...(tree ? { in_worktree: true as const } : {}) });
-    context.services!.storage!.set(`last-start:${record.session_id}`, JSON.stringify({ intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
+    saveStart(context.services!.storage!, run.ref, { intent: body.intent === "parallel" ? "execute" : body.intent, provider_id: body.provider_id, model_id: body.model_id,
       ...(effort ? { reasoning_effort: effort } : {}),
       workspace_id: body.workspace_id, ...(tree ? { worktree_id: tree.worktree_id } : {}),
       ...(chosenSkills.length ? { skills: chosenSkills } : {}),
       ...(chosenMcpTools.length ? { mcp_tools: chosenMcpTools } : {}),
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
-      ...savedOrigin, origin_run_id: run.ref.run_id }));
+      ...savedOrigin, origin_run_id: run.ref.run_id });
     receipted = true;
     return { run, history, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}), ...(historyReason ? { history_reason: historyReason } : {}),
       ...(digest ? { digest: { source: digest.source, truncated: digest.truncated, ...(digest.usage ? { usage: digest.usage } : {}), ...(digest.problem ? { problem: digest.problem } : {}) } } : {}) };
@@ -446,13 +446,13 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
 
 /**
  * The next round after the person answered a round parked at a restart (BL-156): started the way the parked round was
- * (`last-start:<session>`) by the one who answered (the caller, as the Host knows it from the call). The round
+ * (`round-start:<run>`) by the one who answered (the caller, as the Host knows it from the call). The round
  * must identify the accepted answer in the queue. A session still being recovered is read once and tried once more.
  */
 export const roundAfterParkedAnswer = async (a: CodingActivation, record: CodingSessionRecord, session: { runtime_id: string; session_id: string },
   runId: string, pendingId: string, api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite): Promise<{ started: true; run_id: string } | { started: false; reason: string }> => {
-  const saved = (() => { try { return JSON.parse(a.context.services?.storage?.get(`last-start:${record.session_id}`) ?? "null") as Record<string, unknown> | null; } catch { return null; } })();
-  if (!saved || saved.origin_run_id !== runId) return { started: false, reason: codingText("coding.server.start-unknown") };
+  const saved = readStart(a.context.services?.storage, { session_id: session.session_id, run_id: runId });
+  if (!saved) return { started: false, reason: codingText("coding.server.start-unknown") };
   // controlRun returns no answer id. Read the accepted input afresh, including on a busy retry.
   // Under the session lock the Host requires this exact answer and carries the other queued supplements too.
   const start = async () => {

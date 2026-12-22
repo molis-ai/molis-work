@@ -115,7 +115,7 @@ test("a complete control passes the published schema and the handler does not fa
   for (const kind of ["stop", "pause", "resume"] as const) {
     const input = { ...base, kind };
     assertActionInput(schema, input);
-    assert.deepEqual(await runControl(input, async () => []), { kind });
+    assert.deepEqual(await runControl(input, async () => []), kind === "stop" ? { kind, reply_only: true } : { kind }, "a stop ends the reply, not the sub-tasks it left going");
     assertActionInput(schema, control.toInput(request({ kind, run_id: "run-1" })));
   }
 });

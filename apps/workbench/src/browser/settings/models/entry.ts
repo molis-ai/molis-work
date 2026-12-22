@@ -226,7 +226,7 @@ function bindVoiceService(root: HTMLElement) {
     note.hidden = !gone;
     // The choice that no longer holds is named by neither row, so that this Mac can be picked in its place.
     const lost = gone ? [Object.assign(new Option(readText("workbench.settings-models.voice-none"), "lost", true, true), { disabled: true })] : [];
-    choice.replaceChildren(...lost, new Option(readText(device ? "workbench.settings-models.voice-device" : "workbench.settings-models.voice-none"), ""),
+    choice.replaceChildren(...lost, new Option(readText(device ? "common.voice.this-computer" : "workbench.settings-models.voice-none"), ""),
       ...services.map((service, index) => new Option(service.title, String(index))));
     const at = chosen ? services.findIndex((service) => service.provider_id === chosen.provider_id && service.model_id === chosen.model_id) : -1;
     choice.value = gone ? "lost" : at < 0 ? "" : String(at);

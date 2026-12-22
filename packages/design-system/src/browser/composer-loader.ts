@@ -163,10 +163,13 @@ window.molisPicture ??= (opener, picture) => { void load().then(() => globalThis
 // Dictation into a field that is not the shared input (120-2): the strip is part of the composer's program too. A plugin's frame has its
 // own `molisDictate`, which asks this document for the strip.
 window.molisVoiceStrip ??= field => load().then(() => globalThis.molisVoiceStripProgram?.(field) ?? null, () => { field.done(); return null; });
-window.molisDictate ??= field => {
-  if (field.disabled || field.readOnly) return;
-  const life = new AbortController(), { draft, insert } = voiceField(field, life.signal);
-  void window.molisVoiceStrip?.({ draft, insert, done: () => life.abort(), place: () => field.isConnected ? field.getBoundingClientRect() : null });
+window.molisDictate ??= (field, { signal } = {}) => {
+  if (field.disabled || field.readOnly || signal?.aborted) return;
+  const life = new AbortController(), done = () => life.abort(), { mark, insert } = voiceField(field, life.signal, done);
+  signal?.addEventListener("abort", done, { once: true, signal: life.signal });
+  void window.molisVoiceStrip?.({ mark, insert, done, place: () => field.getBoundingClientRect() }).then(strip => {
+    if (life.signal.aborted) strip?.close(); else life.signal.addEventListener("abort", () => strip?.close(), { once: true });
+  });
 };
 // A picture drawn as `[data-mw-picture]` (a file preview's) opens larger by the same dialog, named by its image's text.
 document.addEventListener("click", (event) => {

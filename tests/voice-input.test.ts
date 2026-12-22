@@ -6,11 +6,12 @@ import { VoiceInput, voiceErrors, type VoiceChoice, type VoiceHelperPort, type V
 type Answer = (params: Record<string, unknown>) => unknown;
 
 /** A helper that answers from a table and remembers what it was asked; `event` is what the real one would say by itself. */
-function fakeHelper(answers: Record<string, Answer> = {}, options: { problem?: "unsupported" | "missing"; recognizes?: boolean } = {}) {
+function fakeHelper(answers: Record<string, Answer> = {}, options: { problem?: "unsupported" | "missing"; recognizes?: boolean; ready?: boolean } = {}) {
   const asked: string[] = [], listeners = new Set<(event: never) => void>();
   const helper = {
     problemBefore: () => options.problem ?? null,
     recognizes: () => options.recognizes ?? true,
+    get ready() { return options.ready ?? true; },
     on: (listener: (event: never) => void) => { listeners.add(listener); return () => listeners.delete(listener); },
     call: async (op: string, params: Record<string, unknown> = {}) => { asked.push(op); return await answers[op]?.(params) ?? {}; },
   } as unknown as VoiceHelperPort;
@@ -130,4 +131,33 @@ test("a microphone that is refused names the permission, and silence is not kept
   const nothing = await silent.until("failed");
   assert.equal(nothing.error.code, "voice.nothing_heard");
   assert.equal(nothing.retry, false);
+});
+
+test("letting go while the microphone opens ends it, and the next dictation is left alone", async () => {
+  const opened = Promise.withResolvers<unknown>(), f = fakeHelper({ start: () => opened.promise }), page = dictate(f.helper);
+  page.dictation.start("en");
+  await new Promise(setImmediate);
+  page.dictation.cancel();
+  page.dictation.start("en");
+  opened.resolve({});
+  await page.until("recording"); await new Promise(setImmediate);
+  assert.deepEqual(f.asked, ["prepare", "start", "discard", "prepare", "start"], "one discard, before the next recording");
+});
+
+test("a microphone that goes away while it is only opening ends the recording like one that goes away later", async () => {
+  const opened = Promise.withResolvers<unknown>(), f = fakeHelper({ start: () => opened.promise, recognize: () => ({ text: "half a word" }) }), page = dictate(f.helper);
+  page.dictation.start("en");
+  await new Promise(setImmediate);
+  f.event({ event: "interrupted" });
+  opened.resolve({});
+  assert.equal((await page.until("text")).text, "half a word");
+});
+
+test("a helper that is gone is not started again to be told to let go", async () => {
+  const f = fakeHelper({}, { ready: false }), page = dictate(f.helper);
+  page.dictation.start("en");
+  await page.until("recording");
+  f.event({ event: "closed", unexpected: true });
+  assert.equal((await page.until("failed")).error.code, "voice.recorder_failed");
+  assert.equal(f.asked.includes("discard"), false);
 });

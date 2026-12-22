@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import type { SearchHit, SearchQueryRequest, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-export { voiceField } from "./voice-field.js";
+export { voiceField, type VoiceField } from "./voice-field.js";
 export { captureTransferSnapshot, readTransferSource, pressLook, rememberPresses, type TransferPress, type TransferSource } from "./transfer-snapshot.js";
 
 /** Apply the new look immediately and fade the previous page colour over the live page. */

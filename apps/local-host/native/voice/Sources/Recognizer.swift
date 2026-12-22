@@ -32,9 +32,13 @@ enum Recognizer {
         let inputs = try recording.map { AnalyzerInput(buffer: try converted($0, to: format)) }
         let heard = Task { try await module.results.reduce(into: "") { text, result in if result.isFinal { text += String(result.text.characters) } } }
         do {
-            let last = try await analyzer.analyzeSequence(AsyncStream { stream in for input in inputs { stream.yield(input) }; stream.finish() })
-            if let last { try await analyzer.finalizeAndFinish(through: last) } else { await analyzer.cancelAndFinishNow() }
-            return spaced(try await heard.value)
+            // The person let go: the recognizer stops at once and lets its share of the recording go too.
+            return try await withTaskCancellationHandler {
+                let last = try await analyzer.analyzeSequence(AsyncStream { stream in for input in inputs { stream.yield(input) }; stream.finish() })
+                try Task.checkCancellation()
+                if let last { try await analyzer.finalizeAndFinish(through: last) } else { await analyzer.cancelAndFinishNow() }
+                return spaced(try await heard.value)
+            } onCancel: { Task { await analyzer.cancelAndFinishNow() } }
         } catch {
             heard.cancel()
             await analyzer.cancelAndFinishNow()

@@ -1,10 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import type { VoiceAvailability, VoicePermission, VoiceRoute, VoiceServerMessage } from "@molis-ai/molis-work-contracts/services/voice";
+import type { VoiceAvailability, VoiceRoute, VoiceServerMessage } from "@molis-ai/molis-work-contracts/services/voice";
 import { voiceError, voiceProblem } from "./voice-errors.js";
 import type { VoiceHelperEvent, VoiceHelperPort } from "./voice-helper.js";
 
-/** The transcription service the person chose, as the Host reaches it. Each send asks again whether the choice still stands. */
+/** The transcription service the person chose, as the Host reaches it. Each send asks again whether that same choice still stands. */
 export interface VoiceTranscriptionService {
   readonly title: string;
   readonly host: string;
@@ -26,7 +26,7 @@ export interface VoiceDictation {
   retry(): void;
   /** Lets the recording go, whatever is under way. */
   cancel(): void;
-  openSettings(permission: VoicePermission): void;
+  openSettings(): void;
 }
 
 /** The recording comes over in pieces of this size. */
@@ -41,6 +41,8 @@ type Take = {
   /** Ends whatever is waited for: the person let go, or the page went. */
   readonly ended: AbortController;
   phase: "preparing" | "recording" | "transcribing" | "kept";
+  /** The microphone went away before the helper's answer that it had started. */
+  interrupted?: true;
   readonly tell: (progress: VoiceProgress) => void;
 };
 
@@ -83,7 +85,7 @@ export class VoiceInput {
       finish: () => { const take = current(); if (take?.phase === "recording") void this.transcribe(take); },
       retry: () => { const take = current(); if (take?.phase === "kept") void this.transcribe(take); },
       cancel: () => { const take = current(); if (take) this.release(take); },
-      openSettings: permission => { void this.ports.helper.call("open_settings", { permission }).catch(() => undefined); },
+      openSettings: () => { void this.ports.helper.call("open_settings").catch(() => undefined); },
     };
   }
 
@@ -97,10 +99,10 @@ export class VoiceInput {
       await helper.call("prepare", { language: take.language, device: take.service === null }, MAX_TIMER_MS);
       if (signal.aborted) return;
       await helper.call("start", { compressed: take.service !== null });
-      // Let go while the microphone was opening: `release` asked to discard before it was open, so ask again.
-      if (signal.aborted) { this.discard(); return; }
+      if (signal.aborted) return;
       take.phase = "recording";
       take.tell({ type: "recording", route: take.route, seconds: 0, level: 0 });
+      if (take.interrupted) void this.transcribe(take);
     } catch (error) { this.failed(take, error, false); }
   }
 
@@ -138,6 +140,7 @@ export class VoiceInput {
     if (!take) return;
     if (event.event === "closed") return this.failed(take, voiceError("recorder_failed"), false);
     if (event.event === "fetching_language" && take.phase === "preparing") return take.tell({ type: "preparing", route: take.route, fetching_language: true });
+    if (event.event === "interrupted" && take.phase === "preparing") take.interrupted = true;
     if (take.phase !== "recording") return;
     if (event.event === "interrupted") return void this.transcribe(take);
     if (event.event !== "level") return;
@@ -159,11 +162,8 @@ export class VoiceInput {
     take.ended.abort();
     if (this.take !== take) return;
     this.take = null;
-    this.discard();
-  }
-
-  private discard(): void {
-    // A helper that is gone took the recording with it.
-    void this.ports.helper.call("discard").catch(() => undefined);
+    // The helper does what it is asked in order, so this also ends a microphone that is only opening. One that is gone, or never came,
+    // holds no recording: it is not started to be told so.
+    if (this.ports.helper.ready) void this.ports.helper.call("discard").catch(() => undefined);
   }
 }

@@ -260,7 +260,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     }
     if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message, h.interactionGate.consume); return; }
     if (message.type === "native-file-pick") { void h.pickFile(message); return; }
-    if (message.type === "voice-open" || message.type === "voice-box" || message.type === "voice-edited" || message.type === "voice-close") { h.voice(message); return; }
+    if (message.type === "voice-open" || message.type === "voice-box" || message.type === "voice-inserted" || message.type === "voice-close") { h.voice(message); return; }
     if (message.type === "composer-picker-open" || message.type === "composer-picker-close") { h.composerSourcePicker(message); return; }
     if (message.type.startsWith("composer-")) { h.composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
     if (message.type === "knowledge-pick") { h.pickMaterials(message); return; }

@@ -147,7 +147,7 @@ test("VOICE-05: another service is chosen only where its address is shown, and a
   await c.act("agree");
   await c.page.wait("voice.sent.length");
   assert.deepEqual(await c.page.evaluate("voice.chosen"), [SERVICE]);
-  await c.tell({ type: "failed", code: "voice.microphone_denied", text_key: "", message: "麦克风没有开启。", retry: false, permission: "microphone" });
+  await c.tell({ type: "failed", code: "voice.microphone_denied", text_key: "", message: "麦克风没有开启。", retry: false });
   await c.page.wait("document.querySelector('[data-voice-act=allow]')");
   await c.shot("denied");
   await c.act("allow");
@@ -179,4 +179,31 @@ test("VOICE-07: when the chosen service cannot be used, this Mac is one press aw
   await c.act("device");
   await c.page.wait("voice.sent.some(one => one.type === 'start')");
   assert.deepEqual(await c.page.evaluate("voice.chosen"), [null]);
+});
+
+test("VOICE-08: another conversation taken while recording lets the recording go and has an input to type in", { timeout: 120_000 }, async t => {
+  const c = await open(t); if (!c) return;
+  await c.record();
+  await c.page.click("[data-assistant-more]");
+  await c.page.click("[data-assistant-new]");
+  await c.page.wait("voice.open === 0 && !document.querySelector('.mw-voice')");
+  await c.type("新的一句");
+  assert.equal(await c.text(), "新的一句");
+  assert.equal(await c.page.evaluate(`document.querySelector(${JSON.stringify(c.field)}).checkVisibility()`), true);
+});
+
+test("VOICE-09: the words go where the caret was when the recording began, not when the card opened", { timeout: 120_000 }, async t => {
+  const c = await open(t, { introduced: false }); if (!c) return;
+  await c.type("甲乙");
+  await c.caret(0);
+  await c.mic();
+  await c.page.wait("document.querySelector('.mw-voice--card [data-voice-act=begin]')");
+  await c.caret(2);
+  await c.act("begin");
+  await c.page.wait("voice.sent.some(one => one.type === 'start')");
+  await c.tell({ type: "recording", route: DEVICE, seconds: 1, level: 0.5 });
+  await c.act("finish");
+  await c.tell({ type: "text", text: "丙" });
+  await c.page.wait("!document.querySelector('.mw-voice')");
+  assert.equal(await c.text(), "甲乙丙");
 });

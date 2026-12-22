@@ -14,36 +14,59 @@ final class Recorder: @unchecked Sendable {
     private let lock = NSLock()
     private let compressed: Bool
     private var samples: [AVAudioPCMBuffer] = []
-    private var packets: [AVAudioCompressedBuffer] = []
-    private var packetBytes = 0
+    private var sound = CompressedSound()
     private var encoder: AVAudioConverter?
+    private var encoded = false
     private var frames: AVAudioFramePosition = 0
     private var level: Float = 0
+    /// The engine is started, stopped and started again under this one; the audio thread never waits for it.
+    private let control = NSLock()
     private var running = false
     private var changed: NSObjectProtocol?
 
     init(compressed: Bool) { self.compressed = compressed }
 
     var seconds: Double { lock.withLock { Double(frames) / SPEECH_RATE } }
-    var byteCount: Int { lock.withLock { packetBytes } }
+    var byteCount: Int { lock.withLock { sound.bytes.count } }
     /// How loud it is now, 0 to 1, over the range a speaking voice moves in (-50 dB to -10 dB).
     var loudness: Double { lock.withLock { Double(min(1, max(0, (level + 50) / 40))) } }
 
-    /// `interrupted` is told once when the microphone goes away meanwhile (unplugged, taken over); what was recorded so far is kept.
+    /// `interrupted` is told once when no microphone can go on; what was recorded so far is kept.
     func start(interrupted: @escaping @Sendable () -> Void) throws {
+        if compressed { try prepareEncoder() }
+        try control.withLock {
+            // The engine stops itself when the hardware changes: a headset turns to its microphone, one is unplugged and another takes over.
+            // It cannot be started from inside the notification.
+            changed = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+                DispatchQueue.main.async { self?.resume(interrupted) }
+            }
+            do { try open() } catch { forget(); throw error }
+            running = true
+        }
+    }
+
+    private func resume(_ interrupted: @Sendable () -> Void) {
+        control.withLock {
+            guard running, !engine.isRunning else { return }
+            engine.inputNode.removeTap(onBus: 0)
+            do { try open() } catch { running = false; forget(); interrupted() }
+        }
+    }
+
+    /// Opens the input that is there now, in the format it has now.
+    private func open() throws {
         let input = engine.inputNode, source = input.outputFormat(forBus: 0)
         guard source.sampleRate > 0, source.channelCount > 0 else { throw HelperError("voice.no_microphone", "no input device") }
         guard let converter = AVAudioConverter(from: source, to: SPEECH_FORMAT) else { throw HelperError("voice.no_microphone", "cannot convert the input format") }
-        if compressed { try prepareEncoder() }
         input.installTap(onBus: 0, bufferSize: 4096, format: source) { [weak self] buffer, _ in self?.take(buffer, converter) }
-        changed = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { _ in interrupted() }
         engine.prepare()
         do { try engine.start() } catch {
             input.removeTap(onBus: 0)
             throw HelperError("voice.no_microphone", "the microphone did not start: \(error.localizedDescription)")
         }
-        running = true
     }
+
+    private func forget() { if let changed { NotificationCenter.default.removeObserver(changed) }; changed = nil }
 
     func prepareEncoder() throws {
         var description = AudioStreamBasicDescription(mSampleRate: SPEECH_RATE, mFormatID: kAudioFormatMPEG4AAC, mFormatFlags: 0, mBytesPerPacket: 0,
@@ -55,7 +78,7 @@ final class Recorder: @unchecked Sendable {
         encoder = made
     }
 
-    func finishEncoding() { lock.withLock { if compressed { encode(nil) } } }
+    func finishEncoding() { lock.withLock { if compressed, !encoded { encoded = true; encode(nil) } } }
 
     func take(_ buffer: AVAudioPCMBuffer, _ converter: AVAudioConverter) {
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * SPEECH_RATE / buffer.format.sampleRate) + 64
@@ -92,24 +115,26 @@ final class Recorder: @unchecked Sendable {
                 state.pointee = .haveData
                 return speech
             }
-            if packet.byteLength > 0 { packets.append(packet); packetBytes += Int(packet.byteLength) }
+            sound.add(packet)
             if status != .haveData || packet.byteLength == 0 { return }
         }
     }
 
     /// Lets the microphone go. The recording stays until `discard`.
     func stop() {
-        guard running else { return }
-        running = false
-        if let changed { NotificationCenter.default.removeObserver(changed) }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
+        control.withLock {
+            forget()
+            guard running else { return }
+            running = false
+            engine.inputNode.removeTap(onBus: 0)
+            engine.stop()
+        }
         finishEncoding()
     }
 
     func discard() {
         stop()
-        lock.withLock { samples = []; packets = []; packetBytes = 0; frames = 0 }
+        lock.withLock { samples = []; sound = CompressedSound(); encoder = nil; frames = 0 }
     }
 
     /// The samples, for the recognizer of this computer.
@@ -118,9 +143,25 @@ final class Recorder: @unchecked Sendable {
     /// The recording as an M4A file in memory, for a service.
     func m4a() throws -> Data {
         try lock.withLock {
-            guard let encoder, !packets.isEmpty else { throw HelperError("voice.empty", "nothing was recorded") }
-            return try MemoryAudioFile.m4a(packets, format: encoder.outputFormat, cookie: encoder.magicCookie)
+            guard let encoder, !sound.packets.isEmpty else { throw HelperError("voice.empty", "nothing was recorded") }
+            return try MemoryAudioFile.m4a(sound, format: encoder.outputFormat, cookie: encoder.magicCookie)
         }
+    }
+}
+
+/// The packets of a compressed recording, one after the other. The encoder's own buffers have many times the room their packets need.
+struct CompressedSound {
+    private(set) var bytes = Data()
+    private(set) var packets: [AudioStreamPacketDescription] = []
+
+    mutating func add(_ encoded: AVAudioCompressedBuffer) {
+        guard encoded.byteLength > 0, let descriptions = encoded.packetDescriptions else { return }
+        for index in 0..<Int(encoded.packetCount) {
+            var packet = descriptions[index]
+            packet.mStartOffset += Int64(bytes.count)
+            packets.append(packet)
+        }
+        bytes.append(encoded.data.assumingMemoryBound(to: UInt8.self), count: Int(encoded.byteLength))
     }
 }
 
@@ -128,7 +169,7 @@ final class Recorder: @unchecked Sendable {
 final class MemoryAudioFile {
     private var bytes = Data()
 
-    static func m4a(_ packets: [AVAudioCompressedBuffer], format: AVAudioFormat, cookie: Data?) throws -> Data {
+    static func m4a(_ sound: CompressedSound, format: AVAudioFormat, cookie: Data?) throws -> Data {
         let memory = MemoryAudioFile()
         var file: AudioFileID?
         let client = Unmanaged.passUnretained(memory).toOpaque()
@@ -153,12 +194,8 @@ final class MemoryAudioFile {
         guard let file else { throw HelperError("voice.encoder", "no audio file") }
         do {
             if let cookie { try check(cookie.withUnsafeBytes { AudioFileSetProperty(file, kAudioFilePropertyMagicCookieData, UInt32($0.count), $0.baseAddress!) }) }
-            var written: Int64 = 0
-            for packet in packets {
-                var count = packet.packetCount
-                try check(AudioFileWritePackets(file, false, packet.byteLength, packet.packetDescriptions, written, &count, packet.data))
-                written += Int64(count)
-            }
+            var count = UInt32(sound.packets.count)
+            try sound.bytes.withUnsafeBytes { bytes in try check(AudioFileWritePackets(file, false, UInt32(bytes.count), sound.packets, 0, &count, bytes.baseAddress!)) }
         } catch { AudioFileClose(file); throw error }
         try check(AudioFileClose(file))
         return memory.bytes

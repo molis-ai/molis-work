@@ -1,5 +1,5 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { VoicePermission, VoiceProblem } from "@molis-ai/molis-work-contracts/services/voice";
+import type { VoiceProblem } from "@molis-ai/molis-work-contracts/services/voice";
 
 /** What voice input refuses or fails with. The words are the platform's (`workbench.voice.error.*`). */
 export const voiceErrors = defineErrorCodes("voice", {
@@ -19,10 +19,10 @@ export const voiceErrors = defineErrorCodes("voice", {
 
 type VoiceReason = keyof typeof voiceErrors;
 const WORDS: Readonly<Record<VoiceReason, readonly [message: string, text_key: string]>> = {
-  unsupported: ["Recording requires macOS 14 or newer", "workbench.voice.error.unsupported"],
-  missing: ["Voice helper missing", "workbench.voice.error.missing"],
-  service_required: ["This macOS cannot turn speech into text by itself and no service is chosen", "workbench.voice.error.service_required"],
-  service_unavailable: ["The chosen transcription service cannot be used", "workbench.voice.error.service_unavailable"],
+  unsupported: ["Recording requires macOS 14 or newer", "common.voice.problem-unsupported"],
+  missing: ["Voice helper missing", "common.voice.problem-missing"],
+  service_required: ["This macOS cannot turn speech into text by itself and no service is chosen", "common.voice.problem-service-required"],
+  service_unavailable: ["The chosen transcription service cannot be used", "common.voice.problem-service-unavailable"],
   busy: ["Another input is being dictated into", "workbench.voice.error.busy"],
   microphone_denied: ["The microphone is not allowed", "workbench.voice.error.microphone_denied"],
   no_microphone: ["No microphone could be started", "workbench.voice.error.no_microphone"],
@@ -46,6 +46,3 @@ const FROM_HELPER: Readonly<Record<string, VoiceReason>> = {
   "voice.empty": "nothing_heard",
 };
 export const helperError = (code: string | undefined): ActionError => voiceError(FROM_HELPER[code ?? ""] ?? "recorder_failed");
-
-/** What the person has to allow before trying again. */
-export const permissionNeeded = (error: ActionError): VoicePermission | undefined => error.code === "voice.microphone_denied" ? "microphone" : undefined;

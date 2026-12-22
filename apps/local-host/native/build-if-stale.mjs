@@ -31,13 +31,13 @@ export function buildIfStale(script, output, sources) {
  * re-signs it, and an unchanged helper need not be touched. Off macOS there is none, but the release still declares its folder
  * (package.json `files`), so there it holds a note and the release installs; the Host finds no helper.
  */
-export function buildHelper(here, { app, executable, sources, what }) {
-  const bin = path.join(here, 'bin');
+export function buildHelper(here, { out, app, executable, sources, what }) {
+  const folder = path.join(here, out);
   if (process.platform === 'darwin') {
-    buildIfStale(path.join(here, 'build.sh'), path.join(bin, app, 'Contents', 'MacOS', executable),
+    buildIfStale(path.join(here, 'build.sh'), path.join(folder, app, 'Contents', 'MacOS', executable),
       [...sources.map(name => path.join(here, name)), path.resolve(here, '../sign-helper.sh'), path.resolve(here, '../../../../package.json')]);
     return;
   }
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(path.join(bin, 'README.md'), `The ${what} is built on macOS only; this build ran on ${process.platform}.\n`);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, 'README.md'), `The ${what} is built on macOS only; this build ran on ${process.platform}.\n`);
 }

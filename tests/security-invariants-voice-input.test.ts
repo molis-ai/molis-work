@@ -15,7 +15,7 @@ const RECORDING = Buffer.from("\0\0\0\u001cftypM4A \0\0\0\0M4A mp42isom" + "soun
 function standIn() {
   const asked: string[] = [], listeners = new Set<(event: never) => void>();
   const helper = {
-    problemBefore: () => null, recognizes: () => true,
+    problemBefore: () => null, recognizes: () => true, ready: true,
     on: (listener: (event: never) => void) => { listeners.add(listener); return () => listeners.delete(listener); },
     call: async (op: string, params: Record<string, number> = {}) => {
       asked.push(op);
@@ -71,6 +71,7 @@ async function open(t: TestContext) {
 test("S-voice-input: only an authenticated page of the person reaches the microphone, and a page that goes away lets the recording go", { timeout: 60_000 }, async t => {
   const c = await open(t);
   const stranger = await c.connect("not-the-page");
+  stranger.socket.send("null");
   assert.equal((await stranger.until("failed")).retry, false);
   if (stranger.socket.readyState !== WebSocket.CLOSED) await once(stranger.socket, "close");
   assert.deepEqual(c.mic.asked, []);
@@ -147,4 +148,22 @@ test("S-voice-input: a service that moved or was switched off is not the one the
     assert.equal((await page.until("failed")).code, "voice.service_unavailable");
   }
   assert.deepEqual([c.mic.asked, studio.got, other.got], [[], [], []], "no microphone, no request, no fallback to this computer");
+});
+
+test("S-voice-input: a recording begun for one service is never sent to another chosen meanwhile", { timeout: 60_000 }, async t => {
+  const c = await open(t), studio = await service(t), other = await service(t);
+  await c.provide(studio.base);
+  await c.f.web.post("/api/settings/models/other", { display_name: "Other", base_url: other.base, api_format: "openai-transcriptions", auth_mode: "none", enabled: true, models: [{ model_id: "whisper-1", enabled: true }] });
+  const choose = async (id: string) => c.choose((await c.settings()).services.find(one => one.provider_id === id));
+  await choose("studio");
+  const page = await c.connect();
+  page.send({ type: "start", language: "en" });
+  await page.until("recording");
+  await choose("other");
+  page.send({ type: "finish" });
+  assert.equal((await page.until("failed")).code, "voice.service_unavailable");
+  page.said.length = 0;
+  page.send({ type: "retry" });
+  await page.until("failed");
+  assert.deepEqual([studio.got, other.got], [[], []]);
 });

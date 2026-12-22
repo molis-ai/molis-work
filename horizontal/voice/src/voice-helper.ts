@@ -31,7 +31,7 @@ interface VoiceHelperOptions {
 const RECORDS_FROM = 23, RECOGNIZES_FROM = 25;
 
 /** What the voice service needs of the helper. */
-export type VoiceHelperPort = Pick<VoiceHelperConnection, "problemBefore" | "recognizes" | "call" | "on">;
+export type VoiceHelperPort = Pick<VoiceHelperConnection, "problemBefore" | "recognizes" | "ready" | "call" | "on">;
 
 /** The connection to the macOS voice helper (`apps/local-host/native/voice`), the only process that opens the microphone. */
 export class VoiceHelperConnection extends NativeHelperConnection<VoiceHelperStatus, VoiceHelperEvent> {

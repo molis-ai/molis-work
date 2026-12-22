@@ -20,11 +20,13 @@ func argument(_ name: String) -> String? {
     return CommandLine.arguments[at + 1]
 }
 
-/// One recording at a time, and one request at a time on it: an actor keeps both in order without holding a thread while something is waited for.
+/// One recording at a time. What waits for the person, a download or the recognizer (`waits`) runs beside the rest, so letting go never waits.
 actor Dictation {
+    static let waits: Set<String> = ["prepare", "recognize"]
     private let channel: Channel
     private var recorder: Recorder?
     private var reports: Task<Void, Never>?
+    private var recognizing: Task<String, Error>?
 
     init(_ channel: Channel) { self.channel = channel }
 
@@ -36,7 +38,7 @@ actor Dictation {
         case "recognize": return try await recognize(language: params["language"] as? String ?? "")
         case "read": return try read(offset: params["offset"] as? Int ?? 0, length: params["length"] as? Int ?? 0)
         case "discard": discard(); return [:]
-        case "open_settings": return try openSettings(params["permission"] as? String ?? "")
+        case "open_settings": openSettings(); return [:]
         default: throw HelperError("helper.unknown_op", "unknown op \(op)")
         }
     }
@@ -78,7 +80,9 @@ actor Dictation {
     private func recognize(language: String) async throws -> [String: Any] {
         guard let recorder else { throw HelperError("voice.empty", "nothing was recorded") }
         guard #available(macOS 26.0, *) else { throw HelperError("voice.recognizer", "needs macOS 26") }
-        return ["text": try await Recognizer.text(of: recorder.speech(), language: language)]
+        let speech = recorder.speech(), task = Task { try await Recognizer.text(of: speech, language: language) }
+        recognizing = task
+        return ["text": try await task.value]
     }
 
     /// The recording for a service, a piece at a time: one line never holds all of it.
@@ -93,16 +97,15 @@ actor Dictation {
     private func discard() {
         reports?.cancel()
         reports = nil
+        recognizing?.cancel()
+        recognizing = nil
         recorder?.discard()
         recorder = nil
         file = nil
     }
 
-    private func openSettings(_ permission: String) throws -> [String: Any] {
-        let panes = ["microphone": "Privacy_Microphone", "speech_recognition": "Privacy_SpeechRecognition"]
-        guard let pane = panes[permission], let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else { throw HelperError("helper.bad_params", "unknown permission") }
-        NSWorkspace.shared.open(url)
-        return [:]
+    private func openSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
     }
 }
 
@@ -121,17 +124,30 @@ do { channel = try Channel(path: path) } catch { exit(69) }
 let dictation = Dictation(channel)
 channel.send(["event": "hello", "token": token, "status": status()])
 
-Thread.detachNewThread {
-    channel.readLines { request in
-        guard let id = request["id"], let op = request["op"] as? String else { return }
-        nonisolated(unsafe) let asked = (id: id, params: request["params"] as? [String: Any] ?? [:])
-        Task {
-            do { channel.send(["id": asked.id, "ok": true, "result": try await dictation.answer(op, asked.params)]) }
-            catch let error as HelperError { channel.send(["id": asked.id, "ok": false, "error": ["code": error.code, "message": error.message]]) }
-            catch { channel.send(["id": asked.id, "ok": false, "error": ["code": "voice.recognizer", "message": String(describing: error)]]) }
+struct Request: @unchecked Sendable { let id: Any; let op: String; let params: [String: Any] }
+
+@Sendable func reply(_ request: Request) async {
+    do { channel.send(["id": request.id, "ok": true, "result": try await dictation.answer(request.op, request.params)]) }
+    catch let error as HelperError { channel.send(["id": request.id, "ok": false, "error": ["code": error.code, "message": error.message]]) }
+    catch { channel.send(["id": request.id, "ok": false, "error": ["code": "voice.recognizer", "message": String(describing: error)]]) }
+    // A running process may keep the answer about the microphone it started with; the next press starts one that reads the new one.
+    if request.op == "open_settings" { exit(0) }
+}
+
+// In the order they were asked: a `discard` sent after a `start` finds the recording that `start` made, and never the next one.
+let requests = AsyncStream<Request> { asked in
+    Thread.detachNewThread {
+        channel.readLines { line in
+            guard let id = line["id"], let op = line["op"] as? String else { return }
+            asked.yield(Request(id: id, op: op, params: line["params"] as? [String: Any] ?? [:]))
         }
+        exit(0)
     }
-    exit(0)
+}
+Task {
+    for await request in requests {
+        if Dictation.waits.contains(request.op) { Task { await reply(request) } } else { await reply(request) }
+    }
 }
 NSApplication.shared.setActivationPolicy(.accessory)
 NSApplication.shared.run()

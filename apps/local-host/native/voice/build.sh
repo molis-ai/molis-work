@@ -9,7 +9,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-OUT_DIR="${1:-$HERE/bin}"
+OUT_DIR="${1:-$HERE/dist}"
 APP="$OUT_DIR/Molis Work Voice Helper.app"
 BUNDLE_ID="com.molis.work.voice-helper"
 VERSION="$(node -p "require('$HERE/../../../../package.json').version" 2>/dev/null || echo 0.0.0)"

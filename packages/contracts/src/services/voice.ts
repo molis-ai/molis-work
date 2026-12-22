@@ -32,9 +32,6 @@ export type VoiceAvailability =
   | { readonly available: true; readonly route: VoiceRoute }
   | { readonly available: false; readonly problem: VoiceProblem };
 
-/** The system permissions a dictation needs, each opened in System Settings by its own pane. */
-export type VoicePermission = "microphone" | "speech_recognition";
-
 export type VoiceClientMessage =
   | { readonly type: "auth"; readonly token: string }
   /** `language` is a BCP 47 tag, the language of the page. */
@@ -42,8 +39,8 @@ export type VoiceClientMessage =
   | { readonly type: "finish" }
   /** Turns the recording that was kept into text once more. */
   | { readonly type: "retry" }
-  | { readonly type: "cancel" }
-  | { readonly type: "open_settings"; readonly permission: VoicePermission };
+  /** Opens the system's own page where the microphone is allowed. */
+  | { readonly type: "open_settings" };
 
 export type VoiceServerMessage =
   | { readonly type: "ready"; readonly availability: VoiceAvailability }
@@ -55,9 +52,9 @@ export type VoiceServerMessage =
   | { readonly type: "text"; readonly text: string }
   /**
    * `message` is the sentence in the reader's language, read from the words `text_key` names. `retry`: the recording is still held.
-   * `permission`: what the person has to allow first.
+   * `voice.microphone_denied` is the one the person has to answer in the system's settings.
    */
-  | { readonly type: "failed"; readonly code: string; readonly text_key: string; readonly message: string; readonly retry: boolean; readonly permission?: VoicePermission };
+  | { readonly type: "failed"; readonly code: string; readonly text_key: string; readonly message: string; readonly retry: boolean };
 
 /** A transcription service the person may choose, and the one they did. Read and written only by the person's own pages. */
 export interface VoiceServiceChoice {

@@ -485,7 +485,6 @@ const VOICE_STYLES = `
   .mw-voice--card { position: absolute; z-index: 6; right: 0; bottom: calc(100% + 6px); box-sizing: border-box; width: min(328px, 100%); padding: 12px; animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); }
   .mw-voice--strip { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(420px, calc(100vw - 16px)); padding: 8px 10px; border: 0; }
   .mw-voice--strip[data-voice=card] { width: min(328px, calc(100vw - 16px)); padding: 12px; }
-  .mw-voice--strip[data-away] { visibility: hidden; }
   .mw-voice__title { display: block; font-size: 14px; font-weight: 650; }
   .mw-voice p { margin: 4px 0 12px; color: var(--ink-soft); text-wrap: pretty; overflow-wrap: anywhere; }
   .mw-voice .mw-menu { width: 100%; min-width: 0; margin-block-start: 6px; padding: 0; border: 0; box-shadow: none; background: transparent; animation: none; }

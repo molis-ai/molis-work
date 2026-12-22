@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import os from "node:os";
-import { type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NativeHelperConnection, type NativeHelperClosed } from "@molis-ai/molis-work-host-base";
 import { computerErrors, defaultSelfPids, helperFailure, markHelper } from "./computer-policy.js";
 
@@ -90,6 +90,11 @@ export class HelperConnection extends NativeHelperConnection<HelperStatus, Helpe
           : markHelper(computerErrors.failed("Computer helper request failed", { key: "common.error.internal" })),
       },
     });
+  }
+
+  /** Asked for in the middle of a round: the driver answers a helper that cannot be used at all like one that failed. */
+  override async ensure(): Promise<HelperStatus> {
+    try { return await super.ensure(); } catch (error) { throw error instanceof ActionError ? markHelper(error) : error; }
   }
 
   override problem(): HelperProblem | null { return super.problem() as HelperProblem | null; }

@@ -1,4 +1,5 @@
 import type { VoiceClientMessage, VoiceServerMessage, VoiceServiceChoice, VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
+import type { VoiceField } from "./voice-field.js";
 
 /** How a document reaches voice input. The Workbench gives it to its own page and to no plugin frame. */
 export interface VoicePort {
@@ -9,13 +10,11 @@ export interface VoicePort {
   openModelSettings(): void;
 }
 
-/** A field that is not the shared input: where it is on the screen now, and how its words are read and written. */
-export interface VoiceStripField {
-  /** Changes whenever the words do, by anyone. */
-  draft(): string;
-  /** `here` puts the words at the caret as it is now, otherwise where it was when the dictation began. */
-  insert(text: string, here: boolean): void;
-  /** Null while it cannot be seen. */
+/** A field that is not the shared input, maybe in a plugin's frame: how its words are written, and where it is on the screen now. */
+export interface VoiceStripField extends Pick<VoiceField, "mark"> {
+  /** As `VoiceField.insert`; a frame answers when its page did. */
+  insert(...words: Parameters<VoiceField["insert"]>): boolean | Promise<boolean>;
+  /** Null while it cannot be seen; the strip then stays where it is. */
   place(): { readonly left: number; readonly top: number; readonly width: number; readonly height: number } | null;
   /** The dictation is over, whichever way. */
   done(): void;

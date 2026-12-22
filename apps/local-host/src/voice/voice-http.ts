@@ -35,7 +35,7 @@ function voiceHelperApp(): string | null {
   if (override) return override;
   if (process.platform !== "darwin") return null;
   try {
-    const app = path.resolve(hostProcess().nativeDirectory(), "voice/bin/Molis Work Voice Helper.app");
+    const app = path.resolve(hostProcess().nativeDirectory(), "voice/dist/Molis Work Voice Helper.app");
     accessSync(path.join(app, "Contents/MacOS/voice-helper"), constants.X_OK);
     return app;
   } catch { return null; }
@@ -48,13 +48,13 @@ function serveVoiceSocket(core: WebCoreAttachments, controlToken: string, voice:
   servePageSocket(core, { path: VOICE_SOCKET_PATH, maxPayload: MESSAGE_BYTES, connected(ws: WebSocket, request) {
     const send = (message: VoiceServerMessage) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message)); };
     const failed = (error: ActionError, retry: boolean) => send({ type: "failed", code: error.code, retry, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)],
-      message: localizeWebErrorMessage(error, "common.error.unavailable", resolveWebLocale(request.headers.cookie, request.headers["accept-language"])),
-      ...(error.code === "voice.microphone_denied" ? { permission: "microphone" as const } : {}) });
+      message: localizeWebErrorMessage(error, "common.error.unavailable", resolveWebLocale(request.headers.cookie, request.headers["accept-language"])) });
     const dictation = voice.open(progress => progress.type === "failed" ? failed(progress.error, progress.retry) : send(progress));
     let authority: ReturnType<typeof bindWebSocketAuthority> = null;
     ws.on("message", (raw: Buffer) => {
       let message: VoiceClientMessage;
       try { message = JSON.parse(raw.toString("utf8")) as VoiceClientMessage; } catch { return; }
+      if (!message) return;
       if (!authority) {
         authority = message.type === "auth" ? bindWebSocketAuthority(request, controlToken, message.token, ws) : null;
         if (authority?.valid()) { send({ type: "ready", availability: voice.availability() }); return; }
@@ -67,11 +67,10 @@ function serveVoiceSocket(core: WebCoreAttachments, controlToken: string, voice:
         case "start": if (typeof message.language === "string" && message.language) dictation.start(message.language); break;
         case "finish": dictation.finish(); break;
         case "retry": dictation.retry(); break;
-        case "cancel": dictation.cancel(); break;
-        case "open_settings": dictation.openSettings(message.permission); break;
+        case "open_settings": dictation.openSettings(); break;
       }
     });
-    // A page that went away has nobody to give the words to: its recording goes with it.
+    // The page let go, or went away and has nobody to give the words to: its recording goes with it.
     ws.on("close", () => dictation.cancel());
   } });
 }

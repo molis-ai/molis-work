@@ -1,4 +1,4 @@
-import { voiceField } from "@molis-ai/molis-work-design-system/browser";
+import { voiceField, type VoiceField } from "@molis-ai/molis-work-design-system/browser";
 import type { VoiceStrip } from "@molis-ai/molis-work-design-system/voice-port";
 import type { FrameGestureCheck, TakeInteractionCredential } from "./interaction-credential.js";
 import { isSafePositiveId, validBox } from "./port-rpc.js";
@@ -12,10 +12,12 @@ import type { FrameBox, FrameDown, FrameScope, FrameUp } from "./types.js";
 
 export type VoiceUp =
   | { type: "voice-open"; call: number; box: FrameBox; credential?: string }
-  /** The field moved, or went out of sight; its words changed. */
-  | { type: "voice-box"; call: number; box: FrameBox | null } | { type: "voice-edited"; call: number }
+  /** The field moved, or went out of sight. */
+  | { type: "voice-box"; call: number; box: FrameBox | null }
+  /** Whether the field took the words of the last `voice-insert`. */
+  | { type: "voice-inserted"; call: number; taken: boolean }
   | { type: "voice-close"; call: number };
-export type VoiceDown = { type: "voice-insert"; call: number; text: string; here: boolean } | { type: "voice-done"; call: number };
+export type VoiceDown = { type: "voice-mark"; call: number } | { type: "voice-insert"; call: number; text: string; here: boolean } | { type: "voice-done"; call: number };
 
 const boxOf = (field: Element): FrameBox | null => {
   const { x, y, width, height } = field.getBoundingClientRect();
@@ -23,32 +25,34 @@ const boxOf = (field: Element): FrameBox | null => {
 };
 
 export function childVoice(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): void {
-  let sequence = 0, open: { call: number; life: AbortController; insert(text: string, here: boolean): void } | null = null;
+  let sequence = 0, open: { call: number; life: AbortController; field: VoiceField } | null = null;
   const send = (message: VoiceUp) => port.postMessage(message satisfies FrameUp);
   const close = () => { open?.life.abort(); open = null; };
+  const letGo = () => { if (open && scope.alive) send({ type: "voice-close", call: open.call }); close(); };
   scope.listen(port, "message", event => {
     const message = (event as MessageEvent<FrameDown>).data;
-    if (!open || !message || (message.type !== "voice-insert" && message.type !== "voice-done") || message.call !== open.call) return;
-    if (message.type === "voice-insert") open.insert(message.text, message.here); else close();
+    if (!open || !message || (message.type !== "voice-mark" && message.type !== "voice-insert" && message.type !== "voice-done") || message.call !== open.call) return;
+    if (message.type === "voice-mark") open.field.mark();
+    else if (message.type === "voice-insert") send({ type: "voice-inserted", call: open.call, taken: open.field.insert(message.text, message.here) });
+    else close();
   });
-  window.molisDictate = field => {
+  window.molisDictate = (field, { signal: ended } = {}) => {
     const box = boxOf(field);
-    if (!box || field.disabled || field.readOnly) return;
-    if (open) send({ type: "voice-close", call: open.call });
-    close();
+    if (!box || field.disabled || field.readOnly || ended?.aborted) return;
+    letGo();
     const life = new AbortController(), { signal } = life, call = ++sequence, credential = takeCredential?.();
-    open = { call, life, insert: voiceField(field, signal).insert };
-    field.addEventListener("input", () => send({ type: "voice-edited", call }), { signal });
-    const moved = () => send({ type: "voice-box", call, box: field.isConnected ? boxOf(field) : null });
+    open = { call, life, field: voiceField(field, signal, letGo) };
+    ended?.addEventListener("abort", letGo, { once: true, signal });
+    const moved = () => send({ type: "voice-box", call, box: boxOf(field) });
     window.addEventListener("scroll", moved, { capture: true, passive: true, signal });
     window.addEventListener("resize", moved, { signal });
     send({ type: "voice-open", call, box, ...(credential ? { credential } : {}) });
   };
-  scope.own(() => { if (open && scope.alive) send({ type: "voice-close", call: open.call }); close(); delete window.molisDictate; });
+  scope.own(() => { letGo(); delete window.molisDictate; });
 }
 
 export function pageVoice(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement, visible: () => boolean, consumeGesture: FrameGestureCheck): (message: VoiceUp) => void {
-  let open: { call: number; box: FrameBox | null; edits: number; strip?: VoiceStrip | null } | null = null;
+  let open: { call: number; box: FrameBox | null; inserted?: (taken: boolean) => void; strip?: VoiceStrip | null } | null = null;
   const send = (message: VoiceDown) => { if (scope.alive) port.postMessage(message satisfies FrameDown); };
   const close = () => { const last = open; open = null; last?.strip?.close(); };
   scope.own(close);
@@ -58,17 +62,17 @@ export function pageVoice(port: MessagePort, scope: FrameScope, frame: HTMLIFram
     if (message.type !== "voice-open") {
       if (open?.call !== message.call) return;
       if (message.type === "voice-close") close();
-      else if (message.type === "voice-edited") open.edits++;
+      else if (message.type === "voice-inserted") open.inserted?.(message.taken === true);
       else { open.box = validBox(message.box) ? message.box : null; open.strip?.settle(); }
       return;
     }
     const { call } = message;
     close();
     if (!validBox(message.box) || !scope.visible || !visible() || frame.hidden || !consumeGesture(message.credential, { requireFocus: true })) { send({ type: "voice-done", call }); return; }
-    const mine = open = { call, box: message.box as FrameBox | null, edits: 0 } as NonNullable<typeof open>;
+    const mine = open = { call, box: message.box } as NonNullable<typeof open>;
     void window.molisVoiceStrip?.({
-      draft: () => String(mine.edits),
-      insert: (text, here) => send({ type: "voice-insert", call, text, here }),
+      mark: () => send({ type: "voice-mark", call }),
+      insert: (text, here) => new Promise(taken => { mine.inserted = taken; send({ type: "voice-insert", call, text, here }); }),
       place: () => { const at = frame.getBoundingClientRect(); return mine.box && { left: at.left + mine.box.x, top: at.top + mine.box.y, width: mine.box.width, height: mine.box.height }; },
       done: () => { if (open === mine) open = null; send({ type: "voice-done", call }); },
     }).then(strip => { if (open === mine) mine.strip = strip; else strip?.close(); });

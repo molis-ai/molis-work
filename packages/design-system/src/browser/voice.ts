@@ -12,7 +12,7 @@ import type { VoicePort, VoiceStripField } from "../voice-port.js";
 export const voicePort = () => (globalThis as { molisVoicePort?: VoicePort }).molisVoicePort;
 
 /** What the dictation needs of the input it is for. */
-export interface VoiceTarget extends Pick<VoiceStripField, "draft" | "insert"> {
+export interface VoiceTarget extends Pick<VoiceStripField, "mark" | "insert"> {
   draw(view: VoiceView | null): void;
 }
 
@@ -32,7 +32,7 @@ const introduce = () => { try { localStorage.setItem(INTRODUCED, "1"); } catch {
 
 export function createDictation(port: VoicePort, target: VoiceTarget): Dictation {
   let view: VoiceView | null = null, settings: VoiceSettings | null = null, offered: VoiceServiceChoice | null = null;
-  let line: ReturnType<VoicePort["open"]> | null = null, draft = "", done = false, levels: number[] = [];
+  let line: ReturnType<VoicePort["open"]> | null = null, done = false, levels: number[] = [];
   /** Moves on with every change of course, so an answer that was asked for before it is dropped. */
   let turn = 0;
 
@@ -64,7 +64,7 @@ export function createDictation(port: VoicePort, target: VoiceTarget): Dictation
     introduce();
     hangUp();
     const mine = ++turn;
-    draft = target.draft(); done = false; levels = [];
+    target.mark(); done = false; levels = [];
     const connection = line = port.open(message => { if (mine === turn) heard(message, connection); }, () => { if (mine === turn && view && view.kind !== "ready") { line = null; failed(t.text("common.voice.connection-lost")); } });
     if (settings?.availability.available) show({ kind: "preparing", route: settings.availability.route, fetching: false });
   }
@@ -80,14 +80,21 @@ export function createDictation(port: VoicePort, target: VoiceTarget): Dictation
       case "transcribing": show({ kind: "transcribing" }); return;
       case "text":
         hangUp();
-        // Put in by itself only when the person said they were done and nothing was written meanwhile.
-        if (done && target.draft() === draft) { end(); target.insert(message.text, false); }
-        else show({ kind: "ready", text: message.text });
+        // Put in by itself only when the person said they were done and the draft is still the one it was begun in.
+        if (done) void put(message.text, false); else show({ kind: "ready", text: message.text });
         return;
       case "failed":
         if (!message.retry) hangUp();
-        if (message.permission) card({ kind: "denied" }); else failed(message.message, message.retry);
+        if (message.code === "voice.microphone_denied") card({ kind: "denied" }); else failed(message.message, message.retry);
     }
+  }
+
+  /** Words that were not taken wait for the person. */
+  async function put(text: string, here: boolean) {
+    view = null; // one press puts them in once, however long the field takes to answer
+    const mine = turn, taken = await target.insert(text, here);
+    if (mine !== turn) return;
+    if (taken) end(); else show({ kind: "ready", text });
   }
 
   function act(name: VoiceAct) {
@@ -108,12 +115,12 @@ export function createDictation(port: VoicePort, target: VoiceTarget): Dictation
       case "settings": end(); port.openModelSettings(); return;
       case "allow": {
         // The connection that was refused is gone; a new one only carries the wish to open the system's settings.
-        const once = port.open(message => { if (message.type === "ready") { once.send({ type: "open_settings", permission: "microphone" }); once.close(); } }, () => undefined);
+        const once = port.open(message => { if (message.type === "ready") { once.send({ type: "open_settings" }); once.close(); } }, () => undefined);
         return;
       }
       case "finish": if (view?.kind === "recording") { done = true; line?.send({ type: "finish" }); } return;
       case "retry": if (view?.kind === "failed" && view.retry) { done = true; line?.send({ type: "retry" }); } return;
-      case "insert": if (view?.kind === "ready") { const { text } = view; end(); target.insert(text, true); } return;
+      case "insert": if (view?.kind === "ready") void put(view.text, true); return;
       case "cancel": case "dismiss": end(); return;
     }
   }

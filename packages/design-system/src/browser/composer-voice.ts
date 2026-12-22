@@ -1,5 +1,5 @@
 import { paintVoiceLevel, renderVoiceCard, renderVoiceLine, renderVoiceRow, type VoiceView } from "../voice-parts.js";
-import { voiceField } from "../voice-field.js";
+import { voiceField, type VoiceField } from "../voice-field.js";
 import type { Composer } from "./composer-state.js";
 import { bindVoiceActs, createDictation, voicePort } from "./voice.js";
 
@@ -9,14 +9,12 @@ import { bindVoiceActs, createDictation, voicePort } from "./voice.js";
  */
 export function composerVoice(c: Composer): { press(): void; escape(): boolean } {
   const port = voicePort(), { shell, box, field, signal } = c;
-  if (!port) return { press: () => window.molisDictate?.(field), escape: () => false };
-  let at: ReturnType<typeof voiceField> | undefined, begun: AbortController | undefined;
-  const dictation = createDictation(port, {
-    draft: () => at?.draft() ?? "",
-    insert: (text, here) => at?.insert(text, here),
-    draw,
-  });
-  signal.addEventListener("abort", () => { dictation.close(); place(null); }, { once: true });
+  if (!port) return { press: () => window.molisDictate?.(field, { signal }), escape: () => false };
+  let at: VoiceField | undefined, begun: AbortController | undefined;
+  const dictation = createDictation(port, { mark: () => at?.mark(), insert: (text, here) => at?.insert(text, here) ?? false, draw });
+  /** The next mount may get this same element: it finds its words where they belong. */
+  function leave() { begun?.abort(); dictation.close(); place(null); delete c.dictating; box.removeAttribute("data-dictating"); }
+  signal.addEventListener("abort", leave, { once: true });
   bindVoiceActs(shell, dictation, signal);
   document.addEventListener("pointerdown", event => {
     if (dictation.view?.kind === "card" && !shell.contains(event.target as Node)) dictation.act("dismiss");
@@ -37,6 +35,7 @@ export function composerVoice(c: Composer): { press(): void; escape(): boolean }
   }
 
   function draw(view: VoiceView | null) {
+    if (!view) begun?.abort();
     const kind = !view ? null : view.kind === "card" ? "card" : view.kind === "recording" || view.kind === "preparing" ? "row" : "line";
     const before = shell.querySelector<HTMLElement>("[data-voice]"), held = before?.contains(document.activeElement);
     if (kind === "row" || kind === "line") c.dictating = true; else delete c.dictating;
@@ -55,7 +54,7 @@ export function composerVoice(c: Composer): { press(): void; escape(): boolean }
 
   return {
     press() {
-      if (!dictation.view) { begun?.abort(); begun = new AbortController(); at = voiceField(field, AbortSignal.any([signal, begun.signal])); }
+      if (!dictation.view) { begun?.abort(); begun = new AbortController(); at = voiceField(field, begun.signal, leave); }
       dictation.press();
     },
     escape() { if (!dictation.view) return false; dictation.act("cancel"); field.focus({ preventScroll: true }); return true; },

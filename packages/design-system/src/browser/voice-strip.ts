@@ -18,7 +18,7 @@ export function voiceStrip(field: VoiceStripField): VoiceStrip | null {
   strip.setAttribute("role", "dialog");
   strip.popover = "manual";
   let over = false;
-  const dictation = createDictation(port, { draft: field.draft, insert: field.insert, draw });
+  const dictation = createDictation(port, { mark: field.mark, insert: field.insert, draw });
   function finish() {
     if (over) return;
     over = true; life.abort(); dictation.close(); strip.remove(); field.done();
@@ -35,10 +35,9 @@ export function voiceStrip(field: VoiceStripField): VoiceStrip | null {
     settle();
     strip.querySelector<HTMLElement>(".mw-btn--primary, [data-voice-act=finish], [role^=menuitem], button")?.focus({ preventScroll: true });
   }
-  /** Above the field where there is room, else under it, always inside the window. */
+  /** Above the field where there is room, else under it, always inside the window: while there is a recording, it can be seen and ended. */
   function settle() {
     const at = field.place();
-    strip.toggleAttribute("data-away", !at);
     if (!at) return;
     const { offsetWidth: width, offsetHeight: height } = strip;
     const top = at.top - GAP - height >= GAP ? at.top - GAP - height : Math.min(at.top + at.height + GAP, innerHeight - height - GAP);

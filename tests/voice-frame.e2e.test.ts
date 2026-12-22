@@ -63,4 +63,29 @@ test("S-voice-input: a plugin's field is dictated into only on the person's pres
   assert.equal(await child.evaluate("document.getElementById('voice-field').value"), "改过");
   await browser.click(".mw-voice--strip [data-voice-act=insert]");
   await child.waitFor("document.getElementById('voice-field').value === '改过，再说'");
+
+  const record = async () => {
+    await child.click("#voice-press");
+    await browser.waitFor("voice.open === 1");
+    await browser.evaluate(`voice.tell({ type: "recording", route: { kind: "device" }, seconds: 1, level: 0.5 })`);
+    await browser.waitFor(`${strip}?.querySelector("[data-voice-act=finish]")`);
+  };
+
+  // The page shows another record in the same field, without a word to anyone: what was said for the first one is not put into it.
+  await record();
+  await browser.click(".mw-voice--strip [data-voice-act=finish]");
+  await child.evaluate("document.getElementById('voice-field').value = '另一条记录'");
+  await browser.evaluate(`voice.tell({ type: "text", text: "说给上一条" })`);
+  await browser.waitFor(`${strip}?.querySelector("[data-voice-act=insert]")`);
+  assert.equal(await child.evaluate("document.getElementById('voice-field').value"), "另一条记录");
+  await browser.click(".mw-voice--strip [data-voice-act=cancel]");
+  await browser.waitFor(`!${strip}`);
+
+  // A page cannot hide that there is a recording, and one whose field it takes away is over.
+  await record();
+  await child.evaluate("(() => { document.getElementById('voice-field').style.display = 'none'; window.dispatchEvent(new Event('scroll')); })()");
+  await child.evaluate("new Promise(resolve => setTimeout(resolve, 50))");
+  assert.equal(await browser.evaluate(`${strip}.querySelector("[data-voice-act=finish]").checkVisibility({ visibilityProperty: true })`), true);
+  await child.evaluate("document.getElementById('voice-field').remove()");
+  await browser.waitFor(`voice.open === 0 && !${strip}`);
 });

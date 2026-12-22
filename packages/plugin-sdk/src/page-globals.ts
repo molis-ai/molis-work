@@ -492,10 +492,11 @@ declare global {
      * `window.molisDictate(field)`: the person speaks and the words go into `field` at its caret (120-2). Call it from their own press
      * on a voice button (`icon: "mic"`): without one nothing starts. The platform shows the recording and asks what has to be asked; the
      * page never gets the sound, only the words in its field, told by an `input` event as if typed. Words that arrive after the field was
-     * edited wait for the person to put them in. An input made with `molisComposer({ kind: "ai" })` has its microphone already. Whether
+     * edited wait for the person to put them in. When `signal` aborts, or the field leaves the page, the dictation ends and nothing arrives:
+     * abort it when the field is to show another record. An input made with `molisComposer({ kind: "ai" })` has its microphone already. Whether
      * voice input can be used is `voice.status.read` in the action directory.
      */
-    molisDictate?: (field: HTMLTextAreaElement | HTMLInputElement) => void;
+    molisDictate?: (field: HTMLTextAreaElement | HTMLInputElement, options?: { signal?: AbortSignal }) => void;
     /** `window.molisPicture(opener, picture)`: one picture larger in the board's dialog, named by its title; closing it gives focus back to `opener`. */
     molisPicture?: (opener: HTMLElement, picture: { src: string; title: string; close?: string }) => void;
     /** `window.molisMediaZoom(viewport, image, options)`: zoom about the point looked at, and bounded panning, for one image. */

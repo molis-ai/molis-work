@@ -20,14 +20,14 @@ A request is `{"id", "op", "params"}`; a reply is `{"id", "ok": true, "result"}`
 | `stop` | Lets the microphone go and keeps the recording |
 | `recognize` | The recording as text, on this computer |
 | `read` | A piece of the recording as an M4A file (`offset`, `length`; base64) |
-| `discard` | Lets the recording go |
-| `open_settings` | Opens the matching pane of System Settings |
+| `discard` | Lets the recording go, and stops a recognition that is under way. Requests are done in the order they came, so it ends what an earlier `start` began and never a later one |
+| `open_settings` | Opens the microphone page of System Settings and exits: a running process may keep the answer it started with |
 
-Events: `hello` (with the token of this start), `level` (ten times a second while recording: seconds, loudness, bytes), `fetching_language`, `interrupted` (the microphone went away; what was recorded is kept).
+Events: `hello` (with the token of this start), `level` (ten times a second while recording: seconds, loudness, bytes), `fetching_language`, `interrupted` (no microphone can go on; what was recorded is kept). When the hardware only changes, a headset turning to its microphone or another input taking over, it goes on with the input that is there now.
 
 ## Build and signing
 
-The helper is built with the local-host build on macOS (`native/voice/build.mjs`; an unchanged helper is not signed again) into the ignored `bin/` folder, which ships in the `files` of the local-host package. To build it alone:
+The helper is built with the local-host build on macOS (`native/voice/build.mjs`; an unchanged helper is not signed again) into the ignored `dist/` folder, which ships in the `files` of the local-host package. To build it alone:
 
 ```bash
 pnpm --filter @molis-ai/molis-work-app-local-host run voice:build
@@ -37,7 +37,7 @@ pnpm --filter @molis-ai/molis-work-app-local-host run voice:build
 
 | Item | Value |
 | --- | --- |
-| Bundle | `native/voice/bin/Molis Work Voice Helper.app`, executable `voice-helper`, arm64 |
+| Bundle | `native/voice/dist/Molis Work Voice Helper.app`, executable `voice-helper`, arm64 |
 | Signing | Developer ID through `MOLIS_HELPER_SIGNING_IDENTITY`, Hardened Runtime (already on), notarized with the application |
 | Entitlement | `com.apple.security.device.audio-input` (`voice.entitlements`) |
 | `Info.plist` | `NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`, in English, Chinese and Japanese (`InfoPlist.strings`) |

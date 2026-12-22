@@ -50,7 +50,7 @@ export function chooseVoiceService(home: string, caller: PermissionCaller, wante
   const service = homePermissionServiceFor(home), current = agreed(home);
   if (!wanted) { if (current) service.applySync(caller, [{ kind: "revoke", grantId: current.grant_id }]); return; }
   const choice = voiceServices(home).find(row => matches(row, wanted));
-  if (!choice) throw voiceErrors.service_unavailable("The service to choose is gone or has moved", { key: "workbench.voice.error.service_unavailable" });
+  if (!choice) throw voiceErrors.service_unavailable("The service to choose is gone or has moved", { key: "common.voice.problem-service-unavailable" });
   const { provider_id, model_id, origin, title } = choice;
   // Another service is another agreement: the old one ends first, which also stops what is being sent to it.
   service.applySync(caller, [...(current ? [{ kind: "revoke" as const, grantId: current.grant_id }] : []), { kind: "store", effect: "allow", input: {
@@ -59,25 +59,28 @@ export function chooseVoiceService(home: string, caller: PermissionCaller, wante
 }
 
 /** What the recording is sent by: the agreement, the address, and the key and connection it goes with. Any change ends the send. */
-function binding(home: string): { readonly key: string; readonly target: Usable } | null {
+function binding(home: string): { readonly grant_id: string; readonly key: string; readonly target: Usable } | null {
   const choice = agreed(home), target = choice && configuredTranscriptionModels(home).find(row => matches(asChoice(row), choice));
   if (!choice || !target) return null;
   const { provider, model, connection_id, credential_snapshot } = target;
-  return { target, key: JSON.stringify([choice.grant_id, provider.base_url, provider.auth_mode, provider.credential_ref, model.model_id, credential_snapshot,
+  return { grant_id: choice.grant_id, target, key: JSON.stringify([choice.grant_id, provider.base_url, provider.auth_mode, provider.credential_ref, model.model_id, credential_snapshot,
     connection_id, connection_id === null ? 0 : connectorChangeMark(home, connection_id)]) };
 }
 
+/** The choice as it is now. A recording made under it goes by it or nowhere, whatever is chosen before it is sent. */
 export function voiceChoice(home: string): VoiceChoice {
-  if (!agreed(home)) return "device";
+  const agreement = agreed(home);
+  if (!agreement) return "device";
   const choice = chosenVoiceService(home);
   if (!choice) return "unavailable";
-  return { title: choice.title, host: new URL(choice.origin).host, max_bytes: TRANSCRIPTION_MAX_BYTES, transcribe: (recording, language, signal) => transcribe(home, recording, language, signal) };
+  return { title: choice.title, host: new URL(choice.origin).host, max_bytes: TRANSCRIPTION_MAX_BYTES,
+    transcribe: (recording, language, signal) => transcribe(home, agreement.grant_id, recording, language, signal) };
 }
 
-async function transcribe(home: string, recording: Uint8Array, language: string, signal: AbortSignal): Promise<string> {
-  const unavailable = () => voiceErrors.service_unavailable("The chosen transcription service changed before the recording was sent", { key: "workbench.voice.error.service_unavailable" });
+async function transcribe(home: string, agreement: string, recording: Uint8Array, language: string, signal: AbortSignal): Promise<string> {
+  const unavailable = () => voiceErrors.service_unavailable("The chosen transcription service changed before the recording was sent", { key: "common.voice.problem-service-unavailable" });
   const before = binding(home);
-  if (!before) throw unavailable();
+  if (before?.grant_id !== agreement) throw unavailable();
   const { provider, model } = before.target, keyless = provider.auth_mode === "none";
   const current = () => { if (binding(home)?.key !== before.key) throw unavailable(); };
   // Withdrawn while it is on its way: the request ends at once (C-09).

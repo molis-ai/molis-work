@@ -501,8 +501,11 @@ test("RAC-1082 the OAuth sender rechecks the call after the name resolves: one t
 test("RAC-1080 RAC-1082 the Host's source has no OAuth table, only the interpreter reads the account origins, and the flow imports no plugin", () => {
   const root = new URL("../apps/local-host/src/", import.meta.url);
   const read = (name: string) => readFileSync(new URL(name, root), "utf8");
-  const files = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith(".ts"));
-  assert.ok(files.includes("connectors/oauth.ts"));
+  // Reading materials was split out of the Host (62-4B-2e) and is held to the same rule.
+  const materials = "../../../horizontal/materials/src/";
+  const files = [...readdirSync(root, { recursive: true }) as string[],
+    ...(readdirSync(new URL(materials, root), { recursive: true }) as string[]).map(name => materials + name)].filter(name => name.endsWith(".ts"));
+  assert.ok(files.includes("connectors/oauth.ts") && files.includes(`${materials}material-source-reader.ts`));
   for (const name of files) {
     const text = read(name);
     assert.doesNotMatch(text, /API_OAUTH_PROVIDERS|cloudflare\/providers|CONNECTOR_ACCOUNT_ORIGINS|CONNECTOR_REQUEST_SERVICES/u, name);

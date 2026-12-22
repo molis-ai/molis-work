@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { attachConversationFile, forgetInstallationAttachments, holdsConversationAttachment, homeProjectOwners, readConversationAttachment } from "@molis-ai/molis-work-app-local-host";
+import { attachConversationFile, forgetInstallationAttachments, holdsConversationAttachment, readConversationAttachment } from "@molis-ai/molis-work-service-materials";
+import { homeProjectOwners } from "@molis-ai/molis-work-app-local-host";
 import { attachedImages } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");

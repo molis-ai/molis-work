@@ -1,4 +1,3 @@
-import { OFFICE_ARCHIVE_LIMITS } from "./directory-access.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -12,10 +11,11 @@ import {
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables } from "@molis-ai/molis-work-storage";
 import { extractHomeMaterial, readWholeMaterial, runMaterialWorker } from "./material-extraction.js";
-import { activationPartition } from "./directory-access.js";
+import { activationPartition } from "./activation-partition.js";
 import { isCompoundFile } from "./office-binary/compound-file.js";
+import { OFFICE_ARCHIVE_LIMITS } from "./ooxml-archive.js";
 import { extractOoxmlText, OoxmlExtractionError } from "./ooxml-extract.js";
 
 /**
@@ -25,9 +25,36 @@ import { extractOoxmlText, OoxmlExtractionError } from "./ooxml-extract.js";
  * changed, and dropped when no row names them any more. A document's text is read once, when it is attached, by the same readers
  * material import uses (PDF, Office, a picture's words, text). Audio and video are not read (batch 112).
  */
-import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES } from "./home-plugin-store.js";
+/** Plain folder for content-addressed attachment blobs (`conversation-attachments/blobs/`); metadata rows live in `home/home.db` (`SLIM-05`). */
+export const CONVERSATION_ATTACHMENTS_HOME_STORE: HomeStoreDeclaration = { path: "conversation-attachments" };
 
-export { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES };
+const ATTACHMENTS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS attachments (
+    plugin_id TEXT NOT NULL, install_id TEXT NOT NULL, project_id TEXT NOT NULL, sha256 TEXT NOT NULL,
+    title TEXT NOT NULL, kind TEXT NOT NULL, media_type TEXT NOT NULL, byte_length INTEGER NOT NULL,
+    text TEXT, text_meta TEXT, attached_at TEXT NOT NULL,
+    PRIMARY KEY (plugin_id, install_id, project_id, sha256));
+  CREATE INDEX IF NOT EXISTS attachments_by_content ON attachments (sha256);
+`;
+
+export const CONVERSATION_ATTACHMENTS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "horizontal/materials",
+  schema: ATTACHMENTS_SCHEMA,
+  forgetProject: {
+    id: "conversation-attachments",
+    label: null,
+    forget(db, projectId, home) {
+      if (!projectId) return;
+      const shas = (db.prepare("SELECT DISTINCT sha256 FROM attachments WHERE project_id = ?").all(projectId) as Array<{ sha256: string }>).map(row => row.sha256);
+      db.prepare("DELETE FROM attachments WHERE project_id = ?").run(projectId);
+      if (!home) return;
+      const blobs = path.join(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path, "blobs");
+      const named = db.prepare("SELECT 1 FROM attachments WHERE sha256 = ? LIMIT 1");
+      for (const sha of shas) if (!named.get(sha)) rmSync(path.join(blobs, sha), { force: true });
+    },
+  },
+};
 
 /** Whose attachment it is: the caller's own installation, and its project, or null for the Home (kept in the personal space's rows). */
 export interface AttachmentOwner { plugin_id: string; install_id: string; project_id: string | null }

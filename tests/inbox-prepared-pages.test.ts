@@ -1,5 +1,5 @@
 import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { readMaterialUploads } from "../apps/local-host/dist/material-extraction.js";
+import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";

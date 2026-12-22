@@ -9,7 +9,7 @@ import { type ManifestTextResolver, pluginTextOwner, resolveManifestText } from 
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { HOST_OWNED_IDS } from "./host-plugin-ids.js";
 import { hasPackage, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
-import { routedMaterialLinks } from "./material-origins.js";
+import { routedMaterialLinks } from "./material-entry.js";
 import { PLUGINS_READ_PERMISSION } from "./plugin-callers.js";
 import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { isWithdrawnRecord, preinstalledEntryOf } from "./preinstalled-packages.js";

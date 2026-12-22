@@ -8,7 +8,7 @@ import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/ma
 import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolveSystemAddressRecords } from "@molis-ai/molis-work-service-agent-host";
 import { isHostEndpointPort, readEncodedBody } from "@molis-ai/molis-work-host-base";
-import { pinnedHttpOptions } from "./pinned-http.js";
+import { pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
 import { isPublicAddress, isProxyPlaceholderAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { Readable } from "node:stream";
 

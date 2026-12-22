@@ -2,14 +2,13 @@ import { accessSync, constants } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { Duplex } from "node:stream";
-import { fileURLToPath } from "node:url";
 import { WebSocketServer, type WebSocket } from "ws";
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage } from "@molis-ai/molis-work-contracts/services/computer";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { hostLog, bindWebSocketAuthority, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
+import { hostLog, hostProcess, bindWebSocketAuthority, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { readNativePluginJsonBody } from "../native-plugin-http.js";
 import type { PeriodicTasks } from "../periodic-tasks.js";
 import { onHomePermissionRevoked } from "../permission-host.js";
@@ -286,8 +285,7 @@ function resolveComputerHelperApp(): string | null {
   if (override) return override;
   if (process.platform !== "darwin") return null;
   try {
-    const base = path.dirname(fileURLToPath(import.meta.resolve("@molis-ai/molis-work-app-local-host")));
-    const app = path.resolve(base, "../native/computer/bin/Molis Work Computer Helper.app");
+    const app = path.resolve(hostProcess().nativeDirectory(), "computer/bin/Molis Work Computer Helper.app");
     accessSync(path.join(app, "Contents/MacOS/computer-helper"), constants.X_OK);
     return app;
   } catch { return null; }

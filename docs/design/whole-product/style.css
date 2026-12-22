@@ -406,7 +406,7 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 }
 
 /* ==== 第五版外壳 · 建议稿（2026-12-21 第三轮） ====
-   主次靠底色分：正文比底亮一级，不画线；目录和正文是同一张（#3628），中间没有边界，开关目录时外轮廓不变；底部整个窗口一层渐变，正文和右侧栏一起化进底里；右侧栏同一个亮度，加一圈细线。 */
+   主次靠底色分：正文比底亮一级，不画线；目录写在底上，左边的边就是明暗交界；底部整个窗口一层渐变，正文化进底里；右侧栏同一个亮度，加一圈细线。 */
 :root{--base:color-mix(in srgb,var(--ink) 4.5%,var(--paper));--melt:linear-gradient(transparent,color-mix(in srgb,var(--base) 16%,transparent) 14px,color-mix(in srgb,var(--base) 58%,transparent) 38px,color-mix(in srgb,var(--base) 92%,transparent) 62px,var(--base) 78px)}
 :root.dark{--base:color-mix(in srgb,#000 42%,var(--paper))}
 :root[data-edge=lead]{
@@ -417,20 +417,8 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
   & .app:not(.bare):not(.sd.phone) .main:not(.v) .pn .paper>.ct{border-radius:var(--rad) var(--rad) 0 0}
   & .app:not(.bare) .main:not(.v) .pn .paper>.ct>.sc,& .app .main.v .pn:last-child .paper>.ct>.sc{mask-image:none;padding-bottom:calc(var(--ftb) + 78px)}
   & .app .main .pn .li .sc{padding-bottom:calc(var(--ftb) + 78px)}
-  /* 目录并排：和正文拼成一张，相接那一侧没有圆角，外侧的圆角跟着目录走 */
-  & .app .main .pn .paper.dside>.li{width:calc(var(--lw) - var(--gap));margin-left:var(--gap);background:var(--paper);border-radius:var(--rad) 0 0 0}
-  & .app .main.v .pn:first-child .paper.dside>.li{border-bottom-left-radius:var(--rad)}
-  & .app .main .pn .paper.dside>.li .sc{padding-left:22px}
-  & .app:not(.bare):not(.sd.phone) .main:not(.v) .pn .paper.dside>.ct{border-radius:0 var(--rad) 0 0}
-  & .app .main.v .pn:first-child .paper.dside>.ct{border-top-left-radius:0;border-bottom-left-radius:0}
   & .app:not(.bare) .win::after{content:"";position:absolute;inset:auto 0 0;height:calc(var(--ftb) + 64px);background:var(--melt);z-index:1;pointer-events:none}
-  /* 右侧栏最下面那块一直铺到窗口底，和正文从同一层渐变下面穿过去；钉在底部的输入框留在渐变上面 */
-  & .app:not(.phone) .side{position:relative;z-index:0;padding-bottom:0}
-  & .app:not(.phone) .side:not(.ms) .fc:last-child:not(.fold){flex:1 1 auto;border-radius:var(--rad) var(--rad) 0 0}
-  & .app:not(.phone) .fc:last-child:not(.fold) .sc:last-child{padding-bottom:calc(var(--ftb) + 78px)}
-  & .app:not(.phone) .fc:last-child:not(.fold):has(.im-editor,.fcft){padding-bottom:calc(var(--ftb) + 44px)}
-  & .app:not(.phone) .fc:last-child:not(.fold):has(.im-editor,.fcft) .sc{flex:1 1 auto;padding-bottom:12px}
-  & .app.phone .side{position:relative;z-index:2}
+  & .side{position:relative;z-index:2}
   & .main.v .pn+.dv+.pn::before{inset:var(--gap) var(--gap) 0;border-radius:var(--rad) var(--rad) 0 0;box-shadow:none}
   & .main.v .pn.foc.pn:last-child::before{box-shadow:none}
   & .main.v .pn+.dv+.pn .strip{box-shadow:none}

@@ -24,6 +24,7 @@ import type { RecommendationEntry } from "./automation-recommendations.js";
 import type { AutomationRecommender } from "./automation-recommender/index.js";
 import { hostBlueprints } from "./blueprint-http.js";
 import { commandTierProvider } from "./board-permission.js";
+import { agentNetworkProvider } from "./agent-network.js";
 import { computerHolderFor } from "./computer/computer-http.js";
 import { type ConnectorMcpDirectory, type ProjectMcpManagementPort } from "@molis-ai/molis-work-service-connectors";
 import { connectionsActionProvider } from "./connector-actions.js";
@@ -173,7 +174,7 @@ export function buildHostPlatformProviders(parts: {
     actionUsagesProvider(callerClient, home ? () => localHost.permissions?.service : undefined),
     contextOnboardingProvider(),
     ...(home && recommendations ? [adoptionProvider(localHost, home, callerClient)] : []),
-    agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(),
+    agentReviewProvider(), assistantPanelProvider(), authorizationManagementProvider(), projectApprovalsProvider(), pluginContextProvider(), commandTierProvider(), agentNetworkProvider(),
     mainlineProvider(callerClient, home ? mainlineHost(home, plugins) : undefined, taskReviews),
     ...kitProviders({ clientFor: callerClient, library: async () => agents()?.mcpLibrary(), plugins, home, permissions: () => localHost.permissions?.service }),
     overviewReadProvider({ source: () => hostOverviewSource(localHost), partitions: () => localHost.partitions() }),

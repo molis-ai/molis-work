@@ -24,7 +24,7 @@ const DATA = () => {
 REG.chat = {
   meta: () => ({ t: CX.place === "conv" ? L("对话 · ", "Conversation · ") + meta(S.last).t : L("助理", "Assistant"), i: "chat" }),
   render(id) {
-    const key = S.last, body = key === "doc:guide" ? GUIDE() : key === "data:signup" ? DATA() : "", h = hd(id, `${ib("send", L("在别处打开或继续", "Open or continue elsewhere", "ほかの場所で開く・続ける"), "pop", "at|cont", "", 'id="contb"')}${ib("term", L("开终端，带着这件事", "Terminal, with this context", "この件を持ってターミナルを開く"), "term", "")}${ib("branch", L("从这里分叉", "Fork from here"), "toast", L("分出一条新对话，原来的不动", "Forked. The original is untouched"))}`);
+    const key = S.last, body = key === "doc:guide" ? GUIDE() : key === "data:signup" ? DATA() : "", h = hd(id, `${ib("send", L("在别处打开或继续", "Open or continue elsewhere", "ほかの場所で開く・続ける"), "pop", "at|cont", "", 'id="contb"')}${ib("term", L("终端", "Terminal", "ターミナル"), "term", "")}${ib("branch", L("从这里分叉", "Fork from here"), "toast", L("分出一条新对话，原来的不动", "Forked. The original is untouched"))}`);
     return `${h}<div class="sc"><div class="th">${body || ((S.msgs[key] || []).length ? "" : `<p class="low">${L("说的话只跟「" + meta(key).t + "」有关。输入 @ 可以直接交给某个角色。", "Anything here is about " + meta(key).t + ". Type @ to hand it to a role.")}</p>`)}${msgs(key)}</div></div>`;
   }
 };

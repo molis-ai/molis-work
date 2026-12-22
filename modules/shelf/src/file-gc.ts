@@ -32,6 +32,11 @@ function isUnsafeOwnerFileError(error: unknown): boolean {
   return error instanceof Error && "code" in error && (error as { code?: unknown }).code === "host.owner_file_unsafe";
 }
 
+/** Node's own file-system failure (`EPERM`, `EBUSY`), as opposed to a refusal of the Host's or of Shelf's. */
+function isFileSystemError(error: unknown): boolean {
+  return error instanceof Error && typeof (error as NodeJS.ErrnoException).syscall === "string";
+}
+
 function openListing<E extends { name: string }>(
   opened: Map<string, ListingCursor<E>>,
   frame: ShelfGcFrame,
@@ -49,14 +54,15 @@ function openListing<E extends { name: string }>(
 
 /**
  * Until batch 119-3 each run left copies of its materials under `jobs/<job_id>/`. Nothing reads or deletes them with their material any
- * more, so a start empties that folder (user decision, 2026-12-21). A folder holding a link is left as it is: the start goes on without it.
+ * more, so a start empties that folder (user decision, 2026-12-21). What the disk will not give up (a link, a locked file) stays and is tried
+ * again at the next start; the shelf opens all the same. Lost authority still stops it.
  */
 export function clearFormerJobFolders(writer: PluginOwnerFilesWriter): void {
-  try {
-    for (const { name } of writer.list("jobs")) removeShelfTree(writer, `jobs/${name}`);
-  } catch (error) {
-    if (!isUnsafeOwnerFileError(error)) throw error;
-  }
+  const leaving = (run: () => void) => {
+    try { run(); }
+    catch (error) { if (!isUnsafeOwnerFileError(error) && !isFileSystemError(error)) throw error; }
+  };
+  leaving(() => { for (const { name } of writer.list("jobs")) leaving(() => { removeShelfTree(writer, `jobs/${name}`); }); });
 }
 
 /** Checked CAS must verify reused old staging files after taking the same mutex as collection. */

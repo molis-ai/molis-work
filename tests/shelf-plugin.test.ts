@@ -987,13 +987,28 @@ test("C-08 a start empties the job folders an earlier version left, read-only co
     await store.initialize();
   });
   await withHome(async (home) => {
-    const { root, client } = realShelfFiles(home), outside = join(home, "outside.txt");
-    await mkdir(join(root, "jobs", "job_former01_aaaaaaaa"), { recursive: true });
+    const { root, client } = realShelfFiles(home), outside = join(home, "outside.txt"), jobs = join(root, "jobs");
     await writeFile(outside, "must-not-touch");
-    await symlink(outside, join(root, "jobs", "escape"));
-    const store = openShelfService(root, client);
+    for (const name of ["job_former01_aaaaaaaa", "job_former02_bbbbbbbb", "job_former03_cccccccc"]) {
+      await mkdir(join(jobs, name), { recursive: true });
+      await writeFile(join(jobs, name, "copy.txt"), "deleted long ago");
+    }
+    await symlink(outside, join(jobs, "job_former01_aaaaaaaa", "escape"));
+    let locked = "job_former02_bbbbbbbb";
+    const flaky: PluginOwnerFilesClient = { ...client, write: run => client.write(writer => run({ ...writer, removeTree(relative) {
+      if (locked && relative.endsWith(locked)) throw Object.assign(new Error("operation not permitted"), { code: "EPERM", syscall: "unlink" });
+      writer.removeTree(relative);
+    } })) };
+    const store = openShelfService(root, flaky);
     await store.initialize();
+    assert.deepEqual(readdirSync(jobs).sort(), ["job_former01_aaaaaaaa", "job_former02_bbbbbbbb"], "only what holds a link or is locked stays");
+    locked = "";
+    await store.initialize();
+    assert.deepEqual(readdirSync(jobs), ["job_former01_aaaaaaaa"], "a locked one goes at the next start");
     assert.equal(readFileSync(outside, "utf8"), "must-not-touch");
+    const revoked = Object.assign(new Error("revoked"), { code: "actions.forbidden" });
+    await assert.rejects(openShelfService(root, { ...client, write: run => client.write(writer => run({ ...writer, list(relative) { if (relative === "jobs") throw revoked; return writer.list(relative); } })) }).initialize(),
+      error => error === revoked, "lost authority is not taken for a disk problem");
     assert.equal(store.snapshot().materials.length, 1, "the shelf still starts");
   });
 });

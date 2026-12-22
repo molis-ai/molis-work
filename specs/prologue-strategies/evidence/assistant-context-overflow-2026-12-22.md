@@ -60,4 +60,23 @@ holds the refused reads.
 
 ## Live comparison
 
-Not done. The shipped questions still have to be run three times each with `minimax-m4` and compared with the baseline (12 of 41).
+The 15 questions of the baseline, three times each on main and on this change, with `deepseek-flash` answering and judging
+([every trial](assistant-context-overflow-2026-12-22-deepseek-flash.json)). The MiniMax baseline (12 of 41) is another model and cannot be
+compared with these numbers; the MiniMax account had no quota left.
+
+| | Before | After |
+| --- | ---: | ---: |
+| Rounds that outgrew the context | 4, in 3 trials | 0 |
+| Passed, of the trials measured | 18 of 43 | 16 of 45 |
+| Passed, the 12 questions that need looking up | 9 of 34 | 7 of 36 |
+| Rounds that ran into the turn limit | 0 | 2 |
+| Model requests | 693 | 965 |
+| Tokens | 32.5 million | 30.1 million |
+
+- **The overflow is gone; the answers did not get better.** The difference in passes is within chance (p = 0.66).
+- **The model looks things up again.** The capability directory was started over 58 times instead of 35, and the same input was sent again
+  204 times instead of 133. That is the price of letting old lookups go, and the likely reason for the extra requests and the turn limits.
+- **Two failures of `bank.tool.reassign` are the question's.** The change was made twice. The recorded task list still names the old
+  person after the change, so the model, which cited the first receipt, tried once more. The receipt had not been lost.
+- Most failures on both sides are the same: the question's own source was not found among about 440 capabilities, or the Assistant asked
+  for facts instead of drafting.

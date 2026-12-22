@@ -46,6 +46,17 @@ export function createLayout({ conversation, signal, changed, paintStrip, syncCo
     document.body.toggleAttribute("data-side-lifted", both);
     if (both) document.body.style.setProperty("--side-lift", `${Math.round(window.innerHeight - island.getBoundingClientRect().top + panel.offsetHeight + GAP * 2)}px`);
   };
+  let sideWidth = 0;
+  /** Only whether the column stands: nothing is measured, drawn or mounted again. */
+  const paintSide = () => {
+    const open = sideOpen();
+    panel.dataset.side = open ? "open" : "closed";
+    sideToggle?.setAttribute("aria-expanded", String(open));
+    if (maximized) document.querySelector("[data-assistant-info-toggle]")?.setAttribute("aria-expanded", String(open));
+    island.toggleAttribute("data-side-shown", !panel.hidden && open);
+    // The input stands beside the column too, outside this panel.
+    if (maximized) document.body.style.setProperty("--talk-side", beside && open ? `${sideWidth}px` : "0px"); else document.body.style.removeProperty("--talk-side");
+  };
   const paintLayout = () => {
     if (!panel) return;
     const box = island.getBoundingClientRect(), phone = window.innerWidth <= 760;
@@ -64,12 +75,8 @@ export function createLayout({ conversation, signal, changed, paintStrip, syncCo
     panel.style.setProperty("--assistant-side-w", `${room}px`);
     panel.style.setProperty("--assistant-w", `${Math.round(beside ? width + GAP + room : width)}px`);
     panel.dataset.layout = beside ? "split" : "drawer";
-    panel.dataset.side = sideOpen() ? "open" : "closed";
-    sideToggle?.setAttribute("aria-expanded", String(sideOpen()));
-    if (maximized) document.querySelector("[data-assistant-info-toggle]")?.setAttribute("aria-expanded", String(sideOpen()));
-    island.toggleAttribute("data-side-shown", !panel.hidden && sideOpen());
-    // The input stands beside the column too, outside this panel.
-    if (maximized) document.body.style.setProperty("--talk-side", beside && sideOpen() ? `${room}px` : "0px"); else document.body.style.removeProperty("--talk-side");
+    sideWidth = room;
+    paintSide();
     lift();
     paintStrip(); syncComposer();
     if (was !== beside || wasFull !== fullWidth || wasMax !== maximized) changed();
@@ -102,7 +109,7 @@ export function createLayout({ conversation, signal, changed, paintStrip, syncCo
     display.drawerOpen = false;
     paintLayout();
   }, { capture: true, signal });
-  return { spacious, canRestoreList: () => fullWidth, paintLayout, sideOpen, setSide };
+  return { spacious, canRestoreList: () => fullWidth, paintLayout, paintSide, sideOpen, setSide };
 }
 
 interface Options {

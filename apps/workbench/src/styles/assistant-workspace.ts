@@ -19,7 +19,7 @@ html body.immersive-workbench[data-assistant-max] {
   & [data-assistant-directory=open] { --talk-left:var(--conversation-width) }
   &[data-assistant-start] [data-assistant-directory] {
     /* In the middle, unless a tall draft needs the height below it. */
-    --talk-top:max(var(--conversation-top) + 8px,min(var(--conversation-top) + (100dvh - var(--conversation-top) - clamp(20px,9dvh,132px)) / 2 - 2px,100dvh - var(--talk-h,0px) - var(--talk-note,0px) - var(--talk-rest)));
+    --talk-top:max(var(--conversation-top) + 8px,min(var(--conversation-top) + (100dvh - var(--conversation-top) - clamp(20px,9dvh,132px)) / 2 - 2px,100dvh - var(--talk-h,0px) - var(--talk-rise,0px) - var(--talk-note,0px) - var(--talk-rest)));
     --talk-foot:calc(100dvh - var(--talk-top) + 10px);
   }
   & .workbench-bar :is(.work-line-slot,.bar-center:not(.work-line-slot *)) { position:fixed; left:calc(var(--talk-left) + var(--talk-l)); right:auto; top:auto; bottom:var(--talk-bottom); width:var(--talk-w); box-sizing:border-box }
@@ -34,6 +34,7 @@ html body.immersive-workbench[data-assistant-max] {
   /* The circle stays only while something waits for the person. */
   & .workbench-bar :is(.work-keys,[data-work-state]:not([data-state=wait])) { display:none }
   &[data-assistant-start] .workbench-bar .work-line-input { --capsule-pad:11px }
+  &[data-assistant-start] .workbench-bar .work-pop { max-height:min(560px,var(--talk-top) - var(--conversation-top) - 20px) }
   & [data-workspace]:has([data-assistant-island][data-attention]) [data-assistant-info-toggle][aria-expanded=false] { position:relative }
   & [data-workspace]:has([data-assistant-island][data-attention]) [data-assistant-info-toggle][aria-expanded=false]::after { content:""; position:absolute; top:4px; right:4px; width:6px; height:6px; border-radius:50%; background:var(--amber) }
   & :is(.arrival-stage,[data-plugin-stage],.side-panel-divider,.tree-resizer,.titlebar-layout) { visibility:hidden }

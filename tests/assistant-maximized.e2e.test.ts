@@ -576,6 +576,16 @@ test("WLN-41/42: one input greets in the middle, keeps its place until the first
   await waitFor(`one('[data-assistant-head]').dataset.about === '${old}' && !${started} && shown('[data-round]') && ${atFoot}`);
   await click(".conversation-tools button:first-child");
   await waitFor(`${started} && shown('.talk-greeting')`);
+  // What waits elsewhere keeps its circle, and is the only thing that brings it here.
+  assert.equal(await evaluate("shown('[data-work-state]')"), false);
+  await evaluate("one('[data-work-state]').dataset.state = 'wait'");
+  assert.ok(await evaluate("shown('[data-work-state]') && bounds('[data-work-state]').right <= bounds('[data-composer-add]').left + 1"));
+  await evaluate("one('[data-work-state]').dataset.state = 'idle'");
+  // A tall draft in a small window keeps Send in reach.
+  await page.setViewport(320, 480, true);
+  await putInput(page, Array.from({ length: 12 }, (_, at) => "第 " + (at + 1) + " 行").join("\n"));
+  await waitFor(`bounds("${send}").bottom <= innerHeight && bounds(capsule).top >= bounds(".immersive-titlebar").bottom - 1`);
+  assert.equal(await evaluate("shown('.talk-greeting') && bounds('.talk-hello').top < bounds('.immersive-titlebar').bottom"), false);
 });
 
 test("WLN-41: a suggestion only fills the draft, and leaves once there is one", { timeout: 90_000 }, async t => {
@@ -718,6 +728,20 @@ test("handing a long conversation on works with the column closed, and what was 
   await shot(page, "handoff");
   await click(".assistant-side .assistant-handoff .assistant-folder-actions button:first-child");
   await waitFor("!shown('.assistant-side') && document.activeElement === one('.assistant-handoff-end button')");
+  // Leaving with the choice open does not wear the key out: it opens the column again next time.
+  const work = await evaluate<string>("one('[data-assistant-head]').dataset.about");
+  await click(".assistant-handoff-end button");
+  await waitFor("shown('.assistant-side .assistant-handoff')");
+  await click(".conversation-tools button:first-child");
+  await waitFor(started);
+  await click(`.assistant-directory [data-work-id="${work}"]`);
+  await waitFor(`!${started} && shown('.assistant-handoff-end button') && !one('.assistant-side .assistant-handoff')`);
+  if (await evaluate("shown('.assistant-side')")) await click("[data-assistant-info-toggle]");
+  await waitFor("!shown('.assistant-side')");
+  await click(".assistant-handoff-end button");
+  await waitFor("shown('.assistant-side .assistant-handoff')");
+  await click(".assistant-side .assistant-handoff .assistant-folder-actions button:first-child");
+  await waitFor("!shown('.assistant-side')");
   // The same empty conversation is a beginning without anything handed on, and something to read with it.
   await evaluate("sample.rounds = []; sample.cards = []; sample.work.state = 'idle'; snapshot()");
   await waitFor(`${started} && shown('.talk-greeting')`);

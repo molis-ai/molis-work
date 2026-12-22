@@ -107,23 +107,24 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
   const reason = el("span", "", say("workbench.handoff.full"));
   const box = el("section", "assistant-handoff");
   box.setAttribute("aria-label", say("workbench.handoff.pick"));
-  let id: string | undefined, active = false, project: string | undefined, stamp = "";
+  let putAway: (() => void) | undefined, id: string | undefined, active = false, project: string | undefined, stamp = "";
   const showChecks = createHandoffChecks(api, say, reload, error, () => id);
   const place = () => {
     const split = active && panel.dataset.layout === "split";
     side.toggleAttribute("data-handoff", split);
     open.hidden = reason.hidden = active;
-    if (!active) { box.remove(); reason.hidden = !end.hasAttribute("data-full"); return; }
+    if (!active) { putAway = undefined; box.remove(); reason.hidden = !end.hasAttribute("data-full"); return; }
     const target = split ? side : end;
-    if (box.parentElement !== target) target.append(box);
+    if (box.parentElement === target) return;
+    target.append(box);
+    if (split) putAway = reveal?.();
   };
   if (!signal?.aborted) {
     const layout = new MutationObserver(place);
     layout.observe(panel, { attributes: true, attributeFilter: ["data-layout"] });
     signal?.addEventListener("abort", () => layout.disconnect(), { once: true });
   }
-  let putAway: (() => void) | undefined;
-  const close = () => { active = false; place(); putAway?.(); putAway = undefined; open.focus({ preventScroll: true }); };
+  const close = () => { const back = putAway; active = false; place(); back?.(); open.focus({ preventScroll: true }); };
   open.onclick = () => previewHandoff();
   async function previewHandoff(changed = false) {
     const source = id;
@@ -151,7 +152,6 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
       });
       box.replaceChildren(choices, actions);
       active = true; place();
-      if (box.parentElement === side) putAway ??= reveal?.();
       (box.querySelector("input") ?? stay).focus({ preventScroll: true });
       if (box.parentElement === end) box.scrollIntoView({ block: "nearest" });
     } catch (cause) { if (source === id) error(cause); }

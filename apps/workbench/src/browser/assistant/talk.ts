@@ -7,7 +7,7 @@ import type { Display, Problem, ReadText, Session } from "./types.js";
 interface Options {
   island: HTMLElement; panel: HTMLElement; workspace: HTMLElement; session: Session; display: Display; signal: AbortSignal;
   starters: Pick<ReturnType<typeof createStarters>, "startersFor" | "useStarter">; input: HTMLTextAreaElement;
-  say: ReadText; glyph(name: string): HTMLElement; restore(): void; paintLayout(): void;
+  say: ReadText; glyph(name: string): HTMLElement; restore(): void; paintSide(): void;
 }
 
 /** The plane of the approved specimen, folded from the skin's own accent. */
@@ -28,7 +28,7 @@ function greeting(say: ReadText) {
  * The maximized conversation: the input stands in the reading column, in the middle while nothing has been said and at the
  * foot from the first accepted message on. It is the floating sheet's own editor; only its place changes here.
  */
-export function createTalk({ island, panel, workspace, session, display, signal, starters, input, say, glyph, restore, paintLayout }: Options) {
+export function createTalk({ island, panel, workspace, session, display, signal, starters, input, say, glyph, restore, paintSide }: Options) {
   const slot = island.closest<HTMLElement>("[data-work-line-slot]") ?? island;
   const bar = island.closest<HTMLElement>(".workbench-bar"), main = panel.querySelector<HTMLElement>(".assistant-main")!;
   const hello = el("div", "talk-hello"), title = el("h2", "talk-greeting"), offers = el("div", "talk-offers"), unsent = el("div", "talk-unsent");
@@ -104,7 +104,7 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     const next = starting();
     if (next !== start || entering) move(() => {
       start = next; document.body.toggleAttribute("data-assistant-start", start); hello.hidden = !start;
-      paintLayout(); // The column of another conversation opens or closes in the same move.
+      paintSide(); // The column of another conversation opens or closes in the same move.
     });
     if (start) { const words = greeting(say); if (title.textContent !== words) title.textContent = words; }
     paintOffers();

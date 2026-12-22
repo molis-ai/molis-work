@@ -570,12 +570,12 @@ test("the composer validates file types and image byte capacity", async () => {
     pictures.push(added.ref!);
   }
   assert.equal(new Set(pictures).size, 8, "every attachment keeps its own reference");
-  // BLIND-20: OOXML spreadsheets (.xlsx) and presentations (.pptx) go through the Host attachment reader; legacy binary sheets/slides and RTF still guide the user to export.
+  // Office files old and new and RTF go through the Host attachment reader; the ones no reader takes still guide the user to export.
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "plan.xlsx", { type: "" }))).state, "attached");
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "deck.pptx", { type: "" }))).state, "attached");
-  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "plan.xls", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" });
-  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "deck.ppt", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
-  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "notes.rtf", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
+  for (const name of ["plan.xls", "deck.ppt", "notes.rtf"]) assert.equal((await upload.upload(new File([new Uint8Array(4)], name, { type: "" }))).state, "attached", name);
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "plan.xlsm", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" });
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "deck.key", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
   assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(limits.image_bytes + 1)], "big.png", { type: "image/png" }))), { state: "failed", reason: "workbench.assistant-attachments.image-still-over-5-mb" });
   assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "photo.heic", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
   // A picture the system names no type for is known by its name and goes.

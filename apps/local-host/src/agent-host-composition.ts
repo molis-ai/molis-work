@@ -306,6 +306,7 @@ function registerAgentCompositionActions(
         const original = currentOriginalInput(caller);
         return original && { ...original, delivery: executorDelivery(caller)?.supplement };
       },
+      relayedInput: (_runtime, caller) => executorDelivery(caller)?.relayed,
       authority: (runtime, pluginId, caller) => startAuthority(runtime, pluginId, options, caller),
       projectId: runtime => runtime.project_id,
       mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),

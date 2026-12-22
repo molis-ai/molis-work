@@ -399,6 +399,7 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
         errors: { ...attempt.subagent_errors, ...deps.state.subagentBridgeErrors.get(run.run_id) },
       };
     }, {
+      inputs: deps.index,
       unconfirmedQueues: deps.state.unconfirmedQueues,
       waitingForSlot: session => deps.state.childSlots.get(session)?.waiting() === true,
       defaultMaxTurns: (deps.options.budgets ?? DEFAULT_ASSISTANT_BUDGETS).childTurns,

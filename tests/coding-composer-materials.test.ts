@@ -67,8 +67,8 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
   assert.equal(supplements.length, 1);
   assert.equal(supplements[0]!.steer!.source, "host");
   assert.deepEqual(supplements[0]!.steer!.original, { text, source: "person" });
-  assert.ok(supplements[0]!.text.includes(JSON.stringify(picked.ref.subject.id)));
-  assert.ok(!supplements[0]!.text.includes(body));
+  assert.equal(supplements[0]!.text, text, "the record holds the person's words; the pointer to the material is the model's (134-2)");
+  assert.ok(JSON.stringify(f.requests[1]!.messages).includes(picked.ref.subject.id) && !JSON.stringify(f.requests[1]!.messages).includes(body), "the model gets the pointer first, and the body only through its tool");
   assert.ok(JSON.stringify(f.requests.slice(1)).includes(body), "the material reached an actual subsequent SDK model request through its tool");
   await f.restart();
   const saved = (await s.view()).body.runs.find(item => item.ref.run_id === run.run_id);
@@ -101,8 +101,7 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   assert.ok(queued?.state === "queued");
   assert.equal(queued.input.source, "host");
   assert.deepEqual(queued.input.original, { text: raw, source: "person" });
-  assert.ok(queued.input.text.includes(JSON.stringify(picked.ref.subject.id)));
-  assert.ok(!queued.input.text.includes("青松与白鹭"));
+  assert.equal(queued.input.text, raw, "what waits is shown in the person's words, without the material's pointer");
   const repeated = await f.call<{ receipt: AgentSteerReceipt }>(f.project.project_id, s.path + "/control", send);
   assert.equal(repeated.status, 200, JSON.stringify(repeated.body));
   assert.equal(repeated.body.receipt.replayed, true);
@@ -236,13 +235,14 @@ test("QEA-43: unavailable materials leave no input, and a long personal suppleme
   const queued = await adapter.inputs!.read!({ session_id: first.ref.session_id, input_id: accepted.body.receipt.input_id });
   assert.ok(queued?.state === "queued");
   assert.deepEqual(queued.input.original, { text, source: "person" });
-  assert.ok(!queued.input.text.includes(text));
+  assert.equal(queued.input.text, text);
   const completed = await f.ended(await s.start());
   assert.equal(completed.phase, "completed", completed.stop_reason);
   assert.equal(completed.turns.find(turn => turn.steer?.key === `send.${id}`)?.steer?.original?.text, text);
   assert.deepEqual(pages, [{ text: text.slice(offset - 64, offset), next: offset }, { text: tail, next: null }]);
   assert.ok(JSON.stringify(f.requests.slice(calls)).includes(tail), "the full input's tail is returned by the live SDK tool");
-  assert.ok(!queued.input.text.includes("next_offset"), "the supplement must not direct the reader to a role-only field");
+  const sent = JSON.stringify(f.requests[calls]!.messages);
+  assert.ok(!sent.includes(tail) && !sent.includes("next_offset"), "the model first gets the way to read the whole, not the whole, and is not directed to a role-only field");
   assert.equal((await s.view()).body.runs.at(-1)!.turns.find(turn => turn.steer?.key === `send.${id}`)?.text, text);
   historyId = "coding-earlier-words-" + completed.ref.run_id;
   const mark = f.requests.length;

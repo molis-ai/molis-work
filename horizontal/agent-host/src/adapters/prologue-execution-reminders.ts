@@ -5,7 +5,7 @@ import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentExecutionReminderFacts, AgentExecutionReminders, AgentStructureChange } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import { LIVING_DOCUMENT, MACRO_REMINDER, SCOPE_REMINDER, hostNote } from "../run-prompts.js";
 import { supplementIdentity } from "../material-instructions.js";
-import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
+import type { SessionIndex } from "./prologue-session-index.js";
 import type { PrologueEvent } from "./prologue-stream.js";
 
 /**
@@ -283,18 +283,6 @@ export function executionReminders(ports: ReminderPorts) {
       for (const steerId of sent.splice(0)) await ports.withdraw(steerId).catch(() => undefined);
     },
   };
-}
-
-/**
- * The run view shows a platform reminder by which one it is and the Host's facts, not by the wording the model read: the Host's
- * record of the input (`SupplementContext.reminder`), joined by its key and exact text.
- */
-export function projectReminder(index: Pick<SessionIndexStore, "supplement">, session: string, event: PrologueEvent): PrologueEvent {
-  if (event.type !== "prompt") return event;
-  const prompt = event as Extract<PrologueEvent, { type: "prompt" }>;
-  if (prompt.role !== "user" || prompt.source !== "app" || !prompt.key) return event;
-  const reminder = index.supplement(session, supplementIdentity(prompt.key, prompt.text))?.reminder;
-  return reminder ? { ...prompt, text: "", notice: "execution-reminder", reminder: structuredClone(reminder) } : event;
 }
 
 /** The session's queue as the Host reads it here. */

@@ -148,8 +148,8 @@ export interface RoundState {
   readonly actionControllers: Map<string, AbortController>;
   readonly runRoots: Map<string, ExactRef<"authorized-root">>;
   readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void;
-    /** The Host's own note at the conversation's tail, as an app input; a platform reminder carries its facts. Answers the id the round took it under. */
-    steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, reminder?: import("@molis-ai/molis-work-contracts/services/agent-execution-reminders").AgentExecutionReminderFacts): Promise<string>;
+    /** The Host's own note at the conversation's tail, as an app input, with what people see of it instead. Answers the id the round took it under. */
+    steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, facts: import("../material-instructions.js").NoteFacts): Promise<string>;
     usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
     stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;

@@ -582,7 +582,13 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      ws:
+        specifier: ^8.23.1
+        version: 8.23.1
     devDependencies:
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -1781,7 +1787,7 @@ packages:
     engines: {node: '>= 10'}
 
   '@prologue/sdk@file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz':
-    resolution: {integrity: sha512-BBlgJgOXueRrghmxm5yVextXW9tvErDZIDkIfCoO/OaTsBFnkQYsRK7qMXRafxh0lNm2x5FsL6m1P66WKU15gA==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
+    resolution: {integrity: sha512-/2nEbeYkwxa1P0HxOHX99w8igmtHDahLxpO57rD4Mz3XNOaYqmFAXh6+9/PJbCsAt6jZNf9insNaVvLDvQNlJA==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
     version: 0.1.0-rc.4
     peerDependencies:
       '@tauri-apps/api': '>=2.0.0 <3.0.0'

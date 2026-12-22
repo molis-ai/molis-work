@@ -7,6 +7,10 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { toastFailure } from "../browser-utils.js";
 import { watchSessionChanges } from "./changes.js";
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
+import { createSessionControl } from "./control.js";
+import { createSessionFollow } from "./follow.js";
+import { createSessionHandoff } from "./handoff.js";
 import {
   bindSourcesEvents,
   createDiscoveryPoller,
@@ -23,7 +27,7 @@ import {
   type SessionToolMeta,
 } from "./detail-view.js";
 import { firstRead } from "./first-view.js";
-import { emptyResults, renderSessionRows } from "./list-view.js";
+import { emptyResults, renderSessionRows, sessionMark } from "./list-view.js";
 import { createSessionOrganizer } from "./organize.js";
 import {
   bindSessionsClientEvents,
@@ -31,6 +35,7 @@ import {
   readHistory,
   stepHit,
   type SessionsSurfaceMutable,
+  showEntry,
 } from "./reader.js";
 import { createSessionsScopeSheet, type ScopeSheetController, type ScopeTabId } from "./scope-sheet.js";
 
@@ -284,6 +289,24 @@ async function openSurfaceSession(ctx: SurfaceCtx, sessionKey: string, query = "
   paintReader(ctx);
 }
 
+/** What a run added at the end of the record: put after what is already read, with the reader left where the person has it. */
+async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string): Promise<void> {
+  const seq = ctx.detailSeq;
+  if (ctx.detail?.row.session_key !== sessionKey || ctx.detail.query) return;
+  try {
+    const hist = await sessionsApi.history({ session_key: sessionKey });
+    if (seq !== ctx.detailSeq || ctx.detail?.row.session_key !== sessionKey || ctx.detail.query) return;
+    const first = hist.entries[0]?.position, joined = ctx.detail.entries.findIndex(entry => entry.position === first);
+    const el = ctx.detailEl, top = el.scrollTop, low = el.scrollHeight - top - el.clientHeight < 80;
+    ctx.detail = { ...ctx.detail, row: hist.session, history: hist, error: null,
+      ...(joined > 0 ? { entries: [...ctx.detail.entries.slice(0, joined), ...hist.entries] } : { entries: hist.entries, olderCursor: hist.older_cursor }) };
+    paintReader(ctx);
+    el.scrollTop = low ? el.scrollHeight : top;
+  } catch (error) {
+    if (seq === ctx.detailSeq) showError(error);
+  }
+}
+
 async function searchSurfaceTool(ctx: SurfaceCtx): Promise<void> {
   const source = ctx.sources.find((row) => row.entry_id === ctx.toolFilter && row.location_key);
   const query = ctx.searchQuery.trim();
@@ -352,7 +375,7 @@ async function applySurfaceAttribution(
   organizer.invalidate();
   void organizer.refresh();
   undo.replaceChildren();
-  if (decision.kind === "project" && updated.attribution.state === "confirmed") {
+  if (decision.kind === "project" && updated.attribution.state === "manual") {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = uiText.text("workbench.sessions.undo-attribution");
@@ -475,6 +498,15 @@ function mountSessionsSurface(
     rows: [], droidRows: null, sources: [], toolMeta: [], projects: [],
     selectedKey: null, detail: null, listRead: null, total: 0, pageCursors: [null], nextCursor: null, detailSeq: 0, dirtyChoices: new Map(), liveSuggestions: new Map(),
   };
+  ctx.handoff = createSessionHandoff({
+    paneEl: q("[data-sessions-handoff]"), detailEl: ctx.detailEl, control: () => ctx.control?.view() ?? null, refresh: async () => { await ctx.control?.refresh(); }, signal,
+    stop: async force => { await ctx.control!.act(force ? "kill" : "stop"); }, resume: async () => { await ctx.control!.act("resume"); },
+    showEntry: position => showEntry(ctx, position), openSession: (key, title) => { if (host?.openItem) host.openItem(SESSIONS_SURFACE, key, title); else void openSurfaceSession(ctx, key); },
+    openItem: (plugin, id, title) => host?.openItem?.(plugin, id, title), changed: () => ctx.control?.paint(),
+    mark: (id, display_name) => sessionMark({ display_name, session_feature: externalTool(id)?.session_feature }),
+  });
+  ctx.control = createSessionControl({ detailEl: ctx.detailEl, reload: (key) => loadNewestEntries(ctx, key), handoff: ctx.handoff, signal });
+  createSessionFollow({ detailEl: ctx.detailEl, row: () => ctx.detail?.row ?? null, toast: message => showToast?.(message), signal });
   const retryingEntries = new Set<string>();
   ctx.sourceButton.onclick = () => ctx.sourcesEl.showModal();
   bindSourcesEvents(root, {

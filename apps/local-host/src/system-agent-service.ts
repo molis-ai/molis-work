@@ -184,6 +184,8 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     const unregisterSessions = registerAgentSessionsProjectDeletion({ homeDirectory: storageHome, agentHost: service.agentHost,
       ready: () => service.ready, started: () => service.started, executes: () => owner.withCatalog !== undefined,
       alive: () => !disposed && localHost.lifecycle() === "running" });
+    // What the person follows from other tools stands on this runtime's boards; it is looked at again once the runtime runs.
+    void service.started.then(() => { if (!disposed) return localHost.sessions?.service.follows.connect(); }).catch(() => undefined);
     // The Studio's builder runs on this same Agent Host (spec §5.5 pillar one); its actions find it here while this service runs.
     const unregisterStudio = registerPluginStudioAgent(localHost, pluginStudioAgentPort({ homeDirectory: storageHome, agentHost: service.agentHost,
       ready: () => service.ready, homeActionClient: () => localHost.homeActionClient(), lifecycle: () => localHost.lifecycle() }));
@@ -197,6 +199,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     let closing: Promise<void> | undefined;
     service.dispose = () => closing ??= (async () => {
       disposed = true;
+      localHost.sessions?.service.follows.disconnect();
       unregisterStudio();
       unregisterSessions();
       memory.stopBusiness();

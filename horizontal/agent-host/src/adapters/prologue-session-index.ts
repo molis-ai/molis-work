@@ -89,7 +89,7 @@ export interface SessionIndex {
     memory_context?: { class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */
     write_checks?: Record<string, AgentWriteCheckNote> }>;
-  /** Host context only, without a second copy of the person's input, credentials or account labels. */
+  /** Host context only, without credentials, account labels or a second copy of what the person sent; `relayed` is what a page wrote for them. */
   supplements?: Record<string, SupplementContext>;
   /**
    * Each file this session's rounds wrote, by its path in the round's directory, as the last write left it: its length and SHA-256,

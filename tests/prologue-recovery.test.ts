@@ -220,7 +220,7 @@ test("RC-08: the recovery report lists the supplements waiting in the session fo
     assert.ok(Number.isSafeInteger(noteAt) && noteAt! >= noteBefore && noteAt! <= noteAfter);
     assert.deepEqual(inputs, [
       { input_id: person.input_id, text: "下一轮顺便看注册接口", source: "person", key: "send.r1", accepted_at_ms: personAt },
-      { input_id: note.input_id, text: "计划已调整", source: "host", accepted_at_ms: noteAt },
+      { input_id: note.input_id, text: "", source: "host", accepted_at_ms: noteAt },
     ]);
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

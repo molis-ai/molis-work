@@ -4,6 +4,7 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { agentActions, capabilityDirectory, subjectReaderDirectory } from "../apps/local-host/dist/assistant/assistant-round-materials.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
@@ -1348,7 +1349,54 @@ for (const note of ["先别存", undefined]) test(`the person's 拒绝 reaches o
     assert.equal(f.requests.length, 2, "one continuation, no provider retry");
     assert.equal(done.rounds[0]!.activity.find(item => item.verb === "change")?.reason, "declined");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+    // CUI-25: what the Host told the model stays with the model. The step says it was declined; the wording, the fence and the
+    // review's id are in no turn, live or read back from the runtime's own record after a restart.
+    const run = { ...work.session_id && { session_id: work.session_id }, runtime_id: "prologue", run_id: done.rounds[0]!.run_id } as Parameters<typeof f.adapter.read>[0];
+    const clean = (turns: readonly { kind: string; text: string }[], from: string) => {
+      const shown = turns.filter(turn => turn.kind !== "system").map(turn => turn.text).join("\n");
+      for (const internal of ["The person declined this action", "BEGIN_HOST_", "review-rejected", held.reviews[0]!.review_id]) assert.ok(!shown.includes(internal), `${from}: ${internal}`);
+      assert.ok(turns.some(turn => turn.kind === "assistant" && turn.text === "好的，没有保存。"), from);
+    };
+    clean(done.rounds[0]!.turns, "the Assistant's page");
+    const live = await f.adapter.read(run);
+    clean(live.turns, "the live round");
+    const told = live.turns.find(turn => turn.kind === "notice")!;
+    assert.deepEqual([told.text, told.notice, told.steer?.state], ["", "review-declined", "read"], "the record still says the decision reached the model");
+    await f.reopen();
+    clean((await f.service.read(sent.work.work_id)).rounds[0]!.turns, "the Assistant's page after a restart");
+    const read = await f.adapter.read(run);
+    clean(read.turns, "read back after a restart");
+    assert.deepEqual(read.turns.map(turn => [turn.kind, turn.text, turn.notice]), live.turns.map(turn => [turn.kind, turn.text, turn.notice]), "live and restored say the same");
   } finally { await f.close(); }
+});
+
+// CUI-25: what goes along to the model (materials, their fence, the Host's instructions) is in no turn; the words are, as they were written.
+test("a supplement with a selection shows the person's or the page's own words in the round, and only the model gets the rest", { timeout: 60_000 }, async t => {
+  const hold = Promise.withResolvers<void>();
+  const f = await fixture(t, [async () => { await hold.promise; return reply(undefined, "好的。"); }, () => reply(undefined, "都看到了。")]);
+  try {
+    const first = await f.service.send({ text: "整理周报", request_id: "note-boundary-1" }, { project_ref: f.project });
+    const selection = (text: string) => ({ source: { surface: "notes", title: "周报" }, selection: { text }, captured_at: new Date().toISOString() });
+    const typed = "  只改\n  第二段  ", page = "我已把浏览器交还给你";
+    const offered = { input_id: "note-boundary-2", text: typed, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID };
+    const mine = await f.service.send({ work_id: first.work.work_id, text: typed, context: selection("SELECTED_BY_PERSON"), request_id: "note-boundary-2" }, { original_input: offered });
+    const pages = await f.service.send({ work_id: first.work.work_id, text: page, context: selection("SENT_BY_PAGE"), request_id: "note-boundary-3", written_by: "page" }, {});
+    assert.deepEqual([mine.outcome, pages.outcome], ["steered", "steered"]);
+    hold.resolve();
+    const done = await until(async () => { const v = await f.service.read(first.work.work_id); return v.work.state === "completed" ? v : undefined; }, "end");
+    const heard = JSON.stringify(f.requests.at(-1)!.messages);
+    assert.ok(heard.includes("SELECTED_BY_PERSON") && heard.includes("SENT_BY_PAGE"), "the model gets both selections");
+    const work = f.store.get("web-user", first.work.work_id);
+    const run = { session_id: work.session_id!, runtime_id: "prologue", run_id: done.rounds[0]!.run_id } as Parameters<typeof f.adapter.read>[0];
+    const check = async (from: string) => {
+      const view = await f.service.read(first.work.work_id), record = await f.adapter.read(run);
+      assert.deepEqual(view.rounds[0]!.turns.filter(turn => turn.steer).map(turn => [turn.kind, turn.text]), [["user", typed], ["notice", page]], from);
+      assert.deepEqual(record.turns.filter(turn => turn.steer).map(turn => [turn.kind, turn.text]), [["notice", typed], ["notice", page]], from);
+    };
+    await check("live");
+    await f.reopen();
+    await check("after a restart");
+  } finally { hold.resolve(); await f.close(); }
 });
 
 test("a capability picked with “/” reaches the round as its exact identity in the Host's words; text the page attached to it is dropped", { timeout: 60_000 }, async t => {

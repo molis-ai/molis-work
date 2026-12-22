@@ -265,7 +265,7 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
     for (const target of targets) {
       const run = state.liveSessions.get(target), active = run ? state.activeRuns.get(run) : undefined;
       if (!active?.live()) continue;
-      await active.steer(text, PRIORITY).then(() => notified.push(target), () => undefined);
+      await active.steer(text, PRIORITY, { note: { notice: "session-priority", ...(mine.title ? { other_session: { title: mine.title } } : {}) } }).then(() => notified.push(target), () => undefined);
     }
     return { notified, paths };
   };
@@ -500,7 +500,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
       const session = await deps.runtime.sessions.open(index.ref);
       const found = await session?.locateInput(inputId);
       if (!found) return undefined;
-      if (found.state === "queued") return { state: "queued", input: queuedInput(found.input) };
+      if (found.state === "queued") return { state: "queued", input: queuedInput(index, found.input) };
       return found.state === "withdrawn" ? { state: "withdrawn" }
         : { state: "run", run: { session_id: sessionId, run_id: found.run.id } };
     },

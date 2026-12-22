@@ -13,11 +13,7 @@ import type {
   ExternalSessionSourceState,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
-  homeSqlitePath,
-  openHomeBlockDatabase,
-  rollbackPreservingError,
-  type HomeTables,
-  type SqliteBaseline,
+  homeSqlitePath, openHomeBlockDatabase, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult,
 } from "@molis-ai/molis-work-storage";
 import {
   expandHomeRelativePath,
@@ -186,14 +182,7 @@ export function clearExternalSessionsProjectFile(home: string, projectId: string
   if (!existsSync(homeSqlitePath(home, EXTERNAL_SESSIONS_HOME_TABLES.block))) return;
   const db = openHomeBlockDatabase(home, EXTERNAL_SESSIONS_HOME_TABLES);
   try {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      clearExternalSessionsProjectRows(db, projectId);
-      db.exec("COMMIT");
-    } catch (error) {
-      rollbackPreservingError(error, () => db.exec("ROLLBACK"));
-      throw error;
-    }
+    homeTransaction(db, () => clearExternalSessionsProjectRows(db, projectId), EXTERNAL_SESSIONS_HOME_TABLES.owner);
   } finally {
     db.close();
   }
@@ -456,13 +445,9 @@ export class SessionsStore {
   }
 
   inTransaction<T>(fn: () => T): T {
-    this.db.exec("BEGIN IMMEDIATE");
     try {
-      const result = fn();
-      this.db.exec("COMMIT");
-      return result;
+      return homeTransaction(this.db, fn as () => HomeDatabaseResult<T>, EXTERNAL_SESSIONS_HOME_TABLES.owner);
     } catch (error) {
-      rollbackPreservingError(error, () => this.db.exec("ROLLBACK"));
       this.workspaceCacheLoaded = false;
       throw error;
     }

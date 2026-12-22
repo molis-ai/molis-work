@@ -1,6 +1,6 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SyncLocalProtection } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { homeSqlitePath, openHomeBlockDatabase, readSqliteStore, rollbackPreservingError, type HomeTables, type SqliteBaseline } from '@molis-ai/molis-work-storage';
+import { homeSqlitePath, openHomeBlockDatabase, readSqliteStore, homeTransaction, type HomeTables, type SqliteBaseline } from '@molis-ai/molis-work-storage';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import type { DatabaseSync } from 'node:sqlite';
@@ -56,15 +56,13 @@ export async function withSyncCycleDatabase<T>(home: string, signal: AbortSignal
 export function pinSyncProtection(home: string, namespace: string, authorize: () => void, protection?: SyncLocalProtection): void {
   authorize();
   withSyncDatabase(home, db => {
-    db.exec('BEGIN IMMEDIATE');
-    try {
+    homeTransaction(db, () => {
       const protectedMode = protection ? 1 : 0;
       const row = db.prepare('SELECT protected FROM sync_payload_modes WHERE namespace=?').get(namespace);
       if (row && row.protected !== protectedMode) throw syncError('scope', 'sync.protection_changed');
       if (!row) db.prepare('INSERT INTO sync_payload_modes VALUES (?,?)').run(namespace, protectedMode);
       authorize();
-      db.exec('COMMIT');
-    } catch (error) { rollbackPreservingError(error, () => db.exec('ROLLBACK')); throw error; }
+    }, 'Sync');
   });
 }
 

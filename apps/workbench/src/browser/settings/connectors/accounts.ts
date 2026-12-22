@@ -469,10 +469,12 @@ function offerConnectionReplacement(context: ConnectionPage, panel: HTMLElement,
 }
 
 export function bindSwitching(context: ConnectionPage) {
-  const { click, make, itemOf, detailOf, showState, restoreState, output, glue, perform, api, connectionPath, usagesOf, rereadUsages, expand, unname, resultFor, reveal } = context;
+  const { click, make, itemOf, detailOf, showState, restoreState, output, glue, perform, api, connectionPath, usagesOf, rereadUsages, expand, unname, resultFor, reveal, editAddress } = context;
   click("[data-connection-reauthorize]", (button) => {
     const panel = detailOf(button);
     const method = button.dataset.connectionMethod;
+    // An address the person typed signs in again in the box it was typed in, with its header and waits.
+    if (editAddress(button.dataset.connectionReauthorize!)) return;
     const area = panel.querySelector<HTMLElement>('[data-protocol="' + method + '"]');
     if (!area) return;
     if (button.dataset.addScope) area.dataset.addScope = button.dataset.addScope;

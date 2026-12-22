@@ -61,7 +61,7 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-flow > h2 { margin: 0; font-size: 16px; font-weight: 600; }
   .connection-flow > h2:focus { outline: none; }
   .connection-flow > p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.65; }
-  .connection-flow[hidden], .connection-box__mcp[hidden] { display: none; }
+  .connection-flow[hidden], .connection-box__header[hidden], .connection-box__mcp[hidden] { display: none; }
   .connection-foot { margin: 40px 0 0; }
   .connection-detail { width: min(680px, calc(100vw - 32px)); }
 

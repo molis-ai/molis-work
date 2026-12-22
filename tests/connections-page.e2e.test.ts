@@ -328,6 +328,26 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   rows.pop();
   answer(removed, {});
   await page.wait(`!document.querySelector('${line(WORK)}') && Boolean(document.querySelector('${line(HOME)}'))`);
+  assert.equal(await page.evaluate("document.querySelectorAll('dialog[open]').length"), 0, "the result is said on the page; nothing opens over it");
+
+  // Checking says so on the line, and the page stays as it is.
+  usages.set(HOME, { usages: [], issues: ["one plugin did not answer"] });
+  await page.click(`${line(HOME)} .connection-line__more`);
+  await page.wait(`document.querySelector('${line(HOME)} [data-line-usages]').textContent === '没能全部查到'`);
+  await page.click(`${line(HOME)} [data-line-act="check"]`);
+  const check = await next();
+  assert.equal(check.url, `/api/settings/connectors/connections/${HOME}/verify`);
+  answer(check, {});
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('GitLab'))");
+  assert.equal(await page.evaluate("document.querySelectorAll('dialog[open]').length"), 0);
+
+  // A check made in the dialog changes the line behind it too.
+  rows[0] = { ...rows[0]!, state: "reauth_required" } as never;
+  await page.click(`${line(HOME)} .connection-line__more`);
+  await page.click(`${line(HOME)} [data-line-act="detail"]`);
+  await page.click(`[data-connection-check="${HOME}"]`);
+  answer(await next(), { error: "登录过期了", code: "connector.api.authorization" }, 401);
+  await page.wait(`document.querySelector('${line(HOME)}').classList.contains('is-needed')`);
   assert.deepEqual(exceptions, []);
 });
 
@@ -361,6 +381,18 @@ test("124-2: the box finds a service by name, asks an address for its header and
   assert.equal(await page.evaluate(`${value}.value`), "fixture-only-venue-key", "what was typed is still there");
   assert.equal(await page.evaluate(`${below("trying")}.hidden`), true);
 
+  // The header and its value are for the place they were typed for: another address starts without them.
+  await page.fill(`${box} [data-box-input]`, "https://mcp.elsewhere.example/mcp");
+  assert.deepEqual(await page.evaluate(`[${value}.value, document.querySelector('${box} [data-protocol-field="sign_in_header"]').value]`), ["", ""]);
+  await page.fill(`${box} [data-box-input]`, "https://mcp.riverside.example/mcp");
+  await page.fill(`${box} [data-protocol-field="sign_in_header"]`, "X-Venue-Key");
+  await page.fill(`${box} [data-protocol-field="token"]`, "fixture-only-venue-key");
+  // A server that cannot be reached is not the value's fault.
+  await page.click(`${box} [data-protocol-start="mcp"]`);
+  answer(await next(), { error: "连不上", code: "connector.mcp.provider" }, 502);
+  await page.wait(`document.querySelector('${box} [data-protocol-result]').textContent.includes('连不上')`);
+  assert.equal(await page.evaluate(`${value}.getAttribute('aria-invalid')`), null);
+
   // 停 ends the attempt and says nothing went wrong.
   await page.click(`${box} [data-protocol-start="mcp"]`);
   await next();
@@ -378,6 +410,9 @@ test("124-2: the box finds a service by name, asks an address for its header and
   assert.equal(await page.evaluate("document.documentElement.outerHTML.includes('fixture-only-venue-key')"), false);
 
   // Signing in again goes back to the same box with what is known, and keeps the connection.
+  // A key typed for another address is not carried over to this one.
+  await page.fill(`${box} [data-box-input]`, "https://mcp.riverside.example/mcp");
+  await page.fill(`${box} [data-protocol-field="token"]`, "fixture-only-other-key");
   await page.click(`${line(KEY)} .connection-line__more`);
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${line(KEY)} [data-line-act="check"]'))`), true, "a server at a typed address can be checked like any other");
   await page.click(`${line(KEY)} [data-line-act="login"]`);
@@ -398,13 +433,16 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   const { page, open, next, answer, setSearch, rows, cards, exceptions } = browser;
   cards.push({ ...wechat, connector_id: "tavily", generation: "tavily-card-1", title: "Tavily", summary: "网页搜索", card: undefined });
   const builtin = { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready" } as const, brave = { source_id: HOME, kind: "connection", service_id: "brave-search", title: "Brave", state: "ready" } as const;
-  setSearch({ default_source: WORK, default_unusable: true, last_use: null, sources: [{ ...builtin, is_default: false }, { ...brave, is_default: false },
+  setSearch({ default_source: WORK, default_unusable: true, last_use: { source_id: "builtin:anysearch", title: "AnySearch", used_at: new Date().toISOString(), audience: "agent" }, sources: [{ ...builtin, is_default: false }, { ...brave, is_default: false },
+    { source_id: ORPHAN, kind: "connection", service_id: "deepseek-search", title: "DeepSeek", state: "needs_attention", is_default: false },
     { source_id: "service:tavily", kind: "service", service_id: "tavily", title: "Tavily", state: "not_connected", is_default: false }] });
   await open("notion");
   const pick = "document.querySelector('[data-web-search-pick]')", form = "[data-web-search-key=tavily]", said = "document.querySelector('[data-web-search-said]')", engine = "document.querySelector('[data-browser-search-engine]')";
   const choose = (id: string) => page.evaluate(`(${pick}.value = '${id}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
   // The chosen source is gone: the sentence says searches wait, until another one is chosen.
   assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /选的来源现在用不了，网页搜索停着/);
+  assert.match(await text(page, "document.querySelector('[data-web-search-settings]')"), /上一次是 AI 搜的，.*，用的自带搜索。/);
+  assert.equal(await text(page, `${pick}.querySelector('option[data-state=needs_attention]')`), "DeepSeek（账号要先处理）");
   await choose("builtin:anysearch");
   const first = await next();
   assert.equal(await page.evaluate(`${pick}.disabled`), true, "a second choice waits for the first");

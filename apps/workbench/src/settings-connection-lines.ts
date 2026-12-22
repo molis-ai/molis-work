@@ -1,7 +1,7 @@
 import { escapeHtml as e, format, renderButton, renderMenuItem, renderSelect, renderStatusMark, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorDoes } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { MCP_DEFAULT_WAITS } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
-import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchSourceView } from "@molis-ai/molis-work-contracts/services/web-search";
+import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchSourceView, type WebSearchUse } from "@molis-ai/molis-work-contracts/services/web-search";
 import { connectorName, recommendedMethod } from "./settings-connector-guide.js";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
 
@@ -76,7 +76,8 @@ export function connectionLineState(connection: ConnectorSettingsConnection, car
   const run = status?.last_call?.current_revision ? status.last_call : undefined;
   const denied = run?.failure_class === "denied";
   if (connection.state === "reauth_required" || denied || run?.failure_class === "reauth") {
-    const time = shortTime(run?.failing_since ?? status?.connectivity.observed_at);
+    // A check that still passed says nothing about when the sign-in ran out.
+    const time = shortTime(run?.failing_since ?? (status?.connectivity.state === "failed" ? status.connectivity.observed_at : undefined));
     if (denied) return { need: true, words: uiText.text("workbench.connection-lines.withdrawn"), act: again };
     return { need: true, act: again,
       words: connection.reauth_note ?? (time ? uiText.text("workbench.connection-lines.expired-at", { time }) : uiText.text("workbench.connection-lines.expired")),
@@ -152,6 +153,12 @@ export function renderConnectionLine(connection: ConnectorSettingsConnection, ca
   </li>`;
 }
 
+function lastSearch({ audience, used_at, source_id, title, account_label }: WebSearchUse): string {
+  const key = audience === "user" ? "workbench.connection-lines.last-search-user" : audience === "mcp" ? "workbench.connection-lines.last-search-client"
+    : audience === "plugin" ? "workbench.connection-lines.last-search-plugin" : "workbench.connection-lines.last-search-agent";
+  return uiText(key, { time: shortTime(used_at), source: source_id === WEB_SEARCH_BUILTIN_SOURCE ? uiText.text("workbench.connection-lines.builtin-search") : sourceName({ title, account_label }) });
+}
+
 const sourceName = (source: Pick<WebSearchSourceView, "title" | "account_label">) =>
   source.account_label ? uiText.text("workbench.connection-lines.source-account", { source: source.title, account: source.account_label }) : source.title;
 
@@ -160,7 +167,8 @@ export function renderWebSearchSentence(view: WebSearchSettingsView | undefined,
   const engine = `<p class="connection-say">${withControls(uiText("workbench.connection-lines.browser-search", { engine: SLOTS[0] }), renderSelect({ className: "connection-say__pick", disabled: true, optionsHtml: `<option value="" disabled>${uiText("workbench.side-panel-browser.choose-engine")}</option>`, attrs: { "data-browser-search-engine": true, "aria-label": uiText.text("workbench.side-panel-browser.search-engine") } }))}<span role="alert" data-search-engine-error hidden></span></p>`;
   const words = (body: string, more = "") => `<div data-web-search-settings${more}>${body}<p class="connection-say__result" role="status" aria-live="polite" data-web-search-said hidden></p><p class="connection-say__result" role="alert" data-web-search-error hidden></p>${engine}</div>`;
   if (!view) return words(`<p class="connection-say">${uiText("workbench.connection-lines.search-unread")}</p>`);
-  const option = (source: WebSearchSourceView) => `<option value="${e(source.source_id)}" data-state="${source.state}"${source.service_id ? ` data-service="${e(source.service_id)}"` : ""}${source.is_default ? " selected" : ""}>${e(source.source_id === WEB_SEARCH_BUILTIN_SOURCE ? uiText.text("workbench.connection-lines.builtin-search") : sourceName(source))}</option>`;
+  const option = (source: WebSearchSourceView) => `<option value="${e(source.source_id)}" data-state="${source.state}"${source.service_id ? ` data-service="${e(source.service_id)}"` : ""}${source.is_default ? " selected" : ""}>${e(source.source_id === WEB_SEARCH_BUILTIN_SOURCE ? uiText.text("workbench.connection-lines.builtin-search")
+      : source.state === "needs_attention" ? uiText.text("workbench.connection-lines.source-attention", { source: sourceName(source) }) : sourceName(source))}</option>`;
   const gone = view.default_unusable && !view.sources.some(source => source.is_default) ? `<option value="" selected disabled>${uiText("workbench.connection-lines.source-gone")}</option>` : "";
   const pick = renderSelect({ className: "connection-say__pick", optionsHtml: gone + view.sources.map(option).join(""), attrs: { "data-web-search-pick": true, "aria-label": uiText.text("workbench.settings-web-search.default-source") } });
   const keys = view.sources.filter(source => source.kind === "service").map(source => {
@@ -168,7 +176,8 @@ export function renderWebSearchSentence(view: WebSearchSettingsView | undefined,
     return `<form class="connection-say__key" data-web-search-key="${e(source.service_id)}" data-service-generation="${e(card?.generation ?? "")}" data-service-title="${e(source.title)}" hidden><input class="mw-input" type="password" autocomplete="off" required placeholder="${e(label)}" aria-label="${e(label)}">${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>`;
   }).join("");
   const broken = view.default_unusable ? `<p class="connection-say is-needed">${renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } })}${uiText("workbench.connection-lines.search-stopped")}</p>` : "";
-  return words(`${broken}<p class="connection-say">${withControls(uiText("workbench.connection-lines.web-search", { source: SLOTS[0] }), pick)}</p>${keys}`, ` data-web-search-default="${e(view.default_source)}"`);
+  const last = view.last_use ? `<p class="connection-say connection-say--quiet">${lastSearch(view.last_use)}</p>` : "";
+  return words(`${broken}<p class="connection-say">${withControls(uiText("workbench.connection-lines.web-search", { source: SLOTS[0] }), pick)}</p>${last}${keys}`, ` data-web-search-default="${e(view.default_source)}"`);
 }
 
 /** Judgment rules still need the account of a judgment service; the rules wait while none is chosen. */
@@ -177,7 +186,7 @@ export function renderJudgmentSentence(settings: MolisWorkSettingsView["function
   const chosen = settings.connections?.find(connection => connection.connection_id === settings.selected_connection_id);
   const ready = settings.settings.has_credential;
   const button = `<button class="connection-say__link" type="button" data-source-dialog-open="judgment">${uiText(ready ? "workbench.connection-lines.judgment-change" : "workbench.connection-lines.judgment-connect")}</button>`;
-  return `<p class="connection-say">${!ready ? uiText("workbench.connection-lines.judgment-none") : chosen ? uiText("workbench.connection-lines.judgment-with", { account: chosen.display_name }) : uiText("workbench.connection-lines.judgment-ready")}${button}</p>`;
+  return `<p class="connection-say" data-judgment-sentence>${!ready ? uiText("workbench.connection-lines.judgment-none") : chosen ? uiText("workbench.connection-lines.judgment-with", { account: chosen.display_name }) : uiText("workbench.connection-lines.judgment-ready")}${button}</p>`;
 }
 
 const waitOptions = (values: readonly number[], chosen: number, unit: number, key: string) =>

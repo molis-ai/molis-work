@@ -6,7 +6,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import { recurrenceTimingSchema } from "@molis-ai/molis-work-plugin-sdk";
-import { formatMessage, installTextForTest, listArg, recurrenceValueText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatMessage, installTextForTest, listArg, pluginTextOwner, recurrenceValueText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 test("a field's declared choices read by their labels: oneOf titles keep punctuation, descriptions never define labels", () => {
   const titled = { oneOf: [{ const: "personal", title: "个人空间" }, { const: "project", title: "当前项目" }] };
@@ -217,20 +217,20 @@ test("P2-2d: actionFieldChoiceKey and actionFieldChoiceTextRef resolve allowlist
 });
 
 test("G-11: a field reads by its plugin's own word in the person's language; the English title stands in, and a model sees neither", () => {
-  const SHOP = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
+  const SHOP = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", SHOP_WORDS = pluginTextOwner({ plugin_uuid: SHOP, ui: { locales: { text_prefix: "shop" } } });
   const input_schema = { type: "object", properties: { coupon: { type: "string", title: "Coupon", title_text: { key: "shop.field.coupon" } }, to: { type: "string" } } };
   const card: ActionCard = { card_id: "c1", revision: 1, status: "ready", title: "Send", summary: "", reference: { capability_id: "shop.coupon.send", provider_id: SHOP }, provider: "Shop", capability_title: "Send",
     effect: "external_send", input: { coupon: "SAVE10", to: "ada@example.com" }, editable: [], missing: [], input_schema, created_at: "2026-12-22T00:00:00.000Z", updated_at: "2026-12-22T00:00:00.000Z" };
   const labels = (given: ActionCard) => actionCardView(given).fields.map(field => field.label);
-  assert.deepEqual(labels({ ...card, text_owner: { owner: SHOP, prefix: "shop" } }), ["Coupon", "To"], "no words in hand: the English title");
+  assert.deepEqual(labels({ ...card, text_owner: SHOP_WORDS }), ["Coupon", "To"], "no words in hand: the English title");
   const restore = installTextForTest({ locale: "zh", packs: [
     { format_version: 1, owner: "workbench", locale: "zh", messages: { "common.action-field.to": "收件人", "workbench.secret": "平台的话" } },
     { format_version: 1, owner: SHOP, prefix: "shop", locale: "zh", messages: { "shop.field.coupon": "优惠码" } }] });
   try {
-    assert.deepEqual(labels({ ...card, text_owner: { owner: SHOP, prefix: "shop" } }), ["优惠码", "收件人"]);
+    assert.deepEqual(labels({ ...card, text_owner: SHOP_WORDS }), ["优惠码", "收件人"]);
     assert.deepEqual(labels(card), ["Coupon", "收件人"], "with no known owner a card reads no plugin's words");
     const borrowed = { type: "object", properties: { coupon: { type: "string", title: "Coupon", title_text: { key: "workbench.secret" } } } };
-    assert.deepEqual(labels({ ...card, input: { coupon: "x" }, input_schema: borrowed, text_owner: { owner: SHOP, prefix: "shop" } }), ["Coupon"], "nor another owner's");
+    assert.deepEqual(labels({ ...card, input: { coupon: "x" }, input_schema: borrowed, text_owner: SHOP_WORDS }), ["Coupon"], "nor another owner's");
   } finally { restore(); }
   assert.deepEqual(actionSchemaForModel(input_schema), { type: "object", properties: { coupon: { type: "string" }, to: { type: "string" } } });
 });

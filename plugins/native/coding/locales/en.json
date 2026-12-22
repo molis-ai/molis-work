@@ -1606,7 +1606,7 @@
     "coding.settings.mcp.stdio-note": "Connecting starts this command. No environment variables are inherited; use a local server you trust, and do not write shell-joined commands.",
     "coding.settings.mcp.title": "MCP servers",
     "coding.settings.mcp.connect-wait": "Give up connecting after",
-    "coding.settings.mcp.idle-wait": "Hang up when quiet for",
+    "coding.settings.mcp.idle-wait": "Stop a call when quiet for",
     "coding.settings.mcp.wait-seconds": {
       "plural_arg": "count",
       "forms": {

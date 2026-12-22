@@ -321,11 +321,11 @@ export function mount(box: HTMLElement, page: SettingsPage) {
     }),
   );
   const panel = notice && panelFor(notice.service);
-  if (notice) remember(noticeKey, null);
-  if (notice && panel) {
-    const feedback = panel.querySelector<HTMLElement>("[data-connector-feedback]")!;
-    const offered = notice.replaces && !box.dataset.setupId && offerReplacement(panel, notice.id, notice.replaces);
-    if (offered || box.dataset.setupId) {
+  if (notice) {
+    remember(noticeKey, null);
+    const feedback = panel?.querySelector<HTMLElement>("[data-connector-feedback]");
+    const offered = panel && notice.replaces && !box.dataset.setupId && offerReplacement(panel, notice.id, notice.replaces);
+    if (feedback && (offered || box.dataset.setupId)) {
       openService(notice.service, false);
       output(feedback, box.dataset.setupId ? glue(feedback.textContent, notice.message)
         : glue(notice.message, globalThis.t.text("workbench.connectors-settings.below-can-move-what-used-old-connection-new")));
@@ -335,7 +335,7 @@ export function mount(box: HTMLElement, page: SettingsPage) {
       window.molisToast?.(notice.message);
       const line = box.querySelector<HTMLElement>(notice.id ? '[data-connection-line="' + CSS.escape(notice.id) + '"]' : '[data-line-service="' + CSS.escape(notice.service) + '"]');
       reveal(line);
-      line?.querySelector<HTMLElement>(".connection-line__side button")?.focus({ preventScroll: true });
+      (line?.querySelector<HTMLElement>(".connection-line__side button") ?? box.querySelector<HTMLElement>("[data-box-input]"))?.focus({ preventScroll: true });
     }
   }
   box.querySelectorAll<HTMLAnchorElement>("[data-connector-next-link]").forEach((link) => {

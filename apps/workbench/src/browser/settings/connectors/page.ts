@@ -99,6 +99,17 @@ const connectorFail = (node: HTMLElement, error: unknown) => {
   molisWorkRequest.show(text, error, globalThis.t.text("workbench.connectors-settings.that-didn-t-finish-please-retry"));
   connectorSay(text.textContent, true);
 };
+/** Who uses a connection, in words: the first two and how many in all, and whether some places could not be asked. */
+const connectorUsageWords = (read: UsageRead) => {
+  const titles = (read.usages || []).flatMap((usage) => usage.title || []), partly = Boolean(read.issues?.length);
+  const uses = titles.length > 2
+    ? globalThis.t.text("workbench.connectors-settings.list-more-count", { list: globalThis.listArg(titles.slice(0, 2)), count: titles.length })
+    : globalThis.format.list.text(titles);
+  const words = !titles.length
+    ? globalThis.t.text(partly ? "workbench.connectors-settings.couldn-t-check-everywhere" : "workbench.connectors-settings.nothing-uses-yet")
+    : partly ? globalThis.t.text("workbench.connection-lines.uses-partly", { uses }) : uses;
+  return { uses, words, partly, titles };
+};
 function createUsageLoader() {
   const usagesRead = new Map<string, Promise<UsageRead>>();
   const usagesOf = (id: string, fresh = false) => {
@@ -117,17 +128,9 @@ function createUsageLoader() {
       node.dataset.loaded = "1";
       try {
         const read = await usagesOf(node.dataset.connectionUsages!);
-        const titles = (read.usages || []).map((usage) => usage.title).filter(Boolean);
-        const issues = read.issues || [];
-        node.textContent =
-          titles.length > 2
-            ? globalThis.t.text("workbench.connectors-settings.list-more-count", { list: globalThis.listArg(titles.slice(0, 2)), count: titles.length })
-            : titles.length
-              ? globalThis.format.list.text(titles)
-              : issues.length
-                ? globalThis.t.text("workbench.connectors-settings.couldn-t-check-everywhere")
-                : globalThis.t.text("workbench.connectors-settings.nothing-uses-yet");
-        node.title = [...titles, ...issues].join("\n");
+        const { words, titles } = connectorUsageWords(read);
+        node.textContent = words;
+        node.title = [...titles, ...(read.issues || [])].join("\n");
       } catch {
         node.textContent = globalThis.t.text("workbench.connectors-settings.cannot-be-read-now");
         delete node.dataset.loaded;
@@ -142,6 +145,22 @@ function createUsageLoader() {
   return { usagesOf, loadUsages, rereadUsages };
 }
 
+/** The page as the Host draws it now, in the language it is shown in. */
+async function readConnectorPage(box: HTMLElement, url: string): Promise<HTMLElement | null> {
+  let locale, html;
+  do {
+    locale = document.documentElement.dataset.uiLanguageTag;
+    html = await molisWorkRequest<string>(url, {
+      as: "text",
+      headers: { Accept: "text/html" },
+      fallback: globalThis.t.text("workbench.connectors-settings.connection-was-updated-but-page-couldn-t-refresh"),
+    });
+    if (!box.isConnected) return null;
+  } while (locale !== document.documentElement.dataset.uiLanguageTag);
+  const next = new DOMParser().parseFromString(html, "text/html").querySelector<HTMLElement>("[data-connectors-settings]");
+  if (!next) throw new Error(globalThis.t.text("workbench.connectors-settings.page-couldn-t-refresh-reopen-service-connections"));
+  return next;
+}
 async function reloadConnectorPage(
   box: HTMLElement,
   page: SettingsPage,
@@ -158,18 +177,8 @@ async function reloadConnectorPage(
     connectorRemember(noticeKey, { service: id, ...notice });
     connectorRemember(draftKey(id), null);
   }
-  let locale, html;
-  do {
-    locale = document.documentElement.dataset.uiLanguageTag;
-    html = await molisWorkRequest<string>(pageUrl(id), {
-      as: "text",
-      headers: { Accept: "text/html" },
-      fallback: globalThis.t.text("workbench.connectors-settings.connection-was-updated-but-page-couldn-t-refresh"),
-    });
-    if (!box.isConnected) return;
-  } while (locale !== document.documentElement.dataset.uiLanguageTag);
-  const next = new DOMParser().parseFromString(html, "text/html").querySelector<HTMLElement>("[data-connectors-settings]");
-  if (!next) throw new Error(globalThis.t.text("workbench.connectors-settings.page-couldn-t-refresh-reopen-service-connections"));
+  const next = await readConnectorPage(box, pageUrl(id));
+  if (!next) return;
   next.dataset.openConnector = id;
   page.replaced?.(box, next);
   box.replaceWith(next);
@@ -276,7 +285,9 @@ export function createConnectionPage(
     node.replaceChildren(mark);
     if (kind === "limited") { node.dataset.connectionRetryAt = at; recheck(node); }
     else delete node.dataset.connectionRetryAt;
+    box.dispatchEvent(new CustomEvent("connection-checked", { detail: id }));
   };
+  const readPage = (id: string) => readConnectorPage(box, pageUrl(id));
   const reload = (id: string, notice?: Notice) =>
     reloadConnectorPage(box, page, pageUrl, noticeKey, draftKey, stopWaiting, rebind, id, notice);
   const completed = (result: Connected, service: string, message: string, replaces?: string) =>
@@ -327,7 +338,7 @@ export function createConnectionPage(
     box, page, click, byData, panelFor, openItem, stateKey, noticeKey, draftKey, remember: connectorRemember, recalled: connectorRecalled, glue: connectorGlue,
     reveal, itemOf, detailOf, make: connectorMake, settled, stopWaiting, wait(session: NonNullable<typeof waiting>) { waiting = session; },
     isWaiting: () => Boolean(waiting), busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
-    template, usagesOf, rereadUsages, openService, showState, restoreState, step, recheck, reach, reload, completed, resultFor, perform,
+    template, usagesOf, usageWords: connectorUsageWords, readPage, rereadUsages, openService, showState, restoreState, step, recheck, reach, reload, completed, resultFor, perform,
     protocolAction: (selector: string, run: Action) => action(selector, "[data-protocol]", "[data-protocol-result]", run),
     connectionAction: (selector: string, run: Action) => action(selector, "[data-connection-scope]", "[data-connection-result]", run),
     connectionPath: (id: string) => "connections/" + encodeURIComponent(id),
@@ -394,7 +405,7 @@ function createWaitControls(
     try {
       if (session.authorizationId) await api("authorizations/" + session.authorizationId, undefined, "DELETE");
       stopWaiting();
-      await reload(area.dataset.protocolService!);
+      await reload(area.closest("[data-box-mcp]") ? "" : area.dataset.protocolService!);
     } catch (error) {
       fail(result, error);
     }
@@ -418,10 +429,12 @@ function watchConnectorAuthorization(
   const item = itemOf(area);
   remember(stateKey, { service, method: area.dataset.protocol, id, expires, authorizationId, url, ...(replaces ? { replaces } : {}) });
   const start = area.querySelector<HTMLButtonElement>("[data-protocol-start]")!;
+  // The sign-in page is open now: what is left to do, and the way to cancel, are said with the result.
+  area.dataset.waiting = "";
   busy(start, true);
   step(area, "login", 0, "running");
   showState(item, "running");
-  const finish = () => { stopWaiting(); busy(start, false); };
+  const finish = () => { stopWaiting(); delete area.dataset.waiting; busy(start, false); };
   const notice = {
     id,
     message: globalThis.t.text("workbench.connectors-settings.signed-below-what-account-can-do-now"),
@@ -455,7 +468,7 @@ function watchConnectorAuthorization(
         throw error;
       }
     },
-    connected: async () => { busy(start, false); step(area, "login", 1, "running"); await reload(service, notice); settled(); },
+    connected: async () => { delete area.dataset.waiting; busy(start, false); step(area, "login", 1, "running"); await reload(service, notice); settled(); },
     ended: (status) => {
       finish();
       restoreState(item);
@@ -511,7 +524,9 @@ export function bindAuthorization(context: ConnectionPage) {
     const stop = new AbortController(), stopped = () => stop.abort();
     area.addEventListener("connection-stop", stopped, { once: true });
     busy(button, true);
-    output(resultFor(area), globalThis.t.text("workbench.connectors-settings.preparing-official-authorization"));
+    // The box says itself what is going on; there the server decides whether a sign-in page follows at all.
+    if (area.closest("[data-box-mcp]")) resultFor(area).hidden = true;
+    else output(resultFor(area), globalThis.t.text("workbench.connectors-settings.preparing-official-authorization"));
     try {
       let authorizationFlow;
       if (body.connection_id) {
@@ -548,6 +563,7 @@ export function bindAuthorization(context: ConnectionPage) {
       popup?.close();
       restoreState(item);
       if (area.querySelector<HTMLElement>("[data-connection-progress]")!) step(area, "login", 0, "failed");
+      resultFor(area).dataset.code = (error as UiRequestFailure).code ?? "";
       if (stop.signal.aborted) resultFor(area).hidden = true;
       else fail(resultFor(area), error);
     } finally {

@@ -1593,7 +1593,7 @@
     "coding.settings.mcp.stdio-note": "接続するとこのコマンドが起動します。任意の環境変数は引き継がれません。信頼できるローカルサーバーを指定し、シェル連結コマンドは記入しないでください。",
     "coding.settings.mcp.title": "MCP サーバー",
     "coding.settings.mcp.connect-wait": "接続をあきらめるまで",
-    "coding.settings.mcp.idle-wait": "反応がないとき切断するまで",
+    "coding.settings.mcp.idle-wait": "呼び出しに反応がないとき止めるまで",
     "coding.settings.mcp.wait-seconds": "{count} 秒",
     "coding.settings.mcp.wait-minutes": "{count} 分",
     "coding.settings.mcp.http-note": "接続済みのアカウントを選ぶと、サーバーアドレスが自動入力され、カスタムのログインヘッダーを含めてそのアカウントの方法でログインします。保存して接続した後、セッション内でこのターンに許可するツールを選んでください。",

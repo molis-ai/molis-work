@@ -39,7 +39,7 @@ async function installSheet(h: TestHome) {
   const root = `/projects/${project.project_id}/api/plugin-trust/install`;
   return {
     preview: (bundle: PluginPackageBundle) => h.web.post<{ preview_id: string; auth_pins: { method: string; addresses: string[] }[] }>(root + "/preview", { bundle }),
-    installed: () => h.web.get<{ plugins: { plugin_id: string; mark_uri?: string }[] }>(`/projects/${project.project_id}/api/plugin-trust`),
+    installed: () => h.web.get<{ plugins: { plugin_id: string; mark_uri?: string }[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`),
     confirm: (preview_id: string, consent: boolean) => h.web.post(root + "/confirm", { preview_id, consent }),
   };
 }

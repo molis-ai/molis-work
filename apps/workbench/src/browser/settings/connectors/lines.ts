@@ -2,48 +2,50 @@ import type { ConnectionPage } from "./page.js";
 
 /** The lines of the page: what has stopped, 「⋯」 and its few actions, and the dialogs they open (settings-connection-lines.ts). */
 export function bindLines(context: ConnectionPage) {
-  const { box, click, api, busy, connectionPath, usagesOf, openService, openItem, panelFor, byData, reload, editAddress } = context;
+  const { box, api, busy, connectionPath, usagesOf, usageWords, openService, openItem, panelFor, byData, reload, readPage, editAddress, glue } = context;
   const lineOf = (node: Element) => node.closest<HTMLElement>("[data-connection-line]")!;
-  const usedBy = async (id: string) => (await usagesOf(id)).usages?.flatMap((usage) => usage.title || []) ?? [];
-  const some = (titles: string[]) => titles.length > 2
-    ? globalThis.t.text("workbench.connectors-settings.list-more-count", { list: globalThis.listArg(titles.slice(0, 2)), count: titles.length })
-    : globalThis.format.list.text(titles);
 
-  box.querySelectorAll<HTMLElement>("[data-line-stopped]").forEach(async (line) => {
-    // What stopped is a detail of the sentence: when it cannot be read, the sentence already says the rest.
-    const titles = await usedBy(line.dataset.connectionLine!).catch(() => []);
-    if (!titles.length || !line.isConnected) return;
-    const uses = some(titles), time = line.dataset.lineStopped;
+  /** What stopped is a detail of the sentence: when it cannot be read, the sentence already says the rest. */
+  const sayStopped = async (line: HTMLElement) => {
+    const uses = await usagesOf(line.dataset.connectionLine!).then((read) => usageWords(read).uses, () => "");
+    if (!uses || !line.isConnected) return;
+    const time = line.dataset.lineStopped;
     line.querySelector<HTMLElement>("[data-line-words]")!.textContent = time
       ? globalThis.t.text("workbench.connection-lines.expired-at-stopped", { time, uses })
       : globalThis.t.text("workbench.connection-lines.expired-stopped", { uses });
-  });
+  };
+  box.querySelectorAll<HTMLElement>("[data-line-stopped]").forEach((line) => void sayStopped(line));
 
   const removing = (line: HTMLElement, on: boolean) => {
     line.querySelector<HTMLElement>("[data-more-actions]")!.hidden = on;
     line.querySelector<HTMLElement>("[data-more-remove]")!.hidden = !on;
     if (on) line.querySelector<HTMLElement>('[data-line-act="remove-cancel"]')!.focus({ preventScroll: true });
   };
-  box.querySelectorAll<HTMLElement>(".connection-more").forEach((menu) => menu.addEventListener("toggle", async (event) => {
-    if ((event as ToggleEvent).newState !== "open") return;
+  // `toggle` does not bubble; it is caught on the way down, so a line that is read again needs no binding of its own.
+  box.addEventListener("toggle", async (event) => {
+    const menu = event.target as HTMLElement;
+    if (!menu.matches(".connection-more") || (event as ToggleEvent).newState !== "open") return;
     const line = lineOf(menu), said = menu.querySelector<HTMLElement>("[data-line-usages]")!;
     removing(line, false);
     try {
-      const titles = await usedBy(line.dataset.connectionLine!);
-      said.textContent = titles.length ? some(titles) : globalThis.t.text("workbench.connection-lines.unused");
-      if (titles.length) menu.querySelector<HTMLElement>("[data-remove-words]")!.textContent = globalThis.t.text("workbench.connection-lines.remove-words-uses", { uses: some(titles) });
+      const { uses, words, partly } = usageWords(await usagesOf(line.dataset.connectionLine!));
+      said.textContent = uses || partly ? words : globalThis.t.text("workbench.connection-lines.unused");
+      menu.querySelector<HTMLElement>("[data-remove-words]")!.textContent = glue(
+        partly ? globalThis.t.text("workbench.connection-lines.uses-maybe-more") : null,
+        uses ? globalThis.t.text("workbench.connection-lines.remove-words-uses", { uses }) : globalThis.t.text("workbench.connection-lines.remove-words"),
+      );
     } catch {
       said.textContent = globalThis.t.text("workbench.connection-lines.uses-unread");
     }
-  }));
+  }, true);
 
-  const act = async (line: HTMLElement, button: HTMLButtonElement, done: string, run: () => Promise<unknown>) => {
+  const act = async (line: HTMLElement, button: HTMLButtonElement, message: string, run: () => Promise<unknown>) => {
     line.setAttribute("aria-busy", "true");
     busy(button, true);
     try {
       await run();
-      await reload(line.dataset.lineService!);
-      window.molisToast?.(done);
+      // The result is said on the page and by the line itself; nothing opens over it.
+      await reload(line.dataset.lineService!, { id: line.dataset.connectionLine!, message });
     } catch (error) {
       const words = line.querySelector<HTMLElement>("[data-line-words]")!;
       words.setAttribute("role", "alert");
@@ -62,7 +64,7 @@ export function bindLines(context: ConnectionPage) {
     if (orphan) openItem(orphan);
   };
 
-  click("[data-line-act]", (button) => {
+  const press = (button: HTMLButtonElement, event: Event) => {
     const line = lineOf(button), id = line.dataset.connectionLine!, name = line.dataset.lineName!;
     const close = () => line.querySelector<HTMLElement>(".connection-more")!.hidePopover();
     switch (button.dataset.lineAct) {
@@ -92,6 +94,10 @@ export function bindLines(context: ConnectionPage) {
       case "off":
         close();
         return void act(line, button, globalThis.t.text("workbench.connection-lines.turned-off", { name }), () => manage(line, "disable"));
+      case "remove":
+        // Any other item closes the menu; this one keeps it open to say what removing does.
+        event.stopPropagation();
+        return removing(line, true);
       case "remove-cancel":
         removing(line, false);
         return line.querySelector<HTMLElement>('[data-line-act="remove"]')!.focus({ preventScroll: true });
@@ -99,14 +105,27 @@ export function bindLines(context: ConnectionPage) {
         close();
         return void act(line, button, globalThis.t.text("workbench.connection-lines.removed", { name }), () => manage(line, "remove"));
     }
+  };
+  box.addEventListener("click", (event) => {
+    const target = event.target as Element, button = target.closest<HTMLButtonElement>("[data-line-act]");
+    if (button) return press(button, event);
+    const open = target.closest<HTMLElement>("[data-source-dialog-open]");
+    if (open) return box.querySelector<HTMLDialogElement>('[data-source-dialog="' + open.dataset.sourceDialogOpen + '"]')!.showModal();
+    if (target.closest("[data-source-dialog-close]")) return target.closest("dialog")!.close();
+    if (target.matches("dialog.connection-detail")) (target as HTMLDialogElement).close();
   });
-  // Any other item closes the menu; this one keeps it open to say what removing does.
-  box.querySelectorAll<HTMLElement>('[data-line-act="remove"]').forEach((item) => item.addEventListener("click", (event) => {
-    event.stopPropagation();
-    removing(lineOf(item), true);
-  }));
 
-  click("[data-source-dialog-open]", (button) => box.querySelector<HTMLDialogElement>('[data-source-dialog="' + button.dataset.sourceDialogOpen + '"]')!.showModal());
-  click("[data-source-dialog-close]", (button) => button.closest("dialog")!.close());
-  box.querySelectorAll<HTMLDialogElement>(".connection-detail").forEach((dialog) => dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); }));
+  /** Puts in what the page now says in these places and leaves the rest, with whatever the person is typing there, alone. */
+  const reread = async (selector: string) => {
+    const next = await readPage("").catch(() => null);
+    if (!next) return;
+    const fresh = [...next.querySelectorAll<HTMLElement>(selector)];
+    box.querySelectorAll<HTMLElement>(selector).forEach((old, index) => {
+      if (!fresh[index] || old.querySelector(":popover-open")) return;
+      old.replaceWith(fresh[index]);
+      if (fresh[index].dataset.lineStopped !== undefined) void sayStopped(fresh[index]);
+    });
+  };
+  box.addEventListener("connection-checked", (event) => void reread('[data-connection-line="' + CSS.escape((event as CustomEvent<string>).detail) + '"]'));
+  box.querySelector('[data-source-dialog="judgment"]')?.addEventListener("close", () => void reread("[data-judgment-sentence]"));
 }

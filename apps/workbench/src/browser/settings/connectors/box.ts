@@ -16,6 +16,9 @@ export function bindBox({ box, click, openService, resultFor, connectionAddress 
   const input = root.querySelector<HTMLInputElement>("[data-box-input]")!, mcp = root.querySelector<HTMLElement>("[data-box-mcp]");
   const found = [...root.querySelectorAll<HTMLButtonElement>("[data-box-words]")];
   const field = (key: string) => mcp!.querySelector<HTMLInputElement | HTMLSelectElement>('[data-protocol-field="' + key + '"]')!;
+  const header = root.querySelector<HTMLElement>(".connection-box__header")!;
+  /** Where the header and its value were typed for; they are for that place only. */
+  let origin = "";
   const showBelow = (typed: string, url: URL | null) => {
     const words = typed.toLocaleLowerCase();
     root.querySelectorAll<HTMLElement>("[data-box-flows] > *").forEach((flow) => { flow.hidden = true; });
@@ -33,7 +36,11 @@ export function bindBox({ box, click, openService, resultFor, connectionAddress 
   const read = () => {
     const typed = input.value.trim(), url = typedAddress(typed);
     showBelow(typed, url);
-    if (!mcp || !url) return;
+    if (!mcp) return;
+    if (origin !== (url?.origin ?? "")) field("sign_in_header").value = field("token").value = "";
+    origin = url?.origin ?? "";
+    header.hidden = false;
+    if (!url) return;
     field("endpoint").value = url.href;
     mcp.querySelector<HTMLInputElement>("[data-connector-new-name]")!.value = url.host;
     const area = mcp.querySelector<HTMLElement>("[data-protocol]")!;
@@ -62,14 +69,15 @@ export function bindBox({ box, click, openService, resultFor, connectionAddress 
   // The shared program marks the button busy for exactly as long as the attempt lasts.
   new MutationObserver(() => {
     const on = start.getAttribute("aria-busy") === "true";
-    part("trying").hidden = !on;
+    part("trying").hidden = !on || area.dataset.waiting !== undefined;
     start.hidden = on;
   }).observe(start, { attributes: true, attributeFilter: ["aria-busy"] });
   click("[data-box-stop]", () => area.dispatchEvent(new Event("connection-stop")));
   const value = field("token");
   mcp.addEventListener("input", () => value.removeAttribute("aria-invalid"));
   new MutationObserver(() => {
-    if (resultFor(area).dataset.tone === "error" && field("sign_in_header").value) value.setAttribute("aria-invalid", "true");
+    const { tone, code } = resultFor(area).dataset;
+    if (tone === "error" && code === "connector.mcp.authorization" && field("sign_in_header").value) value.setAttribute("aria-invalid", "true");
     resultFor(area).scrollIntoView({ block: "nearest" });
   }).observe(resultFor(area), { childList: true });
 
@@ -78,8 +86,12 @@ export function bindBox({ box, click, openService, resultFor, connectionAddress 
     const row = [...box.querySelectorAll<HTMLElement>("[data-connection-line]")].find((line) => line.dataset.connectionLine === id);
     if (!row?.dataset.lineAddress) return false;
     const saved = JSON.parse(row.dataset.lineAddress) as Record<string, string>;
+    box.querySelector<HTMLDialogElement>("dialog[open]")?.close();
     input.value = saved.endpoint!;
     read();
+    value.value = "";
+    // How a connection signs in stays as it was made; one without a header has nothing to fill in here.
+    header.hidden = saved.authentication !== "bearer";
     for (const [key, known] of Object.entries(saved)) field(key).value = known;
     mcp.querySelector<HTMLInputElement>("[data-connector-new-name]")!.value = row.dataset.lineName!;
     area.dataset.connectionId = id;

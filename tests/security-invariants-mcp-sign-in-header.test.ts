@@ -19,9 +19,14 @@ const origin = "http://localhost:19357";
 const HEADER = "X-Venue-Key", VALUE = "Venue raw-value-1";
 
 /** A venue service that signs in by its own header. `quiet` names a method it takes and never answers. */
-async function venue(options: { header?: string; quiet?: string } = {}) {
+async function venue(options: { header?: string; quiet?: string; registeredAppsOnly?: boolean } = {}) {
   const seen: { method: string; venue?: string; authorization?: string }[] = [];
   const server = createServer(async (request: IncomingMessage, response: ServerResponse) => {
+    if (options.registeredAppsOnly && request.url?.startsWith("/.well-known/oauth-authorization-server")) {
+      const at = `http://${request.headers.host}`;
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ issuer: at, authorization_endpoint: at + "/authorize", token_endpoint: at + "/token", response_types_supported: ["code"], code_challenge_methods_supported: ["S256"] }));
+      return;
+    }
     if (request.url !== "/mcp") { response.writeHead(404).end(); return; }
     if (request.method !== "POST") { response.writeHead(405).end(); return; }
     const parts: Buffer[] = [];
@@ -110,12 +115,29 @@ test("124-2: an address that asks for a sign-in and offers no page says so, and 
     assert.deepEqual(withConnectorConnections(home, store => store.list("mcp-bearer")), []);
   }));
 
-test("124-2 HP-15: a server that takes the connection and says nothing fails after the chosen wait", () =>
-  withVenue({ quiet: "initialize" }, async (home, remote, host) => {
+test("124-2: an address whose sign-in page takes registered apps only asks for the app, not for a header", () =>
+  withVenue({ header: VALUE, registeredAppsOnly: true }, async (home, remote, host) => {
+    await assert.rejects(host.startMcpConnection(home, typed(remote.endpoint)), { code: "connector.mcp.authorization", text_key: "workbench.connectors.error.client-needed" });
+    assert.deepEqual(withConnectorConnections(home, store => store.list("mcp-bearer")), []);
+  }));
+
+for (const quiet of ["initialize", "tools/list"]) test(`124-2 HP-15: a server that takes the connection and never answers ${quiet} fails after the chosen wait`, () =>
+  withVenue({ quiet }, async (home, remote, host) => {
     await assert.rejects(host.startMcpConnection(home, { ...typed(remote.endpoint), authentication: "none", waits: { connect_timeout_ms: 1_000, idle_timeout_ms: 60_000 } }),
       { code: "connector.mcp.provider", text_key: "workbench.connectors.error.mcp-no-answer", text_args: { seconds: 1 } });
     assert.deepEqual(withConnectorConnections(home, store => store.list("mcp-bearer")), []);
   }));
+
+test("124-2 HP-15: a saved connection that stops saying what it offers ends the check, and the next one is not held up", async () => {
+  const options: { quiet?: string } = {};
+  await withVenue(options, async (home, remote, host) => {
+    const { connectionId } = await host.startMcpConnection(home, { ...typed(remote.endpoint), authentication: "none", waits: { connect_timeout_ms: 1_000, idle_timeout_ms: 60_000 } });
+    options.quiet = "tools/list";
+    await assert.rejects(host.inspectMcpConnection(home, connectionId), { text_key: "workbench.connectors.error.mcp-no-answer" });
+    delete options.quiet;
+    assert.equal((await host.inspectMcpConnection(home, connectionId)).tools.length, 1);
+  });
+});
 
 test("124-2 HP-15: a call that hears nothing for the chosen time ends with its result unknown, never sent again", () =>
   withVenue({ quiet: "tools/call" }, async (home, remote, host) => {

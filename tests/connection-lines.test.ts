@@ -2,11 +2,13 @@ import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
-import type { ConnectorSettingsConnection } from "@molis-ai/molis-work-app-workbench";
+import type { MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { connectionLineState } from "../apps/workbench/dist/settings-connection-lines.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
+
+type ConnectorSettingsConnection = NonNullable<MolisWorkSettingsView["connector_connections"]>[number];
 
 const connection = (over: Partial<ConnectorSettingsConnection> = {}): ConnectorSettingsConnection => ({ connection_id: "11111111-1111-4111-8111-111111111111", service_id: "github", display_name: "Work", account_label: "ada",
   auth_method: "oauth", source: "managed", enabled: true, state: "connected", revision: "r1", ...over });

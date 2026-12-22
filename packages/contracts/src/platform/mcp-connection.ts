@@ -2,9 +2,12 @@ import { MAX_TIMER_MS } from "./timer.js";
 
 /** How long one MCP connection waits. The person sets both, in Settings and for a project's server alike. */
 export interface McpWaits {
-  /** While connecting, the longest wait for each answer before the connection counts as failed. */
+  /** While connecting (finding the sign-in, the handshake, reading what it offers), the longest wait for each answer before it counts as failed. */
   readonly connect_timeout_ms: number;
-  /** The longest silence: a call that hears nothing for this long ends, and a connection nobody uses for this long is closed. */
+  /**
+   * The longest silence: a call that hears nothing for this long ends. A connection the Connectors service keeps open between calls is also
+   * closed once nobody has used it for this long; a project's own server stays connected until it is turned off.
+   */
   readonly idle_timeout_ms: number;
 }
 

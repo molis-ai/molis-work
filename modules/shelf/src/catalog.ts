@@ -3,6 +3,7 @@ import { actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/plat
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginOwnerFilesClient, PluginOwnerFilesReader, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import {
   assertJson, canonicalJsonText, isRecord, parseSyncDocumentValue, SYNC_DOCUMENT_MAX_BYTES,
   type SettingSnapshot, type SettingsOwnerScope, type SettingsTransaction,
@@ -10,7 +11,7 @@ import {
 import { assertNotBusy, CATALOG_VERSION, emptyShelfCatalog, noAi, readCurrentCatalog, type CatalogFile, type StoredItem } from "./catalog-shape.js";
 import { SHELF_PREFERENCE_FIELDS, shelfPreferenceKey, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfItemRecord, type ShelfMaterialPorts, type ShelfPreferenceKey } from "./contract.js";
 import { assertShelfTextBuffer, removeShelfTree, safeInside, safeShelfChild, sha256, within } from "./copy-tree.js";
-import { jobFailureText, readShelfCopy, shelfErrors } from "./errors.js";
+import { jobFailureText, readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
 import { createLocalShelfCollector, type ShelfGarbageCollectionResult } from "./file-gc.js";
 import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
 import { defaultShelfDeviceSettings, mergeShelfSettings, normalizeShelfSettings, parseSettingsWriteBody } from "./settings.js";
@@ -273,10 +274,10 @@ export async function deleteShelfCopy(access: CatalogAccess, materials: ShelfMat
 }
 
 export async function writeShelfCopy(access: CatalogAccess, itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> {
-  // L5-16: Shelf text copy edit is held whole in memory and written atomically (2M Unicode chars / 32 MiB ceiling).
+  // L5-16: Shelf text copy edit is held whole in memory and written atomically (2M Unicode chars / `MATERIAL_FILE_MAX_BYTES`).
   assertShelfTextBuffer(text);
   const bytes = Buffer.from(text, "utf8");
-  if (bytes.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("File exceeds the 32 MB limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
+  if (bytes.byteLength > MATERIAL_FILE_MAX_BYTES) throw shelfFileTooLarge();
   return access.files.write((writer) => {
     const catalog = access.from(writer);
     const item = requireItem(catalog, itemId);

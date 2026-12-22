@@ -15,7 +15,7 @@ import { nodesToMarkdown } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
 import { cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID } from "./contract.js";
-import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord } from "./contract.js";
+import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord, PagesRemovedFolder } from "./contract.js";
 import { readPagesText } from "./schema-attrs.js";
 import type { PagesAiResult } from "./schema-attrs.js";
 import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
@@ -41,6 +41,7 @@ const pageProperties = { id, project_id: id, title: text, body, folder_id: text,
   fixed_ordinal: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: { type: "integer", minimum: 1 } };
 const page = object({ ...pageProperties, template_key: { ...text, description: "Only on a document kept as a template." } }, Object.keys(pageProperties));
 const folder = object({ id, project_id: id, title: text, created_at: text, updated_at: text });
+const removedFolder = object({ id, title: text, document_ids: array(id) });
 const pagesLandingActions = definePagesLandingActions(page);
 /** L5-16: the Markdown converter buffers the source and parsed document together. */
 const MAX_MARKDOWN_CHARS = 1_000_000;
@@ -166,7 +167,10 @@ export const pagesActions = {
   delete: withAction(define<{ ok: true }>()("delete", "删除文档", "Permanently delete a document from this project. This cannot be undone. Keep existing fixed artifact versions.", "destructive", object({ id }), object({ ok: { const: true } }), write), { delegation: pagesDelegations.delete }),
   createFolder: withAction(define<{ folder: PagesFolder }>()("folders.create", "新建文件夹", "Create and return a folder in this project with an optional name. No document content changes.", "local_write", createFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id" } }),
   updateFolder: withAction(define<{ folder: PagesFolder }>()("folders.update", "修改文件夹", "Rename a folder in this project without moving or changing its documents.", "local_write", updateFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  deleteFolder: withAction(define<{ ok: true }>()("folders.delete", "删除文件夹", "Delete a folder and move its documents to the root. Keep all documents.", "destructive", object({ id }), object({ ok: { const: true } }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
+  deleteFolder: withAction(define<{ ok: true; removed: PagesRemovedFolder }>()("folders.delete", "删除文件夹", "Delete a folder and move its documents to the root. Keep all documents. It can be put back with pages.folders.restore.", "local_write", object({ id }), object({ ok: { const: true }, removed: removedFolder }), write),
+    { subject_kinds: [PAGES_FOLDER_KIND], undo: { capability_id: "pages.folders.restore", input: { folder: "removed" } } }),
+  restoreFolder: withAction(define<{ folder: PagesFolder }>()("folders.restore", "恢复文件夹", "Put back a deleted folder, using exactly what pages.folders.delete returned as removed. Documents that are still at the root move back into it; ones filed elsewhere or deleted since stay as they are.", "local_write", object({ folder: removedFolder }), object({ folder }), write),
+    { subject_kinds: [PAGES_FOLDER_KIND], result_subject: { id: "folder.id" } }),
   previewImport: define<PreparedPagesImport>()("import.preview", "预览导入", "Parse an uploaded document for preview without writing to the library.", "query", object({ files }), prepared, [...read, MATERIALS_READ], undefined, "concurrent"),
   import: define<{ documents: PagesRecord[]; warnings: string[] }>()("import", "导入文档", "Import the documents selected in the preview. Retry with the same request ID to preserve edits after import.", "local_write",
     importInput, object({ documents: array(page), warnings: array(text) }), [...write, MATERIALS_READ], undefined, "concurrent"),
@@ -220,7 +224,7 @@ export interface PagesActionPorts extends PagesStores {
   publishedTemplates?(): Promise<PublishedPagesTemplates>;
   /** The key of the template the person's new documents start from. Read and written only in the person's own calls. */
   readonly defaultTemplate?: { get(): string | null; set(key: string | null): void };
-  pin?(id: string, caller: ActionExecutionContext): Promise<ArtifactPinResult>;
+  pin?(id: string): Promise<ArtifactPinResult>;
 }
 
 async function templateChoices(ports: PagesActionPorts, caller: ActionCallContext): Promise<{ all: PagesTemplateChoice[] } & Pick<PagesTemplateChoices, "unreadable" | "default_missing">> {
@@ -295,19 +299,13 @@ function continuedFiles(file: ReturnType<typeof importedDocumentFile>): PagesImp
 }
 
 export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandlerBinding[] {
-  const prepareImport = async (files: readonly PagesImportFile[], caller: ActionExecutionContext) => {
-    await caller.beforeEffect(); caller.signal?.throwIfAborted();
-    const prepared = await ports.prepareImport(files, caller);
-    await caller.beforeEffect(); caller.signal?.throwIfAborted();
-    return prepared;
-  };
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]) =>
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller, { capability_id: definition.capability_id, provider_id: PAGES_PLUGIN_ID }, caller.beforeEffect)),
       availability ? { availability } : undefined);
   const pin = (input: ArtifactPinInput, caller: ActionExecutionContext) => {
     callerProject(caller);
     if (!ports.pin) throw pagesErrors.unavailable("Fixed version publishing is unavailable", { key: "pages.error.publish-unavailable" });
-    return ports.pin(input.subject_id, caller);
+    return ports.pin(input.subject_id);
   };
   const publishable = () => ports.pin ? { available: true as const } : {
     available: false as const, code: "pages.unavailable", kind: "conflict" as const,
@@ -320,7 +318,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       try { return String(actionFieldValue("body", store.get(id).body) ?? ""); } catch { return null; }
     })) })),
     bind(pagesActions.intakeOffers, input => ({ offers: preparePagesIntakeOffers(input) })),
-    bind(pagesActions.fileOffers, async (input, caller) => ({ offers: await preparePagesFromFile(input, file => prepareImport([file], caller)) })),
+    bind(pagesActions.fileOffers, async (input, caller) => ({ offers: await preparePagesFromFile(input, file => ports.prepareImport([file], caller)) })),
     bind(pagesActions.subject, (input, caller) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject_id); }
@@ -378,12 +376,12 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     }),
     bind(pagesActions.placementPut, (input, caller) => {
       if (input.kind !== PAGES_SUBJECT_KIND) throw pagesErrors.invalid("Placement requires a document", { key: "pages.error.document-only" });
-      return ports.write(caller, store => {
+      return ports.write(store => {
         const document = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, project_id: callerProject(caller), revision: String(document.version) };
       });
     }),
-    bind(pagesActions.placementRemove, (input, caller) => ports.write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
+    bind(pagesActions.placementRemove, (input) => ports.write(store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
     bind(pagesActions.list, input => ports.read(store => store.list(input))),
     bind(pagesActions.folders, input => ports.read(store => store.listFolders(input))),
     bind(pagesActions.templates, async (input, caller) => {
@@ -393,7 +391,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const items = all.slice(start, start + size);
       return { items, next_cursor: start + size < all.length ? items.at(-1)!.id : null, ...facts };
     }),
-    bind(pagesActions.saveTemplate, ({ request_id, ...asked }, caller) => ports.write(caller, store => {
+    bind(pagesActions.saveTemplate, ({ request_id, ...asked }) => ports.write(store => {
       try { return { document: createPagesDocument(store, store.templateDraft(asked.id, asked.title), request_id, asked).document }; }
       catch (error) {
         if (error instanceof RangeError) throw pagesErrors.unsupported("Document has content Pages cannot keep in a template", { key: "pages.note.unsupported-op" });
@@ -415,63 +413,61 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
     bind(pagesActions.create, async ({ request_id, ...rest }, caller) => {
       const asked = written(rest, caller, true), fields = await withPublishedTemplate(ports, asked);
-      return ports.write(caller, store => createPagesDocument(store, fields, request_id, asked));
+      return ports.write(store => createPagesDocument(store, fields, request_id, asked));
     }),
-    bind(pagesActions.update, (input, caller) => ports.write(caller, store => {
+    bind(pagesActions.update, (input, caller) => ports.write(store => {
       // The person's own editing (the Pages page, autosave) needs no taking back; what an agent or workflow changed does.
       if (caller.audience === "user") return { document: store.update(input.id, written(input, caller)), change_id: null };
       const before = store.get(input.id);
       const document = store.update(input.id, written(input, caller));
       return { document, change_id: before.version === document.version ? null : store.keepChange(before, document) };
     })),
-    bind(pagesActions.revert, (input, caller) => ports.write(caller, store => ({ document: store.revertChange(input.change_id) }))),
-    bind(pagesActions.delete, (input, caller) => ports.write(caller, store => {
+    bind(pagesActions.revert, (input) => ports.write(store => ({ document: store.revertChange(input.change_id) }))),
+    bind(pagesActions.delete, (input) => ports.write(store => {
       store.delete(input.id);
       return { ok: true };
     })),
-    bind(pagesActions.discard, (input, caller) => ports.write(caller, store => {
+    bind(pagesActions.discard, (input) => ports.write(store => {
       store.discard(input.id, input.creation_token);
       return { ok: true };
     })),
-    bind(pagesActions.createFolder, (input, caller) => ports.write(caller, store => ({ folder: store.createFolder(input) }))),
-    bind(pagesActions.updateFolder, (input, caller) => ports.write(caller, store => ({ folder: store.updateFolder(input.id, input) }))),
-    bind(pagesActions.deleteFolder, (input, caller) => ports.write(caller, store => {
-      store.deleteFolder(input.id);
-      return { ok: true };
-    })),
-    bind(pagesActions.previewImport, (input, caller) => prepareImport(input.files, caller)),
+    bind(pagesActions.createFolder, (input) => ports.write(store => ({ folder: store.createFolder(input) }))),
+    bind(pagesActions.updateFolder, (input) => ports.write(store => ({ folder: store.updateFolder(input.id, input) }))),
+    bind(pagesActions.deleteFolder, (input) => ports.write(store => ({ ok: true as const, removed: store.deleteFolder(input.id) }))),
+    bind(pagesActions.restoreFolder, (input) => ports.write(store => ({ folder: store.restoreFolder(input.folder) }))),
+    bind(pagesActions.previewImport, (input, caller) => ports.prepareImport(input.files, caller)),
     bind(pagesActions.import, async (input, caller) => {
-      const prepared = await prepareImport(input.files, caller);
+      const prepared = await ports.prepareImport(input.files, caller);
       const byKey = new Set(prepared.documents.map(document => document.key));
       if (input.selected_keys.some(key => !byKey.has(key))) throw pagesErrors.invalid("Import selection is missing from the batch", { key: "pages.error.import-selection-missing" });
       const documents = prepared.documents.filter(document => input.selected_keys.includes(document.key));
       const folder_id = input.folder_id?.trim() ?? "";
       const request_hash = createHash("sha256").update(JSON.stringify({ files: input.files, selected_keys: [...input.selected_keys].sort(), folder_id })).digest("hex");
-      return ports.write(caller, store => ({ documents: store.importDocuments({ request_id: input.request_id.toLowerCase(), request_hash, folder_id, documents }),
+      return ports.write(store => ({ documents: store.importDocuments({ request_id: input.request_id.toLowerCase(), request_hash, folder_id, documents }),
         warnings: [...new Set([...prepared.warnings, ...documents.flatMap(document => document.warnings)])] }));
     }),
     bindArtifactContinue(pagesActions.artifactContinue, [PAGES_ARTIFACT_TYPE_ID, IMPORTED_DOCUMENT_TYPE], async (artifact, caller, value, request_id) => {
       if (artifact.artifact_type_id === PAGES_ARTIFACT_TYPE_ID) {
         const content = pagesContentOf(value);
-        const document = await ports.write(caller, store => createPagesDocument(store, { title: content.title, body: content.body }, request_id).document);
+        const document = await ports.write(store => createPagesDocument(store, { title: content.title, body: content.body }, request_id).document);
         return { surface: PAGES_PLUGIN_ID, id: document.id, title: document.title };
       }
       // An imported file Pages can read is parsed the way Pages imports files.
       const files = continuedFiles(importedDocumentFile(artifact));
-      const prepared = await prepareImport(files, caller);
+      const prepared = await ports.prepareImport(files, caller);
       const documents = prepared.documents;
       if (!documents.length) throw pagesErrors.invalid("Version has no content to continue from", { key: "pages.error.version-empty" });
       const request_hash = createHash("sha256").update(JSON.stringify({ files, selected_keys: documents.map(document => document.key).sort(), folder_id: "" })).digest("hex");
-      const [first] = await ports.write(caller, store => store.importDocuments({ request_id: request_id ? request_id.toLowerCase() : randomUUID(), request_hash, folder_id: "", documents }));
+      const [first] = await ports.write(store => store.importDocuments({ request_id: request_id ? request_id.toLowerCase() : randomUUID(), request_hash, folder_id: "", documents }));
       return { surface: PAGES_PLUGIN_ID, id: first!.id, title: first!.title };
     }, ports.kept),
     bind(pagesActions.artifactReferrers, (input) => ports.read(store => ({ referrers: store.list()
       .filter(document => linksToArtifactVersion(document.body, input.reference))
       .map(document => ({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, title: pagesDisplayTitle(document), open: { surface: PAGES_PLUGIN_ID, id: document.id } })) }))),
     bind(pagesActions.bodyFromMarkdown, ({ markdown }) => ({ body: bodyFromMarkdown(markdown) })),
-    bind(pagesActions.importDocuments, (input, caller) => ports.write(caller, store => ({ documents: store.importDocuments(input) }))),
-    bind(pagesOnboardingDocuments, (input, caller) => importOnboardingDocuments(input, { convert: bodyFromMarkdown,
-      importPart: async (request_id, request_hash, document) => (await ports.write(caller, store => store.importDocuments({ request_id, request_hash, documents: [document] })))[0]! })),
+    bind(pagesActions.importDocuments, (input) => ports.write(store => ({ documents: store.importDocuments(input) }))),
+    bind(pagesOnboardingDocuments, (input) => importOnboardingDocuments(input, { convert: bodyFromMarkdown,
+      importPart: async (request_id, request_hash, document) => (await ports.write(store => store.importDocuments({ request_id, request_hash, documents: [document] })))[0]! })),
     bind(pagesActions.generations, input => ports.read(store => store.generations(input))),
     bind(pagesActions.generation, (input) => ports.read(store => ({ record: store.generation(input.request_id) }))),
     bind(pagesActions.generate, (input, caller) => {
@@ -502,7 +498,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       // Strip `room_checkpoint` the same way `pinPagesDocument` does so collab documents never falsely report "source changed".
       (id) => objectOrMissing(() => ports.read(store => fixedPagesContent(store.get(id)))),
       (payload, object) => sameArtifactFields(payload, object, ["title", "body", "template_key"]), undefined, ports.kept),
-    bind(pagesActions.extract, (input, caller) => ports.write(caller, store => store.extract(input.id))),
+    bind(pagesActions.extract, (input) => ports.write(store => store.extract(input.id))),
   ];
 }
 

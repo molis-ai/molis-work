@@ -100,7 +100,7 @@ const overviewFixture = (prefix = 'installedfixture') => ({
   databases: { partition: { version: 1, read_permission: OVERVIEW_PERMISSIONS[0]!, write_permission: OVERVIEW_PERMISSIONS[1]!, schema: OVERVIEW_TABLE_SQL } },
   overview_projection: { kinds: ['task'] },
   action: { [prefix + '.task']: { operation: 'command' as const, input: { type: 'object', required: ['value'], properties: { value: { type: 'string' } } },
-    body: `await services.database.transaction(async () => {}, tx => tx.run("INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, status, updated_at) VALUES ('task', ?, ?, 'open', '2026-12-05T09:00:00.000Z')", [input.value, input.value])); return input.value;` } },
+    body: `await services.database.transaction(tx => tx.run("INSERT INTO ${OVERVIEW_TABLE} (kind, row_id, title, status, updated_at) VALUES ('task', ?, ?, 'open', '2026-12-05T09:00:00.000Z')", [input.value, input.value])); return input.value;` } },
 });
 
 const OWNER_FILES = ['owner-files:read', 'owner-files:write'] as const;
@@ -1586,9 +1586,9 @@ test('P0-1 host-01: installed external app plugin wakes onDue while its partitio
             },
           }],
           async onDue(delivery, dueContext) {
-            await context.services.database.transaction(dueContext.beforeEffect, tx => {
+            await context.services.database.transaction(tx => {
               tx.run('INSERT OR REPLACE INTO due_log (entry_key, delivered_at) VALUES (?, ?)', [delivery.entry_key, delivery.delivered_at]);
-            });
+            }, { before: dueContext.beforeEffect });
             return { reminder: null };
           },
         };

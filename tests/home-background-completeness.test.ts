@@ -39,9 +39,9 @@ test("B2R-02 removing one installation while Home attention waits drops only its
   for (const project of [a, b]) {
     const library = codingLibrary(home.home, project.project_id);
     try {
-      await library.database.transaction(noEffect, tx => overviewRows(tx).upsert("background_task", {
+      await library.database.transaction(tx => overviewRows(tx).upsert("background_task", {
         row_id: project.project_id, title: "Projected " + project.project_id, state: "waiting", waiting: true, updated_at: new Date().toISOString(),
-      }));
+      }), { before: noEffect });
     } finally { library.close(); }
   }
   const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();

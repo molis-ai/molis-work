@@ -200,7 +200,7 @@ export function createGoalsPlugin(): PluginDefinition {
       await setTimeout(0, undefined, { signal: control.signal });
       try {
         let made: { project_id: string; observed_event_cursor: number } | null = null;
-        await database.transaction(() => control.beforeEffect(), transaction => sqlite.write(transaction, () => {
+        await database.transaction(transaction => sqlite.write(transaction, () => {
           if (!goals.query.getBoard(projectId)) {
             const { project_id, observed_event_cursor } = goals.commands.initializeBoard({ project_id: projectId, actor_id: catchUpActor, idempotency_key: catchUpKey });
             made = { project_id, observed_event_cursor };

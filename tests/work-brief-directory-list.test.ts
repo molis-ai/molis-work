@@ -27,7 +27,7 @@ test("the directory places the home brief among dated topics and marks attention
     invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input),
   }],
   });
-  await client.transaction(async () => {}, tx => {
+  await client.transaction(tx => {
     const store = new BriefStore(tx, "personal");
     const save = (brief_id: string, title: string, at: string) => {
       const brief = store.create({ brief_id, scope: title ? "topic" : "home", title }, at);

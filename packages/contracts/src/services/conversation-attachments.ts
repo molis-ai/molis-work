@@ -5,6 +5,12 @@ import type { MaterialRef } from "../platform/project-materials.js";
 /** How much of a material the platform could read. */
 export type MaterialCoverageStatus = "sufficient" | "partial" | "insufficient";
 
+/**
+ * The most bytes of one file the platform takes whole: reading it, keeping it in the Shelf (a folder too, its files together) and reading
+ * an original again. A memory guard (L5-16); a caller may only lower it.
+ */
+export const MATERIAL_FILE_MAX_BYTES = 32 * 1024 * 1024;
+
 export const CONVERSATION_ATTACHMENT_LIMITS = {
   /** A picture: what the model providers take in one image. */
   image_bytes: 5 * 1024 * 1024,

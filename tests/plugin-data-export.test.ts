@@ -42,7 +42,7 @@ export default {
     const services = context.services;
     return { views: [], actions: [
       { capability_id: ADD, version: 1, handle: async (caller, input) => {
-        await services.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); tx.run("INSERT INTO sample_replica_notes VALUES (9007199254740993, '9007199254740993', X'0102')", []); });
+        await services.database.transaction(tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); tx.run("INSERT INTO sample_replica_notes VALUES (9007199254740993, '9007199254740993', X'0102')", []); });
         if (input.fileBase64) await services.ownerFiles.write(writer => { writer.mkdir("notes"); writer.writeFile("notes/hello.txt", bytesOf(input.fileBase64), "create"); });
         return true;
       } },

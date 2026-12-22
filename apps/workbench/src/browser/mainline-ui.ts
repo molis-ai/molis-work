@@ -125,3 +125,11 @@ export function buildWorkItemSummaries(view: MainlineViewResponse): WorkItemSumm
     };
   });
 }
+
+/** Says what was done with 「撤销」 beside it; without the workbench's card, the plain toast. */
+export function showUndoOrToast(message: string, onUndo: () => void, showToast: (message: string) => void): void {
+  const { card } = (globalThis as typeof globalThis & { molisPlacement?: { card?(title: string, detail: string,
+    actions: Array<{ label: string; primary?: boolean; run(): void }>, tone?: string): void } }).molisPlacement ?? {};
+  if (card) card(message, "", [{ label: t.text("workbench.mainline.undo"), run: onUndo }], "done");
+  else showToast(message);
+}

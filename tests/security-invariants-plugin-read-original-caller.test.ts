@@ -64,9 +64,9 @@ async function probeHome(t: TestContext) {
         { ...reread, handle: async () => { read(); await park("reread"); return read(); } },
         { ...journalRead, handle: async () => { await park("journal"); return { id: library.journal!.eventCursor() }; } },
         { ...command, handle: async (caller: ActionExecutionContext, input: { id: number }) => {
-          await library.transaction(async () => { await caller.beforeEffect(); await park("write"); }, tx => {
+          await library.transaction(tx => {
             tx.run("INSERT INTO bl943_notes(id) VALUES (?)", [input.id]);
-          });
+          }, { before: async () => { await caller.beforeEffect(); await park("write"); } });
           return { id: input.id };
         } },
       ] };

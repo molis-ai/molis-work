@@ -325,12 +325,11 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   const pin = async ({ subject_id: targetId }: ArtifactPinInput, caller: ActionExecutionContext): Promise<ArtifactPinResult> => {
     callerProject(caller);
     if (!fixed) throw formErrors.unavailable("Cannot pin a form without the fixed version service", { key: "form.error.fixed-unavailable" });
-    await caller.beforeEffect();
     const form = read(store => store.get(targetId));
     const { version: fixedVersion, created } = await fixed.fix({ object_kind: "form", object_id: targetId, source_revision: String(form.version),
       artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION,
       title: form.title, content: { json: formContent(form) } });
-    if (created) notify(ports, caller, targetId, ["self"]);
+    if (created) notify(ports, targetId, ["self"]);
     return { artifact: { version_uuid: fixedVersion.version_uuid }, ordinal: fixedVersion.ordinal, recovered: !created };
   };
   const changedWrite = notifyingWrite(ports), answerWrite = notifyingWrite(ports, ["self"]);
@@ -354,11 +353,11 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       return { ...page, items, ai_available: access.available, ai_unavailable_reason: reason };
     })),
     bindActionHandler(formActions.get, input => ({ form: read(store => store.get(input.id)), fixed_ordinal: fixed?.latest("form", [input.id]).get(input.id)?.ordinal ?? 0 })),
-    bindActionHandler(formActions.create, (input, caller) => write(caller, store => ({ form: store.create(input) }))),
-    bindActionHandler(formActions.update, (input, caller) => changedWrite(caller, store => ({ form: store.update(input.id, input) }))),
-    bindActionHandler(formActions.publish, (input, caller) => changedWrite(caller, store => ({ form: store.publish(input.id) }))),
-    bindActionHandler(formActions.delete, (input, caller) => changedWrite(caller, store => { store.delete(input.id); return { ok: true }; })),
-    bindActionHandler(formActions.generate, (input, caller) => write(caller, store => ({ form: appendFormQuestion(store, input.id, input.prompt) }))),
+    bindActionHandler(formActions.create, (input) => write(store => ({ form: store.create(input) }))),
+    bindActionHandler(formActions.update, (input) => changedWrite(store => ({ form: store.update(input.id, input) }))),
+    bindActionHandler(formActions.publish, (input) => changedWrite(store => ({ form: store.publish(input.id) }))),
+    bindActionHandler(formActions.delete, (input) => changedWrite(store => { store.delete(input.id); return { ok: true }; })),
+    bindActionHandler(formActions.generate, (input) => write(store => ({ form: appendFormQuestion(store, input.id, input.prompt) }))),
     bindActionHandler(formActions.draft, async (input, caller) => {
       const current = read(store => store.get(input.id));
       if (!drafting) throw new ActionError("actions.model_required", "No text model for drafting questions", { text_key: "common.error.model-required" });
@@ -369,7 +368,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
         const result = await drafting.draft(input, current, caller);
         if (result.status !== "drafted") return result;
         // The questions are paid for: a form edited while the model answered still gets them, added to its latest version.
-        const form = await changedWrite(caller, store => store.update(input.id, { questions: [...store.get(input.id).questions, ...result.questions] }));
+        const form = await changedWrite(store => store.update(input.id, { questions: [...store.get(input.id).questions, ...result.questions] }));
         drafting.forget(interactionId);
         return { status: "done" as const, form, ...result.raw, ...(result.truncated ? { truncated: true as const } : {}) };
       } catch (error) {
@@ -380,18 +379,18 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       }
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     bindActionHandler(formActions.submit, async (input, caller) => {
-      const saved = await answerWrite(caller, store => ({ submission: store.submit(input.id, input.answers, { requestId: input.request_id, source: submissionSource(caller, input.source) }) }));
-      await tables.follow(input.id, caller);
+      const saved = await answerWrite(store => ({ submission: store.submit(input.id, input.answers, { requestId: input.request_id, source: submissionSource(caller, input.source) }) }));
+      await tables.follow(input.id);
       return saved;
     }),
     bindActionHandler(formActions.table, (input, caller) => tables.status(input.id, caller)),
     bindActionHandler(formActions.linkTable, async (input, caller) => { await tables.link(input.id, input.target, input.automatic ?? false, caller); return tables.status(input.id, caller); }),
-    bindActionHandler(formActions.makeTable, (input, caller) => tables.make(input.id, input, caller)),
-    bindActionHandler(formActions.fillTable, (input, caller) => tables.fill(input.id, caller)),
-    bindActionHandler(formActions.close, (input, caller) => changedWrite(caller, store => ({ form: store.closeCollection(input.id) }))),
+    bindActionHandler(formActions.makeTable, input => tables.make(input.id, input)),
+    bindActionHandler(formActions.fillTable, input => tables.fill(input.id)),
+    bindActionHandler(formActions.close, (input) => changedWrite(store => ({ form: store.closeCollection(input.id) }))),
     bindActionHandler(formActions.importAnswers, async (input, caller) => {
-      const result = await answerWrite(caller, store => store.importAnswers(input.id, input.files, { source: submissionSource(caller) }));
-      if (result.imported) await tables.follow(input.id, caller);
+      const result = await answerWrite(store => store.importAnswers(input.id, input.files, { source: submissionSource(caller) }));
+      if (result.imported) await tables.follow(input.id);
       return result;
     }),
     bindActionHandler(formActions.csv, input => read(store => {
@@ -405,20 +404,20 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       return { filename: formFillPageFilename(formTitle(form)), mime_type: "text/html" as const, content: formFillPageHtml(form) };
     })),
     bindActionHandler(formActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),
-    bindActionHandler(formActions.placementPut, (input, caller) => {
+    bindActionHandler(formActions.placementPut, (input) => {
       if (input.kind !== "form") throw formErrors.invalid("Placement expected a form", { key: "common.error.invalid" });
-      return changedWrite(caller, store => {
+      return changedWrite(store => {
         const form = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: "form", id: form.id }, project_id: form.project_id, revision: store.exportRecord(form.id).revision };
       });
     }),
-    bindActionHandler(formActions.placementRemove, (input, caller) => changedWrite(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
+    bindActionHandler(formActions.placementRemove, (input) => changedWrite(store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
     bindActionHandler(formActions.results, input => read(store => readSubmissionPage(store, input.id, input))),
     bindActionHandler(formActions.artifactPin, pin, { availability: publishable }),
-    bindArtifactContinue(formActions.artifactContinue, [FORM_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
+    bindArtifactContinue(formActions.artifactContinue, [FORM_ARTIFACT_TYPE_ID], (artifact, _caller, value, requestId) => {
       if (!isFixedArtifact(artifact)) throw formErrors.invalid("Continuing a form requires a fixed version", { key: "form.error.fixed-required" });
       const content = readFixedForm(value);
-      return changedWrite(caller, store => { const copy = store.copyDraft(content, requestId, artifact.version_uuid); return { surface: FORM_PLUGIN_ID, id: copy.id, title: formTitle(copy) }; });
+      return changedWrite(store => { const copy = store.copyDraft(content, requestId, artifact.version_uuid); return { surface: FORM_PLUGIN_ID, id: copy.id, title: formTitle(copy) }; });
     }, kept),
     bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID,
       formId => objectOrMissing(() => read(store => formContent(store.get(formId)))),

@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { defineAction, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
+import { callStores } from "./fixtures/call-stores.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -37,13 +38,14 @@ test("same public provider replacement during Form model wait cannot commit to t
   const service = new ActionService(), entered = gate(), release = gate();
   const original = store.create({ title: "Original" });
   let models = 0;
+  const { stores, within } = callStores<typeof store>(run => run(store));
   const register = () => service.registerProvider({ provider: { provider_id: "same-install", title: "Form", kind: "plugin", project_id: "a" },
-    definitions: Object.values(formActions), handlers: createFormActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }),
+    definitions: Object.values(formActions), handlers: createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
       complete: async () => {
         models++; if (models === 1) { entered.resolve(); await release.promise; }
         const value = { status: "done", questions: [{ title: "Only the current registration may save", type: "text" }] };
         return { text: JSON.stringify(value), value };
-      } }) });
+      } }).map(within) });
   let dispose = register();
   try {
     const pending = service.invoke(caller, formActions.draft, { id: original.id, prompt: "Question" });

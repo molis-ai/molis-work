@@ -419,7 +419,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   let on = false, docked = true, drawer = false;
   // What waits for the person here belongs in sight of the words. The floating sheet keeps it under Details.
   const attention = panel.querySelector<HTMLElement>("[data-assistant-block=attention]")!, attentionHome = document.createComment("attention"), infoPane = panel.querySelector<HTMLElement>("[data-info-pane]")!;
-  const talk = createTalk({ island, panel, workspace, session, display, signal, starters, input, say, glyph, restore: () => set(false) });
+  const talk = createTalk({ island, panel, workspace, session, display, signal, starters, input, say, glyph, restore: () => set(false), paintLayout: layout.paintLayout });
   const place = () => {
     const position = small.matches ? (drawer ? "over" : "closed") : (docked ? "open" : "closed");
     if (on) workspace.dataset.assistantDirectory = position;

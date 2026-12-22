@@ -109,7 +109,9 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-main > :is(.assistant-strip,.assistant-placed,.assistant-board) { margin-inline:0; border-radius:10px }
     & .assistant-head [data-assistant-retract] { display:inline-grid }
     & .assistant-head [data-assistant-side-toggle] { display:none }
-    &[data-side=closed] .assistant-side { display:none }
+    &[data-side=closed] .assistant-side, & .assistant-side[data-handoff] > :not(.assistant-handoff) { display:none }
+    & .assistant-side [data-assistant-block=attention] .assistant-block-head { min-height:38px; padding:0 }
+    & .assistant-side [data-assistant-block=attention] .assistant-block-title { font-size:13.5px }
     & .assistant-side { gap:22px; margin-bottom:calc(var(--dock-h) - var(--talk-foot)); padding:4px 24px 20px 18px; background:none; box-shadow:none; border-radius:0; animation:talk-side var(--dur-move) var(--ease-quint) }
     & .assistant-side[data-info=info]:not([data-details]) { overflow:auto; scrollbar-width:thin; overscroll-behavior:contain }
     & .assistant-side[data-info=info]:not([data-details]) .info-pane { flex:none; padding:0; margin:0; gap:22px; overflow:visible }

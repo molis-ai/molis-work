@@ -73,7 +73,7 @@ for (const studio of [false, true]) test(studio
     if (parentCalls === 2 && ref) return respond({ name: "await-subagents", input: { refs: [ref], mode: "all", timeoutMs: 0 } });
     return respond(undefined, "Reviewer reported " + evidence);
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "5e669fe2-4e48-4164-98ee-86a4824d66b1", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture",
       ...(studio ? { prompt_cache: "best-effort" as const } : {}) }), resolveCredential: () => "test-only" });

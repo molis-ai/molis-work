@@ -4,6 +4,7 @@ import { accountTransition } from "../account-transition.js";
 import { toastFailure } from "../browser-utils.js";
 import { setSurfaceState, slowSurface } from "../shell/pane-messages.js";
 import { displayedLanguage, frameEnvironment, frameStageWords, openingFrameLanguage } from "./appearance.js";
+import { pageNetwork } from "./agent-network.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./connection-need.js";
 import { pageDialogs } from "./dialogs.js";
@@ -129,7 +130,7 @@ interface MessageRouterDeps {
     interactionGate: ReturnType<typeof createFrameInteractionGate>; makeIntake: ReturnType<typeof pageIntake>; makeNew: ReturnType<typeof pageNew>;
     placement: ReturnType<typeof pagePlacement>; presentation: ReturnType<typeof pagePresentation>;
     embed: ReturnType<typeof pageEmbeds>; workspaces: ReturnType<typeof pageWorkspaces>;
-    modal: ReturnType<typeof pageModal>; reviews: ReturnType<typeof pageReviews>;
+    modal: ReturnType<typeof pageModal>; reviews: ReturnType<typeof pageReviews>; network: ReturnType<typeof pageNetwork>;
     surfaceSlot: ReturnType<typeof pageSurfaceSlots>; returns: ReturnType<typeof pageReturns>;
     connectionNeed: ReturnType<typeof pageConnectionNeed>; packageInstall: ReturnType<typeof pagePackageInstall>;
     refresh: { subscribe(active: boolean): void; setVisible(shown: boolean): void; invalidate(target?: Parameters<ReturnType<typeof pageRefreshTransport>["invalidate"]>[0]): void };
@@ -212,6 +213,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type === "placement-slots" || message.type === "placement-open" || message.type === "placement-materials-sync" || message.type === "placement-material-act") { h.placement(message); return; }
     if (message.type === "surface-slot-open" || message.type === "surface-slot-layout" || message.type === "surface-slot-close") { h.surfaceSlot(message); return; }
     if (message.type === "review-show" || message.type === "review-layout" || message.type === "review-close") { void h.reviews(message); return; }
+    if (message.type === "agent-network-show" || message.type === "agent-network-layout" || message.type === "agent-network-close") { void h.network(message); return; }
     if (message.type === "open-behind") {
       if (scope.visible && typeof message.itemId === "string" && message.itemId.length <= 1000 && typeof message.title === "string") {
         focusPaneOf(host, root); host.openBehind?.(pack.id, message.itemId, message.title.slice(0, 1000));
@@ -365,6 +367,7 @@ function createFrameHandlers(ctx: {
       error => { if (scope.alive) toastFailure(error); });
   const modal = pageModal(scope, frame, visible);
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
+  const network = pageNetwork(port, scope, root, frame, grant.page_id, route, host, visible);
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
   let childSubscribed = false, slotsSubscribed = false;
   const updateSubscription = () => refresh.subscribe(childSubscribed || slotsSubscribed);
@@ -390,7 +393,7 @@ function createFrameHandlers(ctx: {
     setChildSubscribed(active: boolean) { childSubscribed = active; updateSubscription(); },
     handlers: {
       contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, makeIntake, makeNew, placement,
-      presentation, embed, workspaces, modal, reviews, surfaceSlot, returns, connectionNeed, packageInstall, refresh,
+      presentation, embed, workspaces, modal, reviews, network, surfaceSlot, returns, connectionNeed, packageInstall, refresh,
       connectionSlot, pickFile, voice, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
       frameAssetsConsumer, projectReview, tasks, transfer, terminal, requests, pasteDialog,
     },
@@ -470,7 +473,7 @@ export async function mountFrame(
       root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot,
       mount, slot, task, editor: Boolean(editor), placeKey, ready, childReady: () => childReady, environment, getPasted: () => pasted, setPasted: v => { pasted = v; },
     });
-    const state = () => { const shown = environment.visible(); handlers.reviews.sync(shown); handlers.modal.sync(shown); environment.publishState(shown); handlers.refresh.setVisible(shown); };
+    const state = () => { const shown = environment.visible(); handlers.reviews.sync(shown); handlers.network.sync(); handlers.modal.sync(shown); environment.publishState(shown); handlers.refresh.setVisible(shown); };
     const stateChanges = environment.observeState(state);
     scope.whenVisible(() => { state(); handlers.navigation.focus(); return state; });
     const fail = (error: Error) => { settleSlow(); if (own) setSurfaceState(root, "failed"); readyReject(error); };

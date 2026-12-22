@@ -13,6 +13,7 @@ import { prepareDispatchFence } from "./prologue-approvals.js";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { createPrologueMcpLibrary } from "./prologue-mcp.js";
+import type { RoundNetwork } from "./prologue-network.js";
 
 export type McpTransport = {
   readonly source: string;
@@ -35,6 +36,8 @@ type MatchTransport = (transport: McpTransport) => boolean;
 
 export interface McpDispatch {
   readonly maintenance?: McpTransport;
+  /** Throws once the round's conversation is offline: asked where a tool call or a resource read is sent, however long its approval waited. */
+  assertNetwork?(): void;
   tool?(tool: string, args: Readonly<Record<string, unknown>>, matches: MatchTransport): HeldMcpTool | undefined;
   read?(matches: MatchTransport): McpTransport | undefined;
 }
@@ -86,6 +89,8 @@ export function createMcpRequestGuard(transport: McpTransport, guards: DispatchG
       const guard = guards.getStore();
       const { control, tool } = resolveRequest(transport, guard, request);
       const assertCurrent = () => current(guard, control);
+      // Only what the round sends: keeping a connection up is the library's own, and carries nothing of the round.
+      const assertNetwork = () => { if (tool || transportReads.has(request.method)) guard?.mcp?.assertNetwork?.(); };
       let notified = false;
       const notifyDispatched = () => {
         if (notified) return;
@@ -95,13 +100,13 @@ export function createMcpRequestGuard(transport: McpTransport, guards: DispatchG
       try {
         await prepareDispatchFence(guard);
         await control.beforeEffect();
-        assertCurrent();
+        assertCurrent(); assertNetwork();
       } catch (error) {
         throw dispatchRefusal(error);
       }
       return {
         assertCurrent: () => {
-          try { assertCurrent(); }
+          try { assertCurrent(); assertNetwork(); }
           catch (error) { throw dispatchRefusal(error); }
         },
         ...(tool?.onDispatch ? { onDispatched: notifyDispatched } : {}),
@@ -122,11 +127,12 @@ interface Call {
 }
 
 /** One round's original tool and source references. A reviewed tool is consumed once by the original SDK transport. */
-export function roundMcp(runtime: Runtime, library: ReturnType<typeof createPrologueMcpLibrary>, owner: AgentSkillOwner, input: PrologueStartInput) {
+export function roundMcp(runtime: Runtime, library: ReturnType<typeof createPrologueMcpLibrary>, owner: AgentSkillOwner, input: PrologueStartInput, network: Pick<RoundNetwork, "assertOpen">) {
   const refs = new Map(input.mcp_tools?.map(ref => [`mcp:${mcpConnectionId(ref)}/${ref.tool}`, ref]));
   const sources = new Map([...(input.mcp_tools ?? []), ...(input.mcp_sources ?? [])].map(ref => [mcpConnectionId(ref), ref]));
   const calls = new Map<string, Call>(), readers = new Map<string, McpTransport>();
   const dispatch: McpDispatch = {
+    assertNetwork: () => network.assertOpen(input.session_id),
     tool(name, args, matches) {
       const choices = [...calls.values()].filter(call => !call.used && call.held.tool === name && matches(call.held.transport)
         && isDeepStrictEqual(call.held.args, args)

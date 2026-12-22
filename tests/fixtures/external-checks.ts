@@ -191,7 +191,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
       return { discover: async () => { calls.discovers++; await current(); return client.discover(caller); },
         invoke: async (reference, input) => { await current(); return client.invoke(caller, reference, input); } };
     } };
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), reviewed: { kind: string; approved: boolean; what: string }[] = [];
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["p"] }) }), reviewed: { kind: string; approved: boolean; what: string }[] = [];
   // With a real model: a file it writes in the sandbox and a call of one of the round's action tools are approved (the eval counts which
   // actions ran); any command and any other tool operation is turned down (nothing runs on this machine).
   if (live) queue.observe(request => {

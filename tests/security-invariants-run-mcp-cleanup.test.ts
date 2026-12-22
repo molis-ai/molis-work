@@ -20,7 +20,7 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 }
 
 for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a native MCP Run preserves its original cancellation (remote session ${remoteSession ? "present" : "absent"})`, { timeout: 30_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "molis-mcp-run-cleanup-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const root = await mkdtemp(join(tmpdir(), "molis-mcp-run-cleanup-")), queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }) });
   let businessId: unknown, cancelledId: unknown, deletedSession: string | undefined;
   const server = createServer((request, response) => {
     void (async () => {
@@ -94,7 +94,7 @@ test("APR-07/08/11: a real MCP pipe reuses a UPS tool grant after restart and re
   const permissionDb = memoryPermissionDatabase();
   const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
   const open = async () => {
-    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }) });
     const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "776eb538-0266-4b26-93f6-9903c3f26ad4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdWorkspaceDirectory: async (project, path) => {
         assert.deepEqual([project, path], [owner.project_id, root]);

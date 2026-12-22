@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentReviewDocument, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { commandPermission, createPendingPort, createRoundState, folderWritePermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host/testing";
+import { commandFile, commandPermission, createPendingPort, createRoundState, folderWritePermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host/testing";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { commandRounds } from "./fixtures/command-round.js";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const BOARD = "board-coding", PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", AT = "2026-09-24T00:00:00.000Z";
@@ -22,7 +23,7 @@ const permissionOf = (document: AgentReviewDocument, rulesAllowed = true): Revie
     ...(document.grants ? { grants: document.grants } : {}) }, rulesAllowed);
 
 function harness(options: { sandboxed?: boolean; permissions?: ReturnType<typeof testPermissionService> } = {}) {
-  const permissions = options.permissions ?? testPermissionService();
+  const permissions = options.permissions ?? testPermissionService({ cautious: [BOARD] });
   const queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   const executed: string[] = [];
   /** Asks, then answers the way the adapter does: one rule lookup from the permission target, through the same decision path. */
@@ -308,7 +309,7 @@ test("105-1a: a round with an explicit work selection gets no lasting rule and n
 });
 
 test("SAI-06/08: revocation after acceptance retains the decision without establishing lasting approval", async () => {
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: [BOARD] }), decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   let current = true;
   const document: AgentReviewDocument = { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false };
   const ask = (review_id: string) => queue.request({ review_id, reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: review_id, version: "proposal-1" }, project_id: BOARD, plugin_id: PLUGIN,
@@ -322,7 +323,7 @@ test("SAI-06/08: revocation after acceptance retains the decision without establ
 });
 
 test("SAI-06/08: a decision with uncertain delivery cannot establish automatic lasting approval", async () => {
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: [BOARD] }), decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   const document: AgentReviewDocument = { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false };
   queue.request({ review_id: "uncertain", reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: "uncertain", version: "proposal-1" }, project_id: BOARD, plugin_id: PLUGIN,
     run: { run_id: "run-s1", session_id: "s1" }, kind: "command", requested_at: AT, document });
@@ -336,7 +337,7 @@ test("SAI-06/08: a decision with uncertain delivery cannot establish automatic l
 
 // Cross-platform policy assertions split from the macOS-only Seatbelt command rounds below (:311/:341/:378/:413).
 test("105-1a policy: tier isolation, waiting requests, changed arguments, and execution roots stay enforced without OS sandbox", async () => {
-  const permissions = testPermissionService();
+  const permissions = testPermissionService({ cautious: [BOARD] });
   const queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   const owner = { project_id: BOARD, plugin_id: PLUGIN };
   const baseFacts = (argv: string[], workspacePath = "/workspace/work") =>
@@ -499,7 +500,7 @@ test("105-1: in a read-write folder an instruction file the AI writes is still a
 
 // 105-1a #approval-checks: the platform knows no plugin by name. Two plugin ids it has never seen get the same rule and tier answers.
 test("105-1a: two unseen plugins get the same lasting-rule and workspace-tier answers without the platform naming either", async () => {
-  const permissions = testPermissionService();
+  const permissions = testPermissionService({ cautious: [BOARD, "board-elsewhere"] });
   const queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   const plugins = [crypto.randomUUID(), crypto.randomUUID()];
   const facts = { executable: "npm", argv: ["test"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 30000, escalate: false };
@@ -555,4 +556,110 @@ test("P0-07: case-folded and backslash-separated instruction files still require
     assert.equal(asked.review?.kind, "text-edit", `${name} must ask for review`);
     assert.equal(f.queue.receipt(asked.review!.review_id)?.status, "pending", `${name} must not auto-approve`);
   }
+});
+
+// 115-2 (user 2026-12-21): a project is an efficient workspace until its person makes it cautious, and only a working sandbox lets it answer.
+test("115-2: an efficient workspace by default answers a sandboxed command until the person chooses cautious, and outlives their confirming it", async () => {
+  const permissions = testPermissionService(), { queue, ask, command } = harness({ permissions });
+  await ask("first", "s1", command(["test"]));
+  const receipt = queue.receipt("first")!;
+  assert.equal(receipt.status, "approved");
+  assert.ok(receipt.source?.kind === "policy" && receipt.source.owner === "agent.workspace-tier" && receipt.source.set_by === "molis-work", "a default is not recorded as the person's choice");
+  assert.equal(await queue.matchRule(permissionOf(command(["test"]))!, false), undefined, "without a working sandbox the default answers nothing");
+  const held = await queue.matchRule(permissionOf(command(["test"]))!, true);
+  await permissions.setProjectTrustTier(PERSON, BOARD, "workspace-auto");
+  held!.assertCurrent();
+  await permissions.setProjectTrustTier(PERSON, BOARD, "cautious");
+  assert.throws(() => held!.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" });
+  await ask("second", "s1", command(["test"]));
+  assert.equal(queue.receipt("second")!.status, "pending");
+});
+
+// 115-2, S-22: only a package manager's own download, asking for nothing but the network, runs by itself; it is never kept as an allow.
+test("115-2: the efficient workspace downloads dependencies by itself and asks about every other networked command", async () => {
+  const { queue, permissions, ask, command } = harness({ permissions: testPermissionService() });
+  const networked = (executable: string, args: string[], paths: { path: string; access: "read" | "write" }[] = []) => ({ ...command(args), command: executable, grants: { paths, network: true } });
+  const downloads: [string, string[]][] = [["npm", ["install"]], ["npm", ["ci", "--ignore-scripts"]], ["pnpm", ["--filter", "web", "add", "zod"]], ["pnpm", ["-w", "add", "zod"]], ["npm", ["--prefix", "web", "install"]], ["pnpm", ["-C", "web", "-r", "install"]],
+    ["python3", ["-m", "pip", "install", "requests"]], ["cargo", ["fetch"]], ["go", ["mod", "download"]]];
+  for (const [index, [executable, args]] of downloads.entries()) {
+    await ask(`download-${index}`, "s1", networked(executable, args));
+    assert.equal(queue.receipt(`download-${index}`)!.status, "approved", `${executable} ${args.join(" ")}`);
+  }
+  const asked: [string, string[]][] = [["npm", ["publish"]], ["npm", ["login"]], ["npm", ["run", "install"]], ["npm", ["exec", "install"]], ["pnpm", ["dlx", "add"]], ["git", ["push"]],
+    ["curl", ["https://example.com"]], ["sh", ["-c", "npm install"]], ["./npm", ["install"]], ["node", ["install"]], ["npm", []],
+    // The word that looks like a download is an option's value, or something runs before it.
+    ["npm", ["--tag", "install", "publish"]], ["npm", ["--prefix", "install", "publish"]], ["npm", ["--loglevel", "ci", "login"]], ["npm", ["-w", "add", "publish"]], ["npm", ["--prefix", "--tag", "install"]],
+    ["pnpm", ["--filter", "add", "publish"]], ["pnpm", ["--dir", "add", "exec", "curl"]], ["pnpm", ["--config.x=1", "install"]],
+    ["python3", ["-cimport os", "-m", "pip", "install"]], ["bun", ["--eval=1", "install"]]];
+  for (const [index, [executable, args]] of asked.entries()) {
+    await ask(`asked-${index}`, "s1", networked(executable, args));
+    assert.equal(queue.receipt(`asked-${index}`)!.status, "pending", `${executable} ${args.join(" ")}`);
+  }
+  await ask("with-path", "s1", networked("npm", ["install"], [{ path: "/etc/hosts", access: "write" }]));
+  assert.equal(queue.receipt("with-path")!.status, "pending", "a download that names a path as well is asked");
+  await assert.rejects(queue.respond({ review_id: "with-path", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }), { code: "agent.capability_unavailable" });
+
+  const permission = permissionOf(networked("npm", ["install"]))!;
+  assert.equal(permission.lasting, undefined, "a download is never kept as a lasting allow");
+  assert.equal(await queue.matchRule(permission, false), undefined, "no sandbox, no automatic download");
+  await permissions.setProjectTrustTier(PERSON, BOARD, "cautious");
+  await ask("cautious", "s1", networked("npm", ["install"]));
+  assert.equal(queue.receipt("cautious")!.status, "pending", "the cautious tier asks about a download too");
+});
+
+test("115-2: in the efficient workspace a real round's dependency install runs without a card, and its publish is asked", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
+  const f = await commandRounds(t), project = f.owner.project_id, networked = (...argv: string[]) => ({ executable: "npm", argv, grants: { network: true } });
+  await f.permissions.setProjectTrustTier({ ...PERSON, project_id: project }, project, "workspace-auto");
+  // Nothing to fetch: what counts is who is asked, not the registry's answer.
+  await writeFile(join(f.directory, "package.json"), JSON.stringify({ name: "fixture", version: "1.0.0", private: true }));
+  const { review, view } = await f.next(await f.start("Install", [networked("install", "--no-audit", "--no-fund")]));
+  assert.equal(review, undefined, "the person is not asked");
+  assert.equal(view?.phase, "completed", view?.stop_reason);
+  await f.queue.refresh(project);
+  const source = f.queue.receipt(f.queue.list(project)[0]!.review_id)?.source;
+  assert.ok(source?.kind === "policy" && source.owner === "agent.workspace-tier", JSON.stringify(source));
+  assert.ok((await f.next(await f.start("Publish", [networked("--tag", "install", "publish")]))).review, "a publish is");
+});
+
+// 115-2: 「同类命令」. The rule comes from the plan and the real file, never from the card; only that one file may change.
+test("115-2: a rule kept for a command with another file covers files of that folder and ending only, and stops when it is taken back", async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "same-files-"))), owner = { project_id: BOARD, plugin_id: PLUGIN };
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const path of ["tests/unit", "tests-other", "docs"]) await mkdir(join(root, path), { recursive: true });
+  for (const path of ["tests/a.test.js", "tests/b.test.js", "tests/unit/c.test.js", "tests/helper.js", "tests-other/d.test.js", "docs/e.test.js", "root.test.js"]) await writeFile(join(root, path), "");
+  await symlink(join(root, "docs/e.test.js"), join(root, "tests/linked.test.js"));
+  const plan = (argv: string[], more: object = {}) => ({ executable: "node", argv, cwd: ".", workspacePath: root, envAllowlist: ["PATH"], timeoutMs: 30_000, escalate: false, ...more });
+  const of = async (argv: string[], more: object = {}) => { const facts = plan(argv, more); return commandPermission(owner, facts, true, await commandFile(facts)); };
+  const permissions = testPermissionService({ cautious: [BOARD] });
+  const queue = new AgentReviewQueue({ permissions, decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const review = (id: string, permission: ReviewPermission) => {
+    const row = queue.request({ review_id: id, reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id, version: "proposal-1" }, project_id: BOARD, plugin_id: PLUGIN,
+      run: { run_id: `run-${id}`, session_id: "s1" }, kind: "command", requested_at: AT, document: { kind: "command", command: "node", args: ["--test", "tests/a.test.js"], cwd: ".", timeout_ms: 30_000, env_allowlist: ["PATH"], escalate: false } });
+    queue.registerDecisionHandler(id, async (_input, commit) => commit(), { permission });
+    return row;
+  };
+  const first = await of(["--test", "tests/a.test.js"]);
+  assert.deepEqual(first.files?.[0]?.slot, { argument: 1, directory: "tests", suffix: ".test.js" });
+  review("keep", first);
+  await queue.respond({ review_id: "keep", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "files" });
+  const answers = async (argv: string[], more: object = {}) => (await queue.matchRule(await of(argv, more), true))?.source.owner;
+  for (const file of ["tests/a.test.js", "tests/b.test.js", "tests/unit/c.test.js", "docs/../tests/b.test.js"]) assert.equal(await answers(["--test", file]), "agent.command-rule", file);
+  const others: [string, string[], object?][] = [["another folder", ["--test", "docs/e.test.js"]], ["a folder with the same beginning", ["--test", "tests-other/d.test.js"]], ["another ending", ["--test", "tests/helper.js"]],
+    ["a link out of the folder", ["--test", "tests/linked.test.js"]], ["a file that is not there", ["--test", "tests/new.test.js"]], ["another option", ["--test", "--watch", "tests/b.test.js"]],
+    ["two files", ["--test", "tests/b.test.js", "tests/a.test.js"]], ["the network", ["--test", "tests/b.test.js"], { grants: { network: true } }], ["outside the sandbox", ["--test", "tests/b.test.js"], { escalate: true }],
+    ["another environment", ["--test", "tests/b.test.js"], { envAllowlist: ["PATH", "TOKEN"] }], ["in the background", ["--test", "tests/b.test.js"], { background: true }], ["another program", ["--test", "tests/b.test.js"], { executable: "bun" }]];
+  for (const [what, argv, more] of others) assert.equal(await answers(argv, more), undefined, what);
+  assert.equal(await queue.matchRule(await of(["--test", "tests/b.test.js"]), false), undefined, "without a working sandbox no rule answers");
+  assert.equal((await of(["--test", "root.test.js"])).files, undefined, "a file at the workspace root offers no folder to keep to");
+
+  // It holds for a run that uses it, and taking it back stops that run (C-09).
+  const second = await of(["--test", "tests/b.test.js"]), request = review("later", second), rule = (await queue.matchRule(second, true))!;
+  let stopped = 0;
+  const held = queue.holdForRun(rule.source, request, second, async () => { stopped++; });
+  held.assertCurrent();
+  await permissions.revoke(PERSON, rule.source.id);
+  assert.equal(stopped, 1);
+  assert.throws(() => held.assertCurrent(), { code: "agent.review_not_permitted" });
+  assert.equal(await answers(["--test", "tests/b.test.js"]), undefined);
+  await assert.rejects(queue.respond({ review_id: "later", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "files", lifespan: "once" }), { code: "agent.review_not_permitted" });
 });

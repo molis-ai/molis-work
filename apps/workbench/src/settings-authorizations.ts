@@ -122,7 +122,7 @@ function renderCommandTierSection(): string {
     <div class="mw-settings-section__block up-tier-facts">
       <p class="up-tier-facts__lead" data-authorization-tier-preview>${text("workbench.authorization.command-tier-preview")}</p>
       <div class="up-tier-facts__cols">
-        <div class="up-tier-facts__can"><h3>${text("workbench.authorization.command-tier-can")}</h3>${facts("check", ["workbench.authorization.command-tier-can-files", "workbench.authorization.command-tier-can-offline", "workbench.authorization.command-tier-can-no-secrets"])}</div>
+        <div class="up-tier-facts__can"><h3>${text("workbench.authorization.command-tier-can")}</h3>${facts("check", ["workbench.authorization.command-tier-can-files", "workbench.authorization.command-tier-can-offline", "workbench.authorization.command-tier-can-download", "workbench.authorization.command-tier-can-no-secrets"])}</div>
         <div><h3>${text("workbench.authorization.command-tier-ask")}</h3>${facts("question", ["workbench.authorization.command-tier-ask-network", "workbench.authorization.command-tier-ask-outside", "workbench.authorization.command-tier-ask-unsandboxed", "workbench.authorization.command-tier-ask-outward"])}</div>
       </div>
     </div>

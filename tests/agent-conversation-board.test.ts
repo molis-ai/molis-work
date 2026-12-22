@@ -43,15 +43,15 @@ async function conversation(t: TestContext, reply: (turn: number, plan: number, 
     return reply(++turn, (await adapter.read(await run.promise)).step_board!.plan, adapter);
   });
   const adapter = await createPrologueNodeAdapter({
-    budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService({ cautious: ["board"] }), boardPermission: sameProjectBoards,
     app: { appId: "60b14a55-d147-43c6-bb07-01a4e6ae4aaf", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: QUESTION_CARD_TYPES,
-    reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
+    reviewQueue: new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only",
   });
   t.after(() => adapter.close());
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
-  const host = new AgentHost({ prompts: await registeredCodingPrompts(home, owner.plugin_id), permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: await registeredCodingPrompts(home, owner.plugin_id), permissions: testPermissionService({ cautious: ["board"] }) });
   host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, title: "志愿者提醒" });

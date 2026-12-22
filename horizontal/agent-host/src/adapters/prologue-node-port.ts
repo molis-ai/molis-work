@@ -59,6 +59,8 @@ export interface RunDeps {
   readonly index: SessionIndexStore;
   readonly dispatchGuards: DispatchGuards;
   readonly surfaces: () => PrologueSurfaces | undefined;
+  /** Whether a conversation's work may reach the network, and the conversation's own switch for it. */
+  readonly network: import("./prologue-network.js").RoundNetwork;
   readonly mcpLibrary: ReturnType<typeof createPrologueMcpLibrary>;
   readonly platformMemory: ReturnType<typeof createPrologueMemory>;
   readonly credentials: PrologueCredentialBridge;
@@ -472,7 +474,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     create: (input, execution) => deps.effects.start(execution, async () => {
       const session = await deps.runtime.sessions.create();
       try { await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: session.ref, title: input.title,
-        owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id }, attempts: [] }); }
+        owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id }, attempts: [], ...(deps.network.startsOffline(input.project_id) ? { network_off: true as const } : {}) }); }
       catch (error) {
         try {
           // Only this unpublished Session is eligible: a durable owner index is the Session acceptance point.

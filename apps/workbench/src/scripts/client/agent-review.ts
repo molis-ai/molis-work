@@ -5,7 +5,7 @@ import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 export interface AgentReviewDeckPick {
   readonly review_id: string;
   readonly version: string;
-  readonly choice: "approve" | "always" | "skip" | "note" | "fix" | "later" | null;
+  readonly choice: "approve" | "always" | "files" | "skip" | "note" | "fix" | "later" | null;
   /** The person's words for `note`, or the check's errors for `fix`; sent whole, only trimmed at the ends (decision 91). */
   readonly note?: string;
 }
@@ -20,8 +20,8 @@ export function agentReviewDeckDecisions(picks: readonly AgentReviewDeckPick[], 
   const answered = picks.flatMap(pick => {
     if (!pick.choice || pick.choice === "later") return [];
     const note = pick.choice === "note" || pick.choice === "fix" ? (pick.note ?? "").trim() : "";
-    const decision: "approve" | "reject" = pick.choice === "approve" || pick.choice === "always" ? "approve" : "reject";
-    return [{ review_id: pick.review_id, version: pick.version, decision, ...(note ? { note } : {}), ...(pick.choice === "always" ? { remember: "permanent" as const } : {}) }];
+    const decision: "approve" | "reject" = pick.choice === "approve" || pick.choice === "always" || pick.choice === "files" ? "approve" : "reject";
+    return [{ review_id: pick.review_id, version: pick.version, decision, ...(note ? { note } : {}), ...(pick.choice === "always" ? { remember: "permanent" as const } : pick.choice === "files" ? { remember: "files" as const } : {}) }];
   });
   // A round's choices, lasting allows included, go in one submission and are saved together; a lone card goes by itself.
   return { items: batch ? answered : [], singles: batch ? [] : answered };
@@ -58,9 +58,9 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
   };
   const noteOf=card=>card.querySelector('[data-deck-other]')?.value || '';
   const labelOf=card=>card.querySelector('.agent-review-card__q')?.textContent.replace(/\\s+/g,' ').trim() || '';
-  const STATE_WORD={approve:()=>deckT("workbench.agent-review.deck-state-approve"),always:()=>deckT("workbench.agent-review.deck-state-always"),skip:()=>deckT("workbench.agent-review.deck-state-skip"),
+  const STATE_WORD={approve:()=>deckT("workbench.agent-review.deck-state-approve"),always:()=>deckT("workbench.agent-review.deck-state-always"),files:()=>deckT("workbench.agent-review.deck-state-files"),skip:()=>deckT("workbench.agent-review.deck-state-skip"),
     note:()=>deckT("workbench.agent-review.deck-state-note"),fix:()=>deckT("workbench.agent-review.checks-fix-first"),later:()=>deckT("workbench.agent-review.deck-state-later")};
-  const RING={approve:'done',always:'done',skip:'cancelled',note:'cancelled',fix:'cancelled',later:'paused'};
+  const RING={approve:'done',always:'done',files:'done',skip:'cancelled',note:'cancelled',fix:'cancelled',later:'paused'};
   const cardState=card=>busy.has(cardId(card))?'saving':cardChoice(card)||(deckReturned.has(cardId(card))?'changed':null);
   const stateWord=card=>{const state=cardState(card);return state==='saving'?deckT("workbench.agent-review.deck-state-saving"):state==='changed'?deckT("workbench.agent-review.deck-state-changed"):state?STATE_WORD[state]():deckT("workbench.agent-review.deck-state-none");};
   const setRing=(deck,holder,card)=>{
@@ -146,7 +146,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         word.textContent=stateWord(card);if(danger)word.dataset.tone='danger';else delete word.dataset.tone;
         const note=row.querySelector('[data-deck-sum-note]'),said=choice==='note'?noteOf(card).trim():'';note.hidden=!said;note.textContent=said?deckT("workbench.agent-review.deck-quote",{text:said}):'';
         row.disabled=submitting;
-        if(choice==='approve' || choice==='always')approve++;else if(choice==='skip' || choice==='note' || choice==='fix')skip++;else if(choice==='later')later++;
+        if(choice==='approve' || choice==='always' || choice==='files')approve++;else if(choice==='skip' || choice==='note' || choice==='fix')skip++;else if(choice==='later')later++;
         if(danger)deletes=true;
       }
       const count=approve+skip,line=summary.querySelector('[data-deck-line]');

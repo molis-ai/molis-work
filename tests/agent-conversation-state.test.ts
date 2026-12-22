@@ -155,7 +155,7 @@ test("a conversation goes on in a fresh session with its board, goal, pause and 
   assert.equal((await adapter.sessionLifecycle!.read(c.session)).view.state, "archived");
   await c.restart();
   const state = await c.at.adapter.conversation!.read(next);
-  assert.deepEqual(state, { session: next, continues: c.session, step_pause_mode: "ask_before_next_step", goal: { description: "发出提醒", state: "open" } });
+  assert.deepEqual(state, { session: next, continues: c.session, step_pause_mode: "ask_before_next_step", network: "on", goal: { description: "发出提醒", state: "open" } });
   assert.deepEqual((await c.at.adapter.conversation!.read(c.session)).continued_by, next);
 
   const board = await c.at.adapter.conversationBoard!.read(next);

@@ -5,7 +5,7 @@ import type { AgentReviewDocument, AgentDelegationActionChoice, AgentReviewKind,
 import { AgentReviewQueue } from "../reviews.js";
 import type { ReviewDecisionCommit } from "../review-helpers.js";
 import type { ReviewPermission } from "../review-decisions.js";
-import type { CommandDispatchGuard } from "@prologue/sdk/node";
+import type { CommandDispatchContext, CommandDispatchGuard } from "@prologue/sdk/node";
 import type { DispatchControl, DispatchGuards, CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 import type { PrologueCredentialInput } from "../inference.js";
 import { createHash } from "node:crypto";
@@ -382,7 +382,7 @@ export async function prepareDispatchFence(control: DispatchControl | undefined)
 }
 
 /** NodeHost `beforeCommandDispatch` port: gates foreground, background, and interactive spawns fail-closed with a final sync fence. */
-export function createCommandDispatchGuard(guards: DispatchGuards): CommandDispatchGuard {
+export function createCommandDispatchGuard(guards: DispatchGuards, assertNetwork: (root: CommandDispatchContext["rootRef"]) => void): CommandDispatchGuard {
   return async (context) => {
     if (context.kind === "run" && !context.commandId) {
       throw agentErrors.review_not_permitted("Command call identity is missing or already in use", { key: "common.error.forbidden" });
@@ -404,7 +404,7 @@ export function createCommandDispatchGuard(guards: DispatchGuards): CommandDispa
     }
     requireSynchronous(control.assertCurrent());
     await control.beforeEffect();
-    return () => requireSynchronous(control.assertCurrent());
+    return () => { requireSynchronous(control.assertCurrent()); assertNetwork(context.rootRef); };
   };
 }
 

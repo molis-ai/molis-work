@@ -139,6 +139,10 @@ export type SurfaceSlotDown = { type: "surface-slot-ready"; id: number; error?: 
  * width, one line once folded, or 0 when too narrow), the service's name for the element's spoken note, a request to scroll the
  * element into view, and the outcome: an account's display name, a cancel, or the one fixed error.
  */
+/** The platform's network menu on a place the page keeps beside a conversation (agent-network.ts, 115-2). */
+export type AgentNetworkUp = { type: "agent-network-show"; id: number; session: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef | null }
+  | { type: "agent-network-layout"; id: number; box: FrameBox | null } | { type: "agent-network-close"; id: number };
+export type AgentNetworkDown = { type: "agent-network-size"; id: number; width: number; height: number };
 export type ConnectionNeedUp = { type: "connection-need-open"; id: number; target: unknown }
   | { type: "connection-need-layout"; id: number; box: FrameBox | null } | { type: "connection-need-close"; id: number };
 export type ConnectionNeedDown = { type: "connection-need-size"; id: number; height: number }
@@ -202,6 +206,7 @@ export type FrameUp =
   | { type: "on-closing"; action: Parameters<UiPageView["onClosing"]>[0] }
   | PlacementUp
   | { type: "open-behind"; itemId: string; title: string }
+  | AgentNetworkUp
   /** `nonce` counts this slot's shows; the Host answers `review-shown` with the nonce of the query it actually showed (BL-1016). */
   | { type: "review-show"; id: number; nonce: number; query: UiPageReviewQuery }
   | { type: "review-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
@@ -268,6 +273,7 @@ export type FrameDown =
   | { type: "frame-asset-source"; handle: string }
   | { type: "connection-slot"; id: number; value?: UiConnectionSlotChoice | null; error?: string; need?: true }
   | PlacementDown
+  | AgentNetworkDown
   | { type: "review-size"; id: number; height: number }
   | { type: "review-shown"; id: number; nonce: number; error?: string }
   | { type: "review-decided"; id: number; outcome: UiPageReviewOutcome }

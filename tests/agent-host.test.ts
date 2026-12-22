@@ -139,7 +139,7 @@ const authority = { manifest, authorizedDirectories: [DIRECTORY] };
 
 test("task and material receipts follow structured positions only, with no authority over the original input", async () => {
   const recorded: string[] = [];
-  const host = new AgentHost({ permissions: testPermissionService(), prompts: { ...declaredPrompts, recordUse: use => recorded.push(use.key) } });
+  const host = new AgentHost({ permissions: testPermissionService({ cautious: [BOARD] }), prompts: { ...declaredPrompts, recordUse: use => recorded.push(use.key) } });
   const adapter = adapterFor({ runtimeId: "receipts" });
   let starts = 0;
   host.register({ ...adapter, async start(request, execution) {
@@ -168,7 +168,7 @@ test("task and material receipts follow structured positions only, with no autho
 
 test("a round counts only its dispatched role and material instructions, once even on a retry or a failed call", async () => {
   const recorded: string[] = [], sent = [`${PLUGIN}/guide`, `${PLUGIN}/reader`];
-  const host = new AgentHost({ permissions: testPermissionService(), prompts: { ...declaredPrompts, recordUse: use => recorded.push(use.key) } });
+  const host = new AgentHost({ permissions: testPermissionService({ cautious: [BOARD] }), prompts: { ...declaredPrompts, recordUse: use => recorded.push(use.key) } });
   const adapter = adapterFor({ runtimeId: "dispatch" });
   let mode = "start", checks = 0;
   host.register({ ...adapter, async start(request, execution) {
@@ -277,7 +277,7 @@ function prologueRig() {
 }
 
 test("a Runtime reports what it really supports, and roles it cannot carry say so", () => {
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
 
@@ -297,7 +297,7 @@ test("a Runtime reports what it really supports, and roles it cannot carry say s
 });
 
 test("BL-371 letters between sessions are reported from what the adapter wired, never wider than its own descriptor", () => {
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
   const letters = { async sendForPeople() { throw new Error("not called"); }, async act() { throw new Error("not called"); } };
   host.register({ ...adapterFor({ runtimeId: "wired", supported: ["session.message"] }), messages: letters as never });
   host.register(adapterFor({ runtimeId: "claims-only", supported: ["session.message"] }));
@@ -309,7 +309,7 @@ test("BL-371 letters between sessions are reported from what the adapter wired, 
 });
 
 test("a role the Plugin never declared cannot start", async () => {
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   await assert.rejects(
     () => host.start("prologue", startRequest("smuggled"), authority),
@@ -328,7 +328,7 @@ test("a role the Plugin never declared cannot start", async () => {
 });
 
 test("a writing role is refused on a Runtime that cannot write", async () => {
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
   await assert.rejects(
     () => host.start("fixture-read-only", startRequest("builder", "fixture-read-only"), authority),
@@ -341,7 +341,7 @@ test("a writing role is refused on a Runtime that cannot write", async () => {
 });
 
 test("an unverified or unauthorized directory never reaches the Runtime", async () => {
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
 
   await assert.rejects(
@@ -364,7 +364,7 @@ test("an unverified or unauthorized directory never reaches the Runtime", async 
 
 test("a Runtime that returns wider authority than the Manifest froze has its run cancelled", async () => {
   let cancelled = false;
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
   host.register(adapterFor({
     runtimeId: "prologue",
     supported: ["text-edit", "command"],
@@ -401,7 +401,7 @@ function reviewRequest(reviewId: string): AgentReviewRequest {
 }
 
 test("an effect runs only after a recorded approval, and that approval is single use", async () => {
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: [BOARD] }), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   const seen: string[] = [];
   queue.observe((request) => seen.push(request.review_id));
@@ -440,7 +440,7 @@ test("an effect runs only after a recorded approval, and that approval is single
 });
 
 test("a rejected review can never be turned into permission", async () => {
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: [BOARD] }), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   queue.request(reviewRequest("review-2"));
   await queue.respond({ review_id: "review-2", version: "proposal-1", decision: "reject", actor_id: "tester", note: "先别改" });
@@ -461,7 +461,7 @@ test("a rejected review can never be turned into permission", async () => {
 
 test("APR-13: a review remains visible and unapproved until the reviewer acts", async () => {
   let now = Date.parse("2026-09-19T00:00:00.000Z");
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date(now) });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: [BOARD] }), decisions: reviewDecisionStorage().store, now: () => new Date(now) });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   queue.request(reviewRequest("review-3"));
   assert.deepEqual(queue.list(BOARD, "pending").map((item) => item.review_id), ["review-3"]);
@@ -475,7 +475,7 @@ test("APR-13: a review remains visible and unapproved until the reviewer acts", 
 });
 
 test("stopping a run withdraws everything still pending for it", async () => {
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: [BOARD] }), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   queue.request(reviewRequest("review-4"));
   queue.request(reviewRequest("review-5"));
@@ -649,7 +649,7 @@ test("an unconfigured model is reported as needing setup, not as a failure", asy
 test("the Host offers read-only roles and refuses unsupported writing roles", async () => {
   const { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host");
   const { PrologueAgentAdapter } = await import("@molis-ai/molis-work-service-agent-host/testing");
-  const host = new Host({ permissions: testPermissionService() });
+  const host = new Host({ permissions: testPermissionService({ cautious: [BOARD] }) });
   host.register(new PrologueAgentAdapter({
     runtime: { sessions: { create: async () => ({ ref: { id: "s" } }) }, startAgentRun: async () => { throw new Error("unused"); }, shutdown: async () => ({}) },
     modelConfiguration: async () => null,
@@ -665,7 +665,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   const { registerAgentHostCapabilities } = await import("@molis-ai/molis-work-service-agent-host");
   const { agentHostCapabilities } = await import("@molis-ai/molis-work-contracts/services/agent-host");
 
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
   host.register(adapterFor({ runtimeId: "prologue", supported: ["text-edit", "command"] }));
   host.register(adapterFor({ runtimeId: "fixture-read-only" }));
 
@@ -773,7 +773,7 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
 });
 
 test("review replay preserves consumed approval and refuses changed content under the same id", async () => {
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: [BOARD] }), decisions: reviewDecisionStorage().store });
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   const request = reviewRequest("stable-review");
   queue.request(request);
@@ -792,7 +792,7 @@ test("review replay preserves consumed approval and refuses changed content unde
 });
 
 test("selected own Skills freeze only declared bodies and reject undeclared, duplicate, wider or ignored selections", async () => {
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
   const definition = { skill_id: "read-method", version: 1, name: "Read", summary: "Read evidence", tools: ["read-file"], body: "Use actual source evidence." };
   const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN }, install_id: "install-1" };
   const own = { ...source, skill_id: definition.skill_id };
@@ -821,7 +821,7 @@ test("selected own Skills freeze only declared bodies and reject undeclared, dup
 });
 
 test("MCP selections require declared authority, canonical provenance and exact runtime freezing", async () => {
-  const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });let starts=0,cancels=0;
+  const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });let starts=0,cancels=0;
   const selected={server:'configured-server',tool:'write-note',version:'shape-1',configuration_version:3};
   const granted={...authority,manifest:{...manifest,mcp:true},mcp_owner:{project_id:BOARD,plugin_id:PLUGIN}};
   const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++,mcpLibrary:{
@@ -849,7 +849,7 @@ test("MCP selections require declared authority, canonical provenance and exact 
 });
 
 test("Host resolves compaction separately from role prompts and rejects a missing body or a false frozen policy", async () => {
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
   const adapter = adapterFor({ runtimeId: "compact", supported: ["compaction"] });
   let observed: AgentStartRequest | undefined, lie = false;
   const start = adapter.start.bind(adapter);

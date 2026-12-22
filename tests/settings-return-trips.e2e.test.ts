@@ -792,11 +792,11 @@ test("Schedule’s model hint opens settings and returns to the same draft", { t
   // The hint is there once something waits for a model: one task is set first.
   await source.click(add);
   await source.waitFor("document.querySelector('[data-schedule-form]')");
-  await source.evaluate("document.querySelector('[data-schedule-form]').elements.instructions.value = 'Read the project'");
+  await source.evaluate("(({ elements }) => { elements.title.value = 'Morning status'; elements.instructions.value = 'Read the project'; })(document.querySelector('[data-schedule-form]'))");
   await source.click('[data-schedule-act="save"]');
   await source.waitFor("document.querySelector('[data-schedule-row]') && !document.querySelector('[data-schedule-form]')", 20_000);
   await source.click(add);
-  await source.waitFor(`document.querySelector('${link}')?.getClientRects().length > 0`);
+  await source.waitFor(`document.querySelector('${link}')?.getClientRects().length > 0 && document.querySelector('${field}')`);
   await source.evaluate(`(() => {
     const title = document.querySelector('${field}');
     title.value = ${JSON.stringify(draft)};

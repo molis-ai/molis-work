@@ -195,14 +195,19 @@ describe("the records of this repository", () => {
     assert.deepEqual(vendoredProvenanceProblems(repoRoot), []);
   });
 
-  test("the current Prologue package is official main f7d3651244 (Prologue PR #268)", () => {
+  test("the current Prologue package is official main f4d2926423 (Prologue PR #269)", () => {
     const provenance = json(`${folder}/${current}.provenance.json`);
     assert.equal(provenance.artifact.file, current);
     assert.equal(json("horizontal/agent-host/package.json").dependencies["@prologue/sdk"], `file:../../${folder}/${current}`);
-    assert.equal(provenance.source.commit, "f7d36512441283cc32fcb84278d260c9ae8f9974");
-    assert.match(provenance.source.note, /Official main commit f7d3651244/);
-    assert.equal(provenance.artifact.bytes, 2_005_120);
-    assert.equal(provenance.artifact.sha256, "93732b3b78be7206622193faed21f1e62de3223d247d319bc513b96cd6fc51fd");
+    assert.equal(provenance.source.commit, "f4d29264231674f9016d507fa5e504f0fa4253a4");
+    assert.match(provenance.source.note, /Official main commit f4d2926423/);
+    assert.equal(provenance.artifact.bytes, 2_005_624);
+    assert.equal(provenance.artifact.sha256, "b65468a57b5779c5b3b4c0a4828c79c8d3e6acb943c683cd848c9157dfee6804");
+    const replacedMain268 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "f7d36512441283cc32fcb84278d260c9ae8f9974");
+    assert.ok(replacedMain268, "the #268 package remains recoverable under its commit");
+    assert.equal(replacedMain268.bytes, 2_005_120);
+    assert.equal(replacedMain268.sha256, "93732b3b78be7206622193faed21f1e62de3223d247d319bc513b96cd6fc51fd");
+    assert.equal(replacedMain268.gitBlob, "8af343e1568565239538d62e8fe2657f997b2e3b");
     const replacedMain264 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "400809db58c8e7ebf5a210e8262ad117d3575415");
     assert.ok(replacedMain264, "the #264 package remains recoverable under its commit");
     assert.equal(replacedMain264.bytes, 2_008_107);

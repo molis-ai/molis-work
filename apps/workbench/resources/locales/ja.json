@@ -8913,7 +8913,7 @@
     "workbench.settings-models.wait-until": "待機期限",
     "workbench.settings-models.waiting-model": "モデルの応答を待っています…",
     "workbench.settings-models.what-can-do": "対応機能",
-    "workbench.settings-models.when-model-thinks-before-answering-usage-waiting-time": "オンにすると回答前にモデルが思考するため、利用量と待ち時間が増えます。思考過程は各ターンに表示されます。オフの場合、標準で思考するモデルは、モデルのオプションで「思考をオフにできる」をオンにしたときだけ思考を止めます。",
+    "workbench.settings-models.when-model-thinks-before-answering-usage-waiting-time": "オンにすると回答前にモデルが思考するため、利用量と待ち時間が増えます。思考過程は各ターンに表示されます。オフの場合、標準で思考するモデルは、「モデルの設定」で「思考をオフにできる」をオンにしたときだけ思考を止めます。",
     "workbench.settings-models.which-key": "使用するキー",
     "workbench.settings-navigation.back-workbench": "ワークベンチに戻る",
     "workbench.settings-navigation.collapse-directory": "一覧を折りたたむ",

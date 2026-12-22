@@ -31,7 +31,7 @@ export const button = (action: string, label: string, primary = false, disabled 
 
 export function eligible(row: ExternalSessionRow, project: string) {
   const attr = row.attribution;
-  return Boolean(project && row.session_key && (attr.state === "confirmed" || attr.state === "automatic") && attr.project.project_id === project);
+  return Boolean(project && row.session_key && attr.state !== "unfiled" && attr.project.project_id === project);
 }
 
 export const pickLabel = (count: number) => t.text("workbench.sessions.organize-start", { count });

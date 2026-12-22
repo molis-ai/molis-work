@@ -71,6 +71,11 @@ function parseCommandDiscoveryBatch(
 }
 
 const codexAdapter: ExternalSessionSourceAdapter = {
+  refusesSecondWriter: true,
+  async hasMessage(context, nativeId, messageId, signal) {
+    if (!context.ports.protocols || !isValidNativeId(nativeId)) return false;
+    return (await context.ports.protocols.codexThreadMessageIds(context.root ?? "", nativeId, signal)).has(messageId);
+  },
   async discoverPage(context, cursor, signal): Promise<AdapterDiscoveryBatch> {
     if (!context.ports.protocols) throw sessionSourceFailure("tool_missing", "Codex app-server protocol port is not configured");
     const response = await context.ports.protocols.codexThreadList(context.root ?? "", cursor, signal);

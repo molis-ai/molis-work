@@ -4,6 +4,7 @@ import type { AgentProjectConversation, AgentProjectConversationOverlap, AgentRu
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { hostStarting } from "./prologue-collaboration.js";
+import { followedOf, followedRef } from "./prologue-followed-cell.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
 import { reviewProposalVersion } from "../review-decisions.js";
@@ -150,7 +151,28 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     return open(conversationBoardKey(saved.conversation ?? session), CONVERSATION_KEEP_FINISHED, { kind: "conversation", session, project: saved.owner.project_id });
   };
   const projectBoard = (project: string) => open(projectBoardKey(project), 0, { kind: "project", project });
-  const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state));
+  /** A session of another tool ends no work of the conversation's: whoever waits for the conversation does not wait for it. */
+  const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state) && !followedOf(node));
+  /** The project's board has a cell of its own for each followed session, for as long as a conversation there follows it. */
+  const mirror = async (ref: ExactRef<"task-board">, board: Board) => {
+    for (const node of board.nodes) {
+      const session = followedOf(node);
+      if (!session) continue;
+      const followed = runtime.boards.assignedTo(followedRef(session)).some(held => owners.get(held.ref.id)?.kind === "conversation"), there = runtime.boards.get(ref).nodes.some(one => one.id === node.id);
+      if (!followed && there) await settleCell(ref, node.id, "cancelled", "No longer followed");
+      else if (followed && !there) await addCell(ref, { id: node.id, title: node.title, dependsOn: [], onFailure: "block-for-human", assignee: followedRef(session) });
+    }
+  };
+  /** One cell, through the board's own version races; one that is there by now is fine. */
+  const addCell = async (ref: ExactRef<"task-board">, cell: Parameters<Runtime["boards"]["add"]>[0]["nodes"][number]) => {
+    for (let tries = 0; ; tries++) {
+      try { await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [cell] }); return; }
+      catch (error) {
+        if (runtime.boards.get(ref).nodes.some(node => node.id === cell.id)) return;
+        if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error;
+      }
+    }
+  };
   /** Conversations being ended: what they had in hand is dropped, not done, whoever syncs their project cell meanwhile. */
   const closing = new Set<string>();
   /** The queued round a conversation's start took out of the queue, by its wait, until a round of it is accepted. */
@@ -190,6 +212,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     async sync(projectId: string, session: string, reserveWait = false): Promise<void> {
       const saved = await indexOf(session), mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
+      await mirror(ref, board);
       const title = await project.title(projectId, session) ?? saved.title;
       const neededForWait = live(session) && (reserveWait || Object.values(await scopesOf(projectId)).some(scope => scope.queue?.after === session));
       if (!closing.has(session) && (neededForWait || unfinished(board))) {
@@ -218,8 +241,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const saved = await index.read(session).catch(() => undefined);
         if (!saved) continue;
         const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
-        const queued = scope.queue && runtime.boards.get(mine).nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
-        const state = live(session) ? "running" : queued ? "waiting-conversation" : cell && !ENDED_CELL.includes(cell.state) ? "waiting-person" : "idle";
+        const { nodes } = runtime.boards.get(mine), queued = scope.queue && nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
+        // A session of another tool goes on by itself: only one that asks is the person's.
+        const inHand = cell && !ENDED_CELL.includes(cell.state) || nodes.some(node => followedOf(node) && node.state === "blocked");
+        const state = live(session) ? "running" : queued ? "waiting-conversation" : inHand ? "waiting-person" : "idle";
         items.push({ session_id: session, title: scope.title ?? saved.title, doing: scope.task, state, directory: scope.directory,
           paths: [...new Set([...scope.paths, ...scope.touched])], updated_at_ms: cell?.reports.at(-1)?.atMs ?? 0,
           ...(queued ? { waits_for: [scope.queue!.after], ...(scope.queue!.wait_id ? { wait_id: scope.queue!.wait_id } : {}) } : {}) });
@@ -231,6 +256,19 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         return paths.length ? [{ conversation, paths }] : [];
       }) : [];
       return { items, overlaps };
+    },
+    /** Among these plugins' conversations here that are still open, the one a round last started in. */
+    async latest(projectId: string, plugins: readonly string[]): Promise<string | undefined> {
+      const found: SessionIndex[] = [];
+      for (const session of Object.keys(await scopesOf(projectId))) {
+        const saved = await index.read(session).catch(() => undefined);
+        if (saved && !saved.continued_by && plugins.includes(saved.owner.plugin_id)) found.push(saved);
+      }
+      const startedAt = ({ attempts }: SessionIndex) => Date.parse(attempts.at(-1)?.started_at ?? "") || 0;
+      for (const saved of found.sort((a, b) => startedAt(b) - startedAt(a))) {
+        if ((await runtime.sessions.open(saved.ref))?.state === "active") return saved.ref.id;
+      }
+      return undefined;
     },
     /**
      * A main round begins: what it covers becomes its conversation's scope, and the conversation has something in hand.

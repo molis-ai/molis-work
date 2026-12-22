@@ -123,6 +123,11 @@ export class RuntimeProjectConnection implements RuntimeProjectConnectionState {
 
   get explicit(): boolean { return this.key === "explicit"; }
 
+  /** Whether the connection is the one this context's calls run in, so nothing has to be restored for them. */
+  holds(context: RuntimeWorkContext): boolean {
+    return this.explicit || (this.connection !== null && this.key === contextKey(context));
+  }
+
   observe(context: RuntimeWorkContext): "current" | "refresh_required" {
     if (this.explicit) return "current";
     const currentKey = contextKey(context);
@@ -135,7 +140,8 @@ export class RuntimeProjectConnection implements RuntimeProjectConnectionState {
     return !this.connection && this.refreshKey === currentKey ? "refresh_required" : "current";
   }
 
-  clear(clearRefresh = true): void {
+  clear(context: RuntimeWorkContext, clearRefresh = true): void {
+    if (this.connection && !this.holds(context)) return;
     this.connection = null;
     this.key = null;
     if (clearRefresh) this.refreshKey = null;

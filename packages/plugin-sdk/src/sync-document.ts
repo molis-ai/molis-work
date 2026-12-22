@@ -97,7 +97,7 @@ export function parseSyncDocumentValue<T>(value: unknown, spaceId: string, valid
     return event.key;
   });
   unique(history, entry => { exact(entry, ['id', 'key', 'choice', 'local', 'remote']); documentKey(entry.key);
-    if (typeof entry.id !== 'string' || !entry.id || !['local', 'remote', 'restore_local', 'restore_remote', 'local_delete'].includes(String(entry.choice))) throw syncError('invalid', 'sync.recovery_record_invalid'); return entry.id; });
+    if (typeof entry.id !== 'string' || !entry.id || !['local', 'remote', 'restore_local', 'restore_remote'].includes(String(entry.choice))) throw syncError('invalid', 'sync.recovery_record_invalid'); return entry.id; });
   const data = validate(structuredClone(row.data));
   return { ...row, data } as DocumentState<T>;
 }
@@ -241,12 +241,16 @@ export function documentRecovery<T>(access: DocumentAccess<T>): Pick<SyncReplica
       authorizeDocumentKey(access,state,key,row.event.value);
       if(expectedState!==undefined&&comparison(state,key,row.event,documentRead(access,state,key))!==expectedState)throw syncError('conflict','sync.comparison_changed');
       preserve(access, state, key, choice, row.event.value);
+      // A copy this device never held and could not take in: keeping this device's side leaves it out here. Only a deletion the person
+      // made here goes out as one. The other copy stays in the history record above.
+      const leftOut = choice === 'local' && documentRead(access, state, key) === null
+        && !state.changes.some(change => change.key === key) && !state.outbox.some(out => out.operation.key === key);
       if (choice === 'remote') owner.apply(state.data, key, structuredClone(row.event.value));
       state.changes = state.changes.filter(change => change.key !== key);
       state.outbox = state.outbox.filter(out => out.operation.key !== key);
       state.conflicts = state.conflicts.filter(conflict => conflict.event.key !== key);
       documentSetHead(state, key, row.event.revision);
-      if (choice === 'local') access.mark(state, key);
+      if (choice === 'local' && !leftOut) access.mark(state, key);
     }),
     recoveries: () => inspect(state => state.history
       .filter(row => documentKeyVisible(access, state, row.key, row.local) && documentKeyVisible(access, state, row.key, row.remote))
@@ -262,10 +266,12 @@ export function documentRecovery<T>(access: DocumentAccess<T>): Pick<SyncReplica
       if (!row || !['local', 'remote'].includes(choice) || !Number.isSafeInteger(expectedRevision)) throw syncError('invalid', 'sync.recovery_choice_invalid');
       const key = row.key;
       authorizeDocumentKey(access,state,key,row.local);authorizeDocumentKey(access,state,key,row.remote);
-      const localUndo=row.choice==='local_delete'&&choice==='local'&&documentRead(access,state,key)===null;
-      if (documentHead(state, key) !== expectedRevision || !localUndo&&state.changes.some(change => change.key === key) || state.outbox.some(out => out.operation.key === key) || state.conflicts.some(conflict => conflict.event.key === key)) throw syncError('conflict', 'sync.recovery_pending_changes');
+      if (documentHead(state, key) !== expectedRevision || state.changes.some(change => change.key === key) || state.outbox.some(out => out.operation.key === key) || state.conflicts.some(conflict => conflict.event.key === key)) throw syncError('conflict', 'sync.recovery_pending_changes');
       preserve(access, state, key, 'restore_' + choice, row.remote);
-      owner.apply(state.data, key, structuredClone(choice === 'local' ? row.local : row.remote));
+      const value = structuredClone(choice === 'local' ? row.local : row.remote);
+      // Nothing here put back as nothing: no change of this device, so no deletion to send.
+      if (value === null && documentRead(access, state, key) === null) return;
+      owner.apply(state.data, key, value);
       access.mark(state, key);
     }),
   };
@@ -313,7 +319,8 @@ export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapte
         const value = documentRead(access, state, key);
         if (options?.deletionsOnly && value !== null) continue;
         const through = state.changes.reduce((max, row) => row.key === key ? Math.max(max, row.seq) : max, 0);
-        const operation = { operationId: state.device + ':' + through, key, base: documentHead(state, key), value };
+        // Random, not this device's sequence: a restored Home counts again from an older number, and the server never forgets an identity.
+        const operation = { operationId: randomUUID(), key, base: documentHead(state, key), value };
         state.outbox.push({ through, operation }); return structuredClone(operation);
       }
       return null;
@@ -474,16 +481,11 @@ export function createSyncDocument<T>(owner: SyncDocumentOwner<T>): SyncDocument
   return {
     read: () => access.inspect(state => structuredClone(state.data)),
     update: mutate => access.transaction(state => {
-      const previous=structuredClone(state.data),before = observed(owner.observe(state.data)), result = mutate(state.data);
+      const before = observed(owner.observe(state.data)), result = mutate(state.data);
       if (result && (typeof result === 'object' || typeof result === 'function') && 'then' in result) throw syncError('invalid', 'sync.async_commit_invalid');
       const after = observed(owner.observe(state.data));
-      for (const key of new Set([...before.keys(), ...after.keys()])) if (before.get(key) !== after.get(key)) {
-        if(before.has(key)&&!after.has(key)){
-          const local=documentRead(access,{...state,data:previous},key);
-          if(local!==null)state.history.push({id:randomUUID(),key,choice:'local_delete',local,remote:null});
-        }
-        access.mark(state, key);
-      }
+      // A deletion is only marked to go out: what the person deletes is not kept here, and need not be readable any more.
+      for (const key of new Set([...before.keys(), ...after.keys()])) if (before.get(key) !== after.get(key)) access.mark(state, key);
       return result;
     }),
     replica: documentReplica(access),

@@ -220,18 +220,19 @@ export function childTitle([work, parent, id]: Child, view: View | null) {
 const worker = (holder: AgentBoardHolder): TaskWorker => {
   if (holder.kind === "person") return { icon: "user", tone: "blue" };
   if (holder.kind === "role") return { icon: "user", tone: "purple" };
+  if (holder.kind === "external") return { icon: "terminal" };
   if (holder.relation === "self") return { icon: "sparkles" };
   return holder.relation === "subtask" ? { icon: "user", tone: "purple" } : { icon: "workflow" };
 };
 
-const alerts: readonly AgentBoardTaskState[] = ["waiting", "failed", "checking", "held"];
+const alerts: readonly AgentBoardTaskState[] = ["waiting", "failed", "checking", "held", "unknown"];
 const states: readonly AgentBoardTaskState[] = [...alerts, "running", "queued", "done", "skipped"];
 export const boardWords = (say: ReadText) => ({
   states: {
     waiting: say("workbench.assistant-board.waiting"), failed: say("workbench.assistant-board.failed"),
     checking: say("workbench.assistant-board.checking"), held: say("workbench.assistant-board.held"),
     running: say("workbench.assistant-board.running"), queued: say("workbench.assistant-board.queued"),
-    done: say("workbench.assistant-board.done"), skipped: say("workbench.assistant-board.skipped"),
+    done: say("workbench.assistant-board.done"), skipped: say("workbench.assistant-board.skipped"), unknown: say("workbench.assistant-board.unknown"),
   },
   elapsed(ms: number) {
     const seconds = Math.floor(ms / 1000), minutes = Math.floor(seconds / 60);

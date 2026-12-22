@@ -138,16 +138,17 @@ git clone https://github.com/molis-ai/molis-work.git
 cd molis-work
 pnpm install --frozen-lockfile
 
-# 构建并安装到 ~/.molis-work
-pnpm install:local
+pnpm build
 
-# macOS：安装常驻 Web 服务
-"$HOME/.molis-work/bin/molis-work" service install --home "$HOME/.molis-work" --confirm
+# 连上选定的账号环境并启动，数据放在独立的 Home 里
+./Start.sh --env dev
 ```
 
-打开 `http://127.0.0.1:4173`，新建或打开一个项目（仓库开发可直接运行 `./Start.sh --env dev` 启动隔离 dev Home）。然后在“设置 → AI 与执行工具”中预览并确认所需接入，再**新开一个 Runtime Session**：
+工作台要先登录，所以从源码运行需要一个账号环境：`dev` 用本机的 Auth（`http://127.0.0.1:8787`），`test` 用测试 Auth。第一次使用前，按[账号环境启动](docs/cli-and-development.md#account-environment-startup)填好配置。`pnpm install:local` 只安装命令和页面，不带账号配置，装出来的工作台会停在登录页。
 
-> 使用 Molis Work 连接当前项目，打开一条 Goal，并告诉我当前判断、已经做成了什么、下一步和完成要求。
+打开 `http://127.0.0.1:4207` 登录后，新建或打开一个项目。然后在“设置 → AI 与执行工具”中预览并确认所需接入，再**新开一个 Runtime Session**：
+
+> 使用 Molis Work 连接当前项目，告诉我现在在做什么、已经做成了什么、下一步是什么。
 
 Runtime 只在 Session 启动时读取 MCP 和 Skill，因此刚完成接入后需要新开 Session。
 

@@ -45,7 +45,6 @@ export const probeManifest: PluginManifest = {
     "notifications:write": { reason: "Notify you about shared notes", key: "probe.permission.notifications-write" },
   }),
   ...service,
-  capabilities: { provides: [] },
   actions: [readNotes.definition, ...localizeManifestActions(PROBE_ACTIONS, actionKeys)],
   artifacts: { produces: [{ ...NOTE_TYPE, title: "探针笔记", preview: { capability_id: probeActions.preview.capability_id } }], consumes: [NOTE_TYPE] },
   ports: { outputs: [{ port: "shared", ...NOTE_TYPE }], inputs: [{ port: "received", ...NOTE_TYPE }] },

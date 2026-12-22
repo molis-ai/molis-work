@@ -17,7 +17,7 @@ const fields = { title: text, body: text } as const;
 
 const listInput = object({ cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1 } }, []);
 const createInput = object({ ...fields, source: sourceSchema, request_id: { type: "string", minLength: 1 } }, []);
-const updateInput = object({ id, ...fields }, ["id"]);
+const updateInput = object({ id, ...fields, read: object({ body: { ...text, description: "The body as you read it before editing." } }) }, ["id"]);
 const uploadInput = object({ file_name: { type: "string", minLength: 1, maxLength: 240 }, data_base64: { type: "string", minLength: 1 } }, ["file_name", "data_base64"]);
 type MaterialUpload = InferActionInput<typeof uploadInput>;
 const sourceInput = object({ url: { type: "string", minLength: 1, maxLength: 2000 } }, ["url"]);
@@ -93,7 +93,7 @@ export const lingguangActions = {
   create: declaring(define<{ spark: LingguangSpark }>()("create", "记下灵光", "Save an idea in this space. Retry with the same content and request_id to get the original spark. Different content under the same request_id is rejected.", "local_write",
     createInput, object({ spark }), write), { intake: LINGGUANG_INTAKE,
     undo: { capability_id: "lingguang.revert", input: { id: "spark.id", expected_updated_at: "spark.created_at" } } }),
-  update: define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "Edit an active spark and return its previous contents. Later saves replace the supplied fields.", "local_write",
+  update: define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "Edit an active spark and return its previous contents. Pass read with the body you started from, and body changes saved since then are merged: where both sides changed the same lines, both are kept. Without read, the supplied fields replace what is stored.", "local_write",
     updateInput, object({ spark, previous: spark }), write),
   discard: define<{ ok: true }>()("discard", "丢弃灵光", "Remove selected sparks from the active list while retaining their contents. Supply expected_updated_at by spark ID to reject the whole batch if a checked spark changed.",
     "local_write", object({ ids, expected_updated_at: { type: "object", additionalProperties: text } }, ["ids"]), object({ ok: { const: true } }), write),

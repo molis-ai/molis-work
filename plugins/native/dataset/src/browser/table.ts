@@ -2,6 +2,7 @@ import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, numberArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DatasetTotal } from "../contract.js";
 import { appendMoreButton, required, textCell, uiText } from "./page.js";
+import { offerPutBack } from "./undo.js";
 import type { Column, Dataset, DatasetPage, Row } from "./types.js";
 
 type CellInput = HTMLInputElement | HTMLTextAreaElement;
@@ -293,7 +294,10 @@ export function openPaste(page: DatasetPage): void {
 }
 
 export function removeColumn(page: DatasetPage, open: Dataset, button: Element): void {
-  button.closest("[data-dataset-column]")?.remove();
+  const cell = button.closest<HTMLElement>("[data-dataset-column]"), id = cell?.dataset.columnId;
+  if (!cell || !id) return;
+  offerPutBack(page, open, id);
+  cell.remove();
   const draft = page.readDraft();
   page.s.selected = { ...open, ...draft };
   page.renderTable(page.s.selected);
@@ -304,7 +308,10 @@ export function removeRow(page: DatasetPage, open: Dataset, button: Element): vo
   const { s } = page;
   const row = button.closest<HTMLElement>("[data-dataset-row]");
   if (!row) return;
-  if (row.dataset.rowId) s.removedRows.add(row.dataset.rowId);
+  if (row.dataset.rowId) {
+    offerPutBack(page, open, row.dataset.rowId);
+    s.removedRows.add(row.dataset.rowId);
+  }
   row.remove();
   s.selected = { ...open, ...page.readDraft() };
   page.renderTable(s.selected);

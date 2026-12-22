@@ -12,7 +12,7 @@ import type { UiFrameBlock, OpenRecordRequest, UiClientMount, UiViewSelection, U
 import type { frameAssets } from "./frame-assets.js";
 import type { AppearanceProjection } from "../appearance-view.js";
 import type { FrameLanguage } from "./appearance.js";
-import type { BarReceiver, ComposerDown, ComposerUp } from "./composer-bridge.js";
+import type { ComposerDown, ComposerUp } from "./composer-bridge.js";
 import type { OpenRecordAsk } from "./view.js";
 
 export type Translate = UiClientTranslate;
@@ -312,8 +312,8 @@ export type FrameDown =
 
 declare global {
   interface Window { molisPluginFrames: typeof globalThis.molisPluginFrames }
-  /** The bar's receivers (composer-parent.ts): the framed page in front that takes words, or none. */
-  var molisBarReceivers: { front(): BarReceiver | null } | undefined;
+  /** The bar's receivers (bar-receivers.ts): the page in front that takes words, framed or the platform's own. */
+  var molisBarReceivers: import("./bar-receivers.js").BarReceivers | undefined;
   /** Set by the bar (the one input's composer): told when the receiver in front may have changed. */
   var molisBarReceiverChanged: (() => void) | undefined;
   var molisPlacement: {
@@ -327,7 +327,8 @@ declare global {
   var molisPageTerminal: UiPageTerminal;
   var molisWorkControlHeaders: UiRequest["headers"];
   var molisWorkbenchPluginFactories: Record<string, (host: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>) => void>;
-  var molisPluginFrames: { assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack, options?: { scope: FrameScope }): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
+  /** `child` is the frame end for a document the Host connects itself (Plugin Studio's sandbox preview). */
+  var molisPluginFrames: { assets: typeof frameAssets; child(port: MessagePort, config: FrameConfig): Promise<void>; mount(root: HTMLElement, host: FrameHost, pack: FramePack, options?: { scope: FrameScope }): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
   var molisFrameUi: () => {
     mountPluginClient(root: HTMLElement): FrameScope | null;
     interaction: typeof import("@molis-ai/molis-work-design-system").createInteractionClient;

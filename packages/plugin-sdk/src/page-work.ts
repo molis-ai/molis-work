@@ -57,6 +57,15 @@ export function createPageWork(root: HTMLElement): PageWork {
   };
 }
 
+/**
+ * What a text field shows once what was sent from it is stored. A store keeps a title without its outer spaces, so the space typed
+ * before the next word comes back missing: that, like anything typed since sending, stays in the field. Only words another writer
+ * stored instead replace what was sent.
+ */
+export function fieldAfterSave(now: string, sent: string, saved: string): string {
+  return now !== sent || saved === sent.trim() ? now : saved;
+}
+
 /** The save line's words, in the plugin's own language pack. */
 export interface SaveLineWords {
   readonly unsaved: string;

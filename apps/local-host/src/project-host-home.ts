@@ -14,6 +14,7 @@ import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
 import { partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
+import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { projectDeletedHooksFor } from "./project-deletion-service.js";
 
@@ -102,5 +103,5 @@ export function startPartitionServices(parts: HomeServicesParts): void {
       }
       throw error;
     }
-  });
+  }, () => { assertCurrentHomeStorageOwner(parts.local, home); });
 }

@@ -17,6 +17,7 @@ import {
   getListenerRunByOperationId,
   listListenerRuns,
   readListenerCheckpoint,
+  countSetAsideDeliveries,
   recoverInterruptedListenerRuns,
   saveListenerRun,
   SignalsModule,
@@ -189,7 +190,7 @@ export class FeedApplication {
       runs.push(...latest.items);
       run_cursors[source.source_id] = latest.next_cursor;
     }
-    return { sources, ...feedItems, runs, run_cursors, out_rules: this.ports.outRules?.list(projectId) ?? [] };
+    return { sources, ...feedItems, runs, run_cursors, set_aside: this.ports.listener.countSetAside(), out_rules: this.ports.outRules?.list(projectId) ?? [] };
   }
 
   runPage(projectId: string, request: PageRequest, sourceId?: string) {
@@ -416,6 +417,7 @@ export function assembleFeedApplication(ports: FeedAssemblyPorts): FeedApplicati
       getRunByOperationId: (projectId, operationId) => getListenerRunByOperationId(sql, projectId, operationId),
       saveRun: run => saveListenerRun(sql, run),
       recoverInterruptedRuns: before => recoverInterruptedListenerRuns(sql, before),
+      countSetAside: () => countSetAsideDeliveries(sql),
       checkpoint: (projectId, sourceId, at) => readListenerCheckpoint(sql, projectId, sourceId, at),
       writeCursor: (projectId, sourceId, cursor, at) => writeListenerCursor(sql, projectId, sourceId, cursor, at),
       deleteSourceState: (sourceId) => deleteListenerSourceState(sql, sourceId),

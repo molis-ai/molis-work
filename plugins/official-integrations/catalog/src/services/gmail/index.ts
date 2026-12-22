@@ -20,7 +20,6 @@ export const gmailSourcePresentation = (): SourcePresentation => ({ scope_option
 export {
   classifyGmailForbiddenPayload,
   createGmailProvider,
-  resolveStaleHistoryRecovery,
   type GmailFetch,
   type GmailForbiddenDisposition,
   type GmailUsableTokenResult,
@@ -38,9 +37,6 @@ export const gmailIntegrationManifest = {
     { permission: "secret:gmail", reason: "使用按账号隔离保存的 Gmail 连接凭据", reason_text: { key: "gmail.permission.secret.reason" } },
     { permission: "connections:use", reason: "使用你选择的账号读取来源更新，并执行你请求的操作", reason_text: { key: "gmail.permission.connections.reason" } },
   ],
-  capabilities: {
-    provides: ["connector.driver.gmail.v1", "signal.adapter.gmail.v1"],
-  },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },
   actions: gmailActions.actions.map(action => action.definition),

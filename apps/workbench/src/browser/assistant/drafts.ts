@@ -1,6 +1,6 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { ComposerDraftAdapter, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerDraftAdapter, ComposerHeldMessage, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { workApiPath } from "./stage.js";
 import type { Host, Session, Api, Store, ReadText } from "./types.js";
@@ -22,7 +22,7 @@ export function beforeSendFailure(error: unknown, readText: ReadText): Error {
   return error instanceof Error ? error : new Error(readText("workbench.subtask-conversation.draft-unsaved"));
 }
 
-type Change = { value: string | null; typedBase?: string; expected?: string };
+type Change = { value: string | null; typedBase?: string; expected?: string | null };
 type Saved = { value: string | null; swapped?: boolean };
 export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   write(text: string): Promise<unknown>;
@@ -61,38 +61,60 @@ interface Options {
 }
 
 function createNewLocalDraft(key: string, store: Store): Draft {
-  // Compare the version we actually read or wrote. Another window may
+  type Typed = { edit: string; text: string };
+  // Compare the edit we actually read or wrote. Another window may
   // have started a new draft with exactly the same words.
-  let saved: string | null = null, recovered = false;
-  const snapshot = (edit: string, text: string) => JSON.stringify({ edit, text });
+  let saved: Typed | null = null, recovered = false;
+  const stored = (): Partial<Typed> & { held?: ComposerHeldMessage[] } => JSON.parse(store.get(key) || "null") ?? {};
+  const typedIn = ({ edit, text }: Partial<Typed>) => edit && text ? { edit, text } : null;
+  const put = (typed: Typed | null, held: readonly ComposerHeldMessage[] = []) => {
+    const next = typed || held.length ? JSON.stringify({ ...typed, ...(held.length ? { held } : {}) }) : null;
+    store.set(key, next);
+    if (store.get(key) !== next) throw Object.assign(new Error("Assistant draft storage rejected the edit"), { text_key: "workbench.assistant.draft-save-failed" });
+  };
   return {
     async read() {
       // A refused send stays with this window's attachments across conversation switches.
-      if (!recovered) saved = store.get(key);
-      const value = saved && JSON.parse(saved);
-      this.savedEdit = value?.edit;
-      return value?.text ?? "";
+      if (!recovered) saved = typedIn(stored());
+      this.savedEdit = saved?.edit;
+      return saved?.text ?? "";
     },
     async write(text) {
       // Restoring an edit must not overwrite a newer draft in another window.
       // Fresh input clears savedEdit, even when the person retypes the same words.
-      recovered = !!this.savedEdit && saved === snapshot(this.savedEdit, text);
+      recovered = !!this.savedEdit && saved?.edit === this.savedEdit && saved.text === text;
       if (recovered) return;
-      const edit = text ? crypto.randomUUID() : undefined;
-      saved = edit ? snapshot(edit, text) : null;
-      store.set(key, saved);
-      if (store.get(key) !== saved) throw Object.assign(new Error("Assistant draft storage rejected the edit"), { text_key: "workbench.assistant.draft-save-failed" });
-      this.savedEdit = edit;
+      saved = text ? { edit: crypto.randomUUID(), text } : null;
+      put(saved, stored().held);
+      this.savedEdit = saved?.edit;
     },
     async sent() {
       recovered = false;
-      if (saved && saved === store.get(key)) store.set(key, null);
+      const now = stored();
+      if (saved && saved.edit === now.edit) put(null, now.held);
+    },
+    held: {
+      read: async () => stored().held ?? [],
+      async keep(message) { const now = stored(); put(typedIn(now), [...without(now.held, message.id), message]); },
+      async drop(id) { const now = stored(); put(typedIn(now), without(now.held, id)); },
     },
   };
 }
 
+const without = (held: readonly ComposerHeldMessage[] = [], id: string) => held.filter(one => one.id !== id);
+
+/** Runs one owner's writes in the order they were asked for. */
+function ordered(after: Promise<unknown> = Promise.resolve()) {
+  after.catch(() => undefined);
+  return <T>(job: () => Promise<T>): Promise<T> => {
+    const next = after.then(job, job);
+    after = next;
+    return next;
+  };
+}
+
 function createTeamNewDraft(key: string, route: string, api: Api): Draft {
-  const change = (draft: Partial<Change>) => api<Saved>("", "POST", { key, ...draft }, route);
+  const change = (draft: Partial<Change> & { key?: string }) => api<Saved>("", "POST", { key, ...draft }, route);
   let pending: Promise<Saved> | undefined, queued: { draft: Change } | undefined;
   let current: Change | undefined, typed: { value: string; base: string } | undefined;
   const queue = (draft: Change) => {
@@ -111,7 +133,17 @@ function createTeamNewDraft(key: string, route: string, api: Api): Draft {
     if (current?.value === value && current.typedBase === typedBase && pending) return pending;
     return queue(current = { value, ...(typedBase === undefined ? {} : { typedBase }) });
   };
+  // The held messages are a row of their own beside the draft: its compare-and-swap is about one text.
+  const heldKey = key + ":held", inOrder = ordered();
+  const parse = (value: string | null): ComposerHeldMessage[] => JSON.parse(value ?? "[]");
+  const rewrite = (next: (now: ComposerHeldMessage[]) => ComposerHeldMessage[]) => inOrder(async () => {
+    for (let swapped: boolean | undefined = false; swapped === false;) {
+      const { value: expected } = await change({ key: heldKey }), list = next(parse(expected));
+      ({ swapped } = await change({ key: heldKey, expected, value: list.length ? JSON.stringify(list) : null }));
+    }
+  });
   return { write,
+    held: { read: () => inOrder(async () => parse((await change({ key: heldKey })).value)), keep: message => rewrite(now => [...without(now, message.id), message]), drop: id => rewrite(now => without(now, id)) },
     capture(text, before) {
       if (before !== undefined) typed = { value: text, base: typed?.value === before ? typed.base : before };
       else if (typed?.value !== text) typed = undefined;
@@ -145,6 +177,7 @@ function createTeamNewDraft(key: string, route: string, api: Api): Draft {
 function createWorkDraft(
   id: string, options: Options, worksIn: Promise<void>,
   going: Map<string, Flight>, later: Map<string, string>, writing: Map<string, { text: string; promise: Promise<number> }>,
+  before?: Draft["held"],
 ): Draft {
   const { workAddress, host, api, session } = options;
   const path = workApiPath(id, "/draft");
@@ -182,8 +215,22 @@ function createWorkDraft(
     void run.then(() => done(false), () => done(true));
     return run;
   };
+  const changeHeld = async (held: { keep: ComposerHeldMessage } | { drop: string }) => {
+    const saved = savedDraft(await api("", "POST", { held }, workAddress(workApiPath(id, "/held-draft"))), id, host.translate);
+    const cached = session.works.find(row => row.work_id === id);
+    if (cached) cached.held_drafts = saved.held_drafts;
+  };
+  // A new conversation's held messages move here with its draft, before anything else is said about them.
+  const inOrder = ordered(before?.read().then(async messages => {
+    for (const keep of messages) { await changeHeld({ keep }); await before.drop(keep.id); }
+  }));
   return {
     serializesWrites: true,
+    held: {
+      read: () => inOrder(async () => { await worksIn; return session.works.find(row => row.work_id === id)?.held_drafts ?? []; }),
+      keep: keep => inOrder(() => changeHeld({ keep })),
+      drop: drop => inOrder(() => changeHeld({ drop })),
+    },
     sent: async () => {},
     read: () => later.has(id) ? Promise.resolve(later.get(id)!) : going.has(id) ? Promise.resolve("")
       : worksIn.then(() => writing.get(id)?.text ?? session.works.find((work) => work.work_id === id)?.draft ?? ""),
@@ -212,8 +259,8 @@ export function createDrafts(options: Options) {
     if (draft) draftAdapters.set(id, draft);
     archived.delete(id);
   };
-  const makeDraft = (id: string | null): Draft => id
-    ? createWorkDraft(id, options, worksIn, going, later, writing)
+  const makeDraft = (id: string | null, before?: Draft["held"]): Draft => id
+    ? createWorkDraft(id, options, worksIn, going, later, writing, before)
     : host.teamComposerDrafts
       ? createTeamNewDraft(newDraftKey(), host.route("/api/assistant/composer-draft"), api)
       : createNewLocalDraft(newDraftKey(), store);
@@ -242,7 +289,7 @@ export function createDrafts(options: Options) {
     draftAdapters.delete(key);
     delete adapter.capture;
     delete adapter.savedEdit;
-    Object.assign(adapter, makeDraft(id));
+    Object.assign(adapter, makeDraft(id, adapter.held));
     draftAdapters.set(id, adapter);
     void (next ? adapter.write(next) : Promise.resolve()).then(() => saved?.()).catch(onFailure);
   };

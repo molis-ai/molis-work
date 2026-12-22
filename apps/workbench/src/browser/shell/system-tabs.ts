@@ -465,8 +465,9 @@ function restoreWorkItemLayout(
   }
   workspace.openRecords =
     savedEntry?.openRecords && typeof savedEntry.openRecords === "object" ? { ...savedEntry.openRecords } : {};
-  if (workspace.panes.isCurrent(savedState)) {
-    workspace.state = workspace.ops.normalizeLayout(savedState);
+  const saved = workspace.panes.readSaved(savedState);
+  if (saved) {
+    workspace.state = workspace.ops.normalizeLayout(saved);
     workspace.panes.apply();
     workspace.sidePane?.restore();
     workspace.panes.persist();
@@ -577,7 +578,7 @@ function bindShellWindowEvents(page: Shell, refs: ShellRestoreRefs) {
   });
   addEventListener("pagehide", documents.saveUiState);
   addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+    if (event.defaultPrevented) return;
     refs.globalSearchPalette?.handleKeyboard(event);
   });
   addEventListener("resize", () => {

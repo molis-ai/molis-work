@@ -63,7 +63,7 @@ async function signedPage(t: TestContext) {
   const bundle = codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = HOLDING_CODE;
     // Its page is its stage: the Manifest declares the stage view the code draws.
-    return { ...manifest, capabilities: { ...manifest.capabilities },
+    return { ...manifest,
       ui: { ...manifest.ui, contributions: [`${manifest.plugin_uuid}.notes`], views: [{ view_id: "notes", slot: "stage", title: "Notes" }] } as typeof manifest.ui };
   });
   const client = f.host.actionClient(project.reference), caller = person(project.project_id);

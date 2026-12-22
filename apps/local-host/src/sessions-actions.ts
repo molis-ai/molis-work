@@ -25,7 +25,8 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 export interface HostSessions {
   readonly service: SessionsService;
   readonly provider: ActionProviderRegistration;
-  close(): void;
+  /** Settles once the tools that were running on the person's sessions are gone. */
+  close(): Promise<void>;
 }
 
 const running = homeBinding<HostSessions>("sessions");
@@ -52,6 +53,7 @@ export function createHostSessions(
   const definitions: ActionDefinition<unknown, unknown>[] = [
     sessionsActions.list as ActionDefinition<unknown, unknown>,
     sessionsActions.historyRead as ActionDefinition<unknown, unknown>,
+    sessionsActions.textSearch as ActionDefinition<unknown, unknown>,
     sessionsActions.historyAuthorize as ActionDefinition<unknown, unknown>,
     sessionsActions.scopeRead as ActionDefinition<unknown, unknown>,
     sessionsActions.scopeSet as ActionDefinition<unknown, unknown>,
@@ -64,11 +66,26 @@ export function createHostSessions(
     sessionsActions.subject as ActionDefinition<unknown, unknown>,
     sessionsActions.connectorUsages as ActionDefinition<unknown, unknown>,
     sessionsActions.directory as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlRead as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlOpen as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlSend as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlCheck as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlAnswer as ActionDefinition<unknown, unknown>,
+    sessionsActions.controlStop as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffRead as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffPrepare as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffBegin as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffSettle as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffRetry as ActionDefinition<unknown, unknown>,
+    sessionsActions.handoffCancel as ActionDefinition<unknown, unknown>,
+    sessionsActions.followRead as ActionDefinition<unknown, unknown>,
+    sessionsActions.followSet as ActionDefinition<unknown, unknown>,
   ];
 
   const handlers: ActionHandlerBinding[] = [
     bindActionHandler(sessionsActions.list, (input, caller) => service.list(input, caller)),
     bindActionHandler(sessionsActions.historyRead, (input, caller) => service.historyRead(input, caller)),
+    bindActionHandler(sessionsActions.textSearch, (input, caller) => service.texts.search(input, caller)),
     bindActionHandler(sessionsActions.historyAuthorize, (input, caller) => service.historyAuthorize(input, caller)),
     bindActionHandler(sessionsActions.scopeRead, (input, caller) => service.scopeRead(input, caller)),
     bindActionHandler(sessionsActions.scopeSet, (input, caller) => service.scopeSet(input, caller)),
@@ -81,6 +98,20 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.subject, (input, caller) => service.subjectRead(input, caller)),
     bindActionHandler(sessionsActions.connectorUsages, (input, caller) => service.connectorUsages(input, caller)),
     bindActionHandler(sessionsActions.directory, (input, caller) => service.directory(input, caller)),
+    bindActionHandler(sessionsActions.controlRead, (input, caller) => service.control.read(input, caller)),
+    bindActionHandler(sessionsActions.controlOpen, (input, caller) => service.control.open(input, caller)),
+    bindActionHandler(sessionsActions.controlSend, (input, caller) => service.control.send(input, caller)),
+    bindActionHandler(sessionsActions.controlCheck, (input, caller) => service.control.checkMessage(input, caller)),
+    bindActionHandler(sessionsActions.controlAnswer, (input, caller) => service.control.answer(input, caller)),
+    bindActionHandler(sessionsActions.controlStop, (input, caller) => service.control.stop(input, caller)),
+    bindActionHandler(sessionsActions.handoffRead, (input, caller) => service.handoffs.read(input, caller)),
+    bindActionHandler(sessionsActions.handoffPrepare, (input, caller) => service.handoffs.prepare(input, caller)),
+    bindActionHandler(sessionsActions.handoffBegin, (input, caller) => service.handoffs.begin(input, caller)),
+    bindActionHandler(sessionsActions.handoffSettle, (input, caller) => service.handoffs.settle(input, caller)),
+    bindActionHandler(sessionsActions.handoffRetry, (input, caller) => service.handoffs.retry(input, caller)),
+    bindActionHandler(sessionsActions.handoffCancel, (input, caller) => service.handoffs.cancel(input, caller)),
+    bindActionHandler(sessionsActions.followRead, (input, caller) => service.follows.read(input, caller)),
+    bindActionHandler(sessionsActions.followSet, (input, caller) => service.follows.set(input, caller)),
   ];
 
   let closed = false;
@@ -100,11 +131,12 @@ export function createHostSessions(
       handlers,
     },
     close: () => {
-      if (closed) return;
-      closed = true;
-      stepDown();
-      disposeOwner();
-      service.close();
+      if (!closed) {
+        closed = true;
+        stepDown();
+        disposeOwner();
+      }
+      return service.close();
     },
   };
 
@@ -237,6 +269,21 @@ function parseHistoryQuery(url: URL): ExternalSessionHistoryInput {
   };
 }
 
+const CONTROL_ROUTES = {
+  "/api/sessions/control/open": sessionsActions.controlOpen,
+  "/api/sessions/control/send": sessionsActions.controlSend,
+  "/api/sessions/control/check": sessionsActions.controlCheck,
+  "/api/sessions/control/answer": sessionsActions.controlAnswer,
+  "/api/sessions/control/stop": sessionsActions.controlStop,
+  "/api/sessions/handoff/prepare": sessionsActions.handoffPrepare,
+  "/api/sessions/handoff/begin": sessionsActions.handoffBegin,
+  "/api/sessions/handoff/settle": sessionsActions.handoffSettle,
+  "/api/sessions/handoff/retry": sessionsActions.handoffRetry,
+  "/api/sessions/handoff/cancel": sessionsActions.handoffCancel,
+  "/api/sessions/follow": sessionsActions.followRead,
+  "/api/sessions/follow/set": sessionsActions.followSet,
+} as const;
+
 export async function handleSessionsHttp(
   request: IncomingMessage,
   response: ServerResponse,
@@ -310,6 +357,32 @@ export async function handleSessionsHttp(
       case "/api/sessions/suggest": {
         if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         sendJson(response, 200, await invokeBody(client, sessionsActions.attributionSuggest, await readBody(request)));
+        return true;
+      }
+      case "/api/sessions/control": {
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+        sendJson(response, 200, await invokeBody(client, sessionsActions.controlRead, await readBody(request)));
+        return true;
+      }
+      case "/api/sessions/handoff": {
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+        sendJson(response, 200, await invokeBody(client, sessionsActions.handoffRead, await readBody(request)));
+        return true;
+      }
+      case "/api/sessions/control/open":
+      case "/api/sessions/control/send":
+      case "/api/sessions/control/check":
+      case "/api/sessions/control/answer":
+      case "/api/sessions/control/stop":
+      case "/api/sessions/handoff/prepare":
+      case "/api/sessions/handoff/begin":
+      case "/api/sessions/handoff/settle":
+      case "/api/sessions/handoff/retry":
+      case "/api/sessions/handoff/cancel":
+      case "/api/sessions/follow":
+      case "/api/sessions/follow/set": {
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+        sendJson(response, 200, await invokeBody(client, CONTROL_ROUTES[url.pathname] as ActionDefinition<unknown, unknown>, await readBody(request)));
         return true;
       }
       case "/api/sessions/tool-search": {

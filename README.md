@@ -138,16 +138,17 @@ git clone https://github.com/molis-ai/molis-work.git
 cd molis-work
 pnpm install --frozen-lockfile
 
-# Build and install into ~/.molis-work
-pnpm install:local
+pnpm build
 
-# macOS: install the persistent Web service
-"$HOME/.molis-work/bin/molis-work" service install --home "$HOME/.molis-work" --confirm
+# Connect to the chosen account environment and start, with its own separate Home
+./Start.sh --env dev
 ```
 
-Open `http://127.0.0.1:4173` and create or open a project (for repository development, `./Start.sh --env dev` starts an isolated dev Home directly). In “Settings → AI & execution tools,” preview and confirm an integration, then **open a new Runtime Session**:
+The workbench needs a sign-in, so running from source needs an account environment: `dev` uses a local Auth (`http://127.0.0.1:8787`) and `test` the test Auth. Before the first start, fill in the configuration described in [Account environment startup](docs/cli-and-development.md#account-environment-startup). `pnpm install:local` installs only the commands and pages; it carries no account configuration, so a workbench installed that way stops at the sign-in page.
 
-> Use Molis Work to connect to this project, open a Goal, and tell me the current judgment, what is already done, the next step, and the completion requirements.
+Open `http://127.0.0.1:4207`, sign in, and create or open a project. In “Settings → AI & execution tools,” preview and confirm an integration, then **open a new Runtime Session**:
+
+> Use Molis Work to connect to this project and tell me what is in progress, what is already done, and what comes next.
 
 Runtimes read MCP and Skill manifests at Session startup, so a newly connected Runtime needs a new Session.
 

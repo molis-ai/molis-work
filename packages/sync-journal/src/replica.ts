@@ -177,7 +177,11 @@ function replicaRecovery(db:ReplicaDatabase,owner:ReplicaScopeOwner&{read(key:st
       const event=serial.read(row.remote_json,String(row.key),'recovery_remote') as SyncEvent|null,value=choice==='local'?serial.read(row.local_json,String(row.key),'recovery_local'):event?.value??null;
       authorizeReplicaValue(held,key,serial.read(row.local_json,key,'recovery_local'));authorizeReplicaValue(owner,key,event?.value??null);
       db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,'restore_'+choice,serial.write(owner.read(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
+      // Nothing here put back as nothing: no change of this device, so no deletion to send.
+      if(value===null&&owner.read(key)===null)return;
       (choice==='local'?restore:apply)(key,value);owner.authorize();enqueue(key);
+      // Put back, the record is kept from now on like one without a time: `sweepLocalDeletions` dates it again.
+      if(row.choice==='local_delete')db.prepare('DELETE FROM replica_deletions WHERE resolution_id=?').run(Number(id));
     });},
   };
 }
@@ -216,6 +220,50 @@ const REPLICA_SCHEMA_SQL = `
 export function replicaSchemaSql(namespace?:string):string {
  if(namespace&&!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
  return namespace?REPLICA_SCHEMA_SQL.replace(/\breplica_/g,namespace+'_replica_'):REPLICA_SCHEMA_SQL;
+}
+
+/** How long the original of a record the person deleted stays on this device (user decision 2026-12-21). */
+const LOCAL_DELETION_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * When each `local_delete` record was written. Only a plugin library's journal keeps such records, so the time sits in a table of its own
+ * there: `replica_resolutions` is shared by every owner's baseline and keeps its shape, and `CREATE IF NOT EXISTS` would never add a column
+ * to a library that already exists. The triggers write and drop a time in the transaction that writes or drops its record.
+ */
+export function replicaDeletionSchemaSql(namespace:string):string {
+  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+  const p=namespace+'_replica_';
+  return `
+    CREATE TABLE IF NOT EXISTS ${p}deletions (resolution_id INTEGER PRIMARY KEY, deleted_at INTEGER NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS ${p}deletion_kept AFTER INSERT ON ${p}resolutions WHEN NEW.choice='local_delete' BEGIN
+      INSERT INTO ${p}deletions VALUES (NEW.id,unixepoch()*1000); END;
+    CREATE TRIGGER IF NOT EXISTS ${p}deletion_gone AFTER DELETE ON ${p}resolutions WHEN OLD.choice='local_delete' BEGIN
+      DELETE FROM ${p}deletions WHERE resolution_id=OLD.id; END;
+  `;
+}
+const DELETION_JOURNAL = /^(sync_[a-f0-9]{28})_replica_resolutions$/;
+/** The journals of one library that hold a deleted original without a time, or one kept long enough. Read-only. */
+export function dueLocalDeletions(db:ReplicaDatabase,now:number):string[] {
+  const named=(name:string)=>!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name);
+  return db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE '%replica_resolutions'").all().flatMap(row=>{
+    const namespace=DELETION_JOURNAL.exec(String(row.name))?.[1];
+    if(!namespace)return [];
+    const p=namespace+'_replica_',due=named(p+'deletions')
+      ?db.prepare(`SELECT 1 FROM ${p}resolutions r LEFT JOIN ${p}deletions d ON d.resolution_id=r.id WHERE r.choice='local_delete' AND (d.deleted_at IS NULL OR d.deleted_at<=?) LIMIT 1`).get(now-LOCAL_DELETION_KEPT_MS)
+      :db.prepare(`SELECT 1 FROM ${p}resolutions WHERE choice='local_delete' LIMIT 1`).get();
+    return due?[namespace]:[];
+  });
+}
+/**
+ * Clears the originals kept for 30 days, and dates those that have no time (kept before times were written, or put back since) from now.
+ * The original's bytes are in the record itself, so the record and its bytes go in one step. Records of conflicts are never touched.
+ */
+export function sweepLocalDeletions(db:ReplicaDatabase,namespace:string,now:number):void {
+  replicaTransaction(db,()=>{
+    db.exec(replicaDeletionSchemaSql(namespace));
+    const p=namespace+'_replica_';
+    db.prepare(`INSERT INTO ${p}deletions SELECT id,? FROM ${p}resolutions WHERE choice='local_delete' AND id NOT IN (SELECT resolution_id FROM ${p}deletions)`).run(now);
+    db.prepare(`DELETE FROM ${p}resolutions WHERE choice='local_delete' AND id IN (SELECT resolution_id FROM ${p}deletions WHERE deleted_at<=?)`).run(now-LOCAL_DELETION_KEPT_MS);
+  });
 }
 
 /** Returns true only for the transaction that first initialized the technical ledger, so an owner can seed existing business rows once. */
@@ -514,8 +562,8 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     const row=db.prepare(`SELECT key,MAX(seq) AS seq FROM replica_changes WHERE ${conflictFilter} AND key NOT IN (SELECT key FROM replica_outbox) GROUP BY key ORDER BY MIN(seq)`).all().find(row=>eligible(row)&&(!options?.deletionsOnly||read(String(row.key))===null));
     if(!row)return null;
     const key=String(row.key),seq=Number(row.seq);
-    const device=String(db.prepare('SELECT device FROM replica_state WHERE id=1').get()!.device);
-    const operation:SyncMutation={operationId:`${device}:${seq}`,key,base:head(key),value:read(key)};
+    // Random, not this device's sequence: a restored Home counts again from an older number, and the server never forgets an identity.
+    const operation:SyncMutation={operationId:randomUUID(),key,base:head(key),value:read(key)};
     owner.authorize();
     db.prepare('INSERT INTO replica_outbox VALUES (?,?,?)').run(key,seq,serial.write(operation,key,'outbox'));
     return operation;
@@ -633,12 +681,15 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       if(expectedState!==undefined&&comparison(key,event,readHeld(key))!==expectedState)throw syncError('conflict','sync.comparison_changed');
       if(choice!=='local'&&choice!=='remote')throw new ActionError('sync.conflict_choice_invalid', 'Invalid sync conflict resolution choice', { kind: 'invalid', text_key: 'workbench.sync-error.conflict-choice-invalid' });
       db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,choice,serial.write(readHeld(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
+      // A copy this device never held and could not take in: keeping this device's side leaves it out here. Only a deletion the person
+      // made here goes out as one. The other copy stays in the recovery record above.
+      const leftOut=choice==='local'&&readHeld(key)===null&&!hasUnsentReplicaChange(db,key);
       if(choice==='remote')apply(event,true);
       db.prepare('DELETE FROM replica_changes WHERE key=?').run(key);
       db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);
       db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(key);
       setHead(event);
-      if(choice==='local')db.prepare('INSERT INTO replica_changes(key) VALUES (?)').run(key);
+      if(choice==='local'&&!leftOut)db.prepare('INSERT INTO replica_changes(key) VALUES (?)').run(key);
       owner.authorize();
     });},
   };

@@ -5,9 +5,10 @@ import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/proje
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { acquireStorageOwner, assertStorageOwner, hasOnlyStorageOwnerFiles, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
-import { hostErrors, readWorkbenchText, exists, readTextOrNull } from "@molis-ai/molis-work-host-base";
+import { hostErrors, readWorkbenchText, exists, lstatOrNull, readTextOrNull } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors, type InstallerFailure } from "./errors.js";
-import { CURRENT_LAUNCHER_NAMES, isCurrentInstallManifest, isCurrentReleaseManifest, isOwnedLauncherText } from "./home-contract.js";
+import { CURRENT_LAUNCHER_NAMES, installerDirectory, isCurrentInstallManifest, isCurrentReleaseManifest, isOwnedLauncherText } from "./home-contract.js";
+import { isInstallLeftover } from "./home-release.js";
 import type { InstallerHost, RunningHost } from "./installer-host.js";
 import type { RuntimeIntegrationService } from "./runtime-integration.js";
 import type { RuntimeIntegrationPlan } from "./runtime-integration-contract.js";
@@ -123,16 +124,29 @@ export async function inspectOwnedHomeAssets(host: InstallerHost, homeDirectory:
     if (error.code === "ENOENT") return [];
     throw error;
   });
+  // What an installation cut short left here is ours too, unless an installation is writing it now.
+  const abandoned = entries.some(isInstallLeftover) && (await lstatOrNull(releasesDirectory))?.isDirectory() === true
+    && !await installationRunning(homeDirectory);
   for (const entry of entries) {
     const releasePath = path.join(releasesDirectory, entry.name);
     const releaseManifestPath = path.join(releasePath, "release.json");
     const releaseManifestText = entry.isDirectory() ? await readTextOrNull(releaseManifestPath) : null;
     snapshotPaths.push(releaseManifestPath);
     const manifest = releaseManifestText == null ? null : parseOwnedJson(releaseManifestText);
-    if (entry.isDirectory() && isCurrentReleaseManifest(manifest)) ownedPaths.push(releasePath);
+    if (isInstallLeftover(entry) ? abandoned : entry.isDirectory() && isCurrentReleaseManifest(manifest)) ownedPaths.push(releasePath);
     else conflicts.push(readWorkbenchText("workbench.installer.error.removal-unowned", undefined, textArgs({ path: releasePath })));
   }
   return { ownedPaths, snapshotPaths, conflicts };
+}
+
+async function installationRunning(home: string): Promise<boolean> {
+  const directory = installerDirectory(home);
+  if (!(await lstatOrNull(directory))?.isDirectory()) return false;
+  try { acquireStorageOwner(directory).release(); return false; }
+  catch (error) {
+    if (error instanceof ActionError && error.code === "storage.owner.busy") return true;
+    throw error;
+  }
 }
 
 export function assetKind(target: string): MolisWorkUninstallChange["kind"] {

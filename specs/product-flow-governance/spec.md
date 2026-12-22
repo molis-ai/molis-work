@@ -168,7 +168,7 @@
 1. 右侧是工作区状态里的一栏：现在的右栏闭包状态（开关、当前页签、宽度，`molis:side-tab`、`molis:side-ratio`）并进 `molis-work-tab-workspace:<项目>` 的同一份状态，标签、组、撤销、恢复、返回走同一套操作。右侧的常驻插件视图不走「非首栏一个 iframe」那条会重载的路径，挪位不丢草稿。
 2. 「独看」是新的状态字段，不复用 `exclusive`（`exclusive` 是市场、设置这类覆盖层）。
 3. 项目首页不再是 `kind: "home"` 标签；从 Dock 最前面的「项目首页」进。去掉首页标签的那一片同时给出 Dock 入口，不让首页一时没有入口。
-4. 浏览器里存的标签布局换形状：形状或版本对不上的整份丢弃重建，不写兼容读取（阶段 1，[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)）；`molis:side-tab`、`molis:side-ratio` 和 `side-panel.ts` 回退读的 `molis:discussion-ratio` 都不再读写。「读不懂」只指形状或版本：布局里有本项目不再提供的插件时，不整份重建，那个插件的标签留着（§4.6.1 共用部分「异常时标签留着」）。
+4. 浏览器里存的标签布局换形状（2026-12-21 用户弹窗改定）：多出这一版不认识的字段，或可有可无的字段（钉住、分组、视图、折叠、分屏树）写得不对，只忽略那一处，标签、分屏和会话历史照留，下次保存时不再写它；每份布局都有的必需部分缺了或写错了，才丢弃重建，不写兼容读取（阶段 1，[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)）；`molis:side-tab`、`molis:side-ratio` 和 `side-panel.ts` 回退读的 `molis:discussion-ratio` 都不再读写。「写错」只指形状：布局里有本项目不再提供的插件时，不整份重建，那个插件的标签留着（§4.6.1 共用部分「异常时标签留着」）。
 5. 右栏对外的四个名字保持不变：`body[data-side-open]`、`--side-panel-width`、`molis:side-open`、`molis:side-browser-control`。A 轨文件（`apps/workbench/src/scripts/client/assistant-*.ts`）读它们，插件框架的 `browser/plugin-frame/child.ts`、`messages.ts` 把插件发的 `molis:side-open` 转给外壳，所以事件名和 detail 的形状都不变；要改名由 A 轨落，并同步插件框架。
 6. 「窗格按钮」指每条标签条上的「布局与分屏」按钮，移到标题栏最右端的「布局」。
 7. 后台任务图标上的数是没做完的任务数（在跑的加等你的）。
@@ -199,7 +199,7 @@
 | 4 合同 | 不改动作合同、Manifest 和 SDK；新增页面事件在发它、听它的那一片里登记 `dom-events.ts`（AGENTS.md：与发它的代码同一个改动；`scripts/gates/dom-events.mjs` 拦只登记没人用的条目），同一个 PR 跑 `pnpm api:update` 并提交快照 |
 | 5 放在哪个包 | `apps/workbench`；BL-912 在 `apps/local-host`；标本与共用样式在 `packages/design-system` 与组件板 |
 | 6 表与存储 | 不涉及库表；只有浏览器 `localStorage`／`sessionStorage` |
-| 7 兼容与迁移 | 不加：旧布局读不懂就丢弃重建（口径 4），写进 PR |
+| 7 兼容与迁移 | 不加：旧布局缺了必需部分就丢弃重建，多余字段忽略（口径 4），写进 PR |
 | 8 安全边界 | 不放宽：侧栏框架仍经 `/api/host/plugin-pages` 登记与撤销，页面关了授权就收回；分屏 iframe 的 `workbench-pane-*` 消息校验不动，碰到就同步 `tests/security-invariants-pane-messages.test.ts` |
 | 9 调用次数 | 切换标签、召回、收起右侧不重读已有内容、不重建常驻视图；主区的普通标签移到右侧（或移回）时视图会不会重建、状态靠谁恢复（插件自己的草稿与滚动位置，§4.6「内容提供方」）、移动一次发几个请求，在做它的那片 PR 里写明；每片 PR 写一次操作发几个请求 |
 | 10 升级与数据 | 升级后标签布局可能重建一次（口径 4），业务数据不受影响 |

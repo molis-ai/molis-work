@@ -41,6 +41,8 @@ import { parseWorkspaceFileSubjectId, resolveWorkspaceFileSubject } from "@molis
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { MATERIALS_PROVIDER_ID, materialsActions as materialsContract, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { MolisWorkLocalHost } from "../project-host.js";
+import { liveSessions } from "../sessions-actions.js";
+import { type ReadMaterial, SESSIONS_SURFACE_ID } from "./assistant-external-sessions.js";
 import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, bindActionClient, pinProvider, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema, type BoundActionClient, type EffectClass, type InferActionInput, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/services/memory";
 import { webEntryDoor, webEntryProvider, type WebEntryCall } from "../web-entry-actions.js";
@@ -396,7 +398,8 @@ export const assistantPanelActions = {
   send: panel("send", "local_write", "发送一条输入", ofPanel, async (entry, { body }, caller) => {
     checkSendRequest(body);
     const control = assistantPermissionCaller(caller, entry.page);
-    return of(entry).service.send(pageBody<AssistantSendInput>(body), { ...folderAccess(entry), ...entry.language(), project_ref: await pagePartition(entry),
+    const session_handoff = body.session_handoff === undefined ? undefined : await handedOver(entry, body, caller);
+    return of(entry).service.send(pageBody<AssistantSendInput>(body), { ...folderAccess(entry), ...(session_handoff ? { session_handoff } : {}), ...entry.language(), project_ref: await pagePartition(entry),
       beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent,
       ...(!body.written_by && body.reask === undefined && typeof body.text === "string" && typeof body.request_id === "string" ? { original_input: {
         input_id: body.request_id, text: body.text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID,
@@ -458,8 +461,9 @@ export const assistantPanelActions = {
     }),
   draft: panel("works.draft", "local_write", "保存输入草稿", ofWork,
     (entry, input) => {
-      const { draft, expected_draft_revision } = pageBody<{ draft: string; expected_draft_revision?: number }>(input.body);
-      return { work: of(entry).service.saveDraft(input.work_id, draft, expected_draft_revision) };
+      const { draft, expected_draft_revision, held } = pageBody<{ draft: string; expected_draft_revision?: number; held?: Parameters<AssistantService["changeHeldDrafts"]>[1] }>(input.body);
+      const { service } = of(entry);
+      return { work: held ? service.changeHeldDrafts(input.work_id, held) : service.saveDraft(input.work_id, draft, expected_draft_revision) };
     }, false, true),
   rename: panel("works.rename", "local_write", "改工作名", ofWork,
     async (entry, input) => ({ work: await of(entry).service.rename(input.work_id, String(input.body.title ?? "")) })),
@@ -568,7 +572,7 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   if (parts[0] !== "works" || !parts[1]) return undefined;
   const work_id = parts[1];
   if (parts.length === 3) {
-    const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, rename: a.rename, mode: a.mode, "take-back": a.takeBack, "ask-each-step": a.askEachStep,
+    const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, "held-draft": a.draft, rename: a.rename, mode: a.mode, "take-back": a.takeBack, "ask-each-step": a.askEachStep,
       results: a.results, handoff: a.handoff, "handoff-check": a.handoffCheck, handover: a.handover, recovery: a.recovery, archive: a.archive, answer: a.answer, "resume-answer": a.resumeAnswer, "question-draft": a.questionDraft }, parts[2]);
     return own && run(own.definition, { work_id, body });
   }
@@ -652,6 +656,25 @@ function checkPageScope(scope: unknown): void {
 }
 
 /** The Send HTTP input, before invoking its owner. */
+/** What the person handed over from an external session, for the one start that handoff waits for: the same request, the same receiver, a new work. */
+async function handedOver(entry: AssistantPageEntry, body: Record<string, unknown>, caller: ActionCallContext): Promise<ReadMaterial[]> {
+  if (entry.page) throw assistantErrors.scope("Only the workbench can start a session handoff", { key: "common.error.forbidden" });
+  const { session_handoff: named, executor, request_id, work_id } = body as Partial<AssistantSendInput>, sessions = liveSessions(entry.ports.homeDirectory);
+  if (!sessions || !named || typeof named !== "object" || typeof named.handoff_id !== "string" || typeof named.title !== "string" || typeof request_id !== "string" || work_id !== undefined) {
+    throw assistantErrors.invalid("Invalid session handoff", { key: "common.error.invalid" });
+  }
+  const brief = await sessions.service.handoffs.brief({ handoff_id: named.handoff_id, request_id, to: executor ?? { kind: "assistant" } }, caller);
+  // It goes on where the person started it, whichever page finds it waiting.
+  if ((brief.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== (entry.ports.projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID)) {
+    throw assistantErrors.scope("The session handoff belongs to another project", { key: "common.error.forbidden" });
+  }
+  const source = { surface: SESSIONS_SURFACE_ID, title: brief.title };
+  return [
+    ...(brief.carried.length ? [{ material_id: `handoff-${named.handoff_id}`, kind: "text" as const, title: named.title, text: brief.carried.map(item => `- ${item}`).join("\n"), explicit: true, source, handed_over: true as const }] : []),
+    ...(brief.conversation === null ? [] : [{ material_id: `session-${brief.session_key}`, kind: "text" as const, title: brief.title, text: brief.conversation, explicit: true, source, handed_over: true as const }]),
+  ];
+}
+
 function checkSendRequest(body: Record<string, unknown>): void {
         checkPageScope(body.scope);
         // A page marks the words it wrote itself ("page"); the marks of the Host's and the Assistant's own rounds are set in code and cannot be claimed from outside.

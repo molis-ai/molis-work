@@ -18,7 +18,7 @@ export function pagesHost(lifetime: ReturnType<typeof fakeLifetime>, overrides: 
   return {
     route: (path: string) => path, pluginRoute: (path: string) => `/api/plugins/${PAGES_PLUGIN_ID}${path}`, pluginId: PAGES_PLUGIN_ID,
     projectId: () => "project-pages", readRefusal: () => "", messages: { send() {}, listen: () => () => {} },
-    mountPluginClient: lifetime.mount, view: lifetime.view, ...overrides,
+    mountPluginClient: lifetime.mount, view: lifetime.view, confirmBox: async () => false, ...overrides,
   };
 }
 

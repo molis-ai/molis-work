@@ -289,7 +289,6 @@ const manifest = parsePluginManifest({
     initial: "empty",
     terminal: [],
   }],
-  capabilities: { provides: [] },
   artifacts: {
     produces: [{
       artifact_type_id: RESULT_TYPE,

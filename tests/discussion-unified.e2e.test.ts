@@ -114,6 +114,31 @@ test("Bottom composer flushes an immediate edit to the topic it left, preserving
   assert.equal(await page.evaluate("discussionDraft()"), "main draft");
 });
 
+test("Words typed at the bottom while the project's room is opening stay in the box", { timeout: 60_000 }, async t => {
+  const page = await discussion(t);
+  await returnToBottom(page);
+  // The page may open the room by itself as it loads: hold its answer from the first request on.
+  await page.command("Page.enable");
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const send = window.fetch;
+    window.room = Promise.withResolvers();
+    window.fetch = async (...args) => {
+      if (new URL(args[0].url ?? args[0], location.href).pathname.endsWith("/room")) { window.opening = true; await room.promise; }
+      return send(...args);
+    };
+  }` });
+  await page.command("Page.navigate", { url: await page.evaluate<string>("location.href") });
+  await page.wait("window.room && globalThis.molisWorkDiscussion && window.molisComposerProgram && document.readyState === 'complete'");
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: {} }))");
+  await page.wait(`window.opening && document.querySelector('[data-assistant-island]').dataset.receiver === 'discussion' && document.querySelector('${bottomInput}')?.checkVisibility()`);
+  await page.click(bottomInput);
+  await page.command("Input.insertText", { text: "typed early" });
+  await page.evaluate("room.resolve(), molisWorkDiscussion.ensureReady()");
+  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "typed early");
+  assert.equal(await page.evaluate(`document.activeElement === document.querySelector('${bottomInput}')`), true);
+});
+
 test("A confirmed send from the bottom cannot return as a hidden rail draft", { timeout: 60_000 }, async t => {
   const page = await discussion(t);
   await page.fill(railInput, "from the rail");

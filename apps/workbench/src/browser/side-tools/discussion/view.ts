@@ -379,6 +379,15 @@ export function createView(
         globalThis.t.text("workbench.discussion.topic-untitled")
       : globalThis.t.text("workbench.discussion.main-title");
 
+  const paintDraft = () => {
+    const dockInput = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
+    if (dockInput && dockInput.dataset.draftFor !== draftKey()) {
+      dockInput.value = readDraft().text;
+      dockInput.dataset.draftFor = draftKey();
+      dockInput.toggleAttribute("data-draft-kept", true);
+    }
+    paintSubjectChips(state, saveSubjects, paintAll);
+  };
   const paintAll = () => {
     const needsName = Boolean(state.booted && !state.member);
     for (const gate of document.querySelectorAll<HTMLElement>(
@@ -412,14 +421,8 @@ export function createView(
       document.querySelector<HTMLElement>("[data-discussion-dock-latest]"),
     );
     paintSourceAndQuote(state, "dock-");
-    const dockInput = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-    if (dockInput && dockInput.dataset.draftFor !== draftKey()) {
-      dockInput.value = readDraft().text;
-      dockInput.dataset.draftFor = draftKey();
-      dockInput.toggleAttribute("data-draft-kept", true);
-    }
+    paintDraft();
     paintStatusBars(state);
-    paintSubjectChips(state, saveSubjects, paintAll);
     const bottomContainer = document.querySelector<HTMLElement>("[data-discussion-bottom]"),
       bottomScroll = document.querySelector<HTMLElement>("[data-discussion-messages]");
     if (bottomContainer && bottomScroll)
@@ -437,6 +440,7 @@ export function createView(
   };
   return {
     paintAll,
+    paintDraft,
     paintTopics,
     visibleInSide,
     emitState,

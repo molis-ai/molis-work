@@ -65,7 +65,7 @@ export const pluginInstallActions = {
       skills: { type: "array", items: SKILL_INSTALL_PREVIEW_SCHEMA },
       skill_scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
       requires: { type: "array", items: { type: "object", required: ["capability_id", "optional", "reason", "satisfied"], properties: {
-        capability_id: text, optional: { type: "boolean" }, reason: text, satisfied: { type: "boolean" } } } },
+        capability_id: text, optional: { type: "boolean" }, reason: text, satisfied: { type: "boolean" }, provider: text } } },
       // An integration package's own services: where its requests with the person's account may go (S-95, C7).
       origins: { type: "array", items: { type: "object", required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
       auth_pins: { type: "array", items: { type: "object", required: ["title", "method", "addresses"], properties: { title: text, method: text,

@@ -2,7 +2,7 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
-  controlTokenMatches, hostErrors, localizeActionErrorResponse, readErrorWord, renewOnWebSessionUse,
+  controlTokenMatches, hostErrors, localizeActionErrorResponse, readErrorWord, receiveUpgrades, renewOnWebSessionUse,
   revokeWebSession, runWithLocale, trackHostListener, webPageToken, webRequestAuthenticated,
   WebSessions, webSurfaceSession, withWebSessionRequest,
 } from "@molis-ai/molis-work-host-base";
@@ -27,7 +27,7 @@ import { installHostUiText } from "./ui-text-provider.js";
 import { sendWebHealth } from "./web-control-token.js";
 import {
   authorizeLocalWebRequest, awaitWebServerShutdown, finalizeLocalMutation, parseLocalRequestUrl,
-  refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal,
+  refuseForeignRequest, refuseLocalWebRequest, sendLocalWebJson, sendLocalWebRefusal,
   shouldNotifySync, writeLocalJson,
 } from "./web-http.js";
 import { resolveWebLocale } from "./web-locale.js";
@@ -46,21 +46,18 @@ interface AccountEntryRenderer {
 const ACCOUNT_PAGE_CSP = "default-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com https://avatars.githubusercontent.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
 
 function bindSpaceSockets(server: http.Server, sessions: WebSessions, { surface, selection, attach, account }: Pick<SpaceContext, "surface" | "selection" | "attach" | "account">): void {
-  server.on("upgrade", (request, socket, head) => {
-    void (async () => {
-      try {
-        if (!requestHost(request)) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); socket.destroy(); return; }
-        const entry = await surface(selection(request));
-        sessions.bind(request, entry.token);
-        // The socket's own guard (webSocketAuthority) holds the account session open with the page session, never this entry.
-        renewOnWebSessionUse(request, connection => account.renew(request, connection));
-        const valid = attach(entry, request);
-        if (!valid() || entry.readOnly()) throw spaceChangedError();
-        entry.connections.set(socket, valid);
-        socket.once("close", () => entry.connections.delete(socket));
-        entry.server.handleUpgrade(request, socket, head);
-      } catch { socket.destroy(); }
-    })();
+  receiveUpgrades(server, async (request, socket, head) => {
+    const entry = await surface(selection(request));
+    // Gone while the account was settling: there is no `close` left to take it out of the space's connections again.
+    if (socket.destroyed) return true;
+    sessions.bind(request, entry.token);
+    // The socket's own guard (webSocketAuthority) holds the account session open with the page session, never this entry.
+    renewOnWebSessionUse(request, connection => account.renew(request, connection));
+    const valid = attach(entry, request);
+    if (!valid() || entry.readOnly()) throw spaceChangedError();
+    entry.connections.set(socket, valid);
+    socket.once("close", () => entry.connections.delete(socket));
+    return entry.server.handleUpgrade(request, socket, head);
   });
 }
 
@@ -184,6 +181,18 @@ async function handleSpaceTeamAndSpacesRoute(ctx: SpaceContext, selected: Select
   sendLocalWebJson(response, 200, { current: selected.space, spaces: personal ? [personal] : [] });
 }
 
+/**
+ * The desktop shell calls for itself too (Shelf hotkeys, the drop wheel, clipboard history, a page's files, onboarding uploads). It holds
+ * the installation's two owner-only credentials and no account's, so in the signed-in account's space a request that carries both of them
+ * carries that space's token from here on: what `account.connect` hands the same two credentials, in one step. One of them alone changes
+ * nothing, a request while a switch is being prepared is left to be refused, and every guard after this still judges the request.
+ */
+function admitDesktopShell(ctx: SpaceContext, selected: SelectedSpace, token: string, request: IncomingMessage): void {
+  if (selected.space.kind === "local" || ctx.account.preparing() || !ctx.native(request)
+    || !controlTokenMatches(ctx.rootToken, request.headers["x-molis-work-control-token"])) return;
+  request.headers["x-molis-work-control-token"] = token;
+}
+
 async function handleSpaceWebRequest(
   ctx: SpaceContext,
   options: WebServerOptions,
@@ -222,8 +231,9 @@ async function handleSpaceWebRequest(
   const installationProtocol = ctx.account.protocol.owns(request, url) || (url.pathname.startsWith("/api/account/") && request.headers["x-molis-account-login"] !== undefined);
   const installationEntry = request.method === "GET" && !!accountEntry && ctx.account.protocol.entry(url);
   const protocolToken = installationProtocol && request.headers["x-molis-work-page-session"] !== undefined ? ctx.rootToken : token;
-  (installationEntry || installationProtocol ? loginSessions : sessions).bind(request, installationEntry ? ctx.rootToken : protocolToken, response);
   const accountPath = installationProtocol || url.pathname.startsWith("/api/personal/") || url.pathname === "/account" || (callback && !unifiedCallback);
+  if (!accountPath) admitDesktopShell(ctx, selected, token, request);
+  (installationEntry || installationProtocol ? loginSessions : sessions).bind(request, installationEntry ? ctx.rootToken : protocolToken, response);
   const address = server.address();
   const origin = loopbackOrigin(address && typeof address === "object" ? address.port : DEFAULT_HOST_PORT);
   if (accountEntry?.asset(request, response, url)) return;

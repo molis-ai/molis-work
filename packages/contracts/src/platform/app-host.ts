@@ -112,7 +112,8 @@ export interface RuntimeProjectConnectionState {
   connection: MolisWorkRuntimeConnection | null;
   readonly explicit: boolean;
   observe(context: RuntimeWorkContext): "current" | "refresh_required";
-  clear(clearRefresh?: boolean): void;
+  /** Forgets the connection of this context's session; one held for another session stays. */
+  clear(context: RuntimeWorkContext, clearRefresh?: boolean): void;
   accept(connection: MolisWorkRuntimeConnection | null, context: RuntimeWorkContext): void;
 }
 

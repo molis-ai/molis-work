@@ -172,7 +172,7 @@ Skill 可以包含适用的确定步骤和脚本，但必须说明哪些是业�
 | ADH-14 | Pages「会议纪要整理」v2 不再自带确认步骤，写不写、要不要确认由宿主按动作定；评测里读到这个方法的轮次都建了页面 | `tests/assistant-methods.test.ts` 断言 v2 的摘要与第 5 步；§9.5 A3② 评测记录 |
 | ADH-15 | [人工] A3② 有真实模型前后对比，按手册 16.3 写进 §9.5，每条问题标为设计问题、模型能力或拿不准 | §9.5 A3② 记录本身 |
 | ADH-16 | ~~可写的一轮没有成功的改动就要结束时交给模型核对结尾~~：按[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) ⑤(4) 由 [62-4A](../post-anticorruption-roadmap/reference/batches/62.md#conversation-goal) 退役。一轮以模型自己的回复结束，不再另调一次模型核对，也不自动续做；要做到底的工作给对话定目标，由任务板和插件自己的检查判断 | `tests/assistant-business-gateway.test.ts`「a round ends with the model's own reply」；`tests/agent-conversation-state.test.ts` |
-| ADH-17 | 内部标识只认宿主这一轮给过模型的（工具名、能力标识、字段名、工具结果里的 id 与错误码），不按形状猜；子任务交回给派它的那项工作的报告不查标识 | `tests/internal-ids.test.ts`「only identifiers the Host handed the model」；`tests/assistant-delegation.test.ts`「a sub-task reports to the work that handed it over」（注释带编号） |
+| ADH-17 | 内部标识只认宿主自己发出的（工具名、这一轮给过模型的能力与提供方标识、平台错误码、宿主自己的工具回给模型的工作／记忆／建议 id），不按形状猜；能力、外部服务与文件返回的字段名和单号是本人的数据，代码块与行内代码原样不动；子任务交回给派它的那项工作的报告不查标识 | `tests/internal-ids.test.ts`「only identifiers the Host handed the model」；`tests/assistant-delegation.test.ts`「a sub-task reports to the work that handed it over」（注释带编号） |
 | ADH-18 | [人工] D1② 有真实模型前后对比和核对本身的单次评测，按手册 16.3 写进 §9.5，每条问题标为设计问题、模型能力或拿不准 | §9.5 D1② 记录本身 |
 | ADH-19 | [人工] Skill 章节讲清 metadata → 正文 → references/scripts/assets 的渐进披露，以及 description/when_to_use/applies_to 怎样帮助选择；示例不把整本手册塞进正文 | 场景 Skill 示例走读；对照 [skill-packs](../skill-packs/spec.md) |
 | ADH-20 | [人工] 手册给出“从一次真实过程生成 Skill”的做法：区分固定/可变/判断点、判断点做 approval gate、用已知答案回放、注册但不自动启用 | 开发者按正文生成一个 Skill 并回放 |

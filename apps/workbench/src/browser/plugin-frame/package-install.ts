@@ -32,6 +32,7 @@ const FAILURE_WORD = {
   "plugin.definition_conflict": "common.package-install.id-conflict",
   "plugin.id_namespace_conflict": "common.package-install.id-conflict",
   "plugin.upgrade_required": "workbench.installed.error.confirm-upgrade",
+  "plugin.capability_missing": "workbench.plugin-runtime.error.dependency-unavailable",
   "plugin.grant_denied": "common.package-install.permissions-refused",
   "host.package_install.preview_unknown": "common.package-install.preview-expired",
 } as const;

@@ -246,13 +246,11 @@ export interface PluginOutputsClient {
   /** Records a process item on the port (artifact-positioning A2); a 成果 reaches a port by `select`. */
   publish(input: PluginOutputPublishInput): ProcessItemResult;
   /** Expose an existing, owned fixed version without copying its content. */
-  select(input: { port: string; reference: ArtifactReference; expected_reference?: ArtifactReference | null }): ArtifactReference;
+  select(input: { port: string; reference: ArtifactReference }): ArtifactReference;
   /** Current output selection; null when absent or withdrawn. */
   reference(port: string): ArtifactReference | null;
   /** Withdraw the current version of one output with a user-safe reason. */
   invalidate(port: string, safe_reason: string): void;
-  /** Keep a published reference readable after the producing session ends. */
-  retain(reference: ArtifactReference): void;
   read(reference: ArtifactReference): ArtifactVersionRecord | ProcessItemRecord | null;
 }
 

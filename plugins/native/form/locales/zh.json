@@ -147,6 +147,7 @@
     "form.question.copy-of": "另一处的修改",
     "form.question.down": "下移",
     "form.question.remove": "删题",
+    "form.question.removed": "已删除「{title}」",
     "form.question.required": "必填",
     "form.question.title-placeholder": "题目",
     "form.question.title-required": "{title}（必填）",

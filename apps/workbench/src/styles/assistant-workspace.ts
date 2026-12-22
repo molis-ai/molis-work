@@ -159,14 +159,16 @@ html body.immersive-workbench[data-assistant-max] {
   & .talk-hello path.talk-trail { fill:none; stroke:color-mix(in srgb,var(--accent) 55%,transparent); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:3.4 5.3 }
   & .talk-greeting { margin:0; color:var(--ink); font-size:clamp(25px,2.2vw,31px); font-weight:570; line-height:1.35; overflow-wrap:anywhere }
   & .talk-offers { position:absolute; inset:calc(100% + 18px) 0 auto; display:flex; justify-content:center; gap:clamp(4px,1.3vw,20px) }
-  & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; min-height:34px; gap:7px; color:var(--muted); font-size:13px; font-weight:400 }
-  & .talk-offers > .mw-btn:hover { color:var(--ink) }
+  & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; min-height:34px; gap:7px; border:0; background:none; box-shadow:none; color:var(--muted); font-size:13px; font-weight:400 }
+  & .talk-offers > .mw-btn:hover { background:var(--nav-hover); color:var(--ink) }
   & .talk-offers .assistant-glyph-icon { display:grid; flex:none }
   & .talk-offers svg { width:15px; height:15px }
-  & .talk-offers > .mw-btn > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  & .talk-offers > .mw-btn > span:last-child { line-height:1.6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
   & :is(.talk-hello,.talk-offers,.talk-unsent)[hidden], & [data-assistant-island]:has(.mw-composer__files:not(:empty),.assistant-strip-chip:not(.is-optional)) > .talk-offers, &[data-assistant-start] [data-assistant-island]:has(.assistant-thread[data-posting]) > :is(.talk-hello,.talk-offers) { display:none }
   & .talk-unsent { position:absolute; inset:calc(100% + 8px) 0 auto; display:flex; justify-content:center; gap:0 4px; color:var(--ink-soft); font-size:13px; line-height:1.55 }
   &[data-assistant-start] .talk-unsent { top:calc(100% + 14px) }
+  /* Sent again: the old reason goes with the words. */
+  & [data-assistant-island]:has(.assistant-thread[data-posting]) > .talk-unsent { display:none }
   & .talk-unsent p { flex:0 1 auto; min-width:0; margin:0; padding-top:4px; text-align:center; overflow-wrap:anywhere }
   & .talk-unsent .mw-failure-actions { display:contents }
   & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent); background:none; box-shadow:none; font-size:13px; font-weight:500 }
@@ -224,7 +226,8 @@ html body.immersive-workbench[data-assistant-max] {
     & .talk-hello { bottom:calc(100% + 26px); gap:8px }
     & .talk-hello > svg { width:168px }
     & .talk-greeting { font-size:24px }
-    & .talk-offers > .mw-btn { padding-inline:5px; gap:5px; font-size:12.5px }
+    & .talk-offers { flex-wrap:wrap; gap:0 6px; top:calc(100% + 10px) }
+    & .talk-offers > .mw-btn { max-width:100%; padding-inline:7px; gap:5px; font-size:12.5px }
     & .talk-unsent { font-size:12px }
   }
   @media (max-width:374px) {

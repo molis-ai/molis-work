@@ -348,7 +348,7 @@ test("restoring a conversation preserves both kinds of pending material and requ
   await click(row(first) + " a");
   await waitFor(both);
   await archiveWork(page, first);
-  await click("[data-assistant-retract]");
+  await click(".assistant-workspace-tab");
   await click("[data-assistant-expand]");
   await click("[data-archives]");
   await waitFor("shown('.conversation-list>button')");
@@ -668,6 +668,20 @@ test("WLN-43: the column opens by itself only for a conversation that came with 
   await click("[data-assistant-expand]");
   await waitFor("shown('[data-assistant-retract]')");
   assert.equal(await evaluate("shown('.assistant-side')"), false, "their choice holds for this conversation");
+  // Reading back is left alone when more arrives, whichever side opens or closes.
+  const thread = "one('[data-assistant-thread]')";
+  const say = (more: string) => evaluate(`(() => { const round = sample.rounds.at(-1), text = "把访谈原话逐条核对一遍。\\n\\n".repeat(60) + ${JSON.stringify(more)};
+    round.turns = [round.turns[0], { turn_id: "long", kind: "assistant", text, html: text.split("\\n\\n").map(line => "<p>" + line + "</p>").join(""), sequence: 2 }]; snapshot(); })()`);
+  await say("第一段");
+  await waitFor(`${thread}.scrollHeight > ${thread}.clientHeight + 900`);
+  await evaluate(`${thread}.dispatchEvent(new WheelEvent("wheel", { deltaY: -100 })); ${thread}.scrollTop = 400`);
+  await waitFor(`${thread}.scrollTop === 400 && ${thread}.dataset.follow === "detached"`);
+  await say("第二段刚刚写完");
+  await waitFor(`${thread}.innerText.includes("第二段刚刚写完")`);
+  assert.equal(await evaluate(`${thread}.scrollTop`), 400, "a new reply does not pull the reader down");
+  await click("[data-directory-toggle]");
+  await waitFor(aligned);
+  assert.equal(await evaluate(`${thread}.scrollTop`), 400);
 });
 
 test("WLN-45: in the space page, maximizing and restoring leave the floating sheet, the draft and the focus as they were", { timeout: 90_000 }, async t => {

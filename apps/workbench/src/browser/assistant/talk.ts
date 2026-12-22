@@ -52,7 +52,7 @@ export function createTalk({ island, panel, workspace, session, display, signal,
     const before = island.previousElementSibling, rise = before instanceof HTMLElement && before.matches(".mw-composer-requirement") ? before.offsetHeight + 9 : 0;
     workspace.style.setProperty("--talk-h", `${island.offsetHeight}px`);
     workspace.style.setProperty("--talk-rise", `${rise}px`);
-    workspace.style.setProperty("--talk-note", `${unsent.hidden ? 0 : unsent.offsetHeight + 8}px`);
+    workspace.style.setProperty("--talk-note", `${unsent.offsetHeight ? unsent.offsetHeight + 8 : 0}px`);
     // The bar's own keys step back where the input needs their place. They return with the space or the floating sheet.
     const box = slot.getBoundingClientRect();
     for (const side of sides) side.toggleAttribute("data-talk-crowded", !start && [...side.children].some(key => {

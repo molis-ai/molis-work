@@ -1,6 +1,6 @@
 {
   "revision": "c48bcf6110689271a9989541b7cbcbfa112f96b8",
-  "generatedAt": "2026-12-22T08:20:13Z",
+  "generatedAt": "2026-12-22T08:25:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -7007,8 +7007,8 @@
       "batch": "125",
       "title": "月、季、年重复及日历与调度分工",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

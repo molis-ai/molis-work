@@ -13708,7 +13708,6 @@
     "workbench.code-package.problem.svg-missing": "宣言された SVG アイコンファイルが見つからないか空です。",
     "workbench.code-package.problem.svg-encoding": "SVG アイコンは有効な UTF-8 テキストである必要があります。",
     "workbench.code-package.problem.svg-invalid": "SVG アイコンが不正であるか、安全な図形が含まれていません（C-05）。",
-    "workbench.context-onboarding.text-model-missing": "資料を保存しました。設定でテキストモデルを接続してから、整理を続けてください。",
     "workbench.context-onboarding.adopted-source-header": "元のタイトル：{title}\n\n出典：{path} · バージョン {version}",
     "workbench.context-onboarding.adopted-source-link": "[{label}] [{title}]({link}) · {path} · バージョン {version}",
     "workbench.context-onboarding.scope.mailbox-fallback": "メールボックス",

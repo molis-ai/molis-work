@@ -303,7 +303,22 @@ export async function draftFromMaterials(
 /** What an adoption brings into the project: a session review's kept sessions, else every material the round read once. */
 export function adoptedReferences(journey: ContextJourney): ContextReference[] {
   if (journey.adoption?.blank) return [];
-  return journey.summary?.references ?? journey.sources.filter(source => source.selected).flatMap(source => (source.references ?? []).filter(ref => !ref.duplicate_of));
+  // External sessions whose reading was refused or stopped are kept for the person to see why; the round has no right to use them.
+  return journey.summary?.references ?? journey.sources.filter(source => source.selected && !(source.kind === "sessions" && source.failure))
+    .flatMap(source => (source.references ?? []).filter(ref => !ref.duplicate_of));
+}
+
+/**
+ * The project's external sessions as an adoption may still use them: a guard that asks again before each write, or none when the round has
+ * no session. When the project's AI may no longer read them, they stay out (their source says why) and the rest goes on.
+ */
+export async function verifyAdoptedSessions(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">): Promise<SessionReadGuard | undefined> {
+  if (journey.session_keys) return verifySessionReview(home, journey, ports);
+  const source = journey.sources.find(one => one.selected && one.kind === "sessions" && !one.failure);
+  const keys = [...new Set((source?.references ?? []).flatMap(ref => ref.session_key ?? []))];
+  if (!source || !keys.length || journey.adoption?.blank) return undefined;
+  try { return await authorizeSessions(await sessionClient(home, journey, ports, new AbortController().signal), keys, () => {}); }
+  catch (error) { source.failure = sessionReadRefusal(error) ?? contextFailure(error); return undefined; }
 }
 
 /**

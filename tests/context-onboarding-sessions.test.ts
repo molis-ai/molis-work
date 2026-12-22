@@ -1,5 +1,5 @@
-import { platformPromptBody } from "./fixtures/prompt-body.js";
-import { onboardingProposal } from "./fixtures/onboarding-model.js";
+import { givenToRound } from "./fixtures/arrangement.js";
+import { adoptedReferences } from "../apps/local-host/dist/context-onboarding-adopt.js";
 // Batch 35 item 1 (SRB-09, specs/sessions-rebuild/spec.md; contract design §7.4 and §12 row 16): onboarding brings existing work in AI
 // tools into a project. The round reads the sessions filed to an existing project as that project's AI, so the project's AI read permit
 // decides: off, the organizing does not run and says why, and only the person turns it on. What it reads becomes sourced material the
@@ -302,37 +302,26 @@ test("SRB-09 each filed session is one material: the person's words, the tool's 
   assert.match(read.files[1]!.bytes!.toString("utf8"), /这次只读到一部分/, "a partial read says so, never passes for the whole");
 });
 
-test("onboarding reads the last session page and rechecks its authority before sending anything", async t => {
+test("onboarding reads the last session page, and sessions whose authority changed are left out of what the round may use", async t => {
   const dir = await home(t), id = existingRound(dir);
   const sessions = Array.from({ length: EXTERNAL_SESSION_LIST_MAX + 1 }, (_, i) => ({
     key: "sess-" + i, title: "Work " + i, entries: [entry("1", "you", null, "Decision number " + i)],
   }));
-  const reads: string[] = [];
-  let lastChecks = 0, modelCalls = 0;
-  const client = sessionsClient(sessions, { reads, authorize(keys) {
-    if (keys.includes(sessions.at(-1)!.key) && ++lastChecks > 1) return "changed";
-    return "authorized";
-  } });
-  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => client,
-    model: async () => ({ completeText: async () => { modelCalls++; return onboardingProposal("App", "Review", ["S1"]); } }) });
-  const failed = await waitContextJourney(dir, id);
+  const reads: string[] = [], usable = async () => adoptedReferences(await waitContextJourney(dir, id)).map(ref => ref.session_key);
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient(sessions, { reads }) });
+  assert.deepEqual(await usable(), sessions.map(session => session.key));
   assert.deepEqual(reads, sessions.map(session => session.key));
-  assert.deepEqual(failed.sources.find(source => source.kind === "sessions")?.references?.map(ref => ref.session_key), reads);
-  assert.ok(lastChecks > 1);
-  assert.equal(failed.phase, "failed");
-  assert.equal(modelCalls, 0);
-  // On a cached retry even the first authorization must not combine pages from different scopes.
+  // Even the first authorization of a round read again must not combine pages from different scopes.
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog,
-    sessions: async () => sessionsClient(sessions, { reads, scope: keys => keys.includes(sessions.at(-1)!.key) ? "changed" : "permit-1" }),
-    model: async () => ({ completeText: async () => { modelCalls++; return onboardingProposal("App", "Review", ["S1"]); } }) });
-  assert.equal((await waitContextJourney(dir, id)).phase, "failed");
-  assert.equal(modelCalls, 0);
+    sessions: async () => sessionsClient(sessions, { reads, scope: keys => keys.includes(sessions.at(-1)!.key) ? "changed" : "permit-1" }) });
+  const changed = await waitContextJourney(dir, id);
+  assert.equal(changed.phase, "arranging", "the person can go on without them");
+  assert.ok(changed.sources[0]!.failure);
+  assert.deepEqual(adoptedReferences(changed), []);
   const checked = new Set<string>();
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog,
-    sessions: async () => sessionsClient(sessions, { reads, authorize(keys) { for (const key of keys) checked.add(key); return "restored"; } }),
-    model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) });
-  const review = await waitContextJourney(dir, id);
-  assert.equal(review.phase, "review", review.error ?? "");
+    sessions: async () => sessionsClient(sessions, { reads, authorize(keys) { for (const key of keys) checked.add(key); return "restored"; } }) });
+  assert.deepEqual(await usable(), sessions.map(session => session.key));
   assert.deepEqual([...checked], sessions.map(session => session.key));
   assert.equal(reads.length, sessions.length, "reuses the already staged sources after reauthorization");
 });
@@ -341,8 +330,7 @@ test("resuming a partial session read follows today's order and refreshes change
   const dir = await home(t), id = existingRound(dir);
   const session = (key: string, text: string): Session => ({ key, title: key, entries: [entry("1", "you", null, text)] });
   const first = session("sess-a", "First decision"), second = session("sess-b", "Old decision"), third = session("sess-c", "Last decision");
-  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([first, second, third]),
-    model: async () => ({ completeText: async () => { throw new Error("model unavailable"); } }) });
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([first, second, third]) });
   const failed = await waitContextJourney(dir, id);
   const kept = failed.sources.find(source => source.kind === "sessions")!.references!;
   // Persist the same checkpoint a stop after two documents leaves on disk.
@@ -353,10 +341,9 @@ test("resuming a partial session read follows today's order and refreshes change
     store.save(journey);
   });
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog,
-    sessions: async () => sessionsClient([third, session("sess-b", "Revised decision"), first]),
-    model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) });
+    sessions: async () => sessionsClient([third, session("sess-b", "Revised decision"), first]) });
   const review = await waitContextJourney(dir, id);
-  assert.equal(review.phase, "review", review.error ?? "");
+  assert.equal(review.phase, "arranging", review.error ?? "");
   const refs = review.sources.find(source => source.kind === "sessions")!.references!;
   assert.deepEqual(refs.map(ref => ref.session_key), ["sess-c", "sess-b", "sess-a"]);
   assert.notEqual(refs[1]!.original.sha256, kept[1]!.original.sha256);
@@ -391,13 +378,13 @@ for (const kind of ["files", "texts"]) test("reopening during a session write le
   }
 });
 
-test("a session held for a decision rejoins the same permission check after stripping", async t => {
+test("a session held for a decision joins the round once it is stripped, with a label of its own", async t => {
   const dir = await home(t), id = existingRound(dir);
   const held = { key: "sess-config", title: "Config", entries: [entry("1", "you", null, "Example settings\nAPI_KEY=[REDACTED]")] };
   const checked = new Set<string>();
   const ports = { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION, held], {
     authorize(keys) { for (const key of keys) checked.add(key); return "allowed"; },
-  }), model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) };
+  }) };
   startContextJourney(dir, id, ports);
   const initial = await waitContextJourney(dir, id);
   const material = initial.sources.find(source => source.kind === "sessions")?.held_secrets?.[0];
@@ -408,30 +395,28 @@ test("a session held for a decision rejoins the same permission check after stri
     beforeEffect: async () => {}, assertCurrent: () => {},
   });
   const resumed = await waitContextJourney(dir, id);
-  assert.equal(resumed.phase, "review", resumed.error ?? "");
-  assert.deepEqual([...checked], [DB_SESSION.key, held.key]);
-  assert.deepEqual(resumed.summary?.references.map(ref => [ref.session_key, ref.secret_mode]), [
-    [DB_SESSION.key, undefined], [held.key, "strip"],
+  assert.equal(resumed.phase, "arranging", resumed.error ?? "");
+  assert.deepEqual(adoptedReferences(resumed).map(ref => [ref.label, ref.session_key, ref.secret_mode]), [
+    ["S1", DB_SESSION.key, undefined], ["S2", held.key, "strip"],
   ]);
 });
 
 test("a history interruption preserves the first session and retries the complete current list", async t => {
   const dir = await home(t), id = existingRound(dir), reads: string[] = [];
   const sessions = ["a", "b", "c"].map(key => ({ key, title: key, entries: [entry("1", "you", null, "Decision " + key)] }));
-  const ports = { withCatalog: withMolisWorkProjectCatalog,
-    model: async () => ({ completeText: async () => onboardingProposal("App", "Review", ["S1"]) }) };
+  const ports = { withCatalog: withMolisWorkProjectCatalog };
   startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient(sessions, { reads, stopAfter: 1 }) });
   const failed = await waitContextJourney(dir, id);
-  assert.equal(failed.phase, "failed");
+  assert.deepEqual([failed.phase, adoptedReferences(failed)], ["arranging", []], "a session read before the interruption is kept but not used");
   assert.deepEqual(failed.sources.find(s => s.kind === "sessions")?.references?.map(r => r.session_key), ["a"]);
   startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient(sessions, { off: true }) });
   const stillOff = await waitContextJourney(dir, id);
-  assert.equal(stillOff.phase, "failed");
+  assert.deepEqual([stillOff.phase, adoptedReferences(stillOff)], ["arranging", []]);
   assert.deepEqual(stillOff.sources.find(s => s.kind === "sessions")?.references?.map(r => r.session_key), ["a"]);
   startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient(sessions) });
   const complete = await waitContextJourney(dir, id);
-  assert.equal(complete.phase, "review", complete.error ?? "");
-  assert.deepEqual(complete.summary?.references.map(ref => ref.session_key), ["a", "b", "c"]);
+  assert.equal(complete.phase, "arranging", complete.error ?? "");
+  assert.deepEqual(adoptedReferences(complete).map(ref => ref.session_key), ["a", "b", "c"]);
 });
 
 test("onboarding cancellation between session list pages stops before reading any history", async () => {
@@ -468,72 +453,41 @@ test("2026-12-10: a long message the round reads in parts goes into the material
   assert.equal(text.includes(said + "另一条"), false, "and it is not joined onto the first: it names a different whole entry");
 });
 
-test("SRB-09 with the project's AI read permit off, the sessions are not read, the organizing does not run, and the round says why", async t => {
+test("SRB-09 with the project's AI read permit off, the sessions are not read and their source says why", async t => {
   const dir = await home(t), id = existingRound(dir);
-  let modelCalls = 0;
   const refused = await readOnboardingSessions(sessionsClient([DB_SESSION], { off: true }));
   assert.ok("refused" in refused, "the reader answers why, and reads nothing");
   assert.deepEqual(refused.refused, { code: "sessions.project_ai_read_off", text_key: "workbench.context-onboarding.error.session-permit" });
-  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { off: true }),
-    model: async () => ({ completeText: async () => { modelCalls++; return onboardingProposal("x", "y", ["S1"]); } }) });
-  const failed = await waitContextJourney(dir, id);
-  assert.equal(failed.phase, "failed");
-  assert.deepEqual(failed.failure, { code: "sessions.project_ai_read_off", text_key: "workbench.context-onboarding.error.session-permit" });
-  assert.equal(failed.sources.find(source => source.kind === "sessions")?.references, undefined);
-  assert.equal(modelCalls, 0, "nothing reached the model");
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { off: true }) });
+  const refusedRound = await waitContextJourney(dir, id), source = refusedRound.sources.find(source => source.kind === "sessions");
+  assert.equal(refusedRound.phase, "arranging");
+  assert.deepEqual(source?.failure, { code: "sessions.project_ai_read_off", text_key: "workbench.context-onboarding.error.session-permit" });
+  assert.equal(source?.references, undefined);
 });
 
 test("SRB-09 a new project's round leaves the sessions for the step after the project exists", async t => {
   const dir = await home(t), id = randomUUID();
   withContextJourneys(dir, store => store.create(id));
   selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true }, { kind: "browser", selected: true, text: "The launch is on October 8." }] });
-  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => { throw new Error("must not read sessions before the project exists"); },
-    model: async () => ({ completeText: async () => onboardingProposal("Launch", "October 8", ["S1"]) }) });
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => { throw new Error("must not read sessions before the project exists"); } });
   const round = await waitContextJourney(dir, id);
-  assert.equal(round.phase, "review", round.error ?? "");
+  assert.equal(round.phase, "arranging", round.error ?? "");
   const sessions = round.sources.find(source => source.kind === "sessions")!;
   assert.equal(sessions.selected, true, "still chosen, for the next step");
   assert.equal(sessions.references, undefined);
   assert.equal(sessions.error, undefined);
 });
 
-test("SRB-09 a failed organizing keeps the sessions read, a retry reads none of them again, and the result cites them and can be corrected", async t => {
-  const dir = await home(t), id = existingRound(dir), prompts: string[] = [];
-  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION]),
-    model: async () => ({ completeText: async () => { throw new Error("model unavailable"); } }) });
-  const failed = await waitContextJourney(dir, id);
-  assert.equal(failed.phase, "failed");
-  const kept = failed.sources.find(source => source.kind === "sessions")!.references!;
-  assert.equal(kept.length, 1, "what was read stays");
-  assert.equal(kept[0]!.session_key, "sess-db");
-  assert.equal(kept[0]!.title, "Pick the database");
-  const reads: string[] = [];
-  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { reads }),
-    model: async () => ({ completeText: async (input: PromptCall) => { prompts.push(`${input.prompt_id}\n${input.data}`); return onboardingProposal("App", "## 决定\n用 Postgres（2026-09-01）\n## 未完成\n登录页", ["S1"]); } }) });
-  const review = await waitContextJourney(dir, id);
-  assert.deepEqual(reads, [], "reauthorizing cached materials does not read original history again");
-  assert.equal(review.phase, "review", review.error ?? "");
-  assert.deepEqual(review.summary!.references.map(reference => [reference.label, reference.title, reference.used_in_summary]), [["S1", "Pick the database", true]]);
-  assert.ok(prompts.every(prompt => /^onboarding\.(?:notes|proposal)\n/.test(prompt)), "each call names one of onboarding's own prompts");
-  assert.match(platformPromptBody("onboarding.notes"), /decisions already made/u, "the organizer is told to keep decisions and results with when they happened");
-  assert.match(prompts.join("\n"), /Let's use Postgres, not SQLite\./);
-  updateContextDraft(dir, id, { title: "App", body: "## 决定\n用 Postgres，不用 SQLite（2026-09-01）[S1]" });
-  assert.match(readContextJourney(dir, id).summary!.body, /不用 SQLite/, "the person corrects the result before it is kept");
-});
-
 test("B35-R2 revoking during a history page keeps the earlier page and allows a different source to be organized", async t => {
   const dir = await home(t), id = existingRound(dir);
   selectContextSources(dir, id, { sources: [{ kind: "sessions", selected: true }, { kind: "browser", selected: true, text: "April launch" }] });
-  const reads: string[] = [], prompts: string[] = [];
-  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { reads, stopAfter: 1 }),
-    model: async () => ({ completeText: async (input: PromptCall) => { prompts.push(input.data); return onboardingProposal("Calendar", "April", ["S1"]); } }) });
+  const reads: string[] = [];
+  startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { reads, stopAfter: 1 }) });
   const review = await waitContextJourney(dir, id);
-  assert.equal(review.phase, "review", review.error ?? "");
+  assert.equal(review.phase, "arranging", review.error ?? "");
   assert.equal(review.sources.find(source => source.kind === "sessions")?.references?.length, 1);
   assert.deepEqual(review.sources.find(source => source.kind === "sessions")?.failure, { code: "sessions.scope_changed", text_key: "workbench.context-onboarding.error.session-changed" });
-  assert.match(prompts.join("\n"), /April launch/);
-  assert.doesNotMatch(prompts.join("\n"), /Postgres|Login/);
-  assert.deepEqual(review.summary?.references.map(ref => ref.session_key), [undefined]);
+  assert.deepEqual(adoptedReferences(review).map(ref => ref.session_key), [undefined]);
 });
 
 /** The person's actions in an existing project, as the onboarding route gives them (Pages and Artifacts by their own grants). */
@@ -561,27 +515,23 @@ function projectPorts(dir: string, hosts: MolisWorkLocalHost[]) {
   };
 }
 
-test("SRB-09 B35-R3 adopting the same session and summary again reuses the original page, the summary and the fixed artifacts", { timeout: 180_000 }, async t => {
+test("SRB-09 B35-R3 adopting the same session again reuses its page and its fixed artifact, and only while the project's AI may read it", { timeout: 180_000 }, async t => {
   const hosts: MolisWorkLocalHost[] = [], dir = await home(t, hosts);
   const project = await withMolisWorkProjectCatalog({ homeDirectory: dir }, catalog => catalog.createProject({ display_name: "App", actor_id: LOCAL_PERSON_ACTOR_ID }));
-  const ports = { ...projectPorts(dir, hosts), model: async () => ({ completeText: async () => onboardingProposal("App", "## 决定\n用 Postgres（2026-09-01）", ["S1"]) }) };
-  const round = async (session: Session, body = "## 决定\n用 Postgres（2026-09-01）[S1]") => {
+  const ports = { ...projectPorts(dir, hosts) };
+  const round = async (session: Session, adopting: { off?: boolean } = {}) => {
     const id = existingRound(dir, project.project_id);
     startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient([session]) });
-    assert.equal((await waitContextJourney(dir, id)).phase, "review");
+    assert.equal((await waitContextJourney(dir, id)).phase, "arranging");
     await assert.rejects(adoptContextJourney(dir, id, { title: "App", blank: true }, ports), { code: "onboarding.context.invalid", text_key: "common.error.invalid" }, "no blank start in an existing project");
-    const done = await adoptContextJourney(dir, id, { title: "App 的背景", body }, ports);
+    const done = await adoptContextJourney(dir, id, { adoption_id: "scene" }, { ...ports, adopted: async () => ({ project_id: project.project_id, title: "App" }), sessions: async () => sessionsClient([session], adopting) });
     assert.equal(done.phase, "complete", done.error ?? "");
-    return { ref: done.summary!.references[0]!, summary_open: done.summary_open, artifacts: done.artifact_references };
+    return { ref: done.sources[0]!.references![0]!, artifacts: done.artifact_references ?? [], failure: done.sources[0]!.failure?.code };
   };
   const first = await round(DB_SESSION), again = await round(DB_SESSION);
   const projects = await ports.withCatalog({ homeDirectory: dir }, catalog => catalog.listProjects().map(one => one.project_id));
   assert.deepEqual(projects, [project.project_id], "the round made no project");
-  assert.deepEqual(again, first, "both journeys point to the original source and summary records");
-  const edited = await round(DB_SESSION, "人工修订的决定 [S1]");
-  assert.deepEqual(edited.ref.artifact, first.ref.artifact);
-  assert.deepEqual(edited.ref.parts, first.ref.parts);
-  assert.notDeepEqual(edited.summary_open, first.summary_open, "a new accepted text is a separate summary");
+  assert.deepEqual(again, first, "both journeys point to the original source records");
   const grown = await round({ ...DB_SESSION, entries: [...DB_SESSION.entries, entry("5", "tool", "2026-09-03T08:00:00.000Z", "Login page done.")] });
   assert.notEqual(grown.ref.artifact!.version_uuid, first.ref.artifact!.version_uuid);
   const actions = await ports.actions(dir, project.project_id);
@@ -589,7 +539,8 @@ test("SRB-09 B35-R3 adopting the same session and summary again reuses the origi
   const next = (await actions.invoke(artifactsActions.read, { reference: grown.ref.artifact! })).selected!;
   assert.equal(next.artifact_id, original.artifact_id, "a session that went on is a newer version of its one material");
   assert.equal(next.version, original.version + 1);
-  assert.notDeepEqual(grown.summary_open, first.summary_open, "a new source version is a separate summary");
+  const closed = await round({ ...followUp, key: "sess-closed" }, { off: true });
+  assert.deepEqual([closed.ref.adopted, closed.artifacts, closed.failure], [undefined, [], "sessions.project_ai_read_off"], "read earlier, but closed to the project's AI before it was adopted");
 });
 
 test("SRB-21: only reviewed items and their sources reach documents; a lost receipt, restart and onboarding reuse the same results", { timeout: 120_000 }, async t => {
@@ -656,13 +607,12 @@ test("SRB-21: only reviewed items and their sources reach documents; a lost rece
   assert.deepEqual(recovered.summary!.references.map(ref => ref.session_key), [workSession.key]);
   assert.deepEqual(withContextJourneys(dir, store => store.sessionJourneys(project_id)).saved, { id });
   const again = existingRound(dir, project_id);
-  startContextJourney(dir, again, { ...restarted, sessions: async () => sessionsClient([workSession]),
-    model: async () => ({ completeText: async () => onboardingProposal("App", recovered.summary!.body, ["S1"]) }) });
-  assert.equal((await waitContextJourney(dir, again)).phase, "review");
-  const imported = await adoptContextJourney(dir, again, { title: "App", body: recovered.summary!.body }, restarted);
+  startContextJourney(dir, again, { ...restarted, sessions: async () => sessionsClient([workSession]) });
+  assert.equal((await waitContextJourney(dir, again)).phase, "arranging");
+  const landed = { ...restarted, sessions: async () => sessionsClient([workSession, followUp], { project: project_id }), adopted: async () => ({ project_id, title: "App" }) };
+  const imported = await adoptContextJourney(dir, again, { adoption_id: "scene" }, landed);
   assert.equal(imported.phase, "complete", imported.error ?? "");
-  assert.deepEqual(imported.summary_open, recovered.summary_open);
-  assert.deepEqual(imported.artifact_references, recovered.artifact_references);
+  assert.deepEqual(imported.artifact_references, recovered.artifact_references!.slice(0, 1), "the same source, with no second copy");
   const pages = openPagesStore(dir, project_id);
   try {
     assert.equal(pages.list().length, 2, "one source and the reviewed summary");
@@ -695,13 +645,11 @@ test("SRB-21: only reviewed items and their sources reach documents; a lost rece
   assert.deepEqual(fromSingle.summary_open, fromPair.summary_open);
   assert.deepEqual(fromSingle.artifact_references, fromPair.artifact_references);
   const ordinary = existingRound(dir, project_id);
-  startContextJourney(dir, ordinary, { ...restarted, sessions: async () => sessionsClient([followUp]),
-    model: async () => ({ completeText: async () => onboardingProposal(secondTitle, fromSingle.summary!.body, ["S1"]) }) });
-  assert.equal((await waitContextJourney(dir, ordinary)).phase, "review");
-  const againFromOnboarding = await adoptContextJourney(dir, ordinary, { title: secondTitle, body: fromSingle.summary!.body }, restarted);
+  startContextJourney(dir, ordinary, { ...restarted, sessions: async () => sessionsClient([followUp]) });
+  assert.equal((await waitContextJourney(dir, ordinary)).phase, "arranging");
+  const againFromOnboarding = await adoptContextJourney(dir, ordinary, { adoption_id: "scene" }, landed);
   assert.equal(againFromOnboarding.phase, "complete", againFromOnboarding.error ?? "");
-  assert.deepEqual(againFromOnboarding.summary_open, fromPair.summary_open);
-  assert.deepEqual(againFromOnboarding.artifact_references, fromPair.artifact_references);
+  assert.deepEqual(againFromOnboarding.artifact_references, fromPair.artifact_references!.slice(0, 1));
   const finalPages = openPagesStore(dir, project_id);
   try { assert.equal(finalPages.list().length, 4, "both reviewed summaries and each source exist once"); }
   finally { finalPages.close(); }
@@ -789,26 +737,22 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   await api(prefix, { id: betaId, project_id: beta.project_id });
   await api(`${prefix}/${id}/selection`, { sources: [{ kind: "sessions", selected: true }] });
   await api(`${prefix}/${id}/start`, {});
-  const timeout = setTimeout(() => entered.resolve(), 20_000);
-  await entered.promise;
-  clearTimeout(timeout);
-  assert.ok(model.bodies.some(body => body.includes(marker)), "the permitted round actually dispatched the material through Prologue");
+  const read = await waitContextJourney(env.home, id);
+  assert.equal(read.phase, "arranging", read.error ?? "");
+  assert.equal(model.requests.length, 0, "reading the sessions calls no model");
+  // What the round's conversation can be given follows the permit as it is now, never as it was when the session was read.
+  const given = async () => (await givenToRound(env.host, env.home, id, alpha.project_id)).join("\n");
+  assert.match(await given(), new RegExp(marker));
   await api(permit, { allowed: false });
-  await api(permit, { allowed: true });
-  release.resolve();
-  const refused = await waitContextJourney(env.home, id);
-  assert.equal(refused.phase, "failed");
-  assert.equal(refused.summary, null);
-  assert.equal(refused.drafts, undefined);
-  const [kept] = refused.sources.find(source => source.kind === "sessions")!.references!;
+  assert.doesNotMatch(await given(), new RegExp(marker));
+  const [kept] = read.sources.find(source => source.kind === "sessions")!.references!;
   const original = await api<{ text: string }>(`${prefix}/${id}/text/${kept!.text.sha256}`);
-  assert.match(original.text, /B35 real fixture conversation/);
+  assert.match(original.text, /B35 real fixture conversation/, "the person still sees what was read");
   assert.equal((await api(`${prefix}/${betaId}`)).phase, "selecting");
-  const calls = model.requests.length;
-  await api(permit, { allowed: false });
   await api(`${prefix}/${id}/start`, {});
-  assert.equal((await waitContextJourney(env.home, id)).phase, "failed");
-  assert.equal(model.requests.length, calls, "the retry cannot send cached raw history while permission is off");
+  const closed = await waitContextJourney(env.home, id);
+  assert.ok(closed.sources[0]!.failure, "read again while the permit is off, the source says why");
+  assert.deepEqual(adoptedReferences(closed), []);
 
   // SRB-20/21: same real owner and provider, now using the workbench HTTP contract. A resumed draft is a new publication.
   await api(permit, { allowed: true });
@@ -885,6 +829,7 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   const authorize = (order: string[], versions: number[]) => ai.invoke(sessionsActions.historyAuthorize, {
     session_keys: order, expected: { ...expected, attribution_revisions: versions },
   });
+  const calls = model.requests.length;
   const accepted = await authorize(keys, expected.attribution_revisions);
   const reversed = [...expected.attribution_revisions].reverse();
   await assert.rejects(authorize(keys, reversed), { code: "sessions.scope_changed" });

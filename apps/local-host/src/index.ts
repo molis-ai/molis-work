@@ -345,7 +345,7 @@ export { createAnySearchTransport } from "./anysearch-transport.js";
 export { CONNECTORS_BASELINE } from "./connectors/store.js";
 export { CONTEXT_ONBOARDING_HOME_TABLES, withContextJourneys } from "./context-onboarding-store.js";
 // An onboarding round run with the caller's own ports (a stub model), for checking the page while it organizes.
-export { adoptContextJourney, readContextJourney, selectContextSources, startContextJourney, updateContextDraft, waitContextJourney } from "./context-onboarding-service.js";
+export { adoptContextJourney, type ContextOnboardingPorts, readContextJourney, selectContextSources, startContextJourney, updateContextDraft, waitContextJourney } from "./context-onboarding-service.js";
 // Test fixtures for SRB-09 and the Sessions permission boundary.
 export { readOnboardingSessions, sessionKeyOf } from "./context-onboarding-sources.js";
 export { bindLocalWebActions, bindLocalWebProjectAiActions } from "./local-web-actions.js";

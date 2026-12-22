@@ -21,7 +21,7 @@ import {
   mergeSourceIncrementally, prepareHeldSecretDecision, stageHeldSecretDecision,
 } from "./context-onboarding-documents.js";
 import {
-  adoptedReferences, bindSessionSelection, draftFromMaterials, draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts, readContextMaterials, verifySessionReview,
+  adoptedReferences, bindSessionSelection, verifyAdoptedSessions, draftFromMaterials, draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts, readContextMaterials, verifySessionReview,
   type SessionReadGuard,
 } from "./context-onboarding-adopt.js";
 import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
@@ -482,6 +482,8 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   if (journey.session_keys && !journey.adoption && journey.documents_taker && chosen?.plugin_id !== journey.documents_taker) {
     throw contextOnboardingErrors.invalid("Document plugin selection changed", { key: "common.error.invalid" });
   }
+  // Whether the sessions may still be used decides what there is to bring; the person's review of chosen sessions is checked as it is written.
+  if (!journey.session_keys && input.blank !== true) await verifyAdoptedSessions(home, journey, ports);
   // A round that read nothing keeps no documents, so it needs no plugin for them.
   const keepsDocuments = !!journey.summary || (input.blank !== true && adoptedReferences(journey).length > 0);
   if (!documents && keepsDocuments) throw contextOnboardingErrors.invalid((ports.takers?.("documents").length ?? 0) > 1 ? "Document plugin selection required" : "No document plugin available", { key: "common.error.invalid" });
@@ -504,7 +506,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   // import, kept apart from work done in the project later. The scope ends with the adoption.
   const job = withObservationSource("imported", () => Promise.resolve().then(async () => {
     try {
-      const guard = journey.session_keys ? await verifySessionReview(home, journey, ports) : undefined;
+      const guard = await verifyAdoptedSessions(home, journey, ports);
       // A round for an existing project makes no project and leaves its folders and description as they are; the summary still goes to
       // the documents taker this round uses, as a new project's does, so it is added when the project does not have it (adding it twice
       // changes nothing).
@@ -572,8 +574,7 @@ export function updateContextDraft(home: string, id: string, input: Record<strin
   const journey = loadContextJourney(home, id);
   if (journey.phase !== "review" || !journey.summary || journey.adoption) throw contextOnboardingErrors.invalid("Summary is not editable", { key: "common.error.invalid" });
   if (typeof input.title !== "string" || typeof input.body !== "string") throw contextOnboardingErrors.invalid("Invalid summary fields", { key: "common.error.invalid" });
-  if (journey.session_keys) editSessionReview(journey, input, false);
-  else { journey.summary.title = input.title; journey.summary.body = input.body; }
+  editSessionReview(journey, input, false);
   return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
 }
 

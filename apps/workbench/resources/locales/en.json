@@ -14769,7 +14769,6 @@
     "workbench.code-package.problem.svg-missing": "The declared SVG icon file is missing or empty.",
     "workbench.code-package.problem.svg-encoding": "The SVG icon must be valid UTF-8 text.",
     "workbench.code-package.problem.svg-invalid": "The SVG icon is invalid or contains no safe vector shapes (C-05).",
-    "workbench.context-onboarding.text-model-missing": "Materials saved. Connect a text model in Settings, then return to continue organizing.",
     "workbench.context-onboarding.adopted-source-header": "Original title: {title}\n\nSource: {path} · Version {version}",
     "workbench.context-onboarding.adopted-source-link": "[{label}] [{title}]({link}) · {path} · Version {version}",
     "workbench.context-onboarding.scope.mailbox-fallback": "Mailbox",

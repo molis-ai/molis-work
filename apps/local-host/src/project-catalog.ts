@@ -1,3 +1,4 @@
+import { exists } from "@molis-ai/molis-work-host-base";
 import { promises as fs, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -20,7 +21,6 @@ import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog, preflightP
 import { createModelSecretPort } from "./configured-models.js";
 import { storedDirectoryAccess } from "./directory-access.js";
 import { homeProjectPlugins, installedProjectPlugins, pluginChanged } from "./effective-plugin-manifests.js";
-import { exists } from "./directory-access.js";
 import { acquireHomeOwner } from "./home-storage-lifetime.js";
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
 import { ManagedProjectFiles } from "./managed-project-deletion.js";

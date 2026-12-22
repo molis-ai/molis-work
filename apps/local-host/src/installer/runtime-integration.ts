@@ -9,10 +9,9 @@ import { absoluteSearchPath } from "@molis-ai/molis-work-contracts/platform/loca
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { readVersionedFile } from "@molis-ai/molis-work-storage";
-import { readTextOrNull, statOrNull } from "../directory-access.js";
 import { hasMcpClientCredential } from "../mcp-client-credentials.js";
 import { resolveConfiguredHome } from "../product-home.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, readTextOrNull, statOrNull } from "@molis-ai/molis-work-host-base";
 import { anyPathExists, canExecute, digest, installerErrors, isInside, writeAtomic, type InstallerFailure } from "./errors.js";
 import { readInstalledRelease } from "./home-contract.js";
 import { adapterFor, runtimeAdapters } from "./runtime-config-adapters.js";

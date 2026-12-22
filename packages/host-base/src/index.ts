@@ -1,3 +1,5 @@
+export * from "./external-tool-path.js";
+export * from "./file-state.js";
 export * from "./host-log.js";
 export * from "./host-errors.js";
 export * from "./host-endpoints.js";

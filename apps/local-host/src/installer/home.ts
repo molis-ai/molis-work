@@ -5,10 +5,9 @@ import { cliText } from "../cli-protocol.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, homeSqlitePath, type StorageOwner } from "@molis-ai/molis-work-storage";
-import { lstatOrNull } from "../directory-access.js";
 import { prepareMemoryForInstall } from "../memory/memory-plugin-scene.js";
 import { resolveConfiguredHome } from "../product-home.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, lstatOrNull } from "@molis-ai/molis-work-host-base";
 import { installerErrors } from "./errors.js";
 import {
   ensureDirectory,

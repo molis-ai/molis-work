@@ -133,7 +133,6 @@ export {
 export { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_LIST, PREINSTALLED_PACKAGES, preinstalledIcons } from "./preinstalled-packages.js";
 export { ensurePreinstalled, preinstallPlan } from "./preinstall-reconcile.js";
 export { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
-export { exists } from "./directory-access.js";
 export type { CreateMolisWorkProjectInput } from "./catalog-lookup.js";
 
 export { CATALOG_BASELINE, initializeCatalog, assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";

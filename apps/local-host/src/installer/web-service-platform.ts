@@ -10,10 +10,9 @@ import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/lo
 import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { escapeHtml, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { actionGatewayHomeId } from "../action-gateway.js";
-import { readTextOrNull } from "../directory-access.js";
 import { HOST_PORT_SPAN, readHostEndpoint, selectAvailableHostPort } from "../host-endpoint.js";
 import { resolveConfiguredHome } from "../product-home.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, readTextOrNull } from "@molis-ai/molis-work-host-base";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "../web-control-token.js";
 import { digest, installerErrors, unboundConfirmation, type ConfirmationAuthority } from "./errors.js";
 

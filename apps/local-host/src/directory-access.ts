@@ -1,8 +1,7 @@
-import { promises as fs, realpathSync, type Stats } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { promises as fs, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { DirectoryAccess } from "@molis-ai/molis-work-contracts/modules/projects";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ExternalToolPath } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { PermissionCaller, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -86,29 +85,6 @@ export function folderBusyNotice(home: string, directory: string): PluginFolderB
   return null;
 }
 
-function missingOrThrow(error: NodeJS.ErrnoException): null {
-  if (error.code === "ENOENT") return null;
-  throw error;
-}
-
-export function readTextOrNull(filePath: string): Promise<string | null> {
-  return fs.readFile(filePath, "utf8").catch(missingOrThrow);
-}
-
-/** Inspect the named entry, including a dangling symbolic link. */
-export function lstatOrNull(filePath: string): Promise<Stats | null> {
-  return fs.lstat(filePath).catch(missingOrThrow);
-}
-
-/** Follow symbolic links to their targets. */
-export function statOrNull(filePath: string): Promise<Stats | null> {
-  return fs.stat(filePath).catch(missingOrThrow);
-}
-
-export async function exists(filePath: string): Promise<boolean> {
-  return (await statOrNull(filePath)) !== null;
-}
-
 /**
  * What a path takes: a file's size, a link's own size (it is never followed), or everything in a folder apart from the paths in `except`.
  * Something that is not there, or goes while it is measured, takes nothing; anything else that cannot be read throws. One entry is looked at
@@ -129,14 +105,6 @@ export async function bytesIn(targetPath: string, options: { readonly signal?: A
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
     throw error;
   }
-}
-
-/** A register path on this machine. An environment value counts only when it is absolute. */
-export function externalToolPath(target: ExternalToolPath, home: string, env: NodeJS.ProcessEnv): string {
-  const override = target.env === undefined ? undefined : env[target.env];
-  if (override && isAbsolute(override)) return resolve(override);
-  const configHome = env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME) ? resolve(env.XDG_CONFIG_HOME) : join(home, ".config");
-  return join(target.base === "home" ? home : configHome, ...target.segments);
 }
 
 // One Host process may use separate SQLite connections for UI and sync; the guard is bound to the actual Home.

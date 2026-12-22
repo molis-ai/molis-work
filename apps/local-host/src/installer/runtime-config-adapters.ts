@@ -4,8 +4,7 @@ import { RUNTIME_DISPLAY_NAMES, SUPPORTED_RUNTIME_IDS } from "@molis-ai/molis-wo
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { externalToolPath } from "../directory-access.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, externalToolPath } from "@molis-ai/molis-work-host-base";
 import { digest, installerErrors } from "./errors.js";
 import type { ConfigInspection, DesiredConnection, RuntimeAdapter, SupportedRuntimeId } from "./runtime-integration-contract.js";
 

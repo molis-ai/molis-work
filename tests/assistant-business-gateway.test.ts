@@ -2185,7 +2185,7 @@ test("a referenced original can be read by kind using this round's exact readers
   const blocked = { ...reader("blocked"), availability: { available: false, reason: "not-installed" } } as ActionView;
   const hidden = { ...reader("hidden"), action: { ...definition.action, audiences: ["workflow"] } } as ActionView;
   const other = { ...reader("similar"), action: { ...count.action, subject_kinds: ["note"] } };
-  const { offered } = agentActions([blocked, hidden, other, reader("one"), reader("two"), reader("past-budget")], 3);
+  const { offered } = agentActions([blocked, hidden, other, reader("one"), reader("two")]);
   assert.deepEqual(JSON.parse(subjectReaderDirectory(offered)!), ["one", "two"].map(provider_id =>
     ({ kinds: ["note"], provider_id, capability_id: definition.capability_id })));
   assert.equal(subjectReaderDirectory([other]), undefined);

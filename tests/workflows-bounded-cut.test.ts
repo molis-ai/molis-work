@@ -5,7 +5,8 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createWorkflowsActionHandlers, ownWorkflowsStores, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createWorkflowsActionHandlers, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 // Workflows cuts two texts that are not a person's words kept as theirs: an action field's label and an action's error. Each can come in as a whole document; a cut spreads only the first 2N UTF-16
@@ -63,7 +64,7 @@ async function setup(options: { properties?: Record<string, unknown>; rule?: boo
     action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"],
       input_schema: { type: "object", properties: options.properties ?? { title: { type: "string" }, note: { type: "string" } }, required: options.properties ? [] : ["title"] } } };
   const ports: WorkflowsActionPorts = {
-    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => noWorkflowModel,
+    ...ownPartitionStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => noWorkflowModel,
     actions: () => ({
       discover: async () => options.rule === false ? [ticket] : [judgment, ticket],
       check: async () => {},

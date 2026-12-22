@@ -2,7 +2,7 @@ import type { Runtime, ToolRunner } from "@prologue/sdk";
 import type { RoundTool } from "./prologue-action-tools.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
-import { isProtectedWorkspacePath } from "./prologue-protected-paths.js";
+import { isProtectedWorkspacePath } from "./prologue-common.js";
 import { FIND_SYMBOL_HOST_TOOL, SYMBOL_TOOL_PREFIX, symbolReplies, unavailableSymbolIndex, withSymbolTool } from "./prologue-symbol-tools.js";
 import type { PrologueNodeAdapterOptions, RoundState } from "./prologue-node-kit.js";
 import type { PrologueStartInput } from "./prologue.js";
@@ -57,7 +57,7 @@ export interface RoundExtension {
  * a person with no language server configured gets an explicit error rather than a silently vanishing tool.
  * Servers start on first use and are closed idempotently when the round ends or fails setup.
  */
-export const codeIntelligenceRoundExtension: RoundExtension = {
+const codeIntelligenceRoundExtension: RoundExtension = {
   id: "code-intelligence",
   contributesTools(context) {
     return !context.bare

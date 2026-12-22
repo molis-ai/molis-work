@@ -1,17 +1,165 @@
+import type { GoalEventConfigurationPayload } from "../contract/goals.js";
+import { type GoalEventTimelineItem, type GoalReportWorkEventRecord, type GoalWorkEventRecord, type GoalAcceptanceReading, type GoalRequirementLink, type GoalEventAgreementChange, goalEventFieldFormats, type GoalEventReportProgressInput, type ReportGoalWorkEventInput, type GoalEventFieldDefinition, type GoalEventRequirementBinding, type GoalEventTypeDefinition, type GoalEventTypeDefinitionInput, type GoalEventTypeSource } from "../contract/goals.js";
+import type { StoredWorkEvent } from "./event-facts-records.js";
+import type { GoalEventFactsRepository } from "./event-facts-records.js";
+import { parseGoalEventSystemPayload } from "./event-system-payload.js";
+import { configurationEventHeading, systemEventHeading, workEventHeading } from "../event-history-map.js";
+import { goalErrors, type GoalErrorCode } from "./errors.js";
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { canonicalJsonValue as canonicalize } from "@molis-ai/molis-work-plugin-sdk";
-import { goalErrors, type GoalErrorCode } from "./errors.js";
-import {
-  goalEventFieldFormats,
-  type GoalEventReportProgressInput,
-  type ReportGoalWorkEventInput,
-  type GoalEventFieldDefinition,
-  type GoalEventRequirementBinding,
-  type GoalEventTypeDefinition,
-  type GoalEventTypeDefinitionInput,
-  type GoalEventTypeSource,
-} from "../contract/goals.js";
+import { canonicalJsonValue as canonicalize, setOwnProperty as setOwn } from "@molis-ai/molis-work-plugin-sdk";
+
+export function mapStoredWorkEvent(records: GoalEventFactsRepository, row: StoredWorkEvent): GoalWorkEventRecord {
+  if (row.kind === "configuration") return mapConfigurationEvent(records, row);
+  if (row.kind === "system") return mapSystemEvent(records, row);
+  return mapReportEvent(records, row);
+}
+
+export function mapTimelineItem(records: GoalEventFactsRepository, row: StoredWorkEvent): GoalEventTimelineItem {
+  const event = mapStoredWorkEvent(records, row);
+  return {
+    event_id: event.event_id,
+    journal_seq: event.journal_seq,
+    received_at: event.received_at,
+    title: event.title,
+    heading: workEventHeading(event),
+    kind: event.kind,
+    type_id: event.kind === "report" ? event.type?.type_id ?? row.type_id : null,
+    type_name: event.kind === "report" ? event.type?.name ?? null : null,
+    semantic_family: event.kind === "report" ? event.type?.semantic_family ?? null : null,
+    system_operation: event.kind === "system" ? event.payload.operation : null,
+    actor_id: event.actor_id,
+    actor_kind: event.actor_kind,
+  };
+}
+
+export function mapReportEvent(records: GoalEventFactsRepository, row: StoredWorkEvent): GoalReportWorkEventRecord {
+  const type = row.type_id != null && row.type_version != null
+    ? records.config.getType(row.goal_id, row.type_id, row.type_version)
+    : null;
+  return {
+    ...workEventBase(row),
+    // A report is named by its author's own title, never by a heading code.
+    heading: null,
+    kind: "report",
+    type,
+    payload: ownStringRecord(row.payload),
+  };
+}
+
+// A record Goals wrote about an operation is named by a heading code, put into words only when shown (`event-title.ts`, plugins-10).
+function mapSystemEvent(_records: GoalEventFactsRepository, row: StoredWorkEvent): Extract<GoalWorkEventRecord, { kind: "system" }> {
+  const payload = parseGoalEventSystemPayload(row.payload);
+  return {
+    ...workEventBase(row),
+    heading: systemEventHeading(row.title, payload),
+    kind: "system",
+    type: null,
+    payload,
+  };
+}
+
+function mapConfigurationEvent(_records: GoalEventFactsRepository, row: StoredWorkEvent): GoalWorkEventRecord {
+  const payload = configurationPayload(row.payload);
+  return {
+    ...workEventBase(row),
+    heading: configurationEventHeading(row.title, payload),
+    kind: "configuration",
+    type: null,
+    payload,
+  };
+}
+
+function workEventBase(row: StoredWorkEvent) {
+  return {
+    event_id: row.event_id,
+    project_id: row.project_id,
+    goal_id: row.goal_id,
+    title: row.title,
+    actor_id: row.actor_id,
+    actor_kind: row.actor_kind,
+    received_at: row.received_at,
+    journal_seq: row.journal_seq,
+    config_version: row.config_version,
+  };
+}
+
+/**
+ * One current requirement of a Goal as a command weighs it: what the platform's acceptance says of it (its words, whether it needs the
+ * person, whether it is satisfied) and the event types Goals bound to it. The platform lists every current requirement, those the person
+ * added on the requirement column too; Goals adds only the bindings (contract-design §10.3).
+ */
+export interface GoalRequirementTerm {
+  requirement_id: string;
+  statement: string;
+  human_decision_required: boolean;
+  bound_type_ids: string[];
+  satisfied: boolean;
+  /** The person's word on it on the platform: `returned` when they turned it down. */
+  returned: boolean;
+}
+
+export function readGoalRequirementLinks(records: GoalEventFactsRepository, goalId: string): GoalRequirementLink[] {
+  return records.requirements.listLinks(goalId);
+}
+
+/**
+ * The Goal's requirements as the reading Goals' own handler took just before the command, with Goals' bindings. A command that needs
+ * them and was given no reading is refused: it cannot know what it would commit to.
+ */
+export function goalRequirementTerms(records: GoalEventFactsRepository, goalId: string, reading: GoalAcceptanceReading | undefined): GoalRequirementTerm[] {
+  if (!reading) throw goalErrors["goals.event_requirement.unread"]("Goal requirements could not be read", { key: "goals.error.event-requirement.unread" });
+  const bindings = records.requirements.listBindings(goalId);
+  return reading.requirements.map((item) => ({
+    requirement_id: item.id,
+    statement: item.statement,
+    human_decision_required: item.requires_person,
+    bound_type_ids: bindings.filter((binding) => binding.requirement_id === item.id).map((binding) => binding.type_id).sort(),
+    satisfied: item.satisfied,
+    returned: item.person === "returned",
+  }));
+}
+
+/*
+ * A Goal's agreement is its outcome (contract-design §10.9 question 3): the requirements are the platform's,
+ * so a change names a new outcome and nothing else.
+ */
+
+const CHANGE_KEYS = new Set(["outcome"]);
+
+export interface CanonicalAgreementChange {
+  outcome: string | null;
+}
+
+export function normalizeAgreementChange(raw: GoalEventAgreementChange | undefined): CanonicalAgreementChange {
+  const input = raw ?? {};
+  assertAllowedKeys(input, CHANGE_KEYS, "agreement change");
+  return { outcome: input.outcome == null ? null : requiredText(input.outcome, "goals.event_agreement.outcome_required", "Agreement outcome is empty", { key: "goals.error.event-agreement.outcome-required" }).trim() };
+}
+
+export function toWireChange(change: CanonicalAgreementChange): GoalEventAgreementChange {
+  return change.outcome != null ? { outcome: change.outcome } : {};
+}
+
+/** Whether a recorded change authorizes exactly this one: the same new outcome. */
+export function agreementChangeEquals(recorded: GoalEventAgreementChange | null | undefined, change: CanonicalAgreementChange): boolean {
+  if (recorded == null) return false;
+  const outcome = recorded.outcome == null ? null : recorded.outcome.trim();
+  return outcome === change.outcome;
+}
+
+export function isEmptyChange(change: CanonicalAgreementChange, currentOutcome: string): boolean {
+  return change.outcome == null || change.outcome === currentOutcome;
+}
+
+export function compactChange(change: CanonicalAgreementChange, currentOutcome: string): CanonicalAgreementChange {
+  return { outcome: change.outcome != null && change.outcome !== currentOutcome ? change.outcome : null };
+}
+
+/** Replacing an outcome that was already agreed needs the person (or their decision for this very change); writing the first one does not. */
+export function isProtectedAgreementChange(change: CanonicalAgreementChange, currentOutcome: string): boolean {
+  return change.outcome != null && Boolean(currentOutcome) && change.outcome !== currentOutcome;
+}
 
 // 决定 90：守 C-05，命中只拒绝。事件处理器须出现在 HTML 标签的属性里，普通文字如「once = 1」仍可保存。
 const EXECUTABLE_CONFIG = /<\s*script\b|javascript\s*:|data\s*:\s*text\/html|<\s*iframe\b|<[^>]*[\s/]on[a-z]+\s*=/iu;
@@ -201,10 +349,6 @@ export function normalizePayload(
   return normalized;
 }
 
-function setOwn(target: Record<string, string>, key: string, value: string): void {
-  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
-}
-
 export function assertAllowedKeys(
   value: object,
   allowed: Set<string>,
@@ -215,4 +359,14 @@ export function assertAllowedKeys(
       throw goalErrors["goals.event_config.unsupported_property"](`Unsupported property on ${label}`, { key: "goals.error.event-config.unsupported-property" });
     }
   }
+}
+
+export function configurationPayload(raw: Record<string, unknown>): GoalEventConfigurationPayload {
+  return {
+    config_version: Number(raw.config_version) || 0,
+    types: Array.isArray(raw.types) ? raw.types as GoalEventTypeDefinition[] : [],
+    requirement_bindings: Array.isArray(raw.requirement_bindings)
+      ? raw.requirement_bindings as GoalEventConfigurationPayload["requirement_bindings"]
+      : [],
+  };
 }

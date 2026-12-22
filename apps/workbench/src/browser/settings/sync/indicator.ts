@@ -1,4 +1,4 @@
-import type { Indicator } from "./types.js";
+import type { Indicator } from "./dialogs.js";
 (() => {
   if (!document.querySelector<HTMLElement>("[data-sync-indicator]")!) return;
   const readText = globalThis.t.text,

@@ -109,7 +109,7 @@ test("a whole replacement stamped by stampItems reaches a page that read before 
 });
 
 // 保存合并 (roadmap item 75): a text save lands on the latest text and merges by line what another writer changed
-// after the read; a one-line field keeps the other version beside it. Cases follow packages/plugin-sdk/src/line-merge.ts.
+// after the read; a one-line field keeps the other version beside it. Cases follow packages/plugin-sdk/src/item-merge.ts.
 
 const lines = (...parts: string[]) => parts.map(part => `${part}\n`).join("");
 

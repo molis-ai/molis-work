@@ -58,8 +58,20 @@ export interface InboxUiEntry {
   readonly suggested_behavior_ids: readonly string[];
 }
 
-export function isActiveInboxStatus(status: AttentionStatus): boolean {
+export function isActiveInboxStatus(status: string): boolean {
   return status === "open" || status === "in_progress";
+}
+
+export function isInboxFeedItem(entry: { readonly owner_plugin_uuid?: string; readonly subject_type: string }): boolean {
+  return entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item";
+}
+
+export function isInboxSourceFault(entry: { readonly owner_plugin_uuid?: string; readonly subject_type: string }): boolean {
+  return entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault";
+}
+
+export function sortWaitingEntries<T extends { readonly updated_at: string; readonly entry_id: string }>(entries: readonly T[]): T[] {
+  return [...entries].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.entry_id.localeCompare(b.entry_id));
 }
 
 export function inboxEntryTitle(entry: Pick<AttentionEntryRecord, "owner_plugin_uuid" | "subject_type">, title: string | null | undefined, text: typeof uiText.text): string {
@@ -198,9 +210,9 @@ export function inboxStageEntries(data: InboxStageData, routePrefix: string, tex
     }), entry => {
       const subject = names.get(attentionEntryKey(entry)), available = subject?.title != null;
       const title = inboxEntryTitle(entry, subject?.title, text);
-      if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item") return { available, title,
+      if (isInboxFeedItem(entry)) return { available, title,
         source_label: subject?.source_label || text("inbox.ui.other-source"), open: available ? { kind: "feed", item_id: entry.subject_id } : null };
-      if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault") return { available, title,
+      if (isInboxSourceFault(entry)) return { available, title,
         source_label: subject?.source_label || text("inbox.ui.other-source"), open: available ? { kind: "source", source_id: entry.subject_id } : null };
       if (entry.owner_plugin_uuid !== GOALS_PLUGIN_ID || entry.subject_type !== "goal_decision") {
         return { available, title, source_label: subject?.source_label || "Molis Work",

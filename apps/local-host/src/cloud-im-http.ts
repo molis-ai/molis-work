@@ -1,8 +1,15 @@
-import { IM_HISTORY_PAGE_SIZE } from "./cloud-im-cache.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CloudImClient, cloudImFailure, cloudImStatus } from "./cloud-im-client.js";
-import type { Binding, CloudImCache, CloudMessage, CloudThread } from "./cloud-im-cache.js";
+import {
+  CloudImClient,
+  IM_HISTORY_PAGE_SIZE,
+  cloudImFailure,
+  cloudImStatus,
+  type Binding,
+  type CloudImCache,
+  type CloudMessage,
+  type CloudThread,
+} from "./cloud-im-client.js";
 import { readLocalWebBody, sendLocalWebJson, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 

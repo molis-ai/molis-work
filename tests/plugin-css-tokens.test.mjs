@@ -86,10 +86,10 @@ test("all shipping plugin stylesheets reference only defined CSS tokens and defi
 const assets = await import("../apps/workbench/dist/page-assets.js");
 const { pluginWorkbenchPacks, pluginFrameServedStylesheet } = await import("../apps/workbench/dist/plugin-workbench.js");
 const { PLUGIN_FRAME_STYLE_FEATURES } = await import("@molis-ai/molis-work-contracts/platform/ui");
-const { CHARACTERS_STYLES } = await import("../apps/workbench/dist/characters/styles.js");
-const { SESSIONS_SURFACE_STYLES } = await import("../apps/workbench/dist/sessions/styles.js");
-const { ARTIFACT_WORKBENCH_STYLES } = await import("../apps/workbench/dist/artifact-ui.js");
-const { DETAIL_READING_STYLES } = await import("../apps/workbench/dist/styles/detail-reading.js");
+const { CHARACTERS_STYLES } = await import("../apps/workbench/dist/characters/ui.js");
+const { SESSIONS_SURFACE_STYLES } = await import("../apps/workbench/dist/sessions/ui.js");
+const { ARTIFACT_WORKBENCH_STYLES } = await import("../apps/workbench/dist/artifacts/index.js");
+const { DETAIL_READING_STYLES } = await import("../apps/workbench/dist/styles/plugin-stage.js");
 const { PREINSTALLED_LIST, preinstalledFile } = await import("../apps/local-host/dist/preinstalled-packages.js");
 const { PLUGIN_PACKAGE_FILES } = await import("@molis-ai/molis-work-contracts/platform/plugin");
 const { WORKSPACE_PACKAGES } = await import("../scripts/workspace-packages.mjs");

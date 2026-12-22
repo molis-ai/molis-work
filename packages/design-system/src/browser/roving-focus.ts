@@ -10,7 +10,7 @@
  *   whose page handles a key itself (`preventDefault`) keeps that, and a field inside a toolbar keeps its own arrows.
  * - Focus moves with `preventScroll`; the item is brought into view inside its own scroller only, never by moving the page.
  */
-import { KEYBOARD_GROUP_ITEMS as ITEMS, KEYBOARD_GROUP_SELECTOR as GROUP } from "../keyboard-groups.js";
+import { KEYBOARD_GROUP_ITEMS as ITEMS, KEYBOARD_GROUP_SELECTOR as GROUP } from "../micro-rules.js";
 type Role = keyof typeof ITEMS;
 const CHOSEN = "[aria-selected=true], [aria-checked=true], [aria-current]:not([aria-current=false]), [aria-pressed=true]";
 const TYPING = "input:not([type=button], [type=checkbox], [type=radio], [type=reset], [type=submit]), textarea, select, [contenteditable=true]";

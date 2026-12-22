@@ -1,4 +1,4 @@
-import type { PersonSettingKind } from "../platform/plugin-partition.js";
+import type { PersonSettingKind } from "../platform/plugin-core-specs.js";
 
 /** One stored person setting of an installation (`apps/local-host/src/person-settings`, S-person-settings-private). */
 export interface PersonSettingRecord {

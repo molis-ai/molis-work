@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import type { ActionExecutionContext, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { formActions, createFormActionHandlers, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { formActions, createFormActionHandlers } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 
 // The names a form is exported under (src/fillpage.ts formFillPageFilename and formResultsCsvFilename): the title is cut at 80 characters, not 80 UTF-16 units.
@@ -21,7 +22,7 @@ async function exported(t: import("node:test").TestContext, title: string) {
   const home = await mkdtemp(join(tmpdir(), "form-export-names-"));
   const forms = openFormStore(home, "p");
   t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
-  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }) });
+  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownPartitionStores(run => run(forms)), modelAvailability: () => ({ available: true }) });
   const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const form = forms.create({ title });
   forms.update(form.id, { questions: [{ id: "q1", type: "text", title: "你的建议", required: false }] });

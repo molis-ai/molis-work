@@ -1,16 +1,137 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { MemoryForgettingDecision, MemoryLedgerPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryBackendCandidate, MemoryBackendPort } from "./backend.js";
-import type { MemoryCaller } from "./service.js";
-import { MemoryOperations } from "./operations.js";
-import { MemoryPromotion } from "./promotion.js";
-import { memoryErrors } from "./errors.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import type {
+  AgentMemoryCaller, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryPromotion,
+  AgentMemoryPromotionRequest, AgentMemoryScopePreview, AgentMemorySourceRef,
+} from "@molis-ai/molis-work-contracts/services/agent-host";
+import {
+  MEMORY_KINDS, type MemoryChangeRecord, type MemoryForgettingDecision, type MemoryKind,
+  type MemoryLedgerPort, type MemoryPrefs, type MemoryScope,
+} from "@molis-ai/molis-work-contracts/services/memory";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { fromEntryMeta } from "./facts.js";
+import { clearUpkeepPendingForScopes, createMemoryOperations, type MemoryOperations } from "./operations.js";
+import { automaticMemoryHold, callerClassAllowed, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText } from "./policy.js";
+import { formationAllowed, projectPrefsKey } from "./preferences.js";
+import { theirWords } from "./spoken.js";
+import { isErrorCode, memoryErrors, optSignal, projectOf, type MemoryBackendCandidate, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 
 type Place = { scope: MemoryScope; owner: string };
 type Selection = readonly { memory_id: string; version: number }[];
 type Fixed = Pick<MemoryForgettingDecision, "selection_mode" | "memories" | "candidates" | "source_event_ids">;
+
+/* ---- Source links, session attribution & promotion gate ---- */
+
+const sourcesKey = (memory: string) => `memory-source-links:${memory}`;
+const forgottenSourceKey = (scope: MemoryScope, owner: string, event: string) => `memory-source-forgotten:${JSON.stringify([scope, owner, event])}`;
+
+export const linkedSources = (ledger: MemoryLedgerPort, actor: string, memory: string): readonly AgentMemorySourceRef[] =>
+  (ledger.marker(actor, sourcesKey(memory))?.body as { sources?: AgentMemorySourceRef[] } | undefined)?.sources ?? [];
+
+export const retainSourceSuppression = (ledger: MemoryLedgerPort, now: () => Date, actor: string, scope: MemoryScope, owner: string, events: readonly string[]): void =>
+  ledger.transaction(() => {
+    for (const event_id of events) ledger.setMarker(actor, forgottenSourceKey(scope, owner, event_id), { event_id }, now().toISOString());
+  });
+
+/**
+ * A long-term memory or suggestion that was learned from what the person said in this business session (its sources name the
+ * session), as opposed to one classified as the session's own (`session_ref`).
+ */
+export function learnedInSession(caller: Pick<MemoryCaller, "memory_session">, meta: AgentMemoryMeta, refs: readonly AgentMemorySourceRef[],
+  sourceSession: MemorySourceSession | undefined): boolean {
+  const session = caller.memory_session?.session.session_id;
+  return !!session && !!sourceSession && !meta.session_ref && meta.classification?.lifecycle !== "session"
+    && refs.some(ref => sourceSession(ref) === session);
+}
+
+export interface MemoryPromotionApi {
+  readonly capability: AgentMemoryPromotion;
+  sourceAllowed(actor: string, scope: MemoryScope, owner: string, refs: readonly AgentMemorySourceRef[]): boolean;
+  linked(actor: string, memory: string): readonly AgentMemorySourceRef[];
+  link(actor: string, memory: string, refs: readonly AgentMemorySourceRef[]): void;
+  retainSuppression(actor: string, scope: MemoryScope, owner: string, events: readonly string[]): void;
+  recordPromoted(caller: Pick<AgentMemoryCaller, "actor_id">, input: {
+    operation_id: string; candidate_id: string; scope: MemoryScope; owner: string;
+    entry: Omit<AgentMemoryEntry, "scope" | "owner">; before_version?: number; policy: { policy: string; version: number }; at: string;
+  }): MemoryChangeRecord;
+}
+
+/**
+ * App approval policy for automatic memories. The SDK commits a promotion in one step once `decide` says so; the memory
+ * service then records the change and its undo here, after that call returns.
+ */
+export function createMemoryPromotion(ports: {
+  ledger: MemoryLedgerPort; now(): Date;
+  prefs(actor: string, scope: MemoryScope, project: string | null): MemoryPrefs;
+}): MemoryPromotionApi {
+  const linked = (actor: string, memory: string) => linkedSources(ports.ledger, actor, memory);
+  const sourceAllowed = (actor: string, scope: MemoryScope, owner: string, refs: readonly AgentMemorySourceRef[]) =>
+    !ports.ledger.forgetting.read().decisions.some(one => one.actor_id === actor && one.scope === scope && one.owner === owner
+      && refs.some(ref => one.source_event_ids.includes(ref.event_id)))
+    && refs.every(ref => !ports.ledger.marker(actor, forgottenSourceKey(scope, owner, ref.event_id)));
+  const link = (actor: string, memory: string, refs: readonly AgentMemorySourceRef[]) => {
+    if (ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === memory)))
+      throw memoryErrors.conflict("Cannot attach sources to a forgotten memory", { key: "workbench.memory.error.forgotten" });
+    if (!refs.length) return;
+    const sources = [...new Map([...linked(actor, memory), ...refs].map(ref => [JSON.stringify([ref.event_id, ref.version]), { event_id: ref.event_id, version: ref.version }])).values()];
+    ports.ledger.setMarker(actor, sourcesKey(memory), { sources }, ports.now().toISOString());
+  };
+  const decide = (caller: AgentMemoryCaller, request: AgentMemoryPromotionRequest): "promote" | "hold" => {
+    request.signal?.throwIfAborted();
+    const entry = request.proposed, scope: MemoryScope = entry.scope === "user" ? "personal" : entry.scope, meta = request.desired.change.meta;
+    const prefs = ports.prefs(caller.actor_id, scope, projectOf(scope, entry.owner, caller.project_id));
+    if (caller.source_use !== "learning" || request.policy !== MEMORY_GATE_POLICY || request.version !== MEMORY_GATE_VERSION || !prefs.enabled
+      || !formationAllowed(ports.prefs(caller.actor_id, "personal", null), prefs) || !prefs.learn_from_work
+      || !meta || !MEMORY_KINDS.includes(meta.kind as MemoryKind) || automaticMemoryHold(meta.kind as MemoryKind, meta.basis ?? null, prefs.auto)
+      || meta.source !== "auto" || !isDeepStrictEqual(meta.approved_by, { by: "policy", policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION })
+      || !sourceAllowed(caller.actor_id, scope, entry.owner, request.sources)
+      || !callerClassAllowed(prefs, caller, scope, entry.meta as { kind?: string; classification?: { scenes: readonly string[]; lifecycle: string } | null }, "formation")) return "hold";
+    const target = request.desired.target?.memory_id;
+    if (target && (ports.ledger.marker("", `memory-forgotten:${target}`)
+      || ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === target)))) return "hold";
+    const text = request.desired.change.text ?? entry.text;
+    if (text !== entry.text || !isDeepStrictEqual(meta.classification, entry.meta.classification)
+      || meta.namespace !== entry.meta.namespace || !isDeepStrictEqual(meta.applies_when, entry.meta.applies_when)) return "hold";
+    const originals = request.sources.filter(source => source.speaker.kind === "person" && source.speaker.id === caller.actor_id
+      && source.derivation === "original" && Number.isFinite(source.occurred_at_ms) && theirWords(text, [source.text]) !== null);
+    return new Set(originals.map(source => source.event_id)).size >= 2 ? "promote" : "hold";
+  };
+  return {
+    capability: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide },
+    sourceAllowed,
+    linked,
+    link,
+    retainSuppression: (actor, scope, owner, events) => retainSourceSuppression(ports.ledger, ports.now, actor, scope, owner, events),
+    recordPromoted: (caller, input) => {
+      const change_id = `change-promotion:${input.operation_id}`, existing = ports.ledger.change(change_id);
+      if (existing) return existing;
+      const note = ports.ledger.candidates(caller.actor_id).find(item => item.candidate_id === input.candidate_id && item.scope === input.scope && item.owner === input.owner);
+      if (!note) throw memoryErrors.not_found("Automatic promotion lacks a current suggestion record", { key: "common.error.not-found" });
+      const sources = note.source_refs ?? [], entry = input.entry;
+      if (ports.ledger.marker("", `memory-forgotten:${entry.memory_id}`) || !sourceAllowed(caller.actor_id, input.scope, input.owner, sources))
+        throw memoryErrors.conflict("Automatically saved memory was forgotten", { key: "workbench.memory.error.forgotten" });
+      const facts = fromEntryMeta({ ...entry, scope: input.scope, owner: input.owner });
+      if (!facts) throw memoryErrors.conflict("Automatic commit lacks verifiable memory facts", { key: "common.error.conflict" });
+      link(caller.actor_id, entry.memory_id, sources);
+      const before = input.before_version;
+      ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: before !== undefined ? "replaced" : "created", by: "policy", at: input.at });
+      const trigger_evidence = facts.evidence.length ? facts.evidence
+        : sources.map(source => ({ kind: "said" as const, ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: input.at }));
+      const change: MemoryChangeRecord = { change_id, operation_id: input.operation_id, applied_version: entry.version, actor_id: caller.actor_id,
+        scope: input.scope, owner: input.owner, project_id: input.scope === "personal" ? null : note.project_id, memory_id: entry.memory_id,
+        kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: memoryGateRuleText(),
+        policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),
+        reason: tryUiText("workbench.memory.change.promoted") ?? "Two independent statements from you, verified under the current rule", work: note.work ?? null, at: input.at, undoable: true, state: "active",
+        undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" } };
+      ports.ledger.saveChange(change);
+      return change;
+    },
+  };
+}
+
+/* ---- Independent forgetting barrier ---- */
 
 /**
  * One synchronous read of the forgetting facts for one memory operation's decision, however many entries it names.
@@ -25,54 +146,38 @@ export interface MemoryForgettingPhase {
   cleanupPending(scope: MemoryScope, owner: string, id?: string): boolean;
 }
 
+export interface MemoryForgettingApi {
+  hidden(where: Place, kind: "memory" | "memory-candidate", id: string): boolean;
+  readPhase(): {
+    hidden(where: Place, kind: "memory" | "memory-candidate", id: string): boolean;
+    pending(where: Place, id?: string): boolean;
+    assertCurrent(): void;
+  };
+  failed(caller: MemoryCaller, error: unknown, knownAccepted?: boolean): never;
+  prepare(caller: MemoryCaller, where: Place, memories: Selection): Promise<void>;
+  accept(caller: MemoryCaller, where: Place, memories: Selection): Promise<MemoryForgettingDecision | undefined>;
+  acceptExact(caller: MemoryCaller, where: Place, selected: Pick<Fixed, "memories" | "candidates">): Promise<MemoryForgettingDecision | undefined>;
+  prepareProjectScope(caller: MemoryCaller, where: Place, memories: Selection, candidates?: readonly { candidate_id: string; version: number }[]): Promise<MemoryForgettingDecision | undefined>;
+}
+
 /** A person's fixed deletion is durable before cleanup; the original SDK operations still own physical removal. */
-export class MemoryForgetting {
-  /** Entries whose removal is recorded; the marker is never taken back, so this only grows. */
-  private readonly removed = new Set<string>();
-  constructor(private readonly ports: { ledger: MemoryLedgerPort; backend: MemoryBackendPort | null; operations: MemoryOperations;
-    promotions: Pick<MemoryPromotion, "linked" | "retainSuppression">; beforeEffect?(): void | Promise<void>; assertCurrent?(): void }) {}
-
-  hidden(where: Place, kind: "memory" | "memory-candidate", id: string): boolean {
-    return this.ports.ledger.forgetting.read().decisions.some(one => one.scope === where.scope && one.owner === where.owner
-      && (kind === "memory" ? one.memories.some(item => item.memory_id === id) : one.candidates.some(item => item.candidate_id === id)));
-  }
-
-  /** Internal synchronous phase only: never retain this across a wait or an external callback. */
-  readPhase() {
-    const facts = this.ports.ledger.forgetting.read();
-    return {
-      hidden: (where: Place, kind: "memory" | "memory-candidate", id: string): boolean => facts.decisions.some(one => one.scope === where.scope && one.owner === where.owner
-        && (kind === "memory" ? one.memories.some(item => item.memory_id === id) : one.candidates.some(item => item.candidate_id === id))),
-      // Reads return formal memories only (a waiting suggestion is read by name, under the write gate's \`hidden\`), so only
-      // a decision's memories can still be met by a read until they are tombstoned or removed.
-      pending: (where: Place, id?: string): boolean => facts.decisions.some(one => one.scope === where.scope && one.owner === where.owner
-        && one.memories.some(item => (id === undefined || item.memory_id === id) && !this.settled(one, item.memory_id))),
-      assertCurrent: (): void => {
-        if (!isDeepStrictEqual(facts, this.ports.ledger.forgetting.read()))
-          throw memoryErrors.conflict("Forgetting facts changed during a synchronous read", { key: "workbench.memory.error.forgotten-during-read" });
-      },
-    };
-  }
-
-  /** Removed for good, or tombstoned by the forgetting's own removal so that no unnamed read meets it any more. */
-  private settled(decision: MemoryForgettingDecision, id: string): boolean {
-    if (this.removed.has(id)) return true;
-    if (this.ports.ledger.marker("", `memory-forgotten:${id}`)) {
-      this.removed.add(id);
-      return true;
-    }
-    return this.ports.operations.tombstoned(decision.actor_id, decision.operation_id, id);
-  }
-
-  private accepted(caller: MemoryCaller): MemoryForgettingDecision | undefined {
-    return this.ports.ledger.forgetting.read().decisions.find(one => one.actor_id === caller.actor_id && one.operation_id === caller.operation_id);
-  }
-
-  /** Ledger-only projections participate too; no SDK list can prove their text was physically removed. */
-  private related(caller: MemoryCaller, where: Place, memories: Selection, current: readonly MemoryBackendCandidate[], entireScope = false): Fixed {
-    const notes = this.ports.ledger.candidates(caller.actor_id).filter(one => one.scope === where.scope && one.owner === where.owner);
+export function createMemoryForgetting(ports: {
+  ledger: MemoryLedgerPort; backend: MemoryBackendPort | null; operations: MemoryOperations;
+  promotions: Pick<MemoryPromotionApi, "linked" | "retainSuppression">;
+  beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
+}): MemoryForgettingApi {
+  const removed = new Set<string>();
+  const settled = (decision: MemoryForgettingDecision, id: string): boolean => {
+    if (removed.has(id)) return true;
+    if (ports.ledger.marker("", `memory-forgotten:${id}`)) { removed.add(id); return true; }
+    return ports.operations.tombstoned(decision.actor_id, decision.operation_id, id);
+  };
+  const accepted = (caller: MemoryCaller): MemoryForgettingDecision | undefined =>
+    ports.ledger.forgetting.read().decisions.find(one => one.actor_id === caller.actor_id && one.operation_id === caller.operation_id);
+  const related = (caller: MemoryCaller, where: Place, memories: Selection, current: readonly MemoryBackendCandidate[], entireScope = false): Fixed => {
+    const notes = ports.ledger.candidates(caller.actor_id).filter(one => one.scope === where.scope && one.owner === where.owner);
     const ids = new Set(memories.map(one => one.memory_id));
-    const sources = new Set([...ids].flatMap(id => this.ports.promotions.linked(caller.actor_id, id)).map(one => one.event_id));
+    const sources = new Set([...ids].flatMap(id => ports.promotions.linked(caller.actor_id, id)).map(one => one.event_id));
     const selected: Array<{ candidate_id: string; version: number }> = [], associated: string[] = [];
     const sdk = new Map(current.map(one => [one.candidate_id, one])), projected = new Map(notes.map(one => [one.candidate_id, one]));
     for (const candidate_id of new Set([...sdk.keys(), ...projected.keys()])) {
@@ -85,99 +190,68 @@ export class MemoryForgetting {
     }
     return { selection_mode: "related", memories, candidates: selected.sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id)),
       source_event_ids: [...new Set([...sources, ...associated])].sort() };
-  }
-
-  /** A missing SDK body does not erase an existing ledger projection's recorded identity/version. */
-  private projectMemories(caller: MemoryCaller, where: Place, current: Selection): Selection {
+  };
+  const projectMemories = (caller: MemoryCaller, where: Place, current: Selection): Selection => {
     const found = new Map(current.map(one => [one.memory_id, one]));
-    const changes = this.ports.ledger.changes(caller.actor_id, -1).filter(one => one.scope === where.scope && one.owner === where.owner && one.memory_id);
+    const changes = ports.ledger.changes(caller.actor_id, -1).filter(one => one.scope === where.scope && one.owner === where.owner && one.memory_id);
     for (const memory_id of new Set(changes.map(one => one.memory_id!))) {
       if (found.has(memory_id)) continue;
       const versions = [...changes.filter(one => one.memory_id === memory_id).map(one => one.applied_version),
-        ...this.ports.ledger.revisions(memory_id).map(one => one.version)].filter((one): one is number => Number.isSafeInteger(one) && one! > 0);
+        ...ports.ledger.revisions(memory_id).map(one => one.version)].filter((one): one is number => Number.isSafeInteger(one) && one! > 0);
       if (!versions.length) {
-        // An already accepted decision is sufficient even if the only projection left is its body-free removal row.
-        const accepted = this.ports.ledger.forgetting.read().decisions.flatMap(one => one.scope === where.scope && one.owner === where.owner ? one.memories : [])
+        const prior = ports.ledger.forgetting.read().decisions.flatMap(one => one.scope === where.scope && one.owner === where.owner ? one.memories : [])
           .find(one => one.memory_id === memory_id);
-        if (!accepted) throw memoryErrors.conflict("Project memory has no verifiable version for cleanup", { key: "common.error.conflict" });
-        found.set(memory_id, accepted);
+        if (!prior) throw memoryErrors.conflict("Project memory has no verifiable version for cleanup", { key: "common.error.conflict" });
+        found.set(memory_id, prior);
       } else found.set(memory_id, { memory_id, version: Math.max(...versions) });
     }
     return [...found.values()].sort((a, b) => compareCodeUnits(a.memory_id, b.memory_id));
-  }
-
-  /** Read failure means acceptance is unknown, never proof of a rollback. */
-  failed(caller: MemoryCaller, error: unknown, knownAccepted = false): never {
+  };
+  const failed = (caller: MemoryCaller, error: unknown, knownAccepted = false): never => {
     if (error instanceof ActionError && error.details?.operation_id === caller.operation_id
       && ["accepted", "unknown", "conflict", "not-accepted"].includes(String(error.details?.forgetting))) throw error;
     if (knownAccepted) throw memoryErrors.unavailable("Forgetting accepted but cleanup incomplete", { key: "workbench.memory.error.forget-incomplete" }, {
       operation_id: caller.operation_id, forgetting: "accepted", cleanup: "pending" });
-    let accepted: MemoryForgettingDecision | undefined;
-    try { accepted = this.accepted(caller); }
+    let prior: MemoryForgettingDecision | undefined;
+    try { prior = accepted(caller); }
     catch { throw memoryErrors.unavailable("Forgetting outcome unknown, memory use suspended", { key: "workbench.memory.error.forget-unconfirmed" }, {
       operation_id: caller.operation_id, forgetting: "unknown", cleanup: "pending" }); }
-    if (accepted) throw memoryErrors.unavailable("Forgetting accepted but cleanup incomplete", { key: "workbench.memory.error.forget-incomplete" }, {
-      operation_id: accepted.operation_id, forgetting: "accepted", cleanup: "pending" });
+    if (prior) throw memoryErrors.unavailable("Forgetting accepted but cleanup incomplete", { key: "workbench.memory.error.forget-incomplete" }, {
+      operation_id: prior.operation_id, forgetting: "accepted", cleanup: "pending" });
     throw error;
-  }
-
-  async prepare(caller: MemoryCaller, where: Place, memories: Selection): Promise<void> {
-    if (!this.ports.backend) throw memoryErrors.unavailable("Forgetting requires a memory backend", { key: "common.error.unavailable" });
-    await this.prepareSelection(caller, where, memories, false);
-  }
-
-  /** The same fixed subset acceptance, with no candidate or formal physical cleanup. */
-  accept(caller: MemoryCaller, where: Place, memories: Selection): Promise<MemoryForgettingDecision | undefined> {
-    return this.prepareSelection(caller, where, memories, false, undefined, false);
-  }
-
-  /** Internal fixed-identity collaborator; Session selection and its authorization stay with the caller. */
-  acceptExact(caller: MemoryCaller, where: Place, selected: Pick<Fixed, "memories" | "candidates">): Promise<MemoryForgettingDecision | undefined> {
-    return this.prepareSelection(caller, where, selected.memories, false, undefined, false, {
-      selection_mode: "exact-identities", memories: selected.memories, candidates: [...selected.candidates]
-        .sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id)), source_event_ids: [],
-    });
-  }
-
-  /** The original project receipt owns SDK cleanup; acceptance includes every candidate in its fixed scope. */
-  prepareProjectScope(caller: MemoryCaller, where: Place, memories: Selection,
-    candidates: readonly { candidate_id: string; version: number }[] = []): Promise<MemoryForgettingDecision | undefined> {
-    return this.prepareSelection(caller, where, memories, true, candidates);
-  }
-
-  private async prepareSelection(caller: MemoryCaller, where: Place, memories: Selection, entireScope: boolean,
-    expectedCandidates?: readonly { candidate_id: string; version: number }[], cleanup = true, exact?: Fixed): Promise<MemoryForgettingDecision | undefined> {
+  };
+  const prepareSelection = async (caller: MemoryCaller, where: Place, memories: Selection, entireScope: boolean,
+    expectedCandidates?: readonly { candidate_id: string; version: number }[], cleanup = true, exact?: Fixed): Promise<MemoryForgettingDecision | undefined> => {
+    where = { scope: where.scope, owner: where.owner };
     memories = memories.map(one => ({ memory_id: one.memory_id, version: one.version })).sort((a, b) => compareCodeUnits(a.memory_id, b.memory_id));
-    const backend = this.ports.backend?.withCaller(caller), previous = this.accepted(caller);
-    const selection = (candidates: readonly MemoryBackendCandidate[]): Fixed => exact ? { ...exact, memories } : this.related(caller, where,
-      entireScope ? this.projectMemories(caller, where, memories) : memories, candidates, entireScope);
+    const backend = ports.backend?.withCaller(caller), previous = accepted(caller);
+    const selection = (candidates: readonly MemoryBackendCandidate[]): Fixed => exact ? { ...exact, memories } : related(caller, where,
+      entireScope ? projectMemories(caller, where, memories) : memories, candidates, entireScope);
     let fixed: Fixed, retried = false;
     if (previous) {
       if (previous.selection_mode !== (exact?.selection_mode ?? "related") || previous.scope !== where.scope || previous.owner !== where.owner
-        || exact && !isDeepStrictEqual({ selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids }, selection([])) || (entireScope
-        ? memories.some(one => !previous.memories.some(prior => prior.memory_id === one.memory_id && prior.version === one.version))
-        : !isDeepStrictEqual(previous.memories, memories)))
+        || exact && !isDeepStrictEqual({ selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids }, selection([]))
+        || (entireScope ? memories.some(one => !previous.memories.some(prior => prior.memory_id === one.memory_id && prior.version === one.version))
+          : !isDeepStrictEqual(previous.memories, memories)))
         throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" }, { operation_id: caller.operation_id, forgetting: "conflict" });
       fixed = { selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids };
     } else {
-      const earlier = this.ports.operations.find(caller, "forget-selection");
+      const earlier = ports.operations.find(caller, "forget-selection");
       retried = !!earlier;
       if (earlier && !earlier.forgetting) throw memoryErrors.conflict("Original forgetting selection is incomplete", { key: "workbench.memory.error.check-result" });
       fixed = earlier?.forgetting ?? selection(backend ? await backend.candidates.list(where.scope, where.owner) : []);
       if (fixed.selection_mode !== (exact?.selection_mode ?? "related") || exact && !isDeepStrictEqual(fixed, selection([])))
         throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" });
-      this.ports.operations.begin(caller, "forget-selection", { kind: "forget-selection", ...where, forgetting: fixed });
+      ports.operations.begin(caller, "forget-selection", { kind: "forget-selection", ...where, forgetting: fixed });
     }
     const { candidates, source_event_ids } = fixed;
-    await this.ports.beforeEffect?.();
+    await ports.beforeEffect?.();
     caller.signal?.throwIfAborted();
     const unchanged = previous || !backend ? undefined : await backend.observeWrites();
     if (!previous) {
-      // All waits, including source discovery and beforeEffect, precede the current canonical/CAS check.
-      // No await separates the final canonical comparison from Storage's original-owner synchronous accept.
       for (const one of memories) await backend!.previewMutation({ ...where, memory_id: one.memory_id,
         expected_version: one.version, operation_id: `${caller.operation_id}:forget-preview:${one.memory_id}`,
-        mutation: { kind: "remove" }, ...(caller.signal ? { signal: caller.signal } : {}) });
+        mutation: { kind: "remove" }, ...optSignal(caller.signal) });
       const currentCandidates = backend ? await backend.candidates.list(where.scope, where.owner) : [];
       const current = backend ? await backend.list(where.scope, where.owner) : [];
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
@@ -191,54 +265,175 @@ export class MemoryForgetting {
         throw memoryErrors.conflict("Project suggestions changed after the purge preview", { key: "workbench.memory.error.delete-changed" });
       if (!isDeepStrictEqual(selection(currentCandidates), fixed))
         throw memoryErrors.conflict("Related suggestions or sources changed before forgetting", { key: "workbench.memory.error.delete-changed" });
-      // One table: a suggestion decided elsewhere leaves the waiting list instead of showing a newer version. A retry may not
-      // fall back to the note's old version for a suggestion the App still has as waiting, unless this operation tombstoned it.
       if (retried) {
         const waiting = new Map(currentCandidates.map(one => [one.candidate_id, one.version]));
-        const notes = new Map(this.ports.ledger.candidates(caller.actor_id).map(one => [one.candidate_id, one]));
+        const notes = new Map(ports.ledger.candidates(caller.actor_id).map(one => [one.candidate_id, one]));
         if (fixed.candidates.some(one => notes.get(one.candidate_id)?.state === "pending" && waiting.get(one.candidate_id) !== one.version
-          && !this.ports.operations.find(caller, `tombstone:${one.candidate_id}`)))
+          && !ports.operations.find(caller, `tombstone:${one.candidate_id}`)))
           throw memoryErrors.conflict("Related suggestions or sources changed before forgetting", { key: "workbench.memory.error.delete-changed" });
       }
     }
     caller.signal?.throwIfAborted();
     unchanged?.();
-    this.ports.assertCurrent?.();
+    ports.assertCurrent?.();
     if (!fixed.memories.length && !candidates.length && !source_event_ids.length) return;
     let decision: MemoryForgettingDecision;
-    try { decision = this.ports.ledger.forgetting.accept({ operation_id: caller.operation_id!, actor_id: caller.actor_id,
-      ...where, selection_mode: fixed.selection_mode, memories: fixed.memories, candidates, source_event_ids }); }
-    catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "memory.conflict")
+    try {
+      decision = ports.ledger.forgetting.accept({ operation_id: caller.operation_id!, actor_id: caller.actor_id,
+        ...where, selection_mode: fixed.selection_mode, memories: fixed.memories, candidates, source_event_ids });
+    } catch (error) {
+      if (isErrorCode(error, "memory.conflict"))
         throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" }, { operation_id: caller.operation_id, forgetting: "conflict" });
       let absent = false;
-      try { absent = this.accepted(caller) === undefined; } catch { /* Unknown facts remain a closed read gate. */ }
+      try { absent = accepted(caller) === undefined; } catch { /* Unknown facts remain a closed read gate. */ }
       if (absent) throw memoryErrors.unavailable("Forgetting not accepted, cleanup not started", { key: "workbench.memory.error.forget-not-started" }, {
         operation_id: caller.operation_id, forgetting: "not-accepted", cleanup: "not-started" });
       throw memoryErrors.unavailable("Forgetting outcome unknown, cleanup paused", { key: "workbench.memory.error.forget-unknown" }, {
         operation_id: caller.operation_id, forgetting: "unknown", cleanup: "pending" });
     }
     try {
-    caller.signal?.throwIfAborted();
-    // Ledger markers are projections. Retrying uses the accepted event identities even if source links were already cleared.
-    this.ports.promotions.retainSuppression(caller.actor_id, where.scope, where.owner, decision.source_event_ids);
-    if (entireScope || !cleanup) return decision;
-    // One table: only a suggestion still waiting has a body. An accepted or promoted one is that memory under the same id (the
-    // memory's own removal deletes it), and one settled into another memory or closed is a tombstone with no body.
-    const waiting = new Set((await backend!.candidates.list(where.scope, where.owner)).map(one => one.candidate_id));
-    for (const selected of this.ports.operations.candidatePurges(caller, where, decision.candidates, [])) {
-      // A suggestion is deleted for good by the same permanent removal as a memory, under its own id; a retry finishes what it began.
-      const { candidate_id, ...condition } = selected;
-      if (waiting.has(candidate_id) || this.ports.operations.find(caller, `tombstone:${candidate_id}`)) {
-        const removal = await this.ports.operations.tombstoneFirst(caller, where, candidate_id, condition,
-          at => backend!.tombstone({ ...where, memory_id: candidate_id, ...at }));
-        await backend!.remove({ ...where, ...removal, memory_id: candidate_id });
-        await this.ports.beforeEffect?.();
-        caller.signal?.throwIfAborted();
+      caller.signal?.throwIfAborted();
+      ports.promotions.retainSuppression(caller.actor_id, where.scope, where.owner, decision.source_event_ids);
+      if (entireScope || !cleanup) return decision;
+      const waiting = new Set((await backend!.candidates.list(where.scope, where.owner)).map(one => one.candidate_id));
+      for (const selected of ports.operations.candidatePurges(caller, where, decision.candidates, [])) {
+        const { candidate_id, ...condition } = selected;
+        if (waiting.has(candidate_id) || ports.operations.find(caller, `tombstone:${candidate_id}`)) {
+          const removal = await ports.operations.tombstoneFirst(caller, where, candidate_id, condition,
+            at => backend!.tombstone({ ...where, memory_id: candidate_id, ...at }));
+          await backend!.remove({ ...where, ...removal, memory_id: candidate_id });
+          await ports.beforeEffect?.();
+          caller.signal?.throwIfAborted();
+        }
+        ports.ledger.dropCandidate(selected.candidate_id);
       }
-      this.ports.ledger.dropCandidate(selected.candidate_id);
-    }
-    } catch (error) { this.failed(caller, error, true); }
+    } catch (error) { failed(caller, error, true); }
     return decision;
+  };
+  return {
+    hidden: (where, kind, id) => ports.ledger.forgetting.read().decisions.some(one => one.scope === where.scope && one.owner === where.owner
+      && (kind === "memory" ? one.memories.some(item => item.memory_id === id) : one.candidates.some(item => item.candidate_id === id))),
+    readPhase: () => {
+      const facts = ports.ledger.forgetting.read();
+      return {
+        hidden: (where, kind, id) => facts.decisions.some(one => one.scope === where.scope && one.owner === where.owner
+          && (kind === "memory" ? one.memories.some(item => item.memory_id === id) : one.candidates.some(item => item.candidate_id === id))),
+        pending: (where, id) => facts.decisions.some(one => one.scope === where.scope && one.owner === where.owner
+          && one.memories.some(item => (id === undefined || item.memory_id === id) && !settled(one, item.memory_id))),
+        assertCurrent: () => {
+          if (!isDeepStrictEqual(facts, ports.ledger.forgetting.read()))
+            throw memoryErrors.conflict("Forgetting facts changed during a synchronous read", { key: "workbench.memory.error.forgotten-during-read" });
+        },
+      };
+    },
+    failed,
+    prepare: async (caller, where, memories) => {
+      if (!ports.backend) throw memoryErrors.unavailable("Forgetting requires a memory backend", { key: "common.error.unavailable" });
+      await prepareSelection(caller, where, memories, false);
+    },
+    accept: (caller, where, memories) => prepareSelection(caller, where, memories, false, undefined, false),
+    acceptExact: (caller, where, selected) => prepareSelection(caller, where, selected.memories, false, undefined, false, {
+      selection_mode: "exact-identities", memories: selected.memories,
+      candidates: [...selected.candidates].sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id)), source_event_ids: [],
+    }),
+    prepareProjectScope: (caller, where, memories, candidates = []) => prepareSelection(caller, where, memories, true, candidates),
+  };
+}
+
+/* ---- Project deletion purge ---- */
+
+function projectScopes(ledger: MemoryLedgerPort, projectId: string): Place[] {
+  const scopes: Place[] = [{ scope: "project", owner: projectId }];
+  for (const found of [...ledger.owners(projectId), ...ledger.candidateOwners(projectId)]) {
+    if (found.scope === "character" && !scopes.some(target => target.scope === "character" && target.owner === found.owner))
+      scopes.push({ scope: "character", owner: found.owner });
   }
+  return [scopes[0]!, ...scopes.slice(1).sort((a, b) => compareCodeUnits(a.owner, b.owner))];
+}
+
+async function scopePlanFor(backend: MemoryBackendPort, ledger: MemoryLedgerPort, caller: MemoryCaller, target: Place) {
+  const key = `memory-project-clear:${caller.operation_id}:${target.scope}:${target.owner}`;
+  let plan = ledger.marker(caller.actor_id, key)?.body as { preview: AgentMemoryScopePreview; candidates: Array<{ candidate_id: string; version: number }> } | undefined;
+  if (!plan) {
+    plan = { preview: await backend.previewScope(target.scope, target.owner),
+      candidates: (await backend.candidates.list(target.scope, target.owner)).map(item => ({ candidate_id: item.candidate_id, version: item.version })) };
+    ledger.setMarker(caller.actor_id, key, plan, new Date().toISOString());
+  }
+  return plan;
+}
+
+async function purgeScope(backend: MemoryBackendPort, ledger: MemoryLedgerPort, caller: MemoryCaller,
+  target: Place, forgotten: Set<string>, accepted: readonly { memory_id: string }[]): Promise<void> {
+  const plan = await scopePlanFor(backend, ledger, caller, target);
+  for (const candidate of plan.candidates) await backend.remove({ ...target, memory_id: candidate.candidate_id,
+    expected_version: candidate.version, operation_id: `${plan.preview.operation_id}:candidate:${candidate.candidate_id}`, ...optSignal(caller.signal) });
+  const result = await backend.clearScope({ ...target, preview: plan.preview, operation_id: plan.preview.operation_id, ...optSignal(caller.signal) });
+  for (const item of result.items) if (item.outcome === "completed" || item.outcome === "already-absent") forgotten.add(item.memory_id);
+  ledger.transaction(() => { for (const id of forgotten) ledger.forget(id, "related"); });
+  if (result.items.some(item => item.outcome !== "completed" && item.outcome !== "already-absent"))
+    throw memoryErrors.conflict("Project memory cleanup only partially completed", { key: "workbench.memory.error.project-cleanup-incomplete" });
+  for (const one of accepted) forgotten.add(one.memory_id);
+}
+
+/** Delete all memories, waiting candidates and ledger rows belonging to a deleted project and its Characters. */
+export async function purgeProjectMemories(ports: { backend: MemoryBackendPort | null; ledger: MemoryLedgerPort; caller?: MemoryCaller }, projectId: string): Promise<{ removed: number }> {
+  const { backend, ledger } = ports;
+  if (!ports.caller?.operation_id) throw memoryErrors.forbidden("Project memory deletion requires owner authority and an operation ID", { key: "common.error.forbidden" });
+  const caller = ports.caller, now = () => new Date(), operations = createMemoryOperations(ledger, randomUUID, now);
+  const scopeKey = `memory-project-clear:${caller.operation_id}`;
+  const scopePlan = ledger.marker(caller.actor_id, scopeKey)?.body as { scopes: Place[]; complete?: boolean } | undefined;
+  if (scopePlan?.complete) return { removed: 0 };
+  let scopes = scopePlan?.scopes;
+  if (!scopes) {
+    scopes = projectScopes(ledger, projectId);
+    ledger.setMarker(caller.actor_id, scopeKey, { scopes }, now().toISOString());
+  }
+  const assertCurrent = () => {
+    if (projectScopes(ledger, projectId).some(one => !scopes!.some(old => isDeepStrictEqual(old, one))))
+      throw memoryErrors.conflict("Project memory scope changed after selection", { key: "workbench.memory.error.project-cleanup-changed" });
+  };
+  const forgetting = createMemoryForgetting({ backend, ledger, operations, assertCurrent,
+    promotions: { linked: (actor, memory) => linkedSources(ledger, actor, memory),
+      retainSuppression: (actor, scope, owner, events) => retainSourceSuppression(ledger, now, actor, scope, owner, events) } });
+  const forgotten = new Set<string>(), accepted = new Map<string, readonly { memory_id: string }[]>();
+  if (backend) for (const target of scopes) await scopePlanFor(backend.withCaller(caller), ledger, caller, target);
+  for (const target of scopes) {
+    const scopeCaller = operations.child(caller, `project-delete:${target.scope}:${target.owner}`);
+    try {
+      const plan = backend ? await scopePlanFor(backend.withCaller(scopeCaller), ledger, caller, target) : undefined;
+      const waiting = new Set(plan?.candidates.map(one => one.candidate_id));
+      const decision = await forgetting.prepareProjectScope(scopeCaller, target,
+        (plan?.preview.items ?? []).filter(one => !waiting.has(one.memory_id)), plan?.candidates ?? []);
+      accepted.set(scopeCaller.operation_id!, decision?.memories ?? []);
+    } catch (error) { forgetting.failed(scopeCaller, error); }
+  }
+  for (const target of scopes) {
+    const scopeCaller = operations.child(caller, `project-delete:${target.scope}:${target.owner}`);
+    try {
+      const memories = accepted.get(scopeCaller.operation_id!)!;
+      if (backend) await purgeScope(backend.withCaller(scopeCaller), ledger, caller, target, forgotten, memories);
+      else for (const one of memories) forgotten.add(one.memory_id);
+    } catch (error) { forgetting.failed(scopeCaller, error); }
+  }
+  let unchanged: (() => void) | undefined;
+  if (backend) {
+    const bound = backend.withCaller(caller);
+    unchanged = await bound.observeWrites();
+    for (const target of scopes) {
+      if ((await bound.list(target.scope, target.owner)).length || (await bound.candidates.list(target.scope, target.owner)).length)
+        throw memoryErrors.conflict("New project memories appeared after cleanup", { key: "workbench.memory.error.project-cleanup-changed" });
+    }
+  }
+  caller.signal?.throwIfAborted();
+  unchanged?.();
+  assertCurrent();
+  ledger.transaction(() => {
+    const clearedAt = now().toISOString();
+    for (const id of forgotten) ledger.forget(id, "related");
+    ledger.forgetScopes({ scopes, project_id: projectId, prefs_keys: [projectPrefsKey(projectId)],
+      signal_prefixes: scopes.map(target => `${target.scope}|${target.owner}|`), marker_keys: scopes.map(target => `tidy:${target.scope}:${target.owner}`) });
+    clearUpkeepPendingForScopes(ledger, caller.actor_id, scopes, projectId, clearedAt);
+    ledger.setMarker(caller.actor_id, scopeKey, { scopes, complete: true }, clearedAt);
+  });
+  return { removed: forgotten.size };
 }

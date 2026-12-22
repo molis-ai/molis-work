@@ -1,8 +1,6 @@
-import { CODING_TIMELINE_STYLES } from "./timeline-styles.js";
-import { CODING_PLAN_PROGRESS_STYLES } from "./plan-progress-styles.js";
-import { CODING_FOOTNOTE_STYLES } from "./footnote-styles.js";
-import { CODING_POLISH_STYLES } from "./polish-styles.js";
 /** Layout only; controls, colors, and focus behavior use the shared system. */
+import { processFold } from "@molis-ai/molis-work-plugin-sdk/ui";
+
 export const CODING_STYLES = `
 .coding-material { min-width:0; padding:12px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
 [data-coding-subagents] > details { padding:8px 0; border-top:1px solid var(--line); }
@@ -259,7 +257,36 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 /* What sits over the bar's box keeps the box's own width (the turns alone read at 720): wider, its right end would run under the workbench's 帮助. */
 .coding-composer > * { width:min(100%, var(--coding-bar)); }
 .coding-composer > :is(.coding-context,.coding-next-round) { justify-content:flex-start; }
-${CODING_FOOTNOTE_STYLES}
+
+/* A ring and a percentage under the composer; the panel opens above it. */
+.coding-meter { position:relative; flex:none; }
+.coding-meter-toggle { display:inline-flex; align-items:center; gap:4px; height:28px; min-height:28px; padding:0 8px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.coding-meter-ring { width:16px; height:16px; transform:rotate(-90deg); flex:none; }
+.coding-meter-ring circle { fill:none; stroke-width:2.5; }
+.coding-meter-ring circle:first-child { stroke:var(--line); }
+.coding-meter-ring circle:last-child { stroke:var(--muted); stroke-linecap:round; stroke-dasharray:0 51; transition:stroke-dasharray 250ms var(--ease-quint); }
+.coding-meter[data-tone=notice] .coding-meter-ring circle:last-child { stroke:var(--ink); }
+.coding-meter[data-tone=attention] .coding-meter-toggle { color:var(--amber); }
+.coding-meter[data-tone=attention] .coding-meter-ring circle:last-child { stroke:var(--amber); }
+.coding-meter-panel { position:absolute; right:0; bottom:calc(100% + 8px); z-index:30; width:min(340px,calc(100vw - 32px)); max-height:min(70vh,520px); overflow:auto; display:grid; gap:16px; padding:16px; border:1px solid var(--line); border-radius:12px; background:var(--paper); box-shadow:var(--lift-1); font-size:13px; }
+.coding-meter-panel section { display:grid; gap:8px; }
+.coding-meter-panel h3 { margin:0; font-size:12px; font-weight:600; color:var(--muted); }
+.coding-meter-panel p { margin:0; }
+.coding-meter-figure { font-variant-numeric:tabular-nums; }
+.coding-meter-note { font-size:12px; color:var(--muted); }
+.coding-meter-bar { height:6px; border-radius:var(--r-tag); background:color-mix(in srgb,var(--ink) 8%,transparent); overflow:hidden; }
+.coding-meter-bar > span { display:block; height:100%; border-radius:inherit; background:var(--muted); }
+.coding-meter-bar[data-tone=notice] > span { background:var(--ink); }
+.coding-meter-bar[data-tone=attention] > span { background:var(--amber); }
+.coding-meter-panel dl { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; margin:0; font-variant-numeric:tabular-nums; }
+.coding-meter-panel dt { color:var(--muted); }
+.coding-meter-panel dd { margin:0; text-align:right; }
+.coding-meter-panel .mw-btn { justify-self:start; }
+.coding-meter-budget { display:flex; align-items:center; gap:8px; }
+.coding-meter-budget .mw-input { width:7rem; }
+@media (max-width:640px) { .coding-meter-panel { position:fixed; left:16px; right:16px; bottom:96px; width:auto; } }
+.coding-model-note { margin-left:8px; color:var(--muted); overflow-wrap:anywhere; }
+
 .coding-composer small { font-size:11px; color:var(--muted); overflow-wrap:anywhere; }
 .coding-composer-footnote { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .coding-composer-footnote kbd { font-size:11px; flex:none; }
@@ -599,7 +626,27 @@ ${CODING_FOOTNOTE_STYLES}
 .coding-filter[data-coding-filter=needs-you] .coding-filter-count { background:color-mix(in srgb,var(--amber) 18%,transparent); color:var(--amber); }
 .coding-filter-count[hidden] { display:none; }
 
-${CODING_PLAN_PROGRESS_STYLES}
+/* Running plan: the round's own step graph under the task, with the person's controls while it runs. */
+.coding-plan-progress { max-width:76ch; margin:0 auto 24px; padding:12px 16px; border:1px solid var(--line); border-radius:12px; background:var(--paper); font-size:13px; animation:craft-rise var(--dur-move) var(--ease-quint); }
+.coding-plan-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; color:var(--ink); }
+.coding-plan-head svg { width:14px; height:14px; color:var(--muted); flex:none; }
+.coding-plan-head strong { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.coding-plan-count { flex:none; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+.coding-plan-weighted { flex:none; font-size:11px; color:var(--ink-soft,var(--muted)); font-variant-numeric:tabular-nums; }
+.coding-plan-revision { flex:none; font-size:11px; color:var(--faint); }
+.coding-plan-points { display:inline-flex; align-items:center; margin-left:6px; padding:0 6px; border-radius:var(--r-tag); background:color-mix(in srgb,var(--line) 45%,transparent); color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.coding-plan-points[data-pending=true] { background:transparent; border:1px dashed var(--line); color:var(--faint); }
+/* The plan card in the conversation uses the TaskBoard's rows, without the progress column. */
+.coding-plan-steps { margin:4px 0 0; }
+.coding-board--compact .coding-board-entry { grid-template-columns:minmax(0,1fr) 7.5rem 7rem auto; padding:0 8px; }
+.coding-plan-step[data-state=running] .coding-board-node strong { font-weight:500; }
+.coding-plan-step:is([data-state=skipped],[data-state=cancelled]) .coding-board-node strong { color:var(--faint); text-decoration:line-through; }
+.coding-plan-step[data-inserted=true] .coding-board-node strong::after { content:attr(data-inserted-label); margin-left:8px; padding:0 8px; border-radius:var(--r-tag); background:color-mix(in srgb,var(--blue) 12%,transparent); color:var(--blue); font-size:11px; text-decoration:none; }
+.coding-plan-form { display:grid; gap:8px; margin:4px 0 8px 32px; padding:8px; border:1px solid var(--line); border-radius:8px; }
+.coding-plan-form .mw-input { height:30px; font-size:13px; }
+.coding-plan-form-actions { display:flex; justify-content:flex-end; gap:8px; }
+.coding-plan-form-actions .mw-btn { height:26px; min-height:26px; font-size:12px; }
+.coding-plan-foot { margin:8px 0 0; font-size:12px; color:var(--faint); }
 @media (hover:none) { .coding-board-tools { display:inline-flex; } }
 @container molis-coding (max-width:760px) { .coding-board--compact .coding-board-entry { grid-template-columns:minmax(0,1fr) auto; } .coding-board--compact :is(.coding-board-deps,.coding-board-meta) { display:none; } .coding-board-tools { display:inline-flex; position:static; box-shadow:none; } }
 
@@ -646,7 +693,145 @@ dialog.mw-dialog--form.coding-rules { width:min(560px,calc(100vw - 32px)); }
 .coding-env-checklist, .coding-round-materials, .coding-material-recovery { box-sizing:border-box; min-width:0; width:min(100%,var(--coding-reading)); margin:0 auto 10px; overflow-wrap:anywhere; }
 
 .coding-run-card > .mw-report-card { margin:4px 0 8px; }
-` + CODING_TIMELINE_STYLES + CODING_POLISH_STYLES + `
+
+
+${processFold("", { group: ".coding-activity", groupBody: ".coding-tool-list", step: ".coding-tool", stepBody: ".coding-tool-body" })}
+.coding-tool-output { margin:4px 0 8px 19px; max-height:280px; overflow:auto; padding:8px 12px; border-radius:8px; background:var(--rail); color:var(--ink); font-size:12px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+/* A round's pictures under the person's words (A3): thumbnails that open larger; a row that scrolls sideways when narrow. */
+/* Its height stands before the pictures are read back, so the conversation below never moves when they come. */
+.coding-turn__pictures { display:flex; gap:8px; min-height:82px; margin:8px 0 0; padding:0; list-style:none; overflow-x:auto; overscroll-behavior-x:contain; }
+.coding-turn__picture { display:grid; place-items:center; width:120px; height:82px; padding:0; overflow:hidden; border:0; border-radius:var(--r-row); background:var(--wash); box-shadow:0 0 0 1px var(--line); color:var(--muted); font:inherit; font-size:12px; cursor:zoom-in; }
+.coding-turn__picture img { width:100%; height:100%; object-fit:cover; }
+.coding-turn__picture:hover { box-shadow:0 0 0 1px var(--line-strong); }
+.coding-turn__picture:focus-visible { outline:var(--focus-stroke) solid var(--accent); outline-offset:2px; }
+.coding-turn__picture:disabled { cursor:default; padding:6px; text-align:center; }
+.coding-turn-changes { margin:4px 0; }
+.coding-turn-changes > details > summary { display:flex; align-items:center; gap:8px; min-height:30px; cursor:pointer; list-style:none; color:var(--ink); font-size:13px; }
+.coding-turn-changes > details > summary::-webkit-details-marker { display:none; }
+.coding-turn-changes-files { margin:4px 0 0 32px; padding:0; list-style:none; display:grid; gap:4px; }
+.coding-turn-changes-files li { display:flex; align-items:center; gap:8px; min-height:28px; }
+.coding-turn-changes-files code { font-size:12px; overflow-wrap:anywhere; }
+.coding-turn-changes-files small { color:var(--muted); font-size:12px; }
+.coding-turn-changes-files .mw-btn { margin-left:auto; }
+.coding-turn-changes-note { margin:4px 0 4px 32px; color:var(--muted); font-size:12px; }
+.coding-tool-hint { margin:4px 0 0 19px; color:var(--ink); font-size:13px; line-height:1.6; }
+
+
+/* 6.1 Directory column. The tab on show carries its name; the others are their icon, named on hover. */
+.coding-faces .coding-face { flex:0 0 32px; display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:0; padding:0; }
+.coding-faces .coding-face[aria-pressed=true] { flex:1 1 auto; justify-content:flex-start; padding:0 8px; }
+.coding-face svg { flex:none; }
+.coding-face-name { display:none; min-width:0; overflow:hidden; font-size:12px; text-overflow:ellipsis; white-space:nowrap; }
+.coding-face[aria-pressed=true] .coding-face-name { display:block; }
+.coding-directory .mw-dir__tools [data-coding-new] svg { width:16px; height:16px; }
+.coding-directory:not([data-coding-current-face=sessions]) :is([data-coding-archived],[data-coding-archived-more]) { display:none; }
+/* A session's row: the name takes the line. A state that asks nothing of the person is its ring alone; one that waits on
+   them, or failed, says so in a word. The time shows when the row is pointed at, or under the name where there is no pointer. */
+.mw-dir-row.coding-session-row .coding-session-state { display:inline-flex; align-items:center; gap:4px; max-width:9em; }
+.mw-dir-row.coding-session-row .coding-session-state[data-quiet=true] { --ring-size:13px; gap:0; padding:0 3px; background:transparent; }
+/* The word is drawn, not written: the chip's text stays the state's whole sentence. Its empty text alternative (the second
+   declaration, where the engine knows it) keeps a screen reader from reading the word after the sentence. */
+.coding-session-state[data-word]::after { content:attr(data-word); content:attr(data-word) / ""; }
+.coding-session-state[data-word]::after, .coding-session-pre { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-session-pre { color:var(--muted); }
+@media (hover:hover) and (pointer:fine) {
+  .mw-dir-row.coding-session-row .coding-session-time { display:none; }
+  .mw-dir-row.coding-session-row:is(:hover,:focus-visible) .coding-session-time { display:block; }
+}
+@media not ((hover:hover) and (pointer:fine)) {
+  .mw-dir-row.coding-session-row .mw-dir-row__copy { grid-template-columns:minmax(min(4em,40%),1fr) minmax(0,auto); grid-template-rows:auto auto; row-gap:0; }
+  .mw-dir-row.coding-session-row .coding-session-title { grid-area:1 / 1; }
+  .mw-dir-row.coding-session-row .coding-session-time { grid-area:2 / 1; justify-self:start; color:var(--faint); font-size:11px; line-height:14px; }
+  .mw-dir-row.coding-session-row .coding-session-state { grid-area:1 / 2 / 3 / 3; align-self:center; }
+}
+/* 「已归档」 is a filter at the foot of the column. */
+.coding-archived-row { flex:none; display:flex; align-items:center; gap:8px; width:100%; height:32px; margin-top:4px; padding:0 8px; border:0; border-radius:var(--radius-item); background:transparent; color:var(--muted); font:inherit; font-size:12px; text-align:left; cursor:pointer; }
+.coding-archived-row:hover { background:var(--nav-hover); color:var(--ink); }
+.coding-archived-row[aria-pressed=true] { background:var(--nav-active); color:var(--ink); }
+.coding-archived-row svg { flex:none; width:14px; height:14px; }
+.coding-archived-row svg:last-child { margin-left:auto; color:var(--faint); }
+@media not ((hover:hover) and (pointer:fine)) { .coding-archived-row { height:44px; } }
+
+/* 6.2, 6.3 What a round was prepared with: one line above the answer, the cards inside it. Amber only when it asks for something. */
+.coding-prep { box-sizing:border-box; width:min(100%,var(--coding-reading)); min-width:0; margin:0 auto 12px; }
+.coding-prep-line { list-style:none; display:flex; align-items:center; gap:8px; min-height:32px; padding:0 12px; border-radius:8px; background:var(--surface-soft,var(--rail)); color:var(--muted); font-size:12px; cursor:pointer; }
+.coding-prep-line::-webkit-details-marker { display:none; }
+.coding-prep-line:hover { color:var(--ink); }
+/* Both folds are the shared disclosure (it opens to its natural height); their summaries carry a state ring, so they bring the same 12px chevron themselves. */
+.coding-prep > summary > svg:last-child, .coding-run-details > summary > svg:last-child { flex:none; width:12px; height:12px; margin-left:auto; opacity:.72; transition:transform var(--dur-move) var(--ease-quint); }
+.coding-prep:not([open]) > summary > svg:last-child, .coding-run-details:not([open]) > summary > svg:last-child { transform:rotate(-90deg); }
+.coding-prep[open] > .coding-prep-line { margin-bottom:8px; }
+.coding-prep-mark { --ring-size:13px; flex:none; display:inline-flex; align-items:center; }
+.coding-prep-text { min-width:0; overflow-wrap:anywhere; }
+.coding-prep[data-attention=true] > .coding-prep-line { background:color-mix(in srgb,var(--amber) 12%,transparent); color:var(--ink); }
+.coding-prep > :not(summary) { width:100%; margin:0 0 8px; }
+@media (prefers-reduced-motion:reduce) { .coding-prep > summary > svg:last-child, .coding-run-details > summary > svg:last-child, .coding-run-more-toggle svg { transition:none; } }
+
+/* 6.3 An ended round is one line: how it ended, what it changed, and the one thing to do next. */
+.coding-run-card { padding:8px 12px; }
+.coding-run-card header { flex-wrap:wrap; row-gap:8px; min-width:0; min-height:28px; }
+.coding-run-card header strong { flex:none; }
+.coding-run-card header .coding-run-facts { flex:1 1 24ch; min-width:0; margin:0; font-size:12px; overflow-wrap:anywhere; }
+.coding-run-facts [data-tone=failed] { color:var(--red); }
+.coding-run-facts [data-tone=unknown] { color:var(--amber); }
+.coding-run-card header .coding-run-actions { flex:none; flex-wrap:nowrap; max-width:100%; margin:0 0 0 auto; }
+@container molis-coding (max-width:360px) { .coding-run-card header .coding-run-actions { flex-wrap:wrap; justify-content:flex-end; } .coding-run-actions .mw-btn:not(.mw-btn--icon-only) > svg { display:none; } }
+.coding-run-facts .coding-change-counts { gap:4px; margin-left:2px; vertical-align:baseline; }
+.coding-run-card > .coding-run-reason { margin-left:28px; }
+.coding-run-more { margin:8px 0 0 28px; }
+.coding-run-more[hidden] { margin:0; }
+.coding-run-actions .coding-run-more-toggle { width:28px; min-width:28px; padding:0; justify-content:center; color:var(--muted); }
+.coding-run-more-toggle svg { transition:transform var(--dur-hover) var(--ease-quint); }
+.coding-run-more-toggle[aria-expanded=true] svg { transform:rotate(180deg); }
+.coding-run-more :is(.coding-run-files,.coding-run-reason) { margin-left:0; }
+.coding-run-more-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.coding-run-more-actions .mw-btn { height:28px; min-height:28px; font-size:12px; gap:8px; }
+
+/* 6.4 Header: the title on one line, the place it works in under it, and one outlined key. */
+.coding-identity-copy h2 { font-size:17px; font-weight:600; line-height:24px; }
+.coding-workspace-chip { margin-top:0; }
+.coding-head-more { position:relative; flex:none; }
+.coding-head-more[hidden] { display:none; }
+.coding-head-more > summary { list-style:none; width:32px; height:32px; min-height:32px; padding:0; justify-content:center; color:var(--muted); cursor:pointer; }
+.coding-head-more > summary::-webkit-details-marker { display:none; }
+.coding-head-more > summary svg { width:16px; height:16px; }
+.coding-head-more > .mw-menu { position:absolute; top:calc(100% + 4px); right:0; z-index:30; min-width:11rem; }
+.coding-results-count { display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px; padding:0 4px; border-radius:var(--r-tag); background:color-mix(in srgb,var(--ink) 8%,transparent); color:var(--ink); font-size:11px; font-variant-numeric:tabular-nums; }
+.coding-results-count[hidden] { display:none; }
+
+/* 6.5 Results: what changed comes first; the sections are the design system's segments; the run's own details fold at the foot. */
+.coding-results-index { display:flex; flex-wrap:nowrap; gap:2px; width:fit-content; max-width:calc(100% - 32px); margin:8px 12px 0 20px; padding:2px; overflow-x:auto; }
+.coding-results-index[hidden] { display:none; }
+.coding-results-index .mw-toggle { flex:none; min-height:24px; padding:0 8px; white-space:nowrap; }
+.coding-changed-head { display:flex; align-items:baseline; gap:8px; margin-bottom:8px; }
+.coding-result .coding-changed-head h3 { margin:0; }
+.coding-changed-head span { color:var(--faint); font-size:11px; }
+.coding-changed-list { display:grid; gap:1px; }
+.coding-changed-file { display:flex; align-items:center; gap:8px; width:100%; min-height:28px; padding:0 8px; border:0; border-radius:6px; background:transparent; color:var(--ink); font:inherit; font-size:13px; text-align:left; cursor:pointer; }
+.coding-changed-file:hover { background:var(--nav-hover); }
+.coding-changed-file .coding-change-path { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.coding-changed-file .coding-change-dir { color:var(--muted); }
+.coding-changed-file b { font-weight:500; }
+.coding-run-details > summary { list-style:none; margin-bottom:0; cursor:pointer; }
+.coding-run-details > summary::-webkit-details-marker { display:none; }
+.coding-run-details[open] > summary { margin-bottom:12px; }
+.coding-result .coding-run-details > summary h3 { color:var(--muted); font-size:12px; }
+@media not ((hover:hover) and (pointer:fine)) { .coding-run-actions .mw-btn, .coding-run-actions .coding-run-more-toggle, .coding-run-more-actions .mw-btn { min-width:44px; height:auto; min-height:44px; } .coding-prep-line, .coding-activity > summary, .coding-tool > summary { min-height:44px; } .coding-changed-file { min-height:44px; } .coding-head-more > summary { width:44px; height:44px; } }
+/* 6.3 The reply reads across its column: prose to 76 characters (the frame's own panels stop at 52), code to the column's edge. */
+.mw-layout-primitives .mw-frame__panel .coding-turn p { max-width:76ch; }
+/* UIV-19: align Coding's conversation column with the window-centred bar input when the dialogue clears the directory. The left
+   edge is the bar's wherever the bar's own width fits (--coding-bar); from there the column runs to 720px (--coding-reading,
+   POLISH-25) or to 12px short of the dialogue's edge, whichever comes first.
+   Percentages in padding resolve against .coding-dialogue's inline size without making it a container query root, keeping
+   long-turn streaming style invalidation O(1) (VUX-36). */
+@container molis-coding (min-width:761px) {
+  .mw-layout-primitives .coding-dialogue > :is(.coding-turns,.coding-composer,[data-coding-report-reader]) { --coding-bar-x:var(--mw-bar-left, calc(240px + (100% - var(--coding-reading)) / 2)); --coding-pad-start:clamp(12px, var(--coding-bar-x) - 240px, max(12px, 100% - 12px - var(--coding-bar))); padding-left:var(--coding-pad-start); padding-right:max(12px, 100% - var(--coding-reading) - var(--coding-pad-start)); }
+  /* What sits over the bar's box is as wide as the box and starts at its left edge too, not centred in the wider reading column. */
+  .mw-layout-primitives .coding-dialogue > .coding-composer { align-items:flex-start; }
+  .mw-layout-primitives .coding-dialogue > :is(.coding-delegation-banner,.coding-status,.coding-queued) { box-sizing:border-box; --coding-bar-x:var(--mw-bar-left, calc(240px + (100% - var(--coding-reading)) / 2)); --coding-pad-start:clamp(12px, var(--coding-bar-x) - 240px, max(12px, 100% - 12px - var(--coding-bar))); width:min(100% - var(--coding-pad-start) - 12px, var(--coding-reading)); margin-left:var(--coding-pad-start); margin-right:auto; }
+}
+
+
 /* CUI-04 nested step hover/focus isolation, matching Assistant process folds. */
 .coding-tool:not(:where([data-mw-step] *)) > summary:is(:hover,:focus-visible) { background:var(--nav-hover); }
 .coding-tool:where([data-mw-step] *) > summary:hover { background:transparent; }

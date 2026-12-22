@@ -1,6 +1,5 @@
-import { setupLinksFor } from "./setup-links.js";
-import { SERVICE_TRAITS } from "./service-traits.js";
-import type { CatalogConnectorSpec, CatalogServiceSpec } from "./types.js";
+import { SERVICE_TRAITS, setupLinksFor } from "./methods.js";
+import type { CatalogConnectorSpec, CatalogServiceSpec } from "./http.js";
 import { braveSearch, deepseekSearch, tavily } from "./web-search.js";
 import googleCalendar from "./services/google-calendar/spec.js";
 import outlook from "./services/outlook/spec.js";

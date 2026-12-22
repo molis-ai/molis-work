@@ -5,7 +5,7 @@
  */
 import { mergeUnseenItems, sameItemOrder, type ItemMergeInput, type StampedItem } from "./item-merge.js";
 export { itemsForSave, mergeUnseenItems, sameItemOrder, type StampedItem } from "./item-merge.js";
-export { liveMarks, type OtherEditMark } from "./line-merge.js";
+export { liveMarks, type OtherEditMark } from "./item-merge.js";
 
 /**
  * Fold a save receipt into an open editor. Keep edits made since sending, including removals.

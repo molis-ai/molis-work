@@ -1,6 +1,6 @@
 import type { IssueListResult } from "../store.js";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isAbort } from "./dom.js";
 import { issueNoteText } from "./note.js";
 import type { IssuesPage, IssueSummary, Pending } from "./types.js";
 

@@ -1,6 +1,52 @@
+import type { UiPageRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { GoalRecord } from "./contract/goals.js";
+import { visibleGoalStatus, type GoalsTreeItem } from "./view-models.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalDocumentCollection } from "./document-routes.js";
 import { workStateLabel } from "./goal-state-copy.js";
+
+/** Public deep links. The frame reads changes through the stage data action. */
+export const GOALS_PAGE_ROUTES: UiPageRouteDeclaration[] = [
+  { route_id: "project-page", path: "/", params: { collection: "current" } },
+  { route_id: "archive-page", path: "/archive", params: { collection: "archive" } },
+  { route_id: "trash-page", path: "/trash", params: { collection: "trash" } },
+  { route_id: "goal-page", path: "/goals/:goal_id", params: { collection: "current" } },
+  { route_id: "archive-goal-page", path: "/archive/goals/:goal_id", params: { collection: "archive" } },
+  { route_id: "trash-goal-page", path: "/trash/goals/:goal_id", params: { collection: "trash" } },
+];
+
+/** Presentation input, not a Goal fact store or an execution permission decision. */
+export interface GoalsNavigationItem extends Pick<GoalsTreeItem, "status" | "display_status"> {
+  goal: Pick<GoalRecord, "goal_id" | "title" | "decomposition_state"> & Partial<Pick<GoalRecord, "outcome">>;
+  status_label: string;
+  action_summary: string;
+  main_action_label: string;
+  event_work?: boolean;
+}
+
+export function buildGoalsNavigationItems(
+  items: readonly GoalsNavigationItem[],
+  childrenOf: (goalId: string) => readonly GoalsNavigationItem[],
+  statusIcon: (item: Pick<GoalsTreeItem, "status" | "display_status">) => string,
+) {
+  return items.map(item => ({
+    goal: { goal_id: item.goal.goal_id, title: item.goal.title, ...(item.goal.outcome !== undefined ? { outcome: item.goal.outcome } : {}) },
+    status: visibleGoalStatus(item),
+    status_label: item.status_label,
+    status_meaning: item.action_summary,
+    status_icon: statusIcon(item),
+    is_waiting_parent: item.display_status === "waiting",
+    is_compound_parent: item.goal.decomposition_state === "closed_compound" && !item.event_work,
+    children: childrenOf(item.goal.goal_id).map(child => ({
+      goal: { goal_id: child.goal.goal_id, title: child.goal.title },
+      status: visibleGoalStatus(child),
+      status_label: child.status_label,
+      status_meaning: child.action_summary,
+      next_action: child.main_action_label,
+    })),
+  }));
+}
+
 /** UI-only collection selection and labels; counts are supplied by the authoritative query. */
 export interface GoalCollectionItem {
   goal: { goal_id: string; title: string };

@@ -11,7 +11,7 @@ import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
-import { actionUsageActions, type ActionUsagesResult } from "../apps/local-host/dist/action-usage-actions.js";
+import { actionUsageActions, type ActionUsagesResult } from "../apps/local-host/dist/action-words.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 test("where a capability is used comes from each owner of saved references: workflow steps, Character scopes and client grants", { timeout: 120_000 }, async t => {

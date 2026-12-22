@@ -1,20 +1,21 @@
 import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { tryUiText, format, textArgs, listArg, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { actionKey, actionReference } from "./assistant-round-actions.js";
 import { hostLog, activeLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { directoryKey, roundMaterialId } from "./assistant-method-materials.js";
+import { type ActionView, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { AGENT_TOOLS, ROUND_TEXT_READER } from "@molis-ai/molis-work-service-agent-host";
-import { isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { failedStep } from "./activity-failure.js";
-import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
+import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
-import { desktopVerb } from "./desktop-activity.js";
-import { format, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
+import { isReviewDocumentReadable, reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
+import { reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {
@@ -34,6 +35,7 @@ export function stateOf(phase: AgentRunView["phase"] | null | undefined, recover
 
 /** Titles of the capabilities a scope offered at its latest round start, to name them in the activity. */
 export type CapabilityTitles = Map<string, { title: string; provider: string; plugin_id?: string }>;
+
 export const activityLocale = (work: StoredWork) => JSON.stringify([workPartition(work), activeLocale()]);
 
 /** Scope display names to this language and exact installation. A plain id is sufficient only if unambiguous. */
@@ -211,6 +213,7 @@ function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantAc
   if (result.memory_id === "" && candidate) return { verb: "memory-suggest", target: "" };
   return typeof result.memory_id === "string" && result.memory_id.length > 0 && !candidate ? {} : { state: "unknown" };
 }
+
 /**
  * The Agent tools' activity as the person reads it, keyed by a tool's name in the Agent Host's tool set or the runtime's own name for it
  * (`AGENT_TOOLS`; the side panel's browser tools are the runtime's, offered by the surface). Presenting stays here; the names are the set's.
@@ -225,11 +228,13 @@ const ACTIVITY_WORDS: Readonly<Record<string, string>> = { "find-capabilities": 
   // The person's memory.
   "remember": "memory-keep", "list-memories": "memory-list", "forget-memory": "memory-forget", "erase-from-memory": "memory-erase", "suggest-memory": "memory-suggest",
 };
+
 /**
  * The side panel's browser tools: runtime tools the surface offers, not in a role's `host_tools`, so not in the Agent tool set.
  * They are presentation-only here (the runtime names its own calls with them).
  */
 const SURFACE_ACTIVITY_WORDS: Readonly<Record<string, string>> = { "surface-list": "browser-list", "surface-observe": "browser-look", "surface-act": "browser-act" };
+
 /**
  * Activity verbs by tool name: the names come from the Agent Host's one tool set (`AGENT_TOOLS`), so a name the Host no longer has
  * never gets a word here, and the runtime's own name for a tool starts from the set's name for it. A tool the set has but nobody wrote
@@ -243,18 +248,22 @@ export const TOOL_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   })),
   ...SURFACE_ACTIVITY_WORDS,
 };
+
 /** What the Host itself did to a round, shown as activity. */
 const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   // The Host's own activities, by the ids it gives them: it let a round that only announced its next step continue, the
   // runtime condensed a long work's context, and a round ended still only saying what it would do after its one continuation.
   subagent: "child", compaction: "compact", approval: "approval",
 };
+
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
+
 /**
  * Sub-task traffic, messages to other sessions, the board and the plan step a round holds: not the assistant's own steps. The panel
  * gets their words with the subagent / board surface (43-1), not as raw tool names.
  */
 const NOT_OWN_STEPS: ReadonlySet<AgentActivityKind> = new Set(["subagent", "message", "board", "plan-step"]);
+
 /** A business capability read, changed or offered as a button: named by its provider and title, not by a tool. */
 const CAPABILITY_STEPS: ReadonlySet<AgentActivityKind> = new Set(["capability-read", "capability-change", "suggest"]);
 
@@ -329,4 +338,134 @@ function failureReason(item: AgentToolActivity): AssistantActivity["reason"] {
 export function recoveryView(report: AgentRecoveryReport): AssistantRecovery {
   return { blockers: [...report.blockers], rounds: report.runs.filter(run => !run.subagent).map(run => ({ run_id: run.run_id, version: run.version, can_close: run.can_close,
     blockers: [...run.blockers], operations: run.operations.map(operation => ({ summary: operation.summary, outcome: operation.outcome })) })) };
+}
+
+/**
+ * What sort of failure a step's refusal was (specs/visual-ui-experience ⑤, user 2026-10-23), from the code recorded with the step
+ * (`error_code`), and for an input the capability's contract refused, which fields broke which rule, as the platform's validator recorded
+ * them with the refusal (`error_fields`, paths and keywords, never the values). The page says it in the person's words and folds the text
+ * itself away. An owner can declare its own kind. Without a declared kind or platform code the step stays unclassified.
+ */
+export function activityFailure(item: AgentToolActivity): AssistantActivityFailure | undefined {
+  const code = item.error_code;
+  const kind = item.error_kind ?? (code === "TOOL_ARGUMENTS_INVALID" ? "invalid" : code ? platformErrorKind(code) : undefined);
+  if (!kind) return undefined;
+  const fields = kind === "invalid" ? item.error_fields?.map(({ path, rule }) => ({ path, rule })) : undefined;
+  return { kind, ...(fields?.length ? { fields } : {}) };
+}
+
+/** A failed step's own text (bounded, the runtime's code prefix dropped) and how it is classified; empty for any other step. */
+export function failedStep(item: AgentToolActivity): { detail: string; failure?: AssistantActivityFailure } {
+  const detail = item.state === "failed" && item.output ? cutHead(item.output.replace(/\s+/g, " ").trim().replace(/^[A-Z][A-Z_]+:\s*/, ""), 300) : "";
+  return { detail, failure: item.state === "failed" ? activityFailure(item) : undefined };
+}
+
+/** A browser verb that was really a desktop step, as the person should read it. */
+export function desktopVerb(item: Pick<AgentToolActivity, "surface">, verb: string): string {
+  if (item.surface !== "desktop" || (verb !== "browser-look" && verb !== "browser-act" && verb !== "browser-list")) return verb;
+  return verb === "browser-look" ? "computer-look" : verb === "browser-list" ? "computer-list" : "computer-act";
+}
+
+type Document = AgentReviewRequest["document"];
+
+type RawReview = { summary: string; fields: AssistantPendingReview["fields"] };
+
+/** The shared quoting punctuation, in the page's language: it is part of the sentence, never a spliced code character. */
+const quoted = (value: string): OwnedTextRef => ({ owner: "workbench", key: "common.punctuation.quoted", args: [{ name: "value", kind: "text", text: value }] });
+
+/** The Host's words on a review, read in the current language: data pieces as they are. */
+export const reviewWordsText = (words: AgentReviewWords) => readReviewWords(words, text => say.text(text));
+
+/** A tool card of a shape this version no longer reads (stored before its fields changed) is named unreadable, never read as it is. */
+const UNREADABLE: OwnedTextRef = { owner: "workbench", key: "workbench.agent-review.unreadable" };
+
+const unreadableTool = (document: Document) => document.kind === "tool-operation" && !isReviewDocumentReadable(document);
+
+/** The original review words and data, also carried by the work line's task decision. */
+export function describeReview(document: Document): RawReview {
+  if (unreadableTool(document)) return { summary: say.text(UNREADABLE), fields: [] };
+  switch (document.kind) {
+    case "tool-operation": return { summary: reviewWordsText(document.summary_text),
+      fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) };
+    case "text-edit": {
+      const change = reviewTextChange(document);
+      return { summary: `${say.text(reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"))} ${document.target_path}`,
+        fields: [...(change ? reviewDiffFields(change.proposed) : []), ...(document.concurrent_text?.length ? [{ label: say.text(reviewText("workbench.assistant-review.field.warning")), value: say.text({ owner: "workbench", key: "workbench.assistant-review.overlap-warning", args: textArgs({ sessions: listArg(document.concurrent_text.map(reviewWordsText)) }) }) }] : [])] };
+    }
+    case "command": return { summary: say.text(reviewText(document.background ? "workbench.assistant-review.run-background" : "workbench.assistant-review.run-command")),
+      fields: [{ label: say.text(reviewText("workbench.assistant-review.field.command")), value: [document.command, ...document.args].join(" ") }, { label: say.text(reviewText("workbench.assistant-review.field.directory")), value: document.cwd || "." }, ...(document.escalate ? [{ label: say.text(reviewText("workbench.assistant-review.field.warning")), value: say.text(reviewText("workbench.assistant-review.requires-elevation")) }] : []),
+        ...(document.grants ? [{ label: say.text(reviewText("workbench.assistant-review.field.extra-access")), value: readReviewWords(grantWords(document.grants), text => say.text(text)) }] : [])] };
+    case "mcp": return { summary: `MCP · ${document.server} · ${document.tool}`, fields: [{ label: say.text(reviewText("workbench.assistant-review.field.arguments")), value: document.arguments_json }] };
+    case "rewind": return { summary: say.text(reviewText("workbench.assistant-review.rewind-checkpoint")), fields: document.files.map(file => ({ label: say.text(reviewText(REWIND_KEYS[file.change])), value: file.path })) };
+    // The board's own titles: the next step is what the person lets start, the finished one is where it stands.
+    case "step-continuation": return { summary: document.next.title, fields: document.finished ? [{ label: say.text(reviewText("workbench.assistant-review.field.finished-step")), value: document.finished.title }] : [] };
+    default: return { summary: say.text(reviewText("workbench.assistant-review.operation-needs-approval")), fields: [{ label: say.text(reviewText("workbench.assistant-review.field.content")), value: JSON.stringify(document, null, 2) }] };
+  }
+}
+
+const REWIND_KEYS = {
+  create: "workbench.assistant-review.field.rewind-create",
+  delete: "workbench.assistant-review.field.rewind-delete",
+  restore: "workbench.assistant-review.field.rewind-restore",
+} as const;
+
+type ReviewKey = Parameters<typeof reviewText>[0];
+
+const plain = (key: ReviewKey, value: AgentReviewWords): AssistantReviewField => ({ label: [reviewText(key)], value });
+
+const code = (key: ReviewKey, value: string, format: "sh" | "json"): AssistantReviewField => ({ label: [reviewText(key)], value, format });
+
+function grantWords(grants: NonNullable<Extract<Document, { kind: "command" }>["grants"]>): AgentReviewWords {
+  const requests = grants.paths.map(grant => uiText.text(grant.access === "write" ? "workbench.assistant-review.grant-write" : "workbench.assistant-review.grant-read", { path: grant.path }));
+  if (grants.network) requests.push(uiText.text("workbench.assistant-review.grant-network"));
+  return [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(requests) }) }];
+}
+
+function displayReview(document: Document, raw: RawReview, titleOf: (value: string) => string | null): AssistantReviewDisplay {
+  if (unreadableTool(document)) return { summary: [UNREADABLE], fields: [] };
+  switch (document.kind) {
+    case "tool-operation": {
+      const registered = document.plugin_review;
+      const fields = document.fields.map((field): AssistantReviewField => {
+        if (field.format) return { label: field.label_text, value: field.value ?? reviewWordsText(field.value_text), format: field.format };
+        if (field.value_text || field.value === undefined) return { label: field.label_text, value: field.value_text ?? [] };
+        const title = field.subject ? titleOf(field.value.trim()) : null;
+        return { label: field.label_text, value: [title ? quoted(title) : field.value] };
+      });
+      return registered ? { summary: [registered.title], fields: [
+        ...registered.fields.map(field => ({ label: [field.label], value: [field.value] })), ...fields,
+      ] } : { summary: document.summary_text, fields };
+    }
+    case "command": return { summary: [reviewText(document.background ? "workbench.assistant-review.run-background" : "workbench.assistant-review.run-command")],
+      fields: [code("workbench.assistant-review.field.command", raw.fields[0]!.value, "sh"), plain("workbench.assistant-review.field.directory", [document.cwd || "."]),
+        ...(document.escalate ? [plain("workbench.assistant-review.field.warning", [reviewText("workbench.assistant-review.requires-elevation")])] : []),
+        ...(document.grants ? [plain("workbench.assistant-review.field.extra-access", grantWords(document.grants))] : [])] };
+    case "text-edit": {
+      const fields: AssistantReviewField[] = raw.fields.flatMap(field => field.format === "diff"
+        ? [{ label: [field.label], value: field.value, format: field.format }] : []);
+      if (document.concurrent_text?.length) {
+        const sessions = document.concurrent_text.map(reviewWordsText);
+        fields.push(plain("workbench.assistant-review.field.warning", [{ owner: "workbench", key: "workbench.assistant-review.overlap-warning", args: textArgs({ sessions: listArg(sessions) }) }]));
+      }
+      return { summary: [reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"), " ", document.target_path], fields };
+    }
+    case "mcp": return { summary: [raw.summary], fields: [code("workbench.assistant-review.field.arguments", document.arguments_json, "json")] };
+    case "rewind": return { summary: [reviewText("workbench.assistant-review.rewind-checkpoint")], fields: document.files.map(file => plain(REWIND_KEYS[file.change], [file.path])) };
+    case "step-continuation": return { summary: [document.next.title], fields: document.finished ? [plain("workbench.assistant-review.field.finished-step", [document.finished.title])] : [] };
+    default: return { summary: [reviewText("workbench.assistant-review.operation-needs-approval")], fields: [plain("workbench.assistant-review.field.content", [raw.fields[0]!.value])] };
+  }
+}
+
+const displays = new WeakMap<AssistantPendingReview, AssistantReviewDisplay>();
+
+export const assistantReviewDisplay = (review: AssistantPendingReview) => displays.get(review);
+
+/** Language changes use this view's trusted copy. The review record, its fields and the decision keep their established shapes. */
+export function projectAssistantReview(request: AgentReviewRequest, titleOf: (value: string) => string | null, decisions: AgentReviewDecisions): AssistantPendingReview {
+  const { document } = request;
+  const raw = describeReview(document), display = displayReview(document, raw, titleOf);
+  const pending: AssistantPendingReview = { review_id: request.review_id, version: request.reference.version, reference: request.reference, decisions, kind: document.kind, run_id: request.run?.run_id ?? null, ...raw,
+    requested_at: request.requested_at };
+  displays.set(pending, display);
+  return pending;
 }

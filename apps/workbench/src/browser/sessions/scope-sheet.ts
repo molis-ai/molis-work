@@ -2,9 +2,8 @@ import { listArg, escapeHtml, icon, renderBadge, renderSwitch } from "@molis-ai/
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderPermitNote, renderPermitRow, type MwPermitNote } from "@molis-ai/molis-work-design-system/session-sources";
 import type { ExternalSessionDirectoryScope, ExternalSessionProjectAiRead, ExternalSessionScopeSource } from "@molis-ai/molis-work-contracts/services/sessions";
-import { currentProjectId, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./api.js";
+import { currentProjectId, nextRovingTab, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./detail-view.js";
 import { sessionMark } from "./list-view.js";
-import { nextRovingTab } from "./poll.js";
 
 const uiText = globalThis.t;
 

@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createServer as createSecureServer } from "node:https";
 import { readContinuityAsset, renderContinuityPage } from "./continuity/page.js";
 import { Identity, type Session } from "./identity.js";
-import { collaborationRefusal, ImError, textInput } from "./errors.js";
+import { collaborationRefusal, ImError, readJsonBody, textInput, writeJson } from "./errors.js";
 import { ContinuityService, progressInput } from "./continuity/service.js";
 import { ServerEvents } from "./events.js";
 import { DEFAULT_LOCAL_SERVICE_PORTS, isLoopbackHostname, LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -24,16 +24,12 @@ export interface ServerOptions {
   pageLocale?(request: IncomingMessage): string;
   im?: ImDomain; imAssets?: {html:string | ((request: IncomingMessage) => string);css:string;script:string};
 }
-function json(response: ServerResponse, body: unknown, status = 200): void {
-  response.writeHead(status,{"content-type":"application/json; charset=utf-8"}); response.end(JSON.stringify(body));
-}
-async function body(request: IncomingMessage): Promise<Record<string,unknown>> {
-  if (!request.headers["content-type"]?.startsWith("application/json")) throw new ImError("im.server.content_type", "Expected a JSON request", 415, { text_key: "common.error.invalid" });
-  const buffers: Buffer[] = []; let size = 0;
-  for await (const chunk of request) {size += chunk.length;if (size > 65536) throw new ImError("im.server.too_large", "Continuity request exceeds the size limit", 413, { text_key: "common.error.too-large" });buffers.push(chunk);}
-  try {const value:unknown=JSON.parse(Buffer.concat(buffers).toString());if (!value || typeof value!=="object" || Array.isArray(value)) throw Error();return value as Record<string,unknown>;}
-  catch {throw new ImError("im.server.invalid_json", "Expected a JSON request object", 400, { text_key: "common.error.invalid" });}
-}
+const body = (request: IncomingMessage) => readJsonBody(request, {
+  maxBytes: 65536,
+  contentTypeError: () => new ImError("im.server.content_type", "Expected a JSON request", 415, { text_key: "common.error.invalid" }),
+  tooLargeError: () => new ImError("im.server.too_large", "Continuity request exceeds the size limit", 413, { text_key: "common.error.too-large" }),
+  invalidJsonError: () => new ImError("im.server.invalid_json", "Expected a JSON request object", 400, { text_key: "common.error.invalid" }),
+});
 
 export async function startServer(options: ServerOptions) {
   const {events} = options;
@@ -101,11 +97,11 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
           !!options.tls,
           revokedId => continuity.deviceRevoked(revokedId),
         );
-        json(response,{member:identity.member(session)});events.notify();return;
+        writeJson(response,200,{member:identity.member(session)});events.notify();return;
       }
       if (path === "/continuity/api/session" && request.method === "GET") {
         const session = identity.session(request);
-        json(response,session?.member_id ? {member:identity.member(session),projects:continuity.projects(session),devices:identity.devices(session)} : {member:null,projects:[],devices:[]});return;
+        writeJson(response,200,session?.member_id ? {member:identity.member(session),projects:continuity.projects(session),devices:identity.devices(session)} : {member:null,projects:[],devices:[]});return;
       }
       if (path.startsWith("/im/api/") && options.im) {
         const session = path === "/im/api/session" ? identity.ensure(request,response,!!options.tls) : identity.require(request);
@@ -118,33 +114,33 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
       }
       if (!path.startsWith("/continuity/api/")) throw new ImError("im.server.not_found", "Continuity route not found", 404, { text_key: "common.error.endpoint-not-found" });
       const session = identity.require(request);
-      if (path === "/continuity/api/pair" && request.method === "POST") {await body(request);json(response,identity.code("pair",session.member_id!,{session}));return;}
+      if (path === "/continuity/api/pair" && request.method === "POST") {await body(request);writeJson(response,200,identity.code("pair",session.member_id!,{session}));return;}
       if (path === "/continuity/api/logout" && request.method === "POST") {
-        await body(request);identity.revokeDevice(session,session.id);continuity.deviceRevoked(session.id);json(response,{ok:true});return;
+        await body(request);identity.revokeDevice(session,session.id);continuity.deviceRevoked(session.id);writeJson(response,200,{ok:true});return;
       }
       if (path === "/continuity/api/devices/revoke" && request.method === "POST") {
         const input = await body(request), id = textInput(input.device_id,"id",128);
         if (!identity.revokeDevice(session,id)) throw new ImError("im.identity.device_denied", "Device belongs to another member", 403, { text_key: "workbench.local-collab.error.device-denied" });
-        continuity.deviceRevoked(id);json(response,{ok:true});return;
+        continuity.deviceRevoked(id);writeJson(response,200,{ok:true});return;
       }
       const match = path.match(/^\/continuity\/api\/projects\/([^/]+)(?:\/(progress|invite|revoke|assets|events))?$/);
       if (!match) throw new ImError("im.server.not_found", "Continuity route not found", 404, { text_key: "common.error.endpoint-not-found" });
       const projectId = pathId(match[1]!), operation = match[2];
-      if (!operation && request.method === "GET") {json(response,await continuity.read(session,projectId));return;}
-      if (operation === "assets" && request.method === "GET") {json(response,await continuity.assets(session,projectId));return;}
+      if (!operation && request.method === "GET") {writeJson(response,200,await continuity.read(session,projectId));return;}
+      if (operation === "assets" && request.method === "GET") {writeJson(response,200,await continuity.assets(session,projectId));return;}
       if (operation === "events" && request.method === "GET") {events.open(response,"project",projectId,eventCursor(request,url),()=>identity.access(session,projectId),session.member_id!);return;}
       if (request.method !== "POST") throw new ImError("im.server.method_not_allowed", "Method not allowed", 405, { text_key: "common.error.invalid" });
       const value = await body(request);
-      if (operation === "progress") {json(response,await continuity.progress(session,progressInput(value,projectId)));return;}
-      if (operation === "invite") {json(response,await continuity.invite(session,projectId,value.role));return;}
-      if (operation === "revoke") {continuity.revoke(session,projectId,textInput(value.member_id,"id",128));json(response,{ok:true});return;}
+      if (operation === "progress") {writeJson(response,200,await continuity.progress(session,progressInput(value,projectId)));return;}
+      if (operation === "invite") {writeJson(response,200,await continuity.invite(session,projectId,value.role));return;}
+      if (operation === "revoke") {continuity.revoke(session,projectId,textInput(value.member_id,"id",128));writeJson(response,200,{ok:true});return;}
       throw new ImError("im.server.not_found", "Continuity route not found", 404, { text_key: "common.error.endpoint-not-found" });
     } catch (error) {
       if (response.headersSent) {response.end();return;}
       if (error instanceof ImError || error instanceof ActionError) {
         const failure = collaborationRefusal(error);
         if (failure.status === 429) response.setHeader("retry-after", "60");
-        return json(response, failure.body, failure.status);
+        return writeJson(response, failure.status, failure.body);
       }
       const candidate = error && typeof error === "object" && "code" in error ? String(error.code) : "";
       const code = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/.test(candidate) ? candidate : "im.server.unavailable";
@@ -153,12 +149,12 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
         const failure = collaborationRefusal(code === "im.forbidden"
           ? new ImError(code, "Group access denied", 403, { text_key: "common.error.forbidden" })
           : new ImError(code, "Device connection required", 401, { text_key: "workbench.local-collab.error.device-required" }));
-        return json(response, failure.body, failure.status);
+        return writeJson(response, failure.status, failure.body);
       }
       // D0017: the request can be correlated without logging inputs, paths, stacks or credentials.
       process.stderr.write(JSON.stringify({event:"server.request_failed",request_id:requestId,code}) + "\n");
       const failure = collaborationRefusal(new ImError(code, "Collaboration request failed", 503, { text_key: "common.error.unavailable" }));
-      json(response, { ...failure.body, request_id: requestId }, failure.status);
+      writeJson(response, failure.status, { ...failure.body, request_id: requestId });
     }
   };
 }

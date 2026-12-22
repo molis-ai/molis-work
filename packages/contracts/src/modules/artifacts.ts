@@ -1,7 +1,24 @@
-import type { ArtifactReference } from "./artifact-reference.js";
-import { isUuid } from "../platform/uuid.js";
-import type { TextRef } from "../platform/ui-text.js";
-import type { PluginDataSectionSnapshot } from "../platform/plugin-data-sections.js";
+import { UUID_PATTERN, isUuid } from "../platform/uuid.js";
+import type { TextRef } from "../platform/ui-surface-types.js";
+import type { PluginDataSectionSnapshot } from "../platform/plugin-data-specs.js";
+
+// ── artifact-reference.ts ──
+
+/**
+ * One fixed version, named by its own UUID (batch 111): whichever line it is on, in whichever project, and whether the 成果库 stores it or
+ * only indexes a version its owner keeps. Anything outside the 成果库 keeps this and reads the version back by it; the line and the number
+ * shown next to it are facts of the version, not its name.
+ */
+export interface ArtifactReference {
+  version_uuid: string;
+}
+
+/** The wire shape of an `ArtifactReference`. */
+export const ARTIFACT_REFERENCE_SCHEMA = {
+  type: "object", properties: { version_uuid: { type: "string", pattern: UUID_PATTERN } }, required: ["version_uuid"],
+} as const;
+
+// ── artifacts.ts ──
 
 /** Above this size a document names its original in the per-project store. */
 export const ARTIFACT_ORIGINAL_INLINE_MAX_BYTES = 6_000_000;
@@ -18,9 +35,6 @@ export type ArtifactMetadata = Record<string, ArtifactJsonValue>;
 export type ArtifactScope = "personal" | "team_project";
 export type ArtifactAvailability = "available" | "unavailable";
 export type ArtifactLifecycleState = "active" | "archived";
-
-export type { ArtifactReference } from "./artifact-reference.js";
-export { ARTIFACT_REFERENCE_SCHEMA } from "./artifact-reference.js";
 
 export const ARTIFACT_SUBJECT_KIND = "artifact";
 

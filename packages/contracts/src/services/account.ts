@@ -1,8 +1,5 @@
-import type { AccountView, ClientEnvironmentConfig } from "./account-dto.js";
-
-export type { LoginCapabilities, LoginMethodsView, ProfileUpdateRequest, ProductReauthenticationRequest, ProductTransactionRequest, AccountView, SessionView, UserView, Scope as AccountScope } from "./account-dto.js";
-export type { AuditEvent } from "./account-dto.js";
-export type { TenantCreationPolicyView, TenantView, PlatformTenantView, Membership, Invitation, OwnershipTransfer } from "./account-dto.js";
+import type { AccountView, ClientEnvironmentConfig } from "../platform/shared-helpers.js";
+export type { AccountView, AuditEvent, Invitation, LoginCapabilities, LoginMethodsView, Membership, OwnershipTransfer, PlatformTenantView, ProductReauthenticationRequest, ProductTransactionRequest, ProfileUpdateRequest, Scope as AccountScope, SessionView, TenantCreationPolicyView, TenantView, UserView } from "../platform/shared-helpers.js";
 
 /** Trusted Host configuration, never supplied by an HTTP request or action input. */
 export type AccountEnvironmentConfig = ClientEnvironmentConfig & { readonly applicationId: string };

@@ -2,7 +2,8 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
-import { COGNIA_DATABASE, COGNIA_PLUGIN_ID, CogniaStore, cogniaActions as actions, createCogniaActionHandlers, generateCogniaDraft, ownCogniaStores, type CogniaAiPorts } from "@molis-ai/molis-work-plugin-cognia";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { COGNIA_DATABASE, COGNIA_PLUGIN_ID, CogniaStore, cogniaActions as actions, createCogniaActionHandlers, generateCogniaDraft, type CogniaAiPorts } from "@molis-ai/molis-work-plugin-cognia";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { emptyFixedVersions } from "./fixtures/published-object.js";
@@ -19,7 +20,7 @@ function fixture(t: TestContext) {
     all: (sql, args = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...args),
     run: (sql, args = []) => db.prepare(sql).run(...args),
   }, run => db.inTransaction ? run() : db.transaction(run).immediate());
-  return { store, stores: ownCogniaStores(run => run(store)) };
+  return { store, stores: ownPartitionStores<CogniaStore>(run => run(store)) };
 }
 
 test("a schema answer supplies the title, verbatim body and only the fixed sources it cites", async t => {

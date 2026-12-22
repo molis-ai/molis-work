@@ -3,10 +3,10 @@ import test from "node:test";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
-import { LINEAR_DENSITY_STYLES } from "../apps/workbench/src/styles/linear-density.js";
+import { LINEAR_DENSITY_STYLES } from "../apps/workbench/src/styles/immersive-navigation.js";
 import { TAB_WORKSPACE_STYLES } from "../apps/workbench/src/styles/tab-workspace.js";
 import { createTabWorkspaceOps } from "../apps/workbench/src/tab-workspace-ops.js";
-import { tabIdsAfterMove, TAB_REORDER_MS } from "../apps/workbench/src/tab-reorder.js";
+import { tabIdsAfterMove, TAB_REORDER_MS } from "../apps/workbench/src/tab-split-drop.js";
 
 test("moveTab preview order matches the drop that will commit", () => {
   const ops = createTabWorkspaceOps(undefined, undefined);
@@ -57,7 +57,7 @@ test("strip reorder preview is a slot the tabs slide around by transform, not a 
   assert.match(TAB_WORKSPACE_STYLES, /:is\(\.tab-item, \.tab-group\)\.is-tab-drag-source/);
   let reduced = false;
   const removed: string[] = [];
-  const {createDragSlot} = browserModule("shell/tab-drag-slot", {
+  const {createDragSlot} = browserModule("shell/tab-workspace-drag", {
     matchMedia: () => ({ matches: reduced }),
     document: { documentElement: { hasAttribute: () => false }, querySelectorAll: () => [{ remove: () => removed.push("slot") }] },
   });

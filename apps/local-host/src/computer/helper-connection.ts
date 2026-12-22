@@ -6,8 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { type ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
-import { defaultSelfPids } from "./app-tiers.js";
-import { computerErrors, helperFailure, markHelper } from "./computer-errors.js";
+import { computerErrors, defaultSelfPids, helperFailure, markHelper } from "./computer-policy.js";
 import { eachListener } from "@molis-ai/molis-work-host-base";
 
 /**

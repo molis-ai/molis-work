@@ -1,5 +1,5 @@
-import { ActionError } from "./action-errors.js";
-import type { ActionSubject } from "./action-subject.js";
+import { ActionError } from "./action-errors-and-client.js";
+import type { ActionSubject } from "./action-types-meta.js";
 
 /**
  * The surfaces plugins opt into with a refresh policy (specs/slimming-and-unified-permissions S01..S22). Host bindings, Manifest
@@ -23,7 +23,7 @@ export type AggregateTopic = NonNullable<PluginContributionPoint["topic"]>;
 /** "self" reaches this plugin's views in the calling partition. Other topics name one view or the plugin's slice of an aggregate. */
 export type InvalidateTopic = "self" | AggregateTopic | `view:${string}`;
 
-const AGGREGATE_TOPICS: ReadonlySet<string> = new Set(PLUGIN_CONTRIBUTION_POINTS.flatMap(point => point.topic ? [point.topic] : []));
+const AGGREGATE_TOPICS: ReadonlySet<string> = /* @__PURE__ */ new Set(PLUGIN_CONTRIBUTION_POINTS.flatMap(point => point.topic ? [point.topic] : []));
 
 /** The one recognizer for topics, shared by the Host, the shell and the SDK's Manifest reader. */
 export function isInvalidateTopic(value: unknown): value is InvalidateTopic {

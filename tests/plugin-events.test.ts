@@ -155,7 +155,7 @@ test("a shared plugin definition validates events with the publishing project's 
   const { installHostUiText, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
   const { codePackageDefinition } = await import("../apps/local-host/dist/installed-code-definition.js");
   const { preinstalledRelease } = await import("../apps/local-host/dist/preinstalled-packages.js");
-  const { standaloneExtensionHost, closeStandaloneExtensionHost } = await import("../apps/local-host/dist/extension-host/home-extension-host.js");
+  const { standaloneExtensionHost, closeStandaloneExtensionHost } = await import("../apps/local-host/dist/extension-host/extension-host.js");
   installHostUiText();
   const home = mkdtempSync(join(tmpdir(), "event-workers-"));
   t.after(async () => {

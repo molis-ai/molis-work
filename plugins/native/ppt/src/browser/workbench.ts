@@ -1,7 +1,27 @@
 import { icon, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PPT_BACKGROUND_SWATCHES, PPT_PRIMARY_SWATCHES, PPT_TEXT_SWATCHES } from "../colors.js";
 
 const uiText = globalThis.t;
+
+const PPT_PRIMARY_SWATCHES = [
+  ["#5e6ad2", "ppt.color.indigo"],
+  ["#3c6fc6", "ppt.color.blue"],
+  ["#7f5eb0", "ppt.color.purple"],
+  ["#2d7a5a", "ppt.color.green"],
+  ["#b03d45", "ppt.color.red"],
+] as const;
+
+const PPT_BACKGROUND_SWATCHES = [
+  ["#FCFCFB", "ppt.color.off-white"],
+  ["#eef0fb", "ppt.color.pale-purple"],
+  ["#e8eef9", "ppt.color.pale-blue"],
+  ["#1b1c1f", "ppt.color.charcoal"],
+] as const;
+
+const PPT_TEXT_SWATCHES = [
+  ["#292A2E", "ppt.color.dark-gray"],
+  ["#5c6570", "ppt.color.blue-gray"],
+  ["#FCFCFB", "ppt.color.off-white"],
+] as const;
 
 // Every colour's name is its own literal key, so the translation scan sees each word the swatches say (no key from a variable).
 type PptColorKey = (typeof PPT_PRIMARY_SWATCHES | typeof PPT_BACKGROUND_SWATCHES | typeof PPT_TEXT_SWATCHES)[number][1];
@@ -19,8 +39,7 @@ const PPT_COLOR_NAMES: Readonly<Record<PptColorKey, () => string>> = {
   "ppt.color.blue-gray": () => uiText.text("ppt.color.blue-gray"),
 };
 
-function pptSwatches(name: string, colors: readonly (readonly [color: string, nameKey: PptColorKey])[], labelKey: string): string {
-  const role = uiText.text(labelKey), label = uiText(labelKey);
+function pptSwatches(name: string, colors: readonly (readonly [color: string, nameKey: PptColorKey])[], role: string, label: string): string {
   const chips = colors.map(([color, key]) => {
     const accessibleName = uiText("ppt.color.swatch", { role, color: PPT_COLOR_NAMES[key]() });
     return `<button class="ppt-swatch" type="button" role="radio" data-ppt-swatch="${color}" style="--swatch:${color}" aria-label="${accessibleName}" title="${accessibleName}">${icon("check")}</button>`;
@@ -80,9 +99,9 @@ export function mountPptWorkbench(root: HTMLElement): void {
           <input class="mw-input ppt-title" data-ppt-title autocomplete="off" aria-label="${uiText("ppt.field.title")}" placeholder="${uiText("ppt.deck.untitled")}">
           <textarea class="mw-input ppt-description" rows="1" data-fit data-ppt-description autocomplete="off" aria-label="${uiText("ppt.field.description")}" placeholder="${uiText("ppt.field.description-placeholder")}"></textarea>
           <div class="ppt-colors">
-            ${pptSwatches("primary", PPT_PRIMARY_SWATCHES, "ppt.color.primary")}
-            ${pptSwatches("background", PPT_BACKGROUND_SWATCHES, "ppt.color.background")}
-            ${pptSwatches("text", PPT_TEXT_SWATCHES, "ppt.field.text")}
+            ${pptSwatches("primary", PPT_PRIMARY_SWATCHES, uiText.text("ppt.color.primary"), uiText("ppt.color.primary"))}
+            ${pptSwatches("background", PPT_BACKGROUND_SWATCHES, uiText.text("ppt.color.background"), uiText("ppt.color.background"))}
+            ${pptSwatches("text", PPT_TEXT_SWATCHES, uiText.text("ppt.field.text"), uiText("ppt.field.text"))}
           </div>
         </div>
         <div class="ppt-split">

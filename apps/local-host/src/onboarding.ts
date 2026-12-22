@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { resolveConfiguredHome } from "./product-home.js";
+import { intakeMaterial, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type {
+  OnboardingCodeRootTake, OnboardingDocumentsInput, OnboardingDocumentsResult, OnboardingDraftBatch,
+  OnboardingDraftGetInput, OnboardingDraftInput, OnboardingDraftKeepInput, OnboardingTakeResult,
+} from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
+import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { assertVersionedFileWritable, type VersionedFile } from "@molis-ai/molis-work-storage";
-import { readVersionedFileOr } from "./versioned-file-read.js";
+import { readVersionedFileOr } from "./directory-access.js";
+import { effectiveManifestText, effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { resolveConfiguredHome } from "./product-home.js";
+import { LocalProjectDatabase } from "./project-database-schema.js";
+import { pluginDisplayName } from "./ui-text-provider.js";
 
 export const ONBOARDING_STATE_RELATIVE_PATH = path.join("config", "onboarding.json");
 
@@ -170,4 +179,79 @@ export function dismissMolisWorkOnboarding(
     dismissed_at: kind === "first_run" ? at : current.dismissed_at,
     updated_at: at,
   });
+}
+
+/** What onboarding hands a plugin (contract-design §2.5). */
+export type OnboardingMaterialKind = "code_root" | "documents" | "drafts";
+
+/** The action each kind of material goes to: the intake a plugin declares says which of these contracts its action answers. */
+interface OnboardingTakes {
+  code_root: ActionDefinition<OnboardingCodeRootTake, OnboardingTakeResult>;
+  documents: ActionDefinition<OnboardingDocumentsInput, OnboardingDocumentsResult>;
+  drafts: ActionDefinition<OnboardingDraftInput, { batch: OnboardingDraftBatch }>;
+}
+
+/** A plugin that declares it takes a kind of onboarding material (batch12-design §7.3), with the action that takes it. */
+export interface OnboardingTaker<K extends OnboardingMaterialKind = OnboardingMaterialKind> {
+  readonly plugin_id: string;
+  /** The workbench surface for the link to the result. */
+  readonly surface: string;
+  /** The plugin's name for the page in the current language (`pluginDisplayName`), whoever built the plugin. */
+  readonly name: string;
+  /** Its own declared action, with its own permissions; the platform calls this one only. */
+  readonly take: OnboardingTakes[K];
+  /**
+   * A `drafts` taker's two other actions, named by its intake: reading batches again and keeping the chosen drafts; and the kind of a
+   * batch (the intake's `item_kind`), which the platform moves from the personal space to the new project before both (batch 108).
+   */
+  readonly drafts?: DraftActions;
+}
+interface DraftActions {
+  readonly get: ActionDefinition<OnboardingDraftGetInput, { batches: OnboardingDraftBatch[] }>;
+  readonly keep: ActionDefinition<OnboardingDraftKeepInput, { batch: OnboardingDraftBatch }>;
+  readonly item_kind: string;
+}
+
+/**
+ * The plugins that take `kind` from onboarding, by their intakes that accept it and nothing else (contract-design §2.3): the plugins this build ships
+ * (read from their installed Manifest when one is in effect, so an upgrade shows) and the plugins installed on this Host, as the
+ * 成果库 reads its producers. A personal registration is still a project plugin (Pages and Todo are), so it is offered when it declares one.
+ */
+export function onboardingTakers<K extends OnboardingMaterialKind>(kind: K, project?: { id?: string; home: string }): OnboardingTaker<K>[] {
+  return effectivePluginManifests(project?.id, project?.home).flatMap(manifest => {
+    const action = manifest.actions?.find(item => intakeMaterial(item.action.intake, kind));
+    if (!action) return [];
+    const own = <D extends ActionDefinition>(ref: { capability_id: string }) => {
+      const found = manifest.actions?.find(item => item.capability_id === ref.capability_id);
+      return found && { ...found, provider_id: manifest.plugin_uuid } as D;
+    };
+    const material = intakeMaterial(action.action.intake, "drafts");
+    const get = material && own<DraftActions["get"]>(material.get);
+    const keep = material && own<DraftActions["keep"]>(material.keep);
+    if (material && !(get && keep)) return [];
+    return [{
+      plugin_id: manifest.plugin_uuid,
+      surface: manifest.plugin_uuid,
+      name: pluginDisplayName(manifest, effectiveManifestText(manifest, project?.home)),
+      take: { ...action, provider_id: manifest.plugin_uuid } as OnboardingTakes[K],
+      ...(get && keep ? { drafts: { get, keep, item_kind: (action.action.intake as { item_kind: string }).item_kind } } : {}),
+    }];
+  });
+}
+
+/** The sample project has a fixed id; an older sample keeps the id it was made under. */
+export const DEMO_PROJECT_ID = "molis-work-v1-demo";
+
+/**
+ * Initializes a bare project database with only the platform's root row and no plugin tables.
+ */
+export function seedDemoBoard(databasePath: string, projectId = DEMO_PROJECT_ID): void {
+  mkdirSync(path.dirname(databasePath), { recursive: true });
+  const store = new LocalProjectDatabase(databasePath);
+  try {
+    writeProjectRoot(store.db, projectId, new Date().toISOString());
+    store.checkpoint();
+  } finally {
+    store.close();
+  }
 }

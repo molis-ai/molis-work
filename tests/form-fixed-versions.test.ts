@@ -4,10 +4,11 @@ import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
-import { createFormActionHandlers, FORM_ACTION_PERMISSIONS, FORM_DATABASE, FORM_PLUGIN_ID, formActions, formManifest, FormStore, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { createFormActionHandlers, FORM_ACTION_PERMISSIONS, FORM_DATABASE, FORM_PLUGIN_ID, formActions, formManifest, FormStore } from "@molis-ai/molis-work-plugin-form";
 import { FORM_ARTIFACT_TYPE_ID, formContent } from "@molis-ai/molis-work-plugin-form/contract";
 
 const form = { title: "问卷", description: "  原文\n", status: "published", share_id: "private-share", source_text: "private-material",
@@ -28,7 +29,7 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
   const notices: unknown[] = [];
   const action = formActions.artifactContinue;
   const service = new ActionService();
-  const handlers = createFormActionHandlers({ ...ownFormStores(run => run(store)), modelAvailability: () => ({ available: true }),
+  const handlers = createFormActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }),
     ui: { invalidate(target) { notices.push(target); } },
     fixed: { readJson, latest: () => new Map(), fix: async () => assert.fail("a copy never pins") } });
   service.registerProvider({ provider: { provider_id: FORM_PLUGIN_ID, title: "Form", kind: "plugin", project_id: "project" },
@@ -125,7 +126,7 @@ test("Form promote keeps empty title in fixed version when form is untitled", as
   let fixedTitle: string | undefined;
   const service = new ActionService();
   const handlers = createFormActionHandlers({
-    ...ownFormStores(run => run(store)),
+    ...ownPartitionStores(run => run(store)),
     modelAvailability: () => ({ available: true }),
     ui: { invalidate() {} },
     fixed: {
@@ -181,7 +182,7 @@ test("Form allows preview, compare, and continue on a fixed untitled form", asyn
   const service = new ActionService();
   const defs = [formActions.promote, formActions.artifactPreview, formActions.artifactCompare, formActions.artifactContinue];
   const handlers = createFormActionHandlers({
-    ...ownFormStores(run => run(store)),
+    ...ownPartitionStores(run => run(store)),
     modelAvailability: () => ({ available: true }),
     ui: { invalidate() {} },
     fixed: {

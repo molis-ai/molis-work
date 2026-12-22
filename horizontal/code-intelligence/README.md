@@ -2,7 +2,7 @@
 
 Language servers for one folder. This package starts the server a file type needs, asks it for a symbol's definition and references, formats and checks a proposed write before the person reviews it, and says which languages a folder uses and whether each one's program is here.
 
-Package name: `@molis-ai/molis-work-service-code-intelligence`. It is an internal workspace package. The Agent Host gives a round its lookups and write checks (`horizontal/agent-host/src/adapters/prologue-round-extension.ts`); the Host reads one file's symbols for Coding's `@` picker (`apps/local-host/src/workspace-languages.ts`).
+Package name: `@molis-ai/molis-work-service-code-intelligence`. It is an internal workspace package. The Agent Host gives a round its lookups and write checks (`horizontal/agent-host/src/adapters/prologue-round-extension.ts`); the Host reads one file's symbols for Coding's `@` picker (`apps/local-host/src/project-capabilities.ts`).
 
 ## A typical call
 
@@ -12,13 +12,9 @@ Package name: `@molis-ai/molis-work-service-code-intelligence`. It is an interna
 
 | File | Purpose |
 | --- | --- |
-| [src/code-intelligence.ts](src/code-intelligence.ts) | `createCodeIntelligence`, the built-in servers, and reading `language-servers.json` |
-| [src/lsp-client.ts](src/lsp-client.ts) | One server over stdio: framing, handshake, deadlines, shutdown |
-| [src/write-check.ts](src/write-check.ts) | Formats a proposed text and reports only the errors it brings |
-| [src/symbol-page.ts](src/symbol-page.ts), [src/symbol-words.ts](src/symbol-words.ts) | A lookup's pages, and the sentences the caller supplies |
-| [src/readiness.ts](src/readiness.ts) | Which languages a folder uses and which programs are installed |
-| [src/tool-fetcher.ts](src/tool-fetcher.ts) | The isolated download of a server the person allowed |
-| [src/document-symbols.ts](src/document-symbols.ts) | The symbols of one open document |
+| [src/code-intelligence.ts](src/code-intelligence.ts) | `createCodeIntelligence`, built-in servers, `language-servers.json` validation, lookup paging, and caller-supplied refusal words |
+| [src/lsp-client.ts](src/lsp-client.ts) | One server over stdio (framing, handshake, deadlines, shutdown), `CheckCauseError`, `documentSymbols`, and pre-review write checks |
+| [src/tool-fetcher.ts](src/tool-fetcher.ts) | Which languages a folder uses, installed server discovery, and isolated download of a server the person allowed |
 
 ## Local development
 

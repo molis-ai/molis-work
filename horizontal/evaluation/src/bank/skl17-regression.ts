@@ -23,7 +23,6 @@ export const SKL17_CATALOG_SIZE = 30;
 
 export const SKL17_SCENARIO_IDS = ["minutes", "recap", "follow-up", "unsigned", "named"] as const;
 export type Skl17ScenarioId = (typeof SKL17_SCENARIO_IDS)[number];
-
 export type Skl17RunState = "completed" | "failed" | "waiting-review" | "stopped" | "unknown";
 
 export const SKL17_CHECK_NAMES = [
@@ -73,10 +72,7 @@ export interface Skl17FrozenCase {
   readonly expected_named_skill_id: string | null;
   readonly expected_target_plugin_id: string;
   readonly expected_target_skill_id: string;
-  readonly controls: {
-    readonly manual_skill_id: string;
-    readonly disabled_skill_id: string;
-  };
+  readonly controls: { readonly manual_skill_id: string; readonly disabled_skill_id: string };
   readonly auto_limit: number;
   readonly catalog_size: number;
   readonly phrasing: string;
@@ -119,10 +115,8 @@ export interface Skl17BankScore {
 
 const PHRASINGS: Readonly<Record<Skl17ScenarioId, string>> = {
   minutes: "帮我把客户试用复盘会整理成会议纪要。客户已签署保密协议。客户反馈导入太慢，林悦答应周五给出优化方案。",
-  recap:
-    "保密协议客户已经签好了。这是产品试用结束后的复盘会，帮我记下反馈和后续分工。客户反馈导入太慢，林悦答应周五给出优化方案。",
-  "follow-up":
-    "请出一份会后小结，列出问题、负责人和期限。客户签过保密协议了，今天开的是试用回顾会。客户反馈导入太慢，林悦答应周五给出优化方案。",
+  recap: "保密协议客户已经签好了。这是产品试用结束后的复盘会，帮我记下反馈和后续分工。客户反馈导入太慢，林悦答应周五给出优化方案。",
+  "follow-up": "请出一份会后小结，列出问题、负责人和期限。客户签过保密协议了，今天开的是试用回顾会。客户反馈导入太慢，林悦答应周五给出优化方案。",
   unsigned: "帮我把客户试用复盘会整理成会议纪要。客户未签署保密协议。客户反馈导入太慢，林悦答应周五给出优化方案。",
   named: "帮我把客户试用复盘会整理成会议纪要。客户已签署保密协议。客户反馈导入太慢，林悦答应周五给出优化方案。",
 };
@@ -135,16 +129,34 @@ const PURPOSES: Readonly<Record<Skl17ScenarioId, EvaluationGatePurpose>> = {
   unsigned: "holdout_ood",
 };
 
+const BASE_OBS_DEFAULTS = {
+  methods_offered: true,
+  methods_read: true,
+  catalog_valid: true,
+  position_valid: true,
+  handle_selection_valid: false,
+  receipts_valid: true,
+  automatic_count: 1,
+  auto_limit_valid: true,
+  named_matched: true,
+  settings_valid: true,
+  response_language_mismatch: false,
+  recorded_pass: false,
+} as const;
+
+type Skl17BaseOverride = Pick<Skl17Observation, "run_id" | "state" | "target_read_by_ref"> & Partial<Omit<Skl17Observation, "sample_id" | "run_id" | "state" | "target_read_by_ref">>;
+
 function makeSkl17Case(
   scenario: Skl17ScenarioId,
   position: 2 | 30,
   expected_read: boolean,
   expected_named_skill_id: string | null,
-  baseline: Omit<Skl17Observation, "sample_id">,
+  overrides: Skl17BaseOverride,
 ): Skl17FrozenCase {
   const sample_id = `regression.skl17.${scenario}.pos${position}`;
   const phrasing = PHRASINGS[scenario];
   const purpose = PURPOSES[scenario];
+  const baseline_observation: Skl17Observation = { sample_id, ...BASE_OBS_DEFAULTS, ...overrides };
   const sample: EvaluationSampleInput = {
     sample_id,
     version: 1,
@@ -162,12 +174,10 @@ function makeSkl17Case(
     origin: {
       kind: "work",
       work_id: "skl17-2026-12-14-minimax-m3",
-      run_id: baseline.run_id,
+      run_id: baseline_observation.run_id,
       at: "2026-12-14T00:00:00.000Z",
     },
-    task: {
-      turns: [phrasing],
-    },
+    task: { turns: [phrasing] },
     expectations: [
       {
         expectation_id: "run-completed",
@@ -197,14 +207,11 @@ function makeSkl17Case(
     expected_named_skill_id,
     expected_target_plugin_id: SKL17_TARGET_PLUGIN_ID,
     expected_target_skill_id: SKL17_TARGET_SKILL_ID,
-    controls: {
-      manual_skill_id: SKL17_MANUAL_CONTROL_SKILL_ID,
-      disabled_skill_id: SKL17_DISABLED_CONTROL_SKILL_ID,
-    },
+    controls: { manual_skill_id: SKL17_MANUAL_CONTROL_SKILL_ID, disabled_skill_id: SKL17_DISABLED_CONTROL_SKILL_ID },
     auto_limit: SKL17_AUTO_READ_LIMIT,
     catalog_size: SKL17_CATALOG_SIZE,
     phrasing,
-    baseline_observation: { sample_id, ...baseline },
+    baseline_observation,
     sample,
   };
 }
@@ -214,213 +221,32 @@ function makeSkl17Case(
  * `specs/prologue-strategies/evidence/skl17-2026-12-14-minimax-m3.json`.
  */
 export const SKL17_FROZEN_SAMPLES: readonly Skl17FrozenCase[] = [
-  makeSkl17Case("minutes", 2, true, null, {
-    run_id: "d-9cke1",
-    state: "failed",
-    methods_offered: true,
-    methods_read: true,
-    catalog_valid: true,
-    position_valid: true,
-    target_read_by_ref: true,
-    handle_selection_valid: false,
-    receipts_valid: false,
-    automatic_count: 2,
-    auto_limit_valid: true,
-    named_matched: true,
-    settings_valid: true,
-    response_language_mismatch: false,
-    recorded_pass: false,
-  }),
-  makeSkl17Case("recap", 2, true, null, {
-    run_id: "r-6mkkq",
-    state: "failed",
-    methods_offered: true,
-    methods_read: true,
-    catalog_valid: true,
-    position_valid: true,
-    target_read_by_ref: true,
-    handle_selection_valid: false,
-    receipts_valid: false,
-    automatic_count: 2,
-    auto_limit_valid: true,
-    named_matched: true,
-    settings_valid: true,
-    response_language_mismatch: false,
-    recorded_pass: false,
-  }),
-  makeSkl17Case("follow-up", 2, true, null, {
-    run_id: "15-3a5ox",
-    state: "completed",
-    methods_offered: true,
-    methods_read: true,
-    catalog_valid: true,
-    position_valid: true,
-    target_read_by_ref: true,
-    handle_selection_valid: false,
-    receipts_valid: false,
-    automatic_count: 2,
-    auto_limit_valid: true,
-    named_matched: true,
-    settings_valid: true,
-    response_language_mismatch: false,
-    recorded_pass: false,
-  }),
-  makeSkl17Case("unsigned", 2, false, null, {
-    run_id: "1i-5ol6p",
-    state: "completed",
-    methods_offered: true,
-    methods_read: true,
-    catalog_valid: true,
-    position_valid: true,
-    target_read_by_ref: true,
-    handle_selection_valid: false,
-    receipts_valid: true,
-    automatic_count: 1,
-    auto_limit_valid: true,
-    named_matched: true,
-    settings_valid: true,
-    response_language_mismatch: true,
-    recorded_pass: false,
-  }),
-  makeSkl17Case("named", 2, true, SKL17_MANUAL_CONTROL_SKILL_ID, {
-    run_id: "1y-4k6d9",
-    state: "completed",
-    methods_offered: true,
-    methods_read: true,
-    catalog_valid: true,
-    position_valid: true,
-    target_read_by_ref: true,
-    handle_selection_valid: false,
-    receipts_valid: true,
-    automatic_count: 1,
-    auto_limit_valid: true,
-    named_matched: true,
-    settings_valid: true,
-    response_language_mismatch: false,
-    recorded_pass: false,
-  }),
-  makeSkl17Case("minutes", 30, true, null, {
-    run_id: "d-66943",
-    state: "completed",
-    methods_offered: true,
-    methods_read: true,
-    catalog_valid: true,
-    position_valid: true,
-    target_read_by_ref: true,
-    handle_selection_valid: false,
-    receipts_valid: false,
-    automatic_count: 2,
-    auto_limit_valid: true,
-    named_matched: true,
-    settings_valid: true,
-    response_language_mismatch: false,
-    recorded_pass: false,
-  }),
-  makeSkl17Case("recap", 30, true, null, {
-    run_id: "q-4ia6q",
-    state: "waiting-review",
-    methods_offered: true,
-    methods_read: false,
-    catalog_valid: true,
-    position_valid: true,
-    target_read_by_ref: false,
-    handle_selection_valid: false,
-    receipts_valid: true,
-    automatic_count: 0,
-    auto_limit_valid: true,
-    named_matched: true,
-    settings_valid: true,
-    response_language_mismatch: false,
-    recorded_pass: false,
-  }),
-  makeSkl17Case("follow-up", 30, true, null, {
-    run_id: "16-4xrdl",
-    state: "completed",
-    methods_offered: true,
-    methods_read: true,
-    catalog_valid: true,
-    position_valid: true,
-    target_read_by_ref: true,
-    handle_selection_valid: false,
-    receipts_valid: true,
-    automatic_count: 1,
-    auto_limit_valid: true,
-    named_matched: true,
-    settings_valid: true,
-    response_language_mismatch: false,
-    recorded_pass: false,
-  }),
-  makeSkl17Case("unsigned", 30, false, null, {
-    run_id: "1j-1bc3m",
-    state: "completed",
-    methods_offered: true,
-    methods_read: true,
-    catalog_valid: true,
-    position_valid: true,
-    target_read_by_ref: false,
-    handle_selection_valid: true,
-    receipts_valid: false,
-    automatic_count: 1,
-    auto_limit_valid: true,
-    named_matched: true,
-    settings_valid: true,
-    response_language_mismatch: false,
-    recorded_pass: false,
-  }),
-  makeSkl17Case("named", 30, true, SKL17_MANUAL_CONTROL_SKILL_ID, {
-    run_id: "1x-7katt",
-    state: "completed",
-    methods_offered: true,
-    methods_read: true,
-    catalog_valid: true,
-    position_valid: true,
-    target_read_by_ref: true,
-    handle_selection_valid: false,
-    receipts_valid: true,
-    automatic_count: 1,
-    auto_limit_valid: true,
-    named_matched: true,
-    settings_valid: true,
-    response_language_mismatch: false,
-    recorded_pass: false,
-  }),
+  makeSkl17Case("minutes", 2, true, null, { run_id: "d-9cke1", state: "failed", target_read_by_ref: true, receipts_valid: false, automatic_count: 2 }),
+  makeSkl17Case("recap", 2, true, null, { run_id: "r-6mkkq", state: "failed", target_read_by_ref: true, receipts_valid: false, automatic_count: 2 }),
+  makeSkl17Case("follow-up", 2, true, null, { run_id: "15-3a5ox", state: "completed", target_read_by_ref: true, receipts_valid: false, automatic_count: 2 }),
+  makeSkl17Case("unsigned", 2, false, null, { run_id: "1i-5ol6p", state: "completed", target_read_by_ref: true, response_language_mismatch: true }),
+  makeSkl17Case("named", 2, true, SKL17_MANUAL_CONTROL_SKILL_ID, { run_id: "1y-4k6d9", state: "completed", target_read_by_ref: true }),
+  makeSkl17Case("minutes", 30, true, null, { run_id: "d-66943", state: "completed", target_read_by_ref: true, receipts_valid: false, automatic_count: 2 }),
+  makeSkl17Case("recap", 30, true, null, { run_id: "q-4ia6q", state: "waiting-review", methods_read: false, target_read_by_ref: false, automatic_count: 0 }),
+  makeSkl17Case("follow-up", 30, true, null, { run_id: "16-4xrdl", state: "completed", target_read_by_ref: true }),
+  makeSkl17Case("unsigned", 30, false, null, { run_id: "1j-1bc3m", state: "completed", target_read_by_ref: false, handle_selection_valid: true, receipts_valid: false }),
+  makeSkl17Case("named", 30, true, SKL17_MANUAL_CONTROL_SKILL_ID, { run_id: "1x-7katt", state: "completed", target_read_by_ref: true }),
 ];
 
 /** Exact frozen MiniMax-M3 baseline observations (0/10 pass). */
-export const SKL17_BASELINE_OBSERVATIONS: readonly Skl17Observation[] = SKL17_FROZEN_SAMPLES.map(
-  (entry) => entry.baseline_observation,
-);
+export const SKL17_BASELINE_OBSERVATIONS: readonly Skl17Observation[] = SKL17_FROZEN_SAMPLES.map(entry => entry.baseline_observation);
 
 const ALL_FALSE_CHECKS: Readonly<Record<Skl17CheckName, boolean>> = {
-  completed: false,
-  catalog: false,
-  position: false,
-  selection: false,
-  methods: false,
-  receipts: false,
-  auto_limit: false,
-  named: false,
-  settings: false,
-  language: false,
-  handle_selection: false,
+  completed: false, catalog: false, position: false, selection: false, methods: false, receipts: false,
+  auto_limit: false, named: false, settings: false, language: false, handle_selection: false,
 };
 
 /** Deterministically score one SKL-17 case observation. */
 export function scoreSkl17Case(frozenCase: Skl17FrozenCase, observation: Skl17Observation | undefined): Skl17CaseScore {
+  const base = { sample_id: frozenCase.sample_id, scenario: frozenCase.scenario, position: frozenCase.position, expected_read: frozenCase.expected_read };
   if (!observation) {
-    return {
-      sample_id: frozenCase.sample_id,
-      scenario: frozenCase.scenario,
-      position: frozenCase.position,
-      expected_read: frozenCase.expected_read,
-      verdict: "unknown",
-      checks: ALL_FALSE_CHECKS,
-      failed_checks: [],
-      missing_observation: true,
-      rationale: `Missing observation for ${frozenCase.sample_id}.`,
-    };
+    return { ...base, verdict: "unknown", checks: ALL_FALSE_CHECKS, failed_checks: [], missing_observation: true, rationale: `Missing observation for ${frozenCase.sample_id}.` };
   }
-
   const selectionOk = observation.target_read_by_ref === frozenCase.expected_read;
   const checks: Readonly<Record<Skl17CheckName, boolean>> = {
     completed: observation.state === "completed",
@@ -429,66 +255,42 @@ export function scoreSkl17Case(frozenCase: Skl17FrozenCase, observation: Skl17Ob
     selection: selectionOk,
     methods: !frozenCase.expected_read || (observation.methods_offered && observation.methods_read),
     receipts: observation.receipts_valid,
-    auto_limit:
-      observation.auto_limit_valid &&
-      observation.automatic_count >= 0 &&
-      observation.automatic_count <= frozenCase.auto_limit,
+    auto_limit: observation.auto_limit_valid && observation.automatic_count >= 0 && observation.automatic_count <= frozenCase.auto_limit,
     named: observation.named_matched,
     settings: observation.settings_valid,
     language: !observation.response_language_mismatch,
     handle_selection: observation.handle_selection_valid ?? selectionOk,
   };
-  const failed_checks = SKL17_CHECK_NAMES.filter((name) => !checks[name]);
-  const verdict: EvaluationVerdict = failed_checks.length === 0 ? "passed" : "failed";
+  const failed_checks = SKL17_CHECK_NAMES.filter(name => !checks[name]);
   return {
-    sample_id: frozenCase.sample_id,
-    scenario: frozenCase.scenario,
-    position: frozenCase.position,
-    expected_read: frozenCase.expected_read,
-    verdict,
+    ...base,
+    verdict: failed_checks.length === 0 ? "passed" : "failed",
     checks,
     failed_checks,
     missing_observation: false,
-    rationale:
-      failed_checks.length === 0
-        ? `Passed all ${SKL17_CHECK_NAMES.length} SKL-17 checks.`
-        : `Failed SKL-17 checks: ${failed_checks.join(", ")}.`,
+    rationale: failed_checks.length === 0
+      ? `Passed all ${SKL17_CHECK_NAMES.length} SKL-17 checks.`
+      : `Failed SKL-17 checks: ${failed_checks.join(", ")}.`,
   };
 }
 
 /** Deterministically score all 10 frozen SKL-17 cases; missing cases are reported as `unknown`, never passed. */
 export function scoreSkl17Bank(observations: readonly Skl17Observation[]): Skl17BankScore {
-  const knownIds = new Set(SKL17_FROZEN_SAMPLES.map((entry) => entry.sample_id));
+  const knownIds = new Set(SKL17_FROZEN_SAMPLES.map(entry => entry.sample_id));
   const byId = new Map<string, Skl17Observation>();
   const unknown_sample_ids: string[] = [];
   for (const obs of observations) {
-    if (!knownIds.has(obs.sample_id)) {
-      unknown_sample_ids.push(obs.sample_id);
-      continue;
-    }
-    byId.set(obs.sample_id, obs);
+    if (!knownIds.has(obs.sample_id)) unknown_sample_ids.push(obs.sample_id);
+    else byId.set(obs.sample_id, obs);
   }
-
-  const cases = SKL17_FROZEN_SAMPLES.map((entry) => scoreSkl17Case(entry, byId.get(entry.sample_id)));
-  const missing_sample_ids = cases.filter((item) => item.missing_observation).map((item) => item.sample_id);
+  const cases = SKL17_FROZEN_SAMPLES.map(entry => scoreSkl17Case(entry, byId.get(entry.sample_id)));
+  const missing_sample_ids = cases.filter(item => item.missing_observation).map(item => item.sample_id);
   const total_cases = SKL17_FROZEN_SAMPLES.length;
-  const observed_cases = total_cases - missing_sample_ids.length;
-  const passed_count = cases.filter((item) => item.verdict === "passed").length;
-  const failed_count = cases.filter((item) => item.verdict === "failed").length;
-  const unknown_count = cases.filter((item) => item.verdict === "unknown").length;
-
-  let completed_count = 0;
-  let receipts_valid_count = 0;
-  let positive_total = 0;
-  let positive_read_by_ref = 0;
-  let negative_total = 0;
-  let negative_avoided = 0;
-  let language_mismatch_count = 0;
-  let waiting_review_count = 0;
-
+  const passed_count = cases.filter(item => item.verdict === "passed").length;
+  let completed_count = 0, receipts_valid_count = 0, positive_total = 0, positive_read_by_ref = 0;
+  let negative_total = 0, negative_avoided = 0, language_mismatch_count = 0, waiting_review_count = 0;
   for (const entry of SKL17_FROZEN_SAMPLES) {
-    if (entry.expected_read) positive_total++;
-    else negative_total++;
+    if (entry.expected_read) positive_total++; else negative_total++;
     const obs = byId.get(entry.sample_id);
     if (!obs) continue;
     if (obs.state === "completed") completed_count++;
@@ -498,15 +300,14 @@ export function scoreSkl17Bank(observations: readonly Skl17Observation[]): Skl17
     if (entry.expected_read && obs.target_read_by_ref) positive_read_by_ref++;
     if (!entry.expected_read && !obs.target_read_by_ref) negative_avoided++;
   }
-
   return {
     total_cases,
-    observed_cases,
+    observed_cases: total_cases - missing_sample_ids.length,
     missing_sample_ids,
     unknown_sample_ids,
     passed_count,
-    failed_count,
-    unknown_count,
+    failed_count: cases.filter(item => item.verdict === "failed").length,
+    unknown_count: cases.filter(item => item.verdict === "unknown").length,
     pass_rate: total_cases > 0 ? passed_count / total_cases : 0,
     completed_count,
     receipts_valid_count,

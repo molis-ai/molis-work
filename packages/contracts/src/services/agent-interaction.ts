@@ -1,5 +1,4 @@
-
-import type { InteractionQuestionView } from "../platform/ui-interaction.js";
+import type { InteractionQuestionView } from "../platform/ui-surface-types.js";
 
 /** The kinds of question. A question that names no type is a choice question. */
 /** The identifier syntax accepted by the Agent runtime (QUESTION_ID_PATTERN). */

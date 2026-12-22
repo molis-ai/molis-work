@@ -1,7 +1,12 @@
-import type {} from "@molis-ai/molis-work-plugin-sdk";
-import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import type {
+  CharacterMemberEntry,
+  CharacterOriginalEntry,
+  CharacterRoleCatalog,
+  CharacterRoleContent,
+  CharacterRoleSection,
+} from "@molis-ai/molis-work-contracts/modules/characters";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-
+import type {} from "@molis-ai/molis-work-plugin-sdk";
 
 /** The page's one request helper (packages/ui-host request-client): control headers, one origin, plain Errors with `code`. */
 export const pageRequest = (): UiRequest => molisWorkRequest;
@@ -56,6 +61,18 @@ export interface CharacterRecord extends CharacterContent {
   character_id: string; state: CharacterState; import_snapshot?: ImportSnapshot;
 }
 
+export type Member = CharacterMemberEntry;
+export type Original = CharacterOriginalEntry;
+export const ROLE_SECTIONS: readonly CharacterRoleSection[] = ["work_style", "capabilities"];
+
+export const memberKey = (member: Member): string => member.role.current.member_id;
+export const originalOf = (catalog: CharacterRoleCatalog, member: Member): Original | undefined =>
+  catalog.originals.find(original => original.ref.character_id === member.role.current.original.character_id);
+export const originalChanged = (member: Member): CharacterRoleSection[] =>
+  ROLE_SECTIONS.filter(name => { const status = member.role.sections[name]; return status.mode === "override" && status.original_changed; });
+export const sameRoleCapabilities = (left: CharacterRoleContent, right: CharacterRoleContent): boolean =>
+  JSON.stringify([left.host_tools, left.action_tools ?? null, left.skills ?? []]) === JSON.stringify([right.host_tools, right.action_tools ?? null, right.skills ?? []]);
+
 /** An element with its text and class name, when given. */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
   const item = document.createElement(tag);
@@ -76,4 +93,24 @@ export function chevron(): SVGSVGElement {
   use.setAttribute("href", "#icon-chevron-right");
   mark.append(use);
   return mark;
+}
+
+/** The same recovery point before and after the role bundle mounts. */
+export function showRoleRetry(body: HTMLElement, retry: () => void, failure?: unknown): void {
+  body.removeAttribute("aria-busy");
+  const message = document.createElement("p");
+  message.role = "alert";
+  const fallback = globalThis.t.text("workbench.characters.request-failed");
+  if (failure === undefined) message.textContent = fallback;
+  else molisWorkRequest.show(message, failure, fallback);
+  const button = document.createElement("button");
+  button.className = "mw-btn mw-btn--secondary mw-btn--sm";
+  button.type = "button";
+  button.textContent = globalThis.t.text("common.control.retry");
+  button.onclick = () => {
+    button.disabled = true;
+    body.setAttribute("aria-busy", "true");
+    retry();
+  };
+  body.replaceChildren(message, button);
 }

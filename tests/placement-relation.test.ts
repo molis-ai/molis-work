@@ -5,11 +5,15 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
 import {
-  ActionError, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, definePlacementRelationAction, subjectContext,
+  ActionError, PERSONAL_SPACE_PROJECT_ID, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, definePlacementRelationAction, subjectContext,
   type ActionAvailability, type ActionCallContext, type ActionClient, type ActionMetadata, type ActionReference, type ActionSubject, type ActionView, type PlacementRelationRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
-import { PLACEMENT_LEDGER_ACCESS, PlacementService, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
+import {
+  PLACEMENT_LEDGER_ACCESS, PlacementService, carryObjectKeptVersions, discoverConvertTargets, listConvertTargets,
+  prepareCarriedKeptVersions, type KeptVersionLibraryPort, type PlacementPorts,
+} from "@molis-ai/molis-work-service-placement";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 
@@ -256,4 +260,84 @@ test("SLIM-20-L1s placement reads titles only for the candidate page requested",
   assert.deepEqual([pages, titles, first?.next_cursor], [[undefined], ["a"], "continue"]);
   const [second] = await service.attachTargets("q4", NOTE, { cursor: first!.next_cursor, target_kind: "topic" });
   assert.deepEqual([pages, titles, second?.targets.map(row => row.id)], [[undefined, "continue"], ["a", "b"], ["b"]]);
+});
+
+test("B-05 discoverConvertTargets and listConvertTargets deduplicate stations and skip ambiguous attach relations", async () => {
+  const receive = (provider: string, id: string, title: string, available = true, icon = "file-text"): ActionView =>
+    view(provider, title, `${provider}.receive.${id}`, "command", {
+      title, description: title, scope: "project", audiences: ["user"], permissions: [], kind: "operation", effect: "local_write",
+      subject_kinds: [id], input_schema: {}, output_schema: {}, workflow_content: { protocol: 1, id, role: "receive", title, icon },
+    }, available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "disabled" });
+  const views: ActionView[] = [
+    receive("p-off", "docs", "Docs", false),
+    receive("p-docs", "docs", "Docs", true, "file-text"),
+    receive("p-docs-dup", "docs", "Docs Duplicate", true),
+    ...owner("p-topic", "topic", ["list", "create"]),
+    ...owner("p-nocreate", "board", ["list"]),
+    // Ambiguous relation claimed by two providers is skipped.
+    ...owner("p-dup-a", "case", ["list", "create"], [], "shared-rel"),
+    ...owner("p-dup-b", "case", ["list", "create"], [], "shared-rel"),
+    // Two distinct relations targeting the same subject kind are both skipped.
+    ...owner("p-kind-a", "bucket", ["list", "create"], [], "rel-a"),
+    ...owner("p-kind-b", "bucket", ["list", "create"], [], "rel-b"),
+  ];
+  const expected = [
+    { kind: "station", id: "docs", title: "Docs", icon: "file-text" },
+    { kind: "attach", id: "topic", title: "话题" },
+  ];
+  assert.deepEqual(discoverConvertTargets(views), expected);
+  assert.deepEqual(await listConvertTargets({ discover: async () => views }), { targets: expected });
+});
+
+test("B-05 prepareCarriedKeptVersions and carryObjectKeptVersions filter published personal versions, clear local refs, and enforce order", () => {
+  const mkVersion = (uuid: string, ordinal: number, localRefs: string | null = "{\"a\":1}"): PluginFixedVersion => ({
+    version_uuid: uuid, object_kind: "page", object_id: "p1", ordinal, source_revision: "1",
+    artifact_type_id: "pages.doc", schema_version: 1, title: uuid, media_type: "application/json",
+    sha256: "abc", size: 10, fixed_at: "2026-12-01T00:00:00.000Z", fixed_by: "person",
+    withdrawn_at: null, local_refs_json: localRefs,
+  });
+  const v1 = mkVersion("v-published", 1), v2 = mkVersion("v-movable", 2);
+  let pubCalls = 0;
+  const fromPersonal = prepareCarriedKeptVersions([v1, v2], PERSONAL_SPACE_PROJECT_ID, ids => {
+    pubCalls += 1;
+    assert.deepEqual(ids, ["v-published", "v-movable"]);
+    return new Set(["v-published"]);
+  });
+  assert.equal(pubCalls, 1);
+  assert.deepEqual(fromPersonal, [{ ...v2, local_refs_json: null }]);
+  // Non-personal partitions never query personal-space publications.
+  const fromProject = prepareCarriedKeptVersions([v1], "proj-a", () => { throw new Error("unexpected"); });
+  assert.deepEqual(fromProject, [{ ...v1, local_refs_json: null }]);
+
+  // Same partition is a no-op.
+  assert.equal(carryObjectKeptVersions({
+    withLibrary: () => { throw new Error("unexpected"); },
+    publishedVersionUuids: () => new Set(),
+    relocateBlobs: () => { throw new Error("unexpected"); },
+  }, { kind: "page", id: "p1" }, "plugin-a", "proj-a", "proj-a"), false);
+
+  // Missing target library refuses before blob relocation or source deletion.
+  const events: string[] = [];
+  const makeLib = (partition: string, rows: PluginFixedVersion[]): KeptVersionLibraryPort => ({
+    list: () => rows,
+    putAndRenumber: (_k, _id, carried) => { events.push(`put:${partition}:${carried.map(v => `${v.version_uuid}:${v.local_refs_json}`).join(",")}`); },
+    remove: uuids => { events.push(`remove:${partition}:${uuids.join(",")}`); },
+  });
+  assert.throws(() => carryObjectKeptVersions({
+    withLibrary: (partition, _plugin, use) => partition === PERSONAL_SPACE_PROJECT_ID ? use(makeLib(partition, [v1, v2])) : undefined,
+    publishedVersionUuids: () => new Set(["v-published"]),
+    relocateBlobs: () => { events.push("relocate"); },
+  }, { kind: "page", id: "p1" }, "plugin-a", PERSONAL_SPACE_PROJECT_ID, "proj-b"), {
+    code: "placement.target_unavailable", text_key: "workbench.kept-version.error.target-unavailable",
+  });
+  assert.deepEqual(events, [] as string[]);
+
+  // Successful carry runs target putAndRenumber -> relocateBlobs -> source remove in strict order.
+  const moved = carryObjectKeptVersions({
+    withLibrary: (partition, _plugin, use) => use(makeLib(partition, partition === PERSONAL_SPACE_PROJECT_ID ? [v1, v2] : [])),
+    publishedVersionUuids: () => new Set(["v-published"]),
+    relocateBlobs: (_plugin, uuids, to) => { events.push(`relocate:${to}:${uuids.join(",")}`); },
+  }, { kind: "page", id: "p1" }, "plugin-a", PERSONAL_SPACE_PROJECT_ID, "proj-b");
+  assert.equal(moved, true);
+  assert.deepEqual(events, ["put:proj-b:v-movable:null", "relocate:proj-b:v-movable", "remove:personal:v-movable"]);
 });

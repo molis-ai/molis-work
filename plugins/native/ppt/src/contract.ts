@@ -1,5 +1,5 @@
 import type { DeepReadonly, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PptUpdate } from "./action-schema.js";
+import type { PptUpdate } from "./store.js";
 
 export const PPT_PLUGIN_ID = "a1be8c16-c50b-45ea-9235-3bc9a4df9e89";
 /** The one kind name of a 演示稿 everywhere it is named: its actions, search, placement, the side panel and its 成果 origin. */

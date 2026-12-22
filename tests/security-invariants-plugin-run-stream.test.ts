@@ -8,7 +8,7 @@ import test from "node:test";
 import { PrologueAgentAdapter, runViewVersion, type PrologueEvent, roundHandle, waitForRunChange } from "@molis-ai/molis-work-service-agent-host/testing";
 import { agentRunPatch, applyAgentRunFrame, type AgentRunStreamFrame, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { followPluginRun } from "../apps/local-host/dist/plugin-run-stream.js";
+import { followPluginRun } from "../apps/local-host/dist/plugin-page-http.js";
 
 const owner = { project_id: "project-one", plugin_id: "plugin-one", install_id: "install-one", actor_id: "person-one" };
 const session = { runtime_id: "prologue", session_id: "s1" }, run = { session_id: "s1", run_id: "r1" };
@@ -409,8 +409,8 @@ test("S-plugin-run-stream: the plugin page guard admits the stream request of an
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-const { frameRunFollower }: typeof import("../apps/workbench/src/browser/plugin-frame/run-stream.js") =
-  browserModule("plugin-frame/run-stream", { AbortController, URLSearchParams, TextDecoder, queueMicrotask });
+const { frameRunFollower }: typeof import("../apps/workbench/src/browser/plugin-frame/streams.js") =
+  browserModule("plugin-frame/streams", { AbortController, URLSearchParams, TextDecoder, queueMicrotask });
 
 test("one upstream per page and round replays the newest view until its last subscriber leaves", async () => {
   const lifetime = new AbortController();

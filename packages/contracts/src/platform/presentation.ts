@@ -1,10 +1,9 @@
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import type { ActionAudience, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
-import { bindActionHandler, inputSchemaFor } from "./action-input.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
-import { TEXT_REF_SCHEMA, type TextRef } from "./ui-text.js";
+import { ACTION_SUBJECT_SCHEMA, bindActionHandler, inputSchemaFor, type ActionSubject } from "./action-types-meta.js";
+import { TEXT_REF_SCHEMA, type TextRef } from "./ui-surface-types.js";
 
-export * from "./presentation-declaration.js";
+export { type AttentionState, type FieldRole, type FormKind, HOME_PLATFORM_BLOCKS, type HomePlatformBlock, type OwnedPresentationObject, PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, type PresentationDeclaration, type PresentationField, type PresentationItemSource, type PresentationObject, type PresentationObjectAction, type PresentationOverviewDeclaration, type PresentationStartForm, type PresentationStatusMapping, SURFACE_SLOT_KINDS, type SurfaceSlotKind } from "./plugin-role-state-specs.js";
 
 /** A `judgment` value: the owner's call on the thing. `reason` may be a `literal`: a sentence the owner writes (a-section §2.4). */
 export interface PresentationJudgment {

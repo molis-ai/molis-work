@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { atomicWriteFileSync, openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { assertRestorableArtifactVersions, assertRestorableInto, openProjectVersionStores, restoreArtifactVersions, WORK_ASSET_RESTORE_ACTOR_ID, type RestoredArtifactVersion } from "./project-version-stores.js";
-import { LocalProjectDatabase } from "./project-database.js";
+import { LocalProjectDatabase } from "./project-database-schema.js";
 import { MolisWorkProjectCatalog } from "./project-catalog.js";
 import {
   IMPORTED_DOCUMENT_TYPE, WORK_ASSET_BUNDLE_FORMAT, WORK_ASSET_BUNDLE_MAX_BYTES, WORK_ASSET_BUNDLE_VERSION, WORK_ASSET_VERSION_MAX_BYTES,

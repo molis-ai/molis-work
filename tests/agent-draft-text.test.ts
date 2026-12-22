@@ -1,4 +1,4 @@
-import { DRAFT_RESULT } from "../apps/local-host/dist/draft-instructions.js";
+import { DRAFT_RESULT } from "../apps/local-host/dist/prologue-inference-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";

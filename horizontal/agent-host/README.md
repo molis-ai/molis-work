@@ -21,7 +21,7 @@ The business meaning of Coding or the assistant, the content of a plugin's own r
 ### The sub-task reconciliation tree and inheritance for role-less stand-ins
 
 - **The whole session tree stops writes for reconciliation (`C-08`)**: when any sub-task has an external write side effect with an unknown result (`reconcile-required`), all non-read-only writes and new dispatches in the same session tree pause at once (reads continue). The root session's reconciliation card asks the person to rule "it happened / it did not happen", and then work resumes.
-- **A role-less sub-task inherits by default**: dispatching a sub-task without naming a role is allowed. It then acts as an assistant stand-in that inherits the person's memory, preferences and facts automatically, and its tools and permissions strictly do not exceed its parent's (the trimming of a child role's tools is decided in one place, [src/child-role-tools.ts](src/child-role-tools.ts)).
+- **A role-less sub-task inherits by default**: dispatching a sub-task without naming a role is allowed. It then acts as an assistant stand-in that inherits the person's memory, preferences and facts automatically, and its tools and permissions strictly do not exceed its parent's (the trimming of a child role's tools is decided in one place, [src/tool-catalog.ts](src/tool-catalog.ts)).
 
 ### Model-address key rebinding, same-origin reuse and the A2 `U-03` guard (`C-02`)
 
@@ -39,13 +39,13 @@ The business meaning of Coding or the assistant, the content of a plugin's own r
 
 - When the model needs a preview of a piece of material, call `truncateForModel(text, maxContentCharacters, readRef)`. The caller gives the number of code points of original text that can be shown, and the reference this turn may use to read the full text back. If it fits, it is returned as it is; if not, an English marker appended at the end of the preview states the number of omitted code points and the reference. The person's own input is delivered whole or read on demand under decision 91.
 - **Images have no business limit on count or on the total per turn**: PNG/JPEG/GIF/WebP are queued through the Host's private path and released after the run ends or is cancelled. There is no hardcoded per-turn image count, and only the physical memory guard on the Prologue/Work side stays (`RUN_MATERIAL_BYTES`, `L5`).
-- **No mechanical wall-clock kill and no repeated-call breaker**: commands and AI runs have no business wall-clock kill by default (a manual stop at any time and a long-run reminder stay). Repeated tool calls and consecutive failures do not abort a Run automatically; the objective counts are injected into the model's context for the model to judge, and the person may stop it with one click. A stream disconnect retries at most 2 times by default. Products saved to disk that can be looked back at do not take the 512 MiB runtime memory pool, and when a project is deleted they are cleared with the conversation through `removeProject` (`src/adapters/prologue-session-purge.ts`).
+- **No mechanical wall-clock kill and no repeated-call breaker**: commands and AI runs have no business wall-clock kill by default (a manual stop at any time and a long-run reminder stay). Repeated tool calls and consecutive failures do not abort a Run automatically; the objective counts are injected into the model's context for the model to judge, and the person may stop it with one click. A stream disconnect retries at most 2 times by default. Products saved to disk that can be looked back at do not take the 512 MiB runtime memory pool, and when a project is deleted they are cleared with the conversation through `removeProject` (`src/adapters/prologue-recovery.ts`).
 
 ### The task board prompt, action suggestions and evidence checks
 
-- **A single English task board usage text**: `prompts/taskboard.md` ([src/taskboard-prompt.ts](src/taskboard-prompt.ts)) is registered as `system:agent-host/taskboard` (`protected`) and is injected automatically into turns that have plan / dispatch / task board tools and into sub-tasks, so each role's prompt no longer repeats it.
+- **A single English task board usage text**: `prompts/taskboard.md` ([src/run-prompts.ts](src/run-prompts.ts)) is registered as `system:agent-host/taskboard` (`protected`) and is injected automatically into turns that have plan / dispatch / task board tools and into sub-tasks, so each role's prompt no longer repeats it.
 - **Action suggestions and execution**: `suggest-action` (`molis-suggest-<scope>`) only records suggestions that pass schema validation, and neither executes nor queues a review. A plugin executes through `agent.offers.run` by the exact `action_digest` and the original session ownership (`S-28`, `S-29`).
-- **Command evidence check**: `agent.evidence.check` in [src/recovery-actions.ts](src/recovery-actions.ts) checks command receipt facts and later file changes (`mayWriteFiles` / `mayKeepWriting`) only by the Host-bound `runtime_session_id` (`hostBoundSession`), and does not trust a session id that an external party reports itself (`S-agent-evidence-own-session`).
+- **Command evidence check**: `agent.evidence.check` in [src/agent-actions.ts](src/agent-actions.ts) checks command receipt facts and later file changes (`mayWriteFiles` / `mayKeepWriting`) only by the Host-bound `runtime_session_id` (`hostBoundSession`), and does not trust a session id that an external party reports itself (`S-agent-evidence-own-session`).
 - **Observation hooks**: through `observeRun` and `onModelRequest`, redacted events and the bytes of the actual model request are written to `horizontal/observation`, and a recorder failure does not affect the run.
 
 ## Where to read the code
@@ -57,11 +57,9 @@ The public entry is [src/index.ts](src/index.ts) (the integration-test stand-in 
 | [src/index.ts](src/index.ts) | `AgentHost` registration, the capability matrix and the frozen start authority |
 | [src/reviews.ts](src/reviews.ts) | The `AgentReviewQueue` review queue, one-time consumption and receipts |
 | [src/capability-registration.ts](src/capability-registration.ts) | The public Agent actions a plugin can call and the grant boundary |
-| [src/session-actions.ts](src/session-actions.ts) | Continuing a session turn and supplementary input (`agent.inputs.send` / `withdraw`) |
-| [src/tool-catalog.ts](src/tool-catalog.ts) | The full `AGENT_TOOLS` set and the mapping between Host and SDK tool names |
-| [src/child-role-tools.ts](src/child-role-tools.ts) | The narrowing of child role tools and the role-less stand-in constraints |
-| [src/taskboard-prompt.ts](src/taskboard-prompt.ts) | The single English protected prompt `system:agent-host/taskboard` |
-| [src/recovery-actions.ts](src/recovery-actions.ts) | `agent.evidence.check` and the recovery queries |
+| [src/agent-actions.ts](src/agent-actions.ts) | Continuing a session turn, supplementary input (`agent.inputs.send` / `withdraw`), `agent.evidence.check` and recovery queries |
+| [src/tool-catalog.ts](src/tool-catalog.ts) | The full `AGENT_TOOLS` set, Host/SDK tool name mapping, and child role tool narrowing |
+| [src/run-prompts.ts](src/run-prompts.ts) | The single English protected prompt `system:agent-host/taskboard` and shared run prompts |
 | [src/adapters/prologue.ts](src/adapters/prologue.ts) | The only `@prologue/sdk` runtime adapter entry |
 
 ## Local development

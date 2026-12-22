@@ -1,13 +1,31 @@
-import { artifactReadCallers } from "./plugin-callers.js";
+import { AsyncResource } from "node:async_hooks";
+import { type ActionCallContext, type ActionClient, ActionError, type ActionReference, type ActionView, delegationPersonEntry, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, delegationPersonEntry, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
-import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
-import { currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginHoldsNow } from "@molis-ai/molis-work-plugin-runtime";
-import { carries } from "./plugin-service-permissions.js";
-import { pluginActionProvider } from "./plugin-action-provider.js";
+import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
+import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
+import { assertCapturedPluginActionCurrent, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginHoldsNow, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginConsentActionEntry } from "./installed-plugin-consent-actions.js";
+import { type HostActionClient, resolveForCall } from "./local-host-project-line.js";
+import { artifactReadCallers, carriedPermissions, carries, routedPluginCaller, snapshotDraftInput } from "./plugin-callers.js";
+
+/** Resolve the provider from this caller's real project directory, then pin that exact owner for the invocation. */
+export async function pluginActionProvider(client: HostActionClient, caller: ActionCallContext, reference: ActionReference): Promise<string> {
+  return (await pluginActionView(client, caller, reference)).provider.provider_id;
+}
+
+/** Resolve this call's target so a disabled installation can give its refusal even after its offer is withdrawn. */
+export async function pluginActionView(client: HostActionClient, caller: ActionCallContext, reference: ActionReference): Promise<ActionView> {
+  caller.signal?.throwIfAborted();
+  assertPluginConsentActionEntry(caller, reference);
+  const view = await resolveForCall(client, caller, reference);
+  caller.signal?.throwIfAborted();
+  if (!view || (reference.provider_id && view.provider.provider_id !== reference.provider_id)) {
+    throw new ActionError("actions.dependency_missing", "Action or version not registered in the project", { text_key: "workbench.capabilities.capability-selection-unavailable" });
+  }
+  return view;
+}
 
 /**
  * A provider id is only ever matched exactly against the directory, so every id the platform makes must pass here, and none follows one
@@ -72,4 +90,63 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
   const result = await options.client.invoke(caller, pinned, input);
   await retained(); await check(); retained.assertCurrent(); source();
   return result as Output;
+}
+
+/** Dynamic discovery never borrows the user's permissions or widens the plugin audience. */
+export function pluginActionDependencies(context: PluginStartContext, manifest: PluginManifest,
+  options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }): PluginActionDirectory | undefined {
+  const permission = "actions:invoke";
+  if (!manifest.permissions.some(item => item.permission === permission)) return undefined;
+  const invocation = (control?: PluginExecutionControl) => {
+    const scope = currentPluginInvocation();
+    // A nested target runs under its own installation. The originating plugin's checks still use its own services.
+    // What the target needs of this plugin is the Host's permission service, asked by the ActionService (batch 113 P 0a); this
+    // checks only that the installation still holds this service and that the call it is made in is still current.
+    const check = AsyncResource.bind((_reference?: ActionReference) => {
+      options.assertActive(); context.requireGrant(permission);
+      if (!scope || "scene" in scope || !inPluginInstance(scope, context) || options.project_id !== undefined && scope.caller.project_id !== options.project_id) {
+        throw new ActionError("actions.forbidden", "Dynamic actions require an action or job of this installation", { text_key: "common.error.forbidden" });
+      }
+      assertCapturedPluginActionCurrent(scope, context);
+      control?.signal?.throwIfAborted(); requireSynchronous(control?.assert_authority_current?.());
+    });
+    check();
+    const caller: ActionCallContext = { actor_id: options.pluginCaller.actor_id, project_id: scope!.caller.project_id,
+      audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), plugin_install_id: context.install_id, locale: activeLocale() ?? undefined,
+      // The plugins the call it is made in passes through are asked too (C-11, 统筹 12-05 security review): a dependency does not lend this
+      // plugin's holding, or what the person left on for it, to the plugin that called it.
+      ...enclosingPluginsOf(scope!.caller, options.pluginCaller.plugin_id), ...artifactReadCallers(scope!.caller, options.pluginCaller),
+      host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id), context_reader: scope!.caller.context_reader,
+      signal: scope!.signal && control?.signal ? AbortSignal.any([scope!.signal, control.signal]) : control?.signal ?? scope!.signal,
+      query_only: pluginInvocationReadOnly(scope) || control?.query_only,
+      validate_authority: AsyncResource.bind(async (reference) => { check(reference); await control?.beforeEffect(); check(reference); }),
+      validate_permissions: async () => { check(); }, assert_authority_current: check };
+    return { caller, check };
+  };
+  return Object.freeze({
+    discover: async () => {
+      const { caller, check } = invocation();
+      // Reading an installation's callable contracts does not execute them. A query may show a future
+      // command in a schedule; invoke below still preserves the original read-only restriction.
+      const views = await options.client.discover({ ...caller, query_only: undefined }); check(); return views;
+    },
+    discoverOne: async (reference: ActionReference) => {
+      const { caller, check } = invocation(), ref = checkedReference(reference);
+      const view = await options.client.discoverOne({ ...caller, query_only: undefined }, ref);
+      check();
+      return view;
+    },
+    invoke: async <Output>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) => {
+      const { caller, check } = invocation(control), referenceValue = checkedReference(reference);
+      const request = snapshotDraftInput(referenceValue, input);
+      const view = await pluginActionView(options.client, caller, referenceValue); check(referenceValue);
+      const result = await options.client.invoke(caller, { ...referenceValue, provider_id: view.provider.provider_id }, request);
+      check(referenceValue); return result as Output;
+    },
+    check: async (reference: ActionReference, input: unknown) => {
+      const { caller, check } = invocation(), ref = checkedReference(reference);
+      const view = await pluginActionView(options.client, caller, ref); check(ref);
+      assertActionInput(view.action.input_schema, input);
+    },
+  });
 }

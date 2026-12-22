@@ -1,11 +1,105 @@
-import type { ContextualCandidate, ContextualLayoutPlan, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import { type ContextApi, newRequestId } from "./api.js";
-import { type Bar, tell } from "./bar.js";
-import type { Bus } from "./bus.js";
-import type { Cards } from "./cards.js";
-import { deliver, inHand, type InHand, openAssistant } from "./delivery.js";
-import type { Landing } from "./landing.js";
-import type { ContextHost, ShowError, Source } from "./types.js";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ContextualCandidate, ContextualDraft, ContextualLayoutPlan, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
+import {
+  deliver,
+  inHand,
+  newRequestId,
+  openAssistant,
+  selectionMaterial,
+  type ContextApi,
+  type ContextHost,
+  type InHand,
+  type KnownSurfaces,
+  type Prepared,
+  type ShowError,
+  type Source,
+} from "./api.js";
+import { tell, type Bar, type Bus, type Landing } from "./bus.js";
+import { cardTarget } from "./card-target.js";
+
+type Entry = Pick<ContextualCandidate, "key" | "title"> & { hint?: string; intake_id?: string };
+interface CardAction { label: string; primary?: boolean; run(): Promise<void> }
+interface Placement {
+  describe(subject: ActionSubject & { project_id?: string }, fresh: boolean): Promise<{ open: PlacementOpen | null }>;
+  openObject(open: PlacementOpen): void;
+  card(title: string, detail: unknown, actions: CardAction[], tone: "done" | "error", onDismiss?: () => void): void;
+}
+
+export function createCards(api: ContextApi, landing: Landing, error: ShowError) {
+  // Repeated choices keep their request ID. Each completion card owns its own undo token.
+  const made = new Map<string, { request_id: string; busy: boolean }>();
+
+  async function suggest(focus: SurfaceFocus, candidate: Entry, offer: Prepared | ContextualDraft) {
+    const source = { surface: focus.plugin_id, title: focus.object.title || "" };
+    const card = {
+      title: candidate.title, summary: offer.summary || candidate.hint, reference: offer.action, input: offer.input,
+      ...(offer.editable ? { editable: offer.editable } : {}),
+      ...(offer.missing?.length ? { missing: offer.missing.map(item => typeof item === "string"
+        ? { field: item, question: globalThis.t.text("workbench.context-bus.fill-field", { field: item }) } : item) } : {}),
+      source_object: focus.object, materials: [selectionMaterial(focus, globalThis.t.text("workbench.context-bus.selection"))],
+    };
+    const work_id = cardTarget(focus.object);
+    const placed = await api.card({ source, card, ...(work_id ? { work_id } : {}) });
+    openAssistant({ work_id: placed.work_id });
+  }
+
+  async function create(focus: SurfaceFocus, candidate: Entry, requestId?: string) {
+    const id = focus.context_id + "\n" + candidate.key;
+    const held = made.get(id) ?? { request_id: requestId || newRequestId(), busy: false };
+    if (held.busy) return;
+    made.set(id, held);
+    held.busy = true;
+    try {
+      const out = await api.create({
+        focus, ...landing.forFocus(focus), request_id: held.request_id,
+        ...(candidate.intake_id ? { intake_id: candidate.intake_id } : { key: candidate.key }),
+      });
+      if (!out.created) {
+        made.delete(id);
+        await suggest(focus, candidate, out.draft);
+        return;
+      }
+      // Placement is mounted by the shell immediately after the context toolbar.
+      const place = (globalThis as typeof globalThis & { molisPlacement: Placement }).molisPlacement;
+      const title = out.draft.summary || "", actions: CardAction[] = [];
+      const subject = out.subject;
+      if (subject) actions.push({
+        label: globalThis.t.text("common.control.open"), primary: true,
+        async run() {
+          const view = await place.describe({ ...subject, project_id: document.body.dataset.projectId }, true);
+          if (view.open) place.openObject(view.open);
+        },
+      });
+      let undoToken = out.undo_token;
+      if (undoToken) actions.push({
+        label: globalThis.t.text("workbench.context-bus.undo"),
+        async run() {
+          const token = undoToken;
+          undoToken = undefined;
+          if (!token) return;
+          try {
+            await api.undo(token);
+            made.delete(id);
+            place.card(globalThis.t.text("workbench.context-bus.undone"), title, [], "done");
+          } catch (reason) {
+            place.card(globalThis.t.text("workbench.context-bus.could-not-undo"), reason, [], "error");
+          }
+        },
+      });
+      place.card(globalThis.t.text("workbench.context-bus.done-verb", { verb: candidate.title || out.draft.title }),
+        title, actions, "done", undoToken ? () => { if (undoToken) void api.dismissUndo(undoToken); } : undefined);
+    } catch (reason) {
+      made.delete(id);
+      error(reason);
+    } finally {
+      held.busy = false;
+    }
+  }
+  return { create, suggest };
+}
+
+export type Cards = ReturnType<typeof createCards>;
 
 export function createChoices(host: ContextHost, api: ContextApi, bus: Bus, bar: Bar, landing: Landing, cards: Cards, error: ShowError) {
   function prepare(focus: SurfaceFocus, key: string, pane_id: string) {
@@ -68,3 +162,105 @@ export function createChoices(host: ContextHost, api: ContextApi, bus: Bus, bar:
 }
 
 export type Choices = ReturnType<typeof createChoices>;
+
+type ObjectContext = { object?: SurfaceFocus["object"]; plugin_id?: string; draft_text?: string };
+
+function focusFor(context?: ObjectContext): SurfaceFocus | null {
+  const object = context?.object;
+  if (!object || typeof object.kind !== "string" || typeof object.id !== "string" || !object.kind || !object.id) return null;
+  const text = typeof context.draft_text === "string" && context.draft_text.trim() ? context.draft_text : object.title || "";
+  return {
+    context_id: ("start:" + object.kind + ":" + object.id + ":" + (object.version === undefined ? "" : String(object.version))).slice(0, 240),
+    plugin_id: String(context.plugin_id || ""), activity: "browsing", granularity: "object",
+    object: { kind: object.kind, id: object.id, ...(object.version !== undefined ? { version: object.version } : {}),
+      ...(object.title ? { title: String(object.title) } : {}) },
+    targets: [{ kind: "object", role: "object", text: String(text) }],
+  };
+}
+
+function starterItems(plan: ContextualLayoutPlan, pluginId: string) {
+  const byKey = new Map(plan.candidates.map(item => [item.key, item]));
+  return [...plan.primary, ...plan.more.flatMap(group => group.keys)]
+    .map(key => byKey.get(key)).filter((item): item is ContextualCandidate => !!item?.available).slice(0, 4)
+    .map(item => ({ key: item.key, label: item.title, hint: item.hint,
+      ...(item.source.provider_id !== pluginId ? { kind: item.provider_title } : {}) }));
+}
+
+/** An Assistant starter reuses the passage plan, or asks only for rules for the open object. */
+export function listenToStarters(
+  records: ContextHost["records"], api: ContextApi, bus: Bus, bar: Bar, choices: Choices, error: ShowError,
+) {
+  let last: { plan: ContextualLayoutPlan; focus: SurfaceFocus; at: number } | undefined;
+  let sequence = 0;
+
+  function answer(request_id: string, object_key: string, suggestions: ReturnType<typeof starterItems>) {
+    if (records && suggestions.length) records.record({
+      fact: "ui.candidates", stage: "presented", work: { work_ref: "ui:starters:" + request_id.slice(0, 200) },
+      subjects: suggestions.map(item => records.subject("context_action", item.key)),
+      detail: { list: "starters", count: suggestions.length },
+    });
+    document.dispatchEvent(new CustomEvent("molis:assistant-starters", { detail: { request_id, object_key, items: suggestions } }));
+  }
+
+  document.addEventListener("molis:assistant-starters-request", event => {
+    const detail = (event as CustomEvent<{ context?: ObjectContext; request_id?: string }>).detail;
+    const id = typeof detail?.request_id === "string" ? detail.request_id : "";
+    const plan = bar.plan ?? bar.published, active = bus.current()?.focus;
+    if (active && plan?.context_id === active.context_id) {
+      answer(id, active.context_id, starterItems(plan, active.plugin_id));
+      return;
+    }
+    const focus = focusFor(detail?.context);
+    if (!focus?.plugin_id) { answer(id, "", []); return; }
+    if (last && last.focus.context_id === focus.context_id && Date.now() - last.at < 15000) {
+      answer(id, focus.context_id, starterItems(last.plan, focus.plugin_id));
+      return;
+    }
+    const seq = ++sequence;
+    void api.candidates({ pane_id: "assistant-start", focus }).then(out => {
+      if (seq !== sequence) return;
+      last = { focus, plan: out.plan, at: Date.now() };
+      answer(id, focus.context_id, starterItems(out.plan, focus.plugin_id));
+    }).catch(() => { if (seq === sequence) answer(id, focus.context_id, []); });
+  });
+  document.addEventListener("molis:assistant-starter-choose", event => {
+    const detail = (event as CustomEvent<{ object_key: string; key: string }>).detail;
+    if (typeof detail?.object_key !== "string" || typeof detail.key !== "string") return;
+    const { object_key, key } = detail;
+    if (bus.current()?.focus.context_id === object_key) { choices.chooseFrom(object_key, key); return; }
+    const candidate = last?.focus.context_id === object_key ? last.plan.candidates.find(item => item.key === key) : null;
+    if (!last || !candidate?.available) {
+      error(new Error(candidate ? candidate.reason || globalThis.t.text("workbench.context-bus.unavailable")
+        : globalThis.t.text("workbench.context-bus.action-no-longer-offered-what-have-open")));
+      return;
+    }
+    choices.chooseObject(last.focus, candidate);
+  });
+}
+
+/** The plugin control names an entry. The surface's declaration supplies the owner and object kind. */
+export function listenToIntake(known: KnownSurfaces, cards: Cards, error: ShowError) {
+  document.addEventListener("molis:context-intake", event => {
+    const detail = (event as CustomEvent<{ intake_id: string; id: string; title?: string; text?: string }>).detail;
+    const surface = event.target instanceof Element ? event.target.closest("[data-work-surface]") : null;
+    const intake = typeof detail?.intake_id === "string" ? detail.intake_id : "", id = typeof detail?.id === "string" ? detail.id : "";
+    if (!surface || !intake || !id) return;
+    const title = String(detail.title || "").trim(), text = String(detail.text || "");
+    void known().then(declared => {
+      const entry = declared[surface.getAttribute("data-work-surface")!];
+      if (!entry) throw new Error(globalThis.t.text("workbench.context-bus.page-has-not-declared-its-objects-so-cannot"));
+      const focus = focusFor({ plugin_id: entry.plugin_id, object: { kind: entry.kind, id, ...(title ? { title } : {}) }, draft_text: text || title });
+      if (!focus) throw new Error(globalThis.t.text("workbench.context-bus.there-nothing-put"));
+      void cards.create(focus, { key: "intake:" + intake, intake_id: intake, title: "" }, ("intake:" + intake + ":" + entry.kind + ":" + id).slice(0, 120));
+    }).catch(error);
+  });
+  document.addEventListener("click", event => {
+    const control = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-context-intake]") : null;
+    if (!control || control.disabled || event.defaultPrevented) return;
+    event.preventDefault();
+    const data = control.dataset;
+    control.dispatchEvent(new CustomEvent("molis:context-intake", { bubbles: true, detail: {
+      intake_id: data.contextIntake, id: data.contextId, title: data.contextTitle, text: data.contextText,
+    } }));
+  });
+}

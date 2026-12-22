@@ -3,8 +3,8 @@
 import type { AgentStepBoard, AgentStepOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputQuestion, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ReceiptWords } from "@molis-ai/molis-work-contracts/platform/ui";
-import { compactScript } from "./compact-script.js";
-import { compositionTail } from "./composer-rules.js";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { compactScript } from "./micro-rules.js";
 
 const FACT = {
   received: "common.input-receipts.fact.received",
@@ -110,7 +110,7 @@ export interface InputReceipts {
  *
  * The tray of what is still open is `createInputTray`, made from these receipts' own pieces.
  */
-export function createInputReceipts(readText: InputReceiptParts["readText"], tray: typeof createInputTray, correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void, tailFactory?: typeof compositionTail) => (entry: E) => void, words: typeof RECEIPT_TEXT_KEYS, board: typeof readBoard, tailFactory?: typeof compositionTail): InputReceipts {
+export function createInputReceipts(readText: InputReceiptParts["readText"], tray: typeof createInputTray, correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void, tailFactory?: typeof createImeGuard) => (entry: E) => void, words: typeof RECEIPT_TEXT_KEYS, board: typeof readBoard, tailFactory?: typeof createImeGuard): InputReceipts {
   const { FACT, QUESTION, STEP, MARK }: ReceiptWords = words;
   type Surface = { shown: Map<string, Shown>; byInput: Map<string, Shown>; fixes: Map<string, string[]> };
   type Shown = CorrectionEntry & { at: Surface; said: string; round?: InputReceiptRound; problem?: string };
@@ -253,7 +253,7 @@ export interface CorrectionEntry { root: HTMLDetailsElement; turn: InputReceiptT
  * 「更正…」 (stage 3b-2a): a form in the receipt whose choices fill in a sentence the person can change; what is sent is
  * their words naming this supplement (`about`), under one key until it arrives. Esc or 取消 closes it, focus back on 「更正…」.
  */
-export function createCorrection<E extends CorrectionEntry>({ readText, say, make, button }: InputReceiptParts, again: (entry: E) => void, tailFactory?: typeof compositionTail): (entry: E) => void {
+export function createCorrection<E extends CorrectionEntry>({ readText, say, make, button }: InputReceiptParts, again: (entry: E) => void, tailFactory?: typeof createImeGuard): (entry: E) => void {
   return (entry: E) => {
     const steer = entry.turn.steer!;
     const form = entry.form = make("form", "mw-receipt__body"), area = make("textarea", "mw-textarea"), status = make("p", "mw-receipt__note");
@@ -288,7 +288,7 @@ export function createCorrection<E extends CorrectionEntry>({ readText, say, mak
     form.append(make("p", "mw-receipt__note", readText("common.input-receipts.correction-goes-out-new-supplement-that-points-one")), choices, area, status, done);
     form.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
-      if (imeTail ? imeTail.isComposing(event) : event.isComposing || event.keyCode === 229) return;
+      if (imeTail ? imeTail.isActive(event) : event.isComposing || event.keyCode === 229) return;
       event.stopPropagation();
       close();
     });
@@ -435,6 +435,6 @@ function readBoard(readText: InputReceiptParts["readText"], word: (state: AgentS
 }
 
 /** The page program: `(translate) => InputReceipts`. The workbench makes one and hands it to the Assistant and every plugin (`host.receipts`). */
-export const INPUT_RECEIPTS_CLIENT_SCRIPT = compactScript("(readText) => (" + createInputReceipts.toString() + ")(readText, " + createInputTray.toString() + ", " + createCorrection.toString() + ", " + JSON.stringify(RECEIPT_TEXT_KEYS) + ", " + readBoard.toString() + ", " + compositionTail.toString() + ")");
+export const INPUT_RECEIPTS_CLIENT_SCRIPT = compactScript("(readText) => (" + createInputReceipts.toString() + ")(readText, " + createInputTray.toString() + ", " + createCorrection.toString() + ", " + JSON.stringify(RECEIPT_TEXT_KEYS) + ", " + readBoard.toString() + ", " + createImeGuard.toString() + ")");
 
 /** The receipt's words in English (served through the workbench catalog, `apps/workbench/src/i18n/en.ts`). */

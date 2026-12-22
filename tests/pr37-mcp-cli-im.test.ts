@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { dispatchCli, readCliJsonPayload, withCliText } from "@molis-ai/molis-work-app-cli";
 import {
   RUNTIME_MCP_TOOLS,
   createMcpRuntimeContextHandlers,
@@ -14,12 +13,12 @@ import {
 } from "@molis-ai/molis-work-app-mcp";
 import { MolisWorkServer, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { requireMcpRuntimeContextHost } from "@molis-ai/molis-work-app-local-host";
-import { withImCache } from "../apps/local-host/dist/cloud-im-cache.js";
+import { dispatchCli, readCliJsonPayload, requireMcpRuntimeContextHost, withCliText } from "@molis-ai/molis-work-app-local-host";
+import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { actionGatewayHomeId } from "../apps/local-host/dist/action-gateway.js";
 import { serveRuntimeContext } from "../apps/local-host/dist/mcp-context-gateway.js";
 import { WebServiceEnvironment } from "../apps/local-host/dist/installer/web-service-platform.js";
-import { runLocalServiceCli } from "../apps/local-host/dist/cli-install-service.js";
+import { runLocalServiceCli } from "../apps/local-host/dist/cli-host.js";
 import { EventEmitter } from "node:events";
 
 test("P1-47 / 3C #16: binding_scope enum is unified on workspace_default and rejects legacy/invalid values without unbinding another project", async () => {

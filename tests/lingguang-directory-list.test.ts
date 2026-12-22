@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
-import { LINGGUANG_DATABASE, LingguangStore, createLingguangActionHandlers, lingguangActions, lingguangManifest, ownLingguangStores } from "../plugins/native/lingguang/dist/index.js";
+import { LINGGUANG_DATABASE, LingguangStore, createLingguangActionHandlers, lingguangActions, lingguangManifest } from "../plugins/native/lingguang/dist/index.js";
 
 test("the directory lists kept sparks in creation order, including an idle conversation", async t => {
   t.after(installTextForTest({ locale: "zh", packs: [shippedPack(new URL("../plugins/native/lingguang/locales/zh.json", import.meta.url))] }));
@@ -23,7 +24,7 @@ test("the directory lists kept sparks in creation order, including an idle conve
 
   const id = lingguangManifest.plugin_uuid;
   const action = lingguangManifest.actions!.find(item => item.capability_id === "lingguang.directory.list")!;
-  const handlers = createLingguangActionHandlers({ ...ownLingguangStores(run => run(store)), modelAvailability: () => ({ available: true }) });
+  const handlers = createLingguangActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) });
   const { boundActions } = createIsolatedPluginHarness({
     defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: action.action.permissions },
     plugins: [{

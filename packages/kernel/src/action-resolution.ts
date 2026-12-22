@@ -1,4 +1,5 @@
-import { ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -44,7 +45,7 @@ export interface ActionResolutionReference {
  * A caller that found one provider's action and hands that row back means that provider, so another provider registering the same
  * id later neither takes the call over nor makes it ambiguous.
  */
-export function referencedProviderId(reference: ActionResolutionReference): string | undefined {
+function referencedProviderId(reference: ActionResolutionReference): string | undefined {
   return reference.provider_id ?? reference.provider?.provider_id ?? reference.action_provider?.provider_id;
 }
 
@@ -153,4 +154,93 @@ export function resolutionAvailability(resolution: Exclude<ActionResolution, { k
     : { available: false, code: resolution.code, reason: resolution.reason,
       ...(resolution.error_kind && { kind: resolution.error_kind }), ...(resolution.text_key && { text_key: resolution.text_key }),
       ...(resolution.text_args && { text_args: resolution.text_args }) };
+}
+
+export function actionKey(reference: ActionReference): string {
+  return `${reference.capability_id}`;
+}
+
+/**
+ * One caller's directory looked up as `resolveAction` resolves the registry (batch 113 W1-f): a reference naming its provider finds that
+ * row; one naming none finds the only row of that identity, and several providers name none of them (`actions.provider_ambiguous`).
+ * A reference whose provider is gone gets a row that now has its identity (the first by provider id), so the caller's own provider check
+ * says the provider changed instead of "not found", as `ActionService` does; it is never run in its place. The directory is indexed once,
+ * on the first lookup.
+ */
+export function actionDirectoryLookup(directory: readonly ActionView[]): (reference: ActionReference) => ActionView | undefined {
+  let byKey: Map<string, ActionView[]> | undefined;
+  return reference => {
+    if (!byKey) {
+      byKey = new Map();
+      for (const row of directory) {
+        const rows = byKey.get(actionKey(row));
+        if (rows) rows.push(row); else byKey.set(actionKey(row), [row]);
+      }
+    }
+    const rows = byKey.get(actionKey(reference)) ?? [];
+    if (reference.provider_id !== undefined) {
+      return rows.find(row => row.provider.provider_id === reference.provider_id)
+        ?? rows.reduce<ActionView | undefined>((first, row) => !first || row.provider.provider_id < first.provider.provider_id ? row : first, undefined);
+    }
+    if (rows.length > 1) throw ambiguityError(sortedCandidates(rows.map(row => actionCandidate(row.provider, row.action.description))));
+    return rows[0];
+  };
+}
+
+/**
+ * One directory pass: every action's availability is asked within it, so what those checks read (a provider's own state,
+ * the configured model) is read once and shared. Nothing is kept outside a pass, so a call, or the next directory, reads afresh.
+ *
+ * Backed by `AsyncLocalStorage` so concurrent async discovery passes stay isolated from one another and `ExtensionHost` worker
+ * callbacks (`HostCall` snapshot) inherit the exact pass that dispatched them.
+ */
+type Sync<T> = () => T & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
+type Pass = WeakMap<object, Map<unknown, unknown>>;
+const DIRECTORY_PASS_SLOT = Symbol.for("molis.work.directory-pass.v1");
+function directoryPassStorage(): AsyncLocalStorage<Pass | undefined> {
+  const existing = Reflect.get(globalThis, DIRECTORY_PASS_SLOT) as AsyncLocalStorage<Pass | undefined> | undefined;
+  if (existing) return existing;
+  const created = new AsyncLocalStorage<Pass | undefined>();
+  Object.defineProperty(globalThis, DIRECTORY_PASS_SLOT, { value: created, enumerable: false, writable: false, configurable: false });
+  return created;
+}
+const passStorage = directoryPassStorage();
+
+/** A nested directory shares the reads of its enclosing pass. */
+export function inDirectoryPass<T>(run: Sync<T>): T {
+  return passStorage.getStore() ? run() : inCheckPass(run);
+}
+
+export function inDirectoryPassAsync<T>(run: () => Promise<T>): Promise<T> {
+  return passStorage.getStore() ? run() : inCheckPassAsync(run);
+}
+
+/** Each invocation gate starts a fresh pass even when called from a listing. */
+export function inCheckPass<T>(run: Sync<T>): T {
+  return passStorage.run(new WeakMap(), run);
+}
+
+export function inCheckPassAsync<T>(run: () => Promise<T>): Promise<T> {
+  return passStorage.run(new WeakMap(), run);
+}
+
+/**
+ * A check made right before a side effect (C-09) reads what is current, never an answer a directory pass kept: it runs outside any pass,
+ * and its parts do not share reads either, since a caller's check between them may stop a provider or revoke a grant synchronously. A
+ * directory pass only saves reads while listing.
+ */
+export function outsideDirectoryPass<T>(run: Sync<T>): T {
+  if (passStorage.getStore() === undefined) return run();
+  return passStorage.run(undefined, run);
+}
+
+/** `read()` once per pass for `scope` and `key`; outside a pass, every time. A read that throws is not kept. */
+export function rememberInDirectoryPass<T>(scope: object, key: unknown, read: () => T): T {
+  const current = passStorage.getStore();
+  if (!current) return read();
+  const answers = current.get(scope) ?? current.set(scope, new Map()).get(scope)!;
+  if (answers.has(key)) return answers.get(key) as T;
+  const value = read();
+  answers.set(key, value);
+  return value;
 }

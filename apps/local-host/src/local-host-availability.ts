@@ -4,7 +4,7 @@ import { actionDirectoryLookup, callerSees, inDirectoryPassAsync, judgmentRecomm
 import { platformActionUnavailable, ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionSceneView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { admitPluginCall } from "./plugin-callers.js";
-import type { ActionAvailabilityPolicy, DiscoveryPass, LocalHostOptions } from "./local-host-types.js";
+import type { ActionAvailabilityPolicy, DiscoveryPass, LocalHostOptions } from "./local-host-project-line.js";
 
 interface VerifiedActionNode {
   readonly descriptor: HostCapabilityDescriptor;

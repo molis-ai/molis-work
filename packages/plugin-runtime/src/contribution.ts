@@ -1,13 +1,37 @@
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { inspectStateMachineDeclarations } from "@molis-ai/molis-work-plugin-sdk/state-machine";
-import { syncContributionProblems } from './sync-contribution.js';
-import { declaresOwner } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
+  ActionError,
+  bindActionHandler,
+  requireSynchronous,
+  type ActionCallContext,
+  type ActionProviderRegistration,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  STATE_MACHINES_PROVIDER_ID,
+  pluginErrors,
+  stateMachineActions,
   type PluginContribution,
+  type PluginInstanceRecord,
   type PluginManifest,
+  type PluginRouteBinding,
+  type PluginRouteRequest,
+  type PluginRouteResponse,
+  type PluginStartContext,
   type StateMachineDeclaration,
+  type StateMachineListResult,
+  type StateMachineRegistryEntry,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOwner } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isCodedFailure, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectStateMachineDeclarations } from "@molis-ai/molis-work-plugin-sdk/state-machine";
+import {
+  currentPluginInvocation,
+  endPluginRoute,
+  pluginActivationOpen,
+  runInPluginRoute,
+  type PluginRouteCall,
+} from "./action-scope.js";
+import { PLUGIN_LIFECYCLE_MACHINE, type PluginContributionSource } from "./lifecycle.js";
+import { codedRouteAnswer, refusalAnswer, streamsLines } from "./routes.js";
 
 /**
  * Redemption check: what a Plugin returned at start must match what its
@@ -127,6 +151,26 @@ function assertHandlers(manifest: PluginManifest, contribution: PluginContributi
   return problems;
 }
 
+/** Missing implementations are unavailable, but undeclared or malformed implementations cannot activate. (Formerly sync-contribution.ts.) */
+export function syncContributionProblems(manifest: PluginManifest, contribution: PluginContribution): string[] {
+  if (contribution.sync === undefined) return [];
+  if (!Array.isArray(contribution.sync)) return ["Sync bindings must be an array"];
+  const declared = new Set(manifest.sync?.collections.map(collection => collection.id) ?? []);
+  const seen = new Set<string>(), problems: string[] = [];
+  for (const binding of contribution.sync) {
+    if (!binding || !declared.has(binding.collection_id) || seen.has(binding.collection_id)) {
+      problems.push("Undeclared or duplicate sync collection"); continue;
+    }
+    seen.add(binding.collection_id);
+    if (binding.hasReference !== undefined && typeof binding.hasReference !== "function") problems.push("Sync reference check must be a function");
+    const replica = binding.replica;
+    if (!replica || typeof replica !== "object" || ["next", "acknowledge", "receive", "cursor", "counts", "conflicts", "resolve"].some(name =>
+      typeof Reflect.get(replica, name) !== "function")) problems.push("Missing incremental sync implementation");
+    if (binding.content && (typeof binding.content.encode !== "function" || typeof binding.content.decode !== "function")) problems.push("Incomplete sync attachment codec");
+  }
+  return problems;
+}
+
 export function assertContributionMatchesManifest(
   manifest: PluginManifest,
   contribution: PluginContribution,
@@ -235,5 +279,174 @@ export function offeredManifest(manifest: PluginManifest, contribution: PluginCo
     ...manifest,
     ...(manifest.actions ? { actions: manifest.actions.filter(d => actions.has(`${d.capability_id}`)) } : {}),
     ...(manifest.action_scenes ? { action_scenes: manifest.action_scenes.filter(d => scenes.has(`${d.scene_id}@${d.version}`)) } : {}),
+  };
+}
+
+// ── Live offered contributions registry (formerly offered-contributions.ts) ─
+
+export interface OfferedContributions {
+  get(installId: string, readSource?: (source: PluginContributionSource) => void): PluginContribution | undefined;
+  has(installId: string): boolean;
+  /** `manifest` is the one the activation was redeemed against: it says which routes stream. */
+  set(installId: string, contribution: PluginContribution, manifest: PluginManifest): void;
+  delete(installId: string): void;
+}
+
+/**
+ * What each running activation offers, keyed by installation. A route an activation offers runs as a call of its own (BL-403,
+ * `runInPluginRoute`): while it is open, what a service refuses it reaches the handler as an error instead of nothing. When the
+ * activation is withdrawn (it stops, crashes or is replaced), a request still waiting is answered at once with 403 and its route
+ * ends, so what its code calls after the activation stopped does nothing (BL-411); a request that comes later, through a binding
+ * someone kept, meets the same 403 and never reaches the handler. A streamed route is not answered early: the router's own watch
+ * of the instance cancels the call (`PluginActiveInstance.watch`). A route's failure that carries a code of ours is answered by its kind, the
+ * way every exit answers one (BL-404), so the plugin writes no catch of its own; any other failure goes on to the Host, which
+ * answers it with its generic sentence and keeps the raw message out of the answer.
+ */
+export function createOfferedContributions(context: (installId: string) => PluginStartContext | undefined): OfferedContributions {
+  const offered = new Map<string, Offer & { source?: PluginContributionSource }>();
+  const remove = (installId: string) => {
+    offered.get(installId)?.withdraw();
+    offered.delete(installId);
+  };
+  return {
+    get(installId, readSource) {
+      const entry = offered.get(installId);
+      if (readSource && entry?.source && pluginActivationOpen(entry.source.activation)) readSource(entry.source);
+      return entry?.contribution;
+    },
+    has: installId => offered.has(installId),
+    set(installId, contribution, manifest) {
+      remove(installId);
+      const activation = context(installId);
+      offered.set(installId, { ...offer(contribution, manifest, activation), source: activation && { manifest, activation } });
+    },
+    delete: remove,
+  };
+}
+
+interface Offer {
+  readonly contribution: PluginContribution;
+  withdraw(): void;
+}
+
+const stoppedAnswer = () => refusalAnswer(new ActionError("actions.forbidden", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
+
+function offer(contribution: PluginContribution, manifest: PluginManifest, context: PluginStartContext | undefined): Offer {
+  if (!contribution.routes?.length) return { contribution, withdraw: () => undefined };
+  // The router's own test for a streamed route (`routes.ts`): a route it streams is never raced against the 403 and cut short, and one
+  // it answers plainly is answered 403 at once.
+  const streamed = new Set((manifest.routes ?? []).filter(streamsLines).map(route => route.route_id));
+  const waiting = new Set<() => void>();
+  let withdrawn = false;
+  const answer = (binding: PluginRouteBinding, request: PluginRouteRequest): Promise<PluginRouteResponse> => {
+    if (withdrawn) return Promise.resolve(stoppedAnswer());
+    const route: PluginRouteCall = { route_id: binding.route_id, instance: context, caller: request.execution, parent: currentPluginInvocation() };
+    let answerStopped: (response: PluginRouteResponse) => void = () => undefined;
+    const ended = new Promise<PluginRouteResponse>(resolve => { answerStopped = resolve; });
+    const end = () => { endPluginRoute(route); answerStopped(stoppedAnswer()); };
+    waiting.add(end);
+    // After a withdrawal the 403 has answered: an uncoded error the handler's tail throws then reaches only the race, and is dropped on
+    // purpose. The request was answered and the tail's service calls do nothing (BL-411); no Host log records it yet.
+    const handled = new Promise<PluginRouteResponse>(resolve => resolve(runInPluginRoute(route, () => {
+      const permission = manifest.routes?.find(item => item.route_id === binding.route_id)?.permission;
+      if (permission) context?.requireGrant(permission);
+      return binding.handle(request);
+    }))).catch(codedAnswer);
+    return (streamed.has(binding.route_id) ? handled : Promise.race([handled, ended])).finally(() => waiting.delete(end));
+  };
+  return {
+    contribution: { ...contribution, routes: contribution.routes.map(binding => ({ ...binding, handle: (request: PluginRouteRequest) => answer(binding, request) })) },
+    withdraw() {
+      withdrawn = true;
+      for (const end of waiting) end();
+      waiting.clear();
+    },
+  };
+}
+
+function codedAnswer(error: unknown): PluginRouteResponse {
+  if (isCodedFailure(error)) return codedRouteAnswer(error);
+  throw error;
+}
+
+// ── State machine registry (formerly state-machine-registry.ts) ────────────
+
+/** Read-only installation metadata from the Host's declaration directory, including unavailable Manifests. */
+export interface StateMachinePluginSource {
+  readonly plugin_id: string;
+  readonly source: "platform" | "installed";
+  readonly manifest?: PluginManifest;
+  readonly record?: Pick<PluginInstanceRecord, "install_id" | "state">;
+}
+/** Optional single-key lookup hint so `state_machines.get` and plugin-filtered `list` avoid scanning every installed plugin. */
+export interface StateMachineSourceFilter {
+  /** Target plugin UUID, or `""` when only platform machines can match. */
+  readonly plugin_id?: string;
+  readonly install_id?: string;
+}
+type ReadSources = (projectId: string | undefined, assertCurrent: () => void, filter?: StateMachineSourceFilter) => Promise<readonly StateMachinePluginSource[]>;
+
+const PLATFORM_ENTRIES: readonly StateMachineRegistryEntry[] = Object.freeze([Object.freeze({
+  owner: "platform", owner_id: "platform.plugin-runtime", scope: "platform", source: "platform",
+  install_id: null, installation_state: null, machines: Object.freeze([PLUGIN_LIFECYCLE_MACHINE.describe()]),
+} satisfies StateMachineRegistryEntry)]);
+
+/** What a Manifest declares, copied field by field after the declaration check: a stored Manifest is data, and only these five fields leave. */
+function declaredMachines(manifest: PluginManifest): { machines: readonly StateMachineDeclaration[]; unknown?: "declaration_invalid" } {
+  try { inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_uuid); }
+  catch { return { machines: [], unknown: "declaration_invalid" }; }
+  return { machines: (manifest.state_machines ?? []).map(machine => ({
+    machine_id: machine.machine_id, version: machine.version, states: { ...machine.states }, initial: machine.initial, terminal: [...machine.terminal],
+  })) };
+}
+
+/**
+ * The registry: a projection of definitions and stored Manifests, never a table of its own. An installation whose Manifest cannot be
+ * read is listed as unknown with the reason. An uninstalled plugin leaves no entry.
+ */
+export function projectStateMachines(sources: readonly StateMachinePluginSource[]): StateMachineRegistryEntry[] {
+  return [...PLATFORM_ENTRIES, ...sources.map(({ plugin_id, source, record, manifest }): StateMachineRegistryEntry => ({
+    owner: "plugin", owner_id: plugin_id, scope: manifest?.runtime?.scope ?? "project", source,
+    install_id: record?.install_id ?? null, installation_state: record?.state ?? null,
+    ...(manifest?.plugin_uuid === plugin_id ? declaredMachines(manifest) : { machines: [], unknown: "manifest_unavailable" }),
+  }))];
+}
+
+/**
+ * `system.state-machines`: the read-only registry. It stays registered on a host without a Home and answers an empty list with the reason.
+ * A query reads stored Manifests only: it starts no plugin, runs no plugin code and grants nothing.
+ */
+export function stateMachineActionProvider(readSources?: ReadSources): ActionProviderRegistration {
+  const read = async (caller: ActionCallContext, filter?: StateMachineSourceFilter) => {
+    const assertCurrent = () => {
+      caller.signal?.throwIfAborted();
+      requireSynchronous(caller.assert_authority_current?.(), "State machine registry authority check must be synchronous");
+    };
+    assertCurrent();
+    // The project is the caller's own, never one named in the input (MCP and Agents get it from their connection).
+    const entries = readSources ? projectStateMachines(await readSources(caller.project_id ?? undefined, assertCurrent, filter)) : [];
+    assertCurrent();
+    return entries;
+  };
+  return {
+    provider: { provider_id: STATE_MACHINES_PROVIDER_ID, title: "State machine registry", title_text: { owner: "workbench", key: "workbench.provider.state-machines" }, kind: "system" },
+    definitions: [stateMachineActions.list, stateMachineActions.get],
+    handlers: [
+      bindActionHandler(stateMachineActions.list, async (input, caller): Promise<StateMachineListResult> => {
+        const all = await read(caller, input.plugin_id ? { plugin_id: input.plugin_id } : undefined);
+        const entries = input.plugin_id ? all.filter(entry => entry.owner === "plugin" && entry.owner_id === input.plugin_id) : all;
+        if (!readSources) return { entries, empty_reason: "no_home" };
+        return entries.some(entry => entry.owner === "plugin") ? { entries } : { entries, empty_reason: "no_plugins_in_scope" };
+      }),
+      bindActionHandler(stateMachineActions.get, async (input, caller) => {
+        const split = input.machine_id.lastIndexOf(".");
+        const isPlatform = PLATFORM_ENTRIES.some(entry => entry.machines.some(machine => machine.machine_id === input.machine_id));
+        const owner = isPlatform || split <= 0 ? "" : input.machine_id.slice(0, split);
+        const all = await read(caller, { plugin_id: owner, ...(input.install_id ? { install_id: input.install_id } : {}) });
+        const found = all.find(entry => (!input.install_id || entry.install_id === input.install_id)
+          && entry.machines.some(machine => machine.machine_id === input.machine_id));
+        return { entry: found ? { ...found, machines: found.machines.filter(machine => machine.machine_id === input.machine_id) } : null };
+      }),
+    ],
   };
 }

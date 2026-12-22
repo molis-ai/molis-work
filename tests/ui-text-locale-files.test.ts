@@ -864,7 +864,7 @@ test("audit-ui-copy.mjs enforces tightened zh rules, cross-language en/ja leak c
   assert.deepEqual(srcRules("apps/workbench/src/sample.ts", 'new Intl.DateTimeFormat("en-US").format(now);'), ["src.hardcoded-intl-zh"]);
   assert.deepEqual(srcRules("apps/workbench/src/sample.ts", 'new Intl.NumberFormat("ja-JP").format(count);'), ["src.hardcoded-intl-zh"]);
   assert.deepEqual(srcRules("packages/plugin-sdk/src/action-cards.ts", 'new Intl.DateTimeFormat("en-CA").format(now);'), []);
-  assert.deepEqual(srcRules("modules/shelf/src/ocr.ts", 'const langs = ["zh-Hans", "en-US"];'), []);
+  assert.deepEqual(srcRules("modules/shelf/src/extract.ts", 'const langs = ["zh-Hans", "en-US"];'), []);
   assert.deepEqual(srcRules("apps/workbench/src/page.ts", 'const doc = `<!doctype html><html lang="zh-CN"><body></body></html>`;'), ["src.hardcoded-html-lang-zh"]);
   assert.deepEqual(srcRules("apps/workbench/src/page.ts", 'const doc = `<!doctype html><html lang="en-US"><body></body></html>`;'), ["src.hardcoded-html-lang-zh"]);
   assert.deepEqual(srcRules("apps/workbench/src/page.ts", '// <html lang="zh-CN">\nconst doc = `<html lang="${htmlLang()}">`;'), []);

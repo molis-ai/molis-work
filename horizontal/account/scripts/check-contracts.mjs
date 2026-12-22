@@ -35,6 +35,10 @@ for (const name of needed) output.set(name, typeOf(schemas[name]));
 const text = `// Generated from Auth unified-account ${manifest.version} schemas.json; do not hand-edit business enums.\n`
   + `// Source digest: ${manifest.sha256["schemas.json"]}\n`
   + [...output].sort(([a], [b]) => a.localeCompare(b, "en")).map(([name, type]) => `export type ${name} = ${type};`).join("\n") + "\n";
-const target = new URL("../../../packages/contracts/src/services/account-dto.ts", import.meta.url);
-if (process.argv.includes("--write")) fs.writeFileSync(target, text);
-else assert.equal(fs.readFileSync(target, "utf8"), text, "Account public DTOs must match the pinned Auth schema");
+const target = new URL("../../../packages/contracts/src/platform/shared-helpers.ts", import.meta.url);
+const marker = "// ── account-dto.ts ──\n\n";
+const existing = fs.readFileSync(target, "utf8");
+const at = existing.indexOf(marker);
+assert.ok(at >= 0, "shared-helpers.ts must contain the generated account-dto.ts section");
+if (process.argv.includes("--write")) fs.writeFileSync(target, existing.slice(0, at + marker.length) + text);
+else assert.equal(existing.slice(at + marker.length), text, "Account public DTOs must match the pinned Auth schema");

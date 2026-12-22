@@ -4,7 +4,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import { type KnowledgeCardsRequest, type KnowledgeCardMatch, type KnowledgeCardRecord, type KnowledgeCardStorePort, type KnowledgeReadReceipt } from "@molis-ai/molis-work-contracts/services/knowledge";
 import {
   normalizeSearchText, openSearchStoreDatabase, prepareFtsStatement, relatedQueryPlan, rollbackPreservingError, searchQueryPlan, searchTokens,
-  withHomeDatabase, withHomeTransaction, type HomeDatabaseResult, type HomeTables,
+  sqlPlaceholders, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult, type HomeTables,
 } from "@molis-ai/molis-work-storage";
 
 /**
@@ -46,8 +46,10 @@ CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_card_fts USING fts5(title, body, co
 `;
 
 type Row = Record<string, unknown>;
+type IndexTx = <T>(run: () => T) => T;
 const bodyHash = (body: string) => createHash("sha256").update(body).digest("hex");
 const cardText = (record: KnowledgeCardRecord) => [record.brief, record.keywords.join(" "), ...record.outline.map(note => `${note.title} ${note.summary}`)].join("\n");
+const parseBody = <T>(row: Row): T => JSON.parse(String(row.body)) as T;
 
 /** D0234: selection and pagination happen before JSON bodies leave SQLite. */
 function cardPage(db: DatabaseSync, projectId: string, query: KnowledgeCardsRequest) {
@@ -57,12 +59,12 @@ function cardPage(db: DatabaseSync, projectId: string, query: KnowledgeCardsRequ
     clauses.push("(kind, object_id) IN (SELECT json_extract(value, '$.kind'), json_extract(value, '$.id') FROM json_each(?))");
     values.push(JSON.stringify(query.subjects));
   }
-  if (query.states?.length) { clauses.push(`json_extract(body, '$.state') IN (${query.states.map(() => "?").join(",")})`); values.push(...query.states); }
+  if (query.states?.length) { clauses.push(`json_extract(body, '$.state') IN (${sqlPlaceholders(query.states.length)})`); values.push(...query.states); }
   const where = clauses.join(" AND ");
   const total = Number((db.prepare(`SELECT COUNT(*) AS n FROM knowledge_cards WHERE ${where}`).get(...values) as Row).n);
   const rows = db.prepare(`SELECT body FROM knowledge_cards WHERE ${where} ORDER BY card_id LIMIT ? OFFSET ?`)
     .all(...values, Math.max(1, query.limit ?? 50), Math.max(0, query.offset ?? 0)) as Row[];
-  return { cards: rows.map(row => JSON.parse(String(row.body)) as KnowledgeCardRecord), total };
+  return { cards: rows.map(row => parseBody<KnowledgeCardRecord>(row)), total };
 }
 
 /** The card store: its records through the Home's `home` block, its words in `search.db` on a connection of its own. */
@@ -77,7 +79,7 @@ export function openKnowledgeCards(options: { homeDirectory: string }): Knowledg
   };
   try {
     index.exec(CARD_INDEX_SCHEMA);
-    fillIndexWhenBehind(index, read);
+    fillIndexWhenBehind(index, read, indexTransaction);
   } catch (error) {
     try { index.close(); } catch { /* closing failed handle */ }
     throw error;
@@ -88,9 +90,9 @@ export function openKnowledgeCards(options: { homeDirectory: string }): Knowledg
     page: (projectId, query) => read(db => cardPage(db, projectId, query)),
     get: (projectId, subject) => read(db => {
       const row = db.prepare("SELECT body FROM knowledge_cards WHERE project_id = ? AND kind = ? AND object_id = ?").get(projectId, subject.kind, subject.id) as Row | undefined;
-      return row ? JSON.parse(String(row.body)) as KnowledgeCardRecord : null;
+      return row ? parseBody<KnowledgeCardRecord>(row) : null;
     }),
-    list: projectId => read(db => (db.prepare("SELECT body FROM knowledge_cards WHERE project_id = ? ORDER BY card_id").all(projectId) as Row[]).map(row => JSON.parse(String(row.body)) as KnowledgeCardRecord)),
+    list: projectId => read(db => (db.prepare("SELECT body FROM knowledge_cards WHERE project_id = ? ORDER BY card_id").all(projectId) as Row[]).map(row => parseBody<KnowledgeCardRecord>(row))),
     put: record => {
       const body = JSON.stringify(record);
       const cardId = write(db => {
@@ -164,23 +166,18 @@ function unindexProject(index: DatabaseSync, projectId: string): void {
  * first). The cards are read in one statement, so the comparison and the refill use one snapshot of `home.db`; each card is compared
  * by its id and the hash of its body. A card changed in `home.db` while the refill ran is found by the check that follows it.
  */
-function fillIndexWhenBehind(index: DatabaseSync, read: <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>) => T): void {
+function fillIndexWhenBehind(index: DatabaseSync, read: <T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>) => T, indexTransaction: IndexTx): void {
   for (let attempt = 0; attempt < 3; attempt++) {
     const cards = read<Row[]>(db => db.prepare("SELECT card_id, body FROM knowledge_cards ORDER BY card_id").all() as Row[]);
     const indexed = index.prepare("SELECT card_id, body_hash FROM knowledge_card_index ORDER BY card_id").all() as Row[];
     const same = cards.length === indexed.length
       && cards.every((card, at) => Number(card.card_id) === Number(indexed[at]!.card_id) && bodyHash(String(card.body)) === indexed[at]!.body_hash);
     if (same) return;
-    index.exec("BEGIN IMMEDIATE");
-    try {
+    indexTransaction(() => {
       prepareFtsStatement(index, "INSERT INTO knowledge_card_fts (knowledge_card_fts) VALUES ('delete-all')").run();
       index.exec("DELETE FROM knowledge_card_index");
       for (const card of cards) indexCard(index, Number(card.card_id), String(card.body));
-      index.exec("COMMIT");
-    } catch (error) {
-      rollbackPreservingError(error, () => index.exec("ROLLBACK"));
-      throw error;
-    }
+    });
   }
 }
 
@@ -195,7 +192,7 @@ function receiptsOf(db: DatabaseSync, projectId: string, options: { subject?: Ac
   const args = options.subject ? [projectId, options.subject.kind, options.subject.id] : [projectId];
   const total = Number((db.prepare(`SELECT COUNT(*) AS n FROM knowledge_receipts WHERE ${where}`).get(...args) as Row).n);
   const rows = db.prepare(`SELECT body FROM knowledge_receipts WHERE ${where} ORDER BY receipt_id DESC LIMIT ? OFFSET ?`).all(...args, options.limit, options.offset) as Row[];
-  return { receipts: rows.map(row => JSON.parse(String(row.body)) as KnowledgeReadReceipt), total };
+  return { receipts: rows.map(row => parseBody<KnowledgeReadReceipt>(row)), total };
 }
 
 /** The project's cards, usage and receipts in `home.db`; how many cards went. Inside the caller's transaction. */

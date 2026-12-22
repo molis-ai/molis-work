@@ -1,24 +1,257 @@
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import type { ServerResponse } from "node:http";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { type ActionCallContext, ActionError, type ActionReference, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { type AgentConversationBoardFrame, type AgentConversationBoardView, agentRunPatch, type AgentRunRef, type AgentRunStreamFrame, type AgentRuntimeAdapter, type AgentRunView, type AgentSessionRef, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { BUILDER_PLUGIN_ID, builderManifest, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROVIDER_ID } from "@molis-ai/molis-work-plugin-studio";
+import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
+import { bindLocalWebActions, localWebActionContext } from "./local-web-actions.js";
+import type { PageActionRequest } from "./plugin-actions-client.js";
+import { pageConnectionNeed, pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageMountSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
-import { changePageWorkspace } from "./plugin-page-workspaces.js";
-import { markSyncUnchanged, readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import type { WebRequestContext } from "./web-route-table.js";
-import { followPluginRun } from "./plugin-run-stream.js";
-import { followPluginBoard } from "./plugin-board-stream.js";
-import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
-import { runtimePanelView, runtimeStageOwner, stageEntryFor } from "./project-plugin-stages.js";
-import { pageConnectionSlot } from "./plugin-connection-slots-http.js";
-import { pageConnectionNeed } from "./plugin-connection-need-http.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
-import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from './team-page-drafts.js';
-import { handlePageLocales } from "./web-ui-locales.js";
-import { localWebActionContext } from "./local-web-actions.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
-import { BUILDER_PLUGIN_ID } from "@molis-ai/molis-work-plugin-studio";
-import { ensurePluginStudioPageActivation } from "./plugin-studio-surface-page.js";
+import type { HostActionClients, HostProjects } from "./project-host-ports.js";
+import { runtimePanelView, runtimeStageOwner, stageEntryFor } from "./project-plugin-stages.js";
+import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
+import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from "./team-page-drafts.js";
+import { platformSurfaceText } from "./ui-text-provider.js";
+import { markSyncUnchanged, readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import type { WebRequestContext } from "./web-routing.js";
+import { handlePageLocales } from "./web-appearance.js";
+
+type StreamPage = Pick<NonNullable<ReturnType<typeof pluginPageRequest>>, "actor_id" | "install_id" | "plugin_id" | "project_id" | "beforeEffect" | "signal">;
+
+const sseFrame = (value: AgentConversationBoardFrame | AgentRunStreamFrame) => `data: ${JSON.stringify(value)}\n\n`;
+const samePageOwner = (page: StreamPage, owner: { project_id?: string; plugin_id?: string; install_id?: string; actor_id?: string } | undefined) =>
+  owner?.project_id === page.project_id && owner.plugin_id === page.plugin_id && owner.install_id === page.install_id && owner.actor_id === page.actor_id;
+
+/** Shared SSE loop for plugin page streams: checks page grant before every frame, collapses bursts to newest state, and cleans up on abort/close. */
+async function pumpPluginPageSse(
+  page: StreamPage,
+  response: ServerResponse,
+  subscribe: (notify: () => void) => () => void,
+  hasPending: () => boolean,
+  writeNext: (write: (frame: AgentConversationBoardFrame | AgentRunStreamFrame) => Promise<void>, signal: AbortSignal) => Promise<boolean>,
+): Promise<void> {
+  await page.beforeEffect();
+  const closed = new AbortController(), close = () => closed.abort();
+  response.once("close", close);
+  const signal = AbortSignal.any([page.signal, closed.signal]);
+  let wake: (() => void) | undefined;
+  const waitChange = () => new Promise<void>((resolve, reject) => {
+    const abort = () => { wake = undefined; reject(signal.reason); };
+    wake = () => { wake = undefined; signal.removeEventListener("abort", abort); resolve(); };
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  const writeFrame = async (value: AgentConversationBoardFrame | AgentRunStreamFrame) => {
+    if (!response.write(sseFrame(value))) await once(response, "drain", { signal });
+  };
+  const stop = subscribe(() => { wake?.(); });
+  try {
+    response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+    response.flushHeaders();
+    for (;;) {
+      signal.throwIfAborted();
+      if (!hasPending()) await waitChange();
+      await page.beforeEffect();
+      signal.throwIfAborted();
+      if (await writeNext(writeFrame, signal)) return;
+    }
+  } catch (error) {
+    if (!signal.aborted) throw error;
+  } finally {
+    stop();
+    response.removeListener("close", close);
+    if (!response.destroyed) response.end();
+  }
+}
+
+/**
+ * A plugin page follows the task board of one of its own plugin's conversations (91-2T): the whole board each time it changes, no
+ * faster than the page reads, so a slow page gets the newest board and nothing queued. The conversation must be this page's: same
+ * project, plugin, installation and person. The page's grant is checked again before every frame; a revoked grant, a switched
+ * account or a closed page ends the stream and lets go of the board. A board that could not be read is said once as `unreadable`,
+ * never sent as an empty board. A board has no end: the stream lasts as long as the page follows it.
+ */
+export async function followPluginBoard(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, response: ServerResponse): Promise<void> {
+  const boards = adapter.conversationBoard;
+  if (!boards) throw new ActionError("actions.unavailable", "Runtime has no task board", { text_key: "common.error.unavailable" });
+  if (!samePageOwner(page, (await adapter.readSession(session)).owner)) {
+    throw new ActionError("actions.forbidden", "Conversation does not belong to the current plugin page", { text_key: "common.error.forbidden" });
+  }
+  let latest: AgentConversationBoardView | undefined, sent: AgentConversationBoardView | undefined, failed = false;
+  await pumpPluginPageSse(
+    page,
+    response,
+    notify => boards.observe(session, view => { latest = view; failed = false; notify(); }, () => { failed = true; notify(); }),
+    () => latest !== sent || failed,
+    async write => {
+      if (failed) { failed = false; await write({ type: "unreadable" }); return false; }
+      const current = latest!;
+      sent = current;
+      await write({ type: "view", view: current });
+      return false;
+    },
+  );
+}
+
+/**
+ * A plugin page adds a folder the person picked to its project, or makes one of its folders read-write (the 「改成可读写」 beside a
+ * read-only refusal), or turns on reading the default directory's instruction files (the rules menu's 「确认」, batch12-design §3.4), through the
+ * trusted Host workspace service only, after the person confirmed it in the shell's own dialog;
+ * identity and permissions come from the bound page. Which folder the page shows is the page's own state (specs/shared-sources-and-surfaces
+ * §4): there is no setting to select it here any more.
+ */
+export async function changePageWorkspace(context: WebRequestContext, project: LocalHostProjectReference | undefined,
+  body: Record<string, unknown>, shown?: () => Promise<readonly string[]>): Promise<unknown> {
+  const page = pluginPageRequest(context.request);
+  if (!page || !project || page.project_id !== project.project_id || !context.request.headers["x-molis-context-page"])
+    throw new ActionError("actions.forbidden", "Workspace changes require the current project page", { text_key: "common.error.forbidden" });
+  if (!body || Object.keys(body).some(key => !["operation", "value", "expected_revision"].includes(key)) || !["add", "set_read_write", "read_instructions"].includes(String(body.operation))
+    || typeof body.value !== "string" || !body.value.trim() || body.value.length > 4096) throw new ActionError("actions.input_invalid", "Invalid workspace change request", { text_key: "common.error.invalid" });
+  // Making a folder read-write and turning on instruction reading are confirmed against the folders the shell read for its dialog: that
+  // revision comes with the request and the change commits from it, so a change made elsewhere since is refused (`actions.conflict`, SYS-15-U9).
+  // Adding a folder asks only about the path, so it commits from the revision read here.
+  const confirmed = body.operation !== "add";
+  if (confirmed ? typeof body.expected_revision !== "string" || !body.expected_revision : Object.hasOwn(body, "expected_revision"))
+    throw new ActionError("actions.input_invalid", "Invalid workspace change request", { text_key: "common.error.invalid" });
+  const expectedRevision = confirmed ? body.expected_revision as string : undefined;
+  const beforeEffect = async () => {
+    page.assertCurrent();
+    if (shown && !hostSurfaceByManifestId(page.plugin_id) && !(await shown()).includes(page.plugin_id)) throw new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" });
+    page.assertCurrent();
+  };
+  const control = { signal: page.signal, beforeEffect, assert_authority_current: page.assertCurrent };
+  const actions = bindLocalWebActions(context.localHost, project, ["projects:settings"]);
+  // 「读取这个文件夹的说明文件」 on a page (Coding's rules menu): the person's own press turns reading on and confirms the current default directory
+  // (batch12-design §3.2). Only on: turning it off is the project settings' switch.
+  if (body.operation === "read_instructions") {
+    if (body.value !== "on") throw new ActionError("actions.input_invalid", "Invalid workspace change request", { text_key: "common.error.invalid" });
+    const after = await actions.invoke(projectDirectoryActions.setInstructions, { off: false, ...(expectedRevision ? { expected_revision: expectedRevision } : {}) }, control);
+    return { instructions: after.instructions };
+  }
+  if (body.operation === "set_read_write") {
+    // A folder that is not the project's is refused by `set_access` itself, under its own code.
+    const workspaceId = body.value;
+    await actions.invoke(projectDirectoryActions.setAccess, { workspace_id: workspaceId, access: "read_write", ...(expectedRevision ? { expected_revision: expectedRevision } : {}) }, control);
+    return { workspace: { workspace_id: workspaceId } };
+  }
+  // The person adds it from what they see now: the revision is read in the same request, so a change in between is a conflict, not lost.
+  const current = await actions.invoke(projectDirectoryActions.get, {}, control);
+  const path = body.value.trim();
+  const after = await actions.invoke(projectDirectoryActions.add, { workspace_path: path, expected_revision: current.revision }, control);
+  const added = after.directories.find(item => !current.directories.some(before => before.workspace_id === item.workspace_id))
+    ?? after.directories.find(item => item.canonical_path === path);
+  return { workspace: { workspace_id: added?.workspace_id ?? null } };
+}
+
+/**
+ * A plugin page follows one round of its own plugin's session (91-2): the whole view first, then only what changed, no faster than the
+ * page reads. The session must be this page's: same project, plugin, installation and person. The page's grant is checked again before
+ * every frame; a revoked grant, a switched account or a closed page ends the stream without `end`. Nothing queues behind a slow page:
+ * once it has read, the next frame carries everything since the last one it got. The stream ends with `end` once the round has ended.
+ */
+export async function followPluginRun(page: StreamPage, adapter: AgentRuntimeAdapter, session: AgentSessionRef, run: AgentRunRef, response: ServerResponse): Promise<void> {
+  const held = await adapter.readSession(session);
+  if (!samePageOwner(page, held.owner) || run.session_id !== session.session_id || !held.runs.some(entry => entry.run_id === run.run_id)) {
+    throw new ActionError("actions.forbidden", "Run does not belong to the current plugin page", { text_key: "common.error.forbidden" });
+  }
+  let latest: AgentRunView | undefined, sent: AgentRunView | undefined;
+  await pumpPluginPageSse(
+    page,
+    response,
+    notify => adapter.observe(run, view => { latest = view; notify(); }),
+    () => latest !== sent,
+    async (write, signal) => {
+      const current = latest!, next = sent ? agentRunPatch(sent, current) : { type: "view" as const, view: current };
+      sent = current;
+      if (next) await write(next);
+      // A restored ledger can prove the ending even when its separate display timestamp was lost.
+      if (isTerminalAgentPhase(current.phase)) {
+        await page.beforeEffect();
+        signal.throwIfAborted();
+        if (latest !== sent) return false;
+        response.write(sseFrame({ type: "end" }));
+        return true;
+      }
+      return false;
+    },
+  );
+}
+
+/**
+ * Registers the Plugin Studio platform surface (`plugin-builder`) in `pluginPagesFor(home)` on first page open
+ * so its framed UI client can call `plugin_builder.*` actions via the ONE action chain (`host.invokeAction` ->
+ * `/api/host/plugin-page-actions`) and invoke the shell's real install sheet (`host.packageInstall`).
+ *
+ * Strictly scoped: the page may invoke ONLY `PLUGIN_STUDIO_PROVIDER_ID` (`system.plugin-studio`) actions,
+ * and every call executes under the authenticated human caller (`request.person()`) with `beforeEffect` + `signal`.
+ */
+const registered = new WeakMap<object, { readonly release: () => void }>();
+
+async function invokeStudioPageAction(localHost: HostActionClients, person: ActionCallContext, request: PageActionRequest): Promise<unknown> {
+  const homeCaller = { ...person, project_id: null, signal: request.signal };
+  const client = localHost.homeActionClient();
+  if (request.mode === "availability") {
+    const found = client.discoverOne
+      ? await client.discoverOne(homeCaller, request.reference)
+      : (await client.discover(homeCaller)).find(view => view.capability_id === request.reference.capability_id && view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID);
+    return found?.availability ?? { available: false, code: "actions.missing", reason: "Studio action not found", text_key: "common.error.not-found" };
+  }
+  await request.beforeEffect();
+  return client.invoke(homeCaller, request.reference, request.input ?? {});
+}
+
+export function ensurePluginStudioPageActivation(homeDirectory: string, localHost: HostActionClients & HostProjects): void {
+  if (registered.has(localHost)) return;
+  const assertRunning = () => {
+    if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Studio host closed", { text_key: "common.error.unavailable" });
+  };
+  const instance: PluginInstance = {
+    install_id: PLUGIN_STUDIO_INSTALL_ID,
+    installation_generation: randomUUID(),
+  };
+  const reader = platformSurfaceText(builderManifest);
+  const withdrawText = reader ? registerPluginText(reader, { activation: instance, t: true }) : undefined;
+  const invoke = async (request: PageActionRequest): Promise<unknown> => {
+    assertRunning();
+    const { reference } = request;
+    if (!reference || reference.provider_id !== PLUGIN_STUDIO_PROVIDER_ID) {
+      throw new ActionError("actions.forbidden", "Studio page may only call Studio actions", { text_key: "common.error.forbidden" });
+    }
+    const person = await request.person?.();
+    if (!person) throw new ActionError("actions.forbidden", "Studio requires a person as the caller", { text_key: "workbench.plugin-studio.error.owner-only" });
+    return invokeStudioPageAction(localHost, person, request);
+  };
+  const withdrawPages = pluginPagesFor(homeDirectory).connect({
+    manifest: builderManifest,
+    provider_id: PLUGIN_STUDIO_PROVIDER_ID,
+    install_id: PLUGIN_STUDIO_INSTALL_ID,
+    instance,
+    project_id: null,
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    assertCurrent: assertRunning,
+    invoke,
+  });
+  const release = () => {
+    withdrawText?.();
+    withdrawPages();
+  };
+  registered.set(localHost, { release });
+}
+
+export function releasePluginStudioPageActivation(localHost: HostActionClients & HostProjects): void {
+  const entry = registered.get(localHost);
+  if (!entry) return;
+  registered.delete(localHost);
+  entry.release();
+}
 
 /** The person this authenticated page request belongs to, as the Host's own local entry builds them, for the life of the page. */
 const pagePerson = (context: WebRequestContext, project: LocalHostProjectReference | undefined, signal: AbortSignal): Promise<ActionCallContext> =>
@@ -90,16 +323,116 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
     project_id: owner.scope === "home" ? null : project?.project_id ?? null, assertCurrent: owner.assertCurrent };
 }
 
+async function handlePluginPageStreamOrDirect(
+  context: WebRequestContext,
+  homeDirectory: string,
+  pages: ReturnType<typeof pluginPagesFor>,
+  project: LocalHostProjectReference | undefined,
+  routes: { realtime: boolean; runStream: boolean; boardStream: boolean; drafts: boolean; invalidate: RegExpExecArray | null },
+): Promise<boolean> {
+  const { request, response, url, localHost, serverOptions } = context;
+  if (routes.realtime) {
+    const page = pluginPageRequest(request), rooms = serverOptions.teamRealtime, id = url.searchParams.get("stream");
+    if (!rooms || !page?.project_id || project?.project_id !== page.project_id || !id)
+      throw new ActionError("actions.forbidden", "Realtime requires the current team project page", { text_key: "common.error.forbidden" });
+    markSyncUnchanged(response);
+    if (request.method === "GET") {
+      await rooms.open(page, id, url.searchParams.get("room") ?? "", Number(url.searchParams.get("after")), response,
+        lifetime => localHost.observeProjectActivity(project, lifetime));
+    } else {
+      sendLocalWebJson(response, 200, await rooms.send(page, id, await readLocalWebBody(request, 2 * 1024 * 1024)));
+    }
+    return true;
+  }
+  if (routes.runStream) {
+    // A page follows a round of its own plugin's session: frames as they change, checked before each one (plugin-run-stream.ts).
+    const page = pluginPageRequest(request);
+    const runtime = url.searchParams.get("runtime"), session = url.searchParams.get("session"), run = url.searchParams.get("run");
+    if (!page || (project?.project_id ?? null) !== page.project_id || !runtime || !session || !run)
+      throw new ActionError("actions.forbidden", "Run stream requires the current plugin page", { text_key: "common.error.forbidden" });
+    markSyncUnchanged(response);
+    await context.agentReady();
+    await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response);
+    return true;
+  }
+  if (routes.boardStream) {
+    // A page follows the task board of its own plugin's conversation: the whole board as it changes, checked before each frame (plugin-board-stream.ts).
+    const page = pluginPageRequest(request);
+    const runtime = url.searchParams.get("runtime"), session = url.searchParams.get("session");
+    if (!page || (project?.project_id ?? null) !== page.project_id || !runtime || !session)
+      throw new ActionError("actions.forbidden", "Board stream requires the current plugin page", { text_key: "common.error.forbidden" });
+    markSyncUnchanged(response);
+    await context.agentReady();
+    await followPluginBoard(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, response);
+    return true;
+  }
+  if (routes.drafts) {
+    const page = pluginPageRequest(request);
+    if (!page || !request.headers["x-molis-context-page"] || (project?.project_id ?? null) !== page.project_id)
+      throw new ActionError("actions.forbidden", "Draft access requires the current plugin page", { text_key: "common.error.forbidden" });
+    const input = await readLocalWebBody(request, TEAM_PAGE_DRAFT_BODY_BYTES);
+    await page.beforeEffect();
+    sendLocalWebJson(response, 200, teamPageDraft(homeDirectory, page, input));
+    return true;
+  }
+  if (routes.invalidate) {
+    const page = pluginPageRequest(request);
+    if (!page || page.plugin_id !== routes.invalidate[1]) throw new ActionError("actions.forbidden", "Refresh requires a page of the requesting plugin", { text_key: "common.error.forbidden" });
+    const target = await readLocalWebBody(request);
+    await page.beforeEffect();
+    page.checkRefresh(undefined);
+    pages.events.invalidate(page.refreshOwner, target, page.origin_page);
+    markSyncUnchanged(response);
+    sendLocalWebJson(response, 200, {});
+    return true;
+  }
+  return false;
+}
+
+async function handlePluginPageOpen(
+  context: WebRequestContext,
+  homeDirectory: string,
+  pages: ReturnType<typeof pluginPagesFor>,
+  project: LocalHostProjectReference | undefined,
+  body: Record<string, unknown>,
+  shown?: () => Promise<readonly string[]>,
+): Promise<void> {
+  const { response, localHost } = context;
+  if (!body || Object.keys(body).some(key => !["plugin_id", "mount", "producer", "view_id"].includes(key)) || typeof body.plugin_id !== "string"
+    || body.view_id !== undefined && typeof body.view_id !== "string"
+    || body.producer !== undefined && (typeof body.producer !== "string" || body.mount === undefined))
+    throw new ActionError("actions.input_invalid", "Missing or invalid plugin selection", { text_key: "workbench.plugin-page.error.choose-plugin" });
+  // A platform surface is in every project, so its page has no shown-list key.
+  if (body.plugin_id === BUILDER_PLUGIN_ID) ensurePluginStudioPageActivation(homeDirectory, localHost);
+  if (body.plugin_id === localHost.shelf?.manifest.plugin_uuid) await localHost.shelf.ready();
+  const pluginId = body.plugin_id;
+  const settingsMount = isRecord(body.mount) && body.mount.target_slot_id === "workbench.settings";
+  const assertScope = async (readShown = shown) => {
+    if (readShown && !hostSurfaceByManifestId(pluginId) && !(await readShown()).includes(pluginId))
+      throw new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" });
+  };
+  if (settingsMount && project) {
+    await assertScope();
+    await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, project);
+  }
+  const selected = await stagePageSelection(context, project, body);
+  await assertScope();
+  if (project && !settingsMount) await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, project);
+  await assertScope();
+  markSyncUnchanged(response);
+  sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected, body.view_id));
+}
+
 /** Only the trusted shell calls this, after the owner transport checks. It never hands the returned id to plugin JavaScript. */
 export async function handlePluginPageHttp(context: WebRequestContext, project?: LocalHostProjectReference,
   shown?: () => Promise<readonly string[]>): Promise<boolean> {
-  const { request, response, url, localHost, serverOptions } = context;
+  const { request, response, url, serverOptions } = context;
   if (url.pathname === "/api/ui/locales") { await handlePageLocales(context, project?.project_id ?? null, shown); return true; }
-  const invalidate = request.method === "POST" && /^\/api\/plugins\/([^/]+)\/invalidate$/u.exec(url.pathname);
+  const invalidate = request.method === "POST" ? /^\/api\/plugins\/([^/]+)\/invalidate$/u.exec(url.pathname) : null;
   const close = /^\/api\/host\/plugin-pages\/([^/]+)$/u.exec(url.pathname);
-  const realtime = url.pathname === '/api/host/plugin-realtime' && (request.method === 'GET' || request.method === 'POST');
-  const runStream = url.pathname === '/api/host/plugin-run-stream' && request.method === 'GET';
-  const boardStream = url.pathname === '/api/host/plugin-board-stream' && request.method === 'GET';
+  const realtime = url.pathname === "/api/host/plugin-realtime" && (request.method === "GET" || request.method === "POST");
+  const runStream = url.pathname === "/api/host/plugin-run-stream" && request.method === "GET";
+  const boardStream = url.pathname === "/api/host/plugin-board-stream" && request.method === "GET";
   const action = url.pathname === "/api/host/plugin-page-actions" && request.method === "POST";
   const drafts = url.pathname === "/api/host/plugin-page-drafts" && request.method === "POST";
   const files = url.pathname === "/api/host/plugin-page-files" && request.method === "POST";
@@ -112,62 +445,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "Plugin pages require a Home", { text_key: "common.error.unavailable" });
     const pages = pluginPagesFor(serverOptions.homeDirectory);
-    if (realtime) {
-      const page = pluginPageRequest(request);
-      const rooms = serverOptions.teamRealtime;
-      const id = url.searchParams.get('stream');
-      if (!rooms || !page?.project_id || project?.project_id !== page.project_id || !id)
-        throw new ActionError('actions.forbidden', 'Realtime requires the current team project page', { text_key: 'common.error.forbidden' });
-      markSyncUnchanged(response);
-      if (request.method === 'GET') {
-        await rooms.open(page, id, url.searchParams.get('room') ?? '', Number(url.searchParams.get('after')), response,
-          lifetime => localHost.observeProjectActivity(project, lifetime));
-      } else {
-        const result = await rooms.send(page, id, await readLocalWebBody(request, 2 * 1024 * 1024));
-        sendLocalWebJson(response, 200, result);
-      }
-      return true;
-    }
-    if (runStream) {
-      // A page follows a round of its own plugin's session: frames as they change, checked before each one (plugin-run-stream.ts).
-      const page = pluginPageRequest(request);
-      const runtime = url.searchParams.get('runtime'), session = url.searchParams.get('session'), run = url.searchParams.get('run');
-      if (!page || (project?.project_id ?? null) !== page.project_id || !runtime || !session || !run)
-        throw new ActionError('actions.forbidden', 'Run stream requires the current plugin page', { text_key: 'common.error.forbidden' });
-      markSyncUnchanged(response);
-      await context.agentReady();
-      await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response);
-      return true;
-    }
-    if (boardStream) {
-      // A page follows the task board of its own plugin's conversation: the whole board as it changes, checked before each frame (plugin-board-stream.ts).
-      const page = pluginPageRequest(request);
-      const runtime = url.searchParams.get('runtime'), session = url.searchParams.get('session');
-      if (!page || (project?.project_id ?? null) !== page.project_id || !runtime || !session)
-        throw new ActionError('actions.forbidden', 'Board stream requires the current plugin page', { text_key: 'common.error.forbidden' });
-      markSyncUnchanged(response);
-      await context.agentReady();
-      await followPluginBoard(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, response);
-      return true;
-    }
-    if (drafts) {
-      const page = pluginPageRequest(request);
-      if (!page || !request.headers['x-molis-context-page'] || (project?.project_id ?? null) !== page.project_id)
-        throw new ActionError('actions.forbidden', 'Draft access requires the current plugin page', { text_key: 'common.error.forbidden' });
-      const input = await readLocalWebBody(request, TEAM_PAGE_DRAFT_BODY_BYTES);
-      await page.beforeEffect();
-      sendLocalWebJson(response, 200, teamPageDraft(serverOptions.homeDirectory, page, input));
-      return true;
-    }
-    if (invalidate) {
-      const page = pluginPageRequest(request);
-      if (!page || page.plugin_id !== invalidate[1]) throw new ActionError("actions.forbidden", "Refresh requires a page of the requesting plugin", { text_key: "common.error.forbidden" });
-      const target = await readLocalWebBody(request);
-      await page.beforeEffect();
-      page.checkRefresh(undefined);
-      pages.events.invalidate(page.refreshOwner, target, page.origin_page);
-      sendLocalWebJson(response, 200, {}); return true;
-    }
+    if (await handlePluginPageStreamOrDirect(context, serverOptions.homeDirectory, pages, project, { realtime, runStream, boardStream, drafts, invalidate })) return true;
     // A package rides in the install sheet's preview (as large as the settings door takes one); every other body is small.
     const body = await readLocalWebBody(request, ...(install ? [PAGE_INSTALL_MAX_BYTES] : []));
     if (install) {
@@ -181,12 +459,11 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       return true;
     }
     if (need) { sendLocalWebJson(response, 200, await pageConnectionNeed(context, project, body)); return true; }
-    if (slot) {
-      sendLocalWebJson(response, 200, await pageConnectionSlot(context, project, body)); return true;
-    }
+    if (slot) { sendLocalWebJson(response, 200, await pageConnectionSlot(context, project, body)); return true; }
     if (close) {
       if (!body || Object.keys(body).some(key => key !== "closing")) throw new ActionError("actions.input_invalid", "Invalid plugin page close request", { text_key: "common.error.invalid" });
       await pages.finish(close[1]!, body.closing as { reference: ActionReference; input: unknown } | undefined);
+      if (body.closing === undefined) markSyncUnchanged(response);
       sendLocalWebJson(response, 200, { closed: true }); return true;
     }
     if (workspace) { sendLocalWebJson(response, 200, await changePageWorkspace(context, project, body, shown)); return true; }
@@ -203,6 +480,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
         if (typeof body.object_surface !== "string") throw new ActionError("actions.input_invalid", "Invalid object surface", { text_key: "common.error.invalid" });
         page.objectPresentation(body.object_surface);
       }
+      markSyncUnchanged(response);
       sendLocalWebJson(response, 200, { current: true }); return true;
     }
     if (files) {
@@ -210,6 +488,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       if (!page) throw new ActionError("actions.forbidden", "File access requires the current plugin page", { text_key: "common.error.forbidden" });
       if (!body || Object.keys(body).some(key => key !== "paths") || !Array.isArray(body.paths)) throw new ActionError("actions.input_invalid", "Invalid page file request", { text_key: "common.error.invalid" });
       const paths = await page.resolveFiles(body.paths); page.assertCurrent();
+      markSyncUnchanged(response);
       sendLocalWebJson(response, 200, { paths }); return true;
     }
     if (action) {
@@ -222,35 +501,16 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       const beforeBackgroundEffect = async () => {
         if (shown && !hostSurfaceByManifestId(page.plugin_id) && !(await shown()).includes(page.plugin_id)) throw new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" });
       };
-      const beforeEffect = async () => { page.assertCurrent(); await beforeBackgroundEffect(); await page.beforeEffect(); };
+      const beforeEffect = async () => { page.assertCurrent(); await page.beforeEffect(beforeBackgroundEffect); };
       // The person is the one this authenticated request belongs to, in the project the page was opened in and no other.
       const person = (project?.project_id ?? null) === page.project_id
         ? () => pagePerson(context, project, page.signal) : undefined;
       const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}) };
       const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, ...(availability ? { mode: "availability" } : {}) });
+      if (availability) markSyncUnchanged(response);
       sendLocalWebJson(response, 200, result); return true;
     }
-    if (!body || Object.keys(body).some(key => !["plugin_id", "mount", "producer", "view_id"].includes(key)) || typeof body.plugin_id !== "string"
-      || body.view_id !== undefined && typeof body.view_id !== "string"
-      || body.producer !== undefined && (typeof body.producer !== "string" || body.mount === undefined))
-      throw new ActionError("actions.input_invalid", "Missing or invalid plugin selection", { text_key: "workbench.plugin-page.error.choose-plugin" });
-    // A platform surface is in every project, so its page has no shown-list key.
-    if (body.plugin_id === BUILDER_PLUGIN_ID) ensurePluginStudioPageActivation(serverOptions.homeDirectory, localHost);
-    if (body.plugin_id === localHost.shelf?.manifest.plugin_uuid) await localHost.shelf.ready();
-    const pluginId = body.plugin_id;
-    const settingsMount = isRecord(body.mount) && body.mount.target_slot_id === "workbench.settings";
-    const assertScope = async (readShown = shown) => {
-      if (readShown && !hostSurfaceByManifestId(pluginId) && !(await readShown()).includes(pluginId)) throw new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" });
-    };
-    if (settingsMount && project) {
-      await assertScope();
-      await localHost.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" } }, project);
-    }
-    const selected = await stagePageSelection(context, project, body);
-    await assertScope();
-    if (project && !settingsMount) await localHost.inspectActions({actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, permissions: [], audience: "user", principal: { kind: "human", entry: "workbench" }}, project);
-    await assertScope();
-    sendLocalWebJson(response, 200, pages.open(body.plugin_id, project?.project_id ?? null, LOCAL_PERSON_ACTOR_ID, assertScope, selected, body.view_id));
+    await handlePluginPageOpen(context, serverOptions.homeDirectory, pages, project, body, shown);
   } catch (error) {
     if (response.headersSent || response.destroyed) return true;
     sendLocalWebRefusal(response, error);

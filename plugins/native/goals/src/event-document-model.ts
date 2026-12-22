@@ -1,34 +1,15 @@
+import type { AcceptanceSubject, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { workStateLabel } from "./goal-state-copy.js";
-import { workEventHeading } from "./event-title.js";
-import type {
-  GoalEventStateView,
-  GoalEventTimelineItem,
-  GoalEventTypeDefinition,
-  GoalRecord,
-  GoalRelationRecord,
-} from "./contract/goals.js";
+import type { BoardSnapshot, GoalAcceptanceReading, GoalEventStateView, GoalEventTimelineItem, GoalEventTypeDefinition, GoalRecord, GoalRelationRecord } from "./contract/goals.js";
+import { compareHistoryItems, indexItemFromTimeline, mapJournalHistoryItems, mergeGoalHistoryItems, mixedPageIsStable, relatedHistoryObjectIds, workEventHeading, type GoalDocumentHistoryQuery, type GoalHistoryIndexItem, type GoalHistoryTimelinePage } from "./event-history-map.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
-import type { GoalsDecisionEvent } from "./decision-view.js";
-import type { BoardSnapshot } from "./goal-entry-contract.js";
-import {
-  compareHistoryItems,
-  indexItemFromTimeline,
-  mapJournalHistoryItems,
-  mergeGoalHistoryItems,
-  mixedPageIsStable,
-  relatedHistoryObjectIds,
-  type GoalDocumentHistoryQuery,
-  type GoalHistoryIndexItem,
-  type GoalHistoryTimelinePage,
-} from "./event-history-map.js";
-import type { GoalDisplayStatus, GoalPresentationState } from "./tree-order.js";
-import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { goalAcceptanceSummary, type GoalAcceptanceSummary } from "./acceptance-summary.js";
+import { workStateLabel } from "./goal-state-copy.js";
 import type { GoalCollectionStateRow } from "./module/presentation-read.js";
+import type { GoalDisplayStatus, GoalPresentationState, GoalsDecisionEvent } from "./view-models.js";
 
 const TIMELINE_PAGE = 40;
 
+/** What the timeline needs besides the payload: who wrote the record (its meta line already shows it) and who wrote the record answered. */
 export interface GoalEventDocumentView {
   state: GoalEventStateView;
   timeline: GoalHistoryTimelinePage;
@@ -310,7 +291,6 @@ export function eventDirectoryPresentationFromBatch(row: GoalCollectionStateRow,
   });
 }
 
-
 /** One requirement as the Goal page lists it: the platform's words and state, with the types Goals bound to it. */
 export interface GoalRequirementRow {
   requirement_id: string;
@@ -333,4 +313,39 @@ export function goalRequirementRows(doc: Pick<GoalEventDocumentView, "state" | "
   }
   return doc.state.requirements.map(link => ({ requirement_id: link.requirement_id, statement: link.requirement_id, human_decision_required: false,
     bound_type_ids: link.bound_type_ids, satisfied: null, person: null }));
+}
+
+export interface GoalAcceptanceSummary extends GoalAcceptanceReading {
+  subject: AcceptanceSubject;
+  counts: AcceptanceView["counts"];
+  /** Requirements Goals hung on this Goal that the platform does not list: hanging them failed or was cut short (「要求未挂上」). */
+  unhung: string[];
+  /** The outcome was replaced after the person last accepted a requirement; the requirements were left as they were (§10.9 question 3). */
+  outcome_changed_after_acceptance: boolean;
+  /** The Goal is completed, and not every requirement is met any more; it stays completed until the person reopens it (§10.9 question 6). */
+  changed_after_completion: boolean;
+}
+
+/** What a Goals command stands on: the round, whether everything is met, and each requirement's words and state. */
+export function goalAcceptanceSummary(state: GoalEventStateView, view: AcceptanceView): GoalAcceptanceSummary {
+  const listed = new Set(view.requirements.map(requirement => requirement.id));
+  const accepted = view.requirements.flatMap(requirement => requirement.decision?.decision === "accepted" ? [requirement.decision.decided_at] : [])
+    .sort().at(-1);
+  return {
+    ...acceptanceReading(view),
+    subject: view.subject,
+    counts: view.counts,
+    unhung: state.requirements.map(link => link.requirement_id).filter(id => !listed.has(id)),
+    outcome_changed_after_acceptance: accepted !== undefined && state.agreement.version > 1 && state.agreement.updated_at !== null
+      && state.agreement.updated_at > accepted,
+    changed_after_completion: state.work_status === "completed" && view.requirements.length > 0 && !view.complete,
+  };
+}
+
+export function acceptanceReading(view: AcceptanceView): GoalAcceptanceReading {
+  return {
+    round: view.round,
+    complete: view.complete,
+    requirements: view.requirements.map(({ id, statement, requires_person, person, satisfied }) => ({ id, statement, requires_person, person, satisfied })),
+  };
 }

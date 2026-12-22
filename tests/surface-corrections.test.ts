@@ -7,7 +7,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceCorrectionInput, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { createSurfaceCorrections } from "@molis-ai/molis-work-service-surfaces";
-import { positionCorrection } from "../apps/local-host/dist/surface-position-correction.js";
+import { positionCorrection } from "../apps/local-host/dist/surface-position-offers.js";
 
 const user = { actor_id: "first", audience: "user", principal: { kind: "human", entry: "workbench" } } as const;
 const slot = { kind: "plugin-slot", plugin_id: "owner:part", slot_id: "surface" } as const;

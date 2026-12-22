@@ -5,7 +5,7 @@ import { DUE_REMINDER_SCHEMA, PERSONAL_SPACE_PROJECT_ID, SCHEDULED_RUN_SCHEMA, t
 import { evaluationActions } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { pluginInstallationsFor } from "../apps/local-host/dist/plugin-installation-directory.js";
+import { pluginInstallationsFor } from "../apps/local-host/dist/installed-stage-identity.js";
 
 test("P1-21: DueReminder and ScheduledRun schemas reject null project_id and accept PERSONAL_SPACE_PROJECT_ID", () => {
   const validateReminder = compileActionSchema(DUE_REMINDER_SCHEMA as unknown as ActionSchema);

@@ -3,8 +3,8 @@ import test from "node:test";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { defineWorkEventsAction, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
-import { createHomeEventReader, createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
-import { memoryWorkEvents } from "../apps/local-host/dist/memory/memory-work-events.js";
+import { createHomeEventReader, createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-actions.js";
+import { memoryWorkEvents } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 
 installHostUiText();

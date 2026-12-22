@@ -2,7 +2,7 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { relationWord } from "../relation-words.js";
 import { enabledControls, named, selectedOption } from "./dom.js";
-import type { Route } from "./types.js";
+import type { Route } from "./dom.js";
 
 export interface RelationHost {
   readonly form: HTMLFormElement | null;

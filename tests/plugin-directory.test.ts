@@ -13,7 +13,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, ensureProjectPlugins, mergePluginDirectories, openProjectVersionStores, projectPluginPlatform, projectPluginPlatforms, pluginPackageText, installHostUiText, pagePluginDirectory, PREINSTALLED_LIST, releaseProjectPlugins, runningPluginDirectory, seedDemoBoard, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { keptPluginDeclarations } from "../apps/local-host/dist/plugin-directory.js";
-import { ownerUnavailableCard } from "../apps/local-host/dist/web-owner-unavailable.js";
+import { ownerUnavailableCard } from "../apps/local-host/dist/web-project-settings.js";
 import { homeSqlitePath, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { writeFileSync } from "node:fs";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";

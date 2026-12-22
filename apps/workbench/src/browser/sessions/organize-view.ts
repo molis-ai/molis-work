@@ -1,8 +1,8 @@
 import type { ExternalSessionEntry, ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { renderTranscript, type MwTranscriptEntry } from "@molis-ai/molis-work-design-system/session-sources";
 import { escapeHtml as esc, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { Config, Journey, Reference, Taker } from "../onboarding/types.js";
-import { formatActivityTime, type PersonSessionHistoryOutput } from "./api.js";
+import type { Config, Journey, Reference, Taker } from "../onboarding/state.js";
+import { formatActivityTime, type PersonSessionHistoryOutput } from "./detail-view.js";
 import { sessionMark } from "./list-view.js";
 
 const t = globalThis.t;

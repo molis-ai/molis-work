@@ -9,17 +9,25 @@ const PROJECT_DATABASE_FILE = "molis-work.db";
 export const PROJECTS_DIRECTORY = "projects";
 /** The personal space's partition root under the Home (`<Home>/projects/personal/`, Decision 70 / A5-2). */
 export const PERSONAL_SPACE_DIRECTORY = `${PROJECTS_DIRECTORY}/${PERSONAL_SPACE_PROJECT_ID}`;
+/** How a descriptor or a registered path pattern names "any partition's root": the personal space or any one project. */
+export const PARTITION_PATTERN = "<partition>";
+
+const personalSpaceWords = {
+  create: "workbench.projects.error.personal-reserved",
+  rename: "workbench.projects.error.personal-rename",
+  delete: "workbench.projects.error.personal-delete",
+  recycle: "workbench.projects.error.personal-recycle",
+  copy: "workbench.projects.error.personal-copy",
+} as const;
 
 /**
- * The one place a partition's root is derived (specs/unified-partition-plugins §4.1, A5-2): every partition lives under
- * `<Home>/projects/<partition_id>/` (personal space at `<Home>/projects/personal/`). Its main database, its own libraries,
- * its plugin files and its terminal state all live under it. The catalog stores no path (W5-17), so a catalog restored into
- * another Home points at that Home's files, and no catalog row can name a file outside the Home. A partition id that is not
- * one plain path segment has no root.
+ * S-personal-partition-reserved (specs/unified-partition-plugins §4.1, C2): `personal` is the personal space, which Home initialization makes and
+ * nothing else may. The personal space's own provisioning is the single caller that passes `reserved_partition`.
  */
-export function partitionRoot(homeDirectory: string, partitionId: string): string {
-  plainSegment(partitionId);
-  return path.join(homeDirectory, PROJECTS_DIRECTORY, partitionId);
+export function assertOrdinaryPartition(partitionId: string | undefined, operation: keyof typeof personalSpaceWords): void {
+  if (partitionId?.trim() === PERSONAL_SPACE_PROJECT_ID) {
+    throw errors.personal_space(`Reserved personal partition rejects project ${operation}`, { key: personalSpaceWords[operation] });
+  }
 }
 
 /** A partition id used as a directory name must be one plain path segment. */
@@ -30,13 +38,18 @@ export function plainSegment(partitionId: string): string {
   return partitionId;
 }
 
+/**
+ * The one place a partition's root is derived (specs/unified-partition-plugins §4.1, A5-2): `<Home>/projects/<partition_id>/`.
+ * The catalog stores no path (W5-17), so no catalog row can name a file outside the Home.
+ */
+export function partitionRoot(homeDirectory: string, partitionId: string): string {
+  return path.join(homeDirectory, PROJECTS_DIRECTORY, plainSegment(partitionId));
+}
+
 /** A partition's main database: `<partition root>/molis-work.db`. */
 export function partitionDatabasePath(homeDirectory: string, partitionId: string): string {
   return path.join(partitionRoot(homeDirectory, partitionId), PROJECT_DATABASE_FILE);
 }
-
-/** How a descriptor or a registered path pattern names "any partition's root": the personal space or any one project. */
-export const PARTITION_PATTERN = "<partition>";
 
 /** Whether a Home-relative path matches a pattern whose `*` is one directory name and whose `<partition>` is any partition's root. */
 export function matchesPartitionPattern(pattern: string, relativePath: string): boolean {
@@ -55,8 +68,8 @@ export function partitionOfRelativePath(relativePath: string): string | null {
 }
 
 /**
- * The Home and partition a main database path names, read from its shape alone (`<Home>/projects/<id>/molis-work.db`,
- * including `<Home>/projects/personal/molis-work.db`); anything else names none. The caller still checks that the Home is one and owns that partition.
+ * The Home and partition a main database path names (`<Home>/projects/<id>/molis-work.db`); anything else names none.
+ * The caller still checks that the Home is one and owns that partition.
  */
 export function partitionOfDatabasePath(databasePath: string): { readonly homeDirectory: string; readonly partitionId: string } | undefined {
   if (path.basename(databasePath) !== PROJECT_DATABASE_FILE) return undefined;
@@ -65,10 +78,7 @@ export function partitionOfDatabasePath(databasePath: string): { readonly homeDi
   return { homeDirectory: path.dirname(above), partitionId: id };
 }
 
-/**
- * `partitionRoot` for a holder of the Home's projects directory (`<Home>/projects`), which is all the catalog keeps: the Home is the directory
- * above it. Every caller passes that directory; none derives a partition's path by itself.
- */
+/** `partitionRoot` for a holder of the Home's projects directory (`<Home>/projects`), which is all the catalog keeps. */
 export function projectDirectoryPath(projectsDirectory: string, projectId: string): string {
   return path.join(projectsDirectory, plainSegment(projectId));
 }
@@ -84,10 +94,8 @@ export function stagedProjectDirectoryPath(projectsDirectory: string, projectId:
 }
 
 /**
- * The staged directory a deletion receipt stands for, in this Home. The receipt records a whole path, and a catalog can be edited, restored or copied
- * with its Home while a deletion is under way, so the directories in that value count for nothing: its last segment must be a name this project's
- * deletion gives, and the directory above it is always this Home's projects directory. Anything else is refused, and no part of the clean-up may run for
- * it: ask this before the first step.
+ * The staged directory a deletion receipt stands for in this Home. Only the last segment is inspected; the directory above it is always
+ * this Home's projects directory. Anything else is refused before clean-up runs.
  */
 export function recordedStagedProjectDirectoryPath(projectsDirectory: string, projectId: string, recorded: string): string {
   const name = path.basename(recorded), prefix = `.deleting-${projectId}-`;
@@ -98,15 +106,60 @@ export function recordedStagedProjectDirectoryPath(projectsDirectory: string, pr
 }
 
 /**
- * Every partition root on disk, catalog or not: each entry under `projects/` (including `projects/personal/`) that is a directory or a link.
- * Only for the checks that must run before the catalog can be read (a restore target, rollback side files, uninstall of a broken Home); every
- * other loop walks `listPartitions()`. Staging and deletion directories (`.staging-*`, `.deleting-*`) are listed too: they hold partition files.
+ * Every partition root on disk, catalog or not (`projects/<entry>` directories or links, including `.staging-*` / `.deleting-*`).
+ * Only for checks that must run before the catalog can be read.
  */
 export function partitionRootsOnDisk(homeDirectory: string): string[] {
   const roots: string[] = [];
   const projects = path.join(homeDirectory, PROJECTS_DIRECTORY);
-  if (existsSync(projects)) for (const entry of readdirSync(projects, { withFileTypes: true })) {
-    if (entry.isDirectory() || entry.isSymbolicLink()) roots.push(path.join(projects, entry.name));
+  if (existsSync(projects)) {
+    for (const entry of readdirSync(projects, { withFileTypes: true })) {
+      if (entry.isDirectory() || entry.isSymbolicLink()) roots.push(path.join(projects, entry.name));
+    }
   }
   return roots;
+}
+
+// The project itself inside its own library (PG-021): one row in `project_root`, no title kept (Catalog display_name is the one truth).
+
+/** Made first in the project library's baseline. A library holds exactly one row, checked when a project is made or validated. */
+export const PROJECT_ROOT_SCHEMA_SQL = `
+    CREATE TABLE IF NOT EXISTS project_root (
+      project_id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL
+    );
+`;
+
+/** Trusted project-wide triggers can address the current library's one root without owning its table. */
+export const SINGLE_PROJECT_ROOT_SQL = {
+  id: '(SELECT project_id FROM project_root)',
+  exists: '(SELECT count(*) FROM project_root)=1',
+} as const;
+
+export interface ProjectRootRow {
+  readonly project_id: string;
+  readonly created_at: string;
+}
+
+interface ProjectRootReader {
+  prepare(sql: string): { all(...params: unknown[]): unknown[] };
+}
+
+export interface ProjectRootDatabase extends ProjectRootReader {
+  prepare(sql: string): {
+    run(...params: unknown[]): { changes: number | bigint };
+    all(...params: unknown[]): unknown[];
+  };
+}
+
+/** Write the project's root row; for a project that has one already, nothing changes. True when this call wrote it. */
+export function writeProjectRoot(db: ProjectRootDatabase, projectId: string, createdAt: string): boolean {
+  const result = db.prepare("INSERT INTO project_root (project_id, created_at) VALUES (?, ?) ON CONFLICT(project_id) DO NOTHING").run(projectId, createdAt);
+  return Number(result.changes) === 1;
+}
+
+/** The root rows of a library, oldest first. */
+export function listProjectRoots(db: ProjectRootReader): ProjectRootRow[] {
+  return (db.prepare("SELECT project_id, created_at FROM project_root ORDER BY created_at, project_id").all() as Array<Record<string, unknown>>)
+    .map(row => ({ project_id: String(row.project_id), created_at: String(row.created_at) }));
 }

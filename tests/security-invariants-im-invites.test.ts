@@ -13,10 +13,20 @@ const rotate = (room: string) => `/rooms/${room}/invite/rotate`;
 
 test("S-61 RAC-100: invitations persist only hashes; safe GET never rotates and a hash is not a bearer credential", async t => {
   const f = await inviteFixture(t), alice = await f.person("Alice"), bob = await f.person("Bob"), room = await f.room(alice.cookie);
-  const before = f.storage.db.prepare("SELECT total_changes() AS n").get();
+  const beforeVersion = f.storage.db.prepare("PRAGMA data_version").get();
+  const beforeCounts = {
+    room: f.storage.db.prepare("SELECT invite_token_hash, updated_at FROM im_rooms WHERE id=?").get(room.id),
+    events: f.storage.db.prepare("SELECT COUNT(*) AS n FROM mw_events").get(),
+    receipts: f.storage.db.prepare("SELECT COUNT(*) AS n FROM im_receipts").get(),
+  };
   const empty = await f.call<InviteState>(alice.cookie, `/rooms/${room.id}/invite`);
   assert.equal(empty.status, 200); assert.deepEqual(empty.body, { room_id: room.id, token_hash: null });
-  assert.deepEqual(f.storage.db.prepare("SELECT total_changes() AS n").get(), before, "opening invitations changes no business state");
+  assert.deepEqual(f.storage.db.prepare("PRAGMA data_version").get(), beforeVersion, "opening invitations writes nothing to the server database");
+  assert.deepEqual({
+    room: f.storage.db.prepare("SELECT invite_token_hash, updated_at FROM im_rooms WHERE id=?").get(room.id),
+    events: f.storage.db.prepare("SELECT COUNT(*) AS n FROM mw_events").get(),
+    receipts: f.storage.db.prepare("SELECT COUNT(*) AS n FROM im_receipts").get(),
+  }, beforeCounts, "opening invitations changes no business state");
   const first = intent(), result = await f.post<InviteState>(alice.cookie, rotate(room.id), first);
   assert.equal(result.status, 200); assert.deepEqual(result.body, { room_id: room.id, token_hash: digest(first.token) });
   assert.equal((await f.post(bob.cookie, "/join", { token: digest(first.token) })).status, 404);

@@ -8,10 +8,10 @@ import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createPagesActionHandlers, createPagesContentHandlers, ownPagesStores, pagesActions, pagesManifest, PAGES_ACTION_PERMISSIONS, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesManifest, PAGES_ACTION_PERMISSIONS, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { readMaterialDocuments, readMaterialUploads } from "../apps/local-host/dist/material-documents.js";
-import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { readMaterialDocuments, readMaterialUploads } from "../apps/local-host/dist/material-extraction.js";
+import { actionHttpStatus, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 
 const { zipSync } = createRequire(new URL("../apps/local-host/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>, options?: { level: number }): Uint8Array };
 const docx = () => zipSync({
@@ -73,7 +73,7 @@ for (const mode of ["cancelled", "revoked", "replaced"] as const) for (const pre
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let permitted = true, pause = true, controller = new AbortController();
     const register = () => service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" },
-      definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...ownPagesStores(run => run(store)), modelAvailability: () => ({ available: false, code: "offline", reason: "unused" }),
+      definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: false, code: "offline", reason: "unused" }),
         async prepareImport(files, caller) {
           const prepared = preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal }));
           if (pause) { entered.resolve(); await release.promise; }

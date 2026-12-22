@@ -1,0 +1,288 @@
+import type { AgentCommandOutput, AgentToolActivity, AgentReasoningEffort, AgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type Run, isPrologueError, type PrologueErrorCode, DEFAULT_CONTEXT_WINDOW_TOKENS, listBuiltInProtocols, redactText, screenInbound, createConservativeCounter, createPrologueError, type DynamicTool } from "@prologue/sdk";
+import { agentErrors } from "../errors.js";
+import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { acquireStorageOwner, borrowStorageOwner, type StorageOwner } from "@molis-ai/molis-work-storage";
+import { isModelIdleMinutes, MILLISECONDS_PER_MINUTE, type ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
+import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+
+/** A verified receipt, never the command's printed output, tells how its process ended. */
+export function commandEndOf(receipt: Pick<AgentCommandOutput, "exit_code" | "timed_out" | "cancelled" | "stop_reason">): NonNullable<AgentToolActivity["command_end"]> {
+  if (receipt.stop_reason) return receipt.stop_reason;
+  if (receipt.cancelled) return "cancelled";
+  if (receipt.timed_out) return "timed-out";
+  return receipt.exit_code === null ? "signal" : receipt.exit_code;
+}
+
+/** Cancellation closes dispatch immediately; the caller reports settlement only after the original Run is terminal. */
+export async function stopSdkRun(run: Run): Promise<void> {
+  await run.cancel();
+  const live = () => run.state === "prepared" || run.state === "running";
+  if (!live()) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let unsubscribe: (() => void) | undefined;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(agentErrors.pending_not_open("Stop acknowledgement pending", { key: "workbench.prologue.error.stop-pending" })), 10_000);
+      unsubscribe = run.subscribe(() => { if (!live()) resolve(); });
+      if (!live()) resolve();
+    });
+  } finally { clearTimeout(timer); unsubscribe?.(); }
+}
+
+/**
+ * The Agent codes a refused control reaches the caller with, for the SDK's own codes. Typed by the SDK's code union, so a code the
+ * SDK renames or drops fails to compile here. Every SDK code not listed becomes `agent.control_failed`.
+ */
+const SDK_CONTROL_CODES: Partial<Record<PrologueErrorCode, () => ActionError>> = {
+  // The question is no longer open: another answer settled it first, or it expired.
+  PENDING_ALREADY_SETTLED: () => agentErrors.pending_not_open("The question has already been settled", { key: "common.agent.question.closed" }),
+  PENDING_EXPIRED: () => agentErrors.pending_not_open("The question has expired", { key: "workbench.agent-host.error.question-expired" }),
+  // A round parked at a restart (prologue#40): its session is being recovered, waits on that question, or could not be read back.
+  SESSION_RECOVERY_BUSY: () => agentErrors.session_busy("Session recovery is in progress", { key: "workbench.agent-host.error.session-recovering" }),
+  SESSION_RUN_PARKED: () => agentErrors.session_busy("The session is parked on a pending question", { key: "workbench.agent-host.error.session-awaiting-answer" }),
+  SESSION_HISTORY_UNAVAILABLE: () => agentErrors.session_busy("Session history is unavailable", { key: "workbench.agent-host.error.session-history-unavailable" }),
+};
+
+/**
+ * The one place a run control's failure is turned into what the caller sees (stop, cancel, pause, resume, switch-model, answer).
+ * A Molis `ActionError` (`agent.*` and the platform's own) passes through unchanged; an SDK error takes its Agent code from the
+ * table above, and anything else is `agent.control_failed` with the original as `cause`. A plain error's words are not for the person
+ * (a Node or internal failure; Molis code that means to tell the person throws `agentErrors.*`), so it gets the generic sentence. `details.runtime_code` carries the SDK
+ * code for diagnostics only: callers branch on `code` and `kind`, never on `runtime_code`.
+ */
+export function controlFailure(error: unknown): ActionError {
+  if (error instanceof ActionError) return error;
+  const runtimeCode = isPrologueError(error) ? error.code : undefined;
+  const raised = (runtimeCode && SDK_CONTROL_CODES[runtimeCode]?.()) || agentErrors.control_failed("Run control failed", { key: "common.error.internal" });
+  return new ActionError(raised.code, raised.message, { kind: raised.kind, text_key: raised.text_key ?? "common.error.internal", text_args: raised.text_args, cause: error, ...(runtimeCode ? { details: { runtime_code: runtimeCode } } : {}) });
+}
+
+/** Only before dispatch. A failure after stop was submitted cannot authorize a retry. */
+export function stopNotSubmitted(error: unknown): ActionError {
+  const failure = controlFailure(error);
+  return new ActionError(failure.code, failure.message, {
+    kind: failure.kind, text_key: failure.text_key ?? ACTION_ERROR_TEXT_KEYS[failure.kind ?? "internal"],
+    text_args: failure.text_args, recovery: failure.recovery,
+    details: { ...failure.details, control_accepted: false }, cause: failure.cause ?? failure,
+  });
+}
+
+/** The SDK borrows a real Home owner, or owns this same storage lock itself for an independent runtime. */
+export function acquirePrologueStorageOwner(directory: string, parent?: StorageOwner): () => void {
+  let owned: StorageOwner | undefined;
+  try {
+    const owner = parent === undefined ? (owned = acquireStorageOwner(directory)) : parent;
+    const child = borrowStorageOwner(directory, owner);
+    return () => { child.release(); owned?.release(); };
+  }
+  catch (error) {
+    owned?.release();
+    if (error instanceof ActionError && error.code === "storage.owner.busy") {
+      throw agentErrors.storage_busy("Another process owns the agent store", { key: "workbench.prologue.error.storage-busy" });
+    }
+    throw error;
+  }
+}
+
+/** Output limit per model call while thinking is on (the user's choice); only a ceiling, usage is what the model spends. */
+const THINKING_OUTPUT_TOKENS = 32_768;
+
+/** Room for the answer above a thinking budget: the SDK's own default output limit. */
+const ANSWER_TOKENS = 4_096;
+
+/** Whether `@prologue/sdk`'s protocol adapter declares support for a given model knob (`thinking` or `reasoningEffort`). */
+export function protocolSupportsKnob(protocol: string | undefined, knob: "thinking" | "reasoningEffort"): boolean {
+  if (!protocol) return false;
+  return listBuiltInProtocols().some(entry => entry.protocol === protocol && entry.supports.includes(knob));
+}
+
+/** Anthropic requires max_tokens. Reserve a quarter of the effective window for an ordinary reply (91-2). */
+function defaultRunOutputTokens(protocol: string | undefined, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS): number | undefined {
+  return protocol === "anthropic-compatible" ? Math.min(32_000, Math.max(1_024, Math.floor(windowTokens / 4))) : undefined;
+}
+
+/**
+ * The round budget wins over the person's per-model limit. Otherwise thinking and the answer share the raised
+ * thinking ceiling, or an ordinary call uses the protocol default for the round's window.
+ * Protocols that support native `thinking` receive it directly; protocols that express reasoning via `reasoningEffort`
+ * (such as OpenAI-compatible reasoning models) degrade `thinking` cleanly to `reasoningEffort` (D-53).
+ */
+export function runModelParams(
+  model: { readonly protocol?: string; readonly thinking?: ModelThinking; readonly max_output_tokens?: number },
+  budget: AgentRunBudget | null | undefined,
+  effort?: AgentReasoningEffort,
+  windowTokens?: number,
+): { thinking?: "adaptive" | { type: "enabled"; budgetTokens: number }; maxOutputTokens?: number; reasoningEffort?: AgentReasoningEffort } {
+  const output = budget?.max_output_tokens ?? model.max_output_tokens, thinking = model.thinking;
+  // A budget the person set (BLIND-19) keeps the answer's room above it: the ceiling is the budget plus that room when it is larger.
+  const ceiling = typeof thinking === "object" ? Math.max(THINKING_OUTPUT_TOKENS, thinking.budget_tokens + ANSWER_TOKENS) : THINKING_OUTPUT_TOKENS;
+  const nativeThinking = thinking !== undefined && (!model.protocol || protocolSupportsKnob(model.protocol, "thinking"));
+  // The Anthropic-compatible provider requires at least 1,024 thinking tokens and room for the answer.
+  // Decline an impossible combination instead of silently increasing the caller's token budget.
+  if (output !== undefined && nativeThinking && typeof thinking === "object" && output <= Math.max(1_024, thinking.budget_tokens)) {
+    throw new ActionError("actions.input_invalid", "Output limit leaves no room after the thinking budget", { text_key: "workbench.prologue.error.output-limit" });
+  }
+  const effectiveEffort = effort ?? (thinking !== undefined && !nativeThinking && protocolSupportsKnob(model.protocol, "reasoningEffort") ? "medium" : undefined);
+  const maxOutputTokens = output ?? (thinking ? ceiling : defaultRunOutputTokens(model.protocol, windowTokens));
+  return {
+    ...(nativeThinking ? { thinking: typeof thinking === "object" ? { type: "enabled", budgetTokens: thinking.budget_tokens } : thinking } : {}),
+    ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}),
+    ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+  };
+}
+
+/** Tokens one reply of a round may take: the limit its calls are sent with, or the SDK's default when none is. */
+export function replyTokens(input: { protocol?: string; thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null }, windowTokens: number): number {
+  return runModelParams(input, input.budget, undefined, windowTokens).maxOutputTokens ?? ANSWER_TOKENS;
+}
+
+/** Output room reserved when sizing compaction against a context window, capped at half the window so input stays positive. */
+export function reservedOutputTokens(windowTokens: number, input: { protocol?: string; thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null } = {}): number {
+  return Math.min(replyTokens(input, windowTokens), Math.floor(windowTokens / 2));
+}
+
+/**
+ * Local headroom reserved for model output when deciding whether prompts/inputs move to on-demand paging.
+ * Never sent on the wire as `max_output_tokens` (Ruling A2); capped at half the window and half the default window.
+ */
+export function defaultPagingOutputReserve(windowTokens: number): number {
+  return Math.max(1, Math.min(Math.floor(windowTokens / 2), Math.floor(DEFAULT_CONTEXT_WINDOW_TOKENS / 2)));
+}
+
+/** Strips Windows NTFS Alternate Data Stream suffixes (`file::$DATA`) and trailing dots/spaces per segment before floor checks. */
+export function stripNtfsPathDecorations(normalizedPath: string): string {
+  return normalizedPath
+    .split("/")
+    .map((segment, index) => {
+      if (index === 0 && /^[a-z]:$/iu.test(segment)) return segment;
+      const colon = segment.indexOf(":");
+      const base = colon >= 0 ? segment.slice(0, colon) : segment;
+      return base.replace(/[. ]+$/u, "");
+    })
+    .join("/");
+}
+
+/**
+ * A workspace path that code intelligence and the check before a write never open or show to a language server: Work's own
+ * credential floor (C-03, `isCredentialPath`), the repository's `.git`, and installed packages. Asked of the path as written
+ * and, once links are resolved, of where it really is.
+ */
+export function isProtectedWorkspacePath(relativePath: string): boolean {
+  const normalized = relativePath.replaceAll("\\", "/").replace(/^(?:\.\/)+/u, "");
+  if (!normalized) return false;
+  const canonical = stripNtfsPathDecorations(normalized);
+  if (isCredentialPath(normalized) || isCredentialPath(canonical)) return true;
+  return canonical.split("/").some(part => {
+    const lower = part.toLowerCase();
+    return lower === ".git" || lower === "node_modules";
+  });
+}
+
+/**
+ * Screen material before it leaves the machine for a model (specs/archive/contextual-interaction §4.2): secret-shaped text and
+ * absolute paths are redacted with Prologue's own rules; instruction-shaped wording is reported, and stays data.
+ * The notes go into receipts; the text itself is not kept.
+ */
+export function screenModelMaterial(text: string): { text: string; notes: string[] } {
+  const redacted = redactText(text);
+  const notes: string[] = [];
+  if (redacted !== text) notes.push(tryUiText("workbench.agent-host.screening.redacted") ?? "Removed content that looked like secrets, credentials, or local paths");
+  for (const reason of screenInbound(redacted).reasons) notes.push(tryUiText("workbench.agent-host.screening.instruction", { rule: reason.rule }) ?? `Text resembling instructions (${reason.rule}) was treated as data`);
+  return { text: redacted, notes };
+}
+
+/** Bound the encoded observation, including escapes, UTF-8 bytes and its actual cursor.
+ * Re-render at the reduced size so the next read resumes exactly where this one ends. */
+export function textPageForModel(budgets: AssistantBudgets, windowTokens = DEFAULT_CONTEXT_WINDOW_TOKENS, selectPrompt?: SelectPrompt, outputTokens = defaultPagingOutputReserve(windowTokens)) {
+  const counter = createConservativeCounter();
+  const inputTokens = windowTokens - outputTokens;
+  if (inputTokens < 1) throw createPrologueError("CONTEXT_BUDGET_EXCEEDED", TOOL_PROMPTS.pageBudget.body);
+  return (body: string, offset: number, requested: number, encode: (text: string, next: number | null) => string) => {
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > body.length) throw new Error(toolReply(TOOL_PROMPTS.invalidOffset, selectPrompt));
+    if (offset > 0 && body.codePointAt(offset - 1)! > 0xFFFF) throw new Error(toolReply(TOOL_PROMPTS.split, selectPrompt));
+    if (!Number.isSafeInteger(requested) || requested < 1 || requested > budgets.untrustedChars) throw new Error(toolReply(TOOL_PROMPTS.invalidSize, selectPrompt));
+    let characters = Math.min(requested, budgets.observationBytes);
+    for (;;) {
+      const text = cutCharacters(body.slice(offset, offset + 2 * characters), characters);
+      const end = offset + text.length;
+      const page = encode(text, end < body.length ? end : null);
+      const fit = Math.min(budgets.untrustedChars / page.length, budgets.observationBytes / Buffer.byteLength(page), inputTokens / counter.count(page).tokens);
+      if (fit >= 1) return { page, end };
+      if (characters === 1) throw new Error(toolReply(TOOL_PROMPTS.pageBudget, selectPrompt));
+      characters = Math.max(1, Math.min(characters - 1, Math.floor(characters * fit)));
+    }
+  };
+}
+
+/** The owner supplies only material frozen for this invocation and checks live authority at each read. */
+export function roundTextReader(read: (id: string, offset: number, length: number | undefined, runId?: string) => Promise<TextRange | undefined>,
+  sessionId: string, selectPrompt?: SelectPrompt): DynamicTool {
+  return {
+    registration: { name: ROUND_TEXT_READER, description: TOOL_PROMPTS.readText.body,
+      parameters: { type: "object", additionalProperties: false, required: ["id", "offset"], properties: {
+        id: { type: "string" }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 },
+      } }, effectKind: "read", timeoutMs: 10_000 },
+    run: async ({ args, signal, origin }) => {
+      if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.textSession, selectPrompt));
+      signal?.throwIfAborted();
+      const { id, offset, length } = args;
+      if (typeof id !== "string" || typeof offset !== "number" || length !== undefined && typeof length !== "number") throw new Error(toolReply(TOOL_PROMPTS.textRange, selectPrompt));
+      let result: TextRange | undefined;
+      try {
+        result = await read(id, offset, length, origin?.run);
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (error instanceof RangeError) throw new RangeError(toolReply(TOOL_PROMPTS.textRange, selectPrompt));
+        throw error;
+      }
+      signal?.throwIfAborted();
+      if (!result) throw new Error(toolReply(TOOL_PROMPTS.textMissing, selectPrompt));
+      return JSON.stringify(result);
+    },
+  };
+}
+
+/** Validates an optional idle-timeout minute setting and converts it to milliseconds. */
+export function modelIdleMsOf(idleMinutes: number | undefined): number | undefined {
+  if (idleMinutes === undefined) return undefined;
+  if (!isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
+  return idleMinutes * MILLISECONDS_PER_MINUTE;
+}
+
+/** Reads an error object's `code` field when present. */
+export function errorCodeOf(error: unknown): unknown {
+  return (error as { code?: unknown } | null | undefined)?.code;
+}
+
+/** Extracts the provider/capability identity tuple from an action view. */
+export function actionRefOf(view: { readonly capability_id: string; readonly provider: { readonly provider_id: string } }) {
+  return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+}
+
+/** Appends a receipt event unless an entry with the same `receiptRef` is already recorded. */
+export function pushUniqueReceipt<T extends { readonly receiptRef: { readonly kind: string; readonly id: string; readonly revision: number } }>(
+  events: T[],
+  event: T,
+  same: (a: T["receiptRef"], b: T["receiptRef"]) => boolean,
+): void {
+  if (!events.some(saved => same(saved.receiptRef, event.receiptRef))) events.push(event);
+}
+
+/** Coalesces concurrent async refreshes per key (e.g. per project). */
+export function createSingleFlightRefresh(run: (key: string) => Promise<void>): (key: string) => Promise<void> {
+  const refreshing = new Map<string, Promise<void>>();
+  return key => {
+    const previous = refreshing.get(key);
+    if (previous) return previous;
+    const pending = run(key).finally(() => { refreshing.delete(key); });
+    refreshing.set(key, pending);
+    return pending;
+  };
+}

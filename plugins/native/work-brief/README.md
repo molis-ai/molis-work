@@ -15,16 +15,13 @@ The public entry point is [src/index.ts](src/index.ts).
 | File | Purpose |
 | --- | --- |
 | [src/plugin.ts](src/plugin.ts) | The partition instance: connects the database and the action catalog to the handlers, and writes the `brief` row of the overview table |
-| [src/actions.ts](src/actions.ts) | The action contract (list, read, save, refresh, change, handle a proposal, pin, next step) |
-| [src/briefs.ts](src/briefs.ts) | Saving and refreshing a brief, manual changes and proposal merging |
-| [src/reading.ts](src/reading.ts) | Reads each source's overview and each basis as the caller (`actions:delegate`) |
-| [src/model.ts](src/model.ts) | The shapes of the brief, version, basis and next step, and the comparison between two versions |
-| [src/fix.ts](src/fix.ts) | Pins a version as an artifact |
-| [src/next.ts](src/next.ts) | The next step: runs once, sets aside, or hands to the assistant, under the SDK's action-card rules |
+| [src/briefs.ts](src/briefs.ts) | Reads each source's overview and each basis as the caller (`actions:delegate`), saves/refreshes/edits briefs and merges proposals, runs or marks next steps, and pins a version as an artifact |
+| [src/model.ts](src/model.ts) | The plugin identity constants and view/slot IDs, the shapes of the brief, version, basis and next step, and the comparison between two versions |
 | [src/presentation.ts](src/presentation.ts) | The presentation declaration and the home page overview (the opening sentences are handed to the home page through `lede`) |
-| [src/store.ts](src/store.ts), [src/database.ts](src/database.ts) | The tables and reads and writes of the partition database `work-brief` |
+| [src/store.ts](src/store.ts) | Work Brief's error codes, action contract (list, read, save, refresh, change, handle a proposal, pin, next step), partition database schema and reads/writes (`work-brief`), overview projection helper, and sync/replication validation |
+| [src/manifest.ts](src/manifest.ts) | The plugin manifest and its action text bindings |
 | [src/ui.ts](src/ui.ts) | Declares the workbench main view and the four object references: basis, pending, change and next step |
-| [src/browser/](src/browser/) | `factory.ts` exports the page entry, `page.ts` creates the reading area on the isolated frame's `host.root`, `client.ts` connects actions, and `brief.ts` draws the body of each version |
+| [src/browser/](src/browser/) | `factory.ts` exports the page entry, `client.ts` builds the reading area on the isolated frame's `host.root`, reads versions and connects actions, and `brief.ts` holds browser types, shared parts and draws the body of each version |
 | [src/styles.ts](src/styles.ts) | The page layout, arranged by pane width (`@container plugin-stage`). In a narrow pane, the version, refresh and help operations in the page header wrap by available width. |
 
 ## Development requirements

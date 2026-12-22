@@ -26,7 +26,7 @@ import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { projectInstallation } from './fixtures/installed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
-import { installedPluginManifest } from '../apps/local-host/dist/plugin-installation-directory.js';
+import { installedPluginManifest } from '../apps/local-host/dist/installed-stage-identity.js';
 import { existingPartitionPluginHost, PARTITION_PLUGIN_IDLE_MS, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
 import { createPackageProject, openTestHome } from './fixtures/test-home.js';
 import { ref as actionRef } from './fixtures/home-sandbox.js';

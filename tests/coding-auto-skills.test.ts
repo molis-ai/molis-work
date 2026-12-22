@@ -10,7 +10,7 @@ import test, { type TestContext } from "node:test";
 import { AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, SkillCatalog, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionSkillRound, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";

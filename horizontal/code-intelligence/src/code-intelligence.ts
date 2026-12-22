@@ -5,17 +5,34 @@
  * root (Q5). Without either, the file type is refused and the lookup reports itself unavailable.
  */
 
+import { createHash } from "node:crypto";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
-import { symbolPage, locationPage, type LocationLike, type SymbolPageInput } from "./symbol-page.js";
-import { fileUri, startLanguageServer, type LanguageServerSpec, type LspClient } from "./lsp-client.js";
-import { ensureTool, installStartNotice, type ToolInstallSpec } from "./tool-fetcher.js";
-import { checkProposedWrite, type ServerCapabilities } from "./write-check.js";
-import { CheckCauseError } from "./check-cause.js";
-import { codeIntelligenceReadiness, type FindProgram } from "./readiness.js";
-
+import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { noSymbolServer, type SaySymbol } from "./symbol-words.js";
+import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import {
+  CheckCauseError, abortReason, checkProposedWrite, fileUri, startLanguageServer,
+  type LanguageServerSpec, type LspClient, type ServerCapabilities,
+} from "./lsp-client.js";
+import {
+  EXACT_VERSION, PACKAGE_NAME, codeIntelligenceReadiness, ensureTool, installStartNotice,
+  type FindProgram, type ToolInstallSpec,
+} from "./tool-fetcher.js";
+
+/** The sentences a lookup answers the model with. The caller owns their text (its registered prompts) and is told of each one used. */
+export type SymbolWord = "path" | "outside" | "noFile" | "name" | "size" | "noServer" | "missing" | "failed" | "closed"
+  | "list" | "locations" | "none" | "external" | "unknown" | "invalidPage";
+
+/** Says one sentence, with the limit it names when it names one. */
+export type SaySymbol = (word: SymbolWord, values?: { readonly limit: number }) => string;
+
+/** Keep the file type as data. The path and the Host's configuration diagnostics stay out of the refusal. */
+export function noSymbolServer(file: unknown, say: SaySymbol): string {
+  const extension = typeof file === "string" ? path.extname(file) : "";
+  return `${say("noServer")} ${JSON.stringify({ extension: extension || null })}`;
+}
 
 /** Whether a path, relative to the folder, is one nothing here may read or hand to a server. */
 export type ProtectedPath = (relativePath: string) => boolean;
@@ -58,6 +75,8 @@ export const BUILTIN_LANGUAGE_SERVERS: readonly LanguageServerSpec[] = [
 const MAX_EXTENSIONS = 16;
 const MAX_TEXT_CHARS = 2_000_000;
 const MAX_SYMBOL_CHARS = 200;
+// A round reads a bounded number of files: handing the model an unbounded cache would hold whole trees in memory.
+const MAX_OPEN_DOCUMENTS = 64;
 
 /**
  * Validate what a configuration file says about language servers. **Wrong entries are refused, not skipped**: a typo in a
@@ -102,8 +121,8 @@ export function languageServersFrom(value: unknown): readonly LanguageServerSpec
     const install = (server as { readonly install?: unknown }).install;
     if (install !== undefined) {
       const one = install as Partial<ToolInstallSpec>;
-      if (typeof one.package !== "string" || !/^(@[a-z0-9._-]+\/)?[a-z0-9._-]+$/iu.test(one.package)) throw new Error(`${where}.install.package must be a package name`);
-      if (typeof one.version !== "string" || !/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$/u.test(one.version)) throw new Error(`${where}.install.version must be an exact version`);
+      if (typeof one.package !== "string" || !PACKAGE_NAME.test(one.package)) throw new Error(`${where}.install.package must be a package name`);
+      if (typeof one.version !== "string" || !EXACT_VERSION.test(one.version)) throw new Error(`${where}.install.version must be an exact version`);
       if (typeof one.bin !== "string" || one.bin.length === 0) throw new Error(`${where}.install.bin must name the executable the package ships`);
     }
     return {
@@ -146,22 +165,19 @@ async function insideRoot(root: string, candidate: string, say: SaySymbol, prote
 
 /** Like `insideRoot`, for a file that may not exist yet: its directory must, inside the root. */
 async function insideRootForWrite(rootPath: string, requested: string, protectedPath: ProtectedPath): Promise<string> {
-  if (protectedPath(requested)) throw new Error(`"${requested}" is outside this round's directory`);
+  const outside = () => new Error(`"${requested}" is outside this round's directory`);
+  if (protectedPath(requested)) throw outside();
   const root = await realpath(path.resolve(rootPath));
   const candidate = path.resolve(rootPath, requested);
   const parent = await realpath(path.dirname(candidate)).catch(() => { throw new Error(`"${requested}" is in no directory of this round`); });
   const absolute = path.join(parent, path.basename(candidate));
   const relative = path.relative(root, absolute);
-  if (!isRelativeInside(relative) || protectedPath(relative)) {
-    throw new Error(`"${requested}" is outside this round's directory`);
-  }
+  if (!isRelativeInside(relative) || protectedPath(relative)) throw outside();
   const existing = await lstat(absolute).catch(() => undefined);
   if (existing?.isSymbolicLink()) {
     const realTarget = await realpath(absolute).catch(() => undefined);
     const realRelative = realTarget ? path.relative(root, realTarget) : undefined;
-    if (!realTarget || !realRelative || !isRelativeInside(realRelative) || protectedPath(realRelative)) {
-      throw new Error(`"${requested}" is outside this round's directory`);
-    }
+    if (!realTarget || !realRelative || !isRelativeInside(realRelative) || protectedPath(realRelative)) throw outside();
     return realTarget;
   }
   return absolute;
@@ -190,12 +206,9 @@ async function resolveSpec(
 }
 
 function waitWithSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  const aborted = () => signal.reason instanceof Error
-    ? signal.reason
-    : new DOMException(signal.reason !== undefined ? String(signal.reason) : "The operation was aborted.", "AbortError");
-  if (signal.aborted) return Promise.reject(aborted());
+  if (signal.aborted) return Promise.reject(abortReason(signal));
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(aborted());
+    const onAbort = () => reject(abortReason(signal));
     signal.addEventListener("abort", onAbort, { once: true });
     work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
   });
@@ -215,9 +228,139 @@ async function initializeServer(client: LspClient, rootPath: string, initializat
       },
     },
     workspaceFolders: [{ uri: fileUri(rootPath), name: path.basename(rootPath) || "work" }],
-    ...(initializationOptions === undefined ? {} : { initializationOptions: initializationOptions }),
+    ...(initializationOptions === undefined ? {} : { initializationOptions }),
   });
   return started?.capabilities ?? {};
+}
+
+/** Translate lookup outcomes before returning either an immediate or deferred result to the SDK. */
+function translateSymbolError(error: unknown, absolute: string, signal: AbortSignal | undefined, closed: boolean, say: SaySymbol): never {
+  signal?.throwIfAborted();
+  if (closed) throw new Error(say("closed"), { cause: error });
+  if (error instanceof ActionError) {
+    if (error.code === "actions.input_invalid") throw new ActionError(error.code, say("invalidPage"), { text_key: "common.error.invalid", cause: error });
+    throw error;
+  }
+  if (error instanceof CheckCauseError && error.check_cause === "no-server") {
+    throw new Error(noSymbolServer(absolute, say), { cause: error });
+  }
+  const missing = error instanceof CheckCauseError && error.check_cause === "missing";
+  throw new Error(say(missing ? "missing" : "failed"), { cause: error });
+}
+
+/** Open or update a document on its server and evict the least-recently-used entries past `MAX_OPEN_DOCUMENTS`. */
+function syncDocument(
+  client: LspClient,
+  absolute: string,
+  text: string,
+  languageId: string,
+  texts: Map<string, string>,
+  openWith: Map<string, LspClient>,
+  closeDocument: (file: string) => void,
+): void {
+  // A restarted server has never seen the document, even when its text did not change while it was down.
+  const previous = texts.get(absolute);
+  if (previous === undefined || openWith.get(absolute) !== client) {
+    client.openDocument({ path: absolute, text, languageId });
+    openWith.set(absolute, client);
+  } else if (previous !== text) {
+    client.changeDocument({ path: absolute, text });
+  }
+  texts.delete(absolute);
+  texts.set(absolute, text);
+  for (const held of texts.keys()) {
+    if (texts.size <= MAX_OPEN_DOCUMENTS) break;
+    // The document may belong to another file type's server: close it on the client that opened it.
+    closeDocument(held);
+  }
+}
+
+async function querySymbols(
+  client: LspClient,
+  text: string,
+  absolute: string,
+  realRoot: string,
+  requested: string,
+  symbol: string | undefined,
+  page: PageRequest,
+  say: SaySymbol,
+  signal?: AbortSignal,
+): Promise<string> {
+  const reqOpts = signal ? { signal } : undefined;
+  if (symbol === undefined) {
+    const symbols = await client.request<readonly unknown[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } }, reqOpts);
+    return symbolPage(symbols ?? [], realRoot, requested, page, say);
+  }
+  const position = findSymbolPosition(text, symbol);
+  if (position === undefined) return locationPage(null, null, realRoot, requested, symbol, page, say);
+  const definitions = await client.request<readonly LocationLike[] | LocationLike | null>("textDocument/definition", {
+    textDocument: { uri: fileUri(absolute) }, position,
+  }, reqOpts);
+  const references = await client.request<readonly LocationLike[] | null>("textDocument/references", {
+    textDocument: { uri: fileUri(absolute) }, position, context: { includeDeclaration: false },
+  }, reqOpts);
+  return locationPage(definitions, references, realRoot, requested, symbol, page, say);
+}
+
+interface LocationLike {
+  readonly uri?: unknown;
+  readonly targetUri?: unknown;
+  readonly range?: { readonly start?: { readonly line?: unknown; readonly character?: unknown } };
+  readonly targetRange?: { readonly start?: { readonly line?: unknown; readonly character?: unknown } };
+  readonly targetSelectionRange?: { readonly start?: { readonly line?: unknown; readonly character?: unknown } };
+}
+
+/** Re-query the server for a continuation. If its answer changed, an old position must not silently skip entries. */
+function pageOf<T>(rows: readonly T[], root: string, query: string[], input: PageRequest) {
+  const size = pageSize(input.page_size, 50);
+  const revision = createHash("sha256").update(JSON.stringify(rows)).digest("base64url");
+  const cursor = pageCursor(["integer"], root, ["code-intelligence.symbols", ...query, revision]);
+  const start = cursor.decode(input.cursor)?.[0] ?? 0;
+  const end = Math.min(rows.length, start + size);
+  return { rows: rows.slice(start, end), remaining: rows.length - end, next_cursor: end < rows.length ? cursor.encode(end) : null };
+}
+
+function describePage(title: string, page: Page<string> & { remaining: number }): string {
+  return JSON.stringify({ title, ...page, text: [title, ...page.items].join("\n") });
+}
+
+function symbolPage(symbols: readonly unknown[], root: string, file: string, input: PageRequest, say: SaySymbol): string {
+  const names = symbols.flatMap(symbol => {
+    const one = symbol as { readonly name?: unknown; readonly range?: LocationLike["range"] } | null;
+    if (typeof one?.name !== "string") return [];
+    const line = one.range?.start?.line;
+    return [typeof line === "number" ? `${one.name}:${line + 1}` : one.name];
+  });
+  const { rows, remaining, next_cursor } = pageOf(names, root, [file], input);
+  return describePage(`${say("list")} · ${file}`, { items: rows, remaining, next_cursor });
+}
+
+async function locationPage(definitions: readonly LocationLike[] | LocationLike | null, references: readonly LocationLike[] | null,
+  root: string, file: string, symbol: string, input: PageRequest, say: SaySymbol): Promise<string> {
+  const defs: readonly LocationLike[] = Array.isArray(definitions) ? definitions : definitions ? [definitions as LocationLike] : [];
+  const entries = [...defs.map(location => ({ kind: "definition", location })), ...(references ?? []).map(location => ({ kind: "references", location }))];
+  const { rows, remaining, next_cursor } = pageOf(entries, root, [file, symbol], input);
+  const lines = await Promise.all(rows.map(async row => `${row.kind}: ${await describeLocation(row.location, root, say)}`));
+  const description = say(entries.length ? "locations" : "none");
+  return describePage(`${description} · ${symbol} · ${file}`, { items: lines, remaining, next_cursor });
+}
+
+async function describeLocation(one: LocationLike, realRoot: string, say: SaySymbol): Promise<string> {
+  const uri = typeof one.uri === "string" ? one.uri : typeof one.targetUri === "string" ? one.targetUri : "";
+  const range = one.range ?? one.targetSelectionRange ?? one.targetRange;
+  const line = typeof range?.start?.line === "number" ? range.start.line + 1 : undefined;
+  const character = typeof range?.start?.character === "number" ? range.start.character + 1 : undefined;
+  const suffix = line === undefined ? "" : `:${line}${character === undefined ? "" : `:${character}`}`;
+  if (!uri.startsWith("file://")) return `${uri || say("unknown")}${suffix}`;
+  let decoded: string;
+  try { decoded = fileURLToPath(uri); } catch {
+    try { decoded = decodeURIComponent(uri.slice("file://".length)); } catch { decoded = uri.slice("file://".length); }
+  }
+  if (!decoded || !path.isAbsolute(decoded)) return `${decoded || say("unknown")}${suffix}`;
+  const resolved = await realpath(decoded).catch(() => path.resolve(decoded));
+  const rel = path.relative(realRoot, resolved);
+  if (isRelativeInside(rel)) return `${rel.split(path.sep).join("/")}${suffix}`;
+  return `${path.basename(decoded)}${suffix} (${say("external")})`;
 }
 
 /**
@@ -245,8 +388,6 @@ export function createCodeIntelligence(input: {
   const openWith = new Map<string, LspClient>();
   const fileOperations = new Map<string, Promise<unknown>>();
   const abilities = new WeakMap<LspClient, ServerCapabilities>();
-  // A round reads a bounded number of files: handing the model an unbounded cache would hold whole trees in memory.
-  const MAX_OPEN_DOCUMENTS = 64;
   const lifetime = new AbortController();
   let closed = false;
 
@@ -294,7 +435,7 @@ export function createCodeIntelligence(input: {
     finally { if (fileOperations.get(file) === current) fileOperations.delete(file); }
   };
 
-  const clientFor = async (file: string, callSignal?: AbortSignal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly languageId: string; readonly name: string; readonly capabilities: ServerCapabilities }> => {
+  const clientFor = async (file: string, callSignal?: AbortSignal, onInstallStarted?: () => void) => {
     if (closed) throw new Error("this round has ended; code intelligence is closed");
     const found = serverFor(input.servers, file);
     if (found === undefined) {
@@ -309,86 +450,37 @@ export function createCodeIntelligence(input: {
     return { client, languageId: found.languageId, name: path.basename(resolved.command), capabilities: abilities.get(client) ?? {} };
   };
 
-  const open = async (absolute: string, callSignal?: AbortSignal, onInstallStarted?: () => void): Promise<{ readonly client: LspClient; readonly text: string }> => {
+  const open = async (absolute: string, callSignal?: AbortSignal, onInstallStarted?: () => void) => {
     // The server (or its absence) is decided first: a file type nobody configured gets the honest message, not a broken call.
     const { client, languageId } = await clientFor(absolute, callSignal, onInstallStarted);
     const text = await readFile(absolute, "utf8");
     if (text.length > MAX_TEXT_CHARS) throw new ActionError("actions.input_too_large",
       say("size", { limit: MAX_TEXT_CHARS }), { text_key: "common.error.too-large" });
-    const previous = texts.get(absolute);
-    // A restarted server has never seen the document, even when its text did not change while it was down.
-    if (previous === undefined || openWith.get(absolute) !== client) {
-      client.openDocument({ path: absolute, text, languageId });
-      openWith.set(absolute, client);
-    } else if (previous !== text) {
-      client.changeDocument({ path: absolute, text });
-    }
-    texts.delete(absolute); texts.set(absolute, text);
-    for (const held of texts.keys()) {
-      if (texts.size <= MAX_OPEN_DOCUMENTS) break;
-      // The document may belong to another file type's server: close it on the client that opened it.
-      closeDocument(held);
-    }
+    syncDocument(client, absolute, text, languageId, texts, openWith, closeDocument);
     return { client, text };
   };
 
   const symbolIndex = async (call: SymbolCall): Promise<string> => {
-    const args = call.args;
-    const requested = typeof args.path === "string" && args.path.length > 0 ? args.path : undefined;
+    const requested = typeof call.args.path === "string" && call.args.path.length > 0 ? call.args.path : undefined;
     if (requested === undefined) throw new Error(say("path"));
-    const symbol = typeof args.symbol === "string" && args.symbol.trim().length > 0 ? args.symbol.trim() : undefined;
-    if (symbol !== undefined && symbol.length > MAX_SYMBOL_CHARS) {
-      throw new Error(say("name", { limit: MAX_SYMBOL_CHARS }));
-    }
-    const realRoot = await realpath(path.resolve(input.rootPath)).catch(() => {
-      throw new Error(say("noFile"));
-    });
+    const symbol = typeof call.args.symbol === "string" && call.args.symbol.trim().length > 0 ? call.args.symbol.trim() : undefined;
+    if (symbol !== undefined && symbol.length > MAX_SYMBOL_CHARS) throw new Error(say("name", { limit: MAX_SYMBOL_CHARS }));
+    const realRoot = await realpath(path.resolve(input.rootPath)).catch(() => { throw new Error(say("noFile")); });
     if (input.protectedPath(requested)) throw new Error(say("outside"));
     const absolute = await insideRoot(realRoot, path.resolve(input.rootPath, requested), say, input.protectedPath);
-    const callSignal = call.signal;
-    const collect = call.afterDispatch;
-    const notice = collect ? installStartNotice() : undefined;
-    // Translate the actual outcome before handing either an immediate or deferred result
-    // to the SDK. A transport diagnostic or configuration value is never a tool instruction.
-    const result = withDocument(absolute, () => symbolsFor(absolute, realRoot, requested, symbol, args, callSignal, notice?.notify)).catch(error => {
+    const notice = call.afterDispatch ? installStartNotice() : undefined;
+    const result = withDocument(absolute, async () => {
       call.signal?.throwIfAborted();
-      if (closed) throw new Error(say("closed"), { cause: error });
-      if (error instanceof ActionError) {
-        if (error.code === "actions.input_invalid") throw new ActionError(error.code, say("invalidPage"), { text_key: "common.error.invalid", cause: error });
-        throw error;
-      }
-      if (error instanceof CheckCauseError && error.check_cause === "no-server") {
-        throw new Error(noSymbolServer(absolute, say), { cause: error });
-      }
-      const missing = error instanceof CheckCauseError && error.check_cause === "missing";
-      throw new Error(say(missing ? "missing" : "failed"), { cause: error });
-    });
-    if (!collect || !notice) return result;
+      const { client, text } = await open(absolute, call.signal, notice?.notify);
+      return querySymbols(client, text, absolute, realRoot, requested, symbol, call.args, say, call.signal);
+    }).catch(error => translateSymbolError(error, absolute, call.signal, closed, say));
+    if (!call.afterDispatch || !notice) return result;
     // Once npm has been dispatched, the round owns the child. The SDK can collect the lookup after the
     // dispatch receipt closes, with the same caller/round cancellation as a locally installed server.
     const immediate = await Promise.race([result, notice.started]);
     if (immediate !== undefined) return immediate;
-    collect(() => result);
+    call.afterDispatch(() => result);
     return "";
-  };
-
-  const symbolsFor = async (absolute: string, realRoot: string, requested: string, symbol: string | undefined, page: SymbolPageInput, callSignal?: AbortSignal, onInstallStarted?: () => void) => {
-    callSignal?.throwIfAborted();
-    const { client, text } = await open(absolute, callSignal, onInstallStarted);
-    const reqOpts = callSignal ? { signal: callSignal } : undefined;
-    if (symbol === undefined) {
-      const symbols = await client.request<readonly unknown[]>("textDocument/documentSymbol", { textDocument: { uri: fileUri(absolute) } }, reqOpts);
-      return symbolPage(symbols ?? [], realRoot, requested, page, say);
-    }
-    const position = findSymbolPosition(text, symbol);
-    if (position === undefined) return locationPage(null, null, realRoot, requested, symbol, page, say);
-    const definitions = await client.request<readonly LocationLike[] | LocationLike | null>("textDocument/definition", {
-      textDocument: { uri: fileUri(absolute) }, position,
-    }, reqOpts);
-    const references = await client.request<readonly LocationLike[] | null>("textDocument/references", {
-      textDocument: { uri: fileUri(absolute) }, position, context: { includeDeclaration: false },
-    }, reqOpts);
-    return locationPage(definitions, references, realRoot, requested, symbol, page, say);
   };
 
   return {

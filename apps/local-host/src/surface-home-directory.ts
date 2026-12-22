@@ -1,23 +1,28 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve } from "node:path";
-import { ActionError, type ActionSubjectContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { ActionError, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_ICON_NAMES, pluginTextOwner, t, type PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { SurfaceGroup, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { presentationOwnerHue } from "@molis-ai/molis-work-design-system";
-import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import type { RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { PLUGIN_ICON_NAMES, pluginTextOwner, t, type PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { startSurfaceRead, SurfaceActionDirectory, SurfaceComposePorts, SurfaceFallbackProof, SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
-import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
-import { hasPackage } from "./installed-release.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { runningInstallationMatches, installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease, takesOwnedId } from "./installed-stage-identity.js";
-import { installedPluginEntries } from "./plugin-installation-directory.js";
+import { hasPackage } from "./installed-release.js";
+import { installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, runningInstallationMatches, sameInstalledRelease, takesOwnedId } from "./installed-stage-identity.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions } from "./plugin-install-actions.js";
+import { installedPluginEntries } from "./installed-stage-identity.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import type { LocalProjectDatabase } from "./project-database.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { currentProjectPluginState, projectPluginPlatform } from "./project-plugin-state.js";
 import { captureRuntimeStageOwner, projectHomeRailOrder, projectHomeStageLocation, type RuntimeStageOwner } from "./project-plugin-stages.js";
 
@@ -52,8 +57,7 @@ export function objectStageLocation(stage: HomeDirectoryEntry, open: ActionSubje
 
 const projectEnable = { kind: "project_installation", action: { capability_id: pluginControlActions.enable.capability_id,
   provider_id: PLUGIN_INSTALL_PROVIDER_ID } } as const;
-/** A removed native plugin comes back through Projects' own membership write (batch 20), not through its installation. */
-const MEMBERSHIP_ENABLE = { capability_id: projectPluginActions.set.capability_id, 
+const MEMBERSHIP_ENABLE = { capability_id: projectPluginActions.set.capability_id,
   provider_id: PROJECT_WORKSPACE_PROVIDER_ID } as const;
 
 function homeMembership(ports: DirectoryPorts) {
@@ -78,7 +82,6 @@ function homeRoute(owner: RuntimeStageOwner): Route | undefined {
 function formsFor(record: PluginInstanceRecord, scope: SurfaceInstallationRef["scope"], manifest: PluginManifest | undefined,
   stage: Route | undefined) {
   return (manifest?.presentation?.overview?.start ?? []).flatMap(declaration => {
-    // The form a starting point opens is its action's own (contract-design §2.4): the overview names the action, the intake says how it starts.
     const target = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.action.scope === scope);
     const intake = target?.action.intake;
     const open = intake && "start" in intake ? intake.start?.open : undefined;
@@ -92,10 +95,6 @@ function formsFor(record: PluginInstanceRecord, scope: SurfaceInstallationRef["s
 /** The generation of a card drawn from the build's Manifest for a built-in plugin that never ran in this partition: no installation stands behind it. */
 export const UNSTARTED_GENERATION = "unstarted";
 
-/**
- * A plugin added to a partition and taken out before the partition ever ran it has no row in the partition's install table to keep (WBR-23,
- * user 2026-11-29): its 「加回」 card is drawn from its installed Manifest, switched off, as the row it would have had.
- */
 function unstartedPluginRecord(manifest: PluginManifest): PluginInstanceRecord {
   return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_uuid,
     publisher_id: manifest.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(manifest),
@@ -112,15 +111,12 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   const installedHere = installedPluginEntries(store.db);
   const entries = [
     ...installedHere.map(item => ({ ...item, scope: "project" as const })),
-    // Taken out before it ever ran here: no row to keep, so its card comes from the installed catalog's Manifest.
     ...(membership.removed.size ? catalogPlugins.filter(entry => entry.manifest && membership.removed.has(entry.manifest.plugin_uuid)
       && !installedHere.some(item => item.record.plugin_id === entry.manifest!.plugin_uuid)) : [])
       .map(entry => ({ record: unstartedPluginRecord(entry.manifest!), manifest: entry.manifest!, scope: "project" as const })),
   ];
   const rows = entries.flatMap(({ record, manifest, scope }) => {
     const id = record.plugin_id;
-    // Every installation with a package is the one package host's, preinstalled or installed by the person alike (129-6 ④a); one on an id the
-    // Host or the release owns that is not that package runs nothing and has no card (S-75).
     const packaged = hasPackage(record);
     if (takesOwnedId(record)) return [];
     const fixture = !packaged ? existingPartitionPluginHost(ports.homeDirectory)?.fixtureManifest(id) : undefined;
@@ -129,10 +125,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     if (!stage && !packaged) return [];
     const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
     const wanted = partitionReachesPlugin(id, exact, membership.shown, membership.disabled, !!fixture);
-    // SCS-11: a package switched off in this partition is still its member and can offer its exact installation for recovery.
     const switchedOffHere = packaged && record.state === "disabled" && membership.disabled.has(id);
-    // Taking a plugin out of a partition is the partition's membership (`partition_plugins`); its Home installation stays as it was (batch 109-3,
-    // WBR-23), so what is left of it here is that row while nothing of it runs in this partition, drawn as the card that adds it back.
     const removed = !wanted && !switchedOffHere && membership.removed.has(id) && (record.state === "disabled" || record.state === "installed");
     if (!wanted && !removed && !switchedOffHere) return [];
     if (exact && !exact.ui.views?.length) return [];
@@ -142,11 +135,9 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const active = activation?.status === "running" && activation.install_id === record.install_id && !!producer && runningInstallationMatches(record, producer) && !!exact;
     const release = packaged ? installed?.releaseFor(id) : undefined;
     const readable = !packaged || (!installed?.recoveryErrors.has(id) && installedStageReleaseMatches(record, release, exact));
-    const owner = active && exact && readable
-      ? captureRuntimeStageOwner(platform, scope, { manifest: exact }) : undefined;
+    const owner = active && exact && readable ? captureRuntimeStageOwner(platform, scope, { manifest: exact }) : undefined;
     const route = owner && sameInstalledRelease(owner.installation, record) ? homeRoute(owner) : undefined;
     const forms = formsFor(record, scope, exact, route);
-    // The member revision read in this same Catalog sample goes into the card and back, unchanged, to the setter.
     const enable = removed ? { kind: "project_membership" as const, action: MEMBERSHIP_ENABLE, expected_revision: membership.revision }
       : record.state !== "disabled" || !packaged ? undefined
         : installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
@@ -158,43 +149,130 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
       ? { plugin_id: id, ...projectDirectoryWords(exact) }
       : { plugin_id: id, name: stage?.manifest.name ?? t.text("workbench.immersive-shell.plugin"), ui: { views: [] } };
     const words = pluginTextOwner(exact ?? stage?.manifest ?? { plugin_uuid: id });
-    return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words,
-      forms, enable, unavailable }];
+    return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots, words, forms, enable, unavailable }];
   });
   const ordered = projectHomeRailOrder(rows.map(row => row.directory));
   return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable }) => {
     const rawIcon = entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon ?? entry.ui.icon;
     return {
-    record, installation, route, display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: typeof rawIcon === "string" ? PLUGIN_ICON_NAMES.find(icon => icon === rawIcon) : undefined },
-    plugin: { plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,
-      revision: JSON.stringify([installation, record.execution]), state: record.state, presentation, slots,
-      home: { order: ordered.get(entry.plugin_id) ?? ordered.size, installation_generation: installation.installation_generation,
-        manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
-        ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(unavailable ? { unavailable: true } : {}) } },
+      record, installation, route,
+      display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: typeof rawIcon === "string" ? PLUGIN_ICON_NAMES.find(icon => icon === rawIcon) : undefined },
+      plugin: {
+        plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,
+        revision: JSON.stringify([installation, record.execution]), state: record.state, presentation, slots,
+        home: {
+          order: ordered.get(entry.plugin_id) ?? ordered.size, installation_generation: installation.installation_generation,
+          manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
+          ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(unavailable ? { unavailable: true } : {}),
+        },
+      },
     };
   });
 }
 
 const facts = (entries: readonly HomeDirectoryEntry[]) => JSON.stringify(entries.map(({ plugin, route }) =>
-  [plugin.plugin_id, plugin.scope, plugin.install_id, plugin.revision, plugin.state, plugin.home, route?.shell, route?.surface,
-    route?.owner.producer]));
+  [plugin.plugin_id, plugin.scope, plugin.install_id, plugin.revision, plugin.state, plugin.home, route?.shell, route?.surface, route?.owner.producer]));
 
 export function surfaceHomeDirectory(ports: DirectoryPorts) {
   const entries = sample(ports), original = facts(entries);
-  // A Home read asks this at every step; the catalog only changes from another request, in a turn of its own (`currentTurn`), so within
-  // a turn it is sampled once.
   let sampledIn: object | undefined, sampledGeneration = -1;
-  return { partition: ports.reference.project_id, entries, plugins: entries.map(entry => entry.plugin), assertProjectCurrent() {
-    // Revalidates this project's path and recycling state even after a command changes its own installation.
-    homeMembership(ports);
-  }, isShownMember(member: string) {
-    return homeMembership(ports).shown.has(member);
-  }, assertCurrent() {
-    const turn = currentTurn(), generation = currentReadCheckGeneration();
-    if (!ports.store.db.open || (sampledIn !== turn || sampledGeneration !== generation) && facts(sample(ports)) !== original)
-      throw new ActionError("actions.provider_changed", "Home plugin directory changed", { text_key: "workbench.surfaces.error.home-changed" });
-    sampledIn = turn;
-    sampledGeneration = generation;
-    for (const { route } of entries) route?.owner.assertCurrent();
-  } };
+  return {
+    partition: ports.reference.project_id, entries, plugins: entries.map(entry => entry.plugin),
+    assertProjectCurrent() { homeMembership(ports); },
+    isShownMember(member: string) { return homeMembership(ports).shown.has(member); },
+    assertCurrent() {
+      const turn = currentTurn(), generation = currentReadCheckGeneration();
+      if (!ports.store.db.open || (sampledIn !== turn || sampledGeneration !== generation) && facts(sample(ports)) !== original)
+        throw new ActionError("actions.provider_changed", "Home plugin directory changed", { text_key: "workbench.surfaces.error.home-changed" });
+      sampledIn = turn;
+      sampledGeneration = generation;
+      for (const { route } of entries) route?.owner.assertCurrent();
+    },
+  };
+}
+
+type SurfaceSample = {
+  store: LocalProjectDatabase;
+  position: SurfaceSlot["kind"];
+  pending: boolean;
+  catalog: ReturnType<typeof surfaceHomeDirectory>;
+  catalogRetained?: true;
+  deadline?: ReturnType<typeof startSurfaceRead>;
+  readonly views: Set<ActionView>;
+  readonly fallbacks: Map<string, SurfaceFallbackProof>;
+  currentSubjects?: ReadonlySet<string>;
+  actionsCurrent?: () => void;
+  directory?: RetainedActionDirectory;
+  attention?: readonly AttentionSurfaceEntry[];
+  rules?: { forms: readonly FormKind[]; pin: boolean };
+  discussion?: SurfaceComposePorts["discussion"];
+  request?: { signal: AbortSignal; assertCurrent(): void };
+};
+
+const reading = new AsyncLocalStorage<SurfaceSample>();
+
+/** The protected entry receives the original sample, not a later lookup by returned action or installation ids. */
+export async function withSurfaceSample<Result>(store: LocalProjectDatabase, position: SurfaceSample["position"],
+  catalog: SurfaceSample["catalog"], deadline: SurfaceSample["deadline"], compose: () => Promise<Result>,
+  discussionViews?: NonNullable<SurfaceComposePorts["discussion"]>["views"], request?: SurfaceSample["request"]) {
+  let discussionGroups: readonly SurfaceGroup[] | undefined;
+  let discussionReasons: readonly (OwnedTextRef | undefined)[] | undefined;
+  const sampleState: SurfaceSample = {
+    store, position, catalog, deadline, request, pending: true, views: new Set(), fallbacks: new Map(),
+    ...(discussionViews ? { discussion: { views: discussionViews, keep(groups, reasons) { discussionGroups = groups; discussionReasons = reasons; } } } : {}),
+  };
+  try {
+    const description = await reading.run(sampleState, compose);
+    const { catalog: retainedCatalog, actionsCurrent, views } = sampleState;
+    if (!sampleState.catalogRetained) throw new ActionError("actions.unavailable", "Presentation plugin directory missing", { text_key: "common.error.unavailable" });
+    const assertCurrent = () => { sampleState.actionsCurrent?.(); retainedCatalog.assertCurrent(); };
+    assertCurrent();
+    return {
+      description, catalog: retainedCatalog, assertCurrent, actionsCurrent, views, deadline, discussionGroups, attention: sampleState.attention,
+      position: sampleState.rules && { kind: position, ...sampleState.rules, ...(discussionReasons ? { reasons: discussionReasons } : {}) },
+      directory: sampleState.directory?.views ?? [], fallbacks: sampleState.fallbacks, currentSubjects: sampleState.currentSubjects,
+      retainGuard() {
+        const active = sampleState.actionsCurrent;
+        return () => { active?.(); retainedCatalog.assertCurrent(); };
+      },
+      pin(selected: readonly ActionView[]) {
+        if (!sampleState.directory) throw new ActionError("actions.unavailable", "Presentation action directory missing", { text_key: "common.error.unavailable" });
+        const current = sampleState.directory.pin(selected);
+        current();
+        return current;
+      },
+      retain(selected: readonly ActionView[]) {
+        if (!sampleState.directory) throw new ActionError("actions.unavailable", "Presentation action directory missing", { text_key: "common.error.unavailable" });
+        sampleState.actionsCurrent = sampleState.directory.retain(selected);
+        for (const view of selected) views.add(view);
+        assertCurrent();
+      },
+    };
+  } finally { sampleState.pending = false; }
+}
+
+/** A trusted slot correction uses the same single-contribution catalog as its rendering. */
+export function withSlotCorrectionCatalog<Result>(store: LocalProjectDatabase, catalog: SurfaceSample["catalog"], correct: () => Promise<Result>) {
+  return reading.run({ store, position: "plugin-slot", pending: true, catalog, views: new Set(), fallbacks: new Map() }, correct);
+}
+
+export function surfaceSampleFor(store: LocalProjectDatabase, position: SurfaceSample["position"]) {
+  const sampleState = reading.getStore();
+  if (!sampleState?.pending || sampleState.store !== store || sampleState.position !== position) return undefined;
+  sampleState.pending = false;
+  return sampleState;
+}
+
+export function retainSurfaceDirectory(directory: RetainedActionDirectory, sampleState: SurfaceSample | undefined): SurfaceActionDirectory {
+  if (!sampleState) return directory;
+  sampleState.directory = directory;
+  return {
+    views: directory.views,
+    retain(views) {
+      const guard = directory.retain(views);
+      sampleState.actionsCurrent = guard;
+      for (const view of views) sampleState.views.add(view);
+      return guard;
+    },
+  };
 }

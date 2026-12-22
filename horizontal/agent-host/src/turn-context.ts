@@ -4,7 +4,7 @@ import type { ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/a
 import type { AgentFrozenCharacter, AgentRuntimeAdapter, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { pageInOrder } from "@molis-ai/molis-work-plugin-sdk";
-import { conversationLines, type ConversationLine } from "./conversation-text.js";
+import { conversationLines, type ConversationLine } from "./material-instructions.js";
 import { AGENT_PICK_LIMITS, deliveredPick, pickId, type AgentPickText } from "./start-materials.js";
 
 const CONVERSATION_PAGE = 50, MATERIAL_PAGE = 20;

@@ -25,34 +25,28 @@ export function getActionSceneBinding(db: DatabaseSync, sceneId: string, project
 
 /**
  * Turning a scene's rule on or off is a local save, so the last one wins (Decision 88 / D6): no revision is compared. Whether an effective
- * rule may be saved incomplete is the rule's own save (#129, `authoring-actions.ts`), not this binding.
+ * rule may be saved incomplete is the rule's own save (#129, `actions.ts`), not this binding.
  */
 export function setActionSceneBinding(db: DatabaseSync, projectId: string, binding: ActionSceneBinding): ActionSceneBinding {
   const reference: ActionSceneBinding = { binding_id: binding.binding_id, scene_id: binding.scene_id, scene_version: binding.scene_version,
-    project_id: binding.project_id, function: { capability_id: binding.function.capability_id, 
+    project_id: binding.project_id, function: { capability_id: binding.function.capability_id,
       ...(binding.function.provider_id ? { provider_id: binding.function.provider_id } : {}) },
     enabled: binding.enabled, title: binding.title, ...(binding.href ? { href: binding.href } : {}) };
   const revision = crypto.randomUUID();
   const at = new Date().toISOString();
-  const json = JSON.stringify(reference);
   db.prepare(`INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at)
     VALUES (?, ?, ?, ?, ?) ON CONFLICT(scene_id, project_id) DO UPDATE SET
     action_binding_json=excluded.action_binding_json, binding_revision=excluded.binding_revision, updated_at=excluded.updated_at`)
-    .run(binding.scene_id, projectId, json, revision, at);
+    .run(binding.scene_id, projectId, JSON.stringify(reference), revision, at);
   return { ...reference, revision };
 }
 
 export function recordJudgment(db: DatabaseSync, input: RecordJudgmentInput): JudgmentRecord {
   const record: JudgmentRecord = {
-    judgment_id: crypto.randomUUID(),
-    function_key: input.function_key,
+    judgment_id: crypto.randomUUID(), function_key: input.function_key,
     // The rule's content as it stood when it judged; a judgment action that is not a rule here has none.
-    function_config_hash: input.function_config_hash ?? null,
-    subject: input.subject,
-    scene_id: input.scene_id,
-    outcome: input.outcome,
-    suggested_behavior_ids: [...input.suggested_behavior_ids],
-    error_code: input.error_code,
+    function_config_hash: input.function_config_hash ?? null, subject: input.subject, scene_id: input.scene_id,
+    outcome: input.outcome, suggested_behavior_ids: [...input.suggested_behavior_ids], error_code: input.error_code,
     created_at: new Date().toISOString(),
     ...(input.scene_provenance ? { scene_provenance: input.scene_provenance } : {}),
     ...(input.recommended_actions?.length ? { recommended_actions: input.recommended_actions } : {}),
@@ -62,30 +56,15 @@ export function recordJudgment(db: DatabaseSync, input: RecordJudgmentInput): Ju
       judgment_id, function_key, function_config_hash, subject_kind, subject_id, project_id,
       scene_id, outcome, suggested_json, error_code, created_at, scene_provenance_json, recommended_actions_json, install_id
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    record.judgment_id,
-    record.function_key,
-    record.function_config_hash,
-    record.subject.kind,
-    record.subject.id,
-    record.subject.project_id ?? "",
-    record.scene_id,
-    record.outcome,
-    JSON.stringify(record.suggested_behavior_ids),
-    record.error_code,
-    record.created_at,
-    record.scene_provenance ? JSON.stringify(record.scene_provenance) : null,
-    record.recommended_actions ? JSON.stringify(record.recommended_actions) : null,
-    input.install_id ?? null,
-  );
+  `).run(record.judgment_id, record.function_key, record.function_config_hash, record.subject.kind, record.subject.id,
+    record.subject.project_id ?? "", record.scene_id, record.outcome, JSON.stringify(record.suggested_behavior_ids),
+    record.error_code, record.created_at, record.scene_provenance ? JSON.stringify(record.scene_provenance) : null,
+    record.recommended_actions ? JSON.stringify(record.recommended_actions) : null, input.install_id ?? null);
   return record;
 }
 
 export function listJudgments(db: DatabaseSync): JudgmentRecord[] {
-  const rows = db.prepare(
-    "SELECT * FROM function_judgments ORDER BY created_at DESC, rowid DESC",
-  ).all() as Record<string, unknown>[];
-  return rows.map(mapJudgment);
+  return (db.prepare("SELECT * FROM function_judgments ORDER BY created_at DESC, rowid DESC").all() as Record<string, unknown>[]).map(mapJudgment);
 }
 
 /**
@@ -104,19 +83,10 @@ export function latestSceneJudgments(db: DatabaseSync, projectId: string, sceneI
 
 export function latestJudgment(db: DatabaseSync, kind: JudgmentSubject["kind"], id: string, projectId?: string, sceneId?: string | null): JudgmentRecord | null {
   const board = projectId ?? "";
-  const row = sceneId
-    ? db.prepare(`
-        SELECT * FROM function_judgments
-        WHERE subject_kind = ? AND subject_id = ? AND (? = '' OR project_id = ?) AND scene_id = ?
-        ORDER BY created_at DESC, rowid DESC
-        LIMIT 1
-      `).get(kind, id, board, board, sceneId) as Record<string, unknown> | undefined
-    : db.prepare(`
-        SELECT * FROM function_judgments
-        WHERE subject_kind = ? AND subject_id = ? AND (? = '' OR project_id = ?)
-        ORDER BY created_at DESC, rowid DESC
-        LIMIT 1
-      `).get(kind, id, board, board) as Record<string, unknown> | undefined;
+  const sql = `SELECT * FROM function_judgments
+    WHERE subject_kind = ? AND subject_id = ? AND (? = '' OR project_id = ?)${sceneId ? " AND scene_id = ?" : ""}
+    ORDER BY created_at DESC, rowid DESC LIMIT 1`;
+  const row = db.prepare(sql).get(...(sceneId ? [kind, id, board, board, sceneId] : [kind, id, board, board])) as Record<string, unknown> | undefined;
   return row ? mapJudgment(row) : null;
 }
 
@@ -125,19 +95,13 @@ function mapJudgment(row: Record<string, unknown>): JudgmentRecord {
   try {
     const parsed = JSON.parse(String(row.suggested_json ?? "[]")) as unknown;
     if (Array.isArray(parsed)) suggested = parsed.filter((item): item is string => typeof item === "string");
-  } catch {
-    suggested = [];
-  }
+  } catch { suggested = []; }
   const projectId = String(row.project_id ?? "");
   return {
-    judgment_id: String(row.judgment_id ?? ""),
-    function_key: String(row.function_key ?? ""),
+    judgment_id: String(row.judgment_id ?? ""), function_key: String(row.function_key ?? ""),
     function_config_hash: typeof row.function_config_hash === "string" ? row.function_config_hash : null,
-    subject: {
-      kind: String(row.subject_kind ?? "mcp_invoke") as JudgmentSubject["kind"],
-      id: String(row.subject_id ?? ""),
-      ...(projectId ? { project_id: projectId } : {}),
-    },
+    subject: { kind: String(row.subject_kind ?? "mcp_invoke") as JudgmentSubject["kind"], id: String(row.subject_id ?? ""),
+      ...(projectId ? { project_id: projectId } : {}) },
     scene_id: row.scene_id == null || row.scene_id === "" ? null : String(row.scene_id),
     outcome: row.outcome === "needs_review" ? "needs_review" : "ok",
     suggested_behavior_ids: suggested,

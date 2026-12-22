@@ -28,9 +28,9 @@ import { actionPermission, AssistantStore, charactersProvider, connectorAccountA
 import { openCharacters } from "./fixtures/characters-store.js";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
-import { notePageCommand } from "../apps/local-host/dist/plugin-page-commands.js";
+import { notePageCommand } from "../apps/local-host/dist/plugin-callers.js";
 import { openFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
-import { resolveMcpActionContext } from "../apps/local-host/dist/mcp-client-calls.js";
+import { resolveMcpActionContext } from "../apps/local-host/dist/mcp-action-client.js";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",

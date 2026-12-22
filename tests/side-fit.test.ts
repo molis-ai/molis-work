@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { foldForRoom, sideMax, sideWidth, SIDE_BLOCK_MIN, SIDE_GAP, SIDE_HEAD, SIDE_MIN } from "../apps/workbench/src/browser/shell/side-fit.js";
+import { foldForRoom, sideMax, sideWidth, SIDE_BLOCK_MIN, SIDE_GAP, SIDE_HEAD, SIDE_MIN } from "../apps/workbench/src/browser/shell/pane-messages.js";
 
 const block = (id: string, folded = false) => ({ id, folded });
 

@@ -1,6 +1,9 @@
-import type { ActionSubject } from "./action-subject.js";
+import type { ActionSubject } from "./action-types-meta.js";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshPolicy } from "./refresh.js";
 import type { UiTransferHint } from "./ui-transfer.js";
+
+/** Kept on this path for the shell and Host; the recognizer itself lives with the contribution points in `refresh.ts`. */
+export { isInvalidateTopic } from "./refresh.js";
 
 /**
  * Platform state a shell page shows: the Home's appearance, the sync status, connection authorizations (a login a page is
@@ -52,9 +55,6 @@ export function mergeInvalidateTargets(first: InvalidateTarget, next: Invalidate
     : undefined;
   return { topics, ...(subjects ? { subjects } : {}), ...(first.revision !== undefined && first.revision === next.revision ? { revision: first.revision } : {}) };
 }
-
-/** Kept on this path for the shell and Host; the recognizer itself lives with the contribution points in `refresh.ts`. */
-export { isInvalidateTopic } from "./refresh.js";
 
 /** Trusted shell metadata returned with a page grant. The echo identifier cannot authorize a request. */
 export interface PageRefreshScope {

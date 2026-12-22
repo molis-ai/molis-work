@@ -6,14 +6,13 @@ import {personalSyncFixture} from './fixtures/personal-sync-coordinator.js';
 import { runtimePersonalSync, syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import {openFormStore,openDatasetStore,openPptStore,openLingguangStore,openWorkflowsStore,openJellyStore,openTodoStore} from './fixtures/plugin-sync-stores.js';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {ATTENTION_OVERVIEW_SOURCE, LocalProjectDatabase, homeAgentDefinitions, partitionPluginScope, personalConfigRegistrations, pluginSyncDatabaseDeclaration} from '@molis-ai/molis-work-app-local-host';
+import {ATTENTION_OVERVIEW_SOURCE, AttentionDispositions, LocalProjectDatabase, attentionContentDigest, homeAgentDefinitions, partitionPluginScope, personalConfigRegistrations, pluginSyncDatabaseDeclaration} from '@molis-ai/molis-work-app-local-host';
 import { APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions, type UiAppearanceSelection } from '@molis-ai/molis-work-contracts/platform/ui';
 import { bindActionClient, type ActionCallContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { createAppearanceOwner } from '@molis-ai/molis-work-service-appearance';
-import { AdoptionStore } from '@molis-ai/molis-work-service-blueprints';
+import { createBlueprintsService } from '@molis-ai/molis-work-service-blueprints';
 import { createFunctionsService } from '@molis-ai/molis-work-module-judgment-rules';
-import { AttentionDispositions, attentionContentDigest } from '@molis-ai/molis-work-module-attention-resumption';
 import { createHomeLayouts, createSurfaceCorrections } from '@molis-ai/molis-work-service-surfaces';
 import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprints';
 import { ASSISTANT_PLUGIN_ID } from '@molis-ai/molis-work-contracts/services/assistant';
@@ -168,7 +167,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
   });
   const definitions = homeAgentDefinitions(source.home);
   definitions.prompts.save(promptKey, personalPrompt, allowedEditor(owner));
-  const blueprints = new AdoptionStore(source.home);
+  const blueprints = createBlueprintsService(source.home);
   const scope = { actor_id: owner, project_id: null };
   const draft = blueprints.saveDraft(scope, { blueprint: configBlueprint, expected_revision: null }, 'en').draft;
   assert.equal(draft.source.kind, 'draft');
@@ -190,7 +189,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
       const prompt = homeAgentDefinitions(side.home).prompts.view(promptKey);
       const present = decisions.getByKey(rule.function_key);
       let blueprint = null;
-      try { blueprint = new AdoptionStore(side.home).draft(scope, draftId).blueprint.title; }
+      try { blueprint = createBlueprintsService(side.home).readDraft(scope, draftId).blueprint.title; }
       catch (error) { assert.equal((error as { code?: string }).code, 'actions.missing'); }
       return [selected.selection, surfaces, prompt.user ? prompt.body : null, blueprint, present?.name ?? null, attention];
     } finally { skin.close(); decisions.close(); }

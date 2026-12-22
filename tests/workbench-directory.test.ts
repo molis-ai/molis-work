@@ -13,7 +13,7 @@ import { directoryList, inspectActionDeclarations } from "@molis-ai/molis-work-p
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { attachmentFilesByOwner } from "../apps/local-host/dist/material-attachments.js";
-import { handleWorkbenchDirectoryHttp } from "../apps/local-host/dist/workbench-directory-http.js";
+import { handleWorkbenchDirectoryHttp } from "../apps/local-host/dist/web-project-platform-routes.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codeBundle, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -238,7 +238,7 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
       close() {}
     },
   });
-  const navMod = browserModule("shell/immersive-navigation", winGlobals);
+  const navMod = browserModule("shell/bar-menus", winGlobals);
 
   let dirHandle!: { refresh(again?: boolean): void };
   const nav = navMod.createImmersiveNavigation({

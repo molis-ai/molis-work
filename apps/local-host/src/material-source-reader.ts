@@ -7,11 +7,10 @@ import type { SiteResponse } from "@molis-ai/molis-work-contracts/platform/plugi
 import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 import { isLocalOnlyHostname, isLoopbackHostname, isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolveSystemAddressRecords } from "@molis-ai/molis-work-service-agent-host";
-import { isHostEndpointPort } from "@molis-ai/molis-work-host-base";
+import { isHostEndpointPort, readEncodedBody } from "@molis-ai/molis-work-host-base";
 import { pinnedHttpOptions } from "./pinned-http.js";
 import { isPublicAddress, isProxyPlaceholderAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { Readable } from "node:stream";
-import { readEncodedBody } from "@molis-ai/molis-work-host-base";
 
 /** Public sources only, by the platform's one table (S-10). Every redirect is resolved again and pinned to its validated IP. */
 export function isMaterialPublicAddress(address: string): boolean {

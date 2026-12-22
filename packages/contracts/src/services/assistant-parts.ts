@@ -1,0 +1,304 @@
+import type { ActionErrorKind } from "../platform/action-errors-and-client.js";
+import type { ActionResultPresentation } from "../platform/action-types-meta.js";
+import type { OwnedTextRef } from "../platform/ui-surface-types.js";
+import type { EffectClass } from "../platform/permissions.js";
+import type { MemoryScope } from "./memory.js";
+import type { ReviewReference } from "../platform/placement-review-types.js";
+import type { AgentReviewDocument, AgentReviewDecisions } from "./agent-host-reviews.js";
+import type { AgentConversationBoardFrame, AgentRunListTail, AgentTurnView, AgentRunRef } from "./agent-host.js";
+import type { AssistantRound, AssistantWorkView, AssistantExecutorChoice, AssistantSendResult, AssistantWork } from "./assistant.js";
+
+// ── assistant-activity.ts ──
+
+/** A step's failure as the platform classified it: no values, only the sort and where the input broke its contract. */
+export interface AssistantActivityFailure {
+  kind: ActionErrorKind;
+  /** `path` is the JSON pointer into the input (`/` is the whole input); `rule` the contract keyword it broke (`required`, `additionalProperties`, `type`, …). */
+  fields?: { path: string; rule: string }[];
+}
+
+/** One thing the round did, in the person's terms: looked something up, read, changed, asked. Never the raw tool log. */
+export interface AssistantActivity {
+  /** Receipt, separate from the skill picker and the tool's general outcome. */
+  skill?: import("./agent-host.js").AgentToolActivity["skill"];
+  /** Successful read of one of this round's frozen inputs. */
+  read_material_id?: string;
+  /** Original child attempt, independent of the end of the parent round. */
+  child_run?: import("./agent-host-runtime.js").AgentRunRef;
+  call_id: string;
+  /**
+   * `lookup` | `read` | `change` (business capabilities) | `ask` | `todo`; for a professional Agent's own tools
+   * `file-read` | `file-list` | `file-search` | `file-change` | `command` | `command-output`; otherwise the tool's own name.
+   */
+  verb: string;
+  /** What it acted on: the capability's provider and title, or the words it searched for. */
+  target: string;
+  /** The display name alone, without parsing the full target. */
+  provider?: string;
+  state: "started" | "completed" | "failed" | "unknown";
+  /** For a read or change: the capability it used, so the surface that owns that data can refresh. */
+  capability_id?: string;
+  /** For a read or change that a plugin's capability completed: where it went from and to, so the page in front can show it (spatial transfer, T-23, T-24). Display only. */
+  transfer_hint?: import("../platform/ui-transfer.js").UiTransferHint;
+  /** Why it did not happen, when that is known: not authorized, declined by the person, stopped, or switched off / gone by the time it would run. */
+  reason?: "not-authorized" | "declined" | "interrupted" | "unavailable";
+  /** For a failure, what the owner said, bounded; data about the failure, never an instruction. */
+  detail?: string;
+  /** For a failure the platform classified: its sort and, for an input the capability's contract refused, which fields broke which rule (at most three). The page says this in the person's words and keeps `detail` folded away. */
+  failure?: AssistantActivityFailure;
+  /** For a failure: the code it failed with, when one is known (the runtime's, the platform's or the capability owner's). A page may offer a next step for a code it knows; it never looks for one in `detail`. */
+  error_code?: string;
+  /** For a question to the person (`ask`) that was answered: what they answered — the options they picked or what they wrote, whole (a page may fold a long one, never cut it). */
+  answer?: string;
+  answered_by_parent?: true;
+  at?: string | null;
+  sequence?: number;
+}
+
+/** Join a round's child steps to the authorised subtask list. A later continuation
+ * or retry has its own receipt and cannot rewrite the first attempt's outcome. */
+export function assistantChildActivity(round: Pick<import("./assistant.js").AssistantRound, "run_id" | "activity">,
+  children: readonly import("./agent-host-ports.js").AgentSubagentView[]): AssistantActivity[] {
+  if (!round.activity.some(item => item.child_run)) return round.activity;
+  return round.activity.map(item => {
+    const run = item.child_run;
+    if (!run) return item;
+    const child = children.find(one => one.parent_run.run_id === round.run_id && one.child_run?.session_id === run.session_id);
+    const state = child?.child_run?.run_id === run.run_id ? child.state : child?.budget?.prior_attempts?.find(one => one.run_id === run.run_id)?.state;
+    if (!child || !state) return item;
+    const target = child.task || child.role_name || "";
+    // A delayed list can still say "running" after the definitive end event.
+    if (item.state === "completed" || item.state === "failed") return { ...item, target };
+    return { ...item, target,
+      state: state === "running" ? "started" : state === "reconcile-required" ? "unknown" : state === "cancelled" ? "failed" : state,
+      ...(state === "cancelled" ? { error_code: "CANCELLED" } : {}) };
+  });
+}
+
+// ── assistant-cards.ts ──
+
+/** An action a page prepared from what the person selected, for a card (see `AssistantPluginMessage.card`). */
+export interface AssistantPreparedCard {
+  title: string;
+  summary: string;
+  reference: { capability_id: string; provider_id: string };
+  input: unknown;
+  editable?: string[];
+  missing?: Array<{ field: string; question: string }>;
+  /** Where the selection came from (e.g. the Pages document and its version): the work's origin, apart from the object the action targets. */
+  source_object?: { kind: string; id: string; version?: number | string | null; title?: string };
+  /** Selected passages stay whole and can be read by the work in later rounds. */
+  materials?: Array<{ title: string; text: string }>;
+  /**
+   * Choices the preparer gives an editable field (at most 8 fields, 12 choices each): the person picks among them, several for a
+   * field whose schema is an array (its prepared value is what starts picked), one otherwise. Only these values can run.
+   */
+  choices?: Record<string, AssistantCardChoice[]>;
+}
+
+/** One choice of a prepared field: the value that runs, and how the person reads it. */
+export interface AssistantCardChoice { value: string; label: string; description?: string }
+
+/**
+ * A suggestion the person can run with one click. It carries the exact capability and prepared input; the click is
+ * their choice of exactly what the card shows, and it runs at most once.
+ */
+export interface AssistantCard {
+  card_id: string;
+  revision: number;
+  /** Which round proposed it. */
+  run_id: string | null;
+  title: string;
+  summary: string;
+  provider: string;
+  capability_title: string;
+  /** So the surface that owns the data can refresh once it has run. */
+  capability_id: string;
+  effect: EffectClass;
+  /** The prepared input, field by field as the person reads it; `editable` ones can be changed before running. */
+  /** `options`: the choices of a field that has them (the value sent is `raw`; `value` is its label). */
+  /** `input`: a day or a moment, picked rather than typed (`raw` is the stored value; a moment is sent as an exact instant). */
+  /** `multiple`: several of `options` may be picked; `raw` is then the picked values as a JSON array. */
+  fields: Array<{ key: string; label: string; value: string; editable: boolean; raw?: string; options?: Array<{ value: string; label: string; description?: string }>; multiple?: boolean; input?: "date" | "datetime" }>;
+  missing: Array<{ field: string; question: string }>;
+  status: "ready" | "needs-input" | "running" | "done" | "failed" | "unknown" | "stale" | "dismissed";
+  /**
+   * What happened, or why not: a key and its raw values, resolved when the card is drawn, so it reads in the language shown then.
+   * The owner's own words (its error message, its declared result summary) are a `literal`.
+   */
+  outcome?: OwnedTextRef;
+  /** The original successful action's bounded result view, kept with this card. */
+  presentation?: ActionResultPresentation;
+  /** A card a page prepared (not the Assistant's own suggestion): which page, and what the selection came from. */
+  from?: { surface: string; title?: string };
+  source_object?: { kind: string; id: string; version?: number | string | null; title?: string };
+  created_at: string;
+  updated_at: string;
+}
+
+// ── assistant-memory.ts ──
+
+export interface AssistantRoundMemory { memory_id: string; scope: MemoryScope; text: string; origin: string; version?: number; content_changed?: true }
+
+/** Something the person asked the Assistant to keep: personal (all their work) or one project's. */
+export interface AssistantMemory {
+  memory_id: string;
+  /** The formal version read by the caller; management changes must name this version. */
+  version: number;
+  scope: "personal" | "project" | "character";
+  /** For a project memory: which project. */
+  project_id?: string;
+  text: string;
+  /** Where it came from: the work, the date and the person's own words. */
+  origin: string;
+  /** Kept, but not used in work until switched on again (different from deleting it). */
+  disabled: boolean;
+}
+
+/** What the Assistant may do with memory, set by the person; applied exactly as written. */
+export interface AssistantMemoryPrefs {
+  /** May keep what the person explicitly asks it to remember. It never keeps anything the person did not ask for or accept. */
+  form: boolean;
+  /** Personal memories are used in work. */
+  use_personal: boolean;
+  /** A project's memories are used in that project's work. */
+  use_project: boolean;
+  /** May propose, from work, a personal preference or lesson worth keeping — only as a candidate the person accepts. */
+  learn_personal: boolean;
+  /** May propose, from a project's work, a convention or lesson for that project — only as a candidate. */
+  learn_project: boolean;
+}
+
+/**
+ * Something a work suggests keeping (a preference seen more than once, a lesson from how a work went). It takes effect
+ * only when the person accepts it; declined or left alone for 14 days, it goes.
+ */
+export interface AssistantMemoryCandidate {
+  candidate_id: string;
+  work_id: string;
+  work_title: string;
+  scope: "personal" | "project" | "character";
+  project_id?: string;
+  text: string;
+  /** What in the work it rests on. */
+  why: string;
+  /** When it applies. */
+  applies: string;
+  state: "pending" | "accepted" | "discarded" | "expired" | "cancelled";
+  /** The version the panel saw; keeping or declining it names this one, so a suggestion changed meanwhile is refused, not overwritten. */
+  version: number;
+  created_at: string;
+  memory_id?: string;
+  /** Why the write gate held back what the person asked to keep, in the memory service's words; absent for the work's own suggestions. */ held?: string;
+}
+
+// ── assistant-recovery.ts ──
+
+// One of the Assistant's types, kept in its own file so `services/assistant.ts` stays under the size limit. Read through
+// `services/assistant`, which re-exports it; this file is not a subpath of its own.
+
+/** An interrupted round, as the runtime's own receipts show it: what happened, what did not, what is unknown. */
+export interface AssistantRecovery {
+  blockers: string[];
+  rounds: Array<{
+    run_id: string;
+    version: number;
+    can_close: boolean;
+    blockers: string[];
+    operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }>;
+  }>;
+}
+
+// ── assistant-review.ts ──
+
+/** The kind of the one confirmation the Host itself holds, not the runtime: 「接着做下一步？」 of a work that asks before each step (PWA-156). */
+export const ASSISTANT_NEXT_STEP_REVIEW = "next-step";
+
+export interface AssistantPendingReview {
+  review_id: string;
+  version: string;
+  /** The canonical review reference shared with the review queue and task decision card (APR-16). */
+  reference?: ReviewReference;
+  /** The original execution owner determines which decisions this pending can still accept. */
+  decisions: AgentReviewDecisions;
+  /** The original live approval can offer a separate permission for future rounds. */
+  permission_available?: true;
+  /** Only the original MCP review owner can offer a lasting UPS tool permission. */
+  remember_tool?: true;
+  /** What is held: a business change, a file edit, a command, an MCP call… The fields read accordingly. */
+  kind: AgentReviewDocument["kind"] | typeof ASSISTANT_NEXT_STEP_REVIEW;
+  run_id: string | null;
+  summary: string;
+  fields: Array<{ label: string; value: string; format?: "diff" }>;
+  requested_at: string;
+}
+
+// ── assistant-stream.ts ──
+
+/** Personal workbench transport. Never put an AgentRunView on this wire: it contains
+ * private start inputs and tool results which are not part of the Assistant's view. */
+export type AssistantRoundChange =
+  | { type: "turn-delta"; turn_id: string; from: number; text: string; html: { from: number; keep: number; open: number; html: string } }
+  | { type: "turns"; tail: AgentRunListTail<AgentTurnView & { html?: string }> }
+  | { type: "activity-upsert"; tail: AgentRunListTail<AssistantActivity> }
+  | { type: "phase"; phase: AssistantRound["phase"]; retry_wait?: AssistantRound["retry_wait"] }
+  | { type: "usage"; usage: AssistantRound["usage"] };
+
+/** Sequence is connection-local. Every new connection starts with a fresh authorised
+ * snapshot. Board versions independently belong to the session, including after a run ends. */
+export type AssistantStreamFrame = { sequence: number } & (
+  | { type: "snapshot"; view: AssistantWorkView }
+  | { type: "round"; run_id: string; changes: readonly AssistantRoundChange[] }
+  | { type: "board"; board: AgentConversationBoardFrame }
+  | { type: "subtasks"; value: NonNullable<AssistantWorkView["sdk_subtasks"]> }
+  | { type: "clear" }
+  | { type: "end" }
+);
+
+// ── assistant-subtasks.ts ──
+
+/** Issued from original Work/delegation facts; never a permission grant. */
+export interface AssistantSubtaskBinding {
+  work_id: string;
+  parent_work_id: string;
+  taskboard_id: string;
+  node_id: string;
+  executor: AssistantExecutorChoice;
+  /** The executor's business session when a plugin carries this Work. */
+  executor_session_id?: string;
+  run: AgentRunRef;
+}
+
+export type AssistantSubtaskAnswer = Omit<import("./agent-interaction.js").AgentAnswerControl, "kind"> & {
+  request_id: string; subtask: AssistantSubtaskBinding; pending_revision: number;
+};
+export interface AssistantSubtaskResumeAnswer {
+  request_id: string; subtask: AssistantSubtaskBinding; pending_id: string; queued_input_id: string;
+}
+
+
+/** Stored in the existing request owner; the original Send result remains its current branch. */
+export type AssistantRequestResult = AssistantSendResult | { outcome: "stopped" | "taken-back"; work: AssistantWork; run_id: string };
+export interface AssistantTakeBack { request_id: string; subtask: AssistantSubtaskBinding }
+
+
+/** A decision on the original Work review, bound to its exact child execution. */
+export interface AssistantSubtaskReview {
+  subtask: AssistantSubtaskBinding;
+  review_id: string;
+  version: string;
+  decision: "approve" | "reject";
+  note?: string;
+  remember?: "permanent";
+}
+
+/** A decision on one SDK child's original review; no Session-wide approval. */
+export interface AssistantSdkSubtaskReview {
+  child_run: AgentRunRef;
+  review_id: string;
+  version: string;
+  decision: "approve" | "reject";
+  note?: string;
+  remember?: "permanent";
+  lifespan?: "permanent" | "once";
+}

@@ -1,5 +1,5 @@
 import { type TextArg, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
-import { fillMessage } from "../message-text.js";
+import { fillMessage } from "../json-value.js";
 
 // One sentence, formatted (specs/font-and-skin-system/a-section-contract.md §3.5). The plural form is chosen and the values are written with
 // `Intl`; `fillMessage` still does the replacing, so there is one way of filling a message. Nothing here escapes: the callers do that once, on the whole text.

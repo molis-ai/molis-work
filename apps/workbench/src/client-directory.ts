@@ -1,5 +1,21 @@
 import type { UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PLATFORM_SURFACE_CLIENT_PATHS, PLATFORM_SURFACE_SEARCH_ROWS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import type { ClientDirectoryEntry } from "./plugin-directory.js";
+
+export const CHARACTERS_CLIENT_PATH = /* @__PURE__ */ (() => PLATFORM_SURFACE_CLIENT_PATHS.characters)();
+
+/** Platform-owned pages only. Plugin rows come from the current directory. */
+export function platformSearchRows(): Array<[string, string, string]> {
+  return Object.entries(PLATFORM_SURFACE_SEARCH_ROWS).map(([id, row]) => [id, row.selector, row.attribute]);
+}
+
+/**
+ * The plugins a page shows. The Host works that out (`shown_plugins`, W5-02 B1) and the shell only reads it; a page drawn with no Host
+ * (the spec board, a fixture) shows its enabled plugins, or none when there is no selection (the release profile's defaults belong to the Host, Q5).
+ */
+export function shownPagePlugins(view: { readonly enabled_plugins?: readonly string[]; readonly shown_plugins?: readonly string[] }): string[] {
+  return [...(view.shown_plugins ?? view.enabled_plugins ?? [])];
+}
 
 /** Frame presentation comes from the directory entry for the mounted owner. */
 export function pluginFrameDeclarations(ui?: Pick<ClientDirectoryEntry, "page_routes" | "search_row" | "record_row" | "style_features">) {

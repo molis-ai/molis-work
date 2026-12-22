@@ -11,12 +11,11 @@ import type {
   ShelfSettingsPatch,
   ShelfShortcutAction,
 } from "./contract.js";
-import { defaultShelfHotKeys, normalizeHotKeys, parseHotkeysPatch, SHELF_HOTKEY_SLOTS } from "./hotkeys.js";
+import { defaultShelfHotKeys, normalizeHotKeys, parseHotkeysPatch } from "./hotkeys.js";
 import { SHELF_BUTTONS } from "./buttons.js";
-import { newId } from "./ids.js";
-export { shortcutOutputName } from "./output-name.js";
-
-export const SHORTCUT_PREFIX = "shortcut:";
+import { newId } from "./copy-tree.js";
+import { SHORTCUT_PREFIX, shortcutIdFromSlot, shortcutOutputName } from "./action-schema.js";
+export { SHORTCUT_PREFIX, shortcutIdFromSlot, shortcutOutputName };
 
 export const SHELF_PANEL_KEY_SLOTS = ["hide", "paste", "copy", "delete"] as const satisfies readonly ShelfPanelKeySlot[];
 
@@ -138,23 +137,6 @@ export function normalizeShelfSettings(raw: unknown): ShelfDeviceSettings {
   };
 }
 
-/**
- * Whether stored settings have the current shape: every field and key slot, nothing else, each passing the checks a
- * write passes. Only the shape: a recipe slot this build no longer offers is not a format change, and
- * normalizeShelfSettings still settles it on read.
- */
-export function isCurrentShelfSettings(raw: unknown): raw is ShelfDeviceSettings {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-  const record = raw as Record<string, unknown>;
-  const exactly = (value: unknown, keys: readonly string[]) => Boolean(value) && typeof value === "object"
-    && Object.keys(value as object).length === keys.length && keys.every(key => Object.hasOwn(value as object, key));
-  const texts = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string");
-  return exactly(record, Object.keys(defaultShelfDeviceSettings()))
-    && exactly(record.hotkeys, SHELF_HOTKEY_SLOTS) && exactly(record.panel_keys, SHELF_PANEL_KEY_SLOTS)
-    && texts(record.action_order) && texts(record.hidden_actions)
-    && "ok" in parseSettingsWriteBody(record);
-}
-
 export function mergeShelfSettings(current: ShelfDeviceSettings, patch: ShelfSettingsPatch): ShelfDeviceSettings {
   const shortcuts = patch.shortcuts ?? current.shortcuts;
   return {
@@ -226,12 +208,6 @@ export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch 
 
 export function shortcutSlotId(id: string): string {
   return `${SHORTCUT_PREFIX}${id}`;
-}
-
-export function shortcutIdFromSlot(slot: string): string | null {
-  if (!slot.startsWith(SHORTCUT_PREFIX)) return null;
-  const id = slot.slice(SHORTCUT_PREFIX.length);
-  return id || null;
 }
 
 function normalizeStrings(raw: unknown): string[] {

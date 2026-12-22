@@ -8,11 +8,11 @@ import { observationActions, type ObservationFactInput, type ObservationModelBil
 import { withObservationSource, withToolAttempt, type ExitAction, type ExitObservation } from "@molis-ai/molis-work-service-observation";
 import { hostTextGeneration, hostWorkTitler, type HostTextOptions } from "@molis-ai/molis-work-app-local-host";
 import { liveObservation, setLiveObservation } from "../apps/local-host/dist/observation-live.js";
-import { observeHostTextUsage, hostTextOrigin } from "../apps/local-host/dist/host-text-observation.js";
+import { observeHostTextUsage, hostTextOrigin } from "../apps/local-host/dist/host-complete-text.js";
 import { managedTeamReceipt } from "../apps/local-host/dist/team-ai.js";
 import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
-import { flushPendingOfferedSkills, recordSkillStage } from "../apps/local-host/dist/agent-definitions/skill-round-records.js";
+import { flushPendingOfferedSkills, recordSkillStage } from "../apps/local-host/dist/agent-definitions/skill-catalog-host.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observationHome, person, pluginCaller } from "./fixtures/observation-home.js";
 

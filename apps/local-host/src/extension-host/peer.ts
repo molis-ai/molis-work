@@ -12,8 +12,7 @@
  *
  * Bundled into the worker: nothing but this directory.
  */
-import { decode, encode, FunctionTable, sendError } from "./marshal.js";
-import type { Answer, CallMessage } from "./protocol.js";
+import { decode, encode, FunctionTable, sendError, type Answer, type CallMessage } from "./marshal.js";
 
 type Call = CallMessage & { readonly t: "call" };
 type Fn = (...args: unknown[]) => unknown;

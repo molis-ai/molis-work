@@ -1,15 +1,18 @@
+import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { ActionMetadata, ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OWNED_TEXT_REF_SCHEMA, type UiContributionDeclaration, type UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   CODING_CHANGESET_TYPE,
   DIFF_CHANGESET_SCHEMA_VERSION,
   DIFF_CHANGESET_TYPE,
   FILE_SNAPSHOT_SCHEMA_VERSION,
   FILE_SNAPSHOT_TYPE,
+  type TextDiff,
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { DIFF_ACTIONS } from "./actions.js";
-import { DIFF_UI_CONTRIBUTION_ID } from "./ui.js";
-import { DIFF_PLUGIN_ID, DIFF_TEXT_PREFIX } from "./identity.js";
+import { createActionDefinition, definePrimaryPageContribution, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { DIFF_PLUGIN_ID, DIFF_TEXT_PREFIX, type DiffSource, type DiffView } from "./comparison.js";
 
 export { DIFF_PLUGIN_ID };
 
@@ -21,6 +24,67 @@ export const DIFF_GIT_INPUT_PORT = "git-changeset";
 export const DIFF_SNAPSHOTS_GROUP = "snapshots";
 export const DIFF_CHANGESET_GROUP = "change-set";
 export const DIFF_GIT_GROUP = "git-change-set";
+
+export const DIFF_UI_CONTRIBUTION_ID = "io.molis.work.native.diff.ui.v1";
+
+export const diffUiContribution: UiPageContribution = definePrimaryPageContribution(DIFF_UI_CONTRIBUTION_ID, "Diff", {
+  surfaces: [
+    { surface_id: "comparison", target_slot_id: "workbench.main", format: "declarative-html" },
+    { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+  ],
+});
+
+export const diffUiDescriptor: UiContributionDeclaration = diffUiContribution.descriptor;
+
+const text = { type: "string" } as const, version = { type: "integer", minimum: 1 }, count = { type: "integer", minimum: 0 } as const, boolean = { type: "boolean" };
+const groupOf = { enum: ["snapshots", "change-set", "git-change-set"] } as const;
+const side = object({ workspace_id: text, workspace_name: text, path: text, source_plugin_id: text, content_version: version });
+const row = object({ kind: { enum: ["equal", "delete", "insert"] }, before_number: version, after_number: version, text, ending: text }, ["kind", "text", "ending"]);
+const view = object({ phase: { enum: ["waiting", "unavailable", "ready"] }, mode: { enum: ["unified", "split"] },
+  display: object({ message: OWNED_TEXT_REF_SCHEMA, recovery: OWNED_TEXT_REF_SCHEMA, metadata: { type: "array", items: OWNED_TEXT_REF_SCHEMA } }, []),
+  group: { enum: [null, ...groupOf.enum] }, message: text, recovery: text,
+  coarse: boolean, identical: boolean, metadata_changes: { type: "array", items: text }, empty: boolean, created: boolean, removed: boolean,
+  mismatch: boolean, partial: boolean, before: side, after: side, rows: { type: "array", items: row },
+  files: { type: "array", items: object({ path: text, kind: { enum: ["added", "modified", "deleted"] }, added_lines: count, removed_lines: count }) } },
+  ["phase", "mode", "group", "message", "coarse", "identical", "empty", "created", "removed", "mismatch", "partial", "rows", "files"]);
+const source = object({ group: groupOf, ready: boolean, pinned: { type: "array", items: text }, pinned_at: text }, ["group", "ready", "pinned"]);
+const base = { kind: "query" as const, effect: "read" as const, scope: "project" as const, audiences: ["user", "agent", "workflow", "mcp"] as const, subject_kinds: ["text", "artifact"] };
+const define = <O>() => <const S extends ActionSchema>(name: string, metadata: Omit<ActionMetadata, "input_schema" | "output_schema">, input: S, output: ActionSchema) =>
+  createActionDefinition<InferActionInput<S>, O>(`diff.${name}`, "query", { ...metadata, input_schema: input, output_schema: output });
+const stateInput = object({ reference: ARTIFACT_REFERENCE_SCHEMA,
+  group: { ...groupOf, description: "Choose which pinned inputs to compare: snapshots for two file versions, change-set for a coding round, or git-change-set for one Git change. The default is the group selected in the project. See sources in the result for the groups that have content." },
+  change_index: { ...count, description: "For a coding round, choose the file by zero-based index. The default is the first file. Omit for other kinds of saved diff." } }, []);
+
+/** Input shape for `diff.state`, shared with the action handler in `plugin.ts`. */
+export type DiffStateInput = InferActionInput<typeof stateInput>;
+/** `sources` is left out when one fixed version was asked for by reference: the project's inputs have no part in it. */
+interface DiffState { view: DiffView; sources?: readonly DiffSource[] }
+
+export const diffActions = {
+  state: define<DiffState>()("state", { ...base, audiences: [...base.audiences, "plugin"],
+    title: "读取固定差异", title_text: { key: "diff.cap.state.title" },
+    description: "Read the specified pinned artifact or the selected comparison inputs with their original versions, provenance and availability. Do not read live files from disk.", description_text: { key: "diff.cap.state.description" },
+    permissions: ["artifact:read"],
+  }, stateInput, object({ view, sources: { type: "array", items: source } }, ["view"])),
+  compare: define<TextDiff>()("compare", { ...base,
+    title: "比较两段文本", title_text: { key: "diff.cap.compare.title" },
+    description: "Compare two supplied texts line by line, preserving line endings. If the calculation budget is exceeded, return a full deletion and insertion. Neither modify files nor save an artifact.", description_text: { key: "diff.cap.compare.description" },
+    permissions: [],
+  }, object({ before: text, after: text }),
+    object({ identical: boolean, empty: boolean, coarse: boolean,
+      ops: { type: "array", items: { oneOf: [
+        object({ kind: { const: "equal" }, line: object({ text, ending: text }), before: version, after: version }),
+        object({ kind: { const: "delete" }, line: object({ text, ending: text }), before: version }),
+        object({ kind: { const: "insert" }, line: object({ text, ending: text }), after: version }),
+      ] } } })),
+};
+export const DIFF_ACTIONS = Object.values(diffActions);
+
+const CONSUMED_TYPES = [
+  { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION },
+  { artifact_type_id: DIFF_CHANGESET_TYPE, schema_version: DIFF_CHANGESET_SCHEMA_VERSION },
+  { artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1 },
+];
 
 /**
  * Diff: one comparison surface for three interchangeable kinds of input.
@@ -48,22 +112,8 @@ export const diffManifest: PluginManifest = {
   ],
   capabilities: { provides: [] },
   actions: DIFF_ACTIONS,
-  artifacts: {
-    produces: [],
-    consumes: [
-      { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION },
-      { artifact_type_id: DIFF_CHANGESET_TYPE, schema_version: DIFF_CHANGESET_SCHEMA_VERSION },
-      { artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1 },
-    ],
-  },
-  process_items: {
-    produces: [],
-    consumes: [
-      { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION },
-      { artifact_type_id: DIFF_CHANGESET_TYPE, schema_version: DIFF_CHANGESET_SCHEMA_VERSION },
-      { artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1 },
-    ],
-  },
+  artifacts: { produces: [], consumes: CONSUMED_TYPES },
+  process_items: { produces: [], consumes: CONSUMED_TYPES },
   ports: {
     inputs: [
       {

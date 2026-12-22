@@ -1,5 +1,34 @@
 import { ActionError, type ActionErrorText, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
+import { textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+/**
+ * Git's own words on a review card or in a record: a key in Git's language files with its arguments, drawn in the person's language. A text
+ * argument (a path, a remote's addresses) is data and is cut to what a reference holds.
+ */
+const GIT_TEXT_OWNER = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
+
+export const gitText = (key: string, args?: TextArgs): OwnedTextRef => {
+  const list = args ? textArgs(args) : [];
+  return { owner: GIT_TEXT_OWNER, key, ...(list.length ? { args: list } : {}) };
+};
+
+/** A sentence for a read result in the current language, or its key outside a reader's language scope. */
+export const gitSays = (key: string, args?: TextArgs): string => tryUiText(key, args) ?? key;
+
+/**
+ * The key of Git's sentence for how a stage or unstage review ended. A result carries it as its `summary`; the page draws the sentence from the
+ * result's own outcome, action and reconciliation, so a result saved earlier reads the same way, in the viewer's language.
+ */
+export function indexResultKey(outcome: string, action: "stage" | "unstage", reconciled: boolean): string {
+  switch (outcome) {
+    case "succeeded": return action === "stage" ? "git.result.summary.staged" : "git.result.summary.unstaged";
+    case "denied": return "git.result.summary.denied";
+    case "cancelled": return "git.result.summary.cancelled";
+    default: return reconciled ? "git.result.summary.reconciled" : "git.result.summary.failed";
+  }
+}
 
 /** What Git refuses because the request does not fit the current state. */
 export const gitErrors = defineErrorCodes("git", {
@@ -30,6 +59,7 @@ export interface GitReadText {
   readonly text_key: string;
   readonly text_args?: ActionErrorText["args"];
 }
+
 export function gitFailureText(error: unknown, fallback: string): GitReadText {
   return error instanceof ActionError && error.text_key && pluginMayNameTextKey(error.text_key, "git")
     ? { text_key: error.text_key, text_args: error.text_args } : { text_key: fallback };

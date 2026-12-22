@@ -398,7 +398,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
  * all that is taken out, which is safe because nothing in them spans lines inside a string (they have no template literal).
  */
 const compact = (source: string): string => source.replace(/\n[ \t]+/g, "\n");
-export const UI_REQUEST_CLIENT_SCRIPT = `
+export const UI_REQUEST_CLIENT_SCRIPT = /* @__PURE__ */ (() => `
 ;(() => {
   if (globalThis.molisWorkRequest) return;
   const readText = (key, values) => globalThis.t.text(key, values);
@@ -419,4 +419,4 @@ export const UI_REQUEST_CLIENT_SCRIPT = `
   globalThis.molisWorkRequest = Object.assign(call, { text: view.text, show: view.show, toast: (target, error, fallback, options) => { view.toast(target, error, fallback, options); if (target instanceof Element) target.setAttribute("data-mw-state", "failed"); } });
   globalThis.molisWorkControlHeaders ??= call.headers;
 })();
-`;
+`)();

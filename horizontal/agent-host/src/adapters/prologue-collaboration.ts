@@ -1,5 +1,5 @@
 import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { CollaborationHost, ExactRef, Runtime } from "@prologue/sdk";
@@ -20,7 +20,7 @@ const STARTING = new WeakMap<Runtime, ReadonlySet<string>>();
 export const hostStarting = (runtime: Runtime, key: string) => STARTING.get(runtime)?.has(key) === true;
 
 /** Who owns a session: its project and installation (the session index's record). */
-export type SessionOwnerOf = (sessionId: string) => Promise<{ project_id: string; plugin_id: string; install_id: string } | undefined>;
+type SessionOwnerOf = (sessionId: string) => Promise<{ project_id: string; plugin_id: string; install_id: string } | undefined>;
 
 /**
  * The Host's side of the runtime's continuation starts (specs/work-line/spec.md, result return). The composition root serves

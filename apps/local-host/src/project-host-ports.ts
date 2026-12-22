@@ -3,17 +3,16 @@ import type { LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import type { LocalHost } from "./local-host.js";
-import type { MolisWorkProjectRuntime } from "./project-host-options.js";
+import type { MolisWorkProjectRuntime, projectSyncAccess } from "./project-host-options.js";
 import type { HostActionAccess } from "./project-host-actions.js";
 import type { HostAuthorization } from "./project-host-authorization.js";
 import type { HostHomeCatalog } from "./project-host-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { registerHostPlatformProviders } from "./project-host-platform.js";
-import type { mainlinePresentations } from "./mainline-presentations.js";
+import type { mainlinePresentations } from "./mainline-actions.js";
 import type { projectActionInstallationsIn } from "./project-plugin-ports.js";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
-import type { RecommendationEntry } from "./automation-recommendations.js";
-import type { AutomationOfferHooks } from "./automation-proactive.js";
+import type { AutomationOfferHooks, RecommendationEntry } from "./automation-recommendations.js";
 import type { ActionCallLog } from "./action-call-log.js";
 import type { HostObservation } from "./observation-host.js";
 import type { HostSessions } from "./sessions-actions.js";
@@ -22,7 +21,6 @@ import type { PlacementHost } from "./placement-actions.js";
 import type { ShelfPart } from "./shelf-part.js";
 import type { ConnectorMcpDirectory, ProjectMcpManagementPort } from "./connectors/outbound-mcp.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
-import type { projectSyncAccess } from "./project-sync-access.js";
 import type { projectSurfaceHome } from "./surface-home-http.js";
 import type { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
 

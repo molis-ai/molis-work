@@ -1,14 +1,523 @@
+import { isAbort, readStoredJson, setHtmlIfChanged, stepOf, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { AutosaveState } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { HOVER, MOD, MOVE, STAGGER, arrive, calm, ico, kindName, motion, required, settle, when } from "./dom.js";
-import { emitCtx } from "./nav.js";
-import type { WorkflowsPage } from "./page.js";
-import { moreHtml } from "./list.js";
-import { runStatus } from "./run.js";
-import { watchSave } from "./save.js";
-import { label, readyState, stnMeta } from "./state.js";
-import type { Flow, Station } from "./types.js";
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { WorkflowChain, WorkflowLink } from "../model.js";
+import { DEFAULT_BODY_TOKEN, usesBriefPreset } from "../template-fields.js";
+import {
+  HOVER, MOD, MOVE, STAGGER, arrive, calm, copy, ico, insertStn, kindName, label, motion,
+  moveStation, readyState, removeStn, required, settleMotion, stateKey, statusOf, stnMeta, toast,
+  uid, when,
+  type Chain, type Edit, type Flow, type FlowAnswer, type ListAnswer, type Patch, type RefreshWant,
+  type RunAnswer, type RunsAnswer, type SaveAnswer, type Station, type StationInfo, type Ui,
+  type WorkflowsPage,
+} from "./page.js";
+import { drawRun, runStatus } from "./run.js";
 
 const uiText = globalThis.t;
+
+/** How many rows the page asks for at a time; the server's default serves other callers. */
+const PAGE_SIZE = 50;
+const pageQuery = (size: number, cursor?: string | null) => `?page_size=${size}` + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
+type Mode = "list" | "workflow" | "instance";
+
+/**
+ * The markup each row on screen was drawn from. The platform decorates rows after they are drawn (the state ring beside a name
+ * with a run under way, the overflow fade), so a reread compares what it would draw with what was drawn, not with the live node.
+ */
+const drawn = new WeakMap<Element, string>();
+
+/** A workflow's stations in order, joined by what hands each over. */
+function chainText(page: WorkflowsPage, chain: WorkflowChain) {
+  if (!chain.stations.length) return `<span class="wf-muted">${esc(uiText.text("workflows.chain.no-stations"))}</span>`;
+  return chain.stations.map((station, index) => {
+    const link = chain.links[index - 1];
+    return (index ? `<i class="wf-mini-link" data-kind="${link!.kind}">${esc(kindName(link!.kind))}</i>` : "")
+      + `<b>${esc(label(page, station))}</b>`;
+  }).join("");
+}
+
+/** Picks up to three enabled content stations dynamically from the project's live station list (preferring the canonical feed -> inbox -> pages example when all three are enabled). */
+export function exampleStations(stations: readonly StationInfo[]): StationInfo[] {
+  const supported = stations.filter((info) => info.supported);
+  if (!supported.length) return [];
+  const byId = (id: string) => supported.find((info) => info.plugin === id);
+  const classic = [byId("feed"), byId("inbox"), byId("pages")];
+  if (classic.every((info): info is StationInfo => Boolean(info))) return classic;
+  const first = supported.find((info) => info.receives === false) ?? supported[0]!;
+  const receivers = supported.filter((info) => info.plugin !== first.plugin && info.receives !== false);
+  return [first, ...receivers.slice(0, 2)];
+}
+
+function examplePreviewHtml(picked: readonly StationInfo[]): string {
+  if (!picked.length) return "";
+  const linkKinds = picked.length >= 3 ? [kindName("function"), kindName("ai")] : [kindName("ai")];
+  return `<p class="wf-example">` + picked.map((info, index) =>
+    (index ? `<i>${esc(linkKinds[index - 1]!)}</i>` : "") + `<b>${esc(info.label)}</b>`
+  ).join("") + "</p>";
+}
+
+/** The button that reads the next page of a list. */
+const moreHtml = (action: string) => `<button class="mw-btn mw-btn--ghost" type="button" data-wf-action="${action}">${esc(uiText.text("workflows.page.load-more"))}</button>`;
+
+export function drawList(page: WorkflowsPage) {
+  const { ui, listEl } = page;
+  if (!ui.loaded) return;
+  const picked = exampleStations(ui.stations);
+  const html = !ui.workflows.length
+    ? `<div class="mw-empty wf-empty"><span class="mw-empty__mark">${ico("workflow")}</span><strong>${esc(uiText.text("workflows.list.empty-title"))}</strong>`
+      + `<p>${esc(uiText.text("workflows.list.empty-hint"))}</p>`
+      + examplePreviewHtml(picked)
+      + (picked.length
+        ? `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="example">${ico("sparkles")}<span>${esc(uiText.text("workflows.list.example"))}</span></button></div>`
+        : `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="new">${ico("plus")}<span>${esc(uiText.text("workflows.ui.new-flow"))}</span></button></div>`)
+    : `<nav class="mw-dir__list wf-rows" aria-label="${esc(uiText.text("workflows.page.title"))}">` + ui.workflows.map((flow) => {
+      const selected = ui.workflow?.workflow_id === flow.workflow_id;
+      const runs = flow.instance_count ? uiText.text("workflows.list.run-count", { count: flow.instance_count }) + (flow.active_count ? " · " + uiText.text("workflows.list.active-count", { count: flow.active_count }) : "") : uiText.text("workflows.list.not-run");
+      // A run under way shows as the platform's state ring beside the name (the count says how many where there is room for it).
+      const live = flow.active_count ? `<span class="wf-row__live" data-mw-state="running" role="img" aria-label="${esc(uiText.text("workflows.list.active-count", { count: flow.active_count }))}"></span>` : "";
+      const title = flow.title || uiText.text("workflows.flow.untitled");
+      return `<button type="button" class="wf-row directory-list-row${selected ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}" data-frame-asset-title="${esc(title)}"${selected ? ' aria-current="page"' : ""}>`
+        + `<span class="wf-row__title"><span>${esc(title)}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
+    }).join("") + "</nav>" + (ui.listCursor ? moreHtml("more-flows") : "");
+  // A reread with nothing new keeps the very rows on screen, so a press under way when a refresh notice lands still ends on its button.
+  const focus = document.activeElement;
+  const id = focus instanceof HTMLElement && listEl.contains(focus) ? focus.dataset.wfOpen : undefined;
+  const rows = listEl.querySelector<HTMLElement>(".wf-rows");
+  if (rows && ui.workflows.length) {
+    const next = listEl.ownerDocument.createElement("template");
+    next.innerHTML = html;
+    const nav = next.content.querySelector<HTMLElement>(".wf-rows")!;
+    const existing = new Map([...rows.querySelectorAll<HTMLElement>("[data-wf-open]")].map(row => [row.dataset.wfOpen, row]));
+    const incoming = [...nav.querySelectorAll<HTMLElement>("[data-wf-open]")];
+    const wanted = new Set(incoming.map(row => row.dataset.wfOpen));
+    for (const [key, row] of existing) if (!wanted.has(key)) row.remove();
+    for (const [index, row] of incoming.entries()) {
+      const prior = existing.get(row.dataset.wfOpen), markup = row.outerHTML;
+      if (prior && drawn.get(prior) !== markup) prior.replaceWith(row);
+      const keep = prior?.parentNode === rows ? prior : row;
+      drawn.set(keep, markup);
+      const at = rows.children.item(index);
+      if (keep !== at) rows.insertBefore(keep, at);
+    }
+    const more = nav.nextElementSibling;
+    if (!more) rows.nextElementSibling?.remove();
+    else if (!rows.nextElementSibling?.isEqualNode(more)) {
+      rows.nextElementSibling?.remove();
+      rows.after(more);
+    }
+  } else if (setHtmlIfChanged(listEl, html)) for (const row of listEl.querySelectorAll("[data-wf-open]")) drawn.set(row, row.outerHTML);
+  if (id && focus !== document.activeElement) listEl.querySelector<HTMLElement>('[data-wf-open="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
+}
+
+/** The place the person was in, kept for this tab so a reload comes back to it. */
+export function remember(page: WorkflowsPage) {
+  const { ui } = page;
+  writeStoredJson(stateKey(page), { workflow: ui.workflow?.workflow_id || null, instance: ui.instance?.instance_id || null, step: ui.step }, "session");
+}
+
+export function recalled(page: WorkflowsPage): { workflow?: string | null; instance?: string | null; step?: number } | null {
+  return readStoredJson<{ workflow?: string | null; instance?: string | null; step?: number } | null>(stateKey(page), null, "session");
+}
+
+/** What the Assistant is told this page shows: the open workflow, or the one a run belongs to. */
+function emitCtx(page: WorkflowsPage) {
+  const { root, ui } = page;
+  const mode = root.dataset.wfMode;
+  const flow = mode === "workflow" ? ui.workflow : null;
+  const runOf = mode === "instance" && ui.instance ? { id: ui.instance.workflow_id, title: ui.instanceWorkflowTitle } : null;
+  const context: { plugin_id: string; surface_title: string; object?: { kind: "workflow"; id: string; version?: string; title: string }; unsaved?: boolean } = { plugin_id: page.host.pluginId, surface_title: uiText.text("workflows.page.title") };
+  if (flow) {
+    context.object = { kind: "workflow", id: flow.workflow_id, version: String(flow.revision), title: flow.title };
+    context.unsaved = Boolean(Object.keys(page.edits.get(flow.workflow_id)?.patch || {}).length);
+  } else if (runOf?.id) context.object = { kind: "workflow", id: runOf.id, title: runOf.title || "" };
+  root.setAttribute("data-assistant-context", JSON.stringify(context));
+}
+
+export function setMode(page: WorkflowsPage, mode: Mode) {
+  const { root, pop, space, view } = page;
+  flushSave(page);
+  page.ui.busy = null; page.ui.handoff = null;
+  if (pop.matches(":popover-open")) pop.hidePopover();
+  if (mode !== "workflow") unwatchSave(page);
+  if (mode === "list") view.replaceChildren();
+  root.dataset.wfMode = mode;
+  const expanded = mode !== "list";
+  root.dataset.expanded = expanded ? "true" : "false";
+  space.hidden = !expanded;
+  emitCtx(page);
+  // Leaving a view ends what was in progress there (a handoff, an open popover): a change told meanwhile is read now.
+  void settle(page);
+}
+
+export async function loadList(page: WorkflowsPage) {
+  try { adoptList(page, await readList(page)); }
+  catch (error) {
+    if (isAbort(error)) return;
+    const line = document.createElement("p");
+    line.className = "wf-error";
+    molisWorkRequest.show(line, error, uiText.text("workflows.error.request"), { retry: () => void loadList(page) });
+    page.listEl.replaceChildren(line);
+  }
+}
+
+/** The list from its start again, at least as many rows as already shown, so reading again never takes rows away. */
+export const readList = (page: WorkflowsPage) => page.api<ListAnswer>(pageQuery(Math.max(PAGE_SIZE, page.ui.workflows.length)));
+
+export function adoptList(page: WorkflowsPage, answer: ListAnswer) {
+  const { ui } = page;
+  ui.workflows = answer.items; ui.listCursor = answer.next_cursor; ui.ai = answer.ai_available;
+  ui.stations = answer.stations.map(info => info.provider?.title_text ? { ...info, label: globalThis.say.text(info.provider.title_text) } : info);
+  ui.loaded = true;
+  drawList(page);
+}
+
+/** The next page of the list, after the rows already shown. */
+export async function moreList(page: WorkflowsPage) {
+  const { ui } = page;
+  const cursor = ui.listCursor;
+  if (!cursor) return;
+  const answer = await page.api<ListAnswer>(pageQuery(PAGE_SIZE, cursor));
+  if (ui.listCursor !== cursor) return;
+  const shown = new Set(ui.workflows.map((flow) => flow.workflow_id));
+  ui.workflows = [...ui.workflows, ...answer.items.filter((flow) => !shown.has(flow.workflow_id))]; ui.listCursor = answer.next_cursor;
+  drawList(page);
+}
+
+/** A workflow's runs from the newest, at least as many as already shown when it is the open one. */
+export const readRuns = (page: WorkflowsPage, id: string) =>
+  page.api<RunsAnswer>("/" + id + "/instances" + pageQuery(Math.max(PAGE_SIZE, page.ui.workflow?.workflow_id === id ? page.ui.instances.length : 0)));
+
+export function adoptRuns(ui: Ui, answer: RunsAnswer) {
+  ui.instances = answer.items; ui.runsCursor = answer.next_cursor; ui.runsTotal = answer.total;
+}
+
+/** The open workflow's next page of runs, after the ones already shown. */
+export async function moreRuns(page: WorkflowsPage) {
+  const { ui } = page;
+  const flow = ui.workflow, cursor = ui.runsCursor;
+  if (!flow || !cursor) return;
+  const answer = await page.api<RunsAnswer>("/" + flow.workflow_id + "/instances" + pageQuery(PAGE_SIZE, cursor));
+  if (ui.workflow !== flow || ui.runsCursor !== cursor) return;
+  const shown = new Set(ui.instances.map((run) => run.instance_id));
+  ui.instances = [...ui.instances, ...answer.items.filter((run) => !shown.has(run.instance_id))]; ui.runsCursor = answer.next_cursor; ui.runsTotal = answer.total;
+  drawFlow(page);
+}
+
+/** The text model came or went: the list and open page read it again. Callers refresh any open link popover. */
+export function onModelReady(page: WorkflowsPage) {
+  const { root } = page;
+  return readList(page).then((answer) => {
+    adoptList(page, answer);
+    if (root.dataset.wfMode === "instance") drawRun(page); else if (root.dataset.wfMode === "workflow") drawFlow(page);
+  });
+}
+
+/** The workflow can no longer be read: back to the list, with a note saying why when there is one. */
+export function leaveUnreadable(page: WorkflowsPage, id: string, error: unknown) {
+  const { ui, root } = page;
+  root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+  ui.workflow = null; ui.instance = null; ui.returnTo = null; remember(page); setMode(page, "list"); drawList(page);
+  if (error) { const el = required(root, "[data-wf-gone]"); molisWorkRequest.show(el, error, uiText.text("workflows.flow.gone")); el.hidden = false; }
+}
+
+export async function showFlow(page: WorkflowsPage, id: string, { keepInstance = false, revision = ++page.navId } = {}): Promise<Flow | undefined> {
+  const { ui, root } = page;
+  flushSave(page); required(root, "[data-wf-gone]").hidden = true;
+  const [answer, runs] = await Promise.all([page.api<FlowAnswer>("/" + id), readRuns(page, id)]);
+  if (revision !== page.navId) return undefined;
+  if (ui.workflow?.workflow_id !== id) page.undos.length = 0;
+  ui.workflow = adoptFlow(page, answer.workflow); adoptRuns(ui, runs); ui.ai = answer.ai_available;
+  if (ui.returnTo && ui.returnTo.workflow !== id) ui.returnTo = null;
+  if (!keepInstance) ui.instance = null;
+  remember(page);
+  setMode(page, "workflow"); drawList(page); drawFlow(page);
+  return ui.workflow;
+}
+
+export async function openRun(page: WorkflowsPage, id: string, step?: number, revision = ++page.navId) {
+  const { ui } = page;
+  const answer = await page.api<RunAnswer>("/instances/" + id);
+  if (revision !== page.navId) return;
+  ui.instance = answer.instance; ui.instanceWorkflowTitle = answer.workflow_title; ui.ai = answer.ai_available;
+  ui.step = step !== undefined && Number.isInteger(step) ? Math.min(step, answer.instance.steps.length - 1) : answer.instance.current;
+  ui.handoff = null; ui.returnTo = null;
+  remember(page);
+  setMode(page, "instance"); drawRun(page);
+}
+
+/**
+ * How the page learns of changes made elsewhere (another tab, the Assistant, MCP, a run that failed after it wrote): the host's refresh
+ * notice. The list is read again; the open workflow or run only when the notice names its workflow or names nothing.
+ */
+export function wireRefresh(page: WorkflowsPage) {
+  const off = page.host.onRefresh?.(({ target, signal }: RefreshEvent) => {
+    const subjects = target?.subjects;
+    const named = subjects?.filter((subject) => subject.kind === "workflow").map((subject) => subject.id);
+    // Only other kinds: a station's own page embedded in a run changed, and that page reads its change itself.
+    if (subjects?.length && !named?.length) return;
+    page.refreshWant = merged(page.refreshWant, { signal, whole: !named, workflows: new Set(named) });
+    return settle(page);
+  });
+  if (off) page.host.scope.own(off);
+  const { signal } = page.host.scope;
+  page.pop.addEventListener("toggle", () => { void settle(page); }, { signal });
+  page.dlg.addEventListener("close", () => { void settle(page); }, { signal });
+}
+
+const merged = (previous: RefreshWant | null, next: RefreshWant): RefreshWant => !previous ? next
+  : { signal: next.signal, whole: previous.whole || next.whole, workflows: new Set([...previous.workflows, ...next.workflows]) };
+
+/** Something a reread would disturb: an edit not saved yet, a handoff on its way or being written, an open dialog, popover or drag. */
+function busy(page: WorkflowsPage): boolean {
+  const { ui } = page;
+  return page.pendingEdits.size > 0 || [...page.edits.values()].some((edit) => edit.pending > 0) || ui.busy !== null || ui.handoff !== null
+    || page.dlg.open || page.pop.matches(":popover-open") || page.dragging !== null;
+}
+
+/** Reads what a notice asked for, unless the person is in the middle of something: then once that settles (each of those calls this). */
+export async function settle(page: WorkflowsPage): Promise<void> {
+  const want = page.refreshWant;
+  if (!want) return;
+  // Before the first read the page has nothing to refresh; that read is current.
+  if (!page.started || want.signal.aborted) { page.refreshWant = null; return; }
+  if (busy(page)) return;
+  page.refreshWant = null;
+  try { await reread(page, want); }
+  catch { /* What is shown stays; the next notice reads again. */ }
+}
+
+async function reread(page: WorkflowsPage, want: RefreshWant) {
+  const { ui, root } = page;
+  const { signal } = want, navigation = page.navId, mode = root.dataset.wfMode;
+  const flow = mode === "workflow" ? ui.workflow : null, run = mode === "instance" ? ui.instance : null;
+  const named = (id: string) => want.whole || want.workflows.has(id);
+  const readFlow = flow && named(flow.workflow_id)
+    ? Promise.all([page.api<FlowAnswer>("/" + flow.workflow_id), readRuns(page, flow.workflow_id)]).catch((error: unknown) => ({ error }))
+    : null;
+  const [list, opened, ran] = await Promise.all([readList(page), readFlow,
+    run && named(run.workflow_id) ? page.api<RunAnswer>("/instances/" + run.instance_id) : null]);
+  if (signal.aborted || page.navId !== navigation) return;
+  // Something started while reading: it is read again once that settles, over what the person did meanwhile.
+  if (busy(page)) { page.refreshWant = merged(want, page.refreshWant ?? want); return; }
+  adoptList(page, list);
+  if (opened && ui.workflow === flow && flow) {
+    if ("error" in opened) {
+      const status = statusOf(opened.error);
+      if (status === 404 || status === 403) leaveUnreadable(page, flow.workflow_id, opened.error);
+      return;
+    }
+    const [answer, runs] = opened;
+    ui.workflow = adoptFlow(page, answer.workflow); adoptRuns(ui, runs); ui.ai = answer.ai_available;
+    drawFlow(page);
+  }
+  const shown = ui.instance;
+  // Never back to an older run than the one shown (a write of this page that answered while the read was on its way).
+  if (ran && shown && run && shown.instance_id === run.instance_id && ran.instance.updated_at >= shown.updated_at) {
+    const following = ui.step === shown.current;
+    ui.instance = ran.instance; ui.instanceWorkflowTitle = ran.workflow_title; ui.ai = ran.ai_available;
+    ui.step = following ? ran.instance.current : Math.min(ui.step, ran.instance.steps.length - 1);
+    remember(page); drawRun(page);
+  }
+}
+
+const draftId = (page: WorkflowsPage) => stateKey(page) + ":drafts";
+const configured = (link: WorkflowLink) => link.kind !== "function"
+  || Boolean(link.title_template.trim() || (link.body_template.trim() && link.body_template.trim() !== DEFAULT_BODY_TOKEN) || link.instructions.trim() || usesBriefPreset(link));
+const applyPatch = (flow: Flow, patch: { chain?: Chain; title?: string }) => Object.assign(flow, patch.chain || {}, patch.title === undefined ? {} : { title: patch.title });
+
+/** Keeps what is not saved yet in this tab, so a reload does not lose it. */
+function retain(page: WorkflowsPage) {
+  const drafts = [...page.edits].filter(([, edit]) => Object.keys(edit.patch).length);
+  writeStoredJson(draftId(page), drafts.map(([id, { flow, patch, error }]) => [
+    id, { flow, patch, error: { callId: (error as { callId?: string } | null)?.callId, recovery: stepOf(error) } },
+  ]), "session");
+}
+
+export function restoreDrafts(page: WorkflowsPage) {
+  const saved = readStoredJson<unknown>(draftId(page), null, "session");
+  if (!Array.isArray(saved)) return;
+  for (const [id, edit] of saved as [string, Pick<Edit, "flow" | "patch" | "error">][]) page.edits.set(id, { ...edit, pending: 0 });
+}
+
+function draftOf(page: WorkflowsPage, flow: Flow): Edit {
+  let edit = page.edits.get(flow.workflow_id);
+  if (!edit) { edit = { flow, patch: {}, pending: 0, error: null }; page.edits.set(flow.workflow_id, edit); }
+  return edit;
+}
+
+/** The workflow as the Host sent it, with whatever this tab has not saved yet laid back on top. */
+function adoptFlow(page: WorkflowsPage, row: Flow): Flow {
+  const edit = page.edits.get(row.workflow_id);
+  if (!edit) return row;
+  if (!edit.pending && row.revision >= edit.flow.revision) applyPatch(Object.assign(edit.flow, row), edit.patch);
+  return edit.flow;
+}
+
+/** The save line beside the title: nothing at rest, then unsaved, saving (past 250ms), saved (a flash that fades) or failed. */
+function paintSave(page: WorkflowsPage, el: HTMLElement, id: string, state: AutosaveState, error?: unknown) {
+  el.dataset.state = state;
+  if (state === "idle") { el.removeAttribute("data-mw-state"); el.replaceChildren(); return; }
+  el.dataset.mwState = state === "error" ? "failed" : state === "dirty" ? "unsaved" : state;
+  if (state === "error") {
+    const edit = page.edits.get(id);
+    const retry = () => retrySave(page);
+    const check = () => { void showFlow(page, id).catch(page.failure); };
+    molisWorkRequest.show(el, error ?? edit?.error, uiText.text("workflows.save.failed"), { retry, retry_save: retry, check_result: check });
+    const step = stepOf(error ?? edit?.error);
+    if (step !== "retry" && step !== "retry_save") {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "mw-btn mw-btn--link"; button.dataset.wfAction = "retry-save";
+      button.textContent = uiText.text("workflows.save.retry");
+      el.append(button);
+    }
+    return;
+  }
+  const words = document.createElement("span");
+  words.textContent = uiText.text(state === "saving" ? "workflows.save.saving" : state === "dirty" ? "workflows.save.unsaved" : "workflows.save.saved");
+  el.replaceChildren(words);
+}
+
+/**
+ * The open editor's save line follows the platform's five states (`window.molisAutosave`, UXP-03): a save is "the changes waiting
+ * out their delay, sent, and every write queued before it answered"; it fails when this workflow kept an error (its draft stays).
+ */
+export function watchSave(page: WorkflowsPage) {
+  const flow = page.ui.workflow, el = page.view.querySelector<HTMLElement>(".wf-editor [data-wf-save-state]");
+  if (!flow || !el) return;
+  const id = flow.workflow_id;
+  page.autosave?.controller.dispose();
+  page.autosave = null;
+  // The plugin frame always loads the platform's feedback helpers (plugin-document-shell).
+  const controller = window.molisAutosave!(el, async () => {
+    flushSave(page);
+    await page.queue;
+    const error = page.edits.get(id)?.error;
+    if (error) throw error;
+  }, {
+    // The page's own delay (`debounce`) sends a change first; this only says the change is waiting.
+    debounceMs: 1000,
+    onStateChange: (state, error) => { if (el.isConnected) paintSave(page, el, id, state, error); },
+  });
+  page.autosave = { id, controller };
+  const edit = page.edits.get(id);
+  if (edit?.error || edit?.pending || [...page.pendingEdits.values()].some(pending => pending.flow.workflow_id === id)) void controller.flush();
+}
+
+/** Lets the save line go with its editor. */
+function unwatchSave(page: WorkflowsPage) {
+  page.autosave?.controller.dispose();
+  page.autosave = null;
+}
+
+/** Sends the changes waiting out their delay now. */
+export function flushSave(page: WorkflowsPage) {
+  const waiting = [...page.pendingEdits.values()]; page.pendingEdits.clear();
+  for (const edit of waiting) { clearTimeout(edit.timer); saveFlow(page, edit.patch, edit.flow); }
+}
+
+export function debounce(page: WorkflowsPage, flow: Flow, patch: Patch, field: string, delay: number) {
+  clearTimeout(page.pendingEdits.get(field)?.timer);
+  const edit = { flow, patch: copy(patch), timer: setTimeout(() => { page.pendingEdits.delete(field); saveFlow(page, edit.patch, flow); }, delay) };
+  page.pendingEdits.set(field, edit);
+  if (page.autosave?.id === flow.workflow_id) page.autosave.controller.markDirty();
+}
+
+export function undo(page: WorkflowsPage) {
+  const { ui, pop } = page;
+  const flow = ui.workflow, last = page.undos.pop();
+  if (!flow || !last || last.id !== flow.workflow_id) { page.undos.length = 0; return false; }
+  if (pop.matches(":popover-open")) pop.hidePopover();
+  saveFlow(page, { chain: last.chain, title: last.title }); toast(page, uiText.text("workflows.toast.undone"));
+  return true;
+}
+
+export function saveFlow(page: WorkflowsPage, patch: Patch, flow: Flow | null = page.ui.workflow) {
+  const { ui } = page;
+  if (!flow) return;
+  flushSave(page);
+  if (patch.chain && patch.undoable) {
+    page.undos.push({ id: flow.workflow_id, chain: copy({ stations: flow.stations, links: flow.links }) });
+    if (page.undos.length > 30) page.undos.shift();
+  }
+  const lost = patch.chain && patch.undoable ? flow.links.filter(configured).length - patch.chain.links.filter(configured).length : 0;
+  applyPatch(flow, patch);
+  const body = copy({ ...(patch.chain ? { chain: patch.chain } : {}), ...(patch.title === undefined ? {} : { title: patch.title }) });
+  const edit = draftOf(page, flow); Object.assign(edit.patch, copy(body)); retain(page);
+  if (!edit.error) edit.pending += 1;
+  if (ui.workflow === flow) {
+    drawFlow(page); drawList(page);
+    if (patch.announce) toast(page, patch.announce, () => undo(page));
+    else if (lost > 0) toast(page, uiText.text("workflows.toast.back-to-manual", { count: lost }), () => undo(page));
+  }
+  const saving = () => { if (page.autosave?.id === flow.workflow_id) void page.autosave.controller.flush(); };
+  if (edit.error) { saving(); return; }
+  page.queue = page.queue.then(async () => {
+    try {
+      if (edit.error) return;
+      const answer = await page.api<SaveAnswer>("/" + flow.workflow_id, { ...body, revision: flow.revision });
+      flow.revision = answer.workflow.revision;
+      if (answer.previous && ui.workflow === flow) {
+        const prior = answer.previous;
+        page.undos.push({ id: flow.workflow_id, ...(body.title !== undefined ? { title: prior.title } : {}),
+          ...(body.chain ? { chain: copy({ stations: prior.stations, links: prior.links }) } : {}) });
+        toast(page, uiText.text("workflows.toast.other-edit"), () => undo(page));
+        if (edit.pending === 1 && !page.pendingEdits.size) {
+          Object.assign(flow, answer.workflow);
+          drawFlow(page);
+        }
+      }
+      const row = ui.workflows.find((item) => item.workflow_id === flow.workflow_id);
+      if (row) { Object.assign(row, answer.workflow); drawList(page); }
+      if (edit.pending === 1) edit.patch = {};
+    } catch (error) {
+      if (isAbort(error)) return;
+      edit.error = error; retain(page);
+      try { const answer = await page.api<SaveAnswer>("/" + flow.workflow_id); applyPatch(Object.assign(flow, answer.workflow), edit.patch); }
+      catch { /* Keep the original save error and local edits when the owner cannot be reloaded. */ }
+      if (ui.workflow === flow) drawFlow(page);
+    } finally {
+      edit.pending -= 1; retain(page);
+      if (ui.workflow === flow) emitCtx(page);
+      void settle(page);
+    }
+  });
+  saving();
+}
+
+export function retrySave(page: WorkflowsPage) {
+  const { ui } = page;
+  const flow = ui.workflow, edit = flow && page.edits.get(flow.workflow_id);
+  if (!flow || !edit?.error || edit.pending) return;
+  edit.error = null; saveFlow(page, edit.patch, flow);
+}
+
+export const chainOf = (page: WorkflowsPage): Chain => ({ stations: [...page.ui.workflow!.stations], links: [...page.ui.workflow!.links] });
+
+export async function removeAt(page: WorkflowsPage, index: number, { keyboard = false } = {}) {
+  const { ui, view, root } = page;
+  const flow = ui.workflow; if (!flow) return;
+  const station = flow.stations[index]!;
+  const leaving = motion(view.querySelector(`[data-wf-chain] [data-wf-station="${index}"]`), [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.88)" }], { duration: HOVER, fill: "forwards" });
+  if (leaving) await Promise.race([leaving.finished.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, HOVER() + 50))]);
+  if (ui.workflow !== flow || root.dataset.wfMode !== "workflow") return;
+  const at = flow.stations.findIndex((item) => item.station_id === station.station_id);
+  if (at < 0) return;
+  if (keyboard) { const next = flow.stations[at + 1] || flow.stations[at - 1]; page.focusNext = next ? next.station_id : null; }
+  saveFlow(page, { chain: removeStn(chainOf(page), at), undoable: true, announce: uiText.text("workflows.toast.removed", { plugin: label(page, flow.stations[at]!) }) });
+}
+
+export function insertAt(page: WorkflowsPage, gap: number, plugin: string, { focus = false } = {}) {
+  const id = uid();
+  if (focus) page.focusNext = id;
+  saveFlow(page, { chain: insertStn(chainOf(page), stnMeta(page, plugin).receives === false ? 0 : gap, plugin, id), undoable: true });
+}
+
+export function moveTo(page: WorkflowsPage, from: number, gap: number, { focus = false } = {}) {
+  const station = page.ui.workflow!.stations[from];
+  if (focus && station) page.focusNext = station.station_id;
+  saveFlow(page, { chain: moveStation(chainOf(page), from, gap), undoable: true });
+}
 
 function chainIssues(page: WorkflowsPage, chain: Flow) {
   return chain.links.map((link, index) => ({ index, link, state: readyState(page, link) })).filter((item) => !item.state.ready);
@@ -91,7 +600,7 @@ function runsHtml(page: WorkflowsPage, flow: Flow) {
   }).join("") + "</div>" + (ui.runsCursor ? moreHtml("more-runs") : "");
 }
 
-export function returnHtml(page: WorkflowsPage) {
+function returnHtml(page: WorkflowsPage) {
   const { ui } = page;
   if (!ui.returnTo) return "";
   return `<button class="mw-btn mw-btn--ghost wf-return" type="button" data-wf-action="return-to-run">${ico("back")}<span>${esc(uiText.text("workflows.return.back", { title: ui.returnTo.title }))}</span></button>`;
@@ -138,7 +647,7 @@ function patchFlowRow(page: WorkflowsPage, editor: HTMLElement) {
   const issues = required(editor, "[data-wf-issues]");
   const hadIssues = Boolean(issues.firstElementChild);
   issues.innerHTML = faultHtml(page, flow);
-  if (!hadIssues && issues.firstElementChild) settle(issues.firstElementChild);
+  if (!hadIssues && issues.firstElementChild) settleMotion(issues.firstElementChild);
   required(editor, "[data-wf-runs]").innerHTML = runsHtml(page, flow);
 }
 

@@ -1,11 +1,12 @@
-import { defineErrorCodes, type ActionError } from "../platform/action-errors.js";
-import type { PluginManifest } from "../platform/plugin-manifest.js";
+import { defineErrorCodes, type ActionError } from "../platform/action-errors-and-client.js";
+import type { PluginManifest } from "../platform/plugin-core-specs.js";
 import catalog from "./material-catalog.json" with { type: "json" };
 import { materialFormats, type MaterialDocumentFormat, type MaterialFormat, type MaterialType } from "./material-formats.js";
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus } from "./conversation-attachments.js";
 
 export { documentExtensions, materialFormats, type MaterialAttachmentClass, type MaterialFormat, type MaterialType } from "./material-formats.js";
 export { CONVERSATION_ATTACHMENT_LIMITS } from "./conversation-attachments.js";
+
 export { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus };
 
 /** Host extraction consumes already-authorized bytes, never an arbitrary filesystem path. */
@@ -53,7 +54,7 @@ export type MaterialExtractor = (source: MaterialSource, options?: MaterialExtra
  * status (plugin SDK `actionHttpStatus`). A source that cannot be reached or read now is unavailable (503), a domain
  * the caller may not read is forbidden (403), too large is 413 and cancelled 499; the rest are requests that cannot be done (400).
  */
-export const materialSourceErrors = defineErrorCodes("material.source", {
+export const materialSourceErrors = /* @__PURE__ */ defineErrorCodes("material.source", {
   cancelled: "cancelled",
   dns_unavailable: "unavailable",
   domain_not_allowed: "forbidden",

@@ -1,4 +1,4 @@
-import type { StateRingFamily } from "./ui-state-rings.js";
+import type { StateRingFamily } from "./ui-core-types.js";
 
 export interface PlatformStateVocabulary {
   readonly owner: string;

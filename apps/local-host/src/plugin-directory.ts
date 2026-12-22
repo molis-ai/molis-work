@@ -6,7 +6,7 @@ import { projectCompanions, type ProjectPluginDeclaration } from "./plugin-regis
 import { effectiveManifestText, effectivePluginManifests, homeInstallationDirectory, installedPluginDeclarations, installedProjectPlugins, projectPluginCatalog, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { activationMatchesInstallation, installedManifestMatches } from "./installed-stage-identity.js";
 import { isPersonalScopePackage } from "./installed-release.js";
-import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 import { installedDeclaration } from "./plugin-package-store.js";
 import { preinstalledRow } from "./preinstalled-packages.js";
 

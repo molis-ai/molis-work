@@ -2,7 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
-import { GATEWAY_FEEDBACK } from "../../horizontal/agent-host/dist/gateway-feedback.js";
+import { GATEWAY_FEEDBACK } from "../../horizontal/agent-host/dist/gateway-prompts.js";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 

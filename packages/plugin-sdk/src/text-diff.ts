@@ -1,19 +1,5 @@
-/**
- * Bounded line comparison, shared by the platform and by authors.
- *
- * The result and row types (DiffLine, DiffOp, TextDiff, TextDiffRow, SplitPair) are declared in the contracts
- * (modules/workspace-text-diff); this file holds the code that produces them, so the contracts stay types.
- *
- * Line endings are preserved exactly: no trimming, no CRLF normalisation. A
- * comparison that silently agreed CRLF and LF were the same line would hide
- * precisely the change some diffs exist to show.
- *
- * The middle region runs an LCS within a step budget. Past the budget it
- * degrades to a whole delete plus a whole insert — coarse, but still complete.
- * Losing lines would be worse than showing a blunt answer, and the view says
- * which one it gave.
- */
 import type { DiffLine, DiffOp, TextDiff, TextDiffRow, SplitPair } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { AgentTextReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 export const DIFF_STEP_BUDGET = 200_000;
 
@@ -239,4 +225,25 @@ export function alignSplitRows(rows: readonly TextDiffRow[]): SplitPair[] {
     }
   }
   return pairs;
+}
+
+export interface ReviewTextChange {
+  readonly proposed: TextDiff;
+  readonly asWritten?: TextDiff;
+}
+
+/** C-08: both the card and the approval owner must be able to produce the change from the original proposal. */
+export function reviewTextChange(document: AgentTextReviewDocument): ReviewTextChange | null {
+  if (typeof document.target_path !== "string" || typeof document.exists !== "boolean" || typeof document.after_text !== "string"
+    || (document.workspace_path !== undefined && typeof document.workspace_path !== "string")
+    || (document.exists ? typeof document.before_text !== "string" : document.before_text !== null)) return null;
+  const before = document.before_text ?? "";
+  const formatting = document.checks?.formatting;
+  try {
+    if (formatting?.state === "formatted" && typeof formatting.as_written !== "string") return null;
+    return { proposed: compareTexts(before, document.after_text),
+      ...(formatting?.state === "formatted" ? { asWritten: compareTexts(before, formatting.as_written) } : {}) };
+  } catch {
+    return null;
+  }
 }

@@ -1,14 +1,9 @@
-import { installCommands } from "./commands.js";
-import { installEditor } from "./editor.js";
-import { installEvents } from "./events.js";
-import { installList } from "./list.js";
+import { installCommands, installEvents } from "./commands.js";
+import { installEditor, installList } from "./editor.js";
 import { installOutline } from "./outline.js";
-import { createPage } from "./page.js";
-import { installPresent } from "./present.js";
-import { installSlides } from "./slides.js";
-import { installStatus } from "./status.js";
+import { createPage, installStatus, type PptHost } from "./page.js";
+import { installPresent, installSlides } from "./slides.js";
 import { mountPptWorkbench } from "./workbench.js";
-import type { PptHost } from "./types.js";
 
 /** PPT's page: slides, theme colors, preview, presenting, PowerPoint/PDF export. The decks themselves belong to the local host. */
 export default function mountPpt(host: PptHost): void {

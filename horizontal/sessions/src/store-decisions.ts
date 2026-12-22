@@ -9,11 +9,12 @@ import {
   type PermissionCaller,
   type PermissionGrantRecord,
   type PermissionRevokedEvent,
+  type PermissionScopeKey,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
-import {
-  type ExternalSessionDirectoryScope,
-  type ExternalSessionReadScope,
-  type ExternalSessionSuggestion,
+import type {
+  ExternalSessionDirectoryScope,
+  ExternalSessionReadScope,
+  ExternalSessionSuggestion,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { StoredAttributionDecision } from "./attribution.js";
 import type { SessionPermissionsPort, SessionPermissionWriteOp } from "./ports.js";
@@ -33,6 +34,15 @@ export function parseSessionScopeCapability(cap: string): { entry_id: ExternalTo
   const sep = rest.indexOf(":");
   if (sep <= 0 || sep === rest.length - 1) return null;
   return { entry_id: rest.slice(0, sep) as ExternalToolId, location_key: rest.slice(sep + 1) };
+}
+
+export function parseStringArray(raw: unknown): string[] {
+  try {
+    const parsed = JSON.parse(String(raw ?? "[]")) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 export interface StoredProjectAiReadRow {
@@ -68,26 +78,24 @@ export interface AggregatedProjectSessionGroup {
   count: number;
 }
 
+function parseRevision(cov: PermissionGrantRecord["coverage"]): number {
+  return typeof cov?.revision === "number" && Number.isFinite(cov.revision) ? cov.revision : 1;
+}
+
 function parseScopeGrant(row: PermissionGrantRecord): ExternalSessionReadScope | null {
   const parsedCap = parseSessionScopeCapability(row.capability);
   if (!parsedCap) return null;
   const cov = row.coverage;
-  let directories: ExternalSessionDirectoryScope = { mode: "linked_projects" };
-  const rawDirs = cov?.directories as { mode?: unknown } | undefined;
-  if (rawDirs?.mode === "all" || rawDirs?.mode === "linked_projects") {
-    directories = { mode: rawDirs.mode };
-  }
-  const connectionId = typeof cov?.connection_id === "string" ? cov.connection_id : null;
-  const revision = typeof cov?.revision === "number" && Number.isFinite(cov.revision) ? cov.revision : 1;
-  const decidedAt = typeof cov?.decided_at === "string" ? cov.decided_at : row.createdAt;
+  const mode = (cov?.directories as { mode?: unknown } | undefined)?.mode;
+  const directories: ExternalSessionDirectoryScope = mode === "all" || mode === "linked_projects" ? { mode } : { mode: "linked_projects" };
   return {
     entry_id: parsedCap.entry_id,
     location_key: parsedCap.location_key,
     allowed: row.effect === "allow",
     directories,
-    connection_id: connectionId,
-    revision,
-    decided_at: decidedAt,
+    connection_id: typeof cov?.connection_id === "string" ? cov.connection_id : null,
+    revision: parseRevision(cov),
+    decided_at: typeof cov?.decided_at === "string" ? cov.decided_at : row.createdAt,
   };
 }
 
@@ -97,39 +105,43 @@ function parseProjectAiReadGrant(row: PermissionGrantRecord): StoredProjectAiRea
   return {
     project_id: row.scope.partitionId,
     allowed: row.effect === "allow",
-    revision: typeof cov?.revision === "number" && Number.isFinite(cov.revision) ? cov.revision : 1,
+    revision: parseRevision(cov),
     decided_by: typeof cov?.decided_by === "string" ? cov.decided_by : "person",
     decided_at: typeof cov?.decided_at === "string" ? cov.decided_at : row.createdAt,
   };
 }
 
+function parseDecisionRow(raw: Record<string, unknown>): StoredAttributionDecision {
+  return {
+    decision: raw.decision === "project" || raw.decision === "leave_unfiled" ? raw.decision : "clear",
+    project_id: typeof raw.project_id === "string" ? raw.project_id : null,
+    basis: raw.basis === "suggestion_accepted" ? "suggestion_accepted" : raw.basis === "user_chose" ? "user_chose" : null,
+    revision: Number(raw.revision),
+    decided_at: String(raw.decided_at),
+  };
+}
+
 function parseSuggestionRow(raw: Record<string, unknown>): StoredSuggestionRow {
-  let alternatives: string[] = [];
-  let evidence: Array<{ kind: "directory" | "title" | "message"; text: string }> = [];
-  try {
-    const parsed = JSON.parse(String(raw.alternatives ?? "[]")) as unknown;
-    if (Array.isArray(parsed)) alternatives = parsed.filter((v): v is string => typeof v === "string");
-  } catch { /* ignore */ }
+  let evidence: StoredSuggestionRow["evidence"] = [];
   try {
     const parsed = JSON.parse(String(raw.evidence ?? "[]")) as unknown;
     if (Array.isArray(parsed)) {
-      evidence = parsed.filter((item): item is { kind: "directory" | "title" | "message"; text: string } =>
+      evidence = parsed.filter((item): item is StoredSuggestionRow["evidence"][number] =>
         Boolean(
           item
           && typeof item === "object"
-          && ("kind" in item)
+          && "kind" in item
           && (item.kind === "directory" || item.kind === "title" || item.kind === "message")
           && typeof (item as { text?: unknown }).text === "string",
         ),
       );
     }
   } catch { /* ignore */ }
-  const status = raw.status === "ready" || raw.status === "no_match" ? raw.status : "failed";
   return {
     session_key: String(raw.session_key),
-    status,
+    status: raw.status === "ready" || raw.status === "no_match" ? raw.status : "failed",
     project_id: typeof raw.project_id === "string" ? raw.project_id : null,
-    alternatives,
+    alternatives: parseStringArray(raw.alternatives),
     reason: String(raw.reason ?? ""),
     ...(raw.reason_code === "material_too_large" || raw.reason_code === "material_capacity_full" ? { reason_code: raw.reason_code } : {}),
     evidence,
@@ -145,9 +157,7 @@ export function materializeSuggestion(
 ): ExternalSessionSuggestion | null {
   if (!row) return null;
   const project = row.project_id ? projectMap.get(row.project_id) ?? null : null;
-  const alternatives = row.alternatives
-    .map(id => projectMap.get(id))
-    .filter((item): item is ProjectSelection => item !== undefined);
+  const alternatives = row.alternatives.map(id => projectMap.get(id)).filter((item): item is ProjectSelection => item !== undefined);
   const status = row.status === "ready" && !project ? "no_match" : row.status;
   return {
     status,
@@ -159,6 +169,9 @@ export function materializeSuggestion(
     created_at: row.created_at,
   };
 }
+
+const pickGrantDenyWins = (rows: readonly PermissionGrantRecord[]) =>
+  rows.length === 0 ? null : (rows.find(row => row.effect === "deny") ?? rows[0]!);
 
 /**
  * Owns person-controlled scope permits and project AI read switches (persisted solely in `UnifiedPermissionService`, `P1-05`),
@@ -183,6 +196,10 @@ export class SessionsDecisionStore {
     return this.revocations.get(`${scopeKey}\0${cap}`) ?? 0;
   }
 
+  private exactGrants(scopeKey: PermissionScopeKey, subjectKey: string, cap: string): PermissionGrantRecord[] {
+    return this.permissions.listGrantsSync({ scopeKey, subjectKey, capabilityPrefix: cap }).filter(row => row.capability === cap);
+  }
+
   readScopes(): ExternalSessionReadScope[] {
     const rows = this.permissions.listGrantsSync({
       scopeKey: "home",
@@ -202,35 +219,20 @@ export class SessionsDecisionStore {
   }
 
   getReadScope(entryId: ExternalToolId, locationKey: string): ExternalSessionReadScope | null {
-    const cap = sessionScopeCapability(entryId, locationKey);
-    const rows = this.permissions.listGrantsSync({
-      scopeKey: "home",
-      subjectKey: SESSIONS_SCOPE_SUBJECT,
-      capabilityPrefix: cap,
-    }).filter(row => row.capability === cap);
-    if (rows.length === 0) return null;
-    const deny = rows.find(row => row.effect === "deny");
-    return parseScopeGrant(deny ?? rows[0]!);
+    const grant = pickGrantDenyWins(this.exactGrants("home", SESSIONS_SCOPE_SUBJECT, sessionScopeCapability(entryId, locationKey)));
+    return grant ? parseScopeGrant(grant) : null;
   }
 
   upsertReadScopes(
-    writes: ReadonlyArray<{
-      entry_id: ExternalToolId;
-      location_key: string;
-      allowed: boolean;
-      directories: ExternalSessionDirectoryScope;
-      connection_id: string | null;
-      decided_at: string;
-    }>,
+    writes: ReadonlyArray<Omit<ExternalSessionReadScope, "revision">>,
     caller: PermissionCaller = HOST_PERSON_CALLER,
   ): ExternalSessionReadScope[] {
     if (writes.length === 0) return [];
     const results: ExternalSessionReadScope[] = [];
-    const ops: SessionPermissionWriteOp[] = [];
-    for (const row of writes) {
-      const existing = this.getReadScope(row.entry_id, row.location_key);
-      const revision = (existing?.revision ?? 0) + 1;
-      ops.push({
+    const ops: SessionPermissionWriteOp[] = writes.map(row => {
+      const revision = (this.getReadScope(row.entry_id, row.location_key)?.revision ?? 0) + 1;
+      results.push({ ...row, revision });
+      return {
         kind: "store",
         input: {
           scope: { kind: "home" },
@@ -239,44 +241,21 @@ export class SessionsDecisionStore {
           origin: "explicit_grant",
           source: "ui_toggle",
           coverage: {
-            entry_id: row.entry_id,
-            location_key: row.location_key,
-            directories: row.directories,
-            connection_id: row.connection_id,
-            revision,
-            decided_at: row.decided_at,
+            entry_id: row.entry_id, location_key: row.location_key, directories: row.directories,
+            connection_id: row.connection_id, revision, decided_at: row.decided_at,
           },
         },
         effect: row.allowed ? "allow" : "deny",
         liftsDeny: true,
-      });
-      results.push({ ...row, revision });
-    }
+      };
+    });
     this.permissions.applySync(caller, ops);
     return results;
   }
 
-  upsertReadScope(
-    row: {
-      entry_id: ExternalToolId;
-      location_key: string;
-      allowed: boolean;
-      directories: ExternalSessionDirectoryScope;
-      connection_id: string | null;
-      decided_at: string;
-    },
-    caller: PermissionCaller = HOST_PERSON_CALLER,
-  ): ExternalSessionReadScope {
-    return this.upsertReadScopes([row], caller)[0]!;
-  }
-
   projectAiReads(): Map<string, StoredProjectAiReadRow> {
-    const rows = this.permissions.listGrantsSync({
-      subjectKey: ASSISTANT_SUBJECT,
-      capabilityPrefix: capability.sessionsRead,
-    });
     const map = new Map<string, StoredProjectAiReadRow>();
-    for (const row of rows) {
+    for (const row of this.permissions.listGrantsSync({ subjectKey: ASSISTANT_SUBJECT, capabilityPrefix: capability.sessionsRead })) {
       const parsed = parseProjectAiReadGrant(row);
       if (!parsed) continue;
       const existing = map.get(parsed.project_id);
@@ -286,14 +265,8 @@ export class SessionsDecisionStore {
   }
 
   getProjectAiRead(projectId: string): StoredProjectAiReadRow | null {
-    const rows = this.permissions.listGrantsSync({
-      scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }),
-      subjectKey: ASSISTANT_SUBJECT,
-      capabilityPrefix: capability.sessionsRead,
-    }).filter(row => row.capability === capability.sessionsRead);
-    if (rows.length === 0) return null;
-    const deny = rows.find(row => row.effect === "deny");
-    return parseProjectAiReadGrant(deny ?? rows[0]!);
+    const grant = pickGrantDenyWins(this.exactGrants(permissionScopeKey({ kind: "partition", partitionId: projectId }), ASSISTANT_SUBJECT, capability.sessionsRead));
+    return grant ? parseProjectAiReadGrant(grant) : null;
   }
 
   isPermitWrite(event: PermissionRevokedEvent): boolean {
@@ -334,25 +307,13 @@ export class SessionsDecisionStore {
   }
 
   clearProjectAiRead(projectId: string): void {
-    const rows = this.permissions.listGrantsSync({
-      scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }),
-      subjectKey: ASSISTANT_SUBJECT,
-      capabilityPrefix: capability.sessionsRead,
-    }).filter(row => row.capability === capability.sessionsRead);
-    if (rows.length === 0) return;
-    this.permissions.applySync(HOST_PERSON_CALLER, rows.map(row => ({ kind: "revoke" as const, grantId: row.grantId })));
+    const rows = this.exactGrants(permissionScopeKey({ kind: "partition", partitionId: projectId }), ASSISTANT_SUBJECT, capability.sessionsRead);
+    if (rows.length > 0) this.permissions.applySync(HOST_PERSON_CALLER, rows.map(row => ({ kind: "revoke" as const, grantId: row.grantId })));
   }
 
   getAttributionDecision(sessionKey: string): StoredAttributionDecision | null {
     const raw = this.db.prepare("SELECT * FROM session_attributions WHERE session_key = ?").get(sessionKey) as Record<string, unknown> | undefined;
-    if (!raw) return null;
-    return {
-      decision: raw.decision === "project" || raw.decision === "leave_unfiled" ? raw.decision : "clear",
-      project_id: typeof raw.project_id === "string" ? raw.project_id : null,
-      basis: raw.basis === "suggestion_accepted" ? "suggestion_accepted" : raw.basis === "user_chose" ? "user_chose" : null,
-      revision: Number(raw.revision),
-      decided_at: String(raw.decided_at),
-    };
+    return raw ? parseDecisionRow(raw) : null;
   }
 
   previousAttribution(sessionKey: string): Pick<StoredAttributionDecision, "decision" | "project_id" | "basis"> | null {
@@ -360,20 +321,13 @@ export class SessionsDecisionStore {
       SELECT previous_decision AS decision, previous_project_id AS project_id, previous_basis AS basis
       FROM session_attributions WHERE session_key = ?
     `).get(sessionKey);
-    return row as Pick<StoredAttributionDecision, "decision" | "project_id" | "basis"> | undefined ?? null;
+    return (row as Pick<StoredAttributionDecision, "decision" | "project_id" | "basis"> | undefined) ?? null;
   }
 
   allAttributionDecisions(): Map<string, StoredAttributionDecision> {
-    const rows = this.db.prepare("SELECT * FROM session_attributions").all() as Record<string, unknown>[];
     const map = new Map<string, StoredAttributionDecision>();
-    for (const raw of rows) {
-      map.set(String(raw.session_key), {
-        decision: raw.decision === "project" || raw.decision === "leave_unfiled" ? raw.decision : "clear",
-        project_id: typeof raw.project_id === "string" ? raw.project_id : null,
-        basis: raw.basis === "suggestion_accepted" ? "suggestion_accepted" : raw.basis === "user_chose" ? "user_chose" : null,
-        revision: Number(raw.revision),
-        decided_at: String(raw.decided_at),
-      });
+    for (const raw of this.db.prepare("SELECT * FROM session_attributions").all() as Record<string, unknown>[]) {
+      map.set(String(raw.session_key), parseDecisionRow(raw));
     }
     return map;
   }
@@ -386,8 +340,7 @@ export class SessionsDecisionStore {
     actor_id: string;
     decided_at: string;
   }): StoredAttributionDecision {
-    const existing = this.getAttributionDecision(input.session_key);
-    const revision = (existing?.revision ?? 0) + 1;
+    const revision = (this.getAttributionDecision(input.session_key)?.revision ?? 0) + 1;
     this.db.prepare(`
       INSERT INTO session_attributions (session_key, decision, project_id, basis, revision, decided_by, decided_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -395,28 +348,10 @@ export class SessionsDecisionStore {
         previous_decision = session_attributions.decision,
         previous_project_id = session_attributions.project_id,
         previous_basis = session_attributions.basis,
-        decision = excluded.decision,
-        project_id = excluded.project_id,
-        basis = excluded.basis,
-        revision = excluded.revision,
-        decided_by = excluded.decided_by,
-        decided_at = excluded.decided_at
-    `).run(
-      input.session_key,
-      input.decision,
-      input.project_id,
-      input.basis,
-      revision,
-      input.actor_id,
-      input.decided_at,
-    );
-    return {
-      decision: input.decision,
-      project_id: input.project_id,
-      basis: input.basis,
-      revision,
-      decided_at: input.decided_at,
-    };
+        decision = excluded.decision, project_id = excluded.project_id, basis = excluded.basis,
+        revision = excluded.revision, decided_by = excluded.decided_by, decided_at = excluded.decided_at
+    `).run(input.session_key, input.decision, input.project_id, input.basis, revision, input.actor_id, input.decided_at);
+    return { decision: input.decision, project_id: input.project_id, basis: input.basis, revision, decided_at: input.decided_at };
   }
 
   getSuggestion(sessionKey: string): StoredSuggestionRow | undefined {
@@ -425,9 +360,8 @@ export class SessionsDecisionStore {
   }
 
   allSuggestions(): Map<string, StoredSuggestionRow> {
-    const rows = this.db.prepare("SELECT * FROM session_suggestions").all() as Record<string, unknown>[];
     const map = new Map<string, StoredSuggestionRow>();
-    for (const raw of rows) {
+    for (const raw of this.db.prepare("SELECT * FROM session_suggestions").all() as Record<string, unknown>[]) {
       const parsed = parseSuggestionRow(raw);
       map.set(parsed.session_key, parsed);
     }
@@ -438,57 +372,27 @@ export class SessionsDecisionStore {
     this.db.prepare(`
       INSERT INTO session_suggestions (
         session_key, status, project_id, alternatives, reason, reason_code, evidence, input_digest, prompt_fingerprint, created_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_key) DO UPDATE SET
-        status = excluded.status,
-        project_id = excluded.project_id,
-        alternatives = excluded.alternatives,
-        reason = excluded.reason,
-        reason_code = excluded.reason_code,
-        evidence = excluded.evidence,
-        input_digest = excluded.input_digest,
-        prompt_fingerprint = excluded.prompt_fingerprint,
-        created_at = excluded.created_at
+        status = excluded.status, project_id = excluded.project_id, alternatives = excluded.alternatives,
+        reason = excluded.reason, reason_code = excluded.reason_code, evidence = excluded.evidence,
+        input_digest = excluded.input_digest, prompt_fingerprint = excluded.prompt_fingerprint, created_at = excluded.created_at
     `).run(
-      row.session_key,
-      row.status,
-      row.project_id,
-      JSON.stringify(row.alternatives),
-      row.reason,
-      row.reason_code ?? null,
-      JSON.stringify(row.evidence),
-      row.input_digest,
-      row.prompt_fingerprint,
-      row.created_at,
+      row.session_key, row.status, row.project_id, JSON.stringify(row.alternatives), row.reason,
+      row.reason_code ?? null, JSON.stringify(row.evidence), row.input_digest, row.prompt_fingerprint, row.created_at,
     );
   }
 
   aggregateProjectSessionGroups(): AggregatedProjectSessionGroup[] {
     const rows = this.db.prepare(`
-      SELECT
-        s.entry_id AS entry_id,
-        s.location_key AS location_key,
-        s.directory_key AS directory_key,
-        a.decision AS decision,
-        a.project_id AS decision_project_id,
-        d.derived_state AS derived_state,
-        d.derived_project_id AS derived_project_id,
-        s.reported_project_id AS reported_project_id,
-        COUNT(*) AS count
+      SELECT s.entry_id, s.location_key, s.directory_key, a.decision, a.project_id AS decision_project_id,
+        d.derived_state, d.derived_project_id, s.reported_project_id, COUNT(*) AS count
       FROM external_sessions AS s
       LEFT JOIN session_attributions AS a ON a.session_key = s.session_key
       LEFT JOIN session_directories AS d ON d.directory_key = s.directory_key
       WHERE s.gone_at IS NULL AND s.subagent = 0
-      GROUP BY
-        s.entry_id,
-        s.location_key,
-        s.directory_key,
-        a.decision,
-        a.project_id,
-        d.derived_state,
-        d.derived_project_id,
-        s.reported_project_id
+      GROUP BY s.entry_id, s.location_key, s.directory_key, a.decision, a.project_id,
+        d.derived_state, d.derived_project_id, s.reported_project_id
     `).all() as Record<string, unknown>[];
     return rows.map(raw => ({
       entry_id: String(raw.entry_id) as ExternalToolId,

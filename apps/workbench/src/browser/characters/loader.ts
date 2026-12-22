@@ -1,5 +1,5 @@
-import { CHARACTERS_CLIENT_PATH } from "../../characters/client-path.js";
-import { showRoleRetry } from "./retry.js";
+import { CHARACTERS_CLIENT_PATH } from "../../client-directory.js";
+import { showRoleRetry } from "./common.js";
 
 function failed(script: HTMLScriptElement) {
   script.remove();

@@ -112,3 +112,77 @@ export function withCallIdSync<T>(id: string, run: () => T): T {
     notifyCallEnded(id);
   }
 }
+
+/**
+ * One action call, so that a call made by a running handler can name the call it was made in (specs/observation-collection/contract-design.md
+ * §3, §7). Set by the dispatcher alone; closed when the call settles, so a timer or stream the call left behind is no longer inside it.
+ */
+interface InvocationScope { readonly id: string; open: boolean }
+const invocations = new AsyncLocalStorage<InvocationScope>();
+
+/** The action call whose handler is running here, while it is still pending. */
+export function currentInvocationId(): string | undefined {
+  const scope = invocations.getStore();
+  return scope?.open ? scope.id : undefined;
+}
+
+/** Number a call and run it as the running invocation; the scope closes when `run` settles. */
+export async function withInvocation<T>(run: (id: string) => Promise<T> | T): Promise<T> {
+  const scope: InvocationScope = { id: randomUUID(), open: true };
+  try { return await invocations.run(scope, () => run(scope.id)); }
+  finally { scope.open = false; }
+}
+
+export function withInvocationSync<T>(run: (id: string) => T): T {
+  const scope: InvocationScope = { id: randomUUID(), open: true };
+  try { return invocations.run(scope, () => run(scope.id)); }
+  finally { scope.open = false; }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyFn = (...args: any[]) => any;
+
+export interface NonBlockingCallOptions {
+  /** Reject when the remote function returns a Promise/thenable, preserving sync-only contracts (e.g. `availability`). */
+  readonly requireSynchronous?: boolean;
+}
+
+type NonBlockingCaller = (args: readonly unknown[], options?: NonBlockingCallOptions) => Promise<unknown>;
+
+const NON_BLOCKING_SLOT = Symbol.for("molis.work.non-blocking-calls.v1");
+
+function registry(): WeakMap<AnyFn, NonBlockingCaller> {
+  const existing = Reflect.get(globalThis, NON_BLOCKING_SLOT) as WeakMap<AnyFn, NonBlockingCaller> | undefined;
+  if (existing) return existing;
+  const created = new WeakMap<AnyFn, NonBlockingCaller>();
+  Object.defineProperty(globalThis, NON_BLOCKING_SLOT, { value: created, enumerable: false, writable: false, configurable: false });
+  return created;
+}
+
+/**
+ * Attach a non-blocking async counterpart to a function that would otherwise block Node's event loop synchronously
+ * (such as an ExtensionHost IPC stub). Calling `fn` directly preserves its exact synchronous behavior; async host paths
+ * can call `tryNonBlockingCall` to dispatch across IPC without `Atomics.wait`.
+ */
+export function attachNonBlockingCall<T extends AnyFn>(
+  fn: T,
+  callAsync: (args: Parameters<T>, options?: NonBlockingCallOptions) => Promise<Awaited<ReturnType<T>>>,
+): T {
+  registry().set(fn, callAsync as NonBlockingCaller);
+  return fn;
+}
+
+/** Invoke `fn` via its non-blocking counterpart when present; otherwise returns `undefined` so the caller runs `fn` directly. */
+export function tryNonBlockingCall<T extends AnyFn>(
+  fn: T,
+  args: Parameters<T>,
+  options?: NonBlockingCallOptions,
+): Promise<Awaited<ReturnType<T>>> | undefined {
+  const callAsync = registry().get(fn);
+  return callAsync ? callAsync(args, options) as Promise<Awaited<ReturnType<T>>> : undefined;
+}
+
+/** True when `fn` has an attached non-blocking counterpart. */
+export function hasNonBlockingCall(fn: unknown): boolean {
+  return typeof fn === "function" && registry().has(fn as AnyFn);
+}

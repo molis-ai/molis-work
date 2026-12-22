@@ -1,40 +1,40 @@
-import { isMaterialExcerpt, type ReadMaterial } from "./assistant-external-sessions.js";
-import { assistantWords, reportedTask, scheduledMessage } from "./assistant-saved-text.js";
+import { isMaterialExcerpt, type ReadMaterial, methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-external-sessions.js";
+import { assistantWords, reportedTask, scheduledMessage, assistantErrors, whenThere, assistantFailureWords } from "./assistant-errors.js";
 import { readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import type { RelatedInput } from "./assistant-action-schema.js";
+import { type RelatedInput, storedCharacter, ownerOf, sessionProblem, RUNTIME, sessionRef, workPartition, readWorkSubject, whereNow, type AssistantServicePorts, pendingAssistantControl, characterSelectionView } from "./assistant-service-shared.js";
 import { textArgs, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
+import { type AssistantMethodSelection, type AssistantMethod, type AssistantPendingReview, type AssistantRound, type AssistantWork, type AssistantWorkState, type AssistantWorkView, type AssistantRelatedWork, type AssistantWorkObject, type AssistantDiagnostics, type AssistantRoundDiagnostics, assistantChildActivity } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillBodyReadResult, SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-role-offers.js";
-import { methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-method-materials.js";
+import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-local-tools-service.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { AssistantContinuations } from "./assistant-continuations.js";
+import { type AssistantContinuations, stepReview } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentRunView, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
-import { describeReview, projectAssistantReview } from "./assistant-review-words.js";
+import { describeReview, projectAssistantReview, stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import { roundModel, workView } from "./assistant-work-view.js";
-import { storedCharacter } from "./assistant-characters.js";
-import type { AssistantMethod, AssistantPendingReview, AssistantRound, AssistantWork, AssistantWorkState, AssistantWorkView, AssistantRelatedWork, AssistantWorkObject, AssistantDiagnostics, AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity } from "./assistant-relations.js";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
-import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";
 import { queuedInputs, readAssistantInputs } from "./assistant-inputs.js";
-import { ownerOf } from "./assistant-round-start.js";
-import { sessionProblem } from "./assistant-parked-answer.js";
-import { RUNTIME, sessionRef, workPartition, readWorkSubject, whereNow, type AssistantServicePorts } from "./assistant-service-shared.js";
-import { stateOf, spokenTurns, roundDiagnostics, stopInWords, presentActivity, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantMaterialAccess } from "./assistant-attachments.js";
-import { stepReview } from "./assistant-step-gate.js";
+import type { MemoryChange } from "@molis-ai/molis-work-contracts/services/memory";
+import { assistantWorkEnding, assistantSessionLifecycleProblem } from "./assistant-work-permissions.js";
+import { handoffChecks } from "./assistant-handoff.js";
+import { cardView } from "./assistant-view-html.js";
+import type { AssistantSdkSubtasks } from "./assistant-work-subtasks.js";
+import type { AssistantFollowUps } from "./assistant-followups.js";
+import type { AssistantJobs } from "./assistant-jobs.js";
+import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
+import type { AssistantUsageStats } from "./assistant-usage-ledger.js";
+import type { AssistantOffers } from "./assistant-offers.js";
+import type { AssistantNotices } from "./assistant-notices.js";
 
 /** A role a Plugin running in the scope offers, as a work lists it: by the Plugin's id and the role's id. */
 const roleMethod = ({ role }: ScopedRole): Extract<AssistantMethod, { kind: "role" }> => ({ kind: "role", plugin_id: role.owner_id, role_id: role.role_id,
@@ -72,49 +72,9 @@ export class AssistantWorkReads {
    * The rounds run in the Assistant's own session, a page at a time (the latest page, or the one before the round `before` names):
    * none is dropped, `earlier_rounds` says where the page before this one ends.
    */
-  async assistantPart(work: StoredWork, before?: string, capture?: (source: AssistantRunSource) => void): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; earlier_rounds?: string; withdrawn_reviews?: AssistantWorkView["withdrawn_reviews"]; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
-    memory: Map<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>;
-    queued_inputs?: AssistantWorkView["queued_inputs"] }> {
-    const host = await this.ports.host();
-    const adapter = host.adapter(RUNTIME);
-    const stored = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin");
-    const end = before === undefined ? stored.length : stored.findIndex(round => round.run_id === before);
-    if (end < 0) throw assistantErrors.not_found("Turn not found in work", { key: "workbench.assistant.error.round-missing" });
-    const start = Math.max(0, end - WORK_VIEW_PAGE);
-    const page = stored.slice(start, end);
-    const { session, views } = await readAssistantInputs(adapter, sessionRef(work), page.map(round => round.run_id));
-    const recovery = session?.recovery;
-    const hasMethods = page.some(round => round.materials.some(item => item.method) || views.get(round.run_id)?.skill_reads?.length);
-    const [titles, methods] = await Promise.all([this.link.capabilityTitles(work),
-      hasMethods ? this.methods(work.project_ref).catch(() => [] as AssistantMethod[]) : []]);
-    // Use the current UI words for this exact installation only. A missing or ambiguous source keeps its recorded name.
-    const labels = new Map<string, string | undefined>();
-    for (const method of methods) {
-      const key = methodKey(method);
-      labels.set(key, labels.has(key) ? undefined : method.kind === "skill" ? method.skill.name : method.name);
-    }
-    const rounds: AssistantRound[] = page.map(round => ({ ...this.roundView(round, views.get(round.run_id), titles, labels), executor: "assistant" as const }));
-    const last = page.at(-1), current = last && views.get(last.run_id);
-    if (last && current) capture?.({ run: current, project: view => this.roundView(last, view, titles, labels) });
-    const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
-    // Only a round that is really waiting on a decision shows one; a review left behind by an ended round is not offered.
-    const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
-    // What each run really took from memory, from the runtime's own event.
-    const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
-    const withdrawn: NonNullable<AssistantWorkView["withdrawn_reviews"]> = work.archived || rounds.at(-1)?.phase === "stopped" ? host.reviews.list(ownerOf(work), "rejected").flatMap(request => {
-      if (request.run?.session_id !== work.session_id) return [];
-      const receipt = host.reviews.receipt(request.review_id);
-      return receipt?.source?.kind === "person" && receipt.source.handoff && !receipt.delivery_error
-        ? [{ review_id: request.review_id, version: request.reference.version, run_id: request.run?.run_id ?? null,
-          summary: describeReview(request.document).summary }] : [];
-    }) : [];
-    if (work.step_answer?.handoff) {
-      const { review_id, version, run_id, summary } = stepReview({ step_gate: work.step_answer.handoff })[0]!;
-      withdrawn.push({ review_id, version, run_id, summary });
-    }
-    return { rounds, ...earlier, ...(withdrawn.length ? { withdrawn_reviews: withdrawn } : {}), sourceViews: [...views.values()], reviews: [...(await this.reviewsFor(host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
-      ...queuedInputs(session),
-      ...sessionProblem(recovery, rounds, session) };
+  async assistantPart(work: StoredWork, before?: string, capture?: (source: AssistantRunSource) => void) {
+    return readAssistantPart(this.store, this.ports, this.actorId, this.link, work,
+      project => this.methods(project), before, capture);
   }
 
   /** Literal search over the person's transcript only. Do not match a prompt, file body, tool trace or draft. */
@@ -155,7 +115,7 @@ export class AssistantWorkReads {
       // A round opened elsewhere, or a start whose reply was lost, can still have
       // an original in the executor's session. An unbound task is no such receipt.
       const original = run.original_input;
-      const view = this.roundView(own ?? {
+      const view = projectRoundView(this.link, own ?? {
         run_id: run.ref.run_id, executor: "plugin", text: original?.text ?? "",
         ...(original?.written_by === "host" ? { written_by: "host" } : {}),
         materials: [], context: null, started_at: run.started_at,
@@ -165,7 +125,7 @@ export class AssistantWorkReads {
     });
     const host = await this.ports.host();
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
-    const reviews = read.runtime_session_id ? (await this.reviewsFor(host, { ...work, session_id: read.runtime_session_id })).filter(review => review.run_id !== null && waiting.has(review.run_id)) : [];
+    const reviews = read.runtime_session_id ? (await readPendingReviews(this.store, this.actorId, host, { ...work, session_id: read.runtime_session_id })).filter(review => review.run_id !== null && waiting.has(review.run_id)) : [];
     return { rounds, reviews, starting: visible.length !== read.runs.length, recovery: Boolean(read.recovery), ...(read.mode ? { mode: read.mode } : {}), ...queuedInputs(read),
       ...(read.recovery ? { problem: { message: readWorkbenchText("workbench.assistant.error.executor-check"), action: uiText.text("workbench.assistant-work-reads.check-executor-s-page") } } : {}) };
   }
@@ -179,55 +139,8 @@ export class AssistantWorkReads {
     return [...page.items];
   }
 
-  async workObjectPage(work: StoredWork, request?: PageRequest, capture?: Map<AssistantWorkObject, ActionSubjectContext>): Promise<Page<AssistantWorkObject>> {
-    const all = this.store.relations.forWork(identity(work));
-    // The session that carries the work is shown once, as the session, even when the work also started from it.
-    const sessions = new Set(all.filter(row => row.relation === "session").map(row => JSON.stringify([row.object.kind, row.object.id])));
-    const relations = all.filter(row => row.relation !== "origin" || !sessions.has(JSON.stringify([row.object.kind, row.object.id])));
-    const cursor = pageCursor(["text", "text", "text"], this.actorId, ["assistant.objects", work.work_id]);
-    const after = cursor.decode(request?.cursor);
-    const start = after ? relations.findIndex(row => row.relation === after[0] && row.object.kind === after[1] && row.object.id === after[2]) + 1 : 0;
-    if (after && !start) throw new ActionError("actions.input_invalid", "Invalid work page cursor", { text_key: "common.error.invalid" });
-    // C2: the view reads one screen at a time. Internal callers requesting all objects receive every relation.
-    const size = pageSize(request?.page_size, request ? WORK_VIEW_PAGE : Math.max(1, relations.length));
-    const page = finishCursorPage(relations.slice(start, start + size + 1), size, row => cursor.encode(row.relation, row.object.kind, row.object.id));
-    if (!page.items.length) return { items: [], next_cursor: null };
-    // An object no reader can read keeps the name its page gave it when a round started there, not its identifier.
-    const named = new Map<string, string>();
-    for (const round of this.store.rounds(work.work_id)) {
-      const object = round.context?.object;
-      if (object?.title) named.set(JSON.stringify([object.kind, object.id]), object.title);
-    }
-    const nameOf = (object: { kind: string; id: string }) => named.get(JSON.stringify([object.kind, object.id])) || this.store.objectTitle(this.actorId, workPartition(work), object) || object.id;
-    let actions: PersonActions | null = null;
-    let views: readonly ActionView[] = [];
-    try {
-      actions = await this.ports.scopeActions?.(work) ?? null;
-      views = actions ? await actions.discover() : [];
-    } catch {
-      actions = null;
-    }
-    const items = await Promise.all(page.items.map(async (relation): Promise<AssistantWorkObject> => {
-      const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
-      const result = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id);
-      if (result && typeof result !== "string") {
-        const { context } = result;
-        const changed = relation.object.revision !== null && context.revision !== relation.object.revision;
-        if (context.title) this.store.rememberObjectTitle(this.actorId, workPartition(work), relation.object, context.title);
-        const item: AssistantWorkObject = { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
-          ...(context.open ? { open: context.open } : {}) };
-        capture?.set(item, context);
-        return item;
-      }
-      if (result === "missing" || result === "moved") {
-        // Not here any more may mean moved: the placement service says where, and the work names it without reading it.
-        const moved = await whereNow(work, actions, relation.object);
-        if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
-        return { ...base, title: nameOf(relation.object), current_revision: null, state: result };
-      }
-      return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
-    }));
-    return { items, next_cursor: page.next_cursor };
+  workObjectPage(work: StoredWork, request?: PageRequest, capture?: Map<AssistantWorkObject, ActionSubjectContext>): Promise<Page<AssistantWorkObject>> {
+    return readWorkObjectPage(this.store, this.ports, this.actorId, work, request, capture);
   }
 
   /**
@@ -402,44 +315,6 @@ export class AssistantWorkReads {
     return "unreadable";
   }
 
-  private async reviewsFor(host: AgentHost, work: StoredWork): Promise<AssistantPendingReview[]> {
-    const pending = host.reviews.list(ownerOf(work), "pending").filter(review => review.run?.session_id === work.session_id);
-    if (!pending.length) return [];
-    // A field that is just the identifier of an object this work knows reads as that object's name (seen: “对象 = 6d3502b1-…”).
-    const titles = new Map<string, { kind: string; title?: string } | null>();
-    const remember = (object: { id: string; kind: string }, title?: string | null) => {
-      const previous = titles.get(object.id);
-      if (previous === null || previous && previous.kind !== object.kind) titles.set(object.id, null);
-      else titles.set(object.id, { kind: object.kind, title: title || previous?.title });
-    };
-    const partition = workPartition(work);
-    for (const { object } of this.store.relations.forWork(identity(work))) {
-      remember(object, this.store.objectTitle(this.actorId, partition, object));
-    }
-    for (const round of this.store.rounds(work.work_id)) {
-      const object = round.context?.object;
-      if (object) remember(object, object.title);
-    }
-    // A review can also refer to an object from another work in this same partition.
-    const titleOf = (value: string) => {
-      const local = titles.get(value);
-      if (local === null) return null;
-      // Unknown fields may only look up identifier-shaped values. Ambiguous fields always retain the exact raw value.
-      if (!local && !(/^[\w.:-]{8,200}$/.test(value) && /\d/.test(value))) return null;
-      return this.store.approvalTitle(this.actorId, partition, value, local);
-    };
-    const rows = await host.reviews.readMany(pending.map(review => review.review_id));
-    return rows.flatMap(row => {
-      if (row.receipt?.status !== "pending") return [];
-      const review = projectAssistantReview(row.request, titleOf, row.decisions);
-      if (!work.reply_target && !work.archived && row.decisions.approve.available) {
-        if (row.request.remember_tool) review.remember_tool = true;
-        else if (host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
-      }
-      return [review];
-    });
-  }
-
   /**
    * The developer diagnostics page: the runtime's own account of its assembly, and the Assistant's latest rounds of the
    * past week with the exact identities and versions they ran with. A plugin's rounds are traced by the plugin.
@@ -459,30 +334,6 @@ export class AssistantWorkReads {
     return { runtime: adapter.diagnostics?.() ?? null, rounds };
   }
 
-  private roundView(round: StoredRound, view: AgentRunView | undefined, titles: CapabilityTitles | undefined,
-    labels?: ReadonlyMap<string, string | undefined>): AssistantRound {
-    const character = storedCharacter(round.character);
-    const text = openingText(round);
-    const turns = spokenTurns(view?.turns ?? [], round, text);
-    return { run_id: round.run_id, ...(round.submission_id ? { submission_id: round.submission_id } : {}), ...(round.folder ? { folder: round.folder } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
-      ...(round.opening?.kind === "subtask-update" ? { trigger: round.opening.kind } : {}),
-      materials: round.materials.map((material: ReadMaterial) => {
-        const { text: _text, reading: _reading, ...rest } = material;
-        if (isMaterialExcerpt(material)) rest.truncated = true;
-        if (rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image)) return { ...rest, expired: true };
-        const name = rest.method && labels?.get(methodKey(rest.method));
-        return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
-      }),
-      phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials),
-      awaiting_input: view?.awaiting_input ?? [],
-      ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
-      ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
-      ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,
-      ...(view && round.executor !== "plugin" ? { skills: roundSkillPicks(round, view).map(item => ({
-        ...item, name: labels?.get(methodKey({ kind: "skill", ref: item.ref })) ?? item.name,
-      })) } : {}) };
-  }
-
   /** A receipt needs the Work's current state, without reloading a page of unrelated objects. */
   async summary(work: StoredWork): Promise<AssistantWork> {
     return this.publicWork(work, await this.stateSafely(work));
@@ -491,6 +342,177 @@ export class AssistantWorkReads {
   publicWork(work: StoredWork, state: AssistantWorkState): AssistantWork {
     return workView(work, state, this.link.delegations.shown(work));
   }
+}
+
+type WorkReadsStore = Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "roundsSince">;
+
+async function readAssistantPart(
+  store: WorkReadsStore,
+  ports: AssistantServicePorts,
+  actorId: string,
+  link: AssistantWorkReadsLinks,
+  work: StoredWork,
+  readMethods: (project: LocalHostProjectReference) => Promise<AssistantMethod[]>,
+  before?: string,
+  capture?: (source: AssistantRunSource) => void,
+): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; earlier_rounds?: string; withdrawn_reviews?: AssistantWorkView["withdrawn_reviews"]; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
+  memory: Map<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>;
+  queued_inputs?: AssistantWorkView["queued_inputs"] }> {
+  const host = await ports.host();
+  const adapter = host.adapter(RUNTIME);
+  const stored = store.rounds(work.work_id).filter(round => round.executor !== "plugin");
+  const end = before === undefined ? stored.length : stored.findIndex(round => round.run_id === before);
+  if (end < 0) throw assistantErrors.not_found("Turn not found in work", { key: "workbench.assistant.error.round-missing" });
+  const start = Math.max(0, end - WORK_VIEW_PAGE);
+  const page = stored.slice(start, end);
+  const { session, views } = await readAssistantInputs(adapter, sessionRef(work), page.map(round => round.run_id));
+  const recovery = session?.recovery;
+  const hasMethods = page.some(round => round.materials.some(item => item.method) || views.get(round.run_id)?.skill_reads?.length);
+  const [titles, methods] = await Promise.all([link.capabilityTitles(work),
+    hasMethods ? readMethods(work.project_ref).catch(() => [] as AssistantMethod[]) : []]);
+  const labels = new Map<string, string | undefined>();
+  for (const method of methods) {
+    const key = methodKey(method);
+    labels.set(key, labels.has(key) ? undefined : method.kind === "skill" ? method.skill.name : method.name);
+  }
+  const rounds: AssistantRound[] = page.map(round => ({ ...projectRoundView(link, round, views.get(round.run_id), titles, labels), executor: "assistant" as const }));
+  const last = page.at(-1), current = last && views.get(last.run_id);
+  if (last && current) capture?.({ run: current, project: view => projectRoundView(link, last, view, titles, labels) });
+  const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
+  const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
+  const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
+  const withdrawn: NonNullable<AssistantWorkView["withdrawn_reviews"]> = work.archived || rounds.at(-1)?.phase === "stopped" ? host.reviews.list(ownerOf(work), "rejected").flatMap(request => {
+    if (request.run?.session_id !== work.session_id) return [];
+    const receipt = host.reviews.receipt(request.review_id);
+    return receipt?.source?.kind === "person" && receipt.source.handoff && !receipt.delivery_error
+      ? [{ review_id: request.review_id, version: request.reference.version, run_id: request.run?.run_id ?? null,
+        summary: describeReview(request.document).summary }] : [];
+  }) : [];
+  if (work.step_answer?.handoff) {
+    const { review_id, version, run_id, summary } = stepReview({ step_gate: work.step_answer.handoff })[0]!;
+    withdrawn.push({ review_id, version, run_id, summary });
+  }
+  return { rounds, ...earlier, ...(withdrawn.length ? { withdrawn_reviews: withdrawn } : {}), sourceViews: [...views.values()], reviews: [...(await readPendingReviews(store, actorId, host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
+    ...queuedInputs(session),
+    ...sessionProblem(recovery, rounds, session) };
+}
+
+async function readWorkObjectPage(
+  store: WorkReadsStore,
+  ports: AssistantServicePorts,
+  actorId: string,
+  work: StoredWork,
+  request?: PageRequest,
+  capture?: Map<AssistantWorkObject, ActionSubjectContext>,
+): Promise<Page<AssistantWorkObject>> {
+  const all = store.relations.forWork(identity(work));
+  const sessions = new Set(all.filter(row => row.relation === "session").map(row => JSON.stringify([row.object.kind, row.object.id])));
+  const relations = all.filter(row => row.relation !== "origin" || !sessions.has(JSON.stringify([row.object.kind, row.object.id])));
+  const cursor = pageCursor(["text", "text", "text"], actorId, ["assistant.objects", work.work_id]);
+  const after = cursor.decode(request?.cursor);
+  const start = after ? relations.findIndex(row => row.relation === after[0] && row.object.kind === after[1] && row.object.id === after[2]) + 1 : 0;
+  if (after && !start) throw new ActionError("actions.input_invalid", "Invalid work page cursor", { text_key: "common.error.invalid" });
+  const size = pageSize(request?.page_size, request ? WORK_VIEW_PAGE : Math.max(1, relations.length));
+  const page = finishCursorPage(relations.slice(start, start + size + 1), size, row => cursor.encode(row.relation, row.object.kind, row.object.id));
+  if (!page.items.length) return { items: [], next_cursor: null };
+  const named = new Map<string, string>();
+  for (const round of store.rounds(work.work_id)) {
+    const object = round.context?.object;
+    if (object?.title) named.set(JSON.stringify([object.kind, object.id]), object.title);
+  }
+  const nameOf = (object: { kind: string; id: string }) => named.get(JSON.stringify([object.kind, object.id])) || store.objectTitle(actorId, workPartition(work), object) || object.id;
+  let actions: PersonActions | null = null;
+  let views: readonly ActionView[] = [];
+  try {
+    actions = await ports.scopeActions?.(work) ?? null;
+    views = actions ? await actions.discover() : [];
+  } catch {
+    actions = null;
+  }
+  const items = await Promise.all(page.items.map(async (relation): Promise<AssistantWorkObject> => {
+    const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
+    const result = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id);
+    if (result && typeof result !== "string") {
+      const { context } = result;
+      const changed = relation.object.revision !== null && context.revision !== relation.object.revision;
+      if (context.title) store.rememberObjectTitle(actorId, workPartition(work), relation.object, context.title);
+      const item: AssistantWorkObject = { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
+        ...(context.open ? { open: context.open } : {}) };
+      capture?.set(item, context);
+      return item;
+    }
+    if (result === "missing" || result === "moved") {
+      const moved = await whereNow(work, actions, relation.object);
+      if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
+      return { ...base, title: nameOf(relation.object), current_revision: null, state: result };
+    }
+    return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
+  }));
+  return { items, next_cursor: page.next_cursor };
+}
+
+async function readPendingReviews(store: WorkReadsStore, actorId: string, host: AgentHost, work: StoredWork): Promise<AssistantPendingReview[]> {
+  const pending = host.reviews.list(ownerOf(work), "pending").filter(review => review.run?.session_id === work.session_id);
+  if (!pending.length) return [];
+  const titles = new Map<string, { kind: string; title?: string } | null>();
+  const remember = (object: { id: string; kind: string }, title?: string | null) => {
+    const previous = titles.get(object.id);
+    if (previous === null || previous && previous.kind !== object.kind) titles.set(object.id, null);
+    else titles.set(object.id, { kind: object.kind, title: title || previous?.title });
+  };
+  const partition = workPartition(work);
+  for (const { object } of store.relations.forWork(identity(work))) {
+    remember(object, store.objectTitle(actorId, partition, object));
+  }
+  for (const round of store.rounds(work.work_id)) {
+    const object = round.context?.object;
+    if (object) remember(object, object.title);
+  }
+  const titleOf = (value: string) => {
+    const local = titles.get(value);
+    if (local === null) return null;
+    if (!local && !(/^[\w.:-]{8,200}$/.test(value) && /\d/.test(value))) return null;
+    return store.approvalTitle(actorId, partition, value, local);
+  };
+  const rows = await host.reviews.readMany(pending.map(review => review.review_id));
+  return rows.flatMap(row => {
+    if (row.receipt?.status !== "pending") return [];
+    const review = projectAssistantReview(row.request, titleOf, row.decisions);
+    if (!work.reply_target && !work.archived && row.decisions.approve.available) {
+      if (row.request.remember_tool) review.remember_tool = true;
+      else if (host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
+    }
+    return [review];
+  });
+}
+
+function projectRoundView(
+  link: Pick<AssistantWorkReadsLinks, "holdsImage">,
+  round: StoredRound,
+  view: AgentRunView | undefined,
+  titles: CapabilityTitles | undefined,
+  labels?: ReadonlyMap<string, string | undefined>,
+): AssistantRound {
+  const character = storedCharacter(round.character);
+  const text = openingText(round);
+  const turns = spokenTurns(view?.turns ?? [], round, text);
+  return { run_id: round.run_id, ...(round.submission_id ? { submission_id: round.submission_id } : {}), ...(round.folder ? { folder: round.folder } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
+    ...(round.opening?.kind === "subtask-update" ? { trigger: round.opening.kind } : {}),
+    materials: round.materials.map((material: ReadMaterial) => {
+      const { text: _text, reading: _reading, ...rest } = material;
+      if (isMaterialExcerpt(material)) rest.truncated = true;
+      if (rest.kind === "image" && rest.image && !link.holdsImage(rest.image)) return { ...rest, expired: true };
+      const name = rest.method && labels?.get(methodKey(rest.method));
+      return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
+    }),
+    phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials),
+    awaiting_input: view?.awaiting_input ?? [],
+    ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
+    ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
+    ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,
+    ...(view && round.executor !== "plugin" ? { skills: roundSkillPicks(round, view).map(item => ({
+      ...item, name: labels?.get(methodKey({ kind: "skill", ref: item.ref })) ?? item.name,
+    })) } : {}) };
 }
 
 /**
@@ -541,3 +563,127 @@ const SKILL_REFUSALS = {
   not_named: "workbench.assistant.error.skill-not-chosen",
   over_limit: "workbench.assistant.error.skill-limit",
 } as const satisfies Record<SkillReadRefusal, string>;
+
+/** The fields `T` may leave out. */
+type OptionalOf<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? K : never }[keyof T];
+
+/**
+ * A work as the person sees it: the `AssistantWork` contract's fields, each taken by name from what is stored. Whatever
+ * else a stored body holds (the host's own bookkeeping, or a key an older version wrote) never reaches the view.
+ * Both halves name every field the contract has, so a field the contract gains and this leaves out does not compile.
+ */
+export function workView(work: StoredWork, state: AssistantWorkState, delegated_by: AssistantWork["delegated_by"]): AssistantWork {
+  const origin = work.report && work.origin
+    ? { ...work.origin, title: readWorkbenchText("workbench.assistant-notice.report-origin") } : work.origin;
+  const view: AssistantWork = {
+    work_id: work.work_id, executor: work.executor, revision: work.revision, title: work.title, scope: work.scope, origin, state,
+    session_id: work.session_id, draft: work.draft, draft_revision: work.draft_revision, created_at: work.created_at, updated_at: work.updated_at, archived: work.archived,
+  };
+  const optional: { [K in OptionalOf<AssistantWork>]-?: AssistantWork[K] | undefined } = {
+    pending_control: pendingAssistantControl(work, state),
+    reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, ask_each_step: work.ask_each_step,
+    character: undefined, character_selection_required: undefined, ...characterSelectionView(work.character, work.executor),
+    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event,
+  };
+  // An optional field is in the view only when the work has it.
+  for (const key of Object.keys(optional) as Array<keyof typeof optional>) if (optional[key] !== undefined) Object.assign(view, { [key]: optional[key] });
+  return view;
+}
+
+/** The model a round really ran on, from the run's own frozen start and switch (specs/visual-ui-experience VUX-11); none without a run. */
+export function roundModel(run: AgentRunView | undefined): Pick<AssistantRound, "model"> {
+  if (!run?.frozen?.model_id) return {};
+  const { model_id, model_context } = run.frozen, now = run.model_switch?.now;
+  return { model: { model_id, ...(now && now !== model_id ? { now } : {}), ...(model_context ? { window_tokens: model_context.window_tokens } : {}) } };
+}
+
+type WorkViewLinks = {
+  reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "publicWork" | "workObjectPage">;
+  dispatcher: Pick<AssistantDispatch, "carried" | "settleUnsent">;
+  continuations: Pick<AssistantContinuations, "state">;
+  delegations: Pick<AssistantDelegations, "parts" | "questions">;
+  sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
+  followUps: Pick<AssistantFollowUps<StoredWork>, "list" | "claim">;
+  jobs: Pick<AssistantJobs, "views">;
+  memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail">;
+  usage: Pick<AssistantUsageStats, "forWork">;
+  offers: Pick<AssistantOffers, "sweep">;
+};
+
+export async function listWorkViews(works: readonly StoredWork[], ports: AssistantServicePorts, reads: Pick<AssistantWorkReads, "stateFor" | "publicWork" | "named">, notices: Pick<AssistantNotices, "notice">): Promise<AssistantWork[]> {
+    if (!works.length) return [];
+    const host = await ports.host();
+    return Promise.all(works.map(async work => {
+      const state = await reads.stateFor(host, work);
+      notices.notice(work, state);
+      return reads.publicWork(await reads.named(work), state);
+    }));
+  }
+
+/** A live connection's last authorised object page remains valid through pure
+ * display updates. Invalidate on a new round, a completed write or a final receipt. */
+export interface WorkSnapshotOptions {
+  capture(source: AssistantRunSource): void;
+  objects?: Pick<AssistantWorkView, "objects" | "objects_next_cursor">;
+}
+
+export async function readWorkView(workId: string, store: AssistantStore, ports: AssistantServicePorts, actorId: string, link: WorkViewLinks, stream?: WorkSnapshotOptions): Promise<AssistantWorkView> {
+    const work = await link.reads.named(store.get(actorId, workId));
+    // Suggestions whose moment has passed are put away while the rest of the view is read (B-08), and before its cards are listed.
+    const swept = link.offers.sweep(work).then(() => null, (error: unknown) => ({ error }));
+    // One work, whoever ran each round: the Assistant's own session, and the executor's session it carries or handed to.
+    const assistant = work.session_id ? await link.reads.assistantPart(work, undefined, stream?.capture) : null;
+    const carried = await link.dispatcher.carried(work).catch(() => null);
+    const plugin = carried ? await link.reads.executorPart(work, carried) : null;
+    // History spans handovers. Only the current executor receives a withdrawal.
+    const queue = (work.executor.kind === "plugin" ? plugin : assistant)?.queued_inputs;
+    const rounds = link.dispatcher.settleUnsent(work, [...(assistant?.rounds ?? []), ...(plugin?.rounds ?? [])].sort((a, b) => a.started_at.localeCompare(b.started_at)));
+    const latest = rounds.at(-1);
+    const problem = await assistantSessionLifecycleProblem(ports, work) ?? assistant?.problem ?? plugin?.problem;
+    const phase = plugin?.starting ? "starting" : latest && latest.phase !== "unknown" ? latest.phase : latest ? null : undefined;
+    const state = plugin?.unreadable && work.executor.kind === "plugin" ? "unreadable"
+      : await link.continuations.state(work, stateOf(phase, Boolean(assistant?.recovery || plugin?.recovery)));
+    const shown: StoredWork = work.executor.kind === "plugin" && plugin?.mode ? { ...work, executor: { ...work.executor, mode: plugin.mode } } : work;
+    // Its task board: the sub-tasks it handed out, each as its own work.
+    const delegated = await link.delegations.parts(work);
+    const sdk_subtasks = work.session_id ? await readChildList(link.sdkSubtasks, work.work_id) : undefined;
+    const mayAsk = sdk_subtasks && "children" in sdk_subtasks && sdk_subtasks.children.some(child =>
+      !child.queued && (child.state === "running" || child.state === "reconcile-required"));
+    if (latest?.phase === "completed" && (mayAsk || state === "waiting-input" || delegated.some(child => child.state === "waiting-input" || child.state === "needs-check"))) {
+      const questions = await link.delegations.questions(work, latest.started_at);
+      if (questions.length) latest.awaiting_input = [...latest.awaiting_input, ...questions];
+    }
+    if (sdk_subtasks && "children" in sdk_subtasks) {
+      for (const round of rounds) round.activity = assistantChildActivity(round, sdk_subtasks.children);
+    }
+    const scheduled = link.followUps.list(work.work_id);
+    const claim = scheduled.length ? await link.followUps.claim() : null;
+    const unsettled = store.unsettled(actorId, work.work_id, true).map(({ action: _action, failure, ...view }) =>
+      failure ? { ...view, detail: readWorkbenchRef(failure) } : view);
+    const jobs = await link.jobs.views(work);
+    const undoable = store.undos(actorId, work.work_id).slice(-10).map(({ work_id: _work, action: _action, reference, input: _input, told: _told, failure, ...view }) =>
+      ({ ...view, capability_id: reference.capability_id, ...(failure ? { detail: readWorkbenchRef(failure) } : {}) }));
+    const memory_candidates = await link.memory.memoryCandidates(work.work_id).catch(() => null);
+    const { changes: memory_changes } = await link.memory.memoryTrail(work, rounds, store.rounds(work.work_id), assistant?.memory ?? new Map()).catch(() => ({ changes: [] as MemoryChange[] }));
+    const usage = work.executor.kind === "plugin" ? null : await link.usage.forWork(work).catch(() => null);
+    const sweepFailed = await swept;
+    if (sweepFailed) throw sweepFailed.error;
+    const objects = stream?.objects ? { items: stream.objects.objects, next_cursor: stream.objects.objects_next_cursor } : await link.reads.workObjectPage(work, {});
+    // Use the same lifetime receipt as archive, including after a reload or a grant in another window.
+    // An unreadable receipt cannot prove the ending, so keep the work view readable (needs-check).
+    const owner = !work.archived && work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by?.taken_back_at
+      ? (work.session_id ? await ports.host() : await ports.hostForDraftPermissions?.()) : undefined;
+    const grant = owner ? await assistantWorkEnding(owner, work)?.read().catch(() => null) : null;
+    return { ...(grant?.lifecycle === "ended" && grant.ended_reason === "archived" ? { archived_permission_ended: true } : {}),
+      ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
+      ...(shown.handoff ? { handoff: shown.handoff.facts,
+        ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),
+        ...(shown.handoff.facts.some(item => item.kind === "approval") ? { handoff_source: shown.handoff.source } : {}) } : {}), work: link.reads.publicWork(shown, state), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
+      cards: store.cards(work.work_id).map(card => cardView(card)), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
+      ...(scheduled.length ? { scheduled } : {}), ...(claim ? { schedule_survives_close: claim.survives_window_close } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
+      ...(usage?.rounds ? { usage } : {}), ...(problem ? { problem } : {}),
+      ...(queue ? { queued_inputs: queue } : {}) };
+  }
+
+export const readChildList = (source: Pick<AssistantSdkSubtasks, "list">, workId: string) =>
+  source.list(workId).then(children => ({ children }), error => ({ error: assistantFailureWords(error) }));

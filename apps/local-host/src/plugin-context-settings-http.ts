@@ -5,10 +5,10 @@ import { ALL_PLUGINS_SUBJECT_KEY, capability, type UnifiedPermissionService } fr
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { installedProjectPlugins, partitionReachesPlugin } from "./effective-plugin-manifests.js";
-import { readPartitionReachesSync } from "./partition-plugin-reach.js";
+import { readPartitionReachesSync } from "./partition-plugin-scope.js";
 import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
-import type { WebRequestContext } from "./web-route-table.js";
+import type { WebRequestContext } from "./web-routing.js";
 import { webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] };

@@ -5,10 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { extractActionDelegation, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { extractActionDelegation, inspectActionDeclarations, parsePluginManifest, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { actionDelegationMatches } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentActionDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND, type PagesSql } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesActionHandlers, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND, type PagesSql } from "@molis-ai/molis-work-plugin-pages";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { goalsDeliverableActions, goalsArtifactInputActions } from "@molis-ai/molis-work-plugin-goals";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -29,7 +29,7 @@ function fixture() {
   });
   const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   const dispose = service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" },
-    definitions: PAGES_ACTIONS, handlers: createPagesActionHandlers({ ...ownPagesStores(run => run(store)),
+    definitions: PAGES_ACTIONS, handlers: createPagesActionHandlers({ ...ownPartitionStores(run => run(store)),
       modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "fixture" }), prepareImport: async () => { throw new Error("unused"); } }) });
   return { store, reads, service, bound: bindActionClient(service, () => caller),
     close() { dispose(); store.close(); db.close(); } };

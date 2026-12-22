@@ -1,17 +1,32 @@
-import { composerComposition } from "../composer-composition.js";
+import { composerComposition } from "../composer-rules.js";
 import type { ComposerHandle } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { renderComposer, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { composerDrafts, type ComposerDrafts } from "./composer-drafts.js";
-import { retainComposer } from "./composer-retained.js";
-import { composerMenus, type ComposerMenus } from "./composer-menus.js";
-import { composerSender, type ComposerSender } from "./composer-send.js";
-import { composerFileEvents, replacesFile, type ComposerMount } from "./composer-program.js";
-import { molisPicture } from "./picture.js";
-import { attached, composerBasics, composerState, itemKey, letGo, type Composer, type Item } from "./composer-state.js";
-import { clearRequirement, firstScreen, paint, watchComposerWidth } from "./composer-view.js";
+import { renderDialog } from "../primitives/index.js";
+import { attached, composerBasics, composerDrafts, composerFileEvents, composerSender, composerState, itemKey, letGo, replacesFile, retainComposer, type Composer, type ComposerDrafts, type ComposerMount, type ComposerSender, type Item } from "./composer-state.js";
+import { clearRequirement, composerMenus, firstScreen, paint, watchComposerWidth, type ComposerMenus } from "./composer-view.js";
+
+let pictures = 0;
+/**
+ * One picture larger (`window.molisPicture`): the board's Dialog, named by the picture's title, with the page's zoom on the picture
+ * when the page has it (`window.molisMediaZoom`). The composer's thumbnails and a conversation's sent pictures open the same way;
+ * closing gives focus back to what opened it. It ships with the composer's program, which every page that shows such pictures loads,
+ * and shares its board parts, so the frame's own script does not carry the Dialog's renderers.
+ */
+export function molisPicture(opener: HTMLElement, picture: { src: string; title: string; close?: string }): void {
+  const shell = document.createElement("template");
+  shell.innerHTML = renderDialog({ labelledBy: `mw-picture-${++pictures}`, title: picture.title, body: `<div class="mw-picture__view"><img class="mw-picture__image" alt=""></div>`, footer: "", className: "mw-picture", ...(picture.close ? { closeLabel: picture.close } : {}) });
+  const dialog = shell.content.firstElementChild as HTMLDialogElement;
+  const view = dialog.querySelector<HTMLElement>(".mw-picture__view")!, image = dialog.querySelector("img")!;
+  image.src = picture.src; image.alt = picture.title;
+  const zoom = window.molisMediaZoom?.(view, image);
+  dialog.addEventListener("click", (event) => { if (event.target === dialog || (event.target as Element).closest("[data-dialog-close]")) dialog.close(); });
+  dialog.addEventListener("close", () => { zoom?.dispose(); dialog.remove(); if (opener.isConnected) opener.focus({ preventScroll: true }); }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
 
 /**
  * The unified input's one program per document (specs/unified-input-voice/implementation-plan.md §3.1–3.5, slice K2), served

@@ -1,15 +1,92 @@
-import { readTextOrNull } from "../file-reads.js";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { serializeRuntimeConfirmation } from "./runtime-integration-apply.js";
-import { type ConfirmationAuthority } from "./confirmation-authority.js";
-import { installerErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
-import { type MolisWorkWebServiceManagerOptions, type MolisWorkWebServiceDetection, type MolisWorkWebServiceAction, type MolisWorkWebServicePlan, type MolisWorkWebServiceResult, type MolisWorkWebServiceRestartPending, type PreparedServicePlan } from "./web-service-contract.js";
-import { WebServiceEnvironment, digest } from "./web-service-platform.js";
-import { detectWebService } from "./web-service-detection.js";
-import { WebServiceProcess } from "./web-service-process.js";
-import { WebServiceOperations } from "./web-service-operations.js";
-import { planStatus, serviceChanges, confirmationFor, planMessage, resultMessage } from "./web-service-planning.js";
+import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readTextOrNull } from "../directory-access.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { digest, installerErrors, type ConfirmationAuthority } from "./errors.js";
+import { serializeRuntimeConfirmation } from "./runtime-integration-planner.js";
+import { WebServiceOperations, WebServiceProcess } from "./web-service-operations.js";
+import {
+  detectWebService,
+  SERVICE_LABEL,
+  WebServiceEnvironment,
+  type MolisWorkWebServiceAction,
+  type MolisWorkWebServiceDetection,
+  type MolisWorkWebServiceManagerOptions,
+  type MolisWorkWebServicePlan,
+  type MolisWorkWebServiceRestartPending,
+  type MolisWorkWebServiceResult,
+  type PreparedServicePlan,
+} from "./web-service-platform.js";
+
+// ── Web service plan calculation helpers ─────────────────────────────────────
+
+function planStatus(
+  action: MolisWorkWebServiceAction,
+  detection: MolisWorkWebServiceDetection,
+  managedArtifactsAbsent: boolean,
+): MolisWorkWebServicePlan["status"] {
+  if (!detection.supported) return "unsupported";
+  if (detection.state === "conflict") {
+    if (action === "remove" && detection.owned) return "ready";
+    if (action === "remove" && !detection.owned && managedArtifactsAbsent) return "no_change";
+    if (action === "stop" && detection.owned) return detection.running ? "ready" : "no_change";
+    return "conflict";
+  }
+  if (detection.state === "unavailable") {
+    if (action === "remove" && detection.owned) return "ready";
+    if (action === "remove" && !detection.owned) return "no_change";
+    if (action === "stop" && detection.running) return "ready";
+    return "conflict";
+  }
+  if (action === "install") return detection.state === "running" ? "no_change" : "ready";
+  if (action === "start") {
+    if (detection.state === "absent" || detection.state === "needs_repair") return "conflict";
+    return detection.state === "running" ? "no_change" : "ready";
+  }
+  if (action === "stop") return detection.running ? "ready" : "no_change";
+  if (action === "restart") return detection.state === "needs_repair" ? "conflict" : detection.owned ? "ready" : "conflict";
+  return detection.state === "absent" ? "no_change" : detection.owned ? "ready" : "conflict";
+}
+
+function serviceChanges(
+  action: MolisWorkWebServiceAction,
+  detection: MolisWorkWebServiceDetection,
+  status: MolisWorkWebServicePlan["status"],
+  plistPath: string,
+): MolisWorkWebServicePlan["changes"] {
+  if (status !== "ready") return [];
+  if (action === "install") return [
+    ...(detection.state === "absent" || detection.state === "needs_repair" ? [{ operation: "create" as const, target: plistPath }] : []),
+    { operation: detection.state === "unhealthy" ? "restart" : "start", target: SERVICE_LABEL },
+  ];
+  return [{ operation: action, target: action === "remove" ? plistPath : SERVICE_LABEL }];
+}
+
+function confirmationFor(action: MolisWorkWebServiceAction, detection: MolisWorkWebServiceDetection): string {
+  if (action === "install") return readWorkbenchText(detection.state === "needs_repair" ? "workbench.installer.service.confirm-repair" : "workbench.installer.service.confirm-install");
+  if (action === "remove") return readWorkbenchText("workbench.installer.service.confirm-remove");
+  return readWorkbenchText(action === "start" ? "workbench.installer.service.confirm-start" : action === "stop" ? "workbench.installer.service.confirm-stop" : "workbench.installer.service.confirm-restart");
+}
+
+function planMessage(action: MolisWorkWebServiceAction, status: MolisWorkWebServicePlan["status"], detection: MolisWorkWebServiceDetection, words: ActionErrorText): string {
+  if (status === "unsupported" || status === "conflict") return readWorkbenchText(words.key, undefined, words.args && textArgs(words.args));
+  if (status === "no_change") return readWorkbenchText("workbench.installer.service.no-change", undefined, textArgs({ detail: detection.message }));
+  if (action === "install" && detection.state === "needs_repair") return readWorkbenchText("workbench.installer.service.plan-repair");
+  return readWorkbenchText(action === "install" ? "workbench.installer.service.plan-install"
+    : action === "start" ? "workbench.installer.service.plan-start"
+      : action === "stop" ? "workbench.installer.service.plan-stop"
+        : action === "restart" ? "workbench.installer.service.plan-restart"
+          : "workbench.installer.service.plan-remove");
+}
+
+function resultMessage(action: MolisWorkWebServiceAction): string {
+  if (action === "install") return readWorkbenchText("workbench.installer.service.result-installed");
+  if (action === "remove") return readWorkbenchText("workbench.installer.service.result-removed");
+  return readWorkbenchText(action === "start" ? "workbench.installer.service.result-started" : action === "stop" ? "workbench.installer.service.result-stopped" : "workbench.installer.service.result-restarted");
+}
+
+// ── Public preview / confirm service manager ─────────────────────────────────
 
 /** Public preview/confirm boundary. OS transitions and rollback have separate owners below it. */
 export class MolisWorkWebServiceManager {
@@ -23,6 +100,7 @@ export class MolisWorkWebServiceManager {
   private readonly process: WebServiceProcess;
   private readonly operations: WebServiceOperations;
   private readonly plans = new Map<string, PreparedServicePlan>();
+
   constructor(options: MolisWorkWebServiceManagerOptions = {}) {
     this.environment = new WebServiceEnvironment(options);
     this.homeDirectory = this.environment.homeDirectory;
@@ -34,7 +112,9 @@ export class MolisWorkWebServiceManager {
     this.process = new WebServiceProcess(this.environment);
     this.operations = new WebServiceOperations(this.environment, this.process);
   }
+
   async detect(): Promise<MolisWorkWebServiceDetection> { return (await detectWebService(this.environment)).detection; }
+
   async prepare(action: MolisWorkWebServiceAction): Promise<MolisWorkWebServicePlan> {
     const { detection, words } = await detectWebService(this.environment);
     const expectedPlist = this.environment.plistSource();
@@ -46,20 +126,12 @@ export class MolisWorkWebServiceManager {
       : words;
     const plan: MolisWorkWebServicePlan = {
       plan_id: `web-service-plan-${randomUUID()}`,
-      action,
-      status,
-      next_action: repairFirst ? "service_install" : null,
-      detection,
+      action, status, next_action: repairFirst ? "service_install" : null, detection,
       changes: serviceChanges(action, detection, status, this.plistPath),
       confirmation: confirmationFor(action, detection),
       message: planMessage(action, status, detection, planWords),
     };
-    this.plans.set(plan.plan_id, {
-      publicPlan: plan,
-      words: planWords,
-      snapshotHash: await this.snapshotHash(),
-      expectedPlist,
-    });
+    this.plans.set(plan.plan_id, { publicPlan: plan, words: planWords, snapshotHash: await this.snapshotHash(), expectedPlist });
     return plan;
   }
 
@@ -76,28 +148,28 @@ export class MolisWorkWebServiceManager {
   async confirmFromWeb(input: { plan_id: string; decision: "confirmed" | "declined" }, servingProcessId: number,
     assertCurrent: () => void = () => {}): Promise<{ result: MolisWorkWebServiceResult | MolisWorkWebServiceRestartPending; afterResponse?: () => Promise<void> }> {
     return serializeRuntimeConfirmation([this.plistPath], async () => {
-    const { prepared, authority } = await this.confirmation(input, assertCurrent);
-    if (input.decision === "confirmed" && prepared.publicPlan.action === "restart" && prepared.publicPlan.status === "ready") {
-      const detection = await this.detect(); authority.current();
-      const running = detection.owned && detection.running && await this.process.isRunningProcess(servingProcessId);
-      authority.current();
-      if (running) {
-        authority.effect(); // Acceptance reserves the existing one-shot plan; the deferred OS act still checks this request.
-        let dispatched = false;
-        return {
-          result: { status: "restarting", action: "restart", previous_process_id: servingProcessId, message: readWorkbenchText("workbench.installer.service.restarting") },
-          afterResponse: () => serializeRuntimeConfirmation([this.plistPath], async () => {
-            if (dispatched) return;
-            authority.current();
-            dispatched = true;
-            await this.process.restartLoaded(authority);
-          }),
-        };
+      const { prepared, authority } = await this.confirmation(input, assertCurrent);
+      if (input.decision === "confirmed" && prepared.publicPlan.action === "restart" && prepared.publicPlan.status === "ready") {
+        const detection = await this.detect(); authority.current();
+        const running = detection.owned && detection.running && await this.process.isRunningProcess(servingProcessId);
+        authority.current();
+        if (running) {
+          authority.effect();
+          let dispatched = false;
+          return {
+            result: { status: "restarting", action: "restart", previous_process_id: servingProcessId, message: readWorkbenchText("workbench.installer.service.restarting") },
+            afterResponse: () => serializeRuntimeConfirmation([this.plistPath], async () => {
+              if (dispatched) return;
+              authority.current();
+              dispatched = true;
+              await this.process.restartLoaded(authority);
+            }),
+          };
+        }
       }
-    }
-    const result = await this.applyPlan(prepared, input.decision, authority);
-    authority.current(); authority.effect();
-    return { result };
+      const result = await this.applyPlan(prepared, input.decision, authority);
+      authority.current(); authority.effect();
+      return { result };
     });
   }
 

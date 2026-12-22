@@ -8,10 +8,10 @@ import {
   WORKFLOWS_PLUGIN_ID,
   createWorkflowContentPorts,
   createWorkflowsActionHandlers,
-  ownWorkflowsStores,
   workflowsActions as w,
   type WorkflowsStore,
 } from "@molis-ai/molis-work-plugin-workflows";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { noWorkflowModel, workflowChoices } from "./fixtures/workflows-actions.js";
@@ -170,7 +170,7 @@ function mountWorkflows(options: {
         if (!handlers.size) {
           const allViews = async () => [...await runtime.actions.discover(), ...(options.getDynamicViews?.() ?? [])];
           const bindings = createWorkflowsActionHandlers(PROJECT, {
-            ...ownWorkflowsStores(run => run(unusedStore)), fixedVersions: emptyFixedVersions,
+            ...ownPartitionStores(run => run(unusedStore)), fixedVersions: emptyFixedVersions,
             content: () => createWorkflowContentPorts(runtime.actions),
             actions: () => ({
               discover: allViews,

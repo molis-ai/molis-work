@@ -3,7 +3,7 @@ import { PREINSTALLED_LIST } from "./preinstalled-packages.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinIntegrationDeclarations } from "./integration-registry.js";
 import { catalogTextPacks } from "./workbench-renderer.js";
-import { developerMode } from "./developer-mode.js";
+import { developerMode } from "./navigation-pins-store.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WorkbenchAppearancePorts } from "@molis-ai/molis-work-app-workbench";
 import type { AssistantFrameOptions } from "@molis-ai/molis-work-app-workbench/board";

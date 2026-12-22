@@ -1,5 +1,4 @@
-import { findPage, type SettingsContainer } from "../elements.js";
-import { load } from "../load.js";
+import { findPage, load, type SettingsContainer } from "../elements.js";
 
 function bind(scope: SettingsContainer) {
   const root = findPage(scope, "[data-sync-settings]");

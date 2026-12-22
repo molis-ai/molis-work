@@ -1,27 +1,28 @@
 import { observeChildSlot } from "./prologue-round-children.js";
-import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
-import { modelReceipts } from "./prologue-model-receipts.js";
+import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
+import { modelReceipts } from "./prologue-round-setup.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
+import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
 import { CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelIdleMsOf, pushUniqueReceipt } from "./prologue-common.js";
 import { isTerminalEventType, type ExactRef, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { personalContinuationOpenings } from "./prologue-session-opening.js";
-import { bindChildGateway, childPromptDelivery, childRoleRestorer, childTail } from "./prologue-child-setup.js";
-import { rolePromptReader } from "./prologue-role-materials.js";
-import { stopSdkRun } from "./prologue-stop-run.js";
+import { personalContinuationOpenings } from "./prologue-session-index.js";
+import { bindChildGateway, childPromptDelivery, childRoleRestorer, childTail } from "./prologue-round-children.js";
+import { rolePromptReader } from "./prologue-model-switch.js";
+import { stopSdkRun } from "./prologue-common.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-delegations.js";
-import { SUBTASK_AUTHORITY_KEYS, subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
-import { answerPending, readPendingQuestion, childQuestionScope } from "./prologue-question-port.js";
+import { SUBTASK_AUTHORITY_KEYS, subagentAuthorityProblem } from "./prologue-subagents.js";
+import { answerPending, readPendingQuestion, childQuestionScope } from "./prologue-questions.js";
 import { realpath } from "node:fs/promises";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { watchReplyIds } from "./prologue-reply-ids.js";
-import { runModelParams } from "./prologue-run-params.js";
+import { runModelParams } from "./prologue-common.js";
 import { createPrologueSubagents, childGrant, SUBAGENT_DEFAULT_MAX_ATTEMPTS, type PrologueSubagentHooks } from "./prologue-subagents.js";
 import type { PrologueRuntimePort } from "./prologue.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
@@ -29,7 +30,7 @@ import { agentErrors } from "../errors.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sameRef, type DispatchControl, type DispatchGuard } from "./prologue-node-kit.js";
 import { sameSessionOwner, type ChildAttemptOpening, type SessionIndex } from "./prologue-session-index.js";
-import type { PortDeps } from "./prologue-port-deps.js";
+import type { PortDeps } from "./prologue-node-port.js";
 
 /** Going on with a subtask after its first attempt: whose directory and grant it still holds, how its next attempt opens, and the port that lists, asks and stops subtasks. */
 
@@ -252,10 +253,8 @@ async function continueSubagentAttempt(
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
   // A new child attempt has its own ongoing authority; the submitting call still controls the SDK acceptance write.
-  const idleMinutes = parentAttempt.frozen.budget?.max_duration_ms === undefined
-    ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined;
-  if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
-  const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
+  const modelIdleMs = modelIdleMsOf(parentAttempt.frozen.budget?.max_duration_ms === undefined
+    ? deps.options.modelIdleMinutes?.() ?? DEFAULT_MODEL_IDLE_MINUTES : undefined);
   const childCleanup = new AbortController();
   const resume = () => deps.dispatchGuards.run({ ...control, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), bindModelDispatch: modelReceipts(state, child.session.id, dispatch?.sent, undefined, labels, undefined, childCleanup.signal) }, () => runtime.subagents.continue({
     child: child.ref,
@@ -346,7 +345,7 @@ async function continueSubagentAttempt(
     }
     if (event.type === "command-receipt") {
       const events = state.commandEvents.get(newRunId) ?? [];
-      if (!events.some(saved => sameRef(saved.receiptRef, event.receiptRef))) events.push(event);
+      pushUniqueReceipt(events, event, sameRef);
       state.commandEvents.set(newRunId, events);
     }
     if (event.type === "awaiting-approval" && deps.approvals) {

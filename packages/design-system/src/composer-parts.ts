@@ -2,7 +2,7 @@ import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/age
 import type { ComposerControl } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { escapeHtml, icon, renderButton, type MwComposerAiLabels, type MwComposerLabels, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposerChoice } from "./composer-rules.js";
-import { renderMenu, renderMenuGroup, renderMenuItem } from "./primitives/overlay.js";
+import { renderMenu, renderMenuGroup, renderMenuItem } from "./primitives/index.js";
 
 /**
  * The parts the unified input's client puts in as it goes (specs/unified-input-voice/implementation-plan.md §3.6, K2), drawn with

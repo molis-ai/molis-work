@@ -10,7 +10,7 @@ import ts from "typescript";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
 import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken } from "../apps/local-host/src/connectors/oauth.ts";
 import { connectorProtocolSecrets } from "../apps/local-host/src/connectors/store.ts";
-import { connectorMethodsOf } from "../apps/local-host/src/host-connector-methods.ts";
+import { connectorMethodsOf } from "../apps/local-host/src/agent-connector-ports.ts";
 import { builtinIntegrationDeclarations } from "../apps/local-host/src/integration-registry.ts";
 import { installHostUiText } from "../apps/local-host/src/ui-text-provider.ts";
 

@@ -9,11 +9,10 @@ import {
   type ObservationWorkStage,
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { authorizeObservationScope, authorizeObservationUse, coverageProjectFilter, recordsProjectFilter } from "./access.js";
-import { observationErrors } from "./errors.js";
-import { UNRECORDED_PROVIDERS } from "./exit.js";
 import { readStoredSettings, recordingStateOf } from "./management-state.js";
-import { rowsAs } from "./queries.js";
+import { observationErrors, rowsAs } from "./queries.js";
 import { recordFilters, SIMULATED_SOURCE_CLASSES, type ReadActionDeps } from "./read-actions.js";
+import { UNRECORDED_PROVIDERS } from "./records.js";
 
 type Param = string | number;
 interface Sql { readonly sql: string; readonly params: readonly Param[] }
@@ -78,41 +77,59 @@ function dimension(by: ObservationSummaryGroupBy, input: ObservationSummaryInput
 type Tally<Key extends string> = Partial<Record<Key, number>>;
 const add = <Key extends string>(tally: Tally<Key>, key: Key, n: number) => { tally[key] = (tally[key] ?? 0) + n; };
 
-/** One group's counts while its sections are read. */
-class Counts {
-  rows = 0; facts = 0; starts = 0;
-  readonly tools = { attempts: 0, outcomes: {} as Tally<ObservationOutcome>, linked: 0, no_action: 0, runtime: 0, unlinked: 0, ambiguous: 0 };
-  readonly actions = { calls: 0, commands: 0, queries: 0, outcomes: {} as Tally<ObservationOutcome>, commands_succeeded: 0, from_tools: 0 };
-  readonly model = { requests: 0, outcomes: {} as Tally<ObservationOutcome>, kinds: { first: 0, retry: 0, fallback: 0, unknown: 0 }, not_sent: 0, inference: 0, model_unknown: 0,
-    sums: {} as Tally<SumColumn>, given: {} as Tally<SumColumn>, estimated: {} as Tally<SumColumn>, cost: [] as { currency: string; amount: number; requests: number; estimated: number; estimated_amount: number }[],
-    local: 0, saving: [] as { currency: string; amount: number; requests: number }[], saving_unpriced: 0 };
-  readonly skills: Record<ObservationSkillStage, number> = { offered: 0, selected: 0, rejected_over_limit: 0, effective: 0 };
-  readonly work: Tally<ObservationWorkStage | "undone_or_reworked" | "completed_then_undone" | "referenced" | "referenced_unconfirmed"> = {};
+/** One group's accumulated counts while its sections are read. */
+interface Counts {
+  rows: number;
+  facts: number;
+  starts: number;
+  readonly tools: { attempts: number; outcomes: Tally<ObservationOutcome>; linked: number; no_action: number; runtime: number; unlinked: number; ambiguous: number };
+  readonly actions: { calls: number; commands: number; queries: number; outcomes: Tally<ObservationOutcome>; commands_succeeded: number; from_tools: number };
+  readonly model: {
+    requests: number; outcomes: Tally<ObservationOutcome>; kinds: { first: number; retry: number; fallback: number; unknown: number };
+    not_sent: number; inference: number; model_unknown: number;
+    sums: Tally<SumColumn>; given: Tally<SumColumn>; estimated: Tally<SumColumn>;
+    cost: { currency: string; amount: number; requests: number; estimated: number; estimated_amount: number }[];
+    local: number; saving: { currency: string; amount: number; requests: number }[]; saving_unpriced: number;
+  };
+  readonly skills: Record<ObservationSkillStage, number>;
+  readonly work: Tally<ObservationWorkStage | "undone_or_reworked" | "completed_then_undone" | "referenced" | "referenced_unconfirmed">;
+}
 
-  totals(): ObservationSummaryTotals {
-    const { model, work } = this, n = (key: keyof Counts["work"]) => work[key] ?? 0;
-    const sum = (column: SumColumn): ObservationKnownSum => {
-      const given = model.given[column] ?? 0, estimated = model.estimated[column] ?? 0;
-      return { known: model.sums[column] ?? 0, reported: given - estimated, estimated, unknown: model.requests - given };
-    };
-    const costed = model.cost.reduce((all, row) => all + row.requests, 0);
-    const summary: ObservationModelSummary = {
-      requests: model.requests, outcomes: model.outcomes, kinds: model.kinds, not_sent: model.not_sent, inference: model.inference, model_unknown: model.model_unknown,
-      tokens: { input: sum("input"), prompt: sum("prompt"), ordinary: sum("ordinary"),
-        matched_prompt: sum("matched_prompt"), matched_read: sum("matched_read"), output: sum("output"), cache_read: sum("cache_read"), cache_write: sum("cache_write") },
-      cost: { by_currency: model.cost, unknown: model.requests - costed - model.local, local: model.local },
-      cache_saving: { by_currency: model.saving, unpriced: model.saving_unpriced },
-      duration_ms: sum("duration_ms"), ttft_ms: sum("ttft_ms"),
-    };
-    return {
-      records: { rows: this.rows, facts: this.facts }, tools: this.tools, actions: this.actions, model: summary, skills: this.skills,
-      work: {
-        presented: n("presented"), viewed: n("viewed"), selected: n("selected"), executed: n("executed"), completed: n("completed"), adopted: n("adopted"),
-        modified_after_adoption: n("modified_after_adoption"), undone: n("undone"), reworked: n("reworked"), undone_or_reworked: n("undone_or_reworked"),
-        completed_then_undone: n("completed_then_undone"), referenced: n("referenced"), referenced_unconfirmed: n("referenced_unconfirmed"),
-      },
-    };
-  }
+const createCounts = (): Counts => ({
+  rows: 0, facts: 0, starts: 0,
+  tools: { attempts: 0, outcomes: {}, linked: 0, no_action: 0, runtime: 0, unlinked: 0, ambiguous: 0 },
+  actions: { calls: 0, commands: 0, queries: 0, outcomes: {}, commands_succeeded: 0, from_tools: 0 },
+  model: {
+    requests: 0, outcomes: {}, kinds: { first: 0, retry: 0, fallback: 0, unknown: 0 }, not_sent: 0, inference: 0, model_unknown: 0,
+    sums: {}, given: {}, estimated: {}, cost: [], local: 0, saving: [], saving_unpriced: 0,
+  },
+  skills: { offered: 0, selected: 0, rejected_over_limit: 0, effective: 0 },
+  work: {},
+});
+
+function countsToTotals(counts: Counts): ObservationSummaryTotals {
+  const { model, work } = counts, n = (key: keyof Counts["work"]) => work[key] ?? 0;
+  const sum = (column: SumColumn): ObservationKnownSum => {
+    const given = model.given[column] ?? 0, estimated = model.estimated[column] ?? 0;
+    return { known: model.sums[column] ?? 0, reported: given - estimated, estimated, unknown: model.requests - given };
+  };
+  const costed = model.cost.reduce((all, row) => all + row.requests, 0);
+  const summary: ObservationModelSummary = {
+    requests: model.requests, outcomes: model.outcomes, kinds: model.kinds, not_sent: model.not_sent, inference: model.inference, model_unknown: model.model_unknown,
+    tokens: { input: sum("input"), prompt: sum("prompt"), ordinary: sum("ordinary"),
+      matched_prompt: sum("matched_prompt"), matched_read: sum("matched_read"), output: sum("output"), cache_read: sum("cache_read"), cache_write: sum("cache_write") },
+    cost: { by_currency: model.cost, unknown: model.requests - costed - model.local, local: model.local },
+    cache_saving: { by_currency: model.saving, unpriced: model.saving_unpriced },
+    duration_ms: sum("duration_ms"), ttft_ms: sum("ttft_ms"),
+  };
+  return {
+    records: { rows: counts.rows, facts: counts.facts }, tools: counts.tools, actions: counts.actions, model: summary, skills: counts.skills,
+    work: {
+      presented: n("presented"), viewed: n("viewed"), selected: n("selected"), executed: n("executed"), completed: n("completed"), adopted: n("adopted"),
+      modified_after_adoption: n("modified_after_adoption"), undone: n("undone"), reworked: n("reworked"), undone_or_reworked: n("undone_or_reworked"),
+      completed_then_undone: n("completed_then_undone"), referenced: n("referenced"), referenced_unconfirmed: n("referenced_unconfirmed"),
+    },
+  };
 }
 
 const TOKENS = ["input", "output", "cache_read", "cache_write"] as const;
@@ -137,7 +154,7 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
     counted AS (SELECT scoped.*, dim.grp AS grp FROM scoped JOIN dim ON dim.seq = scoped.seq)`;
   const read = <Row>(sql: string, ...params: Param[]) => rowsAs<Row & { grp: string }>(db.prepare(`${head}${sql}`).all(...readable.params, ...scoped.params, ...grouping.params, ...params));
   const groups = new Map<string, Counts>();
-  const of = (grp: string) => { let held = groups.get(grp); if (!held) groups.set(grp, held = new Counts()); return held; };
+  const of = (grp: string) => { let held = groups.get(grp); if (!held) groups.set(grp, held = createCounts()); return held; };
 
   for (const row of read<{ n: number; facts: number }>(` SELECT grp, COUNT(*) AS n, SUM(${FACTS}) AS facts FROM counted GROUP BY grp`)) {
     const group = of(row.grp); group.rows = row.n; group.facts = row.facts;
@@ -332,16 +349,16 @@ export async function handleRecordsSummarize(deps: ReadActionDeps, caller: Actio
     authorizeObservationUse(caller, input.use, stored);
     registerBilling(db, billing);
     const scoped: Sql = { sql: filters.where.join(" AND "), params: filters.params };
-    const totals = countBy(db, projects, scoped, { sql: "SELECT seq, '' AS grp FROM scoped", params: [] }).get("") ?? new Counts();
+    const totals = countBy(db, projects, scoped, { sql: "SELECT seq, '' AS grp FROM scoped", params: [] }).get("") ?? createCounts();
     let groups: ObservationSummaryGroup[] = [];
     if (input.group_by) {
       if (input.group_by === "day") db.function("observation_day", { deterministic: true }, dayOf(timeZone));
       const found = [...countBy(db, projects, scoped, dimension(input.group_by, input), input.group_by)].filter(([key]) => typeof key === "string");
       groups = found.sort(([a, one], [b, other]) => input.group_by === "day" ? (a < b ? 1 : -1) : other.facts - one.facts || (a < b ? -1 : 1)).map(([key, counts]) => {
-        if (input.group_by === "prompt" || input.group_by === "role") return { key, starts: counts.starts, ...counts.totals() };
-        if (input.group_by !== "action") return { key, ...counts.totals() };
+        if (input.group_by === "prompt" || input.group_by === "role") return { key, starts: counts.starts, ...countsToTotals(counts) };
+        if (input.group_by !== "action") return { key, ...countsToTotals(counts) };
         const [provider_id, action] = JSON.parse(key) as [string | null, string | null];
-        return { key: action ?? "", ...(provider_id === null ? {} : { provider_id }), ...counts.totals() };
+        return { key: action ?? "", ...(provider_id === null ? {} : { provider_id }), ...countsToTotals(counts) };
       });
     }
     const where = [...(coverage.sql ? [coverage.sql] : []), ...(filters.since === undefined ? [] : ["ended_at >= ?"]), ...(filters.until === undefined ? [] : ["started_at <= ?"])];
@@ -350,7 +367,7 @@ export async function handleRecordsSummarize(deps: ReadActionDeps, caller: Actio
       .all(...coverage.params, ...(filters.since === undefined ? [] : [filters.since]), ...(filters.until === undefined ? [] : [filters.until])));
     const shown = input.group_by === "record_set" ? groups : groups.slice(0, OBSERVATION_SUMMARY_MAX_GROUPS);
     return {
-      totals: totals.totals(), groups: shown, groups_omitted: groups.length - shown.length,
+      totals: countsToTotals(totals), groups: shown, groups_omitted: groups.length - shown.length,
       gaps: gaps.map(gap => ({ ...gap })), recording: recordingStateOf(db, stored, projects),
     };
   });

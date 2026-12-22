@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { segment, str } from "../action-helpers.js";
+import { idReceiptSchema as receipt, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "figma", methods: ["oauth", "token"] } as const;
 const node = objectSchema({ id: str, name: { type: "string" }, type: str });
@@ -31,7 +31,6 @@ const list = serviceAction("figma.comment.list", {
 const send = { method: "POST", path: "/v1/files/{file_key}/comments",
   definite_failures: { 400: "invalid", 401: "reauth_required", 403: "reauth_required", 404: "not_found", 429: "rate_limited" } } as const;
 const scopes = ["file_comments:write"];
-const receipt = objectSchema({ id: str });
 const post = serviceAction("figma.comment.create", {
   title: "Post a Figma comment", description: "Post a comment on the selected Figma file.",
   title_text: { key: "figma.comment.create" }, description_text: { key: "figma.comment.create.help" },

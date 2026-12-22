@@ -9,7 +9,7 @@ import { acquireStorageOwner, sqliteErrorName } from "@molis-ai/molis-work-stora
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { CatalogCommit } from "../apps/local-host/dist/catalog-commit.js";
+import type { CatalogCommit } from "../apps/local-host/dist/catalog-lookup.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
 async function withHome(run: (home: string) => Promise<void>) {

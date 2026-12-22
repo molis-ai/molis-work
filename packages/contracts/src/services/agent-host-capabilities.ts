@@ -1,28 +1,24 @@
-import { ACTION_ERROR_KIND_NAMES } from "../platform/action-errors.js";
+import { skillSelectionSchema } from "../platform/shared-helpers.js";
+import { ACTION_ERROR_KIND_NAMES } from "../platform/action-errors-and-client.js";
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "../platform/model-prompts.js";
-import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
+import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifacts.js";
 import { MODEL_PROVIDER_REASONS } from "../modules/model-providers.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
-import { AGENT_ACTIVITY_KINDS, AGENT_USAGE_UNAVAILABLE_CODES } from "./agent-host-run-view.js";
+import { AGENT_ACTIVITY_KINDS, AGENT_USAGE_UNAVAILABLE_CODES, type AgentWriteCheckResult, type AgentCommandOutput, type AgentCommandOutputRef, type AgentEvidenceCheck, type AgentEvidenceCheckRequest, type AgentRunControl, type AgentRunHandle, type AgentRunView, type AgentSessionStatus, type AgentSessionView } from "./agent-host-run-view.js";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "./agent-interaction.js";
 import type { ActionDefinition, ActionView } from "../platform/actions.js";
-import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
 import { MATERIAL_REF_SCHEMA } from "../platform/project-materials.js";
-import { REVIEW_REFERENCE_SCHEMA } from "../platform/reviews.js";
-import { LOCALE_TAG } from "../platform/ui-text.js";
-import { CHARACTER_TASK_SELECTION_SCHEMA } from "../modules/character-role-scope.js";
+import { REVIEW_REFERENCE_SCHEMA } from "../platform/placement-review-types.js";
+import { LOCALE_TAG } from "../platform/ui-surface-types.js";
+import { CHARACTER_TASK_SELECTION_SCHEMA } from "../modules/characters.js";
 import { memoryClassRestrictionsSchema } from "./memory.js";
-import { MEMORY_SCENE_SCHEMA } from "./memory-scene.js";
-import { AGENT_STOP_CATEGORIES } from "./agent-host-runtime.js";
+import { MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
+import { AGENT_STOP_CATEGORIES, type AgentConversationEnded, type AgentRunRef, type AgentRuntimeDescriptor, type AgentSessionLifecycleView, type AgentSessionRef, type AgentBackgroundTask, type AgentMessageAttachment, type AgentPeopleMessageAction, type AgentPeopleMessageInput, type AgentProjectConversation, type AgentProjectConversationOverlap, type AgentSessionMessage } from "./agent-host-runtime.js";
 import type { AgentDraftTextRequest, AgentDraftTextResult } from "./agent-host.js";
-import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult } from "./agent-host-ports.js";
-import type { AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
+import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
 import type { AgentReviewReceipt, AgentReviewRequest } from "./agent-host-reviews.js";
-import type { AgentWriteCheckResult, AgentCommandOutput, AgentCommandOutputRef, AgentEvidenceCheck, AgentEvidenceCheckRequest, AgentRunControl, AgentRunHandle, AgentRunView, AgentSessionStatus, AgentSessionView } from "./agent-host-run-view.js";
-import type { AgentConversationEnded, AgentRunRef, AgentRuntimeDescriptor, AgentSessionLifecycleView, AgentSessionRef } from "./agent-host-runtime.js";
-import type { AgentBackgroundTask, AgentMessageAttachment, AgentPeopleMessageAction, AgentPeopleMessageInput, AgentProjectConversation, AgentProjectConversationOverlap, AgentSessionMessage } from "./agent-host-session.js";
 import { AGENT_PICK_CHANGED_POLICIES, AGENT_PICKED_MATERIALS_MAX, type AgentCreateSessionInput, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentStartInput } from "./agent-host-start.js";
-import { skillSelectionSchema } from "./skill-ref-schema.js";
 
 /** The parts of a session-message or background-command action's input (BL-364): a runtime, a session, a message or task id. */
 /** The class-restriction snapshot a Run carries (AgentMemoryClassPolicy): its own format and the class taxonomy it refers to. */

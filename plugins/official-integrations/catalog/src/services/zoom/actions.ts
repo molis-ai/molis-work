@@ -1,9 +1,8 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, str } from "../action-helpers.js";
+import { cursor, definite_failures, positiveIntSchema as id, str } from "../action-helpers.js";
 
 const account = { service_id: "zoom", methods: ["oauth", "token"] } as const;
-const id = { type: "integer", minimum: 1 } as const;
 const path = "/v2/users/me/meetings";
 const meetings = "meeting:read:list_meetings", files = "cloud_recording:read:list_recording_files", write = "meeting:write:meeting";
 const meeting = objectSchema({ id, topic: str, start_time: str }, ["id", "topic"]);

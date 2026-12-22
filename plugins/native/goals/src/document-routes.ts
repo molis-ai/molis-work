@@ -1,5 +1,5 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TreeErrorCode } from "./goal-tree-errors.js";
+import type { TreeErrorCode } from "./goal-tree-submission.js";
 
 /** Goals' own code for a Goal this project does not have: a read that answers it says the record is gone, a bare 404 (a route) does not. */
 export const GOAL_NOT_FOUND = "goals.not_found" satisfies TreeErrorCode;

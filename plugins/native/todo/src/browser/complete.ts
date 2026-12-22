@@ -1,7 +1,5 @@
 import { isAbort, isCraftStill, motionDuration, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { iconSvg } from "./dom.js";
-import { undoOf } from "./page.js";
-import type { ItemPayload, TodoPage } from "./types.js";
+import { iconSvg, undoOf, type ItemPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
 

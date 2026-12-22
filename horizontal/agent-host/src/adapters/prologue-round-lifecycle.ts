@@ -1,27 +1,108 @@
-import { stopNotSubmitted } from "./prologue-control-errors.js";
-import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
+import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { composePrompt } from "@molis-ai/molis-work-service-prompts";
+import { createSameModelCompactor, isTerminalEventType, type ContextCompactor, type ModelTarget, type Runtime, type TerminalRunState, type ExactRef, type DynamicTool } from "@prologue/sdk";
+import { COMPACTION } from "../run-prompts.js";
+import type { TrackTextRun } from "./prologue-inference.js";
+import { pushUniqueReceipt, stopNotSubmitted, stopSdkRun } from "./prologue-common.js";
+import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
-import { isTerminalEventType, type TerminalRunState, type ExactRef } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentRunInstructions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import { projectPeerNotice } from "./prologue-peer-notices.js";
+import { projectPeerNotice } from "./prologue-recovery.js";
 import { executionReminders, projectReminder } from "./prologue-execution-reminders.js";
-import type { CompactionConnection } from "./prologue-compaction.js";
-import type { PrologueHostStop } from "./prologue-ports.js";
+import { type PrologueHostStop, sameRef } from "./prologue-node-kit.js";
 import { workPaths } from "./prologue-conversation-board.js";
 import { withInteractionRepairLimit } from "./prologue-questions.js";
 import { roundGateway } from "./prologue-round-gateway.js";
 import type { SurfaceAttachment } from "./prologue-surfaces.js";
 import { prologuePhaseOf, type PrologueEvent, type PrologueUsageReceipt } from "./prologue-stream.js";
 import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
-import { sameRef } from "./prologue-node-kit.js";
-import type { RoundMcp } from "./prologue-round-mcp.js";
-import { stopSdkRun } from "./prologue-stop-run.js";
+import type { RoundMcp } from "./prologue-mcp-dispatch.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import type { RunDeps, Started, Session } from "./prologue-run-deps.js";
+import type { RunDeps, Started, Session } from "./prologue-node-port.js";
 import { roundMaterials } from "./prologue-round-setup.js";
+import type { SelectPrompt } from "../model-dispatch.js";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import { assertJsonMatches } from "@molis-ai/molis-work-plugin-sdk";
+import { SUBMIT_RESULT_TOOL, type AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { createHash } from "node:crypto";
+
+/** A switch takes effect at the SDK's model boundary. An accepted request can still be superseded before then. */
+export interface CompactionConnection {
+  current: ModelTarget;
+  pending?: ModelTarget;
+}
+
+/** Freeze the Manifest's emphasis with the role. Resolve the round's effective target for each snapshot. */
+export function createPrologueCompactor(input: {
+  runtime: Pick<Runtime, "sessions">;
+  connection: CompactionConnection;
+  prompt: string;
+  /** Cold calls take this limit. Same-prefix calls inherit it from the round, including after a model switch. */
+  maxOutputTokens?: number;
+  selectPrompt?(prompt: OwnedPrompt): void;
+  /** Track ephemeral cold-compaction runs so `assertDirectoriesIdle` recognizes them as directory-less model calls (P1-14). */
+  trackTextRun?: TrackTextRun;
+}): ContextCompactor {
+  const sessions = () => {
+    const base = input.runtime.sessions;
+    const track = input.trackTextRun;
+    if (!track) return base;
+    return {
+      ...base,
+      async create(...args: Parameters<typeof base.create>) {
+        const session = await base.create(...args);
+        const startRun = session.startRun.bind(session);
+        return {
+          ...session,
+          async startRun(...runArgs: Parameters<typeof session.startRun>) {
+            const starting = startRun(...runArgs);
+            const forget = track(session.ref.id, starting.then(run => run.ref.id, () => undefined));
+            try {
+              const run = await starting;
+              let done = false;
+              const release = () => { if (!done) { done = true; forget(); } };
+              const unsubscribe = run.subscribe(event => {
+                if (isTerminalEventType(event.type)) {
+                  queueMicrotask(unsubscribe);
+                  release();
+                }
+              });
+              const state = (run as { state?: string }).state;
+              if (state === "completed" || state === "failed" || state === "cancelled" || state === "tripped") {
+                queueMicrotask(unsubscribe);
+                release();
+              }
+              return run;
+            } catch (error) {
+              forget();
+              throw error;
+            }
+          },
+        };
+      },
+    };
+  };
+  // On either path the SDK rejects a snapshot cut at the output limit and charges its usage to the round.
+  const compact = createSameModelCompactor({
+    sessions,
+    target: () => input.connection.current,
+    prompt: composePrompt(COMPACTION.body, input.prompt),
+    maxOutputTokens: input.maxOutputTokens,
+  });
+  return request => {
+    input.selectPrompt?.(COMPACTION);
+    return compact(request).catch(error => {
+      if (error?.code === "CANCELLED") throw Object.assign(error, { text_key: "workbench.assistant-stop.compaction-cancelled" });
+      if (error?.code === "CONTEXT_COMPACTION_INVALID" || error?.code === "MODEL_OUTPUT_TRUNCATED") {
+        throw Object.assign(error, { text_key: "workbench.assistant-stop.compaction-failed" });
+      }
+      throw error;
+    });
+  };
+}
 
 /** A round from the moment the SDK started it to its end: attached to the live state, watched, reminded, controlled, and let go. */
 
@@ -181,7 +262,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
     if (event.type === "command-receipt") {
       const events = deps.state.commandEvents.get(started.run.ref.id) ?? [];
-      if (!events.some(saved => sameRef(saved.receiptRef, event.receiptRef))) events.push(event);
+      pushUniqueReceipt(events, event, sameRef);
       deps.state.commandEvents.set(started.run.ref.id, events);
     }
     if (isTerminalEventType(event.type)) {
@@ -324,4 +405,34 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       },
     },
   };
+}
+
+/** A receipt on the run itself. Only the owner later decides what to do with the submitted data. */
+export function resultSubmissionTool(schema: NonNullable<AgentRoleDeclaration["result_schema"]>, sessionId: string, beforeEffect: () => Promise<void>, select?: SelectPrompt): DynamicTool {
+  return {
+    registration: { name: SUBMIT_RESULT_TOOL, description: TOOL_PROMPTS.submitResult.body,
+      parameters: { ...schema }, effectKind: "read", timeoutMs: 10_000 },
+    run: async ({ origin, args, signal }) => {
+      if (origin?.session !== sessionId) throw new Error(toolReply(TOOL_PROMPTS.submitSession, select));
+      assertJsonMatches(schema, args, (_kind, reason) => { throw new Error(reason); });
+      await beforeEffect();
+      signal?.throwIfAborted();
+      return toolReply(TOOL_PROMPTS.submitReceipt, select);
+    },
+  };
+}
+
+type Packed = Awaited<ReturnType<Runtime["startAgentRun"]>>["pack"];
+
+/**
+ * What a round records of the repository's instruction files (specs/coding-harness-optimization/batch12-design.md §3.6): the items
+ * the runtime packed as project instructions, each with the length and hash of the packed text, never the file on disk. A round that
+ * was not trusted records `files: []`; a round without a directory records nothing.
+ */
+export function roundInstructions(input: Pick<PrologueStartInput, "root_path" | "project_trusted">, pack: Packed | undefined): AgentRunInstructions | undefined {
+  if (input.root_path === undefined || !pack) return undefined;
+  const trusted = input.project_trusted === true;
+  return { trusted, files: trusted ? pack.items.filter(item => item.source === "project-instructions").map(item => ({
+    path: item.origin, chars: item.chars, truncated: item.truncated, sha256: createHash("sha256").update(item.text).digest("hex"),
+  })) : [] };
 }

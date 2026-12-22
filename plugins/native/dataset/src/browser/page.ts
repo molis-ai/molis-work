@@ -1,10 +1,37 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { appendMoreButton, isAbort, pluginRequest, requiredQuery, textCell } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
-import { required } from "./dom.js";
-import { datasetRequest } from "./request.js";
-import type { DatasetHost, DatasetPage, DatasetState, Elements, Scope } from "./types.js";
+import type { Dataset, DatasetHost, DatasetPage, DatasetRequest, DatasetState, Elements, Scope } from "./types.js";
 
-const uiText = globalThis.t;
+export { appendMoreButton, textCell };
+
+/** A required element of the mounted page. */
+export const required = requiredQuery(selector => `Dataset page is missing ${selector}`);
+
+export const datasetUrl = (page: DatasetPage, id: string, tail = "") => `${page.api}/${encodeURIComponent(id)}${tail}`;
+
+export const uiText = globalThis.t;
+
+function appendReply(note: HTMLElement, reply: string | undefined): void {
+  if (reply === undefined) return;
+  const original = document.createElement("span");
+  original.className = "dataset-ai-reply";
+  original.textContent = reply;
+  note.append(original);
+}
+
+/** Dataset's routes carry the current project in the query and each JSON write. */
+function datasetRequest(host: DatasetHost, scope: Scope): DatasetRequest {
+  return pluginRequest(host, {
+    scope,
+    readRefusal: true,
+    project: { id: () => host.projectId(), missing: () => uiText.text("dataset.error.no-project"), includeInRequest: true },
+    fallback: () => uiText.text("dataset.error.request"),
+    codes: {
+      // A table over its route's bound: refused by the import before it is written, or by the Host when a save body is too large.
+      "actions.input_too_large": () => uiText.text("dataset.error.too-large"),
+    },
+  });
+}
 
 const elementsOf = (bench: HTMLElement): Elements => {
   const optional = <T extends Element>(selector: string) => bench.querySelector<T>(selector);
@@ -56,12 +83,7 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
       s.saveNote = false;
       note.hidden = false;
       molisWorkRequest.show(note, error, fallback, steps);
-      if (reply !== undefined) {
-        const original = document.createElement("span");
-        original.className = "dataset-ai-reply";
-        original.textContent = reply;
-        note.append(original);
-      }
+      appendReply(note, reply);
       note.classList.add("is-error");
       note.scrollIntoView({ block: "nearest" });
     },
@@ -71,12 +93,7 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
       s.saveNote = false;
       note.hidden = !text;
       note.textContent = text || "";
-      if (reply !== undefined) {
-        const original = document.createElement("span");
-        original.className = "dataset-ai-reply";
-        original.textContent = reply;
-        note.append(original);
-      }
+      appendReply(note, reply);
       note.classList.toggle("is-error", Boolean(isError && text));
       if (isError && text) note.scrollIntoView({ block: "nearest" });
     },
@@ -107,4 +124,29 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
     bringIn: notInstalled("bringIn"), unsaved: notInstalled("unsaved"), showSaveFailure: notInstalled("showSaveFailure"), choose: notInstalled("choose"),
   };
   return page;
+}
+
+/** What the person sees of the open table's state, and what the Assistant is told about it. */
+export function installStatus(page: DatasetPage): void {
+  const { el, s, scope } = page;
+
+  /** The table on screen, for the placement bar and the Assistant. */
+  page.publishContext = () => {
+    const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; version: number; title: string }; unsaved?: boolean } = {
+      plugin_id: page.host.pluginId, surface_title: "Dataset",
+    };
+    if (s.selected) {
+      context.object = { kind: "dataset", id: s.selected.id, version: s.selected.version, title: el.titleInput.value || s.selected.title };
+      if (page.unsaved()) context.unsaved = true;
+    }
+    el.bench.setAttribute("data-assistant-context", JSON.stringify(context));
+  };
+
+  /** What a reload and the Assistant are told about the open table. The save line beside the title paints itself (editor.ts). */
+  page.paintStatus = (record: Dataset) => {
+    if (!scope.alive) return;
+    if (s.selected && s.selected.id === record.id) page.publishContext();
+    // The title, description and table save themselves, so a reload (a language switch) loses nothing there, unless a save failed.
+    for (const box of el.workspace.querySelectorAll("[data-dataset-kept]")) box.toggleAttribute("data-draft-kept", !s.saveError);
+  };
 }

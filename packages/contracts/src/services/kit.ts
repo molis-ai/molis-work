@@ -1,10 +1,7 @@
+import { objectSchema as object } from "../platform/shared-helpers.js";
 import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../platform/actions.js";
-import { inputSchemaFor } from "../platform/action-input.js";
-import { objectSchema as object } from "../platform/object-schema.js";
-import {
-  KIT_ENTRY_SCHEMA, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA,
-  type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource,
-} from "../platform/kit-report.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
+import { KIT_ENTRY_SCHEMA, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA, type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource } from "../platform/kit-report.js";
 import type { SkillSelection } from "./agent-definitions.js";
 import type { PromptOverridesFile } from "./prompts.js";
 import { SKILL_SCENE_CHOICE_SCHEMA, type SkillSceneChoice } from "./skills.js";
@@ -92,7 +89,7 @@ export interface KitPackFile {
 }
 
 /** The gatherer's refusals (§4.11). */
-export const kitErrors = defineErrorCodes("kit", {
+export const kitErrors = /* @__PURE__ */ defineErrorCodes("kit", {
   /** A reporter's answer repeats an `entry_id`: that reporter's answer is dropped and listed among the issues. */
   report_invalid: "invalid",
 });

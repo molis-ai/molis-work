@@ -24,7 +24,7 @@ export interface UnifiedHunk {
   rows: readonly TextDiffRow[];
 }
 
-export const unifiedErrors = defineErrorCodes("diff.unified", {
+export const unifiedErrors = /* @__PURE__ */ defineErrorCodes("diff.unified", {
   no_hunks: "invalid",
   bad_header: "invalid",
   count_mismatch: "invalid",

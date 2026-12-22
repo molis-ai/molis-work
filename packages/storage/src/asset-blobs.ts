@@ -4,7 +4,7 @@ import { open, readdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAssetUuid, type AssetBlobInfo, type AssetOwner, type AssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { syncPath } from "./adapters/atomic-write.js";
+import { syncPath } from "./adapters/local-security-paths.js";
 import { withHomeDatabase, withHomeTransaction, type HomeTables } from "./home-database.js";
 
 /**

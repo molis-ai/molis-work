@@ -1,4 +1,4 @@
-import { OFFICE_ARCHIVE_LIMITS } from "./office-archive-limits.js";
+import { OFFICE_ARCHIVE_LIMITS } from "./directory-access.js";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -12,11 +12,9 @@ import {
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { extractHomeMaterial } from "./material-home.js";
-import { readWholeMaterial } from "./material-extraction.js";
-import { runMaterialWorker } from "./material-worker.js";
-import { activationPartition } from "./activation-partition.js";
-import { extractOoxmlText, OoxmlExtractionError } from "./assistant/ooxml-extract.js";
+import { extractHomeMaterial, readWholeMaterial, runMaterialWorker } from "./material-extraction.js";
+import { activationPartition } from "./directory-access.js";
+import { extractOoxmlText, OoxmlExtractionError } from "./ooxml-extract.js";
 
 /**
  * Conversation attachments (platform capability audit 2026-11-14 §6): what the person brings into a conversation, kept by the
@@ -25,7 +23,7 @@ import { extractOoxmlText, OoxmlExtractionError } from "./assistant/ooxml-extrac
  * changed, and dropped when no row names them any more. A document's text is read once, when it is attached, by the same readers
  * material import uses (PDF, Office, a picture's words, text). Audio and video are not read (batch 112).
  */
-import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES } from "./home-table-schemas.js";
+import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES } from "./home-plugin-store.js";
 
 export { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES };
 

@@ -1,61 +1,72 @@
+import type { IntegrationProviderItem, IntegrationProviderPort, IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
+import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogAction } from "../../fallback-text.js";
-import { gmailHealthResponse } from "./health-response.js";
+import { decideGmailScopeChangeRecovery, decideGmailStaleHistoryRecovery, decideGmailSyncFromCursor, type GmailSyncEntryDecision } from "./history-cursor.js";
+import { GMAIL_HOST, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
+import { classifyGmailHttpBoundaryFailure, invalidCursorFailure, liveFailure, normalizeGmailScope, safeFetchUnavailableFailure, type GmailScope } from "./scope.js";
+
+export { classifyGmailForbiddenPayload, type GmailForbiddenDisposition } from "./scope.js";
+
+const FIXTURE_MAIL: IntegrationProviderItem[] = [
+  {
+    externalId: "gmail-msg-a1",
+    title: "Investor update - Q3 metrics",
+    summary: "Please review the attached deck before Thursday call",
+    body: "Hi - could you draft a short reply confirming attendance?",
+    kind: "message",
+    priority: "high",
+    tags: ["gmail", "investor"],
+    author: "partner@example.com",
+  },
+  {
+    externalId: "gmail-msg-b2",
+    title: "CI failure notification",
+    summary: "relay main branch build failed on ubuntu-latest",
+    kind: "notification",
+    priority: "medium",
+    tags: ["gmail", "ci"],
+    author: "notifications@github.com",
+  },
+];
+
+function fixtureSuccess(items: IntegrationProviderItem[]): Extract<IntegrationProviderSyncResult, { ok: true }> {
+  return { ok: true, mode: "fixture", items: items.slice(0), cursor: { historyId: "fixture-complete", mode: "fixture" } };
+}
+
+/** Identity comes from the authenticated profile response, never from a saved display name. A 429 says it is a rate limit, and until when. */
+export async function gmailHealthResponse(response: Response, now = Date.now()): ReturnType<IntegrationProviderPort["health"]> {
+  if (response.status === 429) {
+    const parsed = parseRetryAfter(response.headers.get("retry-after"), now);
+    const at = parsed === undefined ? undefined : new Date(parsed).toISOString();
+    return { ok: false, status: "error", message: "Gmail health HTTP 429", failure: "rate_limited", ...(at ? { retryAfterAt: at } : {}) };
+  }
+  if (!response.ok) return { ok: false, status: "error", message: `Gmail health HTTP ${response.status}` };
+  let profile: unknown;
+  try { profile = await response.json(); }
+  catch { return { ok: false, status: "error", message: "Gmail health returned malformed response" }; }
+  if (!profile || typeof profile !== "object" || Array.isArray(profile)) return { ok: false, status: "error", message: "Gmail health returned malformed profile" };
+  const address = "emailAddress" in profile && typeof profile.emailAddress === "string" ? profile.emailAddress.trim() : "";
+  return { ok: true, status: "connected", message: `Gmail live ${address}`.trim(),
+    ...(address ? { account: { login: address.toLowerCase() } } : {}),
+  };
+}
+
 /**
  * Gmail Connector - live mode by default; deterministic fixture mode is
  * available only in an explicit test/fixture process.
- * Live path uses the Host's usable-token resolver (refresh-before-call) -
- * never attaches tokens to Item rows; never substitutes fixtures after live failure.
- *
- * Live sync is one closed boundary with two entry paths driven by the
- * pure cursor module:
- *   1. Full sync - for missing / fixture cursors: capture a real
- *      high-water mark from users.getProfile BEFORE listing, then paginated
- *      `users.messages.list` + per-id `users.messages.get` metadata. The
- *      validated profile historyId becomes the next cursor candidate only
- *      after all list pages and every required detail finish. The list
- *      payload carries no historyId - the cursor is provider evidence from
- *      the profile, never a placeholder and never read from messages.list.
- *   2. Incremental - for a valid live cursor: paginated `users.history.list`
- *      with the singular HistoryType enum values (messageAdded / labelAdded),
- *      bounded per-id detail fetches, and only the final response's historyId
- *      is eligible to advance.
- *
- * Hard rules:
- *   - No cursor advance unless every required page + detail completed.
- *   - stale_history 404 -> closed typed failure (full resync required), no retry.
- *   - secrets / provider body / stack / arbitrary URL query text never appear
- *     in failure messages or activities.
- *   - No automatic resync on partial failure; the caller re-runs with no cursor.
- *   - Existing Feed items are never deleted from mailbox history (deletions
- *     and label churn are intentionally ignored).
+ * Live sync runs either full_sync (profile watermark + messages.list + details)
+ * or incremental (history.list + bounded details) driven by history-cursor.ts.
  */
-import type { IntegrationProviderItem, IntegrationProviderPort, IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { classifyGmailHttpBoundaryFailure, invalidCursorFailure, liveFailure, safeFetchUnavailableFailure } from "./errors.js";
-export { classifyGmailForbiddenPayload, type GmailForbiddenDisposition, } from "./errors.js";
-import { decideGmailScopeChangeRecovery, decideGmailStaleHistoryRecovery, decideGmailSyncFromCursor, type GmailSyncEntryDecision } from "./history-cursor.js";
-import { normalizeGmailScope, type GmailScope } from "./scope.js";
-import { FIXTURE_MAIL, fixtureSuccess } from "./provider-fixture.js";
-import { GMAIL_HOST, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
-
-type ConnectorHealth = Awaited<ReturnType<IntegrationProviderPort["health"]>>;
-type ConnectorIngestItem = IntegrationProviderItem;
-type ConnectorPort = IntegrationProviderPort;
-type ConnectorSyncResult = IntegrationProviderSyncResult;
-
 export type GmailUsableTokenResult =
   | { ok: true; accessToken: string }
   | { ok: false; status: "none" }
   | { ok: false; status: "needs_auth"; message: string; action: string; /** Google's token endpoint said no, not a network failure. */ refused?: true };
 
-export type GmailFetch = (
-  input: string,
-  init?: RequestInit,
-) => Promise<Response>;
+export type GmailFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 interface GmailProviderOperations {
-  fixture: ConnectorIngestItem[];
+  fixture: IntegrationProviderItem[];
   allowFixture: boolean;
   fetchImpl: GmailFetch | undefined;
   scope: GmailScope;
@@ -65,7 +76,7 @@ interface GmailProviderOperations {
 }
 
 export function createGmailProvider(opts?: {
-  fixture?: ConnectorIngestItem[];
+  fixture?: IntegrationProviderItem[];
   /** Explicitly allow deterministic fixture responses (tests only). */
   allowFixture?: boolean;
   authRef?: string;
@@ -81,12 +92,8 @@ export function createGmailProvider(opts?: {
   /** Host-owned Secret reference resolver; never exposed to Signal/Feed data. */
   resolveAuthRef?: (authRef: string) => string | null | undefined;
   /** Host-owned OAuth refresh boundary for a connection's tokens. */
-  resolveUsableToken?: (input: {
-    control: ConnectorCallControl;
-    fetchImpl?: GmailFetch;
-    nowMs?: number;
-  }) => Promise<GmailUsableTokenResult>;
-}): ConnectorPort {
+  resolveUsableToken?: (input: { control: ConnectorCallControl; fetchImpl?: GmailFetch; nowMs?: number }) => Promise<GmailUsableTokenResult>;
+}): IntegrationProviderPort {
   const fixture = opts?.fixture ?? FIXTURE_MAIL;
   const allowFixture = opts?.allowFixture ?? false;
   const authRef = opts?.authRef;
@@ -95,29 +102,19 @@ export function createGmailProvider(opts?: {
   const fetchImpl = opts?.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   const getNowMs = opts?.getNowMs;
 
-  /**
-   * One shared path for health + sync: direct inject, a reference the Host
-   * resolves, or the Host's own token resolver (the generic OAuth flow).
-   */
   const resolveUsable = async (control: ConnectorCallControl): Promise<GmailUsableTokenResult> => {
     control.current();
-    if (envToken) {
-      return { ok: true, accessToken: envToken };
-    }
+    if (envToken) return { ok: true, accessToken: envToken };
     if (authRef) {
       try {
         const t = opts?.resolveAuthRef?.(authRef);
         if (t?.trim()) return { ok: true, accessToken: t.trim() };
       } catch {
         control.current();
-        /* ignore */
       }
       return { ok: false, status: "none" };
     }
-    return opts?.resolveUsableToken?.({
-      control, fetchImpl,
-      nowMs: getNowMs?.(),
-    }) ?? { ok: false, status: "none" };
+    return opts?.resolveUsableToken?.({ control, fetchImpl, nowMs: getNowMs?.() }) ?? { ok: false, status: "none" };
   };
 
   const operations: GmailProviderOperations = { fixture, allowFixture, fetchImpl, scope, getNowMs, resolveUsable, ...(opts?.fetchForCall ? { fetchForCall: opts.fetchForCall } : {}) };
@@ -128,62 +125,28 @@ export function createGmailProvider(opts?: {
   };
 }
 
-async function checkGmailHealth(operations: GmailProviderOperations, control: ConnectorCallControl): Promise<ConnectorHealth> {
-  const { resolveUsable, allowFixture } = operations;
+async function checkGmailHealth(operations: GmailProviderOperations, control: ConnectorCallControl): Promise<Awaited<ReturnType<IntegrationProviderPort["health"]>>> {
   const request = operations.fetchForCall?.(control) ?? operations.fetchImpl;
   const fetchImpl = request ? controlledConnectorFetch(request, control) : undefined;
-  const usable = await resolveUsable(control);
+  const usable = await operations.resolveUsable(control);
   await control.beforeEffect(); control.current();
   if (!usable.ok) {
     if (usable.status === "needs_auth") {
-      return {
-        ok: false,
-        status: "needs_auth",
-        message: usable.message,
-        action: usable.action,
-      };
+      return { ok: false, status: "needs_auth", message: usable.message, action: usable.action };
     }
-    if (!allowFixture) {
-      return {
-        ok: false,
-        status: "disconnected",
-        message: "Gmail credentials missing",
-        action: catalogAction("catalog.error.connect"),
-      };
+    if (!operations.allowFixture) {
+      return { ok: false, status: "disconnected", message: "Gmail credentials missing", action: catalogAction("catalog.error.connect") };
     }
-    return {
-      ok: true,
-      status: "mock",
-      message: "Fixture mode - authorize Gmail in Settings wizard",
-      action:
-        "Sources → Gmail OAuth or paste token / MOLIS_WORK_GMAIL_ACCESS_TOKEN",
-    };
+    return { ok: true, status: "mock", message: "Fixture mode - authorize Gmail in Settings wizard", action: "Sources → Gmail OAuth or paste token / MOLIS_WORK_GMAIL_ACCESS_TOKEN" };
   }
-  const token = usable.accessToken;
-  if (!fetchImpl) {
-    return {
-      ok: true,
-      status: "connected",
-      message: "Token bound (fetch unavailable)",
-    };
-  }
+  if (!fetchImpl) return { ok: true, status: "connected", message: "Token bound (fetch unavailable)" };
   try {
-    const res = await fetchImpl(
-      `https://${GMAIL_HOST}${PROFILE_PATH}`,
-      { headers: { Authorization: `Bearer ${token}` }, redirect: "error" },
-    );
-    const boundaryFailure = await classifyGmailHttpBoundaryFailure(
-      res,
-      "profile",
-      () => operations.getNowMs?.() ?? Date.now(),
-    );
+    const res = await fetchImpl(`https://${GMAIL_HOST}${PROFILE_PATH}`, { headers: { Authorization: `Bearer ${usable.accessToken}` }, redirect: "error" });
+    const boundaryFailure = await classifyGmailHttpBoundaryFailure(res, "profile", () => operations.getNowMs?.() ?? Date.now());
     if (boundaryFailure) {
       return {
         ok: false,
-        status:
-          boundaryFailure.failure === "needs_auth"
-            ? "needs_auth"
-            : "error",
+        status: boundaryFailure.failure === "needs_auth" ? "needs_auth" : "error",
         message: boundaryFailure.message,
         action: boundaryFailure.action,
         ...(boundaryFailure.failure === "rate_limited"
@@ -196,55 +159,26 @@ async function checkGmailHealth(operations: GmailProviderOperations, control: Co
     return result;
   } catch {
     await control.beforeEffect(); control.current();
-    return {
-      ok: false,
-      status: "error",
-      message: "Gmail health network error",
-    };
+    return { ok: false, status: "error", message: "Gmail health network error" };
   }
 }
 
-async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: Parameters<ConnectorPort["sync"]>[0], control: ConnectorCallControl): Promise<ConnectorSyncResult> {
-  const { resolveUsable, allowFixture, fixture, scope, getNowMs } = operations;
+async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: Parameters<IntegrationProviderPort["sync"]>[0], control: ConnectorCallControl): Promise<IntegrationProviderSyncResult> {
   const request = operations.fetchForCall?.(control) ?? operations.fetchImpl;
   const fetchImpl = request ? controlledConnectorFetch(request, control) : undefined;
-  const usable = await resolveUsable(control);
+  const usable = await operations.resolveUsable(control);
   await control.beforeEffect(); control.current();
   if (!usable.ok) {
-    if (usable.status === "needs_auth") {
-      return liveFailure("needs_auth", usable.message, {
-        action: usable.action,
-      });
-    }
-    if (!allowFixture) {
-      return liveFailure(
-        "needs_auth",
-        "Gmail credentials missing",
-        { action: catalogAction("catalog.error.connect") },
-      );
-    }
-    return fixtureSuccess(fixture);
+    if (usable.status === "needs_auth") return liveFailure("needs_auth", usable.message, { action: usable.action });
+    if (!operations.allowFixture) return liveFailure("needs_auth", "Gmail credentials missing", { action: catalogAction("catalog.error.connect") });
+    return fixtureSuccess(operations.fixture);
   }
-  if (!fetchImpl) {
-    return safeFetchUnavailableFailure();
-  }
-  // rebuild_cursor: force full_sync from the closed recovery
-  // decision — never clear the persisted cursor here; application owns it.
-  // Normal path still decides from the read-only cursor snapshot.
-  const baseDecision =
-    mode === "rebuild_cursor"
-      ? decideGmailStaleHistoryRecovery()
-      : decideGmailSyncFromCursor(cursor);
-  const decision = baseDecision.decision === "incremental"
-    && baseDecision.cursor.scope !== scope
+  if (!fetchImpl) return safeFetchUnavailableFailure();
+  const baseDecision = mode === "rebuild_cursor" ? decideGmailStaleHistoryRecovery() : decideGmailSyncFromCursor(cursor);
+  const decision = baseDecision.decision === "incremental" && baseDecision.cursor.scope !== operations.scope
     ? decideGmailScopeChangeRecovery()
     : baseDecision;
-  const ctx: GmailFetchContext = {
-    fetchImpl,
-    token: usable.accessToken,
-    scope,
-    nowMs: getNowMs?.(),
-  };
+  const ctx: GmailFetchContext = { fetchImpl, token: usable.accessToken, scope: operations.scope, nowMs: operations.getNowMs?.() };
   try {
     const result = decision.decision === "full_sync" ? await runFullSync(ctx)
       : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor) : invalidCursorFailure(decision.message);
@@ -252,19 +186,12 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
     return result;
   } catch (e) {
     await control.beforeEffect(); control.current();
-    // No raw exception, stack, or HTTP body may leak.
     void e;
-    return liveFailure("provider", "Gmail sync failed", {
-      action: catalogAction("catalog.error.retry"),
-    });
+    return liveFailure("provider", "Gmail sync failed", { action: catalogAction("catalog.error.retry") });
   }
 }
 
-/**
- * Stale-history decision exposed for completeness - used by callers that need to
- * convert a typed stale_history failure into a forced full_sync cursor decision.
- * Kept here so future cross-module reuse stays greppable.
- */
+/** Stale-history decision exposed for callers that convert stale_history into a forced full_sync cursor decision. */
 export function resolveStaleHistoryRecovery(): GmailSyncEntryDecision {
   return decideGmailStaleHistoryRecovery();
 }

@@ -1,12 +1,19 @@
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { randomUUID } from "node:crypto";
+import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ContextualDraft } from "@molis-ai/molis-work-contracts/services/contextual";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
-import type { HostTextRequestOptions } from "../host-complete-text.js";
-import { draftData, type DraftMaterial, type DraftScreen, type DraftTarget } from "./draft-data.js";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { fillableFields, materialValue, requiredFields, type Fillable } from "./fields.js";
+import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
+import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
+import { CONTEXTUAL_DRAFT } from "../agent-definitions/system-prompts.js";
+import { hostTextGeneration, type HostTextRequestOptions } from "../host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /**
  * Drafting a creation entry's input (quick-create §5, context-program §6): the destination's own input schema is the form,
@@ -16,6 +23,49 @@ import { fillableFields, materialValue, requiredFields, type Fillable } from "./
  * answer once it came back (decision 70): a value the destination's schema does not take is kept in its field and named for
  * the person to fix, never dropped with the rest.
  */
+
+/** What a draft is made from, and for which creation entry. Plain data: building it reads nothing and writes nothing. */
+export interface DraftTarget {
+  readonly intake_id: string;
+  readonly item_kind: string;
+  /** The destination's name and the button's words, as declared. */
+  readonly title: string;
+  readonly verb: string;
+  readonly describe: string;
+  readonly examples: readonly string[];
+  /** The top-level field of the input that takes the person's words, when there is one. */
+  readonly material_field?: string;
+  readonly input_schema: ActionSchema;
+}
+
+export interface DraftMaterial {
+  /** The passage or the sentence, exactly as given. */
+  readonly text: string;
+  /** Where the passage came from; absent for a sentence written on the plugin's own page. */
+  readonly source?: {
+    readonly kind: string;
+    readonly title?: string;
+    readonly heading_path?: readonly string[];
+    readonly before?: string;
+    readonly after?: string;
+    /** The title of the object the passage's object belongs to (`SurfaceFocus.belongs_to`). */
+    readonly belongs_to?: string;
+  };
+  /** A sentence the person added to the passage. */
+  readonly said?: string;
+}
+
+export interface DraftScreen {
+  (text: string): { readonly text: string; readonly notes: readonly string[] };
+}
+
+export interface Fillable {
+  /** The fields a model may fill, as the destination's own schema describes them. */
+  readonly shapes: Readonly<Record<string, Record<string, unknown>>>;
+  readonly names: readonly string[];
+  /** The same fields in the plain form a structured request takes: constraints that only the real schema checks are left out. */
+  readonly request: Record<string, unknown>;
+}
 
 export interface DraftModel {
   (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured" | "onContextOverflow">>
@@ -40,6 +90,119 @@ export interface DraftInput {
   readonly request_id: string;
   /** What the provider computed from the passage without a model (its `prepare`): used as it is unless the person added a sentence. */
   readonly prepared?: { readonly input: Readonly<Record<string, unknown>>; readonly summary?: string; readonly editable?: readonly string[] };
+}
+
+/**
+ * How much of the neighbourhood goes to a model: only as far as it helps. The passage and the person's sentence go whole
+ * (decision 91), as readable materials when they exceed the model's window.
+ */
+const LIMITS = { title: 200, heading: 120, side: 300, headings: 6 } as const;
+/** `id`, `project_id`, `item_ids`: a reference is looked up, never invented. */
+const REFERENCE = /(^|_)ids?$/u;
+/** Set by the Host from the call, or by the one who creates; never by what a passage says. */
+const CONTROL = new Set(["request_id", "idempotency_key", "expected_version", "expected_revision"]);
+
+/** Text, or text-or-nothing (`anyOf` with `null`), without a fixed set of values. */
+function textual(shape: unknown): shape is Record<string, unknown> {
+  if (!isRecord(shape) || "enum" in shape || "const" in shape || "oneOf" in shape) return false;
+  if (Array.isArray(shape.anyOf)) {
+    const rest = shape.anyOf.filter(branch => !(isRecord(branch) && branch.type === "null"));
+    return rest.length === 1 && shape.anyOf.length === 2 && textual(rest[0]);
+  }
+  return shape.type === "string";
+}
+
+const textList = (shape: unknown): shape is Record<string, unknown> => isRecord(shape) && shape.type === "array" && textual(shape.items);
+const fillableShape = (shape: unknown) => textual(shape) || textList(shape);
+
+/** The text a plain field takes: the inner branch when it is text-or-nothing. */
+function innerText(shape: Record<string, unknown>): Record<string, unknown> {
+  return Array.isArray(shape.anyOf) ? (shape.anyOf.find(branch => !(isRecord(branch) && branch.type === "null")) as Record<string, unknown>) : shape;
+}
+
+function requestShape(shape: Record<string, unknown>): Record<string, unknown> {
+  const describe = (inner: Record<string, unknown>, own: Record<string, unknown>) => {
+    const note = [own.description, inner.description, inner.format].filter((part): part is string => typeof part === "string" && part.trim().length > 0)[0];
+    return note ? { description: note } : {};
+  };
+  if (textList(shape)) {
+    const item = innerText(shape.items as Record<string, unknown>);
+    return { type: "array", items: { type: "string", ...(typeof item.maxLength === "number" ? { maxLength: item.maxLength } : {}) },
+      ...(typeof shape.maxItems === "number" ? { maxItems: shape.maxItems } : {}), ...describe(item, shape) };
+  }
+  const inner = innerText(shape);
+  return { type: "string", ...(typeof inner.maxLength === "number" ? { maxLength: inner.maxLength } : {}), ...describe(inner, shape) };
+}
+
+/** What the destination's input lets a draft fill; `skip` names fields filled another way (the material field). */
+export function fillableFields(schema: ActionSchema, skip: readonly string[] = []): Fillable {
+  const properties = isRecord(schema.properties) ? schema.properties : {};
+  const names = Object.keys(properties).filter(name => !CONTROL.has(name) && !REFERENCE.test(name) && !skip.includes(name) && fillableShape(properties[name]));
+  const shapes = Object.fromEntries(names.map(name => [name, properties[name] as Record<string, unknown>]));
+  return { shapes, names, request: { type: "object", properties: Object.fromEntries(names.map(name => [name, requestShape(shapes[name]!)])) } };
+}
+
+/** The required fields of the destination's input. */
+export const requiredFields = (schema: ActionSchema): string[] => (Array.isArray(schema.required) ? schema.required.filter((name): name is string => typeof name === "string") : []);
+
+/**
+ * The material field holds the person's words when it is text or a list of text, always whole (decision 91): a passage longer
+ * than the field takes is never cut to fit, the draft names the field for the person to decide (`draftIntake`). Anything shaped
+ * differently (a list of source objects) is the provider's own `prepare` to build, not something to guess.
+ */
+export function materialValue(schema: ActionSchema, field: string | undefined, text: string): unknown {
+  const shape = field && isRecord(schema.properties) ? schema.properties[field] : undefined;
+  if (textual(shape)) return text;
+  if (textList(shape)) return [text];
+  return undefined;
+}
+
+/**
+ * The data a drafting model reads (S-13): every part of it is material, screened for secrets and instruction-shaped text, the
+ * neighbourhood cut to a bound, and sent as one JSON object after the registered instruction, never inside it. What screening removed or marked is
+ * returned as notes, so the person's receipt can say so.
+ */
+export function draftData(target: DraftTarget, fields: Readonly<Record<string, unknown>>, material: DraftMaterial, today: string, screen: DraftScreen) {
+  const notes = new Set<string>();
+  // C-02 (S-13): secrets become placeholders on the outgoing copy only; the draft keeps the original (`kept`).
+  const screened = (text: string): string => {
+    const result = screen(text);
+    for (const note of result.notes) notes.add(note);
+    return result.text;
+  };
+  const clean = (text: string, max: number): string => cutHead(screened(text), max);
+  const source = material.source;
+  const where = source ? {
+    kind: source.kind,
+    ...(source.title ? { title: clean(source.title, LIMITS.title) } : {}),
+    ...(source.heading_path?.length ? { heading_path: source.heading_path.slice(-LIMITS.headings).map(heading => clean(heading, LIMITS.heading)) } : {}),
+    ...(source.before ? { before: clean(source.before, LIMITS.side) } : {}),
+    ...(source.after ? { after: clean(source.after, LIMITS.side) } : {}),
+    ...(source.belongs_to ? { belongs_to: clean(source.belongs_to, LIMITS.title) } : {}),
+  } : undefined;
+  const text = screened(material.text), said = material.said ? screened(material.said) : undefined;
+  const boundary = "DRAFT_" + randomUUID();
+  const data = {
+    today,
+    destination: { intake_id: target.intake_id, item_kind: target.item_kind, description: target.describe, examples: target.examples },
+    fields,
+    material: text,
+    ...(where ? { source: where } : {}),
+    ...(said === undefined ? {} : { addition: said }),
+  };
+  const onContextOverflow = () => {
+    const text_materials: AgentOnDemandTextMaterial[] = [];
+    const reference = (material_id: string, title: string, original: string) => {
+      text_materials.push({ material_id, title, text: original, delivery: "on-demand" });
+      return { material_id };
+    };
+    const prompt = fencedMaterials({ ...data,
+      material: reference("draft-material", "Selected material", text),
+      ...(said === undefined ? {} : { addition: reference("draft-addition", "Additional request", said) }),
+    }, boundary);
+    return { prompt, text_materials };
+  };
+  return { data: fencedMaterials(data, boundary), notes: [...notes], onContextOverflow };
 }
 
 type DraftOutcome = Pick<ContextualDraft, "input" | "basis" | "missing" | "editable" | "kept" | "notes"> & Partial<Pick<ContextualDraft, "summary" | "said" | "fallback" | "model">>;
@@ -165,4 +328,22 @@ export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: 
   return { input: merged, basis, missing, editable, kept: material.text, notes: filled?.notes ?? [],
     summary: modelWorked || !input.prepared?.summary ? summaryOf(input, merged, fields) : input.prepared.summary,
     ...(material.said ? { said: material.said } : {}), ...(fallback ? { fallback } : {}), ...(modelWorked && filled && "model" in filled && filled.model ? { model: filled.model } : {}) };
+}
+
+const CALLER = "contextual.draft";
+/** The person's date as `YYYY-MM-DD`, in their own time zone. */
+const localDate = (): string => formatLocalDate(new Date());
+
+/**
+ * What drafting uses in this Home: its configured text model, the drafting instruction as the person left it (设置 › 提示词), and the
+ * same screening as every other material that reaches a model. Without a Home there is no model and the drafts are what needs none,
+ * so a test or a bare process never reaches for the real Home's connection.
+ */
+export function draftPorts(home: string | undefined): DraftPorts {
+  const generate = home ? hostTextGeneration({ homeDirectory: home }) : undefined;
+  return { ...(generate ? { generate } : {}), instruction: (data, signal) => {
+    if (!home) throw new Error("drafting with a model needs a Home");
+    const onReceipt = observeHostTextUsage(home, hostTextOrigin(), CONTEXTUAL_DRAFT.prompt_id);
+    return promptRequest(materialPrompt(home, CONTEXTUAL_DRAFT, data, CALLER), { signal, ...(onReceipt ? { onReceipt } : {}) });
+  }, screen: screenModelMaterial, today: localDate };
 }

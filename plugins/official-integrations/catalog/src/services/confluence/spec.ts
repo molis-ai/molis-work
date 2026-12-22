@@ -1,7 +1,6 @@
 import { asRecord, bearer, nestedText, text } from "../../http.js";
-import { atlassianBase } from "../../targets.js";
+import { atlassianBase, item, mapList, get, jiraHost, spec } from "../../catalog-entry.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, jiraHost, spec } from "../../catalog-entry.js";
 
 export default spec("confluence", "Confluence", "work", { key: "confluence.connection.summary" }, { key: "confluence.connection.inbound" }, {
   token_label: { key: "confluence.connection.token-label" },

@@ -1,5 +1,5 @@
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import type { Route } from "./types.js";
+import type { Route } from "./dom.js";
 
 export interface LifecycleHost {
   readonly route: Route;

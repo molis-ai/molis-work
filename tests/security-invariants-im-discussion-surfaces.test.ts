@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
-import { openServerDatabase } from "@molis-ai/molis-work-module-local-collab";
+import { createLocalCollabService } from "@molis-ai/molis-work-module-local-collab";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ImMessage, ImMessagePage, ImRoom, ImSearchPage, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
@@ -48,9 +49,9 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const { room } = await json<{ room: ImRoom }>(await post("/im/api" + prefix + "/room", {}, owner.cookie, false));
   const base = "/im/api/rooms/" + room.id, messages = base + "/messages", surfaces = base + "/surfaces";
   // An invited participant keeps normal chat access, even when their request also carries the local workbench credential.
-  const db = openServerDatabase(join(f.home, "server"));
+  const db = openTestSqlite(join(f.home, "server", "server.sqlite"));
   t.after(() => db.close());
-  db.db.prepare("INSERT INTO mw_access VALUES (?,?,'editor')").run(project.project_id, guest.id);
+  db.prepare("INSERT INTO mw_access VALUES (?,?,'editor')").run(project.project_id, guest.id);
   const searchQuery = "Find the full project  note\n".repeat(14) + "last line";
   const searchCall = t.mock.method(f.host, "surfaceSearch", async (_reference: LocalHostProjectReference, query: string) => {
     assert.equal(query, searchQuery);
@@ -65,7 +66,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   await json(await post(messages, { ...request, subjects: subjects[0] }), 400);
   await json(await post(messages, { ...request, subjects: [{ ...subjects[0], title: "forged" }] }), 400);
   await json(await post(messages, { ...request, subjects: [subjects[0], { kind: "goal", id: "not-readable" }] }), 404);
-  assert.equal((db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n, 0, "invalid objects cannot leave a partially written message");
+  assert.equal((db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n, 0, "invalid objects cannot leave a partially written message");
   const send = (body: unknown, path = messages) => post(path, body).then(response => json<{ message: ImMessage }>(response));
   const { message } = await send(request);
   const replay = await send({ ...request, subjects: [...subjects, subjects[0]] });
@@ -87,7 +88,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const share = await send({ client_id: randomUUID(), message_id: replies.messages[0]!.id }, base + "/threads/" + thread.thread.id + "/share");
   assert.equal(quote.message.quoted_message?.id, message.id);
   assert.equal(share.message.shared_reply?.message_id, replies.messages[0]!.id);
-  const facts = db.db.prepare<[string], { subjects_json: string }>("SELECT subjects_json FROM im_messages WHERE id=?");
+  const facts = db.prepare<[string], { subjects_json: string }>("SELECT subjects_json FROM im_messages WHERE id=?");
   assert.deepEqual(JSON.parse(facts.get(duplicate.message.id)!.subjects_json), [subjects[4], subjects[1]]);
   assert.equal(facts.get(quote.message.id)?.subjects_json, "[]");
   assert.equal(facts.get(share.message.id)?.subjects_json, "[]");
@@ -154,7 +155,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
       if (caller.query_only && caller.allowed_effects?.every(effect => effect === "read") && discussing > 0) {
         deckReads++;
         readSources.push(readSource());
-        if (withdraw) db.db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=?").run(project.project_id, owner.id);
+        if (withdraw) db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=?").run(project.project_id, owner.id);
       } else { backgroundReads++; }
     }
     return recordCall.call(this, caller, action, outcome);
@@ -189,41 +190,42 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     const opened = await discussion(async () => json<{ owner_plugin_id: string; shell_key: string; item_id: string; installation: unknown }>(await post(surfaces, open)));
     assert.deepEqual([opened.owner_plugin_id, opened.shell_key, opened.item_id, opened.installation], [row.owner, builtinPluginUuid("ppt"), deck.id, row.installation]);
     assert.equal(deckReads, 3, "the click reuses the current request's fresh proof: " + readSources.join(" || "));
-    const count = (db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n;
+    const count = (db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n;
     withdraw = true;
     const denied = await discussion(() => post(messages, { client_id: randomUUID(), body: "", subjects: [deckSubject] }));
     assert.equal(deckReads, 4, "the refused send proved the object once more: " + readSources.join(" || "));
     assert.ok(!denied.ok);
     assert.doesNotMatch(await denied.text(), new RegExp(deckTitle + "|" + privateBody + "|" + deck.id, "u"));
-    assert.equal((db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n, count);
+    assert.equal((db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n, count);
   } finally {
     callLog.record = recordCall;
-    if (withdraw) db.db.prepare("INSERT OR IGNORE INTO mw_access VALUES (?,?,'owner')").run(project.project_id, owner.id);
+    if (withdraw) db.prepare("INSERT OR IGNORE INTO mw_access VALUES (?,?,'owner')").run(project.project_id, owner.id);
   }
 
-  const reopened = openServerDatabase(join(f.home, "server"));
+  createLocalCollabService({ directory: join(f.home, "server") }).close();
+  const reopened = openTestSqlite(join(f.home, "server", "server.sqlite"));
   try {
-    assert.deepEqual(JSON.parse((reopened.db.prepare("SELECT subjects_json FROM im_messages WHERE id=?").get(message.id) as { subjects_json: string }).subjects_json), subjects);
-    assert.equal((reopened.db.prepare("PRAGMA user_version").get() as { user_version: number } | undefined)?.user_version, 1);
+    assert.deepEqual(JSON.parse((reopened.prepare("SELECT subjects_json FROM im_messages WHERE id=?").get(message.id) as { subjects_json: string }).subjects_json), subjects);
+    assert.equal((reopened.prepare("PRAGMA user_version").get() as { user_version: number } | undefined)?.user_version, 1);
   } finally { reopened.close(); }
   const log = f.host.callLog!, original = log.record;
   let withdrawn = false;
   log.record = function (caller, action, outcome) {
     if (!withdrawn && action.capability_id === "goals.presentation.values" && outcome.ok) {
       withdrawn = true;
-      db.db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=?").run(project.project_id, owner.id);
+      db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=?").run(project.project_id, owner.id);
     }
     return original.call(this, caller, action, outcome);
   };
   try {
-    const count = (db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n;
+    const count = (db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n;
     const refused = await post(messages, { client_id: randomUUID(), body: "", subjects: [subjects[0]] });
     assert.ok(withdrawn);
     assert.ok(!refused.ok, await refused.text());
-    assert.equal((db.db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n, count, "withdrawal during owner values stops the original message transaction");
+    assert.equal((db.prepare("SELECT count(*) AS n FROM im_messages").get() as { n: number } | undefined)?.n, count, "withdrawal during owner values stops the original message transaction");
   } finally { log.record = original; }
 
-  db.db.prepare("INSERT INTO mw_access VALUES (?,?,'owner')").run(project.project_id, owner.id);
+  db.prepare("INSERT INTO mw_access VALUES (?,?,'owner')").run(project.project_id, owner.id);
   const surface = f.host.surfacePosition;
   const pauseDisplay = () => {
     const entered = deferred(), release = deferred();
@@ -258,13 +260,13 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const refusedProof = await http(surfaces, { method: "POST", headers: browserHeaders, authorized: false, body: ask });
   assert.equal(refusedProof.status, 403);
   assert.ok(!(await refusedProof.text()).includes(names[0]!));
-  assert.ok(db.db.prepare("SELECT 1 FROM mw_access WHERE project_id=? AND member_id=?").get(project.project_id, owner.id), "the IM owner is still authorized");
+  assert.ok(db.prepare("SELECT 1 FROM mw_access WHERE project_id=? AND member_id=?").get(project.project_id, owner.id), "the IM owner is still authorized");
 
   const originalPause = pauseDisplay();
   const lateOriginal = post(surfaces, { views: [{ message_id: duplicate.message.id, part: "message" }] });
   try {
     await originalPause.ready;
-    db.db.prepare("DELETE FROM im_messages WHERE id=?").run(duplicate.message.id);
+    db.prepare("DELETE FROM im_messages WHERE id=?").run(duplicate.message.id);
   } finally { originalPause.resume(); }
   const disappeared = await lateOriginal;
   assert.equal(disappeared.status, 404);
@@ -274,7 +276,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const lateRelation = post(surfaces, { views: [{ message_id: quote.message.id, part: "quote" }] });
   try {
     await relationPause.ready;
-    db.db.prepare("UPDATE im_messages SET quote_id=? WHERE id=?").run(share.message.id, quote.message.id);
+    db.prepare("UPDATE im_messages SET quote_id=? WHERE id=?").run(share.message.id, quote.message.id);
   } finally { relationPause.resume(); }
   const changedQuote = await lateRelation;
   assert.equal(changedQuote.status, 404);

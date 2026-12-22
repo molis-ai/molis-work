@@ -1,15 +1,14 @@
 import { scheduleCollection } from "./replication.js";
 import { ActionError, bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createScheduleRouteHandlers } from "./route-handlers.js";
+import { createScheduleRouteHandlers } from "./actions.js";
 import { scheduleManifest } from "./manifest.js";
-import { scheduleUiContribution } from "./ui.js";
+import { scheduleUiContribution } from "./manifest-metadata.js";
 import { promptBodies } from "./native-markdown.js";
-import { SCHEDULE_RECONCILE_JOB, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport, scheduleWakeupActions } from "./background-actions.js";
-import { scheduleRuntimeDatabase } from "./runtime-database.js";
-import { scheduleRuntimeActions, type ScheduleRuntime } from "./runtime-actions.js";
+import { SCHEDULE_RECONCILE_JOB, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleRoundReport, scheduleWakeupActions } from "./action-schema.js";
+import { reconcileSchedule, scheduleRuntimeDatabase, type ScheduleRuntime } from "./runtime-database.js";
+import { scheduleRuntimeActions } from "./runtime-actions.js";
 import { scheduleRuntimeWakeup, tellOpenPages } from "./runtime-wakeups.js";
-import { reconcileSchedule } from "./runtime-reconcile.js";
 import { reconcileScheduledOperations } from "./operations.js";
 import { rescheduleEnabledConversationTasks } from "./wakeup.js";
 import type { ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
@@ -42,7 +41,7 @@ export function createSchedulePlugin(): PluginDefinition {
             services.due?.cancel(entry.entry_key);
             return {};
           }
-          const action = Object.values(scheduleWakeupActions).find(item => item.capability_id === job.capability_id);
+          const action = wakeups.get(job.capability_id);
           if (!action) {
             services.due?.cancel(entry.entry_key);
             return {};

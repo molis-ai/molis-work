@@ -1,8 +1,8 @@
 import { drawChange, type ChangeData } from "./change-view.js";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { revealDiffFold, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { readStoredJson, readStoredText, revealDiffFold, setContentHtml, svgIcon, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, showFailure } from "./dom.js";
-import type { PagePorts } from "./types.js";
+import type { PagePorts } from "./dom.js";
 
 type ChangeFile = ChangeData["change"]["files"][number];
 
@@ -94,9 +94,7 @@ function keepPlace(r: Reader, place: Place | null) {
 }
 
 function remember(r: Reader) {
-  try {
-    localStorage.setItem(key(r), JSON.stringify(r.comments));
-  } catch {
+  if (!writeStoredJson(key(r), r.comments)) {
     r.message.textContent = uiText.text("coding.change.not-stored");
   }
 }
@@ -132,7 +130,7 @@ function remarkRow(r: Reader, remark: Remark) {
   remove.type = "button";
   remove.setAttribute("aria-label", uiText.text("coding.change.comment-remove"));
   remove.title = uiText.text("coding.change.comment-remove");
-  remove.innerHTML = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
+  remove.innerHTML = svgIcon("x");
   lifetime.listen(remove, "click", () => {
     r.comments = r.comments.filter(item => item !== remark);
     remember(r);
@@ -178,7 +176,7 @@ const kindLabel = (kind: string) => uiText.text(kind === "added" ? "coding.chang
 
 const fileIcon = () => {
   const node = el("span", "", "coding-change-icon");
-  node.innerHTML = '<svg aria-hidden="true"><use href="#icon-file"></use></svg>';
+  node.innerHTML = svgIcon("file");
   return node;
 };
 const counts = (added: number, removed: number) => {
@@ -333,10 +331,8 @@ async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, ver
   if (r.runId !== nextRun) {
     r.comments = [];
     r.runId = nextRun;
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(key(r)) || "[]");
-      if (Array.isArray(saved)) r.comments = saved;
-    } catch { /* nothing kept, or storage closed: start with no remarks */ }
+    const saved = readStoredJson<unknown>(key(r), []);
+    if (Array.isArray(saved)) r.comments = saved;
   }
   r.index = nextIndex;
   r.fixed = versionUuid;
@@ -433,7 +429,7 @@ async function returnRemarks(r: Reader, target: HTMLButtonElement) {
 function setLayout(r: Reader, next: string | undefined) {
   if (next === r.layout || (next !== "unified" && next !== "split")) return;
   r.layout = next;
-  try { localStorage.setItem(LAYOUT_KEY, r.layout); } catch { /* storage refused: the choice lasts for this page */ }
+  writeStoredText(LAYOUT_KEY, r.layout);
   showLayout(r);
   if (r.runId && r.value) {
     r.anchor = anchorOf(r);
@@ -476,8 +472,7 @@ async function onClick(r: Reader, event: Event) {
 export function changesetClient(ports: ChangesetPorts): ChangesetClient {
   const { lifetime, q } = ports;
   // Unified or side by side is the reader's own choice, kept on this device; switching keeps the line being read in place.
-  let layout: Layout = "unified";
-  try { if (localStorage.getItem(LAYOUT_KEY) === "split") layout = "split"; } catch { /* storage refused: start unified */ }
+  const layout: Layout = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified";
   const r: Reader = { ports, reader: q("[data-coding-change-reader]"), message: q("[data-coding-change-status]"), runId: "", ticket: 0, index: 0, value: null, comments: [], fixed: undefined, net: false, netIndices: null, anchor: null, opened: new Set(), layout };
   showLayout(r);
   lifetime.listen(ports.root, "click", event => onClick(r, event));

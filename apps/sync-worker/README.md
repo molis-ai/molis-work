@@ -34,7 +34,7 @@ Local runs use Wrangler's isolated D1/R2 emulation; never point local tests at p
 ## Verification
 
 ```bash
-node scripts/run-tests.mjs tests/sync-worker.test.ts
+node --test apps/sync-worker/test.mjs
 ```
 
 For contract rules and replication invariants, see [modules/sync-replication/README.md](../../modules/sync-replication/README.md), [docs/system/PACKAGE-BOUNDARIES.md](../../docs/system/PACKAGE-BOUNDARIES.md), and [docs/SSOT-MATRIX.md](../../docs/SSOT-MATRIX.md).

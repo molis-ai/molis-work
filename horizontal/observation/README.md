@@ -16,29 +16,19 @@ The public entry is [src/index.ts](src/index.ts).
 
 | File | Purpose |
 | --- | --- |
+| [src/index.ts](src/index.ts) | Public package entry re-exporting `ObservationLayer`, scopes, keys, table registrations, retention setting metadata, low-level readers, snapshot helper, and `OBSERVATION_COVERAGE_PLAN` |
 | [src/service.ts](src/service.ts) | `ObservationLayer`: the exit, the services' sink, all `observation.*@1` public actions, expiry cleanup, and the entries for project deletion and clearing plugin data |
-| [src/records.ts](src/records.ts) | Builds one record from the trusted context: owner, entry, source class, redacted detail |
-| [src/exit.ts](src/exit.ts) | What an action call records (the exit table of design §7) |
-| [src/attempt-scope.ts](src/attempt-scope.ts) | The tool-attempt scope `withToolAttempt`: records inside the scope automatically carry the run and tool ids, and an action issued before the tool ended counts as the tool's however late it ends |
-| [src/failure-class.ts](src/failure-class.ts) | Derives the failure class from the error code and does not read the error text |
+| [src/records.ts](src/records.ts) | Record construction and ingestion: `withObservationSource` / `currentObservationSource`, `withToolAttempt`, trusted-context `pendingRecord`, structured `failureClass`, action-exit `exitRecord`, and `observation.report` (`handleReport`) |
 | [src/summary.ts](src/summary.ts) | `observation.records.summarize`: the only place that counts work records, one SQL query per class of totals. The Host supplies rates and local model status for cost and cache savings via `ObservationEnvironment.modelBilling` |
-| [src/report.ts](src/report.ts) | `observation.report`: reporter, prefix, pause short-circuit |
 | [src/read-actions.ts](src/read-actions.ts) | `observation.records.query`, `evidence.get`, `evidence.list`, `coverage.get`: queries, incremental cursors, evidence unsealing, object resolvability checks |
-| [src/management-actions.ts](src/management-actions.ts) | `observation.settings.get/set`, `space.get`, `cleanup.preview/apply`: pause / resume, use switches, retention period and manual cleanup |
-| [src/holds.ts](src/holds.ts) | `observation.holds.put/release/list`: registering and releasing evaluation sample holds, listing them, and computing the effective hold records |
-| [src/access.ts](src/access.ts) | The person check, the immediate block by a use switch (`use_disabled`) and the cross-project read boundary (S-observation-records) |
-| [src/classification.ts](src/classification.ts) | The five record classes (`user`, `ai`, `content`, `flow`, `present`) and the pure functions for coverage grouping |
-| [src/cleanup.ts](src/cleanup.ts) | Manual and automatic expiry cleanup: preview, single-transaction delete, reclaiming unreferenced snapshots, recording `expired` gaps |
-| [src/space.ts](src/space.ts) | Actual usage by record kind + evidence snapshot + project, and the state of the capacity reminder line |
-| [src/management-state.ts](src/management-state.ts) | Pause, use switches, retention period, capacity reminder line and the record state computation in `writer_state` |
+| [src/management-actions.ts](src/management-actions.ts) | `observation.settings.get/set`, retention & space reminder preferences (`RETENTION_KEY`, `retentionActions`, `observationSettingOwner`), `space.get`, `cleanup.preview/apply`, and `holds.put/release/list` |
+| [src/access.ts](src/access.ts) | The person check, project readability guard, the immediate block by a use switch (`use_disabled`), and the cross-project read boundary (S-observation-records) |
+| [src/cleanup.ts](src/cleanup.ts) | Manual and automatic expiry cleanup and L5-15 disk cap enforcement: preview, single-transaction delete, reclaiming unreferenced snapshots, recording `expired` gaps |
+| [src/management-state.ts](src/management-state.ts) | Pause, use switches, retention period, capacity reminder line, `writer_state` upsert helper, and the record state computation |
 | [src/writer.ts](src/writer.ts) | The queue, write batches, read merging, coverage registration, gaps, the pause gate and unexpected exit |
-| [src/evidence.ts](src/evidence.ts) | Evidence snapshots: redaction, HMAC digest, gzip, encryption, reclaiming |
-| [src/keys.ts](src/keys.ts) | The evidence key and the digest key in the Home's key store |
-| [src/lifecycle.ts](src/lifecycle.ts) | Project deletion and clearing plugin data |
-| [src/queries.ts](src/queries.ts) | Low-level database read helpers |
+| [src/lifecycle.ts](src/lifecycle.ts) | Home `observation` block table schemas (`OBSERVATION_HOME_TABLES`, `OBSERVATION_HOLDS_HOME_TABLES`), evidence keys/redaction/HMAC/gzip/encryption/unsealing/reclaiming, hold table helpers, project deletion, and clearing plugin data |
+| [src/queries.ts](src/queries.ts) | Shared observation error codes, timestamp/range and project SQL helpers, record kind and coverage scope classifiers, and low-level database read helpers |
 | [src/coverage-plan.ts](src/coverage-plan.ts) | Which entries and facts this version connects (`OBSERVATION_COVERAGE_PLAN`) |
-| [src/source-scope.ts](src/source-scope.ts) | The source scope `withObservationSource` |
-| [src/schema.ts](src/schema.ts) | The create-table statements of the collection layer's tables (Home block `observation`, `<Home>/observation/observation.db`), re-runnable and unversioned; registered in `OBSERVATION_HOME_TABLES` in `src/lifecycle.ts` (including `forgetProject`, the rows deleted when a project is deleted) |
 
 For the design and trade-offs, see [specs/observation-collection/contract-design.md](../../specs/observation-collection/contract-design.md).
 
@@ -64,7 +54,7 @@ node scripts/run-tests.mjs tests/observation-layer.test.ts
   - A record never throws into, waits for or slows down the thing it records: enqueueing only appends, and reading the database, encryption and writing to disk all happen in the write batch. A failed write is recorded as a gap (OCL-15).
   - Owner, identity, project and entry come only from the trusted context. A writer may write only facts under its own prefix, and the shell only through the route where the Host issues the entry credential (security invariant `S-observation-records`).
   - Read actions strictly keep the cross-project boundary (S-observation-records) and the use switch (OCL-11): an audience that is not the person may read only the current project's context and may not cross projects or use `lookback`. After any use is closed, queries and evidence reads by an already cached `record_id` are refused at once with `observation.use_disabled`.
-  - The summary and the detail use the same filter and the same permissions. Who can prove which outcome, and by what it is counted, is written only in the contract `observation-summary.ts`, and consumers neither list their own names nor add up by themselves. What cannot be told apart or cannot be read is listed separately, not filled with zero, and not paired by time or name.
+  - The summary and the detail use the same filter and the same permissions. Who can prove which outcome, and by what it is counted, is written only in the contract `observation-parts.ts`, and consumers neither list their own names nor add up by themselves. What cannot be told apart or cannot be read is listed separately, not filled with zero, and not paired by time or name.
   - Statistics are off by default and available only to the person. Use the rates from the Host’s model settings. With no `modelBilling`, every model’s price is unknown. A missing price cannot establish free use or savings.
   - A tool id is written only by a scope or a platform service. A same-named field that a plugin or the shell writes in `detail` is dropped. When reporting inside the scope of a turn, the run id follows the scope, and a `work.run_id` a plugin writes does not count. Outside a scope, it is only the owner's own claim.
   - The management and cleanup actions are open only to the person (`user`). Cleanup deletes only work records and unreferenced snapshots and records an `expired` gap, and never deletes the original business content. After the capacity reminder line is reached, it only reminds: it neither deletes records automatically nor blocks writes (OCL-12).

@@ -1,14 +1,15 @@
 import { isDeepStrictEqual } from "node:util";
 import { createExecutionLifetime, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef, type WorkflowReceiveInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginModelClient, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FixedForm, FormQuestionInput, FormRecord } from "./contract.js";
-import { formErrors } from "./error.js";
-import { type FormStores } from "./store.js";
+import {
+  afterWrite, confirmFormHandoff, createFormOnce, formErrors, formTitle, indexedTopics,
+  keepFormHandoffDraft, notifyingWrite, refreshMetadata, type FormStores,
+} from "./store.js";
 
 /** A form is a workflow content station: it hands its questions on as a list and drafts questions from incoming content. */
 const station = defineWorkflowContentActions({ id: "form", title: "问卷", icon: "clipboard", create: { title: "问卷", title_text: { key: "form.create.kind-title" } }, subject_kind: "form",
@@ -20,7 +21,7 @@ export const formContentActions = {
 };
 
 export function formMarkdown(record: FixedForm): string {
-  const lines = [`# ${record.title || t.text("form.untitled")}`];
+  const lines = [`# ${formTitle(record)}`];
   if (record.description) lines.push("", record.description);
   lines.push("");
   record.questions.forEach((question, index) => {
@@ -44,7 +45,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
   const { read, write } = stores;
   const receive = notifyingWrite(stores);
   const pending = new Map<string, Handoff>();
-  const reference = (form: FormRecord) => ({ subject: { kind: "form", id: form.id }, title: form.title || t.text("form.untitled") });
+  const reference = (form: FormRecord) => ({ subject: { kind: "form", id: form.id }, title: formTitle(form) });
   const incomplete = (form: FormRecord & { truncated?: true }, jsonInvalid = true) => formErrors.invalid(
     jsonInvalid ? "Saved an incomplete handoff as an editable form draft" : "Saved a truncated handoff as an editable form",
     { key: jsonInvalid ? "form.error.handoff-incomplete" : "common.error.model-output-truncated" },
@@ -83,9 +84,9 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
     const saved = await receive(caller, store => {
       caller.signal?.throwIfAborted();
       validateResult?.();
-      if (answer.json_invalid) return store.keepHandoffDraft(request_id, title, original, answer.text, answer.truncated);
+      if (answer.json_invalid) return keepFormHandoffDraft(store, request_id, title, original, answer.text, answer.truncated);
       const result = answer.value as { description: string; questions: string[] };
-      const questions = result.questions.map((title): FormQuestionInput => ({ type: "text", title: title.trim(), required: false }));
+      const questions = result.questions.map((questionTitle): FormQuestionInput => ({ type: "text", title: questionTitle.trim(), required: false }));
       return store.receive(request_id, title, questions, result.description.trim(), original, answer.truncated);
     });
     // An incomplete or truncated draft is also a committed save. Never retry it just because the workflow must pause.
@@ -96,8 +97,8 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
     return reference(saved);
   };
   return bindWorkflowContentHandlers(formContentActions, {
-    list: (request, caller) => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: form.title || t.text("form.untitled"), caption: t.text("form.list.question-count", { count: form.questions.length }), at: form.updated_at })), request, 100, caller)),
-    read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: form.title || t.text("form.untitled"), body: formMarkdown(form), source: t.text("form.create.kind-title") }; }),
+    list: (request, caller) => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: formTitle(form), caption: t.text("form.list.question-count", { count: form.questions.length }), at: form.updated_at })), request, 100, caller)),
+    read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: formTitle(form), body: formMarkdown(form), source: t.text("form.create.kind-title") }; }),
     receive: async (input, caller) => {
       const id = input.request_id;
       const key = JSON.stringify([caller.actor_id, caller.project_id, id]);
@@ -115,7 +116,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
           const kept = read(store => store.handoffDraft(id));
           if (kept) {
             if (!kept.questions.length) throw incomplete(kept);
-            return write(caller, store => reference(store.confirmHandoff(id)));
+            return write(caller, store => reference(confirmFormHandoff(store, id)));
           }
           const handoff = pending.get(key) ?? { input };
           if (handoff.attempt) {
@@ -134,6 +135,6 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
         }
       } finally { lifetime.dispose(); }
     },
-    create: ({ title, request_id }, caller) => write(caller, store => { const form = store.createOnce(title, request_id); return { subject: { kind: "form", id: form.id }, title: form.title }; }),
+    create: ({ title, request_id }, caller) => write(caller, store => { const form = createFormOnce(store, title, request_id); return { subject: { kind: "form", id: form.id }, title: form.title }; }),
   });
 }

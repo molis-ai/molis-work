@@ -7,9 +7,9 @@ import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/lo
 import { LOOPBACK_HOSTNAMES, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { BrowserPageProblem, BrowserStartFailureDetail } from "@molis-ai/molis-work-contracts/services/browser";
 import { BrowserSearch } from "./browser-search.js";
-import { BrowserPage } from "./browser-page.js";
-export { BrowserPage, browserAddress, loadFailureProblem, safeFilename, shortcutCommands } from "./browser-page.js";
-export type { BrowserListener } from "./browser-page.js";
+import { createBrowserPage, type BrowserPage } from "./browser-page.js";
+export { browserAddress, loadFailureProblem, safeFilename, shortcutCommands } from "./browser-page.js";
+export type { BrowserListener, BrowserPage } from "./browser-page.js";
 import { CdpConnection, type CdpParams } from "./cdp.js";
 import { locateBrowser, type LocatedBrowser } from "./locate.js";
 import { trackHostChildEndpoint } from "@molis-ai/molis-work-host-base";
@@ -59,7 +59,7 @@ export class BrowserHost {
   /** The page for a project, created on first use. Nothing starts until a page is attached or driven. */
   page(projectId: string): BrowserPage {
     let page = this.pages.get(projectId);
-    if (!page) this.pages.set(projectId, page = new BrowserPage(projectId, this));
+    if (!page) this.pages.set(projectId, page = createBrowserPage(projectId, this));
     return page;
   }
 

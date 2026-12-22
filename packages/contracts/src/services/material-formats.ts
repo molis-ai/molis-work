@@ -18,4 +18,4 @@ export interface MaterialFormat {
 // R8 catalog data: suffixes, MIME types and reader capabilities describe supported file formats.
 // Desktop embeds the same catalog to filter entries before reading bytes from a granted folder.
 export const materialFormats = catalog.formats as readonly MaterialFormat[];
-export const documentExtensions = materialFormats.filter(format => format.document).flatMap(format => format.extensions);
+export const documentExtensions = /* @__PURE__ */ (() => materialFormats.filter(format => format.document).flatMap(format => format.extensions))();

@@ -23,8 +23,8 @@ import { pluginPrompts, registerPluginAgentDefinitions } from '../apps/local-hos
 import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-service.js';
 import { bindPrologueInference } from '../apps/local-host/dist/prologue-inference-host.js';
 import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
-import { handleTeamAiHttp, runTeamAi } from '../apps/local-host/dist/team-ai-http.js';
-import { castTeamApproval } from '../apps/local-host/dist/team-approval-vote.js';
+import { handleTeamAiHttp, runTeamAi } from '../apps/local-host/dist/team-ai.js';
+import { castTeamApproval } from '../apps/local-host/dist/team-spaces.js';
 import { handleTeamMemoryHttp } from '../apps/local-host/dist/team-memory-http.js';
 import { accountReplicaHome, accountSpace, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked } from '../apps/local-host/dist/team-spaces.js';
 import { observed } from './fixtures/observation-block.js';

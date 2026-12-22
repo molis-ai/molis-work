@@ -18,7 +18,7 @@ import {
   type ExternalSessionHistoryInput,
   type ExternalSessionSourceStatus,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import type { SessionDirectoryIdentity } from "./git-files.js";
+import type { SessionDirectoryIdentity } from "./attribution.js";
 
 export interface SessionProjectSnapshot {
   directories: readonly ProjectWorkspaceDirectoryRecord[];
@@ -26,7 +26,7 @@ export interface SessionProjectSnapshot {
   bindings: readonly RuntimeContextBindingRecord[];
 }
 
-export const SESSION_PORT_FAILURE_KINDS = [
+const SESSION_PORT_FAILURE_KINDS = [
   "tool_missing",
   "version_mismatch",
   "timed_out",

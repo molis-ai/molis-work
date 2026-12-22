@@ -1,23 +1,20 @@
-import type { InteractionClient } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { PageMessage } from "./page-messages.js";
+import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { dockRow, type el } from "./stage.js";
-import type { ReadText, View } from "./types.js";
-import type { createConversation } from "./conversation.js";
+import type { PageMessage, ReadText, RecordElement, View } from "./types.js";
+
+export type { RecordElement };
 
 type StepField = "title" | "label" | "waiting";
 interface StepWords {
   id: string; title: string; label: string; waiting?: string | null;
   refs?: Partial<Record<StepField, { key: string; args?: Parameters<ReadText>[1] }>>;
 }
-export interface RecordElement extends HTMLElement {
-  ix?: InteractionClient; ixBase?: string; ixKey?: string; ixBound?: ChildNode | null;
-}
 
 export const createStepRow = (input: {
   row: HTMLElement; thread: HTMLElement; el: typeof el; readText: ReadText;
   setReviewWord(node: Element | null, words: string): void;
   jumpTo(node: HTMLElement): void; bindText(node: HTMLElement): void;
-  drawn: ReturnType<typeof createConversation>["drawn"]; view(): View | null; open(): boolean;
+  drawn(node: RecordElement, html: string, handlers: InteractionClientHost, key?: string): InteractionClient; view(): View | null; open(): boolean;
   settled(draw: () => void): void;
   other(id: string): void; reply(message: PageMessage): void; take(message: PageMessage): void;
 }) => {

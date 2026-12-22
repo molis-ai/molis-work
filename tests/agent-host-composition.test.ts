@@ -43,7 +43,7 @@ import { gitHomeHost } from "./fixtures/git-home-host.js";
 
 import { hostOwnCall, simulatedPrincipal } from "./fixtures/principals.js";
 import { assertPluginActionCurrent, runInPluginAction } from "../packages/plugin-runtime/dist/action-scope.js";
-import { pluginReadOnlyCallback } from "../packages/plugin-runtime/dist/action-availability.js";
+import { pluginReadOnlyCallback } from "../packages/plugin-runtime/dist/action-provider.js";
 import { readWorkbenchText } from '@molis-ai/molis-work-host-base';
 /** 产品装配真的构造了 Agent Host，插件经动作够得到它。 */
 

@@ -5,6 +5,7 @@ import { asActionError, type ActionErrorKind, type ActionRecovery } from "@molis
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { checkLocalStructure, listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelAttemptReceipt, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
+import { internalPrompt, promptCallData, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 
 /** Keep the SDK's whole-answer decoder even when the Host supplies the validator for a richer JSON Schema. */
 export function checkPrologueLocalStructure(text: string, schema: JsonSchema, accepts?: (value: unknown) => boolean) {
@@ -14,6 +15,7 @@ export function checkPrologueLocalStructure(text: string, schema: JsonSchema, ac
 }
 
 export type PrologueUsageReceipt = UsageReceipt;
+
 /** One request Prologue actually sent for a call (104-1), keyed by its handle: outcome, the model that answered and its usage. */
 export type PrologueAttemptReceipt = ModelAttemptReceipt & {
   readonly run_ref: PrologueRunRef;
@@ -22,12 +24,14 @@ export type PrologueAttemptReceipt = ModelAttemptReceipt & {
   readonly target: "primary" | "fallback" | "indeterminate";
   readonly usage: PrologueUsageReceipt;
 };
+
 /** A backup the Host allowed for one call. Prologue moves to it only after a send that was not made or may safely be made again. */
-export interface PrologueFallbackTarget {
+interface PrologueFallbackTarget {
   protocol: string; endpoint: string; model: string; credential_ref: string;
   /** The caller's own check of this target, run right before each send to it, with its key's (104-1). Throws to send nothing. */
   assertCurrent?(): void;
 }
+
 /**
  * A schema-shaped answer. How it is asked for is the Agent Host's (decision Q7, decision 99): one required "submit answer" tool where the
  * call can carry it, else the schema in the instructions and the text checked after the fact. `name` labels the schema.
@@ -38,7 +42,9 @@ export interface PrologueStructuredRequest {
   /** Host-only check. The provider always sees the original schema. */
   readonly accepts?: (value: unknown) => boolean;
 }
+
 export type PrologueRunRef = ExactRef<"run">;
+
 export type PrologueTextProgress = { type: "started"; run_ref: PrologueRunRef }
   | { type: "material-read" }
   | Extract<ModelEvent, { type: "text-delta" | "model-reported" | "usage-recorded" }>;
@@ -52,6 +58,7 @@ export interface PrologueCredentialInput {
   credential_ref: string;
   resolveCredential(ref: string): string | null | Promise<string | null>;
 }
+
 export interface PrologueTextInput extends PrologueCredentialInput {
   protocol: string; endpoint: string; model: string; prompt: string;
   system?: string;
@@ -77,11 +84,13 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */
   keep_partial_on_cancel?: boolean;
 }
+
 export interface PrologueInputImage {
   root_path: string;
   relative_path: string;
   label?: string;
 }
+
 export interface PrologueExecutionReceipt {
   run_ref: PrologueRunRef;
   state: TerminalRunState;
@@ -92,6 +101,7 @@ export interface PrologueExecutionReceipt {
   /** Every request actually sent, in order; `usage` and `reportedModels` are read from the same events. */
   attempts: readonly PrologueAttemptReceipt[];
 }
+
 export interface PrologueTextResult extends PrologueExecutionReceipt {
   state: "completed";
   value: string;
@@ -108,7 +118,8 @@ export interface PrologueTextResult extends PrologueExecutionReceipt {
    */
   kept?: "structure_invalid" | "truncated" | "cancelled";
 }
-export interface PrologueImageInput extends PrologueCredentialInput {
+
+interface PrologueImageInput extends PrologueCredentialInput {
   protocol: ImageModelApiFormat; endpoint: string; model: string; prompt: string;
   size?: string; aspect_ratio?: string; signal?: AbortSignal; timeout_ms?: number;
   /**
@@ -117,15 +128,19 @@ export interface PrologueImageInput extends PrologueCredentialInput {
    */
   output?: PrologueImageOutputLimits;
 }
-export interface PrologueImageOutputLimits { max_images: number; max_image_bytes: number; max_total_bytes: number }
-export interface PrologueProbeInput extends PrologueCredentialInput {
+
+interface PrologueImageOutputLimits { max_images: number; max_image_bytes: number; max_total_bytes: number }
+
+interface PrologueProbeInput extends PrologueCredentialInput {
   protocol: string; endpoint: string; model: string;
   signal?: AbortSignal; timeout_ms?: number;
 }
-export interface PrologueTypeSafeInput extends PrologueCredentialInput {
+
+interface PrologueTypeSafeInput extends PrologueCredentialInput {
   endpoint: string; model: string; state: string; questions: Record<string, unknown>;
   signal?: AbortSignal; timeout_ms?: number;
 }
+
 export interface PrologueInferenceClient {
   completeText(input: PrologueTextInput): Promise<string>;
   completeTextResult(input: PrologueTextInput): Promise<PrologueTextResult>;
@@ -137,6 +152,7 @@ export interface PrologueInferenceClient {
    */
   probeModel(input: PrologueProbeInput): Promise<void>;
 }
+
 /** What is known of a failed call besides its code. */
 export interface ModelFailureFacts {
   readonly status?: number;
@@ -250,8 +266,10 @@ export function reportedPromptTotal(receipts: readonly PrologueUsageReceipt[], i
 
 // A registry symbol, so a refusal still reads as one when two copies of this module are loaded (source and build).
 const REFUSAL = Symbol.for("molis-work.agent-host.dispatch-refusal");
+
 /** What the Host's own dispatch check threw (a revoked source, a changed key): it reaches the caller unchanged. */
 export function markDispatchRefusal(error: Error): Error { Object.defineProperty(error, REFUSAL, { value: true }); return error; }
+
 /**
  * The Host's own check refused before anything was sent. The SDK reports that as `EFFECT_NOT_AUTHORIZED`; consumers
  * get the check's own error back and must say it was not sent, not blame the model or the network.
@@ -267,4 +285,62 @@ export function inferenceServiceUnavailableReason(error: unknown): string | unde
   if (code === "agent.storage_busy") return tryUiText("workbench.agent-host.error.storage-busy") ?? code;
   if (code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") return tryUiText("workbench.agent-host.error.service-unavailable") ?? code;
   return undefined;
+}
+
+/**
+ * A short structured judgment (62-4B-1c): questions about one piece of material, each answered by picking one of its listed options.
+ * The Host runs it on the person's default text model through the one model path every Host call takes (`hostTextGeneration`);
+ * this module only says what is asked and how the answer reads. A yes/no or a level is a question whose options say so: the answer
+ * is always one listed key, never a probability held against a threshold.
+ */
+interface AgentJudgmentQuestion {
+  /** What to decide, in the caller's own wording. It is the request, outside the fence: untrusted text belongs in `material`. */
+  readonly instructions: string;
+  /** The answers to pick from, by key, each with what it means; the same rule as `instructions`. */
+  readonly options: Readonly<Record<string, string>>;
+}
+
+interface AgentJudgmentRequest {
+  readonly questions: Readonly<Record<string, AgentJudgmentQuestion>>;
+  /** What is judged, sent as it is and fenced off from the questions as untrusted evidence (S-13). */
+  readonly material: string;
+  readonly signal?: AbortSignal;
+  /** The caller's own authority, checked before each send and again on the answer: a judgment reaches no further than whoever asks for it. */
+  beforeDispatch?(): void | Promise<void>;
+  /** The call's terminal receipt (run, attempts, usage), for the caller's work record; no question or answer crosses it. */
+  onReceipt?(receipt: Readonly<PrologueExecutionReceipt>): void;
+}
+
+/**
+ * Each question's picked key; or, when the answer that came back does not pick one for every question, that answer as it is and why
+ * (decision 70): it does not fit the structure, it was cut off at the output limit, or the run stopped part way.
+ */
+type AgentJudgmentResult =
+  | { readonly answers: Readonly<Record<string, string>> }
+  | { readonly answers: null; readonly kept: "structure_invalid" | "truncated" | "cancelled"; readonly reply: string };
+
+export type AgentJudgment = (request: AgentJudgmentRequest) => Promise<AgentJudgmentResult>;
+
+/** The one fixed instruction of every judgment; what each question asks is its caller's. */
+export const JUDGMENT_ANSWER = internalPrompt("system:agent-host", "judgment.answer",
+  "Answer every question in the request about the material that follows it. For each question, follow its instructions and answer with the key of the one listed option that fits best.");
+
+/** The call's data: the questions as the caller's request, then the material inside its fence. */
+export function judgmentInput({ questions, material }: Pick<AgentJudgmentRequest, "questions" | "material">): MaterialText {
+  return promptCallData({ data: JSON.stringify({ questions }), materials: { material } });
+}
+
+/** The answer asked for: every question named, each with one of its own keys. */
+export function judgmentStructure(questions: AgentJudgmentRequest["questions"]): PrologueStructuredRequest {
+  const names = Object.keys(questions);
+  return { name: "judgment", schema: { type: "object", required: names,
+    properties: Object.fromEntries(names.map(name => [name, { type: "string", enum: Object.keys(questions[name]!.options) }])) } };
+}
+
+/** The answers a reply gives, one per question asked: a `structured` value has already been checked against `judgmentStructure`. */
+export function judgmentResult(questions: AgentJudgmentRequest["questions"],
+  reply: { readonly value: string; readonly structured?: unknown; readonly kept?: "structure_invalid" | "truncated" | "cancelled" }): AgentJudgmentResult {
+  if (reply.structured === undefined) return { answers: null, kept: reply.kept ?? "structure_invalid", reply: reply.value };
+  const picked = reply.structured as Record<string, string>;
+  return { answers: Object.fromEntries(Object.keys(questions).map(name => [name, picked[name]!])) };
 }

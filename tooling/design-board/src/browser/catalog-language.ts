@@ -1,10 +1,15 @@
 /// <reference lib="dom" />
+import { catalogBrowserSay as say } from "./catalog-say.js";
+import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createLookFade } from "@molis-ai/molis-work-design-system/browser";
+import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
+
+const all = <T extends Element = HTMLElement>(selector: string, scope: ParentNode = document) => [...scope.querySelectorAll<T>(selector)];
+
 // The board's design-language chapter (`primitives/catalog-language.ts`): the index's find field, the measured contrast of each
 // ink on each surface, and the three motion specimens that go through `molisCraft`. Presentation only.
-import { catalogBrowserSay as say } from "./catalog-say.js";
 type Craft = { turn(node: Element, back?: boolean): void; ask(node: Element): void; carry(from: Element, change: () => unknown): unknown };
 const craft = () => (globalThis as typeof globalThis & { molisCraft?: Partial<Craft> }).molisCraft;
-const all = <T extends Element = HTMLElement>(selector: string, scope: ParentNode = document) => [...scope.querySelectorAll<T>(selector)];
 
 /** Any CSS colour as the three channels the screen shows: one pixel is painted with it and read back. */
 function channels(context: CanvasRenderingContext2D, colour: string) {
@@ -246,4 +251,326 @@ export function wireCatalogLanguage(): void {
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-resolved-theme", "data-ui-skin", "data-look", "style", "class"] });
   observer.observe(document.body, { attributes: true, attributeFilter: ["data-ui-skin"] });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => requestAnimationFrame(measureContrast));
+}
+
+// 空间传递 on the board (batch 128-1): pick where things go, press something on the page, and the frame's own parts catch it
+// through `molisCraft.transfer`. The board only stands in for the shell here: it changes the frame the way the product would
+// (a new Shelf row, a tab opened behind, a material in the input) and names the part that catches. The feel sliders set the
+// kernel's custom properties on this section, so the rest of the board keeps the product's values.
+
+type Place = { readonly to: Element | null; readonly tone?: "ask" };
+const FEEL = ["speed", "arc", "size", "catch", "slow"] as const;
+const UNIT: Record<typeof FEEL[number], (value: number) => string> = {
+  speed: value => `${value} ms`, arc: value => `${value}%`, size: value => `${value} px`, catch: value => `${value}%`, slow: value => `${value}×`,
+};
+const MAX_TABS = 4;
+
+/** The picture source: a poster drawn in the look's own hues, drawn again when the look changes. */
+function paint(canvas: HTMLCanvasElement): void {
+  const style = getComputedStyle(canvas), hue = (name: string) => style.getPropertyValue(`--hue-${name}`).trim() || style.getPropertyValue("--ink").trim();
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  const { width, height } = canvas;
+  const sky = context.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, hue("indigo"));
+  sky.addColorStop(1, hue("orange"));
+  context.fillStyle = sky;
+  context.fillRect(0, 0, width, height);
+  context.fillStyle = hue("yellow");
+  context.beginPath();
+  context.arc(width * .72, height * .5, height * .18, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = hue("green");
+  context.fillRect(0, height * .7, width, height * .3);
+  context.fillStyle = style.getPropertyValue("--paper").trim();
+  context.fillRect(width * .12, height * .2, width * .34, height * .07);
+  context.fillRect(width * .12, height * .33, width * .22, height * .05);
+}
+
+export function wireCatalogTransfer(): void {
+  const root = document.querySelector<HTMLElement>("[data-transfer]");
+  const first = root?.querySelector<HTMLElement>("[data-transfer-bench]");
+  if (!root || !first) return;
+  const initial = first.innerHTML;
+  let destination = "shelf";
+  const bench = () => root.querySelector<HTMLElement>("[data-transfer-bench]")!;
+  const repaint = () => root.querySelectorAll<HTMLCanvasElement>("[data-transfer-paint]").forEach(paint);
+  repaint();
+  new MutationObserver(repaint).observe(document.documentElement, { attributes: true });
+  new MutationObserver(repaint).observe(document.body, { attributes: true, attributeFilter: ["data-ui-skin"] });
+
+  const feel = (id: typeof FEEL[number]) => Number(root.querySelector<HTMLInputElement>(`[data-transfer-feel="${id}"] input`)!.value);
+  const tune = () => {
+    const slow = feel("slow"), speed = feel("speed");
+    root.style.setProperty("--dur-arrive", `${speed * slow}ms`);
+    root.style.setProperty("--dur-moment", `${Math.round(speed * 640 / 420) * slow}ms`);
+    root.style.setProperty("--transfer-arc", String(feel("arc") / 100));
+    root.style.setProperty("--transfer-token", `${feel("size")}px`);
+    root.style.setProperty("--transfer-catch", String(feel("catch") / 100));
+    for (const id of FEEL) {
+      const field = root.querySelector(`[data-transfer-feel="${id}"]`)!, input = field.querySelector<HTMLInputElement>("input")!;
+      input.style.setProperty("--slider-progress", `${(Number(input.value) - Number(input.min)) / (Number(input.max) - Number(input.min)) * 100}%`);
+      field.querySelector("output")!.value = UNIT[id](Number(input.value));
+    }
+  };
+  root.addEventListener("input", (event) => { if ((event.target as Element).closest("[data-transfer-feel]")) tune(); });
+  tune();
+
+  /* Where it lands, as the shell would find it now: an open list, else the tool that opens it; a new tab, else 「全部 N」. */
+  const place = (title: string, count: number): Place => {
+    const frame = bench(), one = <T extends Element = HTMLElement>(selector: string) => frame.querySelector<T>(selector);
+    if (destination === "shelf") {
+      const shelf = one('[data-side-block="shelf"]'), list = shelf?.querySelector("ul");
+      if (!shelf || shelf.hidden || shelf.hasAttribute("data-folded") || !list) return { to: one('[data-ws-tool="shelf"]') };
+      for (let index = 0; index < count; index += 1) list.prepend(Object.assign(document.createElement("li"), { tabIndex: 0, textContent: title }));
+      return { to: list.firstElementChild };
+    }
+    if (destination === "side") {
+      const column = one(".mw-side-column")!, reading = one('[data-side-block="reading"]')!;
+      reading.querySelector("[data-transfer-reading]")!.textContent = title;
+      if (reading.hidden) { reading.hidden = false; column.hidden = false; column.append(reading); }
+      reading.removeAttribute("data-folded");
+      return { to: reading.querySelector(".mw-side-block__body") };
+    }
+    if (destination === "input") {
+      const box = one(".mw-capsule .mw-composer__box")!, chip = one<HTMLTemplateElement>("[data-transfer-chip]")!.content.querySelector("ul")!;
+      let list = box.querySelector(".mw-composer__files");
+      if (!list) { list = chip.cloneNode(false) as Element; box.prepend(list); }
+      let added: Element | null = null;
+      for (let index = 0; index < count; index += 1) {
+        const item = chip.firstElementChild!.cloneNode(true) as HTMLElement, name = item.querySelector<HTMLElement>(".mw-composer__name")!;
+        name.textContent = title;
+        name.title = title;
+        list.append(item);
+        added ??= item;
+      }
+      return { to: added };
+    }
+    if (destination === "tab") {
+      const tabs = one("[data-transfer-tabs]")!, all = one("[data-transfer-all]")!;
+      for (let index = 0; index < count; index += 1) {
+        const tab = tabs.firstElementChild!.cloneNode(true) as HTMLElement;
+        tab.setAttribute("aria-selected", "false");
+        tab.tabIndex = -1;
+        tab.querySelector("span")!.textContent = title;
+        tabs.append(tab);
+      }
+      const opened = [...tabs.children] as HTMLElement[];
+      opened.forEach((tab, index) => { tab.hidden = index >= MAX_TABS; });
+      all.hidden = opened.length <= MAX_TABS;
+      all.textContent = say("workbench.catalog-board.tr.all-tabs", { n: opened.length });
+      return { to: all.hidden ? opened.at(-1)! : all };
+    }
+    if (destination === "ask") {
+      const turn = one(".mw-capsule__state")!;
+      turn.dataset.state = "wait";
+      return { to: turn, tone: "ask" };
+    }
+    return { to: frame.querySelectorAll(".mw-bar-circle")[1] ?? null };
+  };
+
+  const send = (from: Element | null, point?: { x: number; y: number }, count = 1, key?: string) => {
+    const title = from?.querySelector("strong")?.textContent ?? say("workbench.catalog-board.tr.src-card");
+    const { to, tone } = place(title, count);
+    // The place may just have opened (the side column): measure once the frame has been laid out again.
+    requestAnimationFrame(() => window.molisCraft?.transfer(from, to, { ...(point ? { point } : {}), count, ...(key ? { coalesceKey: key } : {}), ...(tone ? { tone } : {}) }));
+  };
+
+  root.addEventListener("click", (event) => {
+    const origin = event.target as Element, hit = <T extends HTMLElement = HTMLElement>(selector: string) => origin.closest<T>(selector);
+    const choice = hit("[data-transfer-to]"), from = hit("[data-transfer-from]"), run = hit("[data-transfer-run]");
+    if (choice) {
+      destination = choice.dataset.transferTo!;
+      for (const option of root.querySelectorAll<HTMLElement>("[data-transfer-to]")) {
+        option.classList.toggle("is-current", option === choice);
+        option.setAttribute("aria-pressed", String(option === choice));
+      }
+      return;
+    }
+    if (from) return send(from, event.detail ? { x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY } : undefined);
+    if (hit("[data-composer-remove]")) return hit(".mw-upload")?.remove();
+    if (hit("[data-transfer-recommended]")) {
+      for (const input of root.querySelectorAll<HTMLInputElement>("[data-transfer-feel] input")) input.value = input.defaultValue;
+      return tune();
+    }
+    if (!run) return;
+    const card = root.querySelector('[data-transfer-from="card"]');
+    if (run.dataset.transferRun === "three") [0, 90, 180].forEach(delay => setTimeout(() => send(card, undefined, 1, `three-${destination}`), delay));
+    if (run.dataset.transferRun === "many") send(card, undefined, 3);
+    if (run.dataset.transferRun === "quiet") send(null);
+    if (run.dataset.transferRun === "reset") { bench().innerHTML = initial; repaint(); }
+  });
+  root.addEventListener("change", (event) => {
+    const still = (event.target as Element).closest<HTMLInputElement>("[data-transfer-still]");
+    if (still) document.documentElement.toggleAttribute("data-craft-still", still.checked);
+  });
+}
+
+// The board's look parts made to feel real (primitives/catalog-appearance.ts): choosing a look card, the card's menu letting go, and the fade when the whole
+// page changes look. Presentation only; nothing here is a product control, and nothing is stored: a reload is the default look again.
+
+
+/** Picking a card presses it and lets go of the others: on a product page that click is what puts the look to use. */
+function wireCards(): void {
+  for (const group of all("[data-look-cards]")) {
+    group.addEventListener("click", (event) => {
+      const target = event.target as Element;
+      const pick = target.closest<HTMLElement>(".mw-look-card__pick");
+      if (pick) {
+        for (const other of all(".mw-look-card__pick", group)) other.setAttribute("aria-pressed", String(other === pick));
+        return;
+      }
+      // Choosing from a card's menu closes it and gives the focus back to the button that opened it.
+      const item = target.closest<HTMLButtonElement>(".mw-look-card .mw-menu__item");
+      if (!item || item.disabled) return;
+      const menu = item.closest<HTMLElement>("[data-compose-menu]");
+      const toggle = menu?.parentElement?.querySelector<HTMLElement>("[data-compose-menu-toggle]");
+      if (!menu || !toggle || menu.hasAttribute("data-menu-held")) return;
+      menu.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.focus();
+    });
+  }
+}
+
+/**
+ * The page, words and focus change together. The shared fade lets the old page colour fade over the live controls.
+ */
+function wireFade(): void {
+  const stage = document.querySelector<HTMLElement>("[data-look-fade]");
+  const now = stage?.querySelector<HTMLElement>("[data-look-fade-now]");
+  const to = stage?.querySelector<HTMLButtonElement>("[data-look-fade-to]");
+  const back = stage?.querySelector<HTMLButtonElement>("[data-look-fade-back]");
+  const look = stage?.dataset.lookFadeLook;
+  if (!stage || !now || !to || !back || !look) return;
+  const root = document.documentElement;
+  const fade = createLookFade();
+  const label = () => {
+    const words = (globalThis as typeof globalThis & { t: UiTextTool }).t.text;
+    const name = root.dataset.look === look ? words(stage.dataset.lookFadeName!) : stage.dataset.lookFadeBase!;
+    now.textContent = words("workbench.catalog-appearance.using-name", { name });
+  };
+  const show = (worn: boolean) => {
+    if (worn) root.dataset.look = look;
+    else delete root.dataset.look;
+    label();
+    to.disabled = worn;
+    back.disabled = !worn;
+    (worn ? back : to).focus();
+  };
+  const change = (worn: boolean) => {
+    stage.dataset.fade = fade(() => show(worn)) ? "fade" : "direct";
+  };
+  to.addEventListener("click", () => change(true));
+  back.addEventListener("click", () => change(false));
+}
+
+export function wireCatalogAppearance(): void {
+  wireCards();
+  wireFade();
+}
+
+// The board's composed patterns (`primitives/catalog-patterns.ts`) made to feel real: picking and sorting the data table, adding
+// and removing tags, and the drop zone's two faces. Presentation only; nothing here is a product control.
+
+/** Called once by the board script, after the board is on the page. */
+export function wireCatalogPatterns(): void {
+  document.querySelectorAll<HTMLElement>(".mw-catalog [data-dt]").forEach((table) => {
+    const picks = () => all<HTMLInputElement>("[data-dt-pick]", table);
+    const every = table.querySelector<HTMLInputElement>("[data-dt-all]");
+    const sync = () => {
+      const chosen = picks().filter((box) => box.checked).length;
+      picks().forEach((box) => box.closest("tr")?.setAttribute("aria-selected", String(box.checked)));
+      table.toggleAttribute("data-picked", chosen > 0);
+      const count = table.querySelector("[data-dt-count]");
+      if (count) count.textContent = String(chosen);
+      if (every) { every.checked = chosen === picks().length; every.indeterminate = chosen > 0 && chosen < picks().length; }
+    };
+    table.addEventListener("change", (event) => {
+      if ((event.target as Element).matches("[data-dt-all]")) picks().forEach((box) => { box.checked = every?.checked ?? false; });
+      sync();
+    });
+    table.addEventListener("click", (event) => {
+      const origin = event.target as Element;
+      if (origin.closest("[data-dt-clear]")) { picks().forEach((box) => { box.checked = false; }); sync(); every?.focus(); return; }
+      const sorter = origin.closest<HTMLElement>("[data-dt-sort]");
+      const head = sorter?.closest("th");
+      const body = table.querySelector("tbody");
+      if (!sorter || !head || !body) return;
+      const order = head.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+      all("th[aria-sort]", table).forEach((cell) => cell.setAttribute("aria-sort", cell === head ? order : "none"));
+      const key = sorter.dataset.dtSort ?? "";
+      const value = (row: HTMLElement) => row.dataset[key] ?? "";
+      const rows = all<HTMLTableRowElement>("tr", body).sort((a, b) => {
+        const left = value(a), right = value(b);
+        const compared = Number.isNaN(Number(left)) ? left.localeCompare(right, document.documentElement.lang || undefined) : Number(left) - Number(right);
+        return order === "ascending" ? compared : -compared;
+      });
+      body.append(...rows);
+    });
+  });
+
+  document.querySelectorAll<HTMLElement>(".mw-catalog [data-tags]").forEach((field) => {
+    const input = field.querySelector<HTMLInputElement>("[data-tags-input]");
+    const suggestions = field.nextElementSibling;
+    if (!input) return;
+    const names = () => all(".mw-tag", field).map((tag) => tag.firstChild?.textContent ?? "");
+    const add = (name: string) => {
+      const label = name.trim();
+      if (!label || names().includes(label)) return;
+      const tag = document.createElement("span");
+      tag.className = "mw-tag";
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.dataset.tagRemove = "";
+      remove.setAttribute("aria-label", say("workbench.catalog-board.ex.pat-tag-remove", { label }));
+      const glyph = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      glyph.setAttribute("aria-hidden", "true");
+      const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+      use.setAttribute("href", "#icon-x");
+      glyph.append(use);
+      remove.append(glyph);
+      tag.append(document.createTextNode(label), remove);
+      input.before(tag);
+      suggestions?.querySelector<HTMLElement>(`[data-tag-add="${CSS.escape(label)}"]`)?.remove();
+    };
+    input.addEventListener("keydown", (event) => {
+      if ((event.key === "Enter" || event.key === ",") && !event.isComposing) { event.preventDefault(); add(input.value); input.value = ""; }
+      if (event.key === "Backspace" && !input.value) input.previousElementSibling?.closest(".mw-tag")?.remove();
+    });
+    field.addEventListener("click", (event) => {
+      const remove = (event.target as Element).closest(".mw-tag [data-tag-remove]");
+      remove?.closest(".mw-tag")?.remove();
+      if (remove || event.target === field) input.focus();
+    });
+    suggestions?.addEventListener("click", (event) => {
+      const chosen = (event.target as Element).closest<HTMLElement>("[data-tag-add]");
+      if (chosen) { add(chosen.dataset.tagAdd ?? ""); input.focus(); }
+    });
+  });
+
+  // The live zone counts enters and leaves, so crossing its own children does not flicker; a drop lists the files' names.
+  document.querySelectorAll<HTMLElement>(".mw-catalog [data-drop-live]").forEach((zone) => {
+    let depth = 0;
+    const list = zone.closest(".mw-catalog__section")?.querySelector("[data-drop-list]");
+    const mark = (on: boolean) => zone.toggleAttribute("data-dropping", on);
+    zone.addEventListener("dragenter", (event) => { event.preventDefault(); depth += 1; mark(true); });
+    zone.addEventListener("dragover", (event) => event.preventDefault());
+    zone.addEventListener("dragleave", () => { depth = Math.max(0, depth - 1); if (!depth) mark(false); });
+    zone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      depth = 0;
+      mark(false);
+      const sample = list?.querySelector("[data-drop-sample]");
+      for (const file of event.dataTransfer?.files ?? []) {
+        const row = sample?.cloneNode(true) as HTMLElement | undefined;
+        const text = row?.querySelector(":scope > span:nth-child(2)");
+        if (!row || !text || !list) return;
+        row.removeAttribute("data-drop-sample");
+        row.querySelector("use")?.setAttribute("href", "#icon-file");
+        text.replaceChildren(file.name, Object.assign(document.createElement("small"), { textContent: `${Math.max(1, Math.round(file.size / 1024))} KB` }));
+        list.prepend(row);
+      }
+    });
+  });
 }

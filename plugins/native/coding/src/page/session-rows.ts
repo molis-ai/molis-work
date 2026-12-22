@@ -1,6 +1,6 @@
 import { renderDirectoryHeading } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { sessionTitleFor } from "../session-title.js";
-import { sessionAsk, sessionLabel, CODING_SESSION_MARKS } from "../session-marks.js";
+import { sessionTitleFor } from "../words.js";
+import { sessionAsk, sessionLabel, CODING_SESSION_MARKS } from "../words.js";
 import type { CodingSessionEntry } from "../projection.js";
 
 /**

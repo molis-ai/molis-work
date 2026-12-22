@@ -2,11 +2,11 @@ import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PromptCommandFile } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { fillPromptCommand } from "@molis-ai/molis-work-plugin-sdk/prompt-commands";
 import type { ComposerChip, ComposerCommandMenu } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { Command as CommandItem } from "../commands.js";
+import type { Command as CommandItem } from "../draft.js";
 import { chooseIntent } from "./configuration.js";
-import { roundActive, shut } from "./composer-state.js";
+import { roundActive, shut } from "./helpers.js";
 import type { Page } from "./page.js";
-import { api, status } from "./request.js";
+import { api, status } from "./helpers.js";
 
 /**
  * Prompt commands in Coding's `/` menu and palette (A2, docs/design/coding-daily-basics scheme A): the project's (`.molis/commands`,

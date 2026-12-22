@@ -458,7 +458,7 @@ test("mountProjectReferences deduplicates concurrent show() loads, syncs live ta
       clearTimeout: () => undefined,
       molisWorkRequest: async () => ({ references: [] }),
     });
-    const mod = browserModule("publishing/references", realm);
+    const mod = browserModule("publishing/personal", realm);
     mod.mountProjectReferences({
       route: (path: string) => path,
       changed() {},
@@ -559,7 +559,7 @@ test("mountPublishWindow closing mid-send with a missing target awaits host.chan
       setTimeout,
       clearTimeout,
     });
-    const toPublishMod = browserModule("publishing/to-publish", realm);
+    const toPublishMod = browserModule("publishing/ports", realm);
     const windowMod = browserModule("publishing/window", realm);
     const toPublish = toPublishMod.createToPublish(() => undefined);
     toPublish.put(item);
@@ -787,7 +787,7 @@ test("openSent skips anchor.focus() when closing a popover whose anchor is inert
     AbortController,
     molisWorkRequest: Object.assign(async () => ({}), { show() {} }),
   });
-  const mod = browserModule("publishing/sent", realm);
+  const mod = browserModule("publishing/reference", realm);
   const host = { ask: () => new Promise(() => undefined), changed: async () => undefined, showToast() {} };
   const item = { kind: "pages_document", id: "doc-1", title: "方案" };
   const makeAnchor = (inert: boolean, insideInert: boolean) => {
@@ -856,7 +856,7 @@ test("P1-36 mountPublishWindow renders alert and retry without throwing when ite
     setTimeout,
     clearTimeout,
   });
-  const toPublish = browserModule("publishing/to-publish", realm).createToPublish(() => undefined);
+  const toPublish = browserModule("publishing/ports", realm).createToPublish(() => undefined);
   const windowMod = browserModule("publishing/window", realm);
   let failPreview = true;
   const previewError = Object.assign(new Error("preview down"), { callId: "call-pub-1" });
@@ -1004,7 +1004,7 @@ test("P1-36 publishing views ignore stale responses and rejections via latestRea
         return deferred.promise;
       },
     });
-    const mod = browserModule("publishing/references", realm);
+    const mod = browserModule("publishing/personal", realm);
     const dir = mod.mountProjectReferences({
       route: (path: string) => path,
       changed() {},
@@ -1059,7 +1059,7 @@ test("P1-36 publishing views ignore stale responses and rejections via latestRea
         show(_node: unknown, error: unknown) { shownErrors.push(error); },
       }),
     });
-    const mod = browserModule("publishing/sent", realm);
+    const mod = browserModule("publishing/reference", realm);
     const anchor = {
       inert: false,
       ownerDocument: { defaultView: win },
@@ -1130,7 +1130,7 @@ test("P1-36 publishing views ignore stale responses and rejections via latestRea
       setTimeout,
       clearTimeout,
     });
-    const toPublish = browserModule("publishing/to-publish", realm).createToPublish(() => undefined);
+    const toPublish = browserModule("publishing/ports", realm).createToPublish(() => undefined);
     toPublish.put({ kind: "pages_document", id: "doc-1", title: "方案" });
     const win = browserModule("publishing/window", realm).mountPublishWindow(root, {
       route: (path: string) => path,

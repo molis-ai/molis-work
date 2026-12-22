@@ -22,7 +22,7 @@ import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-import { childPromptDelivery, childRoleRestorer, childSetup } from "../horizontal/agent-host/dist/adapters/prologue-child-setup.js";
+import { childPromptDelivery, childRoleRestorer, childSetup } from "../horizontal/agent-host/dist/adapters/prologue-round-children.js";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
 const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");

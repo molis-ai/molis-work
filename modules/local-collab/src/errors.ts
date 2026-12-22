@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { ACTION_ERROR_TEXT_KEYS, type ActionError, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -18,8 +19,10 @@ export class ImError extends Error {
 export function collaborationRefusal(error: ImError | ActionError) {
   const { body, status } = actionErrorResponse(error);
   const text_key = body.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)];
-  return { status: error instanceof ImError ? error.status : status,
-    body: { ...body, text_key, error: tryUiText(text_key, body.text_args) ?? "" } };
+  return {
+    status: error instanceof ImError ? error.status : status,
+    body: { ...body, text_key, error: tryUiText(text_key, body.text_args) ?? "" },
+  };
 }
 
 const INPUT_WORDS = {
@@ -54,4 +57,72 @@ export function clientId(value: unknown): string {
     throw new ImError("im.invalid_client_id", "Invalid IM client request ID", 400, { text_key: "common.error.invalid" });
   }
   return value;
+}
+
+export function integerQuery(query: URLSearchParams, name: string, fallback: number | null, max = Number.MAX_SAFE_INTEGER): number | null {
+  const values = query.getAll(name);
+  if (!values.length) return fallback;
+  const raw = values[0]!;
+  if (values.length !== 1 || !/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw)) || Number(raw) > max) {
+    throw new ImError("im.invalid_cursor", "Invalid IM page parameter", 400, { text_key: "common.error.invalid" });
+  }
+  return Number(raw);
+}
+
+export interface JsonBodyOptions {
+  maxBytes: number;
+  contentTypeError: () => ImError;
+  tooLargeError: () => ImError;
+  invalidJsonError: () => ImError;
+  abortedError?: () => ImError;
+  failedError?: () => ImError;
+}
+
+export function readJsonBody(request: IncomingMessage, options: JsonBodyOptions): Promise<Record<string, unknown>> {
+  const contentType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
+  if (contentType !== "application/json") throw options.contentTypeError();
+  return new Promise((resolve, reject) => {
+    let bytes = 0;
+    const chunks: Buffer[] = [];
+    let finished = false;
+    const fail = (error: Error) => {
+      if (finished) return;
+      finished = true;
+      chunks.length = 0;
+      reject(error);
+    };
+    request.on("data", (chunk: Buffer | string) => {
+      if (finished) return;
+      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      bytes += buffer.length;
+      if (bytes > options.maxBytes) {
+        fail(options.tooLargeError());
+        return;
+      }
+      chunks.push(buffer);
+    });
+    request.once("aborted", () => fail((options.abortedError ?? options.invalidJsonError)()));
+    request.once("error", () => fail((options.failedError ?? options.invalidJsonError)()));
+    request.once("end", () => {
+      if (finished) return;
+      try {
+        const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("object required");
+        finished = true;
+        resolve(parsed as Record<string, unknown>);
+      } catch {
+        fail(options.invalidJsonError());
+      }
+    });
+  });
+}
+
+export function writeJson(response: ServerResponse, status: number, value: unknown): void {
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+  });
+  response.end(JSON.stringify(value));
 }

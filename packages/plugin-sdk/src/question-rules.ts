@@ -1,4 +1,119 @@
-import { AGENT_QUESTION_ID_PATTERN, AGENT_QUESTION_TYPES, type AgentQuestion, type AgentQuestionAnswer, type AgentQuestionProblem, type AgentQuestionProblemReason, type AgentQuestionValue } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { type AgentPendingQuestion, type AgentQuestion, AGENT_QUESTION_ID_PATTERN, AGENT_QUESTION_TYPES, type AgentQuestionAnswer, type AgentQuestionProblem, type AgentQuestionProblemReason, type AgentQuestionValue } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+
+/**
+ * What a question card sends back, as an Agent run takes it (specs/ai-interaction-experience A1, A2, T1).
+ *
+ * The Assistant and plugin pages share a field convention. A questionnaire uses `q<n>` for choice question `n`,
+ * and `t<n>`, `n<n>`, `d<n>`, `w<n>` and `r<n>` for text, number, date, date and time, and reference questions.
+ * A single prompt uses `pick` and `text`. The shared client reads these fields into an answer. The Runtime checks
+ * the answer against its pending question, including whether each field belongs to that question.
+ *
+ * A questionnaire is answered question by question (every question once, one left untouched as an empty pick or `null`); a
+ * number that reads as one goes as a number and anything else as written, for the rules to refuse; a date and time goes in
+ * this computer's time zone. A question in words goes with the words written, or else the option picked. Nothing given is
+ * `null`, so the surface asks for an answer instead of sending an empty one. A date and time is written with this
+ * computer's offset on that day; one with an unreadable part goes as written. A picked object is held as `<kind> <id>` with the
+ * label it was offered with; the Host replaces that label with its owner's before the run sees it (S-26).
+ *
+ * Self-contained on purpose (no imports at run time, no module state): a page factory embeds it as text.
+ */
+export function questionAnswer(values: unknown):
+  { answers: Array<{ question: number; indexes: number[]; other?: string } | { question: number; value: string | number | null | Array<{ kind: string; id: string; label: string }> }> } | { text: string } | null {
+  if (!values || typeof values !== "object" || Array.isArray(values)) return null;
+  const held = values as Record<string, unknown>;
+  const picked = (value: unknown): string[] => {
+    const list = Array.isArray(value) ? value : value && typeof value === "object" ? (value as { picked?: unknown }).picked : typeof value === "string" && value ? [value] : [];
+    return Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : [];
+  };
+  const trim = (value: unknown) => typeof value === "string" ? value.trim() : "";
+  const two = (n: number) => String(n).padStart(2, "0");
+  const moment = (value: unknown): string | null => {
+    const { date: d, time: t } = (value && typeof value === "object" ? value : {}) as { date?: unknown; time?: unknown };
+    const date = trim(d), time = trim(t), day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date), at = /^(\d{1,2}):(\d{2})$/.exec(time);
+    if (!day || !at) return date || time ? `${date}T${time}` : null;
+    const local = new Date(+day[1]!, +day[2]! - 1, +day[3]!, +at[1]!, +at[2]!);
+    // A gap in the local clock rolls forward in Date. Keep it visibly invalid for the card to correct.
+    if (local.getFullYear() !== +day[1]! || local.getMonth() !== +day[2]! - 1 || local.getDate() !== +day[3]!
+      || local.getHours() !== +at[1]! || local.getMinutes() !== +at[2]!) return `${date} ${time}`;
+    const off = -local.getTimezoneOffset(), size = Math.abs(off);
+    return `${date}T${two(+at[1]!)}:${at[2]}${off < 0 ? "-" : "+"}${two(Math.floor(size / 60))}:${two(size % 60)}`;
+  };
+  const objects = (value: unknown) => (Array.isArray(value) ? value : []).map(ref => {
+    const named = String((ref as { value?: unknown })?.value ?? ""), at = named.indexOf(" ");
+    return { kind: named.slice(0, Math.max(at, 0)), id: named.slice(at + 1), label: String((ref as { label?: unknown })?.label ?? "") };
+  });
+  const typed: Record<string, (value: unknown) => string | number | null | ReturnType<typeof objects>> = {
+    t: value => trim(value) || null, d: value => trim(value) || null, w: moment, r: objects,
+    n: value => {
+      const text = trim(value);
+      if (!text) return null;
+      if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text)) return text;
+      const parsed = Number(text);
+      // Never turn an inexact decimal into an integer answer or round an oversized integer.
+      if (Number.isInteger(parsed) && (!Number.isSafeInteger(parsed) || /\.\d*[1-9]/.test(text))) return text;
+      return Number.isFinite(parsed) ? parsed : text;
+    },
+  };
+  const numbered = Object.keys(held).filter(id => /^[qtndwr]\d+$/.test(id));
+  if (numbered.length) {
+    return { answers: numbered.map(id => {
+      const question = Number(id.slice(1)), read = typed[id[0]!];
+      if (read) return { question, value: read(held[id]) };
+      const own = trim(held[id] && typeof held[id] === "object" && !Array.isArray(held[id]) ? (held[id] as { other?: unknown }).other : undefined);
+      return { question, indexes: picked(held[id]).map(Number).filter(Number.isSafeInteger), ...(own ? { other: own } : {}) };
+    }) };
+  }
+  const text = trim(held.text);
+  const pick = picked(held.pick)[0];
+  return text ? { text } : pick ? { text: pick } : null;
+}
+
+/**
+ * A question that closed before it was answered (it expired, or the Host restarted while it waited), asked again
+ * (specs/ai-interaction-experience D5): the person presses 「请 AI 重新问」 and a new round starts, carrying what they had
+ * written on the card. The Assistant and Coding both build that round's material here, from the closed question the run
+ * still holds and the draft the surface kept, so the model sees one form wherever the question was asked.
+ *
+ * The event names the request without impersonating a personal statement. The Agent Host selects the registered
+ * re-ask rule from the typed start option. Only recognized fields of the saved card travel, in full, as untrusted data.
+ */
+export const QUESTION_REASK = Object.freeze({
+  task: JSON.stringify({ source: "reask" }),
+  title: "Unsubmitted answer draft",
+});
+
+const words = (value: unknown): string => typeof value === "string" ? value.trim() : "";
+
+/** One question's draft, in words: what the person picked or wrote, or nothing. */
+function draftOf(item: AgentQuestion, draft: Record<string, unknown>) {
+  const field = `${({ text: "t", number: "n", date: "d", datetime: "w", reference: "r" } as Record<string, string>)[item.type] ?? "q"}${item.index}`;
+  const value = draft[field];
+  if (field.startsWith("q")) {
+    const held = value && typeof value === "object" && !Array.isArray(value) ? value as { picked?: unknown; other?: unknown } : { picked: value };
+    const picked = (Array.isArray(held.picked) ? held.picked : typeof held.picked === "string" ? [held.picked] : []).map(Number);
+    const labels = item.options.filter(option => picked.includes(option.index)).map(option => option.label);
+    return { selected: labels, other: words(held.other) };
+  }
+  if (item.type === "number") return { value: words(value), unit: item.unit };
+  if (item.type === "datetime") {
+    const { date, time } = (value && typeof value === "object" ? value : {}) as { date?: unknown; time?: unknown };
+    return [words(date), words(time)].filter(Boolean).join(" ");
+  }
+  if (item.type === "reference") return (Array.isArray(value) ? value : []).map(ref => words((ref as { label?: unknown })?.label)).filter(Boolean);
+  return words(value);
+}
+
+/** The material a re-asked round carries: the closed question and the person's draft, marked as a draft and as data. */
+export function questionDraftMaterial(question: AgentPendingQuestion, draft: unknown): { title: string; text: string } {
+  const held = draft && typeof draft === "object" && !Array.isArray(draft) ? draft as Record<string, unknown> : {};
+  const answers = question.questions?.length
+    ? question.questions.map(item => ({ question: item.prompt, answer: draftOf(item, held) }))
+    : [{ question: question.prompt, answer: words(held.text) || (Array.isArray(held.pick) ? held.pick.map(words).filter(Boolean) : words(held.pick)) }];
+  return { title: QUESTION_REASK.title, text: JSON.stringify({
+    source: "question-draft", question: question.prompt, status: question.unavailable_code ?? question.unavailable_reason,
+    submitted: false, confirmed: false, answers,
+  }) };
+}
 
 /**
  * The rules a question set and its answer follow, for a plugin that asks without an Agent run (specs/ai-interaction-experience
@@ -8,9 +123,12 @@ import { AGENT_QUESTION_ID_PATTERN, AGENT_QUESTION_TYPES, type AgentQuestion, ty
  * the same verdicts on declared constraints. Each owner determines the size of its own questions and answers.
  */
 type Flaw = AgentQuestionProblemReason | undefined;
+
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 // The offset may be left out: a browser's `datetime-local` gives a local wall-clock moment without one.
 const DATETIME = /^((\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:\d{2})?$/;
+
 const ID = new RegExp(AGENT_QUESTION_ID_PATTERN);
 
 function realDate(text: string): boolean {

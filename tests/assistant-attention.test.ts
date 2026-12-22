@@ -20,7 +20,7 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, holdingRule } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-rule-actions.js";
+import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

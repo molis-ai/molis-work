@@ -1,8 +1,8 @@
-import { inputSchemaFor, type InferActionInput } from "./action-input.js";
+import { objectSchema } from "./shared-helpers.js";
+import { inputSchemaFor, type InferActionInput } from "./action-types-meta.js";
 import type { ActionReference } from "./actions.js";
-import { objectSchema } from "./object-schema.js";
 import type { JsonValue } from "./json.js";
-import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, type SettingConsequence, type SettingEntryDeclaration, type SettingLayer } from "./setting-entry.js";
+import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, type SettingConsequence, type SettingEntryDeclaration, type SettingLayer } from "./ui-core-types.js";
 
 export { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, type SettingConsequence, type SettingEntryDeclaration, type SettingLayer };
 

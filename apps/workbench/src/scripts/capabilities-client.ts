@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { FUNCTIONS_SYSTEM_CLIENT_SCRIPT } from "../judgment-rules/bootstrap.js";
-import { FUNCTIONS_SETTINGS_CLIENT_SCRIPT } from "../judgment-rules/settings-client.js";
-import { MCP_ACCESS_CLIENT_SCRIPT } from "./mcp-access.js";
+import { FUNCTIONS_SYSTEM_CLIENT_SCRIPT } from "../judgment-rules/client.js";
+import { FUNCTIONS_SETTINGS_CLIENT_SCRIPT } from "../judgment-rules/client.js";
+import { MCP_ACCESS_CLIENT_SCRIPT } from "./settings-bundles.js";
 
 const settings = readFileSync(new URL("../../dist/capabilities-settings.js", import.meta.url), "utf8");
 

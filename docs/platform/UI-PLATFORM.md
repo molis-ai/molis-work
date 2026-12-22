@@ -13,7 +13,7 @@ The workbench does not access SQLite, Module implementations, Node-only APIs or 
 
 ## 2. Control primitives
 
-The 21 state ring families come from the UI contract in the contracts package, and the SDK uses the same values. A page reads the state and family that the object's owner gives it. The current values are in `ui-state-rings.ts`.
+The 21 state ring families come from the UI contract in the contracts package, and the SDK uses the same values. A page reads the state and family that the object's owner gives it. The current values are in `ui-core-types.ts`.
 
 The [design guide](../design/DESIGN.md) covers choosing controls, color, interaction and the [verification steps](../design/DESIGN.md#verification). The design system covers how shared styles and resources are assembled.
 
@@ -186,15 +186,15 @@ The registry covers only DOM `CustomEvent`s. The page also has these channels, w
 - the `data-assistant-context` attribute: an interface writes its object into the attribute, and contextual actions read it from there (the attribute value's shape is `AssistantSurfaceContext` in the `services/assistant` contract);
 - the `host` object handed to plugins (`view`, `messages`, `scope` and the other public interfaces);
 - storage keys (`localStorage` and others) and the browser's own events;
-- cross-tab communication, which uses `BroadcastChannel`. For example, the [model settings page](../../apps/workbench/src/scripts/settings-models.ts) tells the [getting-started page](../../apps/workbench/src/browser/onboarding/entry.ts) through the `molis-work:model-ready` channel; the channel itself is not registered as a separate DOM event. See the [event contract of the same name](../../packages/contracts/src/platform/dom-events.ts) for when it is sent. Under `apps/workbench/src/browser/`, `language-entry.ts` uses `molis-work-ui-language`, `account.ts` and `personal-account.ts` use `molis-work-account`, `shell-event-stream.ts` shares the event stream per session, and `stale-signal.ts` signals stale data by topic. See each entry point for when it turns on and how it degrades.
+- cross-tab communication, which uses `BroadcastChannel`. For example, the [model settings page](../../apps/workbench/src/scripts/settings-bundles.ts) tells the [getting-started page](../../apps/workbench/src/browser/onboarding/entry.ts) through the `molis-work:model-ready` channel; the channel itself is not registered as a separate DOM event. See the [event contract of the same name](../../packages/contracts/src/platform/dom-events.ts) for when it is sent. Under `apps/workbench/src/browser/`, `language-entry.ts` uses `molis-work-ui-language`, `account.ts` and `personal-account.ts` use `molis-work-account`, `shell-event-stream.ts` shares the event stream per session, and `appearance-entry.ts` signals stale data by topic. See each entry point for when it turns on and how it degrades.
 
 The workbench is assembled by `apps/workbench/src/browser/shell/initialization.ts`. When checking reads and writes between modules, check which module manages the state and which parameters and return values carry it. When another module needs to act, send it a request or subscribe to its announcement. The registry states the intended ownership; check the actual callers against the current entry points.
 
 The one entry below is registered as an announcement but is dispatched by files other than its owner's. It is also a gap to clear, not an approved exception; to clear it, either dispatch it through the owner or change the registered kind:
 
-- `molis-work:select-item` (owner `tab-workspace`): `apps/workbench/src/browser/settings/judgment/events.ts` (the judgment rules page) dispatches it on its own interface root when one of its rows is clicked or the address names a rule; `apps/workbench/src/browser/shell/deferred-plugin-client.ts` re-dispatches the one it intercepted earlier, once an on-demand interface has loaded. The first is not the workbench announcing "an item was opened", and the second is a replay; neither is the owner's decision.
+- `molis-work:select-item` (owner `tab-workspace`): `apps/workbench/src/browser/settings/judgment/entry.ts` (the judgment rules page) dispatches it on its own interface root when one of its rows is clicked or the address names a rule; `apps/workbench/src/browser/shell/plugin-clients.ts` re-dispatches the one it intercepted earlier, once an on-demand interface has loaded. The first is not the workbench announcing "an item was opened", and the second is a replay; neither is the owner's decision.
 
-`molis:surface-focus`, dispatched by each interface, is a request to `context-actions`. For an interface that only declares its object, [selection.ts](../../apps/workbench/src/browser/contextual/selection.ts) can dispatch it on the interface's behalf from the text selection, and [bus.ts](../../apps/workbench/src/browser/contextual/bus.ts) receives it.
+`molis:surface-focus`, dispatched by each interface, is a request to `context-actions`. For an interface that only declares its object, [view.ts](../../apps/workbench/src/browser/contextual/view.ts) can dispatch it on the interface's behalf from the text selection, and [bus.ts](../../apps/workbench/src/browser/contextual/bus.ts) receives it.
 
 (The context toolbar has three events, owned by `context-toolbar` (the design system's page program): `molis:context-tools` and `molis:context-panel-open` are `request`s, which the plugin that owns the content dispatches and the toolbar listens to; `molis:context-tool-invoke` is an announcement, which the toolbar dispatches on the element where the plugin published the tool, and the plugin carries the tool out itself. The workbench already uses it; Pages is the first real sender, and the component board's demo is another. `molis:context-panel-open` is `cancelable`: if the toolbar catches it (a toolbar for this context exists), it calls `preventDefault()`; if not, the plugin puts the form in place itself.)
 
@@ -206,10 +206,10 @@ The one entry below is registered as an announcement but is dispatched by files 
 
 ### Implementation references
 
-- [`ui-state-rings.ts`](../../packages/contracts/src/platform/ui-state-rings.ts)
+- [`ui-core-types.ts`](../../packages/contracts/src/platform/ui-core-types.ts)
 - [design system](../../packages/design-system/README.md)
 - [page module](../../plugins/native/feed/src/browser/stage.ts)
-- [create action](../../plugins/native/goals/src/contract/goal-entry-actions.ts)
+- [create action](../../plugins/native/goals/src/contract/goal-actions.ts)
 - [UI Host lifecycle](../../packages/ui-host/README.md#browser-lifecycle)
 - [`UiPluginClientHost.placeKey`](../../packages/contracts/src/platform/ui.ts)
 - [ui-transfer.ts](../../packages/contracts/src/platform/ui-transfer.ts)

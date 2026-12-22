@@ -9,8 +9,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse, answeredFailure, createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 
-import type { PluginHostLifecycle } from "./lifecycle.js";
-import { isOwnedRefusal } from "./plugin-refusal-door.js";
+import { isOwnedRefusal, type PluginHostLifecycle } from "./lifecycle.js";
 
 /** Every Plugin route lives under this prefix. A Plugin never owns a bare path. */
 export const PLUGIN_ROUTE_PREFIX = "/api/plugins";

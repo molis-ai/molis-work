@@ -176,7 +176,7 @@ for (const stage of ["while the save is checked", "in the last check before the 
       const { function: rule } = await person.invoke(authoring.create, { primitive: "noul" });
       ruleId = rule.id;
       await allow();
-      const written = () => Number(rules["store"]["db"].prepare("SELECT total_changes() AS n").get()!.n);
+      const written = () => Number(rules["db"].prepare("SELECT total_changes() AS n").get()!.n);
       const before = written();
       checked = false; waiting = stage;
       await assert.rejects(saving(cancel.signal).invoke(authoring.update, { id: rule.id, patch: { name: "Late" } }),

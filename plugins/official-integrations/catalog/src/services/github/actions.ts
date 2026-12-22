@@ -1,8 +1,7 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { authAndRateFailures, cursor, deliverMutation, segment, str } from "../action-helpers.js";
+import { authAndRateFailures, cursor, deliverMutation, idReceiptSchema as receipt, nonNegativeIntSchema as count, segment, str } from "../action-helpers.js";
 
-const count = { type: "integer", minimum: 0 } as const;
 const issue = objectSchema({ number: count, title: str, html_url: str, state: str });
 const results = objectSchema({ items: arraySchema(issue), total_count: count, incomplete_results: { type: "boolean" } });
 
@@ -67,7 +66,6 @@ const readFile = serviceAction("github.file.read", {
 });
 
 const send = { method: "POST", path: "/graphql", definite_failures: authAndRateFailures } as const;
-const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt }) }) });
 
 const deliver = deliverMutation(send.path, response, data => data.data.result.record.id);

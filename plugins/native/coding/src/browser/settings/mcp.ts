@@ -1,9 +1,10 @@
 import type { AgentMcpServerView as McpServer } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import { el, showFailure } from "../dom.js";
-import { codingRequest, type Workspace } from "./page.js";
+import { requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 const uiText = globalThis.t;
+const mcpPart = requiredQuery(selector => "mcp settings: " + selector);
 
 type Control = "connect" | "disconnect" | "cancel" | "remove";
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -233,11 +234,7 @@ async function submit(state: Mcp, event: Event) {
 export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTMLElement): void {
   const root = settingsRoot.querySelector<HTMLElement>("[data-coding-mcp-settings]");
   if (!root) return;
-  const q = <Found extends HTMLElement = HTMLElement>(selector: string) => {
-    const found = root.querySelector<Found>(selector);
-    if (!found) throw new Error("mcp settings: " + selector);
-    return found;
-  };
+  const q = <Found extends HTMLElement = HTMLElement>(selector: string) => mcpPart<Found>(root, selector);
   const form = q<HTMLFormElement>("[data-mcp-config]");
   const field = <Kind extends Field = HTMLInputElement>(name: string) => {
     const found = form.elements.namedItem(name);
@@ -278,4 +275,24 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
   transport(state);
   // The first read fills both the server list above the form and its workspace selector.
   void read().finally(() => { if (host.scope.alive) form.hidden = false; });
+}
+
+// Merged from browser/settings/page.ts
+/** A directory the project has granted. */
+export interface Workspace { readonly workspace_id: string; readonly canonical_path: string }
+
+/** One request to Coding's own routes through the plugin frame's scoped route builder. */
+export function codingRequest<Answer>(
+  pluginRoute: (path: string) => string,
+  path: string,
+  body?: unknown,
+  fallback?: string,
+  options?: { readonly scope?: UiRequestScope; readonly signal?: AbortSignal },
+): Promise<Answer> {
+  return molisWorkRequest<Answer>(pluginRoute(path), {
+    ...(body === undefined ? {} : { body }),
+    fallback,
+    ...(options?.scope ? { scope: options.scope } : {}),
+    ...(options?.signal ? { signal: options.signal } : {}),
+  });
 }

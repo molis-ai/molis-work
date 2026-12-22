@@ -1,5 +1,4 @@
-import { runBusy } from "../busy.js";
-import { enablePlugin } from "../enable-plugin.js";
+import { enablePlugin, runBusy } from "../browser-utils.js";
 
 export function bindEnable(space: string, id: string) {
   const button = document.querySelector<HTMLButtonElement>("[data-side-enable-confirm]")!,
@@ -16,6 +15,7 @@ export function bindEnable(space: string, id: string) {
     }
   });
   addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented) parent.postMessage({ type: "molis:side-close" }, location.origin);
+    if (event.key === "Escape" && !event.defaultPrevented)
+      parent.postMessage({ type: "molis:side-close" }, location.origin);
   });
 }

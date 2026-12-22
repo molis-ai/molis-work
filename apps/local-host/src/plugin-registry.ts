@@ -1,7 +1,7 @@
 import type { ProjectPluginId, ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
+import { SHELF_SURFACE, type HostSurface } from "./platform-sync-catalog.js";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
 import { activeReleaseProfile } from "./active-release-profile.js";
 import { defaultProjectPluginUuids } from "./release-profile.js";

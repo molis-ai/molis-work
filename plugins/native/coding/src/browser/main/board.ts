@@ -1,15 +1,13 @@
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { UiPageMessage, UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { followConversationBoard, t as uiText, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { BoardAnswer, BoardAsk } from "../side-board.js";
-import { subtaskDescription } from "../subtask-words.js";
-import { sessionTitle } from "../session-title.js";
+import type { BoardAnswer, BoardAsk } from "../workbench.js";
+import { subtaskDescription } from "../subagents.js";
+import { sessionTitle } from "../dom.js";
 import { boardActions, boardHtml, childIdOf, glanceHtml, paintBoard, type OpenedStages } from "../task-lines.js";
-import { loadEarlier } from "./live.js";
+import { loadEarlier, readCurrent } from "./read.js";
 import type { Page } from "./page.js";
-import { readCurrent } from "./read.js";
-import { drawRecords, openRecord, showRecord } from "./records.js";
-import { status } from "./request.js";
+import { status } from "./helpers.js";
 import type { SessionData } from "./shapes.js";
 
 /** The conversation's task board as the page follows it (91-2T), and the right column that shows it. */
@@ -60,7 +58,7 @@ function drawBoard(page: Page) {
     }
     s.board.quiet = !working;
   }
-  if (s.records.length) drawRecords(page);
+  if (s.records.length) page.refs.hooks.drawRecords(page);
 }
 
 /** The board where the conversation has no room beside it: in a tab of its own. */
@@ -135,7 +133,7 @@ export async function openTask(page: Page, id: string): Promise<void> {
     for (let held = -1; !parentOf() && s.current === session && held !== s.olderViews.size;) { held = s.olderViews.size; await loadEarlier(page); }
     const run = parentOf();
     if (s.current !== session) return;
-    if (run) { await openRecord(page, { kind: "child", run, child }, task.title, { task: id }); return; }
+    if (run) { await page.refs.hooks.openRecord(page, { kind: "child", run, child }, task.title, { task: id }); return; }
   }
   const run = attempt?.session_id === s.runtimeSessionId ? attempt.run_id : undefined;
   if (run) await loadRound(page, run);
@@ -143,8 +141,8 @@ export async function openTask(page: Page, id: string): Promise<void> {
   // What waits for the person is decided on its own card in the conversation.
   if (task.state === "waiting" && run && toCard(page, run)) return;
   const plan = planOf(page, id);
-  if (plan) { await openRecord(page, { kind: "plan", run: plan.run }, task.title, { task: id, step: plan.step }); return; }
-  if (run) { await openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
+  if (plan) { await page.refs.hooks.openRecord(page, { kind: "plan", run: plan.run }, task.title, { task: id, step: plan.step }); return; }
+  if (run) { await page.refs.hooks.openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
   const other = holder?.kind === "session" ? s.state.sessions.find(item => item.runtime_session_id === holder.session_id) : undefined;
   if (other) { page.host.openItem(page.host.pluginId, other.session_id, sessionTitle(other)); return; }
   status(page, uiText.text("coding.records.unavailable"), true);
@@ -154,7 +152,7 @@ export async function openTask(page: Page, id: string): Promise<void> {
 function toCard(page: Page, run: string): boolean {
   const { s, turns } = page, card = turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"] :is([data-coding-question], [data-coding-inline-review])`);
   if (!card) return false;
-  showRecord(page, "");
+  page.refs.hooks.showRecord(page, "");
   s.follow.release();
   card.scrollIntoView({ block: "center" });
   (card.querySelector<HTMLElement>("input,textarea,select,button") ?? card).focus({ preventScroll: true });
@@ -162,7 +160,7 @@ function toCard(page: Page, run: string): boolean {
 }
 
 /** Opens a subtask's conversation from the round that handed it out. */
-export const openChild = (page: Page, run: string, child: string) => openRecord(page, { kind: "child", run, child },
+export const openChild = (page: Page, run: string, child: string) => page.refs.hooks.openRecord(page, { kind: "child", run, child },
   tasksOf(page).find(task => task.holder?.kind === "session" && task.holder.relation === "subtask" && task.holder.subagent_id === child)?.title
     ?? subtaskDescription(page.s.subagentGroups.flatMap(group => group.children).find(one => one.subagent_id === child)?.task).trim().split("\n")[0]!);
 
@@ -193,5 +191,5 @@ export function mountBoard(page: Page) {
 /** The line at the conversation's end: the board beside the conversation where there is room, else in a tab of it. */
 export function showBoard(page: Page) {
   if (page.root.clientWidth >= ROOM_BESIDE) page.host.messages.send({ type: "molis:side-open", tab: "plugin", view: page.host.pluginId + "/tasks", focus: true });
-  else void openRecord(page, { kind: "board" }, uiText.text("coding.tasks.label"));
+  else void page.refs.hooks.openRecord(page, { kind: "board" }, uiText.text("coding.tasks.label"));
 }

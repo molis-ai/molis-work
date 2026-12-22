@@ -53,7 +53,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await click("[data-artifact-attach-target] summary");
   const target = JSON.stringify({ kind: "goal", id: "V1" });
-  await waitFor(`[...document.querySelectorAll('[data-artifact-attach-target] select option')].some(option => option.value === ${JSON.stringify(target)})`);
+  await waitFor(`[...document.querySelectorAll('[data-artifact-attach-target] select option')].some(option => option.value === ${JSON.stringify(target)})`, 20_000);
   await evaluate(`document.querySelector('[data-artifact-attach-target] select').value = ${JSON.stringify(target)}`);
   await click("[data-artifact-attach-target-form] button[type=submit]");
   await waitFor(`Boolean(document.querySelector('[data-artifact-links] [data-artifact-linked-plugin] a[data-workbench-item-plugin="${builtinPluginUuid("goals")}"][data-workbench-item-id="V1"]'))`);

@@ -1,12 +1,11 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { objectSchema as object } from "../platform/shared-helpers.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { ActionDefinition } from "../platform/actions.js";
-import { defineSubjectContextAction } from "../platform/action-subjects.js";
-import type { FileContent } from "../platform/file-sources.js";
-import { PUSH_REFERENCE_KIND } from "../platform/push-publication.js";
-import type { PushPreview, PushPublished, PushPublishInput, PushPublishResult, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTargetView, PushWithdrawResult } from "../platform/push-publication.js";
-import { objectSchema as object } from "../platform/object-schema.js";
+import { defineSubjectContextAction } from "../platform/action-presentation.js";
+import type { FileContent } from "../platform/intake-file-types.js";
+import { PUSH_REFERENCE_KIND, type PushPreview, type PushPublished, type PushPublishInput, type PushPublishResult, type PushPublishTargetResult, type PushReference, type PushReferenceVersion, type PushTargetView, type PushWithdrawResult } from "../platform/push-publication.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
 export { PUSH_REFERENCE_KIND };

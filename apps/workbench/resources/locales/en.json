@@ -6837,7 +6837,6 @@
     "workbench.judgment-rules-client.choose-project-first-then-configure-home-actions-available": "Choose a project first, then configure the Home actions available in it.",
     "workbench.judgment-rules-client.choose-specific-version-original-purpose": "Choose a specific version for the original purpose.",
     "workbench.judgment-rules-client.home": "Home",
-    "workbench.judgment-rules-client.how-judge": "How to judge",
     "workbench.judgment-rules-client.keep-least-two-results-explain-when-each-should": "Keep at least two results and explain when each should be chosen.",
     "workbench.judgment-rules-client.key": "Key",
     "workbench.judgment-rules-client.level": "Level",

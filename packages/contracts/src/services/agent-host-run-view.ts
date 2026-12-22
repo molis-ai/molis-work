@@ -1,11 +1,152 @@
-/** The agent-host contract (`services/agent-host`): a started run's handle and controls, and what a run and a session show. */
+import { inputSchemaFor } from "../platform/action-types-meta.js";
+import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
 import type { ModelProviderCheckReason } from "../modules/model-providers.js";
-import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory } from "./agent-host-runtime.js";
+import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory, AgentStepBoard } from "./agent-host-runtime.js";
 import type { AgentFrozenStart, AgentSessionOwner } from "./agent-host-start.js";
 import type { AgentAnswerControl, AgentPendingQuestion } from "./agent-interaction.js";
-import type { AgentStepBoard } from "./agent-host-session.js";
 import type { AgentMemoryRecallFact } from "./agent-host-memory.js";
-import type { AgentRunOffer } from "./agent-host-offers.js";
+
+// ── agent-host-offers.ts ──
+
+/**
+ * An action the model proposes for the person to run with one click: the exact capability and prepared input, what
+ * it does in plain words, and which fields the person may adjust or must still supply. A proposal runs nothing.
+ */
+export interface AgentActionOffer {
+  /** The button's words, verb first ("加入计划（3 项）"). */
+  title: string;
+  /** What clicking does: to which object, with which key values, in the person's words. */
+  summary: string;
+  reference: ExactActionReference;
+  input: unknown;
+  /** Top-level input fields the person may change before running it. */
+  editable?: string[];
+  /** Fields still needed, each with the question to ask; the card cannot run until they are given. */
+  missing?: Array<{ field: string; question: string }>;
+}
+
+/** A suggestion as a Run recorded it: once, under its own id, never changed afterwards. */
+export interface AgentRunOffer extends AgentActionOffer {
+  offer_id: string;
+  offered_at: string;
+  /**
+   * The action's contract as the round froze it (sha256 of its declaration and operation): running the offer later is
+   * refused once the action's current contract differs (`actions.definition_changed`).
+   */
+  action_digest: string;
+}
+
+/** A plugin runs a suggestion of one of its sessions' rounds, as the person clicked it, with the fields they changed. */
+export interface AgentOfferRunRequest {
+  runtime_id: string;
+  session_id: string;
+  run_id: string;
+  offer_id: string;
+  /** The reference the plugin's card shows: it must be the offer's own, exactly. */
+  reference: ExactActionReference;
+  /** The prepared input, the person's changes included; the action's own check decides it. */
+  input: unknown;
+}
+
+const id = { type: "string", minLength: 1 } as const;
+
+/**
+ * Running a round's suggestion (specs/ai-interaction-experience D25, D27): the Host runs only the action that offer names,
+ * under the grant the round itself had, as that grant reads now; a click is the person's confirmation. Only for plugins:
+ * the plugin keeps the card and its claim, so a second click runs nothing (the Host keeps no state for it).
+ */
+export const agentOfferActions = {
+  run: {
+    capability_id: "agent.offers.run", operation: "command",
+    action: { title: "Run a suggestion from a turn", description: "Only a plugin may run the exact action and version named on a suggestion card the person selected, under the original turn's authority. Validate its input against that action. Refuse without execution if the reference differs, the action is disabled or the contract has changed.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
+      audiences: ["plugin"], permissions: [], subject_kinds: [],
+      input_schema: inputSchemaFor<AgentOfferRunRequest>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "offer_id", "reference", "input"], properties: {
+        runtime_id: id, session_id: id, run_id: id, offer_id: id, input: {},
+        reference: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: id, provider_id: id } } } }),
+      output_schema: { type: "object", required: ["output"], properties: { output: {} } } },
+  } as ActionDefinition<AgentOfferRunRequest, { output: unknown }>,
+} as const;
+
+// ── agent-host-run-stream.ts ──
+
+type Turn = AgentRunView["turns"][number];
+type Step = AgentRunView["activity"][number];
+
+/**
+ * A published view and everything in it is read-only. Host and page subscribers share entries. Freeze only the new parts
+ * of each publication; an unchanged tail or field is already frozen.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+  return value;
+}
+
+export function freezeAgentRunView(view: AgentRunView): AgentRunView {
+  return deepFreeze(view);
+}
+
+/** The tail of a list from its first entry that is not the same as before: everything before `from` is kept as it was. */
+export interface AgentRunListTail<T> {
+  readonly from: number;
+  readonly entries: readonly T[];
+}
+
+/**
+ * One frame of a followed round (91-2). The first frame is the whole view. Each later frame carries only what changed since the frame
+ * before it: the fields whose value changed, the fields that went away, and for the turn and step lists the tail from the first entry
+ * that changed. A published view never changes an entry in place, so an unchanged entry is the same object. `end` says the round has
+ * ended and nothing more will come; a stream that stops without it was cut (the page's access, its account, or the connection).
+ */
+export type AgentRunStreamFrame =
+  | { readonly type: "view"; readonly view: AgentRunView }
+  | {
+    readonly type: "patch";
+    readonly fields?: Partial<AgentRunView>;
+    readonly removed?: readonly (keyof AgentRunView)[];
+    readonly turns?: AgentRunListTail<Turn>;
+    readonly activity?: AgentRunListTail<Step>;
+  }
+  | { readonly type: "end" };
+
+const LISTS = new Set<keyof AgentRunView>(["turns", "activity"]);
+
+function tail<T>(before: readonly T[], after: readonly T[]): AgentRunListTail<T> | undefined {
+  let from = 0;
+  while (from < before.length && from < after.length && before[from] === after[from]) from++;
+  return from === before.length && from === after.length ? undefined : { from, entries: after.slice(from) };
+}
+
+/** What changed from `before` to `after`, both published views of the same round; nothing when they are the same. */
+export function agentRunPatch(before: AgentRunView, after: AgentRunView): AgentRunStreamFrame | undefined {
+  const fields: Record<string, unknown> = {}, removed: (keyof AgentRunView)[] = [];
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof AgentRunView>) {
+    if (LISTS.has(key) || before[key] === after[key]) continue;
+    if (after[key] !== undefined) fields[key] = after[key];
+    else removed.push(key);
+  }
+  const turns = tail(before.turns, after.turns), activity = tail(before.activity, after.activity);
+  if (!turns && !activity && !removed.length && !Object.keys(fields).length) return undefined;
+  return { type: "patch", ...(Object.keys(fields).length ? { fields: fields as Partial<AgentRunView> } : {}), ...(removed.length ? { removed } : {}),
+    ...(turns ? { turns } : {}), ...(activity ? { activity } : {}) };
+}
+
+/** The view after `frame`: a `view` frame replaces it, a `patch` applies to it, and `end` leaves it as it is. */
+export function applyAgentRunFrame(view: AgentRunView | undefined, frame: AgentRunStreamFrame): AgentRunView | undefined {
+  if (frame.type === "view") return frame.view;
+  if (frame.type === "end" || !view) return view;
+  const next: AgentRunView = {
+    ...view,
+    ...frame.fields,
+    ...(frame.turns ? { turns: [...view.turns.slice(0, frame.turns.from), ...frame.turns.entries] } : {}),
+    ...(frame.activity ? { activity: [...view.activity.slice(0, frame.activity.from), ...frame.activity.entries] } : {}),
+  };
+  for (const key of frame.removed ?? []) Reflect.deleteProperty(next, key);
+  return next;
+}
+
+// ── agent-host-run-view.ts ──
 
 export interface AgentRunHandle {
   ref: AgentRunRef;
@@ -146,7 +287,7 @@ export interface AgentToolActivity {
   state: AgentToolActivityState;
   summary: string;
   /** The action owner's structured failure kind, recorded with the code, never extracted from the receipt's text. */
-  error_kind?: import("../platform/action-errors.js").ActionErrorKind;
+  error_kind?: import("../platform/action-errors-and-client.js").ActionErrorKind;
   /**
    * For an input its contract refused, which fields broke which rule (at most three), as the platform's validator recorded them: `path` is
    * the JSON pointer into the input (`/` is the whole input; a path can name a key the person typed), `rule` the schema keyword. Never

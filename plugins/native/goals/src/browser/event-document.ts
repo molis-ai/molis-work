@@ -1,15 +1,15 @@
 import type { UiProjectReviewPort, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { GoalHistoryReadResult } from "../history-query.js";
+import type { GoalHistoryReadResult } from "../stage-action.js";
 import { renderGoalHistory } from "../event-history-body.js";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "../page/decision-actions.js";
 import { elementOf, responseFailure } from "./dom.js";
-import { mountConcernReferences } from "./event-references.js";
-import { eventDeliverables } from "./event-deliverables.js";
+import { mountConcernReferences } from "./event-forms.js";
+import { eventDeliverables } from "./event-forms.js";
 import { buildPayload, fieldError, formPath, syncConcernForm, typeFields } from "./event-forms.js";
-import { appendTimelineItems, applyLaneFilter, conflictLines, type EventState, type TimelineItem, typeFieldRow } from "./event-timeline.js";
-import type { Route } from "./types.js";
+import { appendTimelineItems, applyLaneFilter, conflictLines, type EventState, type TimelineItem, typeFieldRow } from "./event-forms.js";
+import type { Route } from "./dom.js";
 
 /** Where a reader of the event document was, so a re-read of the document opens it in the same place. */
 export interface EventRestore {

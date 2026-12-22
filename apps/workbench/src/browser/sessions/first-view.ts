@@ -1,5 +1,5 @@
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { currentProjectId, sessionsApi, type SessionScopeWithMeta } from "./api.js";
+import { currentProjectId, sessionsApi, type SessionScopeWithMeta } from "./detail-view.js";
 import { firstTools, toolChoices } from "./scope-sheet.js";
 
 const uiText = globalThis.t;

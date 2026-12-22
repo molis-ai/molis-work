@@ -1,9 +1,9 @@
 import { ACTION_ERROR_CODE, ACTION_ERROR_TEXT_KEYS, ActionError, defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
 import { isCodedFailure } from './errors.js';
-import { STABLE_KEY } from './ui/text-keys.js';
+import { STABLE_KEY } from './ui/text-lookup.js';
 import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
 
-const errors = defineErrorCodes("plugin", SYNC_ERROR_KINDS);
+const errors = /* @__PURE__ */ defineErrorCodes("plugin", SYNC_ERROR_KINDS);
 
 export function syncError(kind: SyncFailureReason, reason: `${string}.${string}`, details?: Readonly<Record<string, unknown>>): ActionError {
   const code = `sync_${kind}` as const;

@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { readResearchLibrary } from "@molis-ai/molis-work-integration-catalog";
-import { generatePagesFromMaterials, ownPagesStores, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { generatePagesFromMaterials, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanPrompt, feedItemContext, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID, type FeedInformationPlan } from "@molis-ai/molis-work-plugin-feed";
@@ -35,7 +36,7 @@ function feedText<T>(run: () => T) {
 
 /** Generation as the Runtime gives it: Pages' own stores, an original caller that is never refused, and the model's whole result. */
 const generate = (store: PagesStore, record: PagesGenerationRecord, completeText?: (input: Parameters<NonNullable<Parameters<typeof generatePagesFromMaterials>[3]>>[0]) => Promise<string>) =>
-  generatePagesFromMaterials(ownPagesStores(run => run(store)), { beforeEffect: async () => {} }, record,
+  generatePagesFromMaterials(ownPartitionStores(run => run(store)), { beforeEffect: async () => {} }, record,
     completeText ? async input => ({ text: await completeText(input), validateResult: () => {} }) : undefined);
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");

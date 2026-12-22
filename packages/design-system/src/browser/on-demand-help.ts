@@ -1,4 +1,4 @@
-import { FOLLOW_NEAR_PX, followDistance } from "../scroll-follow.js";
+import { FOLLOW_NEAR_PX, followDistance } from "../micro-rules.js";
 
 /**
  * Shared Scheme A on-demand help browser controller (Batch 03 / Batch 40 VUX-55).

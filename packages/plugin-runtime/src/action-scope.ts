@@ -1,7 +1,27 @@
-import { platformRefusal } from "./plugin-refusal-door.js";
 import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  ActionError,
+  defineErrorCodes,
+  isReadOnlyEffects,
+  requireSynchronous,
+  type ActionCallContext,
+  type ActionDefinition,
+  type ActionExecutionContext,
+  type ActionSceneDefinition,
+  type ExactActionReference,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError, isReadOnlyEffects, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionCallContext, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  PLUGIN_PROJECTS_EXIST_LIMITS,
+  PLUGIN_PROJECTS_EXIST_PERMISSION,
+  type PluginContribution,
+  type PluginProjectsClient,
+} from "@molis-ai/molis-work-contracts/platform/plugin";
+import {
+  platformRefusal,
+  type PluginActiveInstance,
+  type PluginContributionSource,
+} from "./lifecycle.js";
 
 /**
  * One running instance of a Plugin: a service compares both `install_id` and `installation_generation`, so a handle an earlier activation
@@ -526,4 +546,145 @@ export function enterPluginRead(gate: PluginInstance & { assertActive(): void; r
   const current = () => { gate.assertActive(); if (gate.requireRead) gate.requireRead(permission); else gate.requireGrant(permission); assertCapturedPluginActionCurrent(scope, gate); };
   current();
   return current;
+}
+
+// ── Non-blocking IPC dispatch slots (formerly non-blocking.ts) ────────────
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyFn = (...args: any[]) => any;
+
+export interface NonBlockingCallOptions {
+  /** Reject when the remote function returns a Promise/thenable, preserving sync-only contracts (e.g. `availability`). */
+  readonly requireSynchronous?: boolean;
+}
+
+type NonBlockingCaller = (args: readonly unknown[], options?: NonBlockingCallOptions) => Promise<unknown>;
+
+const NON_BLOCKING_SLOT = Symbol.for("molis.work.non-blocking-calls.v1");
+
+function registry(): WeakMap<AnyFn, NonBlockingCaller> {
+  const existing = Reflect.get(globalThis, NON_BLOCKING_SLOT) as WeakMap<AnyFn, NonBlockingCaller> | undefined;
+  if (existing) return existing;
+  const created = new WeakMap<AnyFn, NonBlockingCaller>();
+  Object.defineProperty(globalThis, NON_BLOCKING_SLOT, { value: created, enumerable: false, writable: false, configurable: false });
+  return created;
+}
+
+/** Attach a non-blocking async counterpart to a function that would otherwise block synchronously across IPC. */
+export function attachNonBlockingCall<T extends AnyFn>(
+  fn: T,
+  callAsync: (args: Parameters<T>, options?: NonBlockingCallOptions) => Promise<Awaited<ReturnType<T>>>,
+): T {
+  registry().set(fn, callAsync as NonBlockingCaller);
+  return fn;
+}
+
+/** Invoke `fn` via its non-blocking counterpart when present; otherwise returns `undefined`. */
+export function tryNonBlockingCall<T extends AnyFn>(
+  fn: T,
+  args: Parameters<T>,
+  options?: NonBlockingCallOptions,
+): Promise<Awaited<ReturnType<T>>> | undefined {
+  const callAsync = registry().get(fn);
+  return callAsync ? callAsync(args, options) as Promise<Awaited<ReturnType<T>>> : undefined;
+}
+
+/** True when `fn` has an attached non-blocking counterpart. */
+export function hasNonBlockingCall(fn: unknown): boolean {
+  return typeof fn === "function" && registry().has(fn as AnyFn);
+}
+
+// ── Projects existence service (formerly projects.ts) ──────────────────────
+
+const errors = defineErrorCodes("plugin", { projects_input_invalid: "invalid" });
+
+/** What the Host answers with: which of these ids are projects of the Home right now. It is asked nothing else. */
+export interface PluginProjectsPort {
+  existing(ids: readonly string[], options: { readonly signal?: AbortSignal }): Promise<ReadonlySet<string>>;
+}
+export interface PluginProjectsGate {
+  assertActive(): void;
+  requireGrant(permission: string): void;
+}
+
+/**
+ * `services.projects` (BL-680, S-96): whether project ids the plugin already holds still exist. Every call checks that the instance is
+ * still the one running and that the permission service still lets it use `projects:exist`, before it asks and again before
+ * it answers. The answer is built here from the ids that were passed in, one boolean each: what the Host's port returns beyond
+ * membership of those ids never reaches the plugin.
+ */
+export function createPluginProjectsClient(port: PluginProjectsPort, gate: PluginProjectsGate): PluginProjectsClient {
+  const permit = () => {
+    gate.assertActive();
+    gate.requireGrant(PLUGIN_PROJECTS_EXIST_PERMISSION);
+  };
+  return Object.freeze({
+    async exist(ids: readonly string[], options: { readonly signal?: AbortSignal } = {}) {
+      permit();
+      const asked = projectIdsAsked(ids);
+      options.signal?.throwIfAborted();
+      const entries: [string, boolean][] = [];
+      const size = PLUGIN_PROJECTS_EXIST_LIMITS.ids;
+      for (let offset = 0; offset < asked.length; offset += size) {
+        const page = asked.slice(offset, offset + size);
+        const found = await port.existing(page, options.signal ? { signal: options.signal } : {});
+        permit();
+        options.signal?.throwIfAborted();
+        for (const id of page) entries.push([id, found.has(id)]);
+      }
+      return Object.freeze(Object.fromEntries(entries));
+    },
+  });
+}
+
+function projectIdsAsked(ids: readonly string[]): readonly string[] {
+  if (!Array.isArray(ids)) throw errors.projects_input_invalid("Expected an array of project IDs", { key: "common.error.invalid" });
+  const unique = new Set<string>();
+  for (const id of ids) {
+    if (typeof id !== "string" || id.length === 0 || id.includes("\0")) throw errors.projects_input_invalid("Project ID must be a nonempty string without NUL", { key: "common.error.invalid" });
+    unique.add(id);
+  }
+  return [...unique];
+}
+
+// ── Supervisor active-instance view (formerly supervisor-instance.ts) ──────
+
+/** A passive view of the current activation, sharing the same token used by active lifecycle admission. */
+export function currentPluginInstance(input: {
+  pluginId: string;
+  enabled(): boolean;
+  state(): { status: string; install_id: string | null } | undefined;
+  tokens: Map<string, symbol>;
+  contribution(installId: string, source?: (source: PluginContributionSource) => void): PluginContribution | null | undefined;
+  /** Subscribes to the Supervisor's changes for this Plugin (revoked, failed, blocked, replaced); returns the unsubscribe. */
+  changes(listener: () => void): () => void;
+}): PluginActiveInstance | undefined {
+  if (!input.enabled()) return undefined;
+  const state = input.state();
+  if (!state || state.status !== "running" || state.install_id === null) return undefined;
+  let origin: PluginContributionSource | undefined;
+  const installId = state.install_id, contribution = input.contribution(installId, source => { origin = source; });
+  if (!contribution) return undefined;
+  let token = input.tokens.get(input.pluginId);
+  if (token === undefined) { token = Symbol(input.pluginId); input.tokens.set(input.pluginId, token); }
+  const active = () => input.tokens.get(input.pluginId) === token && input.enabled()
+    && input.contribution(installId) === contribution && input.state()?.status === "running";
+  // Told on the Supervisor's own changes and on the end of the activation that offered it (stopped, uninstalled, replaced), never by a timer.
+  const watch = (stopped: () => void) => {
+    let open = true;
+    const check = () => {
+      if (!open || active() && (!origin || pluginActivationOpen(origin.activation))) return;
+      end();
+      stopped();
+    };
+    const stopChanges = input.changes(check), stopActivation = onPluginActivationRevoked(origin?.activation, check);
+    function end(): void {
+      if (!open) return;
+      open = false;
+      stopChanges();
+      stopActivation();
+    }
+    return end;
+  };
+  return { install_id: installId, contribution, active, watch, source: () => origin && active() && pluginActivationOpen(origin.activation) ? origin : undefined };
 }

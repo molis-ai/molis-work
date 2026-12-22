@@ -1,14 +1,29 @@
-import type { AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { isMemoryDisabledReason, type MemoryApplies, type MemoryDisabledReason, type MemoryEvidence, type MemoryFormalKind, type MemoryMetaRecord, type MemoryScope, type MemorySource, type MemoryState } from "@molis-ai/molis-work-contracts/services/memory";
-import { memoryErrors } from "./errors.js";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import type { AgentMemoryMeta, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
+import {
+  MEMORY_CONSUMERS, MEMORY_FORMAL_KINDS, isMemoryDisabledReason,
+  type MemoryActor, type MemoryApplies, type MemoryCandidate, type MemoryCandidateRecord,
+  type MemoryChange, type MemoryChangeRecord, type MemoryDisabledReason, type MemoryEvidence,
+  type MemoryExportPackage, type MemoryFormalKind, type MemoryLedgerPort, type MemoryMetaRecord,
+  type MemoryRecallRequest, type MemoryRevision, type MemoryRevisionView, type MemoryScope,
+  type MemorySource, type MemoryState, type MemoryUseRecord,
+} from "@molis-ai/molis-work-contracts/services/memory";
+import { isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { completeRevisionSnapshot, memoryGateRuleText } from "./policy.js";
+import { consumerLabel } from "./preferences.js";
+import { memoryErrors, type MemoryCaller } from "./support.js";
 
-/**
- * The platform's facts about an entry, kept on the Prologue entry itself (spec §8.2 S3): kind, source, basis,
- * evidence, when it applies, expiry, who approved it and a plugin's namespace in `meta`; switched off as the
- * entry's own state with one reason from `MEMORY_DISABLED_REASONS`. Nothing here is a second copy of the text.
- */
-const iso = (ms: number | undefined): string | null => ms !== undefined && Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? new Date(ms).toISOString() : null;
+/** The Molis memory package envelope version; the SDK export payload is versioned separately. */
+export const MEMORY_PACKAGE_VERSION = 1 as const;
+export const EXPLICIT_SOURCES: readonly MemorySource[] = ["said", "manual", "accepted", "imported"];
+
+const iso = (ms: number | undefined): string | null =>
+  ms !== undefined && Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? new Date(ms).toISOString() : null;
+
+/* ---- Entry meta mapping ---- */
 
 /** Unknown evidence retains its stored kind and reference instead of acquiring a new meaning. */
 function evidenceOf(item: NonNullable<AgentMemoryMeta["evidence"]>[number]): MemoryEvidence {
@@ -20,7 +35,8 @@ function evidenceOf(item: NonNullable<AgentMemoryMeta["evidence"]>[number]): Mem
         const record = value as Record<string, unknown>;
         if (typeof record.kind === "string" && typeof record.id === "string"
           && Object.keys(record).every(key => ["kind", "id", "revision", "project_id"].includes(key))
-          && [record.revision, record.project_id].every(value => value === undefined || value === null || typeof value === "string")) ref = record as Exclude<MemoryEvidence["ref"], string>;
+          && [record.revision, record.project_id].every(entry => entry === undefined || entry === null || typeof entry === "string"))
+          ref = record as Exclude<MemoryEvidence["ref"], string>;
       }
     } catch { /* Keep the opaque reference, without inventing an object identity. */ }
   }
@@ -41,13 +57,12 @@ export function restoredEntryFacts(snapshot: { origin: string; meta: AgentMemory
 }
 
 /** A reason outside the closed set (one the runtime carried without Work writing it) reads as switched off with no reason, so it never resumes by itself. */
-function stateOf(disabled: { reason?: string } | undefined): { state: MemoryState; state_reason: MemoryDisabledReason | null } {
-  if (disabled) return { state: "disabled", state_reason: isMemoryDisabledReason(disabled.reason) ? disabled.reason : null };
-  return { state: "active", state_reason: null };
-}
+const stateOf = (disabled: { reason?: string } | undefined): { state: MemoryState; state_reason: MemoryDisabledReason | null } =>
+  disabled ? { state: "disabled", state_reason: isMemoryDisabledReason(disabled.reason) ? disabled.reason : null }
+    : { state: "active", state_reason: null };
 
 export function toEntryMeta(record: Pick<MemoryMetaRecord, "kind" | "source" | "basis" | "evidence" | "applies" | "expires_at" | "approved_by" | "plugin_id">, previous: AgentMemoryMeta = {}): AgentMemoryMeta {
-  const time = (iso: string | null | undefined) => { const at = iso ? Date.parse(iso) : NaN; return Number.isFinite(at) ? at : undefined; };
+  const time = (value: string | null | undefined) => { const at = value ? Date.parse(value) : NaN; return Number.isFinite(at) ? at : undefined; };
   const applies = record.applies ?? {};
   const when = {
     ...(applies.plugin_ids?.length ? { plugins: applies.plugin_ids } : {}),
@@ -87,12 +102,212 @@ export function fromAppliesWhen(when: AgentMemoryMeta["applies_when"] = {}): Mem
 export function fromEntryMeta(input: { memory_id: string; scope: MemoryScope; owner: string; meta: AgentMemoryMeta; disabled?: { reason?: string }; created_at_ms: number; updated_at_ms: number }): MemoryMetaRecord | null {
   const meta = input.meta;
   if (!meta || typeof meta.source !== "string" || typeof meta.kind !== "string") return null;
-  const applies = fromAppliesWhen(meta.applies_when);
-  const { state, state_reason } = stateOf(input.disabled);
   return {
     memory_id: input.memory_id, scope: input.scope, owner: input.owner, kind: meta.kind as MemoryFormalKind, source: meta.source as MemorySource,
-    ...provenance(meta), applies, state, state_reason, expires_at: iso(meta.expires_at_ms), plugin_id: meta.namespace ?? null,
+    ...provenance(meta), applies: fromAppliesWhen(meta.applies_when), ...stateOf(input.disabled), expires_at: iso(meta.expires_at_ms), plugin_id: meta.namespace ?? null,
     created_at: input.created_at_ms > 0 ? iso(input.created_at_ms) : null,
     updated_at: input.updated_at_ms > 0 ? iso(input.updated_at_ms) : null,
   };
 }
+
+/* ---- Visibility, expiry, applicability & undo invalidation ---- */
+
+/** A plugin's own memories are read only by that plugin; everyone else's are shared. */
+export const visibleTo = (caller: MemoryCaller, meta: MemoryMetaRecord): boolean =>
+  !meta.plugin_id || caller.person === true || (caller.consumer === "plugin" && caller.plugin_id === meta.plugin_id);
+
+export const isExpired = (meta: Pick<MemoryMetaRecord, "expires_at">, now: Date): boolean =>
+  !!meta.expires_at && Date.parse(meta.expires_at) <= now.getTime();
+
+/** Whether a memory applies in a situation: every limit it has must be met (spec §4.1 适用). */
+export function applies(limit: MemoryApplies, situation: MemoryRecallRequest["situation"], now: Date): boolean {
+  if (limit.from && Date.parse(limit.from) > now.getTime()) return false;
+  if (limit.until && Date.parse(limit.until) < now.getTime()) return false;
+  if (limit.plugin_ids?.length && !(situation?.plugin_id && limit.plugin_ids.includes(situation.plugin_id))) return false;
+  if (limit.object_kinds?.length && !(situation?.object_kind && limit.object_kinds.includes(situation.object_kind))) return false;
+  if (limit.objects?.length && !situation?.objects?.some(candidate => limit.objects!.some(target =>
+    target.plugin_id === candidate.plugin_id && target.kind === candidate.kind && target.id === candidate.id))) return false;
+  return true;
+}
+
+/**
+ * Once new content is saved or adopted, undoing an earlier write could remove or overwrite it.
+ * Compare the committed versions so replaying a write preserves its own Undo and any later one.
+ */
+export function disableEarlierContentUndo(ledger: MemoryLedgerPort, memoryId: string, appliedVersion: number): void {
+  for (const record of ledger.changesOf(memoryId)) {
+    if (record.applied_version !== undefined && record.applied_version >= appliedVersion) continue;
+    if (record.state === "active" && record.undoable && (record.undo?.action === "remove" || record.undo?.action === "restore"))
+      ledger.saveChange({ ...record, undoable: false, undo: null } satisfies MemoryChangeRecord);
+  }
+}
+
+/* ---- Views, actors, provenance & usage ---- */
+
+/** The Host signs action callers. Direct service entries carry their trusted consumer and plugin identity. */
+export function memoryActor(caller: MemoryCaller): MemoryActor {
+  if (caller.by !== undefined) return caller.by;
+  if (caller.person) return "person";
+  if (caller.consumer === "plugin" && isPluginUuid(caller.plugin_id)) return { kind: "plugin", plugin_uuid: caller.plugin_id };
+  if (caller.consumer === "assistant" || caller.consumer === "agent") return caller.consumer;
+  return "unknown";
+}
+
+/** What a work's memory use is called in 最近用于: the work, the caller's own label, or the consumer. */
+export function useTitle(caller: MemoryCaller, usedFor?: string): string {
+  const label = typeof usedFor === "string" ? usedFor.trim() : "";
+  if (caller.work) return tryUiText("workbench.memory.use-title.work", { title: caller.work.title }) ?? `Work "${caller.work.title}"`;
+  if (label) return label;
+  return caller.consumer === "plugin" && caller.plugin_id
+    ? tryUiText("workbench.memory.use-title.plugin", { plugin: caller.plugin_id }) ?? `Plugin ${caller.plugin_id}`
+    : consumerLabel(caller.consumer);
+}
+
+/** Provenance in words. A personal memory names no work of a project, only the person's own words. */
+export function formatOrigin(caller: MemoryCaller, scope: MemoryScope, source: MemorySource, date: string, input: { said?: string; why?: string }): string {
+  const workTitle = scope !== "personal" && caller.work ? caller.work.title : null;
+  const whyShort = (input.why ?? "").slice(0, 120);
+  switch (source) {
+    case "said":
+      return workTitle
+        ? tryUiText("workbench.memory.origin.said-work", { title: workTitle, date, said: input.said ?? "" }) ?? `Work "${workTitle}" · ${date} · You said: "${input.said ?? ""}"`
+        : tryUiText("workbench.memory.origin.said", { date, said: input.said ?? "" }) ?? `${date} · You said: "${input.said ?? ""}"`;
+    case "manual": return tryUiText("workbench.memory.origin.manual", { date }) ?? `${date} · Added in settings`;
+    case "imported": return tryUiText("workbench.memory.origin.imported", { date }) ?? `${date} · Imported`;
+    case "auto":
+      return workTitle
+        ? tryUiText("workbench.memory.origin.auto-work", { rule: memoryGateRuleText(), title: workTitle, date, why: whyShort }) ?? `${memoryGateRuleText()} · Work "${workTitle}" · ${date} · Basis: ${whyShort}`
+        : tryUiText("workbench.memory.origin.auto", { rule: memoryGateRuleText(), date, why: whyShort }) ?? `${memoryGateRuleText()} · ${date} · Basis: ${whyShort}`;
+    case "accepted":
+      return workTitle
+        ? tryUiText("workbench.memory.origin.accepted-work", { title: workTitle, date, why: whyShort }) ?? `Approved suggestion · Work "${workTitle}" · ${date} · Basis: ${whyShort}`
+        : tryUiText("workbench.memory.origin.accepted", { date, why: whyShort }) ?? `Approved suggestion · ${date} · Basis: ${whyShort}`;
+    case "plugin":
+      return tryUiText("workbench.memory.origin.plugin", { plugin: caller.plugin_id ?? "?", date }) ?? `Saved by plugin "${caller.plugin_id ?? "?"}" · ${date}`;
+  }
+}
+
+export function candidateView(record: MemoryCandidateRecord): MemoryCandidate {
+  const { actor_id: _actor, owner: _owner, formal_expires_at: _formalExpiry, source_refs: _sourceRefs, ...view } = record;
+  return view;
+}
+
+export function changeView(record: MemoryChangeRecord): MemoryChange {
+  const { actor_id: _actor, owner: _owner, undo: _undo, operation_id: _operation, applied_version: _version, ...view } = record;
+  return view;
+}
+
+/** Restore's canonical snapshot stays in Prologue Memory; history joins SDK revision contents with ledger attribution. */
+export function revisionView(sdkRev: { version: number; text: string; origin: string; meta: AgentMemoryMeta; created_at_ms: number; updated_at_ms: number }, ledgerRev?: MemoryRevision): MemoryRevisionView {
+  const expiry = sdkRev.meta.expires_at_ms;
+  return {
+    version: sdkRev.version,
+    text: sdkRev.text,
+    kind: (sdkRev.meta.kind ?? "fact") as MemoryFormalKind,
+    applies: fromAppliesWhen(sdkRev.meta.applies_when),
+    change: ledgerRev?.change ?? (sdkRev.version <= 1 ? "created" : "edited"),
+    by: ledgerRev?.by ?? "unknown",
+    at: ledgerRev?.at ?? new Date(sdkRev.updated_at_ms || sdkRev.created_at_ms || 0).toISOString(),
+    classification: sdkRev.meta.classification ?? null,
+    expires_at: expiry === undefined || !Number.isFinite(new Date(expiry).getTime()) ? null : new Date(expiry).toISOString(),
+    snapshot_available: completeRevisionSnapshot(sdkRev),
+  };
+}
+
+/** A recent-reference summary. The Run remains the owner of every individual model call. */
+export function memoryUses(receipt: AgentMemoryUseReceipt): MemoryUseRecord[] {
+  const consumer = MEMORY_CONSUMERS.find(value => value === receipt.consumer);
+  if (!consumer) throw new Error("Invalid consumer on memory usage receipt");
+  const uses: MemoryUseRecord[] = [];
+  for (const context of receipt.contexts) {
+    if (context.status === "prepared") continue;
+    for (const reference of context.references) uses.push({
+      memory_id: reference.memory_id, memory_version: reference.version, receipt_id: reference.receipt_id,
+      at: receipt.started_at, time_basis: "run-start", consumer,
+      title: (receipt.usage?.title ?? tryUiText("workbench.memory.usage.model-run") ?? "Model run").slice(0, 160), work_id: receipt.usage?.work_id ?? null,
+      source: "run-context", run: receipt.run, evidence_call_id: context.call_id, state: context.status,
+    });
+  }
+  return uses;
+}
+
+/* ---- Export package reading ---- */
+
+function normalizeImportState(raw: unknown, position: number): MemoryExportPackage["entries"][number]["state"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(key => key !== "disabled"))
+    throw memoryErrors.invalid("Invalid memory import state", { key: "workbench.memory.error.import-state", args: { position } });
+  const mark = (raw as { disabled?: unknown }).disabled;
+  if (mark === undefined) return {};
+  if (!isRecord(mark) || Object.keys(mark).some(key => key !== "reason" && key !== "at"))
+    throw memoryErrors.invalid("Invalid memory import state", { key: "workbench.memory.error.import-state", args: { position } });
+  const record = mark as { reason?: unknown; at?: unknown };
+  if (!isMemoryDisabledReason(record.reason))
+    throw memoryErrors.invalid("Unknown memory disable reason", { key: "workbench.memory.error.import-disable-reason", args: { position } });
+  const markAt = record.at ?? null;
+  if (markAt !== null && !isIsoTimestamp(markAt))
+    throw memoryErrors.invalid("Invalid memory state timestamp", { key: "workbench.memory.error.import-state", args: { position } });
+  return { disabled: { reason: record.reason, at: markAt } };
+}
+
+/** A package is read whole before anything is written: one malformed entry and the whole import is refused. */
+export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
+  if (!pack || typeof pack !== "object") throw memoryErrors.invalid("Invalid memory package format", { key: "workbench.settings-memory.file-not-memory-package" });
+  const value = pack as Partial<MemoryExportPackage>;
+  if (value.format !== "molis.memory") throw memoryErrors.invalid("Invalid memory package format", { key: "workbench.settings-memory.file-not-memory-package" });
+  if (value.version !== MEMORY_PACKAGE_VERSION) throw memoryErrors.invalid("Unsupported memory package version", { key: "workbench.memory.error.import-version", args: { version: String(value.version) } });
+  if (!Array.isArray(value.entries)) throw memoryErrors.invalid("Memory package has no entries array", { key: "workbench.memory.error.import-entries" });
+  return value.entries.map((item, index) => {
+    const position = index + 1;
+    if (!item || typeof item !== "object") throw memoryErrors.invalid("Invalid memory package entry", { key: "workbench.memory.error.import-entry", args: { position } });
+    if (typeof item.text !== "string" || !item.text.trim()) throw memoryErrors.invalid("Invalid memory import text", { key: "workbench.memory.error.import-text", args: { position } });
+    if (!MEMORY_FORMAL_KINDS.includes(item.kind)) throw memoryErrors.invalid("Unknown memory import kind", { key: "workbench.memory.error.import-kind", args: { position } });
+    if (typeof item.origin !== "string") throw memoryErrors.invalid("Missing memory import origin", { key: "workbench.memory.error.import-origin", args: { position } });
+    if (item.applies !== undefined) {
+      if (typeof item.applies !== "object" || item.applies === null || Array.isArray(item.applies)
+        || Object.keys(item.applies).some(key => key !== "plugin_ids" && key.endsWith("_ids")))
+        throw memoryErrors.invalid("Invalid memory applicability", { key: "workbench.memory.error.import-applies", args: { position } });
+      if (item.applies.objects !== undefined && (!Array.isArray(item.applies.objects)
+        || item.applies.objects.some(obj => !obj || typeof obj !== "object" || Array.isArray(obj)
+          || typeof obj.plugin_id !== "string" || !obj.plugin_id.trim()
+          || typeof obj.kind !== "string" || !obj.kind.trim()
+          || typeof obj.id !== "string" || !obj.id.trim())))
+        throw memoryErrors.invalid("Invalid memory applicability", { key: "workbench.memory.error.import-applies", args: { position } });
+    }
+    if (item.expires_at !== null && item.expires_at !== undefined && !isIsoTimestamp(item.expires_at))
+      throw memoryErrors.invalid("Invalid memory import expiry", { key: "workbench.memory.error.import-expiry", args: { position } });
+    const classification = item.classification;
+    if (!classification || typeof classification !== "object" || Array.isArray(classification)
+      || !Array.isArray(classification.scenes) || !classification.scenes.length || !classification.scenes.every(scene => typeof scene === "string" && scene.trim())
+      || typeof classification.lifecycle !== "string" || !classification.lifecycle.trim())
+      throw memoryErrors.invalid("Missing memory import classification", { key: "workbench.memory.error.import-classification", args: { position } });
+    if (classification.extra !== undefined && (!classification.extra || typeof classification.extra !== "object" || Array.isArray(classification.extra)
+      || Object.values(classification.extra).some(values => !Array.isArray(values) || !values.length || values.some(entry => typeof entry !== "string" || !entry.trim()))))
+      throw memoryErrors.invalid("Invalid memory classification extension", { key: "workbench.memory.error.import-classification", args: { position } });
+    const session = item.session_ref;
+    if (session !== undefined && (!session || session.kind !== "session" || typeof session.id !== "string" || !session.id.trim()
+      || !Number.isSafeInteger(session.revision) || session.revision < 1))
+      throw memoryErrors.invalid("Invalid memory session reference", { key: "workbench.memory.error.import-session", args: { position } });
+    if (item.namespace !== undefined && (typeof item.namespace !== "string" || !item.namespace.trim()))
+      throw memoryErrors.invalid("Invalid memory namespace", { key: "workbench.memory.error.import-entry", args: { position } });
+    if (item.basis !== null && !["explicit", "repeated", "inferred"].includes(item.basis))
+      throw memoryErrors.invalid("Invalid memory basis", { key: "workbench.memory.error.import-basis", args: { position } });
+    const normalizedState = item.state === undefined ? undefined : normalizeImportState(item.state, position);
+    return {
+      text: item.text.trim(), kind: item.kind, source: "imported", basis: item.basis, applies: structuredClone(item.applies ?? {}), origin: item.origin, expires_at: item.expires_at ?? null,
+      classification: structuredClone(classification), ...(session ? { session_ref: { ...session } } : {}), ...(item.namespace ? { namespace: item.namespace } : {}),
+      ...(normalizedState?.disabled ? { state: normalizedState } : {}),
+    };
+  });
+}
+
+/**
+ * Business retry identity of the normalized package; no body copy is persisted. Array order remains meaningful.
+ * Not `canonicalJsonText`: this digest is stored, and `applies` and `classification.extra` take any key, so integer-shaped keys would hash differently.
+ */
+export function packageFingerprint(entries: MemoryExportPackage["entries"]): string {
+  const encoded = JSON.stringify(entries, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+  return createHash("sha256").update(encoded).digest("hex");
+}
+
+export const pairKey = (a: string, b: string, kind: string): string => [kind, ...[a, b].sort()].join("|");

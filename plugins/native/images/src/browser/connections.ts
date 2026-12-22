@@ -1,9 +1,8 @@
-import { button, text } from "./dom.js";
-import { paintEmpty } from "./list.js";
-import { IMAGES_DIRECTORY_TOPIC } from "../refresh.js";
+import { button, parseDimensions, text, type ImageApiFormat, type ImageConnection, type ImagesPage } from "./page.js";
+import { paintEmpty } from "./history.js";
+import { IMAGES_DIRECTORY_TOPIC } from "../constants.js";
 import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { renderChoice } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ImageApiFormat, ImageConnection, ImagesPage } from "./types.js";
 
 const uiText = globalThis.t;
 const paintedConnections = new WeakMap<ImagesPage, string>();
@@ -16,8 +15,9 @@ function presetOf(page: ImagesPage, url: string, model: string, format: ImageApi
 
 /** The little frame beside a size, in its proportions. The catalogue writes both `1024x1024` and `3:2`; a value like `auto` has none. */
 const shapeOf = (size: string): string => {
-  const [width, height] = size.split(/[x:]/u).map(Number);
-  if (!width || !height) return "";
+  const dimensions = parseDimensions(size);
+  if (!dimensions) return "";
+  const [width, height] = dimensions;
   const unit = 14 / Math.max(width, height);
   return `--shape-w:${(width * unit).toFixed(1)}px;--shape-h:${(height * unit).toFixed(1)}px`;
 };

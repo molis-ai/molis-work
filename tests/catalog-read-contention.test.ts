@@ -11,7 +11,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, MolisWorkProjectCatalog, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { createWebCatalogAccess } from "../apps/local-host/dist/web-catalog-access.js";
+import { createWebCatalogAccess } from "../apps/local-host/dist/web-routing.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 test("current catalog reads under another writer without changing facts or waiting for its lock", async t => {

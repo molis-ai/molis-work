@@ -1,15 +1,14 @@
 import { workflowsCollection } from "./replication.js";
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginExecutionControl, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { workflowsManifest } from "./manifest.js";
 import { createWorkflowsActionHandlers, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
-import { createWorkflowContentPorts } from "./content-client.js";
+import { createWorkflowContentPorts, type WorkflowStepReport } from "./continuation.js";
 import { WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { workflowsUiContribution } from "./ui.js";
 import { promptBodies } from "./native-markdown.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import type { WorkflowStepReport } from "./observation.js";
 
 /**
  * Workflows as a Plugin Runtime plugin, one instance per project. Its library is the
@@ -27,17 +26,13 @@ export function createWorkflowsPlugin(): PluginDefinition {
     const database = context.services?.database, directory = context.services?.actions?.directory;
     if (!database) throw new ActionError("actions.unredeemed", "Workflows needs its plugin database", { text_key: "common.error.unavailable" });
     if (!directory) throw new ActionError("actions.unredeemed", "Workflows needs the action directory", { text_key: "common.error.unavailable" });
-    const stores: WorkflowsStores = {
-      read: run => run(new WorkflowsStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "A workflow read attempted a write", { text_key: "common.error.internal" }); } }, projectId)),
-      write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new WorkflowsStore(transaction, projectId))),
-    };
+    const stores: WorkflowsStores = createPartitionStores(database, db => new WorkflowsStore(db, projectId), { label: "A workflow" });
     const model = context.services?.model, ui = context.services?.ui;
     const ports: WorkflowsActionPorts = { ...stores, fixedVersions: context.services.fixedVersions!,
       content: caller => createWorkflowContentPorts(delegated(directory, caller)),
       actions: caller => ({ discover: () => directory.discover(), invoke: (reference, input) => directory.invoke(reference, input, controlOf(caller)),
         check: (reference, input) => directory.check(reference, input) }),
-      textModel: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.model_required", reason: "No text model service for the handoff", text_key: "common.error.model-required" },
+      textModel: () => modelAvailabilityOf(model, "No text model service for the handoff"),
       ...(ui ? { invalidate: target => ui.invalidate(target) } : {}),
       ...(context.services?.actions ? { report: stepReport(context.services.actions) } : {}),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };
@@ -74,15 +69,10 @@ function delegated(directory: PluginActionDirectory, caller: ActionExecutionCont
 
 /** The routes only translate the request to an action: the project and every operation belong to the Workflows actions. */
 function workflowsRoutes(context: PluginStartContext) {
-  const fields = (request: PluginRouteRequest): Record<string, unknown> => request.body && typeof request.body === "object" ? { ...request.body as Record<string, unknown> } : {};
+  const { route, page } = createPluginRouteBinder(context);
   const text = (value: unknown) => typeof value === "string" ? value : undefined;
   const integer = (value: unknown) => value === undefined || value === null || value === "" ? undefined : Number(value);
   const id = (request: PluginRouteRequest) => request.params.id ?? "";
-  /** A list read's page, from the query: `cursor` as given, `page_size` as a number. */
-  const page = (request: PluginRouteRequest) => ({ ...(request.query.cursor ? { cursor: request.query.cursor } : {}),
-    ...(integer(request.query.page_size) !== undefined ? { page_size: integer(request.query.page_size) } : {}) });
-  const route = <Input, Output>(definition: ActionDefinition<Input, Output>, routeId: string, input: (request: PluginRouteRequest, body: Record<string, unknown>) => Input) =>
-    bindPluginActionRoute(context, definition, request => input(request, fields(request)), routeId);
   return [
     route(workflowsActions.list, "workflows.list", request => page(request)),
     route(workflowsActions.create, "workflows.create", (_, body) => ({ ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),

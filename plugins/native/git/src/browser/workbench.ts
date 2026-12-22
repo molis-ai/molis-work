@@ -1,8 +1,20 @@
-import { escapeHtml, icon, mountPluginStage, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { escapeHtml, icon, mountPluginStage, renderStateRing, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GitFactoryHost } from "./types.js";
 
 const uiText = globalThis.t;
+
+export const required = requiredQuery(selector => `Git page: ${selector} is missing`);
+
+/** An option list from plain values, keeping the chosen one if it is still there. */
+export function setOptions(select: HTMLSelectElement, values: readonly string[], keep?: string): void {
+  select.replaceChildren(...values.map((value) => {
+    const option = document.createElement("option");
+    option.value = value; option.textContent = value;
+    return option;
+  }));
+  if (keep && values.includes(keep)) select.value = keep;
+}
 
 interface ButtonOptions { kind?: "ghost" | "secondary" | "primary"; glyph?: PluginIconName; small?: boolean; hidden?: boolean; extra?: string }
 /** A button whose words change keeps them in its own span. */
@@ -98,12 +110,14 @@ function detail(): string {
 /** Preserve the host's frame root and its authority. Only Git's own markup goes inside it. */
 export function renderGitStage(host: GitFactoryHost): void {
   const manage = escapeHtml(host.route("/settings/workspaces"));
-  mountPluginStage(host.root, { dataset: "git-page", label: uiText.text("git.directory.name"),
+  mountPluginStage(host.root, {
+    dataset: "git-page", label: uiText.text("git.directory.name"),
     body: `${list(manage)}${detail()}
       <div class="mw-popover git-pop" role="dialog" aria-label="${uiText("git.branch.title")}" data-git-branches hidden>
         <input class="mw-input" data-git-branch-name aria-label="${uiText("git.branch.find")}" placeholder="${uiText("git.branch.find")}" autocomplete="off" spellcheck="false"><div data-git-branch-list></div></div>
       <div class="mw-popover git-pop git-hop" role="dialog" aria-label="${uiText("git.pager.files")}" data-git-files hidden></div>
       <p class="mw-sr-only" data-git-heard role="status"></p>
       <div class="git-quiet" data-git-quiet><div class="mw-empty"><span class="mw-empty__mark" data-git-quiet-mark hidden>${icon("folder")}</span><strong data-git-status role="status" tabindex="-1"></strong><p data-git-quiet-help></p>
-        <a class="mw-btn mw-btn--secondary" href="${manage}" data-git-quiet-folder hidden>${uiText("git.stage.manage")}</a></div></div>` });
+        <a class="mw-btn mw-btn--secondary" href="${manage}" data-git-quiet-folder hidden>${uiText("git.stage.manage")}</a></div></div>`,
+  });
 }

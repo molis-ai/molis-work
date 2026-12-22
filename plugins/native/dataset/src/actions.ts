@@ -2,18 +2,82 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pageFields } from "./pagination.js";
-import { bindDirectoryListHandler, callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { listArg, t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, subjectContextPage, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionAvailabilityForCaller, actionAvailabilityReason, modelReadsAction, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionAvailabilityReason, modelReadsAction, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, searchText, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type DeepReadonly, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, datasetContent } from "./contract.js";
-import { columnFields, createInput, id, rowFields, text, updateInput, version } from "./action-schema.js";
-import { fixedDatasetContent, fixedDatasetCsv, readFixedDataset, toCsv, type DatasetStores } from "./store.js";
-import { createDatasetSearchHandlers, datasetSearchActions } from "./search.js";
+import { datasetErrors, fixedDatasetContent, fixedDatasetCsv, pageFields, readFixedDataset, toCsv, type DatasetStore, type DatasetStores } from "./store.js";
 import { datasetDisplayTitle } from "./display-title.js";
-import { datasetErrors } from "./error.js";
+
+const text = { type: "string" } as const, id = { ...text, minLength: 1, pattern: "\\S" } as const, version = { type: "integer", minimum: 1 } as const;
+const columnFields = { id: text, name: text, type: { enum: ["text", "number", "date"] } } as const;
+const rowFields = { id: text, cells: { type: "object", additionalProperties: text } } as const;
+
+/** One cell the person changed since the page read the table: a save keeps every other cell of that row as stored. */
+const editedCell = object({ row_id: id, column_id: id });
+export type DatasetEditedCell = InferActionInput<typeof editedCell>;
+
+const createInput = object({ title: text }, []);
+export type DatasetCreate = InferActionInput<typeof createInput>;
+const updateInput = object({
+  id,
+  /** The table version the page or tool read; columns and rows saved with it keep what was added or changed after it. */
+  read_version: version,
+  /** The columns and rows the person added or changed since that read; without it, every sent one that differs counts. */
+  edited: array(text),
+  /** The cells the person changed since that read: of a row another writer also changed, only these are the person's. */
+  edited_cells: array(editedCell),
+  title: text, description: text,
+  columns: array(object(columnFields, [])),
+  rows: array(object(rowFields, [])),
+}, ["id"]);
+export type DatasetUpdate = DeepReadonly<InferActionInput<typeof updateInput>>;
+
+const searchKinds = [{ kind: "dataset", title: "Table", surface: DATASET_PLUGIN_ID, glyph: "database" }];
+const fileKinds = [{ kind: "dataset", title: "Table", surface: DATASET_PLUGIN_ID }];
+const searchEntriesAction = defineSearchEntriesAction("dataset.search.entries", searchKinds, "tables", ["dataset:read"]);
+const subjectReaderAction = defineSubjectContextAction("dataset.subject.read", "dataset", "table", ["dataset:read"]);
+const datasetSearchActions = {
+  // Its own refresh policy marks a source that announces its changes: the index trusts a listed revision until told otherwise.
+  entries: { ...searchEntriesAction, action: { ...searchEntriesAction.action, search_source: { kinds: searchKinds, refresh: {} } } },
+  subject: { ...subjectReaderAction, action: { ...subjectReaderAction.action, execution: { cost: "none" as const } } },
+  /** The side panel's file tab (specs/archive/side-panel): each table as the CSV it would export to. */
+  files: defineFileEntriesAction("dataset.files.entries", fileKinds, "Tables", ["dataset:read"]),
+  fileContent: defineFileContentAction("dataset.files.content", fileKinds, "Table", ["dataset:read"]),
+};
+
+function datasetSearchContent(dataset: DatasetRecord): string {
+  const columns = [...dataset.columns].sort((a, b) => a.order - b.order);
+  const rows = dataset.rows.map(row => columns.map(column => row.cells[column.id] ?? "").filter(Boolean).join(" | ")).filter(Boolean);
+  const columnNames = columns.map(column => column.name);
+  const columnsLine = columnNames.length
+    ? (tryUiText("dataset.search.columns", { columns: listArg(columnNames) }) ?? `Columns: ${columnNames.join(", ")}`)
+    : "";
+  return [dataset.description, columnsLine, ...rows].filter(Boolean).join("\n");
+}
+
+function createDatasetSearchHandlers(withStore: <T>(run: (store: DatasetStore) => T) => T): ActionHandlerBinding[] {
+  return [
+    bindSearchEntriesHandler(datasetSearchActions.entries, () => withStore(store => store.list().map(dataset => ({
+      subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: datasetDisplayTitle(dataset), summary: searchText(dataset.description, 400),
+      updated_at: dataset.updated_at, content: "context" as const, open: { surface: DATASET_PLUGIN_ID, id: dataset.id } })))),
+    bindFileEntriesHandler(datasetSearchActions.files, () => withStore(store => store.list().map(dataset => ({
+      subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: `${datasetDisplayTitle(dataset)}.csv`, folder: [],
+      media_type: "text/csv", size: null, updated_at: dataset.updated_at, open: { surface: DATASET_PLUGIN_ID, id: dataset.id } })))),
+    bindActionHandler(datasetSearchActions.fileContent, ({ subject }) => withStore(store => {
+      let dataset: DatasetRecord;
+      try { dataset = store.get(subject.id); }
+      catch { throw datasetErrors.not_found("Dataset file could not be read", { key: "dataset.error.not-found" }); }
+      return fileContentOf({ subject, revision: String(dataset.version), title: `${datasetDisplayTitle(dataset)}.csv`, media_type: "text/csv", text: fixedDatasetCsv(fixedDatasetContent(dataset)) });
+    })),
+    bindActionHandler(datasetSearchActions.subject, (input, caller) => withStore(store => {
+      const dataset = store.get(input.subject_id);
+      return subjectContextPage({ subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: datasetDisplayTitle(dataset), content: datasetSearchContent(dataset), open: { surface: DATASET_PLUGIN_ID, id: dataset.id } }, input, caller);
+    })),
+  ];
+}
 
 const stampFields = { added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 } } as const;
 const storedColumn = { ...columnFields, order: { type: "integer" } } as const;

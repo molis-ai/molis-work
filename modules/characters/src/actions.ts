@@ -4,8 +4,35 @@ import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/plat
 import { defineActionUsagesAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { characterRoleActions, type CharacterRecord } from "@molis-ai/molis-work-contracts/modules/characters";
-import { createInput, executionInput, id, importFileInput, importInput, launchInput, runsInput, sourceFileInput, stateInput, text, updateInput } from "./action-schema.js";
-import type { CharacterNativeRun } from "./runs.js";
+import type { CharacterNativeRun } from "./open.js";
+
+const text = { type: "string" } as const;
+const id = { type: "string", minLength: 1, maxLength: 200 } as const;
+const exact = object({ capability_id: id, provider_id: id });
+const fields = { title: { type: "string", pattern: "\\S" }, instructions: text, host_tools: { anyOf: [{ type: "array", items: text }, { type: "null" }] },
+  action_tools: { anyOf: [{ type: "array", items: exact }, { type: "null" }] },
+  skills: { type: "array", items: object({ source: object({ kind: { const: "plugin" }, plugin_id: id }), skill_id: id }) } } as const;
+const required = ["title", "instructions", "host_tools"] as const;
+
+const createInput = object(fields, required);
+export type CharacterCreateInput = InferActionInput<typeof createInput>;
+const updateInput = object({ id, ...fields }, ["id", ...required]);
+export type CharacterUpdateInput = InferActionInput<typeof updateInput>;
+const stateInput = object({ id, state: { enum: ["active", "disabled", "tombstoned"] } });
+export type CharacterStateInput = InferActionInput<typeof stateInput>;
+const importFileInput = object({ candidate_id: id, skill_id: text, path: text });
+export type CharacterImportFileInput = InferActionInput<typeof importFileInput>;
+const importInput = object({ candidate_id: id, selection: object({ rule_paths: { type: "array", items: text }, skill_ids: { type: "array", items: text } }),
+  existing: object({ character_id: id }) }, ["candidate_id", "selection"]);
+export type CharacterImportInput = InferActionInput<typeof importInput>;
+const sourceFileInput = object({ id, skill_id: text, path: text });
+export type CharacterSourceFileInput = InferActionInput<typeof sourceFileInput>;
+const runsInput = object({ id });
+export type CharacterRunsInput = InferActionInput<typeof runsInput>;
+const executionInput = object({ character_id: id });
+export type CharacterExecutionInput = InferActionInput<typeof executionInput>;
+const launchInput = object({ character_id: id, workspace_id: text, task: text, request_id: text });
+export type CharacterLaunchInput = InferActionInput<typeof launchInput>;
 
 /** Local files and processes on this computer: imports read Agent configuration folders, launch starts a native Agent. */
 const LOCAL: readonly ActionAudience[] = ["user"];
@@ -20,7 +47,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
     title, description, audiences, ...(audiences.includes("plugin") ? {} : { plugin: false as const }), permissions, subject_kinds: ["character"], input_schema: input, output_schema: output,
   });
 
-/** Owner-bound: originals and members belong to the person who wrote them; the Host's provider redeems each action (action-bindings.ts). */
+/** Owner-bound: originals and members belong to the person who wrote them; the Host's provider redeems each action (action-handlers.ts). */
 export const charactersActions = {
   /** The roles (role-service-design §3), defined in the contracts where the Assistant, Coding and plugins find them. */
   pluginTemplates: characterRoleActions.pluginTemplates,

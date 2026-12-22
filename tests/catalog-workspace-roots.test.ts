@@ -6,7 +6,7 @@ import { join, sep } from "node:path";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { catalogWorkspaceRoots } from "../apps/local-host/dist/catalog-workspace-roots.js";
+import { catalogWorkspaceRoots } from "../apps/local-host/dist/catalog-lookup.js";
 
 // The permission service takes a folder as a root only when it is already its own real path, in the disk's letter case (`C-03`). A
 // project's own output folder is listed the way the catalog writes it, however the Home was spelled when it was opened.

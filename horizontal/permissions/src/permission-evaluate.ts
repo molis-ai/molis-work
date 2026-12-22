@@ -288,7 +288,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const homeGrant = scopeKey !== HOME_SCOPE_KEY && (
     THIS_COMPUTER_CAPABILITIES.has(capability)
     || capability.startsWith("plugin:dir:")
-    || capability.startsWith(capabilities.service(""))
+    || capability.startsWith(SERVICE_PREFIX)
   )
     ? grants.find(HOME_SCOPE_KEY, subjectKey, capability)
     : {};

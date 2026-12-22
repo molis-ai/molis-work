@@ -1,14 +1,18 @@
 import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { reviewText } from "../review-presentation.js";
+import { reviewText } from "../review-decisions.js";
+import type { HostSurfaceActReceipt } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 
 type DescribeDriver = {
   describeNode?(node: string): Promise<string>;
   focusedField?(): Promise<{ readonly label: string; readonly sensitive: boolean }>;
 } | undefined;
+
 type ReviewWord = AgentReviewWords[number];
+
 export interface SurfaceReviewDetail { readonly words: AgentReviewWords; readonly reviewable: boolean; readonly focus?: string }
 
 const detail = (...words: ReviewWord[]): SurfaceReviewDetail => ({ words, reviewable: true });
+
 const unreadable = (...words: ReviewWord[]): SurfaceReviewDetail => ({ words, reviewable: false });
 
 async function typedText(driver: DescribeDriver, typed: string | undefined): Promise<SurfaceReviewDetail> {
@@ -28,6 +32,7 @@ function pointerVerb(button?: string, clicks = 1): ReviewWord {
 }
 
 const IRREVERSIBLE_TAIL = /\. IRREVERSIBLE(?: \(([\s\S]*)\))?: this cannot be undone$/u;
+
 const SIGNED_NUM = "[-+\\d.e]+";
 
 function irreversibleWarning(reason: string): AgentReviewWords {
@@ -71,6 +76,7 @@ async function browserPointer(driver: DescribeDriver, summary: string, uiProposa
 }
 
 const followedBy = (key: Parameters<typeof reviewText>[0], original: string) => detail(reviewText(key), " ", original);
+
 function waitDetail(summary: string) {
   const original = summary.replace(/^wait /u, ""), ms = /^(.*)ms$/u.exec(original);
   return ms ? detail(reviewText("workbench.assistant-review.surface.wait-ms", { ms: ms[1]! })) : followedBy("workbench.assistant-review.surface.wait", original);
@@ -159,4 +165,13 @@ const ACTION_KEYS: Readonly<Record<"browser" | "desktop", Readonly<Record<string
 export function surfaceActionWords(action: string, surface: "desktop" | "browser"): AgentReviewWords {
   const key = Object.hasOwn(ACTION_KEYS[surface], action) ? ACTION_KEYS[surface][action] : undefined;
   return [key ? reviewText(key) : action];
+}
+
+/**
+ * The one picture for this desktop step, when the tree was not enough.
+ * A complete tree returns nothing, so the model is not sent a picture on every step.
+ */
+export function deliverDesktopAct(receipt: HostSurfaceActReceipt | void): { readonly image: Uint8Array } | void {
+  if (!receipt?.model_image) return;
+  return { image: receipt.model_image };
 }

@@ -1,27 +1,25 @@
 import { readFileSync } from "node:fs";
-import { studio } from "./board-skin.js";
-import { catalogBoardSay, catalogInlinePageText } from "./board-text.js";
-import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
+import { CATALOG_FRAME_SCROLL, catalogBoardSay, catalogInlinePageText, studio } from "./board-text.js";
 import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, PLATFORM_AREA_STYLES, renderInlinePageText, renderLanguageHead, NO_FAVICON_LINK, renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderPersonalMenuItems, createWorkbenchSettingsNavigation, type PluginDirectory, hostSurfaceDirectory, railEntries, clientPluginDirectory, appearanceHead, type WorkbenchAppearance } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARRIVAL_MOTION_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite, renderToggleGroup, SUBTASK_CONVERSATION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderPrimitiveCatalog, type CatalogChapterId, type CatalogHostSections, type CatalogOptions, type CatalogPage, type CatalogPluginIcon, type CatalogSay } from "@molis-ai/molis-work-design-board";
-import { FOUNDATION_SPECIMEN_STYLES, renderFoundationSection } from "./foundation-specimens.js";
-import { CONDITIONS_SECTION_SCRIPT, CONDITIONS_SECTION_STYLES, renderConditionsSection } from "./condition-specimens.js";
-import { ASSISTANT_SECTION_STYLES, renderAssistantBoardSection } from "./assistant-board-specimens.js";
-import { PLUGIN_ROWS_SECTION_STYLES, renderPluginRowsSection } from "./board-plugin-rows.js";
-import { renderServiceConnectionSection, SERVICE_CONNECTION_SECTION_SCRIPT, SERVICE_CONNECTION_SECTION_STYLES } from "./service-connection-specimens.js";
-import { RETURN_TRIP_SECTION_STYLES, renderReturnTripSection } from "./return-trip-specimens.js";
-import { SETTINGS_ROWS_SECTION_STYLES, renderSettingsRowsSection } from "./settings-row-specimens.js";
-import { CONNECTION_NEED_SECTION_STYLES, renderConnectionNeedSection } from "./connection-need-specimens.js";
-import { PACKAGE_INSTALL_SECTION_STYLES, renderPackageInstallSection } from "./package-install-specimens.js";
-import { COLLAB_SECTION_SCRIPT, COLLAB_SECTION_STYLES, renderCollabSection } from "./collab-specimens.js";
+import {
+  ENVIRONMENT_SECTION_SCRIPT, ENVIRONMENT_SECTION_STYLES, FOUNDATION_SPECIMEN_STYLES, ON_DEMAND_HELP_SPECIMEN_STYLES,
+  RETURN_TRIP_SECTION_STYLES, SETTINGS_ROWS_SECTION_STYLES, renderFoundationSection, renderOnDemandHelpSection,
+  renderReturnTripSection, renderSettingsRowsSection,
+} from "./foundation-specimens.js";
+import { CONDITIONS_SECTION_SCRIPT, CONDITIONS_SECTION_STYLES, PLUGIN_ROWS_SECTION_STYLES, renderConditionsSection, renderPluginRowsSection } from "./condition-frame.js";
+import { ASSISTANT_SECTION_STYLES, renderAssistantBoardSection } from "./assistant-board-frame.js";
+import {
+  CONNECTION_NEED_SECTION_STYLES, PACKAGE_INSTALL_SECTION_STYLES, SERVICE_CONNECTION_SECTION_SCRIPT, SERVICE_CONNECTION_SECTION_STYLES,
+  renderConnectionNeedSection, renderPackageInstallSection, renderServiceConnectionSection,
+} from "./service-connection-specimens.js";
+import {
+  COLLAB_SECTION_SCRIPT, COLLAB_SECTION_STYLES, REVIEW_DECK_SECTION_STYLES, SESSION_SOURCE_SECTION_STYLES, SUBTASK_SPECIMEN_STYLES,
+  renderCollabSection, renderReviewDeckSection, renderSessionSourceSection, renderSubtaskConversationSection,
+} from "./collab-specimens.js";
 import { renderWorkLineSection, WORK_LINE_SECTION_STYLES } from "./work-line-page.js";
-import { renderSessionSourceSection, SESSION_SOURCE_SECTION_STYLES } from "./session-source-specimens.js";
-import { renderReviewDeckSection, REVIEW_DECK_SECTION_STYLES } from "./review-deck-specimens.js";
-import { renderSubtaskConversationSection, SUBTASK_SPECIMEN_STYLES } from "./subtask-conversation-specimen.js";
-import { ON_DEMAND_HELP_SPECIMEN_STYLES, renderOnDemandHelpSection } from "./on-demand-help-specimens.js";
-import { ENVIRONMENT_SECTION_SCRIPT, ENVIRONMENT_SECTION_STYLES } from "./environment-specimens.js";
 import type { PlatformSurfaceId } from "@molis-ai/molis-work-ui-host";
 
 /**

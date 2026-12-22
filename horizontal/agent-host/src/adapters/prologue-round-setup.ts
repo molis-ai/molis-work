@@ -1,37 +1,138 @@
-import { prepareToolClauses } from "./prologue-tool-clauses.js";
-import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { BOARD_FOCUS, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote } from "../coordination-prompts.js";
-import { boardFocus, boardFocusText } from "./prologue-board-focus.js";
-import { conversationBoardPort } from "./prologue-board-view.js";
-import { goalOf } from "./prologue-goals.js";
-import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
-import { ROLE_POINTER } from "../run-prompts.js";
-import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
-import { addMaterialBytes } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
-import { randomUUID } from "node:crypto";
-import type { ExactRef, ResolveCheck, Runtime } from "@prologue/sdk";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import type { SelectPrompt, Sent } from "../model-dispatch.js";
+import type { ModelRequestObserved, ExactRef, ResolveCheck, Runtime } from "@prologue/sdk";
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+import { type OwnedPrompt, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { TOOL_PROMPTS, WAIT_FILE, WAIT_QUERY, ACTION_EFFECTS, FIXED_SUGGEST, GATEWAY_GUIDES, GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
+import { STEP_PROGRESS_TOOL, worksInFolder } from "../tool-catalog.js";
+import { SYMBOL_TOOL_PREFIX } from "./prologue-symbol-tools.js";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
+import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-model-switch.js";
+import { BOARD_FOCUS, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
+import { boardFocus, boardFocusText } from "./prologue-plan-progress.js";
+import { conversationBoardPort, goalOf } from "./prologue-board-view.js";
+import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
+import { addMaterialBytes } from "./prologue-frozen.js";
+import { randomUUID } from "node:crypto";
+import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 import { SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
-import { afterWriteResolver } from "./prologue-write-checks.js";
-import { mcpConnectionId } from "./prologue-mcp.js";
-import { createPrologueWriteCheckers } from "./prologue-write-checkers.js";
+import { afterWriteResolver, createPrologueWriteCheckers } from "./prologue-write-checks.js";
+import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { placeOf, type PlanPlace } from "./prologue-confirmed-plan.js";
-import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-role-materials.js";
-import { DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE } from "../surface-prompts.js";
 import { emptySurfaceAttachment, type SurfaceAttachment } from "./prologue-surfaces.js";
 import type { PrologueStartInput } from "./prologue.js";
-import { prologueToolName, stageInstructions, stageTextResource, type DispatchGuards } from "./prologue-node-kit.js";
+import { prologueToolName, stageInstructions, stageTextResource, type DispatchGuards, type RoundState } from "./prologue-node-kit.js";
 import { latestPlan, type SessionIndex } from "./prologue-session-index.js";
-import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
-import { worksInFolder } from "../tool-catalog.js";
-import type { RunDeps, Session, ChildRole } from "./prologue-run-deps.js";
+import type { RunDeps, Session, ChildRole } from "./prologue-node-port.js";
+
+/** Fixed tools have an immutable name. Discovered capabilities share a tool and instead have
+ * an exact branch declaration. Both tables are local to the offering SDK session. */
+export type ActionLabels = ReadonlyMap<string, OwnedPrompt>;
+
+const capabilities = new Set<string>([GATEWAY_TOOLS.read, GATEWAY_TOOLS.change, GATEWAY_TOOLS.direct, GATEWAY_TOOLS.suggest]);
+
+type Guide = Readonly<Record<string, OwnedPrompt>> & { readonly description: OwnedPrompt };
+
+const guides = new Map<string, Guide>([
+  ...Object.entries(GATEWAY_GUIDES),
+  [STEP_PROGRESS_TOOL, { description: TOOL_PROMPTS.progress, step_id: TOOL_PROMPTS.progressStep, basis: TOOL_PROMPTS.progressBasis }],
+  [SUBMIT_RESULT_TOOL, { description: TOOL_PROMPTS.submitResult }],
+  [ROUND_TEXT_READER, { description: TOOL_PROMPTS.readText }],
+  [READ_ROLE_PROMPT, { description: TOOL_PROMPTS.readRole }],
+]);
+
+// The SDK owns board-wait itself. The Host contributes only these two parameter schemas.
+const checks = new Map<string, Guide>([
+  [ACTION_QUERY_CHECKER.id, WAIT_QUERY],
+  [FILE_PRESENT_CHECKER.id, WAIT_FILE],
+]);
+
+// Provider-facing function names cannot contain the symbol tools' dot. The SDK preserves the
+// scoped suffix and maps it back on invocation. Never count a roster entry without the suffix text.
+const symbolWirePrefix = SYMBOL_TOOL_PREFIX.replaceAll(".", "_");
+
+const guideFor = (name: string) => name.startsWith(SUGGEST_TOOL_PREFIX) ? FIXED_SUGGEST : guides.get(name);
+
+/** This is the authorized roster before the SDK decides which schemas to defer. */
+export function prepareToolClauses(names: readonly string[], select: SelectPrompt | undefined, fixed?: ActionLabels) {
+  if (!select) return;
+  try {
+    if (names.some(name => capabilities.has(name))) {
+      for (const part of Object.values(ACTION_EFFECTS)) select(part, undefined, "tool");
+    }
+    for (const name of names) {
+      if (name === "board-wait") {
+        for (const check of checks.values()) for (const part of Object.values(check)) select(part, undefined, "tool");
+      }
+      if (name.startsWith(SYMBOL_TOOL_PREFIX)) select(TOOL_PROMPTS.symbolPage, undefined, "tool");
+      const effect = fixed?.get(name);
+      if (effect) select(effect, undefined, "tool");
+      const guide = guideFor(name);
+      if (guide) for (const part of Object.values(guide)) select(part, undefined, "tool");
+    }
+  } catch (error) {
+    // A failure of this Host registration check precedes SDK acceptance of this run.
+    throw error instanceof Error ? markDispatchRefusal(error) : error;
+  }
+}
+
+type Schema = { title?: string; description?: string; properties?: Record<string, Schema>; anyOf?: Schema[]; items?: Schema };
+
+type Declaration = { name?: string; description?: string; input_schema?: Schema; parameters?: Schema };
+
+/** Only SDK tool declarations. A mention in a user message, a material or a tool result is not a grant or a use. */
+function toolClauses(request: ModelRequestObserved, effects?: ActionLabels): OwnedPrompt[] {
+  if (request.protocol !== "anthropic-compatible" && request.protocol !== "openai-compatible") return [];
+  const envelope = JSON.parse(new TextDecoder().decode(request.body)) as { tools?: (Declaration & { function?: Declaration })[] };
+  const clauses: OwnedPrompt[] = [];
+  for (const entry of envelope.tools ?? []) {
+    const { name, description, input_schema, parameters } = entry.function ?? entry;
+    if (!name || !description) continue;
+    if (name === "find-tools") {
+      // The SDK exposes deferred names only in its bounded roster. Check exact protocol keys for
+      // attribution, never infer intent or permission from the descriptions or from message text.
+      for (const row of description.split("\n")) {
+        const end = row.indexOf(": ");
+        if (!row.startsWith("- ") || end <= 2) continue;
+        const key = row.slice(2, end);
+        const part = guideFor(key)?.description ?? effects?.get(key);
+        if (part) clauses.push(part);
+      }
+      continue;
+    }
+    if (name.startsWith(symbolWirePrefix) && description.endsWith(TOOL_PROMPTS.symbolPage.body)) clauses.push(TOOL_PROMPTS.symbolPage);
+    if (name === "board-wait") {
+      const params = (input_schema ?? parameters)?.properties?.on?.items?.properties?.params;
+      for (const branch of params?.anyOf ?? []) {
+        const check = branch.title && checks.get(branch.title);
+        if (!check) continue;
+        for (const [key, part] of Object.entries(check)) {
+          const field = key === "description" ? branch : branch.properties?.[key] ?? branch.properties?.status?.properties?.[key];
+          // The SDK prefixes the root description with this checker's protocol key.
+          const text = field?.description;
+          if (key === "description" ? text?.endsWith(part.body) : text === part.body) clauses.push(part);
+        }
+      }
+    }
+    const effect = effects?.get(name);
+    if (effect) clauses.push(effect);
+    if (effects?.size && capabilities.has(name)) {
+      const branches = (input_schema ?? parameters)?.properties?.input?.anyOf;
+      for (const branch of branches ?? []) {
+        const label = branch.description && effects.get(branch.description);
+        if (label) clauses.push(label);
+      }
+    }
+    const guide = guideFor(name);
+    if (guide && description === guide.description.body) clauses.push(...Object.values(guide));
+  }
+  return clauses;
+}
 
 /** What a round is put together from before it starts: its checks, its materials and board, its side panel, and its Character with its tools. */
 
@@ -261,4 +362,124 @@ export async function roundCharacter(deps: RunDeps, input: PrologueStartInput, i
     ...(input.memory ? { memoryPolicy: { recall: true, write: false } } : {}),
   });
   return { character, runTools, pinnedMemory, delivery, tail };
+}
+
+/** How long a round's working resources stay readable after the round ends: someone may open a large output right then. */
+export const ROUND_RESOURCE_WINDOW_MS = 10 * 60 * 1000;
+
+export interface RoundResourceExpiry {
+  /** The round is over: what it published for its own work gets the retention window, and one collection follows it. */
+  expire(refs: readonly ExactRef<"resource">[]): Promise<void>;
+  close(): void;
+}
+
+/**
+ * A round publishes some resources only for its own work: a tool output too large to send whole, which the model pages
+ * through while the round runs. They live in memory, nobody reads them once the round is over, and the runtime never
+ * returns them by itself. When the round ends each gets a retention window, and once the window has passed one
+ * collection returns them to the pool. Resources someone still holds a lease on stay. Stored resources (command
+ * receipts, reviews) are not touched here: conversations and reviews read them later.
+ *
+ * There is no standing timer: one exists only while some window is still open.
+ */
+export function createRoundResourceExpiry(runtime: Pick<Runtime, "resources" | "collectResources" | "readClock">): RoundResourceExpiry {
+  let latest = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  let retried = false;
+  const arm = (delayMs: number) => {
+    timer = setTimeout(collect, Math.max(0, delayMs));
+    timer.unref?.();
+  };
+  const collect = () => {
+    timer = undefined;
+    void (async () => {
+      const failed = await runtime.collectResources().then(
+        () => false,
+        () => true,
+      );
+      if (closed || timer) return;
+      // A collection that fails leaves the windows set and gets one more try a window later. If that one fails too,
+      // nothing is armed until the next round ends (its expire arms again), so a broken store never keeps a timer going.
+      if (failed) {
+        if (!retried) {
+          retried = true;
+          arm(ROUND_RESOURCE_WINDOW_MS);
+        }
+        return;
+      }
+      retried = false;
+      const now = (await runtime.readClock()).wallTimeMs;
+      if (latest > now) arm(latest - now);
+    })().catch(() => undefined);
+  };
+  return {
+    async expire(refs) {
+      if (closed || refs.length === 0) return;
+      const now = (await runtime.readClock()).wallTimeMs;
+      const at = now + ROUND_RESOURCE_WINDOW_MS;
+      for (const ref of refs) {
+        // One already returned, or never published because the pool was full, has nothing left to return.
+        try {
+          runtime.resources.expireAt(ref, at);
+        } catch {
+          continue;
+        }
+      }
+      latest = Math.max(latest, at);
+      retried = false;
+      if (!timer) arm(at - now);
+    },
+    close() {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
+
+/**
+ * The transport proves a POST was sent. The SDK later identifies its exact run and the tools it exposed.
+ * Either can arrive first on cancellation. While a run has no children its base use can be recorded promptly.
+ * When a child shares the parent's authority only the exact run may release its pending pages.
+ */
+export function modelReceipts(state: Pick<RoundState, "modelRequests">, session: string, parent?: Sent,
+  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, onIdle?: (runId: string) => void, cleanupSignal?: AbortSignal) {
+  const lastTools = new WeakMap<Sent, string>();
+  return (callId: string, idle: () => boolean) => {
+    const branched = Boolean(children?.size);
+    if (!parent && !branched && !onIdle) return;
+    if (cleanupSignal?.aborted) return;
+    let written = false, deliver: (() => void) | undefined;
+    const drop = () => {
+      state.modelRequests.delete(match);
+      cleanupSignal?.removeEventListener("abort", drop);
+    };
+    const match = (request: ModelRequestObserved) => {
+      if (request.callId !== callId) return;
+      drop();
+      // Host 5 serializes only SDK error fields. Attribute a watchdog cancellation by the exact settled call.
+      if (request.sessionId === session && idle()) onIdle?.(request.runId);
+      if (request.status === "not-dispatched") return;
+      const sent = request.sessionId === session ? parent : children?.get(request.runId);
+      if (!sent) return;
+      const { toolsHash } = request;
+      // Transient SDK bytes are never kept here. The last fingerprint avoids re-reading unchanged schemas.
+      const clauses = toolsHash && lastTools.get(sent) === toolsHash ? [] : toolClauses(request, labels?.get(request.sessionId));
+      deliver = () => {
+        if (branched) sent();
+        if (clauses.length) sent(undefined, clauses);
+        if (toolsHash) lastTools.set(sent, toolsHash);
+      };
+      if (written) deliver();
+    };
+    state.modelRequests.add(match);
+    // Fallback cleanup when a round ends without the SDK emitting a matching ModelRequestObserved (P2-10).
+    cleanupSignal?.addEventListener("abort", drop, { once: true });
+    return () => {
+      written = true;
+      if (!branched) parent?.();
+      deliver?.();
+    };
+  };
 }

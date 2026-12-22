@@ -1,17 +1,63 @@
-import { deleteReminderInput, fields, id, pageFields, pageInput, recoverOperationInput, rescheduleReminderInput, subject, taskInput, text,
-  type DeleteReminderInput, type RecoverScheduledOperationInput, type RescheduleScheduleReminderInput, type SchedulePageRequest, type ScheduleTaskInput } from "./action-schema.js";
-import { objectSchema as object, createActionDefinition, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  deleteReminderInput, fields, id, pageFields, pageInput, recoverOperationInput, rescheduleReminderInput, subject, taskInput, text,
+  type DeleteReminderInput, type RecoverScheduledOperationInput, type RescheduleScheduleReminderInput, type SchedulePageRequest, type ScheduleTaskInput,
+} from "./action-schema.js";
+import { bindSearchEntriesHandler, createActionDefinition, objectSchema as object, subjectContextPage, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import {
+  ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText,
+  type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type BoundActionClient,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { parseClockTime } from "./calendar.js";
-import { missingTimeZone, scheduleErrors, scheduleFailure } from "./error.js";
-import type { ScheduleConversationTaskView, ScheduleTaskFields, ScheduleTaskSubject } from "./tasks.js";
-import type { ScheduleJobView } from "./reminder-management.js";
-import type { ScheduledOperationView } from "./operation-management.js";
-import { SCHEDULED_OPERATION_NOTES } from "./operation-notes.js";
-import { createScheduleSearchHandlers, scheduleSearchActions } from "./search.js";
-import { compareKeys, cursorKey, finishPage, pageSize } from "./pagination.js";
-import { taskPageKey } from "./tasks.js";
+import {
+  assertProjectScope, compareKeys, cursorKey, finishPage, pageSize, parseClockTime, parseDueAt,
+  SCHEDULE_PLUGIN_ID, SCHEDULED_OPERATION_NOTES, scheduleErrors, scheduleFailure,
+} from "./shared.js";
+import {
+  bindScheduleConversationJob, createScheduleConversationTask, deleteScheduleConversationTask, getScheduleConversationTask,
+  listScheduleConversationTasks, openScheduleConversationTask, pageScheduleConversationTasks, taskPageKey,
+  toScheduleConversationTaskView, updateScheduleConversationTask,
+  type ScheduleConversationTaskRecord, type ScheduleConversationTaskView, type ScheduleTaskDatabase,
+  type ScheduleTaskFields, type ScheduleTaskSubject,
+} from "./tasks.js";
+import type { ScheduleJobView, ScheduleReminderManagement } from "./reminders.js";
+import { setScheduledOperationEnabled, type ScheduledOperationManagement, type ScheduledOperationView } from "./operations.js";
+import { isScheduleConversationJob, ownedScheduleJobs, pauseOrResumeConversationTask, registerConversationJob, type ScheduleJobPort } from "./wakeup.js";
+
+const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "scheduled task", ["schedule:read"]);
+
+/** Schedule's part in the system search: the person's conversation tasks, their instructions and what each run reported. */
+export const scheduleSearchActions = {
+  entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "定时任务", surface: SCHEDULE_PLUGIN_ID, glyph: "workflow" }], "scheduled tasks", ["schedule:read"]),
+  subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
+};
+const revisionOf = (task: ScheduleConversationTaskView) => searchRevisionOf([task.updated_at, String(task.turns.length), task.turns.at(-1)?.turn_id ?? ""]);
+// A reader asked "when does it run" answers from the task itself: its clock and whether it is on come first.
+const whenOf = (task: ScheduleConversationTaskView) => {
+  const timing = task.repeat === "none" ? "单次 " + task.run_at : "每天 " + task.clock_label;
+  return timing + " 运行" + (task.enabled ? "" : "（已停用）");
+};
+const contentOf = (task: ScheduleConversationTaskView) => [whenOf(task), task.instructions, ...task.turns.map(turn => turn.text)].filter(Boolean).join("\n\n");
+
+/** `task` reads one task by id: the search index reads every task's content in turn, and must not read the whole list for each. */
+function createScheduleSearchHandlers(projectId: string, { tasks, task: taskOf }: {
+  tasks(): readonly ScheduleConversationTaskView[];
+  task(taskId: string): ScheduleConversationTaskView | null;
+}): ActionHandlerBinding[] {
+  const scoped = (caller: Parameters<typeof assertProjectScope>[0]) =>
+    assertProjectScope(caller, projectId, "Schedule request targets a different project");
+  return [
+    bindSearchEntriesHandler(scheduleSearchActions.entries, caller => { scoped(caller); return tasks().map(task => ({
+      subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, summary: searchText(`${whenOf(task)} ${task.instructions}`, 600),
+      updated_at: task.updated_at, content: "context" as const, open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } })); }),
+    bindActionHandler(scheduleSearchActions.subject, (input, caller) => {
+      scoped(caller);
+      const task = taskOf(input.subject_id);
+      if (!task) throw scheduleErrors.task_not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
+      return subjectContextPage({ subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, content: contentOf(task),
+        open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } }, input, caller);
+    }),
+  ];
+}
 
 const nullableText = { type: ["string", "null"] };
 const turn = object({ turn_id: id, task_id: id, kind: { enum: ["user", "assistant", "system", "awaiting-input", "awaiting-review"] }, text, important: { type: "boolean" }, why: text, created_at: text,
@@ -136,14 +182,7 @@ export interface ScheduleActionPorts {
 
 /** A one-off task's time, checked as a reminder's is: an instant with its time zone, not past, within a year. */
 function oneOffAt(value: string | undefined, now: number): Date {
-  const raw = value?.trim() ?? "";
-  const at = Date.parse(raw);
-  if (!raw || !Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(raw)) {
-    throw missingTimeZone("task_invalid");
-  }
-  if (at <= now) throw scheduleErrors.task_invalid("One-time task is not in the future", { key: "schedule.error.reschedule-past" });
-  if (at > now + 366 * 86_400_000) throw scheduleErrors.task_invalid("One-time task is more than a year away", { key: "schedule.error.reschedule-far" });
-  return new Date(at);
+  return parseDueAt(value, now, "task_invalid", "One-time task", 0);
 }
 
 /** Alarms in the scheduler's order (those on first, then by their next time), then by id. */
@@ -176,9 +215,8 @@ function listPage(ports: ScheduleActionPorts, request: SchedulePageRequest): Sch
 
 export type ScheduleActionWrite = <T>(caller: ActionExecutionContext, operation: () => T) => Promise<T>;
 export function createScheduleActionHandlers(projectId: string, ports: ScheduleActionPorts, write?: ScheduleActionWrite): ActionHandlerBinding[] {
-  const project = (caller: ActionCallContext) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Schedule request targets a different project", { text_key: "common.error.forbidden" });
-  };
+  const project = (caller: Parameters<typeof assertProjectScope>[0]) =>
+    assertProjectScope(caller, projectId, "Schedule request targets a different project");
   const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>) =>
     bindActionHandler(definition, async (input, caller) => {
       // The scheduler service's refusals leave Schedule as Schedule's own declared failures.
@@ -245,4 +283,162 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
     }),
     ...createScheduleSearchHandlers(projectId, { tasks: () => ports.listTasks(), task: id => ports.getTask(id) }),
   ];
+}
+
+/** The task owner: the project database holds the tasks, the scheduler service their wakeups. */
+export function createScheduleActionPorts(options: {
+  db: ScheduleTaskDatabase;
+  schedule: ScheduleJobPort;
+  reminders?: ScheduleReminderManagement;
+  operations?: ScheduledOperationManagement;
+  readiness?: ScheduleActionPorts["readiness"];
+  now?: () => Date;
+}): ScheduleActionPorts {
+  const now = options.now ?? (() => new Date());
+  const viewOf = (task: ScheduleConversationTaskRecord): ScheduleConversationTaskView => {
+    const job = task.job_id ? options.schedule.get(task.job_id) : null;
+    return toScheduleConversationTaskView(task, job?.next_due_at ?? null);
+  };
+  const asView = (taskId: string): ScheduleConversationTaskView => {
+    const task = getScheduleConversationTask(options.db, taskId);
+    if (!task) throw scheduleErrors.task_not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
+    return viewOf(task);
+  };
+  return {
+    listJobs: () => ownedScheduleJobs(options.schedule.list()).map(job => options.reminders?.view(job) ?? job),
+    setEnabled: (jobId, enabled) => {
+      const job = options.schedule.get(jobId);
+      if (job && isScheduleConversationJob(job)) {
+        throw scheduleErrors.task_invalid("A conversation task cannot be toggled as a job", { key: "schedule.error.conversation-task-switch" });
+      }
+      if (job && enabled) options.reminders?.assertCanEnable(job);
+      const operation = setScheduledOperationEnabled(options.db, options.schedule, jobId, enabled);
+      if (operation) return operation;
+      return options.schedule.setEnabled(jobId, enabled);
+    },
+    rescheduleReminder: input => {
+      if (!options.reminders) throw scheduleErrors.task_invalid("Reminder rescheduling is unavailable", { key: "common.error.invalid" });
+      return options.reminders.reschedule(input);
+    },
+    deleteReminder: input => {
+      if (!options.reminders) throw scheduleErrors.task_invalid("Reminder deletion is unavailable", { key: "common.error.invalid" });
+      return options.reminders.remove(input);
+    },
+    listOperations: () => options.operations?.list() ?? [],
+    recoverOperation: input => {
+      if (!options.operations) throw scheduleErrors.task_invalid("Scheduled operation recovery is unavailable", { key: "common.error.invalid" });
+      return options.operations.recover(input);
+    },
+    listTasks: subject => listScheduleConversationTasks(options.db, subject).map(viewOf),
+    pageTasks: (after, limit) => pageScheduleConversationTasks(options.db, after, limit).map(viewOf),
+    getTask: taskId => {
+      const task = getScheduleConversationTask(options.db, taskId);
+      return task ? viewOf(task) : null;
+    },
+    ...(options.readiness ? { readiness: options.readiness } : {}),
+    createTask(input) {
+      const created = createScheduleConversationTask(options.db, input, now);
+      const job = registerConversationJob(options.schedule, created, now());
+      bindScheduleConversationJob(options.db, created.task_id, job.job_id, now);
+      return asView(created.task_id);
+    },
+    updateTask(taskId, input) {
+      options.db.transaction(() => {
+        const task = updateScheduleConversationTask(options.db, taskId, input, now);
+        if (task.enabled) {
+          const job = registerConversationJob(options.schedule, task, now(), { preserveRunning: true });
+          bindScheduleConversationJob(options.db, task.task_id, job.job_id, now);
+        }
+      }).immediate();
+      return asView(taskId);
+    },
+    deleteTask(taskId) {
+      options.db.transaction(() => {
+        const task = getScheduleConversationTask(options.db, taskId);
+        if (!task) throw scheduleErrors.task_not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
+        deleteScheduleConversationTask(options.db, taskId);
+        if (task.job_id && options.schedule.get(task.job_id)) options.schedule.cancel(task.job_id);
+      }).immediate();
+    },
+    setTaskEnabled: (taskId, enabled) => {
+      pauseOrResumeConversationTask(options.db, options.schedule, taskId, enabled, now);
+      return asView(taskId);
+    },
+    openTask: (taskId) => {
+      openScheduleConversationTask(options.db, taskId, now);
+      return asView(taskId);
+    },
+  };
+}
+
+export type SchedulePluginHttpMethod = "GET" | "POST";
+
+export interface SchedulePluginRouteRequest {
+  readonly method: SchedulePluginHttpMethod;
+  readonly pathname: string;
+  readonly query: URLSearchParams;
+  readonly body: Readonly<Record<string, unknown>>;
+}
+
+export interface SchedulePluginRouteResponse {
+  readonly status: number;
+  readonly body?: unknown;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+export interface SchedulePluginRouteContext {
+  readonly params: Readonly<Record<string, string>>;
+  readonly request: SchedulePluginRouteRequest;
+}
+
+export type SchedulePluginRouteHandler = (
+  context: SchedulePluginRouteContext,
+) => SchedulePluginRouteResponse | Promise<SchedulePluginRouteResponse>;
+
+export interface ScheduleRouteHandlerPorts {
+  readonly actions: BoundActionClient;
+}
+
+/** HTTP adapts presentation and form parameters; validation and business work belong to actions. */
+export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts): Record<string, SchedulePluginRouteHandler> {
+  const run = async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, status = 200): Promise<SchedulePluginRouteResponse> =>
+    ({ status, body: await options.actions.invoke(definition, input) });
+  const task = (body: Readonly<Record<string, unknown>>): ScheduleTaskInput => ({
+    title: typeof body.title === "string" ? body.title : "",
+    instructions: typeof body.instructions === "string" ? body.instructions : "",
+    time: typeof body.time === "string" ? body.time : "",
+    notify_important: body.notify_important !== false,
+  });
+  const enabled = (body: Readonly<Record<string, unknown>>) => typeof body.enabled === "boolean" ? body.enabled : null;
+  return {
+    "schedule.list": () => run(scheduleActions.list, {}),
+    "schedule.readiness": () => run(scheduleActions.readiness, {}),
+    "schedule.job.enabled": ({ params, request }) => {
+      const value = enabled(request.body);
+      if (value === null) throw scheduleErrors.job_invalid("Missing enabled flag", { key: "schedule.error.enabled-missing" });
+      if (!params.job_id) throw scheduleErrors.job_not_found("Missing scheduled job ID", { key: "schedule.error.task-missing" });
+      return run(scheduleActions.setJobEnabled, { job_id: params.job_id, enabled: value });
+    },
+    "schedule.reminder.reschedule": ({ params, request }) => run(scheduleActions.rescheduleReminder, {
+      job_id: params.job_id ?? "", at: typeof request.body.at === "string" ? request.body.at : "",
+    }),
+    "schedule.reminder.delete": ({ params }) => run(scheduleActions.deleteReminder, { job_id: params.job_id ?? "" }),
+    "schedule.operation.recover": ({ params, request }) => run(scheduleActions.recoverOperation, {
+      operation_id: params.operation_id ?? "", decision: request.body.decision,
+      ...typeof request.body.occurrence_due_at === "string" ? { occurrence_due_at: request.body.occurrence_due_at } : {},
+    }),
+    "schedule.task.create": ({ request }) => run(scheduleActions.createTask, task(request.body), 201),
+    "schedule.task.update": ({ params, request }) => run(scheduleActions.updateTask, { ...task(request.body), task_id: params.task_id ?? "" }),
+    "schedule.task.delete": ({ params }) => run(scheduleActions.deleteTask, { task_id: params.task_id ?? "" }),
+    "schedule.task.enabled": ({ params, request }) => {
+      const value = enabled(request.body);
+      if (value === null) throw scheduleErrors.task_invalid("Missing enabled flag", { key: "schedule.error.enabled-missing" });
+      if (!params.task_id) throw scheduleErrors.task_not_found("Missing scheduled task ID", { key: "schedule.error.task-missing" });
+      return run(scheduleActions.setTaskEnabled, { task_id: params.task_id, enabled: value });
+    },
+    "schedule.task.open": ({ params }) => {
+      if (!params.task_id) throw scheduleErrors.task_not_found("Missing scheduled task ID", { key: "schedule.error.task-missing" });
+      return run(scheduleActions.openTask, { task_id: params.task_id });
+    },
+  };
 }

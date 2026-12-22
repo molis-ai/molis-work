@@ -15,7 +15,8 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | File | Purpose |
 | --- | --- |
 | [src/web-host.ts](src/web-host.ts) | Desktop web Host assembly |
-| [src/project-catalog.ts](src/project-catalog.ts) | Project catalog assembly |
+| [src/host-adapters.ts](src/host-adapters.ts) | Project catalog, `MolisWorkServer`, and uninstall service adapters |
+| [src/server.ts](src/server.ts) | Composable headless server command and lifecycle (`runServer`, folded from `apps/server`) |
 
 To see how it is assembled, read the existing caller [apps/desktop/launchers/web/server.ts](../../apps/desktop/launchers/web/server.ts).
 
@@ -29,7 +30,7 @@ Desktop start-up, native command dispatch and Shelf background requests first ve
 
 ## Product start-up and packaging
 
-`launchers/` holds the final product start-up assembly for CLI, MCP and Web. It uses the dependencies of the root product manifest, and the root `tsconfig.json` compiles it into the original `dist/cli`, `dist/mcp` and `dist/web`. The protocol implementation stays in the CLI/MCP Apps, and the business assembly stays in Local Host.
+`launchers/` holds the final product start-up assembly for CLI, MCP and Web. It uses the dependencies of the root product manifest, and the root `tsconfig.json` compiles it into the original `dist/cli`, `dist/mcp` and `dist/web`. The CLI protocol lives in Local Host (`apps/local-host/src/cli-protocol.ts`), the headless server command lives in `src/server.ts`, the MCP protocol stays in `apps/mcp`, and the business assembly stays in Local Host.
 
 The normal answers and exit codes of the CLI are owned by the original command dispatcher. An unexpected refusal outside the entry only writes to the existing Host security log and exits with 1. When Web receives SIGINT/SIGTERM, it starts closing only once. It first stops accepting connections and closes idle ones, gives the existing owner one event-loop turn to finish its streams, and then ends the remaining active HTTP connections and the sockets this service registered (including upgraded WebSockets). It exits with 0 only after HTTP/Host cleanup and the actual close callbacks of those sockets are done. If a close is refused, or is still not done within the graceful shutdown budget (13 seconds in `web_service.rs`'s `HOST_GRACEFUL_SHUTDOWN_BUDGET`, `>= 12s`), it writes a security diagnostic and exits with 1, and does not claim the remaining cleanup is done. For the matching regression through the real build entry see [desktop-entry-failures.test.ts](../../tests/desktop-entry-failures.test.ts), which includes real SSE, an authenticated PTY, unfinished requests and a comparison with a real hang.
 

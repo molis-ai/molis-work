@@ -12,7 +12,7 @@ import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDE
 import { workspaceFileSubjectId, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { MATERIAL_ORIGIN_NOTES, type MaterialOriginQuery, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { MATERIAL_RECENT_USES_SCHEMA_SQL, MaterialRecentUses } from "../apps/local-host/dist/material-recent.js";
+import { MATERIAL_RECENT_USES_SCHEMA_SQL, MaterialRecentUses } from "../apps/local-host/dist/material-origins.js";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
 import { checkWorkspaceFile, projectWorkspaceActionProvider, readMaterialOrigins, type MaterialOriginPorts } from "@molis-ai/molis-work-app-local-host";

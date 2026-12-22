@@ -5,7 +5,8 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { createPptActionHandlers, PPT_ACTION_PERMISSIONS, PPT_DATABASE, PPT_PLUGIN_ID, pptActions, pptManifest, PptStore, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createPptActionHandlers, PPT_ACTION_PERMISSIONS, PPT_DATABASE, PPT_PLUGIN_ID, pptActions, pptManifest, PptStore } from "@molis-ai/molis-work-plugin-ppt";
 import { PPT_ARTIFACT_TYPE_ID, PPT_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-ppt/contract";
 
 const deck = { title: "", description: "  原文\n", color_primary: "#123ABC", color_background: "#FFFFFF", color_text: "#292a2e",
@@ -24,7 +25,7 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
   const notices: unknown[] = [];
   const action = pptActions.artifactContinue;
   const service = new ActionService();
-  const handlers = createPptActionHandlers({ ...ownPptStores(run => run(store)),
+  const handlers = createPptActionHandlers({ ...ownPartitionStores(run => run(store)),
     ui: { invalidate(target) { notices.push(target); } },
     fixed: { readJson, latest: () => new Map(), fix: async () => assert.fail("a copy never pins") } });
   service.registerProvider({ provider: { provider_id: PPT_PLUGIN_ID, title: "PPT", kind: "plugin", project_id: "project" },
@@ -90,7 +91,7 @@ test("PPT promote keeps empty title in fixed version when deck is untitled", asy
   let fixedTitle: string | undefined;
   const service = new ActionService();
   const handlers = createPptActionHandlers({
-    ...ownPptStores(run => run(store)),
+    ...ownPartitionStores(run => run(store)),
     ui: { invalidate() {} },
     fixed: {
       readJson: async () => assert.fail("promote does not read"),

@@ -1,13 +1,12 @@
-import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
-import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_SCHEMA, OPEN_TARGET_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, defineErrorCodes,
-  type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection,
-  type WorkEventWindow } from "../platform/actions.js";
-import { REVIEW_REFERENCE_SCHEMA, type ReviewReference } from "../platform/reviews.js";
-import type { StateRingState } from "../platform/ui-state-rings.js";
-import { defineSubjectContextAction } from "../platform/action-subjects.js";
-import { definePlacementRelationAction } from "../platform/placement.js";
-import { WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemNextStep } from "../platform/work-items.js";
+import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_SCHEMA, OPEN_TARGET_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, defineErrorCodes, type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "../platform/actions.js";
+import { REVIEW_REFERENCE_SCHEMA, type ReviewReference, definePlacementRelationAction } from "../platform/placement-review-types.js";
+import type { StateRingState } from "../platform/ui-core-types.js";
+import { defineSubjectContextAction } from "../platform/action-presentation.js";
+import { WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemNextStep } from "../platform/work-schedule-types.js";
+
+export { WORK_LINE_UNDER_WAY_STATES, placedWorkLineEvent, rankWorkLineEvents, workLineTasksBySubject } from "./work-line.js";
 
 /**
  * The mainline service (specs/work-line §5–§6, `horizontal/mainline`): system actions that read, for one project, what its
@@ -144,7 +143,7 @@ export interface TaskPlaceResult { task: ActionSubject; serves: ActionSubject[];
 export interface ObjectOpenRequest { subject: ActionSubject }
 export interface ObjectOpenResult { subject: ActionSubject; title: string; target: OpenTarget | null }
 
-export const mainlineErrors = defineErrorCodes("mainline", {
+export const mainlineErrors = /* @__PURE__ */ defineErrorCodes("mainline", {
   /** The provider a row came from no longer answers this caller. */
   source_changed: "conflict",
   /** The task is gone, or no longer offers the command as it was shown. */
@@ -444,5 +443,3 @@ export const mainlineItemActions = {
   holdsCreate: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "create", "mainline.holds.create", { ...holds,
     title: "Create an item and add the object", description: "Create a lightweight mainline item and link the object immediately without moving or copying it. Check readability as the caller. Unreadable objects and exceeding the item limit are refused." }),
 };
-
-export { WORK_LINE_UNDER_WAY_STATES, placedWorkLineEvent, rankWorkLineEvents, workLineTasksBySubject } from "./work-line.js";

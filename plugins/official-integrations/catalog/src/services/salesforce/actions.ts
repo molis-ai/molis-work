@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { accessFailures, cursor, str } from "../action-helpers.js";
+import { accessFailures, cursor, idReceiptSchema as receipt, str } from "../action-helpers.js";
 
 const name = { ...str, pattern: "^[A-Za-z][A-Za-z0-9_]*$" };
 const id = { ...str, pattern: "^[A-Za-z0-9]{15}([A-Za-z0-9]{3})?$" };
@@ -38,7 +38,6 @@ const read = serviceAction("salesforce.record.read", {
 // A single CRM record in an sObject collection keeps the approved destination and fields in the JSON body.
 const attributes = { ...objectSchema({ type: { type: "string", enum: ["Account", "Contact", "Lead", "Opportunity", "Case", "Task"] } }),
   additionalProperties: false };
-const receipt = objectSchema({ id: str });
 const result = objectSchema({ success: { type: "boolean" }, errors: arraySchema(objectSchema({ statusCode: str })) });
 const results = { ...arraySchema(result), minItems: 1, maxItems: 1 } as const;
 // The collection endpoint can reject an individual record even with HTTP 200.

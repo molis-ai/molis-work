@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
-import { createSessions } from "../apps/workbench/src/browser/onboarding/sessions.js";
+import { createSessions } from "../apps/workbench/src/browser/onboarding/selection.js";
 import { Page, Selection } from "../apps/workbench/src/browser/onboarding/state.js";
 
 test("the onboarding permit button sends only the person's choice and rereads the project scope", async () => {

@@ -13,19 +13,18 @@ import {
   type ArtifactFileImport, type ArtifactImportResult, type KeptOriginal, type SubjectArtifactEmbed,
 } from "@molis-ai/molis-work-module-artifacts";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
-import { artifactProducerSources, artifactContinuers, continuerReadsFile, type ArtifactTypeDeclaration } from "./artifact-type-registry.js";
+import { artifactProducerSources, artifactContinuers, continuerReadsFile, importedDocumentWarnings, type ArtifactTypeDeclaration, type ReadArtifactDisplay } from "./artifact-type-registry.js";
 import { renderFilePreviewHtml } from "@molis-ai/molis-work-design-system";
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile, isImportedDocumentVersion, type ArtifactReference, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionProgressEvent, ArtifactCompareResult, ArtifactContinueResult, ArtifactReferrersResult, FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalWebActionClient } from "./local-web-actions.js";
 import { currentLocale } from "./web-locale.js";
-import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
-import { stageArtifact } from "./stage-artifacts.js";
+import { stageArtifact } from "./side-files-http.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { documentImports, readArtifactImportBody } from "./artifact-document-import.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
-import { answerPluginRouteStream } from "./plugin-route-stream.js";
+import { answerPluginRouteStream } from "./plugin-route-operations.js";
 import { artifactHandoffExecutors } from "./assistant/assistant-executor.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { PLACEMENT_PROVIDER_ID, placementActions as placementContract } from "@molis-ai/molis-work-contracts/services/placement";

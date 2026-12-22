@@ -7,8 +7,8 @@ import '@molis-ai/molis-work-app-local-host';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {ensureStorageSpace, homeSqlitePath, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {teamPageDraft, recoverPageDrafts} from '../apps/local-host/dist/team-page-drafts.js';
-import {pendingTeamDrafts} from '../apps/local-host/dist/team-recovery-drafts.js';
-import {insertedText} from '../apps/local-host/dist/team-draft-text.js';
+import {pendingTeamDrafts} from '../apps/local-host/dist/team-spaces.js';
+import {insertedText} from '../apps/local-host/dist/team-page-drafts.js';
 
 test('T2 page drafts CAS within the authorized installation, recover only authored text, and disappear on submission',t=>{
   const home=mkdtempSync(join(tmpdir(),'team-page-drafts-'));

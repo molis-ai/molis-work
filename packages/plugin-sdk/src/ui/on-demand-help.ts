@@ -1,11 +1,11 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type UiHelpDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
-import { renderButton, type MwButtonOptions } from "./button.js";
+import { renderButton, type MwButtonOptions } from "./state-ring.js";
 import { cx, escapeHtml, renderAttrs, type AttrValue } from "./html.js";
-import { icon, type PluginIconName } from "./icon.js";
-import { tryOwnedTextRef } from "./text-ref.js";
-import { pluginTextOwner, type TextOwner } from "./text-owner.js";
+import { icon, type PluginIconName } from "./state-ring.js";
+import { tryOwnedTextRef } from "./text-lookup.js";
+import { pluginTextOwner, type TextOwner } from "./text-lookup.js";
 
 const HELP_ID = /^[a-z][a-z0-9_-]*$/u;
 

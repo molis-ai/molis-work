@@ -1,30 +1,13 @@
 import { bindListboxSelection, escapeHtml, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { clearResultSelection, type Place, type ShowOptions } from "./result-selection.js";
-import { resetEditors } from "./form-drafts.js";
 import { changeGroups, changeId, sideOf } from "../changes.js";
-import { open, stageFiles } from "./diff.js";
-import { openConflict } from "./conflicts.js";
-import { openHistory, drawRecent } from "./history.js";
-import { paintPager } from "./pager.js";
-import { openPullRequest } from "./pull-request.js";
-import { active, begin, reading, request, showPage, showReviews } from "./page.js";
-import type { GitPage } from "./page.js";
-import { loadSource, sayFailure, tell } from "./source.js";
+import { resetEditors } from "./form-drafts.js";
+import { drawRecent, openHistory } from "./history.js";
+import { active, begin, bindPopover, changeOf, clearResultSelection, openKey, reading, request, sayFailure, showPage, showReviews, tell, type GitPage, type Place, type Popover, type ShowOptions } from "./page.js";
 import type { ListItem, StateAnswer, View } from "./types.js";
 
 const uiText = globalThis.t;
 
-/** How a file changed, drawn as one sign and said as one word. Git's letter for the side the row is on. */
-export function changeOf(item: ListItem): { letter: string; sign: string; said: string } {
-  const code = item.code ?? "", letter = item.kind === "conflicts" ? "!" : code === "??" ? "A" : (item.kind === "staged" ? code[0] : code[1]) || "M";
-  switch (letter) {
-    case "!": return { letter, sign: "!", said: uiText.text("git.change.conflict") };
-    case "A": case "C": return { letter: "A", sign: "+", said: uiText.text("git.change.added") };
-    case "D": return { letter, sign: "−", said: uiText.text("git.change.deleted") };
-    case "R": return { letter, sign: "→", said: uiText.text("git.change.renamed") };
-    default: return { letter: "M", sign: "•", said: uiText.text("git.change.edited") };
-  }
-}
+// --- Change list ---
 
 const drawn = new WeakMap<HTMLElement, string>();
 function drawRow(row: HTMLElement, item: ListItem, waits: boolean): void {
@@ -73,7 +56,6 @@ export function paint(page: GitPage): void {
   const clean = view.phase === "ready" && !page.changeRows.length;
   page.q("[data-git-clean]").hidden = !clean;
   page.q("[data-git-list]").hidden = clean;
-  // A merge that changed nothing is still there to finish.
   page.home.toggleAttribute("data-empty", clean && !page.summary?.merging);
   if (clean) drawRecent(page);
 }
@@ -86,19 +68,16 @@ export function paintPicks(page: GitPage): void {
   const say = (button: HTMLElement, text: string, picked: boolean) => { button.querySelector("span")!.textContent = text; button.classList.toggle("is-picked", picked); };
   say(unstage, staged.size ? uiText.text("git.list.unstage-picked", { count: staged.size }) : uiText.text("git.list.unstage-all"), staged.size > 0);
   say(stage, changes.size ? uiText.text("git.list.stage-picked", { count: changes.size }) : uiText.text("git.list.stage-all"), changes.size > 0);
-  // What a merge has already settled stays staged until the merge is committed or given up.
   unstage.hidden = merging;
   unstage.disabled = stage.disabled = held;
 }
 
-/** The row an id names, if the list has it. */
 export const rowOf = (page: GitPage, key: string): ListItem | undefined => page.changeRows.find(item => changeId(item.path, sideOf(item.kind)) === key);
 
 export async function openRowItem(page: GitPage, item: ListItem, options: ShowOptions = {}): Promise<void> {
-  // What was said about the last operation is read by then.
   if (!options.quiet && !page.waiting) tell(page, "");
-  if (item.kind === "conflicts") await openConflict(page, item.path.join("/"), options);
-  else await open(page, item.path, sideOf(item.kind), options);
+  if (item.kind === "conflicts") await page.hooks.openConflict(item.path.join("/"), options);
+  else await page.hooks.openDiff(item.path, sideOf(item.kind), options);
 }
 
 /** The rest of a file's group, from the one after it: what is left to go on to once that file is dealt with. */
@@ -114,7 +93,6 @@ export function openNext(page: GitPage, following: readonly string[]): boolean {
   return item !== undefined;
 }
 
-/** The list is Git's home: what changed, and the commit under it. */
 export function home(page: GitPage): void {
   clearResultSelection(page);
   paint(page);
@@ -122,7 +100,7 @@ export function home(page: GitPage): void {
 
 export async function openPlace(page: GitPage, place: Place): Promise<void> {
   if (place.kind === "history") return openHistory(page);
-  if (place.kind === "pr") return openPullRequest(page);
+  if (place.kind === "pr") return page.hooks.openPullRequest();
   const item = place.kind === "list" ? undefined
     : rowOf(page, place.kind === "diff" ? changeId(place.path, place.side) : changeId(place.path.split("/"), "worktree"));
   if (item) await openRowItem(page, item, { quiet: true }); else home(page);
@@ -136,12 +114,10 @@ export function openDirectoryItem(page: GitPage): boolean {
   if (!row && page.changesCursor) { void moreChanges(page); return true; }
   page.directoryItem = undefined;
   if (row) void openRowItem(page, row);
-  // It has left the list: what was open when the page was last in sight comes back.
   else if (page.reopen) { const place = page.reopen; page.reopen = null; void openPlace(page, place); }
   return Boolean(row);
 }
 
-/** Files per page; a refresh asks for at least as many as are on show, so reading again never folds the list back. */
 const PAGE_SIZE = 60;
 
 function readChanges(page: GitPage, size: number, cursor: string | null) {
@@ -150,7 +126,7 @@ function readChanges(page: GitPage, size: number, cursor: string | null) {
   return request<StateAnswer>(page, "/state?" + query);
 }
 
-export async function moreChanges(page: GitPage): Promise<void> {
+async function moreChanges(page: GitPage): Promise<void> {
   const { generation: epoch, changesCursor: cursor } = page, more = page.q<HTMLButtonElement>("[data-git-changes-more]");
   if (cursor === null || more.disabled || page.refreshButton.disabled) return;
   more.disabled = true;
@@ -172,7 +148,6 @@ export async function moreChanges(page: GitPage): Promise<void> {
   }
 }
 
-/** Nothing to list: why, and the way on. The stage comes back with the next read that has a repository. */
 function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", folder = false): void {
   clearResultSelection(page, true);
   resetEditors(page);
@@ -198,7 +173,6 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     if (!active(page, epoch)) return;
     const view: View = value.view;
     if (page.workspace !== value.workspace.workspace_id) {
-      // What stands until the list is here is the word that it is being read.
       clearResultSelection(page, true);
       resetEditors(page);
       page.picks.staged.clear(); page.picks.changes.clear(); page.unshown.clear();
@@ -213,7 +187,7 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
       else quiet(page, status => molisWorkRequest.show(status, view, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) }), uiText.text("git.projection.retry"));
       return;
     }
-    if (!await loadSource(page, epoch)) return;
+    if (!await page.hooks.loadSource(epoch)) return;
     page.view = view;
     page.changeRows = [...value.items];
     page.changesCursor = value.next_cursor;
@@ -238,14 +212,12 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
   }
 }
 
-/** After a plain read: what was open stays open while it is still there. */
 function settlePlace(page: GitPage): void {
   if (page.directoryItem) return;
   const { reopen, resultSelection: selection } = page;
   page.reopen = null;
   if (reopen) { void openPlace(page, reopen); return; }
   if (selection.kind === "review") {
-    // Decided somewhere else: there is nothing left to wait for here.
     if (page.waiting) void showReviews(page).catch(() => undefined); else void openPlace(page, selection.back);
     return;
   }
@@ -272,12 +244,75 @@ export function installList(page: GitPage): void {
   lifetime.listen(conflicts, "keydown", event => { if ((event as KeyboardEvent).key === "Enter") { event.preventDefault(); openFrom(event); } });
   for (const [action, kind] of [["stage", "changes"], ["unstage", "staged"]] as const) lifetime.listen(page.q(`[data-git-all="${action}"]`), "click", () => {
     const picked = [...page.picks[kind]].map(key => rowOf(page, key)).filter(item => item !== undefined);
-    // Files that were picked and have since left the list are never read as "all of them".
     if (page.picks[kind].size && !picked.length) return;
-    void stageFiles(page, action, picked.length ? picked.map(item => item.path) : null);
+    void page.hooks.stageFiles(action, picked.length ? picked.map(item => item.path) : null);
   });
   lifetime.listen(page.q("[data-git-changes-more]"), "click", () => void moreChanges(page));
 }
 
 export const rowElement = (page: GitPage, key: string): HTMLElement | null =>
   [...page.q("[data-git-list]").querySelectorAll<HTMLElement>("[data-git-path]")].find(row => row.dataset.gitPath === key) ?? null;
+
+// --- Pager ---
+
+const pagerBoxes = new WeakMap<GitPage, Popover>();
+
+function batch(page: GitPage): { rows: ListItem[]; total: number } {
+  const counts = page.view?.counts, conflicts = page.resultSelection.kind === "conflict";
+  return {
+    rows: page.changeRows.filter(item => (item.kind === "conflicts") === conflicts),
+    total: !counts ? 0 : conflicts ? counts.conflicts : counts.staged + counts.changes,
+  };
+}
+const pagerKeyOf = (item: ListItem) => changeId(item.path, sideOf(item.kind));
+
+export function paintPager(page: GitPage): void {
+  const { rows, total } = batch(page), open = openKey(page), at = rows.findIndex(item => pagerKeyOf(item) === open), pager = page.q("[data-git-pager]");
+  pager.hidden = at < 0 || total < 2;
+  if (pager.hidden) { pagerBoxes.get(page)?.toggle(false, false); return; }
+  page.q("[data-git-position]").textContent = `${at + 1} / ${total}`;
+  page.q<HTMLButtonElement>('[data-git-step="-1"]').disabled = at === 0;
+  page.q<HTMLButtonElement>('[data-git-step="1"]').disabled = at + 1 >= total;
+  if (!page.q("[data-git-files]").hidden) drawFiles(page);
+}
+
+async function stepPager(page: GitPage, by: number): Promise<void> {
+  const open = openKey(page);
+  const beside = () => { const { rows } = batch(page), at = rows.findIndex(item => pagerKeyOf(item) === open); return at < 0 ? undefined : rows[at + by]; };
+  if (!beside() && page.changesCursor !== null) await moreChanges(page);
+  const next = openKey(page) === open ? beside() : undefined;
+  if (next) openRowItem(page, next, { quiet: true });
+}
+
+function drawFiles(page: GitPage): void {
+  const open = openKey(page), { rows, total } = batch(page), box = page.q("[data-git-files]"), choices = () => [...box.querySelectorAll<HTMLElement>("button")];
+  const held = choices().indexOf(document.activeElement as HTMLElement);
+  box.innerHTML = changeGroups.map(({ kind }) => {
+    const files = rows.filter(item => item.kind === kind);
+    return files.length ? `<h2>${kind === "conflicts" ? uiText("git.group.conflicts") : kind === "staged" ? uiText("git.group.staged") : uiText("git.group.unstaged")}</h2>${files.map(item => {
+      const key = pagerKeyOf(item), { letter, sign, said } = changeOf(item);
+      return `<button type="button" data-git-hop="${escapeHtml(key)}" title="${escapeHtml(item.label)}"${key === open ? ' aria-current="true"' : ""}><b data-change="${letter}" aria-hidden="true">${sign}</b><strong translate="no">${
+        escapeHtml(item.path.at(-1) ?? "")}</strong><small translate="no">${escapeHtml(item.path.slice(0, -1).join("/"))}</small><span class="mw-sr-only">${escapeHtml(said)}</span></button>`;
+    }).join("")}` : "";
+  }).join("") + (rows.length >= total ? "" : `<button type="button" data-git-hop-more>${uiText("git.list.more-changes")}</button>`);
+  if (held >= 0) (choices()[held] ?? choices().at(-1))?.focus({ preventScroll: true });
+}
+
+export function installPager(page: GitPage): void {
+  const { lifetime } = page, files = page.q("[data-git-files]");
+  const box = bindPopover(page, files, page.q("[data-git-position]"), "[data-git-hop], [data-git-hop-more]", () => {
+    drawFiles(page);
+    const here = files.querySelector<HTMLElement>("[aria-current]");
+    here?.scrollIntoView({ block: "nearest" });
+    here?.focus({ preventScroll: true });
+  });
+  pagerBoxes.set(page, box);
+  page.q("[data-git-pager]").querySelectorAll<HTMLElement>("[data-git-step]").forEach(button => lifetime.listen(button, "click", () => void stepPager(page, Number(button.dataset.gitStep))));
+  lifetime.listen(files, "click", event => {
+    const at = event.target as Element, row = at.closest<HTMLElement>("[data-git-hop]"), item = row && rowOf(page, row.dataset.gitHop ?? "");
+    if (at.closest("[data-git-hop-more]")) { void moreChanges(page); return; }
+    if (!item) return;
+    box.toggle(false);
+    openRowItem(page, item, { quiet: true });
+  });
+}

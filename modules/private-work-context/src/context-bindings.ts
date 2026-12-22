@@ -1,19 +1,58 @@
-import type { RuntimeContextBindingPage } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import { randomUUID } from "node:crypto";
-import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
-import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { createRuntimeContextBindingMetadata, RuntimeContextProjectReferences } from "./context-binding-references.js";
+import type { ContextAccess, ContextLedgerApi, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type {
   RuntimeContextBindingEventRecord,
+  RuntimeContextBindingPage,
   RuntimeContextBindingRecord,
 } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { bindingErrors } from "./project-binding-validation.js";
+
+// ── context-binding-references.ts ──
+
+const scope = { kind: "personal", id: "private-work-context" } as const;
+const access = (actor = "module:private-work-context"): ContextAccess => ({ actor_id: actor, scope });
+const projectTarget = (id: string): ObjectRef => ({ module: "projects", object_type: "project", id, version: null, scope, project_id: id });
+const bindingKey = (bindingId: string) => `work.binding_project:${bindingId}`;
+
+function getBindingProject(ledger: ContextLedgerApi, bindingId: string): string {
+  const edge = ledger.query.get(access(), bindingKey(bindingId));
+  if (!edge || edge.target.module !== "projects") {
+    throw bindingErrors.project_relation_missing("Work entry lacks its project relation", { key: "common.error.internal" });
+  }
+  return edge.target.id;
+}
+
+function setBindingProject(ledger: ContextLedgerApi, bindingId: string, projectId: string, actor: string, at: string): void {
+  ledger.commands.put(access(actor), {
+    key: bindingKey(bindingId),
+    type: "work.binding_project",
+    source: { module: "private-work-context", object_type: "runtime-context", id: bindingId, version: null, scope },
+    target: projectTarget(projectId),
+    cause: "work.context_bound",
+    recorded_at: at,
+  });
+}
+
+function removeBindingProject(ledger: ContextLedgerApi, bindingId: string, actor: string, at: string): void {
+  ledger.commands.remove(access(actor), bindingKey(bindingId), "work.context_unbound", at);
+}
+
+function bindingIdsForProject(ledger: ContextLedgerApi, projectId: string): string[] {
+  return ledger.query.list(access(), { type: "work.binding_project", target: projectTarget(projectId) })
+    .map((edge) => edge.source.id);
+}
+
+const pageBounds = (page: RuntimeContextBindingPage): [number, number] => [Math.min(200, Math.max(1, page.limit)), Math.max(0, page.offset)];
+
+// ── context-bindings.ts ──
 
 export interface RuntimeContextSetupRequestRecord {
   request_fingerprint: string;
   project_id: string;
 }
 
-export interface RuntimeWorkspaceDefaultRecord {
+interface RuntimeWorkspaceDefaultRecord {
   canonical_path: string;
   project_id: string;
   bound_by: string;
@@ -22,11 +61,10 @@ export interface RuntimeWorkspaceDefaultRecord {
 }
 
 export class RuntimeContextBindingRepository {
-  private readonly references: RuntimeContextProjectReferences;
   constructor(private readonly db: SqliteDatabase, private readonly options: {
     ledger: ContextLedgerApi;
     assertProject(projectId: string): void;
-  }) { this.references = new RuntimeContextProjectReferences(options.ledger); }
+  }) {}
 
   find(runtimeId: string, stableWorkContextId: string): RuntimeContextBindingRecord | null {
     const row = this.db.prepare(`
@@ -37,12 +75,12 @@ export class RuntimeContextBindingRepository {
   }
 
   list(page: RuntimeContextBindingPage): RuntimeContextBindingRecord[] {
-    const projectBindings = page.project_id === undefined ? undefined : this.references.forProject(page.project_id);
+    const projectBindings = page.project_id === undefined ? undefined : bindingIdsForProject(this.options.ledger, page.project_id);
     const rows = this.db.prepare(`
       SELECT * FROM runtime_context_bindings
       ${projectBindings === undefined ? "" : "WHERE binding_id IN (SELECT value FROM json_each(?))"}
       ORDER BY updated_at DESC, runtime_id, stable_work_context_id LIMIT ? OFFSET ?
-    `).all(...(projectBindings === undefined ? [] : [JSON.stringify(projectBindings)]), Math.min(200, Math.max(1, page.limit)), Math.max(0, page.offset)) as Array<Record<string, unknown>>;
+    `).all(...(projectBindings === undefined ? [] : [JSON.stringify(projectBindings)]), ...pageBounds(page)) as Array<Record<string, unknown>>;
     return rows.map((row) => this.map(row));
   }
 
@@ -55,14 +93,14 @@ export class RuntimeContextBindingRepository {
         bound_by, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?)
     `).run(
-      binding.binding_id,
-      binding.runtime_id,
-      binding.stable_work_context_id,
-      binding.bound_by,
-      binding.created_at,
-      binding.updated_at,
+        binding.binding_id,
+        binding.runtime_id,
+        binding.stable_work_context_id,
+        binding.bound_by,
+        binding.created_at,
+        binding.updated_at,
       );
-      this.references.set(binding.binding_id, binding.project_id, binding.bound_by, binding.updated_at);
+      setBindingProject(this.options.ledger, binding.binding_id, binding.project_id, binding.bound_by, binding.updated_at);
     }).immediate();
   }
 
@@ -74,14 +112,14 @@ export class RuntimeContextBindingRepository {
       SET bound_by = ?, updated_at = ?
       WHERE binding_id = ?
       `).run(actorId, updatedAt, bindingId);
-      if (updated.changes) this.references.set(bindingId, projectId, actorId, updatedAt);
+      if (updated.changes) setBindingProject(this.options.ledger, bindingId, projectId, actorId, updatedAt);
     }).immediate();
   }
 
   remove(bindingId: string, actorId: string, at: string): number {
     return this.db.transaction(() => {
       const count = this.db.prepare("DELETE FROM runtime_context_bindings WHERE binding_id = ?").run(bindingId).changes;
-      if (count) this.references.remove(bindingId, actorId, at);
+      if (count) removeBindingProject(this.options.ledger, bindingId, actorId, at);
       return count;
     }).immediate();
   }
@@ -91,7 +129,7 @@ export class RuntimeContextBindingRepository {
     if (filter) { where.push("runtime_id = ? AND stable_work_context_id = ?"); parameters.push(filter.runtime_id, filter.stable_work_context_id); }
     if (page.project_id !== undefined) { where.push("(project_id = ? OR previous_project_id = ?)"); parameters.push(page.project_id, page.project_id); }
     const rows = this.db.prepare(`SELECT * FROM runtime_context_binding_events ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY rowid LIMIT ? OFFSET ?`)
-      .all(...parameters, Math.min(200, Math.max(1, page.limit)), Math.max(0, page.offset));
+      .all(...parameters, ...pageBounds(page));
     return (rows as Array<Record<string, unknown>>).map(mapRuntimeContextBindingEvent);
   }
 
@@ -267,7 +305,7 @@ export class RuntimeContextBindingRepository {
 
   removeProjectFacts(projectId: string, actorId: string, at: string): number {
     return this.db.transaction(() => {
-      const deletedBindings = this.references.forProject(projectId)
+      const deletedBindings = bindingIdsForProject(this.options.ledger, projectId)
         .reduce((count, id) => count + this.remove(id, actorId, at), 0);
       this.db.prepare("DELETE FROM runtime_workspace_defaults WHERE project_id = ?").run(projectId);
       this.db.prepare("DELETE FROM runtime_context_setup_requests WHERE project_id = ?").run(projectId);
@@ -276,13 +314,17 @@ export class RuntimeContextBindingRepository {
   }
 
   private map(row: Record<string, unknown>): RuntimeContextBindingRecord {
-    return mapRuntimeContextBinding(row, this.references.get(String(row.binding_id)));
+    return mapRuntimeContextBinding(row, getBindingProject(this.options.ledger, String(row.binding_id)));
   }
 }
 
 export function createRuntimeContextBindingTables(db: SqliteDatabase): void {
-  createRuntimeContextBindingMetadata(db);
   db.exec(`
+    CREATE TABLE runtime_context_bindings (
+      binding_id TEXT PRIMARY KEY, runtime_id TEXT NOT NULL, stable_work_context_id TEXT NOT NULL,
+      bound_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+      UNIQUE(runtime_id, stable_work_context_id)
+    );
     CREATE TABLE runtime_context_binding_events (
       event_id TEXT PRIMARY KEY,
       binding_id TEXT NOT NULL,

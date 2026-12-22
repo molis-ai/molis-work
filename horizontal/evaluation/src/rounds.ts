@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import type { SQLOutputValue } from "node:sqlite";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   EVALUATION_SETS,
   type EvaluationRoundComparison,
@@ -6,24 +9,64 @@ import {
   type EvaluationRoundQuestion,
   type EvaluationRoundScope,
   type EvaluationRoundStartInput,
+  type EvaluationRoundState,
   type EvaluationRoundStop,
   type EvaluationRoundView,
   type EvaluationRunExecuteInput,
+  type EvaluationRunUsage,
   type EvaluationRunView,
   type EvaluationSampleInput,
   type EvaluationSampleView,
   type EvaluationTally,
   type EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { EvaluationBench } from "./bench.js";
-import { evaluationErrors } from "./errors.js";
-import { EvaluationRoundStore, type RoundQuestion, type StoredRound } from "./rounds-store.js";
-import type { EvaluationStore } from "./store.js";
-import { addUsage } from "./usage.js";
+import type { EvaluationBench } from "./run-executor.js";
+import { evaluationErrors } from "./schema.js";
+import { queryCursorPage, readRow, readable, rowsAs, type EvaluationStore } from "./store.js";
+import { addUsage } from "./unknown-and-funnel.js";
 
-export interface EvaluationRoundsOptions {
+/** One question of a round: which one, at which version, and the runs it has had in it. What a run cost is kept beside it, so a list needs no run. */
+interface RoundQuestion {
+  readonly sample_id: string;
+  readonly sample_version: number;
+  readonly runs: readonly { readonly run_id: string; readonly usage: EvaluationRunUsage }[];
+}
+
+/** A round as it is stored. Its counts are not: a review changes them, so they are read from the runs each time. */
+interface StoredRound extends Omit<EvaluationRoundView, "tally" | "usage" | "state" | "stopped_by"> {
+  readonly state: EvaluationRoundState;
+  readonly stopped_by?: EvaluationRoundStop;
+  readonly questions: readonly RoundQuestion[];
+}
+
+const ROUND_PAGE_SIZE = 20;
+
+const parseRound = (row: { readonly round_json: string }): StoredRound => JSON.parse(row.round_json) as StoredRound;
+
+function putRound(store: EvaluationStore, round: StoredRound): void {
+  store.use(db => {
+    db.prepare("INSERT INTO evaluation_rounds (round_id, started_at, round_json) VALUES (?, ?, ?) ON CONFLICT (round_id) DO UPDATE SET round_json = excluded.round_json")
+      .run(round.round_id, round.started_at, JSON.stringify(round));
+  });
+}
+
+function getRound(store: EvaluationStore, roundId: string): StoredRound {
+  const row = store.use(db => rowsAs<{ readonly round_json: string }>(db.prepare("SELECT round_json FROM evaluation_rounds WHERE round_id = ?").all(roundId))[0]);
+  if (!row) throw evaluationErrors.not_found("Evaluation round not found", { key: "workbench.evaluation.error.round-missing" });
+  return readRow(row, parseRound);
+}
+
+function listRounds(store: EvaluationStore, reader: string, input: { readonly cursor?: string | null; readonly page_size?: number }) {
+  return store.use(db => {
+    const page = queryCursorPage<{ readonly round_json: string; readonly started_at: string } & Record<string, SQLOutputValue>>(db, {
+      table: "evaluation_rounds", columns: "round_json, started_at", timeColumn: "started_at",
+      reader, scope: ["evaluation.rounds"], cursor: input.cursor, pageSize: input.page_size, defaultSize: ROUND_PAGE_SIZE,
+    });
+    return { ...readable(page.items, parseRound), next_cursor: page.next_cursor };
+  });
+}
+
+interface EvaluationRoundsOptions {
   readonly store: EvaluationStore;
   /** The questions the platform ships. */
   readonly bank: readonly EvaluationSampleInput[];
@@ -47,14 +90,14 @@ const NO_TALLY: EvaluationTally = { total: 0, passed: 0, failed: 0, unknown: 0 }
 const tallyOf = (verdicts: readonly (EvaluationVerdict | null)[]): EvaluationTally => verdicts.reduce<EvaluationTally>(
   (tally, verdict) => ({ ...tally, total: tally.total + 1, ...(verdict ? { [verdict]: tally[verdict] + 1 } : {}) }), NO_TALLY);
 
+const comparedOver = (pairs: readonly { readonly before: EvaluationVerdict; readonly after: EvaluationVerdict }[]): EvaluationRoundComparison["compared"] =>
+  ({ before: tallyOf(pairs.map(pair => pair.before)), after: tallyOf(pairs.map(pair => pair.after)) });
+
 /** Rounds of questions, done one after another in the background. What a round found is in its runs; here is only which questions, and how far it got. */
 export class EvaluationRounds {
-  private readonly rounds: EvaluationRoundStore;
   private readonly live = new Map<string, Live>();
 
-  constructor(private readonly options: EvaluationRoundsOptions) {
-    this.rounds = new EvaluationRoundStore(options.store);
-  }
+  constructor(private readonly options: EvaluationRoundsOptions) {}
 
   /** Built-in questions are put on record when a round does them: what it was asked then stays readable after a later release changed it. */
   private questionsOf(scope: EvaluationRoundScope): readonly EvaluationSampleView[] {
@@ -67,7 +110,7 @@ export class EvaluationRounds {
       case "set": return shipped(sample => sample.set_id === scope.set_id);
       case "own": return own();
       case "failed": {
-        const missed = new Set(this.questions(this.rounds.get(scope.round_id)).flatMap(question => question.verdict === "failed" ? [question.sample_id] : []));
+        const missed = new Set(this.questions(getRound(store, scope.round_id)).flatMap(question => question.verdict === "failed" ? [question.sample_id] : []));
         return [...shipped(sample => missed.has(sample.sample_id)), ...own().filter(sample => missed.has(sample.sample_id))];
       }
       case "samples": {
@@ -92,24 +135,24 @@ export class EvaluationRounds {
       platform_version: this.options.platformVersion(), started_at: this.options.nowIso(), ended_at: null,
       questions: questions.map(sample => ({ sample_id: sample.sample_id, sample_version: sample.version, runs: [] })),
     };
-    this.rounds.put(round);
+    putRound(this.options.store, round);
     this.go(round);
     return this.view(round);
   }
 
   /** A stopped round goes on with the model and questions it had. */
   async resume(roundId: string, beforeWrite?: () => Promise<void>): Promise<EvaluationRoundView> {
-    const held = this.rounds.get(roundId);
+    const held = getRound(this.options.store, roundId);
     if (this.live.has(roundId) || held.state === "completed") return this.view(held);
     const bench = this.benchOrRefuse();
     await bench.resolveModel(held.model);
     if (held.judge?.model) await bench.resolveModel(held.judge.model);
     await beforeWrite?.();
-    const latest = this.rounds.get(roundId);
+    const latest = getRound(this.options.store, roundId);
     if (this.live.has(roundId) || latest.state === "completed") return this.view(latest);
     this.refuseSecond();
     const { stopped_by: _, ...rest } = latest, round: StoredRound = { ...rest, state: "running", ended_at: null };
-    this.rounds.put(round);
+    putRound(this.options.store, round);
     this.go(round);
     return this.view(round);
   }
@@ -121,12 +164,12 @@ export class EvaluationRounds {
       running.abort.abort();
       await running.settled;
     }
-    return this.view(this.rounds.get(roundId));
+    return this.view(getRound(this.options.store, roundId));
   }
 
   get(roundId: string, against?: string): EvaluationRoundDetail {
-    const round = this.rounds.get(roundId), questions = this.questions(round);
-    const past = against === undefined ? undefined : this.compare(round, questions, this.rounds.get(against));
+    const round = getRound(this.options.store, roundId), questions = this.questions(round);
+    const past = against === undefined ? undefined : this.compare(round, questions, getRound(this.options.store, against));
     const sets = EVALUATION_SETS.flatMap(set_id => {
       const own = questions.filter(question => question.set_id === set_id);
       if (!own.length) return [];
@@ -137,7 +180,7 @@ export class EvaluationRounds {
   }
 
   list(reader: string, input: { readonly cursor?: string | null; readonly page_size?: number }) {
-    const { items, ...page } = this.rounds.list(reader, input);
+    const { items, ...page } = listRounds(this.options.store, reader, input);
     return { ...page, items: items.map(round => this.view(round)) };
   }
 
@@ -168,7 +211,7 @@ export class EvaluationRounds {
   private async work(started: StoredRound, running: Live): Promise<void> {
     const { signal } = running.abort;
     let round = started, retried = false;
-    const keep = (next: StoredRound) => { round = next; this.rounds.put(next); this.options.changed?.(); };
+    const keep = (next: StoredRound) => { round = next; putRound(this.options.store, next); this.options.changed?.(); };
     const end = (stopped_by?: EvaluationRoundStop) => keep({ ...round, state: stopped_by ? "stopped" : "completed", ...(stopped_by ? { stopped_by } : {}), ended_at: this.options.nowIso() });
     try {
       for (let at = 0; at < round.questions.length;) {
@@ -249,6 +292,3 @@ export class EvaluationRounds {
     return { comparison, pairs };
   }
 }
-
-const comparedOver = (pairs: readonly { readonly before: EvaluationVerdict; readonly after: EvaluationVerdict }[]): EvaluationRoundComparison["compared"] =>
-  ({ before: tallyOf(pairs.map(pair => pair.before)), after: tallyOf(pairs.map(pair => pair.after)) });

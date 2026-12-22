@@ -1,21 +1,22 @@
-export type { AgentOriginalInputRef, AgentOriginalInputDraft, AgentOriginalInput } from "./agent-inputs.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDescriptor, AgentRuntimeCapabilityMatrix } from "./agent-host-runtime.js";
 import type { AgentReviewQueueApi } from "./agent-host-reviews.js";
-import type { PluginModelSchemaOutput } from "../platform/plugin-model.js";
-export type { ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionRecord, ReviewNotice } from "../platform/reviews.js";
-export { readReviewNotice } from "../platform/reviews.js";
+import type { PluginModelSchemaOutput } from "../platform/plugin-host-specs.js";
+
+export type { AgentOriginalInputRef, AgentOriginalInputDraft, AgentOriginalInput } from "./agent-inputs.js";
+export type { ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionRecord, ReviewNotice } from "../platform/placement-review-types.js";
+export { readReviewNotice } from "../platform/placement-review-types.js";
 export type { AgentDelegationMode, AgentDelegationExecutor, AgentDelegationSubject, AgentDelegationTargetOwner, AgentDelegationOperationScope,
-  AgentActionDelegationScope, AgentExactDelegationScope, AgentDelegationScope, AgentDelegationSelection, AgentDelegationState } from "./agent-delegations.js";
-export { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions } from "./agent-delegation-actions.js";
-export { AGENT_AUTHORIZATIONS_PROVIDER_ID, AUTHORIZATION_OWNERS, agentAuthorizationActions } from "./agent-authorizations.js";
+  AgentActionDelegationScope, AgentExactDelegationScope, AgentDelegationScope, AgentDelegationSelection, AgentDelegationState } from "./agent-delegation-types.js";
+export { AGENT_DELEGATIONS_PROVIDER_ID, agentDelegationActions } from "./agent-delegation-types.js";
+export { AGENT_AUTHORIZATIONS_PROVIDER_ID, AUTHORIZATION_OWNERS, agentAuthorizationActions } from "./agent-delegation-types.js";
 export type { AuthorizationOwner, AuthorizationStatus, AuthorizationChangeKind, AuthorizationKey, AuthorizationFilter, AuthorizationEntry,
-  AuthorizationDetail, AuthorizationChange, AuthorizationList } from "./agent-authorizations.js";
+  AuthorizationDetail, AuthorizationChange, AuthorizationList } from "./agent-delegation-types.js";
 export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelegationWorkChoice, AgentDelegationProposal, AgentDelegationGrantInput,
   AgentDelegationNarrowInput, AgentDelegationUpdateInput, AgentDelegationModeInput, AgentDelegationToken, AgentDelegationProjection,
-  AgentDelegationPreparation } from "./agent-delegation-actions.js";
-export type {AgentSavedHistoryMessage,AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-history.js';
+  AgentDelegationPreparation } from "./agent-delegation-types.js";
+export type {AgentSavedHistoryMessage,AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-delegation-types.js';
 export type { AgentBoardTaskState, AgentBoardHolder, AgentBoardAttempt, AgentBoardTask, AgentConversationBoardView, AgentConversationBoardFrame,
-  AgentConversationBoardCapability } from "./agent-host-conversation-board.js";
+  AgentConversationBoardCapability } from "./agent-host-runtime.js";
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
 export { AGENT_RUNTIME_CAPABILITIES, AGENT_STOP_CATEGORIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime } from "./agent-host-runtime.js";
 export type {
@@ -103,7 +104,7 @@ export type {
   AgentStepProgressSummary,
   AgentStepBoard,
   AgentStepAmendment,
-} from "./agent-host-session.js";
+} from "./agent-host-runtime.js";
 export type {
   AgentRunHandle,
   AgentRunControl,
@@ -134,9 +135,9 @@ export type {
   AgentSessionStatus,
 } from "./agent-host-run-view.js";
 export { AGENT_ACTIVITY_KINDS, AGENT_HOST_NOTICES, AGENT_PEER_NOTICES, agentHostNoticeText, isAgentHostNotice, isAgentPeerNotice } from "./agent-host-run-view.js";
-export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-stream.js";
+export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-view.js";
 export { AGENT_REVIEW_KINDS, readReviewWords } from "./agent-host-reviews.js";
-export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-stream.js";
+export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-view.js";
 export type {
   AgentReviewKind,
   AgentTextReviewDocument,
@@ -197,22 +198,56 @@ export type {
   AgentScheduleCapability,
   AgentRecoveryCapability,
 } from "./agent-host-ports.js";
-export type {
-  BoundedInferenceReceipt,
-  InferenceUsageSource,
-  InferenceTokenCount,
-} from "./agent-host-builder.js";
-
 export type { AgentStartExecution, AgentRunCodeIntelligence, AgentRunInstructions } from "./agent-host-start.js";
 export type { AgentMemoryFormationSlot, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryExtractionUsage,
-  AgentMemoryFormationResult, AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "./agent-host-memory-formation.js";
-
-export { agentOfferActions, type AgentActionOffer, type AgentOfferRunRequest, type AgentRunOffer } from "./agent-host-offers.js";
-export { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteCheckerList, type SavedAgentWriteChecker, type AgentWriteCheckerSave, type AgentWriteCheckerStore, type AgentWriteCheckNote } from "./agent-host-write-checkers.js";
-
+  AgentMemoryFormationResult, AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "./agent-host-memory.js";
+export { agentOfferActions, type AgentActionOffer, type AgentOfferRunRequest, type AgentRunOffer } from "./agent-host-run-view.js";
+export { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteCheckerList, type SavedAgentWriteChecker, type AgentWriteCheckerSave, type AgentWriteCheckerStore, type AgentWriteCheckNote } from "./agent-host-reviews.js";
 // Memory and documents through the runtime: declared beside this file, part of the same contract.
 export type { AgentMemoryClassPolicy, AgentMemoryExecutionControl, AgentMemoryPageQuery, AgentMemoryPage, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryCandidateEntry, AgentPinnedMemory, AgentRecalledMemory, AgentMemoryRecallFact, AgentMemoryUseReceipt, AgentMemoryCapability, AgentMemoryCandidateCapability,
   AgentMemoryCaller, AgentMemoryMutation, AgentMemoryChange, AgentMemoryPreviewMutation, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemorySourceRequest, AgentMemoryPromotionIdentity, AgentMemoryPromotionRequest, AgentMemoryPromotion, AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult } from "./agent-host-memory.js";
+export { agentSubagentCommandSchema, agentHostCapabilities, type AgentHostCapabilityId } from "./agent-host-capabilities.js";
+
+// ── agent-host-builder.ts ──
+
+/** Serializable execution facts from the shared inference service; absent counts remain unknown. */
+export interface BoundedInferenceReceipt {
+  readonly run_ref: { readonly kind: "run"; readonly id: string; readonly revision: number };
+  readonly state: "completed" | "failed" | "cancelled" | "tripped";
+  readonly configuredModel: string;
+  readonly reportedModels: readonly string[];
+  /** Every send in order. The outer reference identifies the final Run. A context retry starts a new Run. */
+  readonly attempts?: readonly (Readonly<{
+    run_ref: BoundedInferenceReceipt["run_ref"];
+    callId: string;
+    /** Dispatch role only, without the address or the connection. */
+    target: "primary" | "fallback" | "indeterminate";
+    /** The original sequence within the logical model call. */
+    sequence: number;
+    kind: "first" | "retry" | "fallback";
+    protocol: string;
+    model: string;
+    reportedModel?: string;
+    usage: BoundedInferenceReceipt["usage"][number];
+  }> & (
+    | { readonly outcome: "completed" | "cancelled" }
+    | { readonly outcome: "failed"; readonly failure: Readonly<{
+      code: string; status?: number; retryable: boolean; dispatched: boolean; unanswered: boolean;
+    }> }
+  ))[];
+  readonly usage: readonly {
+    readonly promptIncludesCache?: boolean;
+    readonly input: InferenceTokenCount; readonly output: InferenceTokenCount;
+    readonly cacheRead: InferenceTokenCount; readonly cacheWrite: InferenceTokenCount;
+    readonly cost: { readonly source: InferenceUsageSource; readonly amount?: number; readonly currency?: string };
+  }[];
+}
+
+export type InferenceUsageSource = "reported" | "estimated" | "unknown";
+
+export interface InferenceTokenCount { readonly source: InferenceUsageSource; readonly tokens?: number }
+
+// ── agent-host.ts ──
 
 export interface AgentHostApi {
   register(adapter: AgentRuntimeAdapter): void;
@@ -250,5 +285,3 @@ export interface AgentDraftTextResult {
   /** Tokens the call used, when the provider reported them. */
   usage: { input: number; output: number } | null;
 }
-
-export { agentSubagentCommandSchema, agentHostCapabilities, type AgentHostCapabilityId } from "./agent-host-capabilities.js";

@@ -1,15 +1,29 @@
-import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { AdoptionExecution, assertCurrent, type AdoptionProgress } from "./adopt.js";
-import { previewForReader, previewSettings, type SettingsAccess } from "./preview.js";
+import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertDirectLocalPerson } from "@molis-ai/molis-work-plugin-sdk";
+import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget, type BlueprintDraftResult, type BlueprintDraftSaveInput, type BlueprintLibraryInput, type BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { AdoptionExecution, assertCurrent, previewForReader, previewSettings, type AdoptionProgress, type SettingsAccess } from "./adopt.js";
 import { AdoptionStore } from "./store.js";
 
-export { BLUEPRINTS_BASELINE, BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE } from "./schema.js";
-export { blueprintConfigReplica } from './replication.js';
-export { AdoptionStore, type DiscoveredSetting, type SettingBinding } from "./store.js";
-export type { SettingsAccess } from "./preview.js";
-export type { AdoptionProgress } from "./adopt.js";
+export { BLUEPRINTS_BASELINE, BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE, blueprintConfigReplica, type DiscoveredSetting, type SettingBinding } from "./store.js";
+export type { AdoptionProgress, SettingsAccess };
+
+export type BlueprintDraftScope = Pick<ActionCallContext, "actor_id" | "project_id">;
+
+export interface BlueprintsService {
+  saveDraft(scope: BlueprintDraftScope, input: BlueprintDraftSaveInput, locale: string): BlueprintDraftResult;
+  readDraft(scope: BlueprintDraftScope, draftId: string): BlueprintDraftResult["draft"];
+  library(scope: BlueprintDraftScope, filter: BlueprintLibraryInput): BlueprintLibraryResult;
+}
+
+/** Scoped blueprint draft & library service backed by the package-internal adoption store. */
+export function createBlueprintsService(home: string): BlueprintsService {
+  const store = new AdoptionStore(home);
+  return {
+    saveDraft: (scope, input, locale) => store.saveDraft(scope, input, locale),
+    readDraft: (scope, draftId) => store.draft(scope, draftId),
+    library: (scope, filter) => store.library(scope, filter),
+  };
+}
 
 export interface BlueprintHostPorts {
   readonly home: string;
@@ -21,8 +35,7 @@ export interface BlueprintHostPorts {
 }
 
 function assertAdopter(caller: ActionExecutionContext) {
-  if (!isDirectLocalPerson(caller))
-    throw new ActionError("actions.forbidden", "Blueprint adoption requires the direct user", { text_key: "workbench.blueprints.error.person-only" });
+  assertDirectLocalPerson(caller, () => new ActionError("actions.forbidden", "Blueprint adoption requires the direct user", { text_key: "workbench.blueprints.error.person-only" }));
   assertCurrent(caller);
 }
 

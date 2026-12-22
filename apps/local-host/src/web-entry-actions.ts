@@ -8,7 +8,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority, pageLocale } from "@molis-ai/molis-work-host-base";
-import { issueWebEntryAction, keepHostUserAction, releaseHostUserAction, revokeWebEntryAction } from "./plugin-consent-settings-entry.js";
+import { issueWebEntryAction, keepHostUserAction, releaseHostUserAction, revokeWebEntryAction } from "./installed-stage-identity.js";
 
 /**
  * A page's own door into its actions (B9, `specs/visual-ui-experience/work-items/batch27-http-write-actions`). The writes behind it were

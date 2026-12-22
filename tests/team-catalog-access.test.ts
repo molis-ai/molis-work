@@ -7,7 +7,7 @@ import type { TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/st
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { bindTeamCatalogAuthority, readCatalogAccess } from "../apps/local-host/dist/team-catalog-access.js";
+import { bindTeamCatalogAuthority, readCatalogAccess } from "../apps/local-host/dist/team-spaces.js";
 
 function teamFixture(t: { after(callback: () => void): void }) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-team-access-")));

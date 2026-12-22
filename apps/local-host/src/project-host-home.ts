@@ -9,13 +9,13 @@ import { type HostPermissions } from "./permission-host.js";
 import { declarePartitionPlugins, startPartitionPluginInstance } from "./project-plugins.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HostActionClient } from "./local-host-types.js";
+import type { HostActionClient } from "./local-host-project-line.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
 import { partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
 import { isPersonalSpace } from "./personal-space.js";
-import { projectDeletedHooksFor } from "./project-deleted-owners.js";
+import { projectDeletedHooksFor } from "./project-deletion-service.js";
 
 /** The part of the Host the Home's services act through: its clients, its projects and its permission service. */
 export interface HomeServicesHost {

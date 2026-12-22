@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderPaletteTokens, renderPluginTintBindings } from "../packages/design-system/dist/palette.js";
 import { railEntries, pluginMarketCards, renderPluginRail } from "@molis-ai/molis-work-app-workbench";
-import { groupedGlobalSettingsSections } from "../apps/workbench/dist/settings-sections.js";
+import { groupedGlobalSettingsSections } from "../apps/workbench/dist/settings-navigation.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const packs = chinesePagePacks("goals", "pages", "plugin-builder", "inbox");

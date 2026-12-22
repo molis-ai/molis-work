@@ -1,9 +1,7 @@
 import type { FormRecord } from "../contract.js";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { make } from "./dom.js";
-import { buildFields, collectAnswers, missingRequired } from "./fields.js";
-import type { FormPage } from "./page.js";
-import { loadResults, type Results } from "./results.js";
+import { formPath, formTitle, make, type FormPage } from "./status.js";
+import { buildFields, collectAnswers, loadResults, missingRequired, type Results } from "./results.js";
 
 const uiText = globalThis.t;
 
@@ -11,7 +9,7 @@ const uiText = globalThis.t;
 export const openFillPage = (page: FormPage, record: FormRecord) => {
   const { request } = page;
   const stage = make("dialog", "form-fill-page");
-  const displayTitle = record.title || uiText.text("form.untitled");
+  const displayTitle = formTitle(record);
   stage.setAttribute("aria-label", uiText.text("form.fill.title") + " · " + displayTitle);
   const sheet = make("form", "form-fill-sheet");
   let closed = false, asking = false, fields: HTMLElement | null = null;
@@ -46,13 +44,8 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   const renderThanks = (countValue?: number) => {
     sheet.replaceChildren();
     fields = null;
-    const done = make("h1", "", uiText.text("form.fill.done-title"));
-    const children: HTMLElement[] = [done];
-    if (typeof countValue === "number") {
-      const count = make("p", "form-fill-lede");
-      count.textContent = uiText.text("form.fill.done-count", { count: countValue });
-      children.push(count);
-    }
+    const children: HTMLElement[] = [make("h1", "", uiText.text("form.fill.done-title"))];
+    if (typeof countValue === "number") children.push(make("p", "form-fill-lede", uiText.text("form.fill.done-count", { count: countValue })));
     const next = make("button", "mw-btn mw-btn--primary", uiText.text("form.fill.next")); next.type = "button"; next.onclick = draw;
     const quit = make("button", "mw-btn mw-btn--secondary", uiText.text("form.fill.exit")); quit.type = "button"; quit.onclick = close;
     const row = make("div", "form-fill-actions"); row.append(quit, next);
@@ -62,7 +55,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   };
   const thanks = async () => {
     try {
-      const results = await request<Results>("GET", "/" + encodeURIComponent(record.id) + "/results");
+      const results = await request<Results>("GET", formPath(record.id, "/results"));
       if (!page.host.scope.alive || closed) return;
       renderThanks(results.analysis?.submission_count || 0);
     } catch {
@@ -72,10 +65,8 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   };
   const draw = () => {
     sheet.replaceChildren();
-    const kicker = make("p", "form-fill-kicker", uiText.text("form.fill.kicker"));
-    const heading = make("h1", "", displayTitle);
-    sheet.append(kicker, heading);
-    if (record.description) { const lede = make("p", "form-fill-lede", record.description); sheet.append(lede); }
+    sheet.append(make("p", "form-fill-kicker", uiText.text("form.fill.kicker")), make("h1", "", displayTitle));
+    if (record.description) sheet.append(make("p", "form-fill-lede", record.description));
     const asked = fields = make("div", "form-fill-fields");
     buildFields(asked, record.questions || []);
     const error = make("p", "form-fill-error"); error.setAttribute("role", "alert");
@@ -94,7 +85,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
       if (!attempt || attempt.fingerprint !== fingerprint) attempt = { fingerprint, key: crypto.randomUUID() };
       submit.disabled = true; error.textContent = "";
       try {
-        await request("POST", "/" + encodeURIComponent(record.id) + "/submit", { answers, request_id: attempt.key, source: "fill" });
+        await request("POST", formPath(record.id, "/submit"), { answers, request_id: attempt.key, source: "fill" });
         attempt = null;
       } catch (failure) {
         if (!page.host.scope.alive || isAbort(failure)) return;

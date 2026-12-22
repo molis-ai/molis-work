@@ -1,4 +1,5 @@
-/** Drop hit-testing and post-drop preview geometry. State changes stay in tab-workspace-ops. */
+/** Drop hit-testing, post-drop preview geometry, live reorder preview, and tab-strip width sharing.
+ *  State changes stay in tab-workspace-ops; DOM paint stays in the tab-workspace client. */
 
 export const TAB_SPLIT_EDGE_X = 0.22;
 export const TAB_SPLIT_EDGE_Y = 0.24;
@@ -10,6 +11,15 @@ export const TAB_SASH_GUTTER = 10;
 export const TAB_SASH_HIT = 12;
 export const TAB_SASH_INSET = TAB_SASH_GUTTER / 2;
 export const TAB_SASH_HALF = TAB_SASH_HIT / 2;
+
+export const TAB_REORDER_MS = 190;
+
+/** Chrome-like tab widths: hug content until the strip overflows, then share equally down to the minimum, then scroll
+ *  (07-1 scheme A: tabs narrow first, to 96px, and only then does the strip scroll, with 全部标签 at its end). */
+export const TAB_SHARE_MAX = 172;
+export const TAB_SHARE_MIN = 96;
+/** Narrow/touch: the 10px padding, a 44px title target and the 44px close; 72 cannot hold them. */
+export const TAB_SHARE_MIN_TOUCH = 98;
 
 /** A layout tree node as the tab workspace stores it: a pane, or a split of two children along a direction. */
 export interface SplitNode { paneId?: string; direction?: string; ratio?: number; children?: SplitNode[] }
@@ -36,6 +46,28 @@ export interface SplitDropOps {
   normalizeLayout(state: SplitDropState): unknown;
   splitPane(state: SplitDropState, targetPaneId: string, edge: string, mode: "copy" | "move" | "empty", sourcePaneId?: string, sourceTabId?: string | null): unknown;
   moveTab(state: SplitDropState, sourcePaneId: string, sourceTabId: string, targetPaneId: string, beforeId: string | undefined, copy: boolean, groupId?: string): unknown;
+}
+
+export interface TabReorderPane {
+  id: string;
+  tabs: Array<{ id: string; groupId?: string }>;
+}
+
+export interface TabReorderState {
+  focusedPaneId?: string;
+  panes: TabReorderPane[];
+}
+
+export interface TabReorderOps {
+  moveTab(
+    state: TabReorderState,
+    fromId: string,
+    tabId: string,
+    toId: string,
+    beforeId: string | undefined,
+    copy: boolean,
+    groupId?: string,
+  ): unknown;
 }
 
 export const clampSplitRatio = (ratio?: number) => Math.min(0.85, Math.max(0.15, ratio || TAB_SPLIT_RATIO));
@@ -90,6 +122,21 @@ export const focusedPaneBoxAfterDrop = (state: SplitDropState, ops: SplitDropOps
   return layoutPaneBoxes(tree, undefined, stage).find(item => item.paneId === next.focusedPaneId) ?? null;
 };
 
+/** Clone state, run the same moveTab the drop handler uses, return dest order. */
+export const tabIdsAfterMove = (
+  state: TabReorderState, ops: TabReorderOps, fromId: string, tabId: string, toId: string,
+  beforeId: string | undefined, copy: boolean, groupId?: string,
+) => {
+  const next: TabReorderState = JSON.parse(JSON.stringify(state));
+  ops.moveTab(next, fromId, tabId, toId, beforeId, copy, groupId);
+  const dest = next.panes.find((pane: { id: string }) => pane.id === toId)
+    || next.panes.find((pane: { id: string }) => pane.id === next.focusedPaneId);
+  const tabs = dest?.tabs ?? [];
+  const previous = new Set(state.panes.find(pane => pane.id === dest?.id)?.tabs.map(tab => tab.id));
+  const movingId = copy ? tabs.find(tab => !previous.has(tab.id))?.id || tabId : tabId;
+  return { paneId: dest?.id ?? toId, ids: tabs.map(tab => tab.id), movingId, groupId: tabs.find(tab => tab.id === movingId)?.groupId };
+};
+
 // Where a split's divider may go, and how it settles near the default (specs/visual-ui-experience §drag-split, VUX-24).
 
 /**
@@ -126,4 +173,23 @@ export const snapSplitRatio = (ratio: number, target: number, snapped: boolean, 
   const away = Math.abs(ratio - target) * size;
   const settle = snapped ? away <= 16 : away <= 8;
   return { ratio: settle ? target : ratio, snapped: settle };
+};
+
+/** Remaining px after chrome, and each flexible tab's content width. Null means hug. */
+export const tabShareWidth = (available: number, hugWidths: number[], min = TAB_SHARE_MIN) => {
+  const count = hugWidths.length;
+  if (count <= 0) return null;
+  if (available <= 0) return min;
+  const hug = hugWidths.reduce((sum, width) => sum + width, 0);
+  if (hug <= available + 0.5) return null;
+  return Math.max(min, Math.floor(available / count));
+};
+
+export const tabShareMin = (touch: boolean) => (touch ? TAB_SHARE_MIN_TOUCH : TAB_SHARE_MIN);
+
+/** Space `.tab-scroll` may occupy: strip minus add/split/other chrome and gaps.
+ *  Pass the spacer's min-width in siblingChrome, not its stretched used width. */
+export const tabScrollAllotment = (stripWidth: number, siblingChrome: number, gap: number, childCount: number) => {
+  if (stripWidth <= 0) return 0;
+  return Math.max(0, stripWidth - siblingChrome - gap * Math.max(0, childCount - 1));
 };

@@ -37,7 +37,7 @@ import {
   shelfRuntimeActionHandlers,
   shelfRuntimeActions,
 } from "@molis-ai/molis-work-module-shelf/surface";
-import { ContinuityService, createImDomain, createServerRequestHandler, Identity, openServerDatabase, ServerEvents } from "@molis-ai/molis-work-module-local-collab";
+import { createLocalCollabService, createServerRequestHandler } from "@molis-ai/molis-work-module-local-collab";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 const AT = "2026-12-19T12:00:00.000Z";
@@ -136,10 +136,19 @@ test("PR-36 M-P1-03: projectGuidance, portableProject, partitionEnablement and c
 
 test("PR-36 M-P1-04: ContinuityService does not arm a 20s wall-clock abort timer", async t => {
   const dir = mkdtempSync(join(tmpdir(), "pr36-cont-"));
-  const db = openServerDatabase(dir);
-  t.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
-  const identity = new Identity(db.db);
-  const events = new ServerEvents(db.db);
+  const collab = createLocalCollabService({
+    directory: dir,
+    actions: ({ memberId, validate, signal }) => ({
+      caller: { actor_id: memberId, project_id: "p1", audience: "mcp", principal: { kind: "mcp_client", client_id: memberId }, permissions: ["artifacts:read"], validate_authority: validate, signal },
+      client: {
+        discover: async () => [],
+        discoverOne: async () => undefined,
+        invoke: async () => ({ selected: null }),
+      },
+    }),
+  });
+  t.after(() => { collab.close(); rmSync(dir, { recursive: true, force: true }); });
+  const { identity, continuity: service } = collab;
   const owner = identity.createMember("Owner");
   const code = identity.code("bootstrap", owner.id);
   const connected = identity.connect(
@@ -154,14 +163,6 @@ test("PR-36 M-P1-04: ContinuityService does not arm a 20s wall-clock abort timer
     if (delay === 20000) sawTimeout = true;
     return origSetTimeout(fn, delay, ...rest);
   }) as typeof setTimeout);
-  const service = new ContinuityService(db.db, identity, events, ({ memberId, validate, signal }) => ({
-    caller: { actor_id: memberId, project_id: "p1", audience: "mcp", principal: { kind: "mcp_client", client_id: memberId }, permissions: ["artifacts:read"], validate_authority: validate, signal },
-    client: {
-      discover: async () => [],
-      discoverOne: async () => undefined,
-      invoke: async () => ({ selected: null }),
-    },
-  }));
   service.registerProject({ id: "p1", title: "Demo", item_ids: [], artifacts: [] }, owner.id);
   await service.read(connected, "p1");
   assert.equal(sawTimeout, false);
@@ -392,17 +393,13 @@ test("PR-36 P2-30: guidance decide() rolls back cleanly, artifact base64 reports
 
   // 5. local-collab HTTP handler returns structured ImError JSON for 405.
   const serverDir = mkdtempSync(join(tmpdir(), "pr36-http-"));
-  const serverDb = openServerDatabase(serverDir);
-  const identity = new Identity(serverDb.db);
-  const events = new ServerEvents(serverDb.db);
-  const continuity = new ContinuityService(serverDb.db, identity, events, () => { throw new Error("unused"); });
-  const im = createImDomain({ db: serverDb.db, identity, events });
+  const collab = createLocalCollabService({ directory: serverDir, actions: () => { throw new Error("unused"); } });
   let origin = "";
-  const handler = createServerRequestHandler({ identity, continuity, events, im }, () => origin);
+  const handler = createServerRequestHandler(collab.serverOptions(), () => origin);
   const server = createServer((req: IncomingMessage, res: ServerResponse) => { void handler(req, res); });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => { server.close(); serverDb.close(); rmSync(serverDir, { recursive: true, force: true }); });
+  t.after(() => { server.close(); collab.close(); rmSync(serverDir, { recursive: true, force: true }); });
   const addr = server.address() as { port: number };
   origin = `http://127.0.0.1:${addr.port}`;
   const res = await fetch(`${origin}/continuity/api/session`, { method: "DELETE", headers: { host: `127.0.0.1:${addr.port}` } });

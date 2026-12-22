@@ -19,7 +19,7 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, sameLocalTimeLater } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-rule-actions.js";
+import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

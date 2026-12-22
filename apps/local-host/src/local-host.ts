@@ -1,7 +1,6 @@
 import { hostErrors } from "@molis-ai/molis-work-host-base";
-import { withSceneConfigurationActions } from "./scene-configuration-actions.js";
-import { HomeLine } from "./home-line.js";
-import { randomUUID } from "node:crypto";
+import { withSceneConfigurationActions } from "./judgment-rules-actions.js";
+import { HomeLine } from "./home-storage-lifetime.js";
 import type {
   HostCapabilityDescriptor,
   HostSceneDescriptor,
@@ -9,26 +8,43 @@ import type {
   LocalHostProjectReference,
   LocalHostStatus,
 } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionService, CapabilityRegistry, callerSees, inDirectoryPass, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
-import type { ActionSelection } from "@molis-ai/molis-work-kernel";
+import { ActionService, callerSees, inDirectoryPass, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type ActionSelection, type CallReports, type CapabilityRegistry, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionHandler, requireSynchronous, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
   type ActionProviderRegistration, type ActionView, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostBoundSession } from "@molis-ai/molis-work-plugin-sdk";
 import { dependencyCaller, verifiedCaller } from "./plugin-callers.js";
 import { HostAvailability } from "./local-host-availability.js";
-import { callSignal, hostAuthorityContext, snapshotCaller } from "./local-host-caller.js";
-import { ProjectLine, normalizeReference, runsBesideLine } from "./local-host-project-line.js";
-import { createSceneClient, type SceneHost } from "./local-host-scenes.js";
-import { admitSyncCall, createSyncActionClient, type SyncClientHost } from "./local-host-sync-client.js";
-import type { HostActionClient, HostCapabilityHandler, HostSceneClient, LocalHostOptions } from "./local-host-types.js";
+import { LocalHostRuntimeBase, normalizeReference, runsBesideLine, type HostActionClient, type HostCapabilityHandler, type HostSceneClient, type LocalHostOptions, type ProjectLine } from "./local-host-project-line.js";
+import { admitSyncCall, callSignal, createSceneClient, createSyncActionClient, hostAuthorityContext, snapshotCaller, type SceneHost, type SyncClientHost } from "./local-host-scenes.js";
 import { isMcpToolCapability } from "./connectors/outbound-mcp.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 
-export type { ActionAvailabilityPolicy, HostCapabilityHandler, LocalHostOptions, LocalHostRuntimeFactory } from "./local-host-types.js";
+export type { ActionAvailabilityPolicy, HostCapabilityHandler, LocalHostOptions, LocalHostRuntimeFactory } from "./local-host-project-line.js";
 
 interface ProjectActionClient extends HostActionClient {
   discoverRetained(caller: ActionExecutionContext): Promise<RetainedActionDirectory>;
+}
+
+interface HostRegistryContext<Runtime> {
+  readonly capabilities: CapabilityRegistry<ActionCallContext>;
+  readonly actionService: ActionService;
+  readonly line: ProjectLine<Runtime>;
+  readonly options: LocalHostOptions<Runtime>;
+  readonly globalActionDisposers: Set<() => void>;
+  readonly catalogProjectActions: WeakSet<HostCapabilityDescriptor>;
+  assertRunning(): void;
+  running(): boolean;
+  sceneClient(reference?: LocalHostProjectReference): HostSceneClient;
+}
+
+interface HostClientContext<Runtime> extends HostRegistryContext<Runtime> {
+  readonly instanceId: string;
+  readonly reports: CallReports;
+  readonly availability: HostAvailability;
+  readonly homeLine: HomeLine;
+  withRuntime<Result>(reference: LocalHostProjectReference, operation: (runtime: Runtime) => Result | Promise<Result>): Promise<Result>;
+  projectCatalogActionDescriptor(reference: ActionReference): HostCapabilityDescriptor | undefined;
 }
 
 /**
@@ -36,37 +52,33 @@ interface ProjectActionClient extends HostActionClient {
  * it (`ProjectLine`); the Home's calls wait in `HomeLine`. What the Host adds is the action registry and the clients built on it:
  * availability is `HostAvailability`'s, scenes are `createSceneClient`'s, the synchronous client for plugins `createSyncActionClient`'s.
  */
-export class LocalHost<Runtime> {
-  readonly instanceId: string;
-  readonly capabilities = new CapabilityRegistry<ActionCallContext>();
-  private readonly reports: CallReports = { settled: (caller, action, outcome) => this.options.actionSettled?.(caller, action, outcome),
-    observed: (caller, action, observation) => this.options.actionObserved?.(caller, action, observation) };
-  private readonly actionService = new ActionService(this.capabilities, { assertCurrent: () => {
-    if (this.state !== "running" || this.line.scopeClosing()) throw new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" });
-  }, beforeEffect: (caller, reference) => this.availability.check(caller, reference),
+export class LocalHost<Runtime> extends LocalHostRuntimeBase<Runtime> {
+  private readonly reports: CallReports = {
+    settled: (caller, action, outcome) => this.options.actionSettled?.(caller, action, outcome),
+    observed: (caller, action, observation) => this.options.actionObserved?.(caller, action, observation),
+  };
+  private readonly actionService = new ActionService(this.capabilities, {
+    assertCurrent: () => {
+      if (this.state !== "running" || this.line.scopeClosing()) throw new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" });
+    },
+    beforeEffect: (caller, reference) => this.availability.check(caller, reference),
     admit: (caller, reference) => this.availability.check(caller, reference),
     admitSync: (caller, reference) => admitSyncCall(this.syncHost, caller, reference),
     inputAuthority: (caller, definition, provider, input) => this.options.inputAuthority?.(caller, definition, provider, input),
-    pluginPermits: (caller, definition, provider) => this.options.pluginPermits?.(caller, definition, provider) === true, ...this.reports });
-  private readonly line: ProjectLine<Runtime>;
+    pluginPermits: (caller, definition, provider) => this.options.pluginPermits?.(caller, definition, provider) === true,
+    ...this.reports,
+  });
   private readonly availability: HostAvailability;
   private readonly sceneHost: SceneHost;
   private readonly syncHost: SyncClientHost<Runtime>;
   private readonly homeLine = new HomeLine();
   private readonly globalActionDisposers = new Set<() => void>();
   private readonly catalogProjectActions = new WeakSet<HostCapabilityDescriptor>();
-  private state: "running" | "closing" | "closed" = "running";
 
-  constructor(private readonly options: LocalHostOptions<Runtime>) {
-    this.instanceId = options.instanceId?.trim() || `local-host-${randomUUID()}`;
+  constructor(options: LocalHostOptions<Runtime>) {
+    super(options);
     this.capabilities.reserve(options.reservedSystemActions ?? []);
     this.actionService.reserveScenes(options.reservedSystemScenes ?? []);
-    this.line = new ProjectLine(options.runtimeFactory, {
-      assertRunning: () => this.assertRunning(),
-      assertProjectAvailable: projectId => options.assertProjectAvailable?.(projectId),
-      running: () => this.state === "running",
-      concurrent: capability => runsBesideLine(this.capabilities.descriptor(capability, capability.action_provider?.project_id)),
-    });
     this.availability = new HostAvailability(this.actionService, this.capabilities, options);
     this.sceneHost = {
       actionService: this.actionService, options,
@@ -83,64 +95,39 @@ export class LocalHost<Runtime> {
     this.syncHost = { actionService: this.actionService, line: this.line, options, assertRunning: () => this.assertRunning() };
   }
 
+  private clientContext(): HostClientContext<Runtime> {
+    return {
+      instanceId: this.instanceId, capabilities: this.capabilities, actionService: this.actionService,
+      line: this.line, options: this.options, reports: this.reports, availability: this.availability,
+      homeLine: this.homeLine, globalActionDisposers: this.globalActionDisposers,
+      catalogProjectActions: this.catalogProjectActions,
+      assertRunning: () => this.assertRunning(), running: () => this.state === "running",
+      sceneClient: ref => this.sceneClient(ref), withRuntime: (ref, op) => this.withRuntime(ref, op),
+      projectCatalogActionDescriptor: ref => this.projectCatalogActionDescriptor(ref),
+    };
+  }
+
   /** An action of the Host's own (the workspace reads, a model draft), called as every action is; its runtime is the Host's active project scope, never the caller's. */
   registerAction<Input, Output>(definition: ActionDefinition<Input, Output>, handler: HostCapabilityHandler<Runtime, Input, Output>): () => void {
-    this.assertRunning(); return this.actionService.registerProvider({
-      provider: definition.action_provider ?? { provider_id: HOST_PROVIDER_ID, title: "Molis Work", title_text: { owner: "workbench", key: "workbench.provider.host" }, kind: "system" }, definitions: [definition],
+    this.assertRunning();
+    return this.actionService.registerProvider({
+      provider: definition.action_provider ?? { provider_id: HOST_PROVIDER_ID, title: "Molis Work", title_text: { owner: "workbench", key: "workbench.provider.host" }, kind: "system" },
+      definitions: [definition],
       handlers: [bindActionHandler(definition, (input, caller) => {
         const scope = this.line.currentScope();
         if (!scope?.active || scope.entry.reference.project_id !== caller.project_id) throw new ActionError("actions.host_context_missing", "Missing project host context", { text_key: "common.error.unavailable" });
-        return handler(scope.runtime, input, { ...(caller.signal ? { signal: caller.signal } : {}), ...(caller.host_plugin ? { plugin: caller.host_plugin, consumer: "plugin" as const } : {}),
+        return handler(scope.runtime, input, {
+          ...(caller.signal ? { signal: caller.signal } : {}), ...(caller.host_plugin ? { plugin: caller.host_plugin, consumer: "plugin" as const } : {}),
           ...(hostBoundSession(caller) ? { runtime_session_id: hostBoundSession(caller) } : {}), call_id: caller.call_id, beforeEffect: caller.beforeEffect,
-          assertAuthorityCurrent: () => { requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); } });
+          assertAuthorityCurrent: () => { requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); },
+        });
       })],
     });
   }
 
   /** Composition-only registration. Project authority comes from the owner, never the Plugin; project Catalog actions keep project scope while the Home owns their lifetime. */
   actionRegistry(reference?: LocalHostProjectReference, routing?: "project-catalog"): SurfaceInstallRegistry {
-    const project = reference ? normalizeReference(reference) : undefined;
-    if (project && routing) throw new ActionError("actions.scope_mismatch", "Project catalog actions must be registered by Home", { text_key: "common.error.forbidden" });
-    const entry = project ? this.line.ensureEntry(project) : undefined;
-    const registerProvider = (registration: ActionProviderRegistration) => {
-      this.assertRunning();
-      if (entry && !this.line.isLive(entry)) {
-        throw hostErrors.project_closing("Action provider project closed", { key: "workbench.local.error.project-closed" });
-      }
-      if (registration.provider.project_id && registration.provider.project_id !== project?.project_id) {
-        throw new ActionError("actions.scope_mismatch", "Cannot register provider in another project", { text_key: "common.error.forbidden" });
-      }
-      if (routing && (registration.provider.kind !== "system" || registration.provider.plugin_id !== undefined
-        || registration.provider.plugin_install_id !== undefined || registration.provider.project_id !== undefined || registration.scenes?.length
-        || registration.definitions.some(definition => definition.action.scope !== "project"))) {
-        throw new ActionError("actions.scope_mismatch", "Catalog registration requires system project actions", { text_key: "common.error.forbidden" });
-      }
-      const bound = { ...registration.provider, ...(project ? { project_id: project.project_id } : {}) };
-      this.options.admitActionProvider?.(bound, registration.scenes);
-      const answered = this.options.recordedAnswer, handlers = answered && bound.kind === "system" ? registration.handlers.map(handler => {
-        const definition = registration.definitions.find(item => item.capability_id === handler.capability_id), answer = definition && answered(bound, definition);
-        return answer ? { ...handler, handle: (caller: ActionExecutionContext, input: unknown) => answer(input, caller) } : handler;
-      }) : registration.handlers;
-      const remove = this.actionService.registerProvider({ ...withSceneConfigurationActions({ ...registration, handlers }, this.sceneClient(project)),
-        provider: bound,
-        availability: caller => this.state !== "running" || entry?.state === "closing"
-          ? { available: false, code: "actions.host_closed", reason: "Action host closed", text_key: "common.error.unavailable" }
-          : registration.availability?.(caller) ?? { available: true },
-      });
-      if (routing) {
-        for (const definition of registration.definitions) this.catalogProjectActions.add(this.capabilities.descriptor({ ...definition, provider_id: bound.provider_id })!);
-      }
-      const owner = entry?.actionDisposers ?? this.globalActionDisposers;
-      const offersChanged = registration.definitions.some(({ action }) =>
-        action.input_type === SUBJECT_OFFERS_INPUT_TYPE && action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE);
-      const announce = (scenes?: readonly ActionSceneDefinition[]) => { try { this.options.actionProvidersChanged?.(bound, scenes, offersChanged); } catch { /* An observer never changes registration. */ } };
-      const dispose = () => { remove(); owner.delete(dispose); announce(); };
-      owner.add(dispose); announce(registration.scenes);
-      return dispose;
-    };
-    return { registerProvider, presentationSystemActions: () => this.capabilities.descriptors(descriptor => descriptor.action?.scope === (project ? "project" : "home")
-      && descriptor.action_provider?.kind === "system" && (!descriptor.action_provider.project_id || descriptor.action_provider.project_id === project?.project_id)
-      && !isMcpToolCapability(descriptor.capability_id)).map(({ capability_id }) => ({ capability_id })) };
+    return createHostActionRegistry(this.clientContext(), reference, routing);
   }
 
   /** The same registration instance that permits dispatch without a project runtime. */
@@ -155,22 +142,6 @@ export class LocalHost<Runtime> {
     if (caller.project_id !== (project?.project_id ?? null)) throw new ActionError("actions.scope_mismatch", "Directory context project mismatch", { text_key: "common.error.forbidden" });
     if (project) this.line.assertCompatibleReference(project);
     return snapshotCaller(caller);
-  }
-
-  projectClosingSignal(reference: LocalHostProjectReference): AbortSignal | undefined {
-    this.assertProjectOpenForCatalog(reference);
-    return this.line.existingObservation(reference)?.observing.signal;
-  }
-
-  observeProjectActivity(reference: LocalHostProjectReference, lifetime: AbortSignal): AbortSignal {
-    return this.line.observeActivity(reference, lifetime);
-  }
-
-  assertProjectOpenForCatalog(reference: LocalHostProjectReference): void {
-    this.assertRunning();
-    this.line.assertCompatibleReference(reference);
-    this.options.assertProjectAvailable?.(reference.project_id);
-    if (this.line.isClosing(reference.storage_key)) throw new ActionError("actions.host_closed", "Project runtime closing", { text_key: "workbench.local.error.project-closing" });
   }
 
   /** System capabilities share the registry but do not create a fictitious project Runtime. */
@@ -192,20 +163,14 @@ export class LocalHost<Runtime> {
   /** O(1) metadata lookup for one action after ensuring a project Runtime is open; never evaluates availability. */
   async inspectPreparedOneActionMetadata(caller: ActionCallContext, action: ActionReference, reference?: LocalHostProjectReference) {
     const bound = this.metadataCaller(caller, reference);
-    if (reference) {
-      await this.withRuntime(normalizeReference(reference), () => undefined);
-      caller.signal?.throwIfAborted();
-    }
+    if (reference) { await this.withRuntime(normalizeReference(reference), () => undefined); caller.signal?.throwIfAborted(); }
     return registeredOneActionMetadata(this.capabilities, bound, action);
   }
 
   /** Declarations of all registered actions after ensuring a project Runtime is open; never evaluates availability. */
   async inspectPreparedActionMetadata(caller: ActionCallContext, reference?: LocalHostProjectReference) {
     const bound = this.metadataCaller(caller, reference);
-    if (reference) {
-      await this.withRuntime(normalizeReference(reference), () => undefined);
-      caller.signal?.throwIfAborted();
-    }
+    if (reference) { await this.withRuntime(normalizeReference(reference), () => undefined); caller.signal?.throwIfAborted(); }
     return registeredActionMetadata(this.capabilities, bound);
   }
 
@@ -234,8 +199,7 @@ export class LocalHost<Runtime> {
   }
 
   async inspectActions(caller: ActionCallContext, reference?: LocalHostProjectReference, prepareRuntime = true): Promise<ActionView[]> {
-    this.assertRunning();
-    caller.signal?.throwIfAborted();
+    this.assertRunning(); caller.signal?.throwIfAborted();
     const project = reference ? normalizeReference(reference) : undefined;
     if (caller.project_id !== (project?.project_id ?? null)) throw new ActionError("actions.scope_mismatch", "Directory context project mismatch", { text_key: "common.error.forbidden" });
     const bound = snapshotCaller(caller);
@@ -249,178 +213,23 @@ export class LocalHost<Runtime> {
   }
 
   /** `step`: composition-only. The calls a scene run makes are part of that run and take its place on the line. */
-  homeActionClient(step = false): HostActionClient {
-    const contextFor = (caller: ActionCallContext) => {
-      this.assertRunning();
-      if (caller.project_id) throw new ActionError("actions.scope_mismatch", "System entry cannot supply a project context", { text_key: "common.error.forbidden" });
-      return verifiedCaller(snapshotCaller(caller));
-    };
-    return {
-      discover: async caller => this.availability.discover(contextFor(caller)),
-      discoverMatching: async (caller, select) => this.availability.discover(contextFor(caller), select),
-      discoverOne: async (caller, reference) => this.availability.lookupOne(contextFor(caller), reference, "offered"),
-      resolveForCall: async (caller, reference) => this.availability.lookupOne(contextFor(caller), reference, "call"),
-      invoke: async (caller, capability, input) => {
-        let context: ActionCallContext;
-        try { context = contextFor(caller); }
-        catch (error) { return refuseCall(this.reports, caller, capability, error); }
-        // Which line only; the dispatcher itself refuses a reference that names no single registration.
-        const resolution = resolveAction(this.capabilities, context, capability);
-        const descriptor = resolution.kind === "found" ? resolution.descriptor : undefined;
-        return this.homeLine.run(() => this.actionService.invoke(context, capability, input), runsBesideLine(descriptor) ? "concurrent" : step ? "step" : "serial");
-      },
-    };
-  }
+  homeActionClient(step = false): HostActionClient { return buildHomeActionClient(this.clientContext(), step); }
 
-  sceneClient(reference?: LocalHostProjectReference): HostSceneClient {
-    return createSceneClient(this.sceneHost, reference);
-  }
+  sceneClient(reference?: LocalHostProjectReference): HostSceneClient { return createSceneClient(this.sceneHost, reference); }
 
   /** Transaction-bound Plugin SDK calls only; public actions retain queued asynchronous dispatch. */
-  syncActionClient(reference: LocalHostProjectReference): SyncActionClient {
-    return createSyncActionClient(this.syncHost, reference);
-  }
+  syncActionClient(reference: LocalHostProjectReference): SyncActionClient { return createSyncActionClient(this.syncHost, reference); }
 
   /** A transport passes its authenticated caller on each request; arguments carry no authority. `step` as for `homeActionClient`. */
   actionClient(reference: LocalHostProjectReference, step = false, routing?: "project-catalog"): ProjectActionClient {
-    const project = normalizeReference(reference);
-    const callerFor = (caller: ActionCallContext) => {
-      this.line.assertCompatibleReference(project);
-      caller.signal?.throwIfAborted();
-      if (caller.project_id !== project.project_id) throw new ActionError("actions.scope_mismatch", "Caller project mismatch", { text_key: "common.error.forbidden" });
-      return verifiedCaller(snapshotCaller(caller));
-    };
-    const ready = async (caller: ActionCallContext, checkRouting = true) => {
-      if (checkRouting && routing) throw new ActionError("actions.forbidden", "Exact directory action required", { text_key: "common.error.forbidden" });
-      const bound = callerFor(caller);
-      await this.withRuntime(project, () => undefined);
-      caller.signal?.throwIfAborted();
-      return bound;
-    };
-    const discover = async (caller: ActionCallContext, select?: ActionSelection) => this.availability.discover(await ready(caller), select);
-    return {
-      discover: caller => discover(caller),
-      discoverMatching: discover,
-      discoverOne: async (caller, ref) => this.availability.lookupOne(await ready(caller), ref, "offered"),
-      resolveForCall: async (caller, ref) => this.availability.lookupOne(await ready(caller), ref, "call"),
-      discoverRetained: async caller => {
-        if (!caller.retainAuthority) throw new ActionError("actions.host_context_missing", "Original caller authority required for composition", { text_key: "common.error.unavailable" });
-        return this.availability.discoverRetained(await ready(caller, false), caller.retainAuthority);
-      },
-      invoke: async (caller, capability, input) => {
-        let bound = caller, dispatched = false;
-        try {
-          bound = callerFor(caller);
-          const catalog = this.projectCatalogActionDescriptor(capability);
-          if (routing && (!catalog || capability.provider_id !== catalog.action_provider?.provider_id)) {
-            throw new ActionError("actions.forbidden", "Exact directory action required", { text_key: "common.error.forbidden" });
-          }
-          if (catalog) {
-            const signal = callSignal(catalog, () => this.line.existingObservation(project), bound.signal);
-            const context = hostAuthorityContext({ ...bound, ...signal }, () => {
-              if (this.capabilities.descriptor(capability) !== catalog) throw new ActionError("actions.provider_changed", "Action reloaded before effect", { text_key: "workbench.local.error.provider-changed" });
-              return this.state === "running" && !this.line.isClosing(project.storage_key);
-            });
-            return this.homeLine.run(() => this.actionService.invoke(context, capability, input), runsBesideLine(catalog) ? "concurrent" : step ? "step" : "serial");
-          }
-          await this.withRuntime(project, () => undefined);
-          caller.signal?.throwIfAborted();
-          this.assertRunning();
-        } catch (error) { return refuseCall(this.reports, bound, capability, error); }
-        const resolution = resolveAction(this.capabilities, bound, capability, callerSees(bound));
-        if (resolution.kind !== "found") return refuseCall(this.reports, bound, capability, referenceError(this.capabilities, bound, capability, resolution));
-        const descriptor = resolution.descriptor;
-        return this.line.enqueue(project, descriptor, () => {
-          bound = { ...bound, ...callSignal(descriptor, () => this.line.currentScope()?.entry, bound.signal) };
-          dispatched = true;
-          return this.actionService.invoke(bound, capability, input);
-        }, step)
-          .catch(error => { if (dispatched) throw error; return refuseCall(this.reports, bound, capability, error); });
-      },
-    };
+    return buildProjectActionClient(this.clientContext(), reference, step, routing);
   }
 
   client(reference: LocalHostProjectReference): LocalHostProjectClient {
-    const project = normalizeReference(reference);
-    this.line.assertCompatibleReference(project);
-    const client: LocalHostProjectClient = {
-      host_instance_id: this.instanceId,
-      project,
-      availability: (capability, options) => {
-        if (this.state !== "running" || this.line.isClosing(project.storage_key)) return { available: false, code: "actions.host_closed", reason: "Action host closed", text_key: "common.error.unavailable" };
-        const resolution = resolveAction(this.capabilities, { project_id: project.project_id }, capability);
-        if (resolution.kind !== "found") {
-          if (providerReplaced(this.capabilities, { project_id: project.project_id }, capability, resolution)) {
-            return { available: false, code: "actions.provider_changed", reason: "Required action provider changed", text_key: "workbench.local.error.provider-changed" };
-          }
-          return resolution.kind === "refused" && resolution.code === "actions.missing"
-            ? { available: false, code: "actions.dependency_missing", reason: `Host dependency not registered: ${capability.capability_id}`, text_key: "common.error.unavailable" }
-            : resolutionAvailability(resolution);
-        }
-        const definition = resolution.descriptor;
-        return this.capabilities.availability(dependencyCaller(project.project_id, definition, options?.consumer), definition);
-      },
-      withScope: <Result>(operation: (client: LocalHostProjectClient) => Result | Promise<Result>) =>
-        this.withRuntime(project, () => operation(client)),
-    };
-    return client;
+    return buildLocalHostProjectClient(this.clientContext(), reference);
   }
 
-  /** Direct composition port for Host code that works inside one project's runtime. */
-  withRuntime<Result>(reference: LocalHostProjectReference, operation: (runtime: Runtime) => Result | Promise<Result>): Promise<Result> {
-    return this.line.withRuntime(reference, operation);
-  }
-
-  /** Whether the Host still takes work, without copying every registered capability as status() does. */
-  lifecycle(): LocalHostStatus["state"] {
-    return this.state;
-  }
-
-  /** Current project states, owned by the caller; listing projects never copies the capability directory. */
-  projects(): LocalHostStatus["projects"] {
-    return this.line.projects();
-  }
-
-  status(): LocalHostStatus {
-    return snapshotStatus(this, this.actionService.sceneDescriptors());
-  }
-
-  closeProject(referenceOrStorageKey: LocalHostProjectReference | string): Promise<boolean> {
-    return this.line.closeProject(referenceOrStorageKey);
-  }
-
-  withExistingRuntime<Result>(reference: LocalHostProjectReference, operation: (runtime: Runtime) => Result | Promise<Result>): Promise<Result | null> {
-    return this.line.withExistingRuntime(reference, operation);
-  }
-
-  isProjectBusy(storageKey: string): boolean {
-    return this.line.isBusy(storageKey);
-  }
-
-  /** Settled once no call is under way in the project or waiting for it (`ProjectLine.unused`). */
-  projectUnused(storageKey: string): Promise<void> {
-    return this.line.unused(storageKey.trim());
-  }
-
-  /** Synchronously lists currently opened project runtimes without opening asleep or closed projects. */
-  openRuntimes(): Runtime[] {
-    return this.line.openRuntimes();
-  }
-
-  /** Runs `work` without it counting as use of the projects it reads (`ProjectLine.quietly`). */
-  quietly<T>(work: () => T): T {
-    return this.line.quietly(work);
-  }
-
-  /** Whether the project is open, asleep, closed on purpose or not opened yet, and when it was last used (`ProjectLine.rest`). */
-  projectRest(storageKey: string): ReturnType<ProjectLine<Runtime>["rest"]> {
-    return this.line.rest(storageKey);
-  }
-
-  /** Closes the project if it has been idle for `idleMs` and nothing of it is running (`ProjectLine.sleepIfIdle`). */
-  sleepIfIdle(storageKey: string, idleMs: number, hasLiveWork: () => Promise<boolean>): Promise<boolean> {
-    return this.line.sleepIfIdle(storageKey, idleMs, hasLiveWork);
-  }
+  status(): LocalHostStatus { return snapshotStatus(this, this.actionService.sceneDescriptors()); }
 
   async close(): Promise<void> {
     if (this.state === "closed") return;
@@ -429,10 +238,170 @@ export class LocalHost<Runtime> {
     for (const dispose of this.globalActionDisposers) dispose();
     this.state = "closed";
   }
+}
 
-  private assertRunning(): void {
-    if (this.state !== "running") throw hostErrors.closed("Local Host closed", { key: "common.error.invalid" });
-  }
+function createHostActionRegistry<Runtime>(
+  host: HostRegistryContext<Runtime>,
+  reference?: LocalHostProjectReference,
+  routing?: "project-catalog",
+): SurfaceInstallRegistry {
+  const project = reference ? normalizeReference(reference) : undefined;
+  if (project && routing) throw new ActionError("actions.scope_mismatch", "Project catalog actions must be registered by Home", { text_key: "common.error.forbidden" });
+  const entry = project ? host.line.ensureEntry(project) : undefined;
+  const registerProvider = (registration: ActionProviderRegistration) => {
+    host.assertRunning();
+    if (entry && !host.line.isLive(entry)) throw hostErrors.project_closing("Action provider project closed", { key: "workbench.local.error.project-closed" });
+    if (registration.provider.project_id && registration.provider.project_id !== project?.project_id) {
+      throw new ActionError("actions.scope_mismatch", "Cannot register provider in another project", { text_key: "common.error.forbidden" });
+    }
+    if (routing && (registration.provider.kind !== "system" || registration.provider.plugin_id !== undefined
+      || registration.provider.plugin_install_id !== undefined || registration.provider.project_id !== undefined || registration.scenes?.length
+      || registration.definitions.some(definition => definition.action.scope !== "project"))) {
+      throw new ActionError("actions.scope_mismatch", "Catalog registration requires system project actions", { text_key: "common.error.forbidden" });
+    }
+    const bound = { ...registration.provider, ...(project ? { project_id: project.project_id } : {}) };
+    host.options.admitActionProvider?.(bound, registration.scenes);
+    const answered = host.options.recordedAnswer;
+    const handlers = answered && bound.kind === "system" ? registration.handlers.map(handler => {
+      const definition = registration.definitions.find(item => item.capability_id === handler.capability_id), answer = definition && answered(bound, definition);
+      return answer ? { ...handler, handle: (caller: ActionExecutionContext, input: unknown) => answer(input, caller) } : handler;
+    }) : registration.handlers;
+    const remove = host.actionService.registerProvider({
+      ...withSceneConfigurationActions({ ...registration, handlers }, host.sceneClient(project)),
+      provider: bound,
+      availability: caller => !host.running() || entry?.state === "closing"
+        ? { available: false, code: "actions.host_closed", reason: "Action host closed", text_key: "common.error.unavailable" }
+        : registration.availability?.(caller) ?? { available: true },
+    });
+    if (routing) {
+      for (const definition of registration.definitions) host.catalogProjectActions.add(host.capabilities.descriptor({ ...definition, provider_id: bound.provider_id })!);
+    }
+    const owner = entry?.actionDisposers ?? host.globalActionDisposers;
+    const offersChanged = registration.definitions.some(({ action }) =>
+      action.input_type === SUBJECT_OFFERS_INPUT_TYPE && action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE);
+    const announce = (scenes?: readonly ActionSceneDefinition[]) => { try { host.options.actionProvidersChanged?.(bound, scenes, offersChanged); } catch { /* An observer never changes registration. */ } };
+    const dispose = () => { remove(); owner.delete(dispose); announce(); };
+    owner.add(dispose); announce(registration.scenes);
+    return dispose;
+  };
+  return {
+    registerProvider,
+    presentationSystemActions: () => host.capabilities.descriptors(descriptor => descriptor.action?.scope === (project ? "project" : "home")
+      && descriptor.action_provider?.kind === "system" && (!descriptor.action_provider.project_id || descriptor.action_provider.project_id === project?.project_id)
+      && !isMcpToolCapability(descriptor.capability_id)).map(({ capability_id }) => ({ capability_id })),
+  };
+}
+
+function buildHomeActionClient<Runtime>(host: HostClientContext<Runtime>, step: boolean): HostActionClient {
+  const contextFor = (caller: ActionCallContext) => {
+    host.assertRunning();
+    if (caller.project_id) throw new ActionError("actions.scope_mismatch", "System entry cannot supply a project context", { text_key: "common.error.forbidden" });
+    return verifiedCaller(snapshotCaller(caller));
+  };
+  return {
+    discover: async caller => host.availability.discover(contextFor(caller)),
+    discoverMatching: async (caller, select) => host.availability.discover(contextFor(caller), select),
+    discoverOne: async (caller, reference) => host.availability.lookupOne(contextFor(caller), reference, "offered"),
+    resolveForCall: async (caller, reference) => host.availability.lookupOne(contextFor(caller), reference, "call"),
+    invoke: async (caller, capability, input) => {
+      let context: ActionCallContext;
+      try { context = contextFor(caller); }
+      catch (error) { return refuseCall(host.reports, caller, capability, error); }
+      // Which line only; the dispatcher itself refuses a reference that names no single registration.
+      const resolution = resolveAction(host.capabilities, context, capability);
+      const descriptor = resolution.kind === "found" ? resolution.descriptor : undefined;
+      return host.homeLine.run(() => host.actionService.invoke(context, capability, input), runsBesideLine(descriptor) ? "concurrent" : step ? "step" : "serial");
+    },
+  };
+}
+
+function buildProjectActionClient<Runtime>(
+  host: HostClientContext<Runtime>,
+  reference: LocalHostProjectReference,
+  step: boolean,
+  routing?: "project-catalog",
+): ProjectActionClient {
+  const project = normalizeReference(reference);
+  const callerFor = (caller: ActionCallContext) => {
+    host.line.assertCompatibleReference(project);
+    caller.signal?.throwIfAborted();
+    if (caller.project_id !== project.project_id) throw new ActionError("actions.scope_mismatch", "Caller project mismatch", { text_key: "common.error.forbidden" });
+    return verifiedCaller(snapshotCaller(caller));
+  };
+  const ready = async (caller: ActionCallContext, checkRouting = true) => {
+    if (checkRouting && routing) throw new ActionError("actions.forbidden", "Exact directory action required", { text_key: "common.error.forbidden" });
+    const bound = callerFor(caller);
+    await host.withRuntime(project, () => undefined);
+    caller.signal?.throwIfAborted();
+    return bound;
+  };
+  const discover = async (caller: ActionCallContext, select?: ActionSelection) => host.availability.discover(await ready(caller), select);
+  return {
+    discover: caller => discover(caller),
+    discoverMatching: discover,
+    discoverOne: async (caller, ref) => host.availability.lookupOne(await ready(caller), ref, "offered"),
+    resolveForCall: async (caller, ref) => host.availability.lookupOne(await ready(caller), ref, "call"),
+    discoverRetained: async caller => {
+      if (!caller.retainAuthority) throw new ActionError("actions.host_context_missing", "Original caller authority required for composition", { text_key: "common.error.unavailable" });
+      return host.availability.discoverRetained(await ready(caller, false), caller.retainAuthority);
+    },
+    invoke: async (caller, capability, input) => {
+      let bound = caller, dispatched = false;
+      try {
+        bound = callerFor(caller);
+        const catalog = host.projectCatalogActionDescriptor(capability);
+        if (routing && (!catalog || capability.provider_id !== catalog.action_provider?.provider_id)) {
+          throw new ActionError("actions.forbidden", "Exact directory action required", { text_key: "common.error.forbidden" });
+        }
+        if (catalog) {
+          const signal = callSignal(catalog, () => host.line.existingObservation(project), bound.signal);
+          const context = hostAuthorityContext({ ...bound, ...signal }, () => {
+            if (host.capabilities.descriptor(capability) !== catalog) throw new ActionError("actions.provider_changed", "Action reloaded before effect", { text_key: "workbench.local.error.provider-changed" });
+            return host.running() && !host.line.isClosing(project.storage_key);
+          });
+          return host.homeLine.run(() => host.actionService.invoke(context, capability, input), runsBesideLine(catalog) ? "concurrent" : step ? "step" : "serial");
+        }
+        await host.withRuntime(project, () => undefined);
+        caller.signal?.throwIfAborted();
+        host.assertRunning();
+      } catch (error) { return refuseCall(host.reports, bound, capability, error); }
+      const resolution = resolveAction(host.capabilities, bound, capability, callerSees(bound));
+      if (resolution.kind !== "found") return refuseCall(host.reports, bound, capability, referenceError(host.capabilities, bound, capability, resolution));
+      const descriptor = resolution.descriptor;
+      return host.line.enqueue(project, descriptor, () => {
+        bound = { ...bound, ...callSignal(descriptor, () => host.line.currentScope()?.entry, bound.signal) };
+        dispatched = true;
+        return host.actionService.invoke(bound, capability, input);
+      }, step)
+        .catch(error => { if (dispatched) throw error; return refuseCall(host.reports, bound, capability, error); });
+    },
+  };
+}
+
+function buildLocalHostProjectClient<Runtime>(host: HostClientContext<Runtime>, reference: LocalHostProjectReference): LocalHostProjectClient {
+  const project = normalizeReference(reference);
+  host.line.assertCompatibleReference(project);
+  const client: LocalHostProjectClient = {
+    host_instance_id: host.instanceId,
+    project,
+    availability: (capability, options) => {
+      if (!host.running() || host.line.isClosing(project.storage_key)) return { available: false, code: "actions.host_closed", reason: "Action host closed", text_key: "common.error.unavailable" };
+      const resolution = resolveAction(host.capabilities, { project_id: project.project_id }, capability);
+      if (resolution.kind !== "found") {
+        if (providerReplaced(host.capabilities, { project_id: project.project_id }, capability, resolution)) {
+          return { available: false, code: "actions.provider_changed", reason: "Required action provider changed", text_key: "workbench.local.error.provider-changed" };
+        }
+        return resolution.kind === "refused" && resolution.code === "actions.missing"
+          ? { available: false, code: "actions.dependency_missing", reason: `Host dependency not registered: ${capability.capability_id}`, text_key: "common.error.unavailable" }
+          : resolutionAvailability(resolution);
+      }
+      const definition = resolution.descriptor;
+      return host.capabilities.availability(dependencyCaller(project.project_id, definition, options?.consumer), definition);
+    },
+    withScope: <Result>(operation: (client: LocalHostProjectClient) => Result | Promise<Result>) =>
+      host.withRuntime(project, () => operation(client)),
+  };
+  return client;
 }
 
 /** Full diagnostic snapshot; project-only readers use projects() so they do not pay for this copy. */

@@ -1,13 +1,51 @@
-import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginDeclarationProblem, type PluginManifest, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { cutHead } from "./whole-units.js";
+import type { AgentSkillDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { isRecord } from "./json-value.js";
+import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import type { AssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+
+// The bodies of a package's prompts: one `prompts/<prompt_id>.md` for each of the Manifest's `prompts`, the same for a built-in plugin and an
+// installed one. The ids passed the Manifest parser's token check, so every path stays in the package's `prompts/` folder.
+
+/** Where a package keeps one prompt's body. */
+export function promptBodyPath(promptId: string): string {
+  return `${PLUGIN_PACKAGE_FILES.prompts}/${promptId}.md`;
+}
+
+/** What `readPackagedPrompts` found: every path it may read, each body that passed by prompt id, and what did not. */
+export interface PackagedPrompts {
+  /** The body paths the declarations allow: a package file outside these and the package's own files is not declared. */
+  paths: ReadonlySet<string>;
+  bodies: Readonly<Record<string, string>>;
+  problems: PluginDeclarationProblem[];
+}
+
+/**
+ * Read the body of each declared prompt. Each must be there and be UTF-8; the platform puts no other limit on it (an empty body is the
+ * author's choice, not a refusal). Every problem names the prompt and the file.
+ */
+export function readPackagedPrompts(manifest: Pick<PluginManifest, "prompts">, files: ReadonlyMap<string, Uint8Array>): PackagedPrompts {
+  const paths = new Set<string>(), bodies: Record<string, string> = {}, problems: PluginDeclarationProblem[] = [];
+  for (const { prompt_id } of manifest.prompts ?? []) {
+    const path = promptBodyPath(prompt_id), bytes = files.get(path);
+    paths.add(path);
+    if (!bytes) { problems.push({ path, reason: `Prompt ${prompt_id}：包里找不到` }); continue; }
+    try { bodies[prompt_id] = new TextDecoder("utf-8", { fatal: true }).decode(bytes).trimEnd(); }
+    catch { problems.push({ path, reason: `Prompt ${prompt_id}：正文不是 UTF-8 文字` }); }
+  }
+  return { paths, bodies, problems };
+}
 
 // The pieces every Manifest and package check shares: what an id and a version look like, how outside text goes into a reason, and
 // the one refusal (`plugin.declaration_invalid` with `details.problems`). Internal to the SDK; `parsePluginManifest`, the content
 // package and the SKILL.md reader all refuse through `refuseDeclarations`, so the message reads the same wherever it comes from.
 
 const TOKEN = /^[a-z0-9][a-z0-9-]*$/u;
+
 /** At most this many UTF-16 units of a key or path the author wrote, in a reason or a problem's `path`. */
 const OUTSIDE_TEXT_UNITS = 200;
+
 /** At most this many problems are listed; the rest are counted in one last row, so a package of junk cannot make the refusal huge. */
 const LISTED_PROBLEMS = 30;
 
@@ -51,4 +89,62 @@ export function refuseDeclarations(problems: ReadonlyArray<string | PluginDeclar
   const paths = listed.flatMap(problem => problem.path === undefined ? [] : [JSON.stringify(problem.path)]);
   const message = paths.length ? `Invalid plugin declarations in ${paths.join(", ")}` : "Invalid plugin declarations";
   throw pluginErrors.declaration_invalid(message, { key: "common.error.invalid" }, { problems: listed });
+}
+
+/** The top-level keys a plugin with only declarations may write; any other is refused by name. */
+const ALLOWED_KEYS: ReadonlySet<string> = new Set([
+  "plugin_uuid", "name", "name_text", "summary", "summary_text", "publisher",
+  "entrypoints", "permissions", "capabilities", "artifacts", "ui",
+  "methods", "blueprint", "requires", "runtime", "market",
+] satisfies (keyof PluginManifest)[]);
+
+/** The `ui` keys it may write: the empty contribution list and the language file declaration. */
+const ALLOWED_UI_KEYS = new Set(["contributions", "locales"]);
+
+/** Lists every Manifest has that must stay empty here: nothing to start, grant, provide, consume, produce or place. */
+const EMPTY_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["permissions", []],
+  ["capabilities", ["provides"]], ["artifacts", ["produces", "consumes"]], ["ui", ["contributions"]],
+];
+
+/**
+ * What keeps a Manifest from being a plugin with only declarations (SKC-01): a key outside the list, a list that must be empty and is
+ * not, no method or Blueprint, or a method without its body's path. Empty when there is nothing; the caller refuses with `plugin.declaration_invalid`.
+ */
+export function inspectDeclarationsOnly(manifest: Readonly<Record<string, unknown>>): PluginDeclarationProblem[] {
+  const problems: PluginDeclarationProblem[] = [];
+  for (const key of Object.keys(manifest)) if (!ALLOWED_KEYS.has(key)) problems.push({ reason: `没有代码入口的插件不能写 ${quoted(key)}` });
+  if (isRecord(manifest.ui)) for (const key of Object.keys(manifest.ui)) if (!ALLOWED_UI_KEYS.has(key)) problems.push({ reason: `没有代码入口的插件不能写 ui 下的 ${quoted(key)}` });
+  for (const [key, fields] of EMPTY_LISTS) {
+    const value = manifest[key];
+    if (!fields.length) { if (!Array.isArray(value) || value.length) problems.push({ reason: `没有代码入口的插件的 ${key} 必须是空列表` }); continue; }
+    if (!isRecord(value)) { problems.push({ reason: `没有代码入口的插件的 ${key} 必须写成空列表的 ${fields.join("、")}` }); continue; }
+    for (const field of Object.keys(value)) if (!fields.includes(field) && key !== "ui") problems.push({ reason: `没有代码入口的插件不能写 ${key} 下的 ${quoted(field)}` });
+    for (const field of fields) if (!Array.isArray(value[field]) || (value[field] as unknown[]).length) problems.push({ reason: `没有代码入口的插件的 ${key}.${field} 必须是空列表` });
+  }
+  const methods = manifest.methods;
+  if ((!Array.isArray(methods) || !methods.length) && manifest.blueprint === undefined) {
+    problems.push({ reason: "没有代码入口的插件至少要声明一个方法（methods）或场景包（blueprint）" });
+  }
+  if (Array.isArray(methods)) for (const method of methods as Array<Partial<AgentSkillDeclaration> | null>) {
+    // Nothing runs to hand the Host a body, so each one ships in the package at the path the declaration names.
+    if (isRecord(method) && validToken(method.skill_id) && method.body === undefined) {
+      problems.push({ skill_id: method.skill_id, reason: `方法 ${method.skill_id} 要写 body：没有代码入口的插件的正文随包发布` });
+    }
+  }
+  return problems;
+}
+
+export { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+
+export { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+
+/** A new plugin UUID, minted once for a plugin and never changed after (an upgrade is a new plugin with a new UUID). */
+export function mintPluginUuid(): PluginUuid {
+  return globalThis.crypto.randomUUID();
+}
+
+/** A new asset UUID, minted by the asset's owner when it creates the asset. */
+export function mintAssetUuid(): AssetUuid {
+  return globalThis.crypto.randomUUID();
 }

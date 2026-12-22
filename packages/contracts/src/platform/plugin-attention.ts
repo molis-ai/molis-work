@@ -1,8 +1,6 @@
-import type {
-  AttentionCategory, AttentionEntryRecord, AttentionOwnedEntry, AttentionReason, AttentionStatus, AttentionSubjectType,
-} from "../modules/attention-resumption.js";
+import type { AttentionCategory, AttentionEntryRecord, AttentionOwnedEntry, AttentionReason, AttentionStatus, AttentionSubjectType } from "../modules/attention-resumption.js";
 import type { ContextEdge, ContextEdgeInput, ContextEdgeQuery } from "../modules/context-ledger.js";
-import type { PluginDatabaseTransaction } from "./plugin-database.js";
+import type { PluginDatabaseTransaction } from "./plugin-data-specs.js";
 import { isPluginUuid } from "./plugin-identity.js";
 import type { PluginSyncCollection } from "./plugin-sync.js";
 import type { Page, PageRequest } from "./refresh.js";

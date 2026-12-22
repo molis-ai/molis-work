@@ -1,6 +1,6 @@
 import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
 import { readFile, readdir } from "node:fs/promises";
-import { escapeHtml, firstLocaleMatch, preferredHttpLanguages } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, firstLocaleMatch, preferredHttpLanguages, safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Only installed packs may select a file. Request tags never become paths. */
 export async function renderContinuityPage(preferredLocale: string | undefined, acceptLanguage?: string): Promise<string> {
@@ -16,7 +16,7 @@ export async function renderContinuityPage(preferredLocale: string | undefined, 
   const messages = JSON.parse(pack) as Record<string, string>;
   return template.replace(/\{\{([a-z-]+)\}\}/gu, (_, key: string) => {
     if (key === "locale") return escapeHtml(locale);
-    if (key === "messages") return JSON.stringify(messages).replace(/</gu, "\\u003c");
+    if (key === "messages") return safeJsonScriptLiteral(messages);
     if (!Object.hasOwn(messages, key)) throw new Error("Missing continuity message: " + key);
     return escapeHtml(messages[key]!);
   });

@@ -2,9 +2,8 @@ import type { MaterialNotices } from "../platform/model-prompts.js";
 import { isUuid } from "../platform/uuid.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "./assistant-budgets.js";
-/** The agent-host contract (`services/agent-host`): what a run is started with, frozen when it starts — workspace, materials, references, budget, the Character and its role, the action client — and the authority checks the Host adds. */
-import type { UiLanguageTag } from "../platform/ui-text.js";
-import { ActionError } from "../platform/action-errors.js";
+import type { UiLanguageTag } from "../platform/ui-surface-types.js";
+import { ActionError } from "../platform/action-errors-and-client.js";
 import type { ActionSkillRound, ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
 import type { ArtifactReference } from "../modules/artifacts.js";
 import type { ModelThinking } from "../modules/model-providers.js";
@@ -14,10 +13,10 @@ import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/c
 import type { RunDirectories } from "../modules/projects.js";
 import type { AgentRoleDeclaration, AgentRoleExecution, AgentPromptLayer, AgentPromptText } from "../platform/plugin-agent.js";
 import type { SkillSelection } from "./agent-definitions.js";
-import type { AgentActionOffer } from "./agent-host-offers.js";
+import type { AgentActionOffer } from "./agent-host-run-view.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
 import type { AgentSessionRef } from "./agent-host-runtime.js";
-import type { AgentDelegationSubject, AgentDelegationTargetOwner } from "./agent-delegations.js";
+import type { AgentDelegationSubject, AgentDelegationTargetOwner } from "./agent-delegation-types.js";
 
 /** Host-owned, in-memory: authority checks, and the call number the Host gave the round (never from a Plugin payload). */
 export interface AgentStartExecution extends ActionCallOrigin {

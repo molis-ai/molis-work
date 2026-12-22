@@ -1,23 +1,15 @@
-import { savedRefusal } from "./prologue-refusals.js";
+import { savedRefusal, type ExactPermission } from "./prologue-refusals.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type {
-
-  AgentReviewDocument,
-  AgentDelegationActionChoice,
-  AgentReviewKind,
-  AgentReviewReceipt,
-  AgentReviewRequest,
-  AgentRunRef,
-  AgentReviewDecisionInput,
-  ReviewReference,
-  AgentActionReviewControl,
-  ReviewDecisionSource,
-} from "@molis-ai/molis-work-contracts/services/agent-host";
-
-import { AgentReviewQueue, type ReviewDecisionCommit } from "../reviews.js";
-import type { ExactPermission } from "./prologue-exact-permission.js";
-import type { ReviewPermission } from "../review-permissions.js";
+import type { AgentReviewDocument, AgentDelegationActionChoice, AgentReviewKind, AgentReviewReceipt, AgentReviewRequest, AgentRunRef, AgentReviewDecisionInput, ReviewReference, AgentActionReviewControl, ReviewDecisionSource, AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AgentReviewQueue } from "../reviews.js";
+import type { ReviewDecisionCommit } from "../review-helpers.js";
+import type { ReviewPermission } from "../review-decisions.js";
+import type { CommandDispatchGuard } from "@prologue/sdk/node";
+import type { DispatchControl, DispatchGuards, CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
+import type { PrologueCredentialInput } from "../inference.js";
+import { createHash } from "node:crypto";
+import type { ExactRef } from "@prologue/sdk";
 
 /**
  * Bridges Prologue's pending effect approvals to the Host Review queue.
@@ -73,7 +65,7 @@ type PrologueApprovalControl = AgentActionReviewControl & {
   readonly automatic?: { source: Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>; beforeEffect?(): void | Promise<void>; assertCurrent(): void; activate(): void };
 };
 
-export interface PrologueApprovalBridgeOptions {
+interface PrologueApprovalBridgeOptions {
   queue: AgentReviewQueue;
   pendings: ProloguePendingPort;
   /** Persist the Host's decision before waking SDK execution; not an effect receipt. */
@@ -83,7 +75,7 @@ export interface PrologueApprovalBridgeOptions {
   useRule?(request: AgentReviewRequest, source: Extract<ReviewDecisionSource, { kind: "policy" }>, permission: ReviewPermission | undefined): { assertCurrent(): void; activate(): void; release(): void };
 }
 
-export interface MirrorPendingInput {
+interface MirrorPendingInput {
   pending: ProloguePending;
   owner: { project_id: string; plugin_id: string };
   run: AgentRunRef;
@@ -350,4 +342,181 @@ export class PrologueApprovalBridge {
       if (!pending || pending.state !== "open") throw agentErrors.pending_not_open("The pending approval is closed", { key: "workbench.agent-review.cannot-decide" });
     });
   }
+}
+
+/** Nested calls retain both original owners; a later check cannot replace the initiating Run's fence. */
+export function withDispatchControl<T>(guards: DispatchGuards, control: DispatchControl, operation: () => Promise<T>): Promise<T> {
+  const inherited = guards.getStore();
+  const assertCurrent = () => {
+    requireSynchronous(inherited?.assertCurrent());
+    requireSynchronous(control.assertCurrent());
+  };
+  const prepareDispatch = async () => {
+    const outer = await prepareDispatchFence(inherited);
+    const inner = await prepareDispatchFence(control);
+    return () => {
+      requireSynchronous(outer?.());
+      requireSynchronous(inner?.());
+    };
+  };
+  return guards.run({
+    assertCurrent,
+    mcp: control.mcp ?? inherited?.mcp,
+    modelIdleMs: control.modelIdleMs ?? inherited?.modelIdleMs,
+    // A nested model request has its own prompts, even when both owners must authorize it.
+    bindModelDispatch: control.bindModelDispatch,
+    approveModelAttempt: control.approveModelAttempt,
+    prepareDispatch,
+    beforeEffect: async () => {
+      const fence = await prepareDispatch();
+      fence();
+    },
+  }, operation);
+}
+
+export async function prepareDispatchFence(control: DispatchControl | undefined) {
+  if (!control) return;
+  if (control.prepareDispatch) return control.prepareDispatch();
+  await control.beforeEffect();
+  return () => requireSynchronous(control.assertCurrent());
+}
+
+/** NodeHost `beforeCommandDispatch` port: gates foreground, background, and interactive spawns fail-closed with a final sync fence. */
+export function createCommandDispatchGuard(guards: DispatchGuards): CommandDispatchGuard {
+  return async (context) => {
+    if (context.kind === "run" && !context.commandId) {
+      throw agentErrors.review_not_permitted("Command call identity is missing or already in use", { key: "common.error.forbidden" });
+    }
+    const control = guards.getStore();
+    if (!control) {
+      throw agentErrors.review_not_permitted("Dispatch lacks its original authorization check", { key: "common.error.forbidden" });
+    }
+    if (context.kind === "interactive") {
+      const transport = control.mcp?.maintenance;
+      if (transport?.kind === "stdio") {
+        requireSynchronous(control.assertCurrent());
+        requireSynchronous(transport.control.assertCurrent());
+        return () => {
+          requireSynchronous(control.assertCurrent());
+          requireSynchronous(transport.control.assertCurrent());
+        };
+      }
+    }
+    requireSynchronous(control.assertCurrent());
+    await control.beforeEffect();
+    return () => requireSynchronous(control.assertCurrent());
+  };
+}
+
+/** Prologue's own credential store, as much of it as this bridge needs. */
+export interface PrologueCredentialHost {
+  writeCredential(input: {
+    label: string;
+    secret: { plaintext: Uint8Array };
+  }, control?: AgentMcpOperationControl): Promise<{ ref: ExactRef<"credential"> }>;
+}
+
+/**
+ * Hands a key across from Molis Work's secret store to Prologue's.
+ *
+ * Each Run resolves the current secret so rotation and removal take effect.
+ * Within one channel and Work reference, equal secrets share one in-flight exchange.
+ * The bridge caches the handle and a digest of the secret.
+ * The plaintext bytes are zeroed right after the handover — the string itself
+ * cannot be scrubbed in JavaScript, but the buffer that reached Prologue can.
+ */
+export class PrologueCredentialBridge {
+  readonly #host: PrologueCredentialHost;
+  readonly #resolve: PrologueNodeAdapterOptions["resolveCredential"];
+  readonly #exchanged = new Map<string, { digest: string; result: Promise<ExactRef<"credential">> }>();
+
+  constructor(input: {
+    host: PrologueCredentialHost;
+    resolve: PrologueNodeAdapterOptions["resolveCredential"];
+  }) {
+    this.#host = input.host;
+    this.#resolve = input.resolve;
+  }
+
+  /**
+   * A model's key for the runtime, or none for a model reached without one (an empty reference: `auth_mode: "none"`, D-30). Without
+   * a key the runtime itself reaches only a loopback address, so no key-less request leaves this machine.
+   */
+  async modelRefFor(credentialRef: string, resolve = this.#resolve, signal?: AbortSignal): Promise<ExactRef<"credential"> | undefined> {
+    return credentialRef === "" ? undefined : this.prologueRefFor(credentialRef, resolve, signal);
+  }
+
+  /** Exchange a model credential when the caller requires a key. */
+  prologueRefFor(credentialRef: string, resolve = this.#resolve, signal?: AbortSignal): Promise<ExactRef<"credential">> {
+    return this.#exchange("model", credentialRef, resolve, signal);
+  }
+
+  mcpRefFor(credentialRef: string, control?: AgentMcpOperationControl): Promise<ExactRef<"credential">> {
+    return this.#exchange("mcp", credentialRef, this.#resolve, control?.signal, control);
+  }
+
+  async #exchange(
+    channel: CredentialChannel, credentialRef: string, resolve = this.#resolve, signal?: AbortSignal, control?: AgentMcpOperationControl,
+  ): Promise<ExactRef<"credential">> {
+    if (resolve === undefined) {
+      throw agentErrors.model_credential_unavailable("Credential resolver is not configured", { key: "common.error.unavailable" });
+    }
+    const check = () => { signal?.throwIfAborted(); control?.assertCurrent?.(); };
+    check();
+    const plaintext = await resolve(credentialRef, channel, control);
+    if (control) await control.beforeDispatch?.();
+    check();
+    if (credentialRef === "" || plaintext === null || plaintext.trim() === "") {
+      const missing = agentErrors.model_credential_unavailable("Credential is unavailable", { key: "workbench.agent-host.error.credential-missing" });
+      // The reference stays in the cause for local diagnostics: words and `details` both reach the caller (C-02).
+      missing.cause = new Error(`No key for credential reference ${credentialRef}`);
+      throw missing;
+    }
+    const digest = createHash("sha256").update(plaintext).digest("hex");
+    const label = `${channel}:${credentialRef}`;
+    const cached = this.#exchanged.get(label);
+    if (cached?.digest === digest) {
+      const ref = await cached.result;
+      check();
+      if (await resolve(credentialRef, channel, control) !== plaintext) throw agentErrors.model_credential_changed("Credential changed during exchange", { key: "workbench.agent-host.error.credential-changed" });
+      check();
+      return ref;
+    }
+    const bytes = new TextEncoder().encode(plaintext);
+    const result = this.#host.writeCredential({ label, secret: { plaintext: bytes } }, control)
+      .then((snapshot) => snapshot.ref)
+      .finally(() => bytes.fill(0));
+    this.#exchanged.set(label, { digest, result });
+    try {
+      const ref = await result;
+      check();
+      if (await resolve(credentialRef, channel, control) !== plaintext) throw agentErrors.model_credential_changed("Credential changed during exchange", { key: "workbench.agent-host.error.credential-changed" });
+      check();
+      return ref;
+    } catch (error) {
+      if (this.#exchanged.get(label)?.result === result) this.#exchanged.delete(label);
+      throw error;
+    }
+  }
+}
+
+/** One prepared credential and its rotation/cancellation check for a bounded inference. */
+export function prepareInferenceCredential(credentials: PrologueCredentialBridge) {
+  return async (input: PrologueCredentialInput, signal: AbortSignal) => {
+    const normalize = (value: string | null) => value?.trim() ? value : null;
+    signal.throwIfAborted();
+    await input.beforeDispatch?.();
+    // A model reached without a key (D-30): nothing to exchange, nothing to rotate.
+    if (input.credential_ref === "") return { ref: undefined, assertCurrent: async () => signal.throwIfAborted() };
+    const snapshot = normalize(await input.resolveCredential(input.credential_ref));
+    signal.throwIfAborted();
+    const assertCurrent = async () => {
+      signal.throwIfAborted();
+      if (normalize(await input.resolveCredential(input.credential_ref)) !== snapshot) throw agentErrors.model_credential_changed("Model credential or configuration changed", { key: "workbench.agent-host.error.credential-changed" });
+      signal.throwIfAborted();
+    };
+    if (snapshot === null) throw agentErrors.model_credential_unavailable("Credential is unavailable", { key: "workbench.agent-host.error.credential-missing" });
+    const ref = await credentials.prologueRefFor(input.credential_ref, async () => { await assertCurrent(); return snapshot; }, signal);
+    return { ref, assertCurrent };
+  };
 }

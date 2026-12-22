@@ -1,10 +1,9 @@
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, fixedVersionCell, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chosen, paintPicked, reportFocus, togglePicked } from "./context.js";
+import { chosen, closeMove, openMove, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
-import { closeMove, openMove } from "./menus.js";
+import type { PagesRecord } from "./dom.js";
 import type { PagesPage } from "./page.js";
-import type { PagesRecord } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -17,13 +16,10 @@ type ActiveCell = {
 };
 const activeCells = new WeakMap<PagesPage, ActiveCell>();
 
-const fixedCell = (record: PagesRecord) => {
-  if (!(record.fixed_ordinal > 0)) return null;
-  const node = make("span", "mw-status mw-status--plain mw-entry-status mw-status--quiet");
-  node.dataset.mwState = "saved";
-  node.textContent = uiText.text("pages.version.pinned-number", { version: record.fixed_ordinal });
-  return node;
-};
+const fixedCell = (record: PagesRecord) =>
+  record.fixed_ordinal > 0
+    ? fixedVersionCell(record.fixed_ordinal, uiText.text("pages.version.pinned-number", { version: record.fixed_ordinal }), { tone: "quiet" })
+    : null;
 
 const actionCell = (button: HTMLButtonElement) => {
   const cell = make("span", "pages-row-act-cell");
@@ -254,7 +250,7 @@ export const bindListKeyboard = (page: PagesPage) => {
     if (button?.closest('[role="row"]')) setTabStop(page, button);
   });
   page.rowsEl.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.isComposing || event.altKey) return;
+    if (event.defaultPrevented || composing(event) || event.altKey) return;
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>("button");
     const row = button?.closest<HTMLElement>('[role="row"]');
     if (!button || !row) return;

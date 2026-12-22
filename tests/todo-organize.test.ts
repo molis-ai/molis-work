@@ -10,7 +10,8 @@ import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -37,7 +38,7 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
     if (!partition) {
       const store = openTodoStore(home, undefined, project_id), service = new ActionService();
       service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-        definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, ...(invalidate ? { ui: { invalidate } } : {}),
+        definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), today: () => TODAY, ...(invalidate ? { ui: { invalidate } } : {}),
           ...(model ? { complete: async (prompt, { output, text_materials }) => {
             const wire = { prompt_id: prompt.prompt_id, data: promptCallData(prompt).text };
             prompts.push(wire); deliveries.push(text_materials);
@@ -1040,7 +1041,7 @@ test("PR-41 / P0-31: Todo organize propagates reply.validateResult failure immed
     provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!],
     handlers: createTodoActionHandlers({
-      ...ownTodoStores(run => run(store)),
+      ...ownPartitionStores(run => run(store)),
       today: () => TODAY,
       complete: async () => {
         calls += 1;
@@ -1073,7 +1074,7 @@ test("PR-41 / P0-31: Todo organize propagates reply.validateResult failure immed
     provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!],
     handlers: createTodoActionHandlers({
-      ...ownTodoStores(run => run(store)),
+      ...ownPartitionStores(run => run(store)),
       today: () => TODAY,
       complete: async () => ({
         value: { candidates: [{ ref: "c1", kind: "request", title: "Check", owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "Please follow up" }] }], reference_only: [] },

@@ -776,7 +776,7 @@ function desktopState() {
   const resizer = new Map<string, string>();
   const calls: unknown[][] = [];
   const document = { querySelectorAll: () => [], addEventListener() {}, body: { classList: { contains: () => true } } };
-  const { createDocuments } = browserModule("shell/documents-state", {
+  const { createDocuments } = browserModule("shell/navigation-surfaces", {
     document, innerWidth: 1440, matchMedia: () => ({ matches: false }),
     sessionStorage: { setItem: (key: string, value: string) => saved.set(key, value) },
   });

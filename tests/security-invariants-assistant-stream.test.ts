@@ -8,7 +8,7 @@ import { PassThrough, Readable } from "node:stream";
 import test, { type TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { AssistantService, ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { streamChanges } from "../apps/local-host/dist/assistant/assistant-stream-changes.js";
+import { streamChanges } from "../apps/local-host/dist/assistant/assistant-stream.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantStreamFrame, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";

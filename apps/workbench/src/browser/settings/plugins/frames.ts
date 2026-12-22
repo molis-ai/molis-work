@@ -1,5 +1,6 @@
-import { toastFailure } from "../../failure-toast.js";
+import { toastFailure } from "../../browser-utils.js";
 import type { FrameHost, FramePack, FrameScope } from "../../plugin-frame/types.js";
+import { shelfSettingsBridge } from "../../shelf-bridge.js";
 import type { SettingsContainer } from "../elements.js";
 
 interface Page {
@@ -13,10 +14,105 @@ declare global {
   var __molisStandaloneSettingsLinkListener: boolean | undefined;
 }
 
+function resolveFramePack(frameRoot: HTMLElement, packs: Record<string, FramePack>): FramePack {
+  const d = frameRoot.dataset;
+  const source = d.pluginPageSource;
+  const id = d.pluginClient || d.settingsSurface || "";
+  const base = source
+    ? { id: d.settingsSurface || id, plugin_id: d.installedPlugin || d.pluginOwner || "", bundle: id, projection: source }
+    : packs[id] || { id, plugin_id: d.pluginOwner || "", bundle: id };
+  return d.pluginStatic === "true" ? { ...base, static: true } : base;
+}
+
+function mountFrameRoot(
+  frameRoot: HTMLElement,
+  container: HTMLElement,
+  packs: Record<string, FramePack>,
+  baseMountPluginClient: Mount,
+  mountedByRoot: WeakMap<HTMLElement, FrameScope>,
+  scopes: FrameScope[],
+  isDisposed: () => boolean,
+  disposeFrames: (container: HTMLElement) => void,
+  showToast: NonNullable<FrameHost["showToast"]>,
+) {
+  if (!frameRoot.isConnected) return;
+  const prev = mountedByRoot.get(frameRoot);
+  if (prev) {
+    mountedByRoot.delete(frameRoot);
+    prev.dispose();
+  }
+  frameRoot.querySelectorAll(":scope > iframe[data-plugin-frame]").forEach((node) => node.remove());
+  frameRoot.removeAttribute("data-ui-client-state");
+  const pack = resolveFramePack(frameRoot, packs);
+  const prefix = frameRoot.dataset.settingsRoutePrefix || "";
+  let rootScope: FrameScope | null = null;
+  const frameHost: FrameHost = {
+    mountPluginClient: (el) => {
+      const s = baseMountPluginClient(el);
+      if (s && el === frameRoot) {
+        rootScope = s;
+        scopes.push(s);
+        mountedByRoot.set(frameRoot, s);
+        s.own(() => {
+          if (mountedByRoot.get(frameRoot) === s) mountedByRoot.delete(frameRoot);
+        });
+        if (frameRoot.closest("[data-work-surface]") && !frameRoot.hasAttribute("data-settings-editor")) {
+          s.whenVisible(() => () => {
+            if (!isDisposed()) disposeFrames(container);
+          });
+        }
+      }
+      return s;
+    },
+    route: (path) => prefix + path,
+    projectId: () =>
+      prefix.startsWith("/projects/")
+        ? decodeURIComponent(prefix.slice("/projects/".length))
+        : document.body.dataset.projectId || "",
+    projectTitle: () => "",
+    showToast,
+    surfaceBridge: pack.static ? undefined : shelfSettingsBridge(pack.plugin_id),
+  };
+  void globalThis.molisPluginFrames.mount(frameRoot, frameHost, pack).then(
+    (mounted) => {
+      if (isDisposed()) mounted.scope.dispose();
+      else if (mounted.scope !== rootScope) scopes.push(mounted.scope);
+    },
+    (error) => {
+      if (!isDisposed() && frameRoot.isConnected) toastFailure(error);
+    },
+  );
+}
+
+function installStandaloneLinkListener() {
+  if (globalThis.__molisStandaloneSettingsLinkListener) return;
+  globalThis.__molisStandaloneSettingsLinkListener = true;
+  document.addEventListener("molis-work:open-settings-path", (event) => {
+    if (
+      event.defaultPrevented ||
+      !document.body.classList.contains("settings-page") ||
+      document.querySelector("[data-tab-workspace]")
+    )
+      return;
+    const href = (event as CustomEvent<{ href: string }>).detail?.href;
+    if (typeof href !== "string") return;
+    let url;
+    try {
+      url = new URL(href, location.origin);
+    } catch {
+      return;
+    }
+    if (url.origin === location.origin && url.pathname.startsWith("/settings")) {
+      event.preventDefault();
+      location.assign(url.pathname + url.search + url.hash);
+    }
+  });
+}
+
 export function install(surfaces: [string, FramePack][], lifecycle: () => Mount) {
   const packs = Object.fromEntries(surfaces);
   const mountedByContainer = new WeakMap<HTMLElement, { dispose(): void }>();
-  const mountedByRoot = new WeakMap<HTMLElement, { alive(): boolean; dispose(): void }>();
+  const mountedByRoot = new WeakMap<HTMLElement, FrameScope>();
   let frameScript: Promise<void> | null = null;
   const ensureFrameBridge = () => {
     if (typeof globalThis.molisPluginFrames?.mount === "function") return Promise.resolve();
@@ -59,8 +155,7 @@ export function install(surfaces: [string, FramePack][], lifecycle: () => Mount)
     const pending = targets.filter((frameRoot) => {
       const live = mountedByRoot.get(frameRoot);
       return !(
-        live &&
-        live.alive() &&
+        live?.alive &&
         frameRoot.isConnected &&
         (frameRoot.dataset.uiClientState === "loading" ||
           frameRoot.querySelector(":scope > iframe[data-plugin-frame]")?.isConnected)
@@ -86,61 +181,9 @@ export function install(surfaces: [string, FramePack][], lifecycle: () => Mount)
       () => {
         if (disposed) return;
         for (const frameRoot of targets) {
-          if (!frameRoot.isConnected) continue;
-          const prev = mountedByRoot.get(frameRoot);
-          if (prev) {
-            mountedByRoot.delete(frameRoot);
-            prev.dispose();
-          }
-          frameRoot.querySelectorAll(":scope > iframe[data-plugin-frame]").forEach((node) => node.remove());
-          frameRoot.removeAttribute("data-ui-client-state");
-          const source = frameRoot.dataset.pluginPageSource;
-          const id = frameRoot.dataset.pluginClient || frameRoot.dataset.settingsSurface || "";
-          const base = source
-            ? {
-                id: frameRoot.dataset.settingsSurface || id,
-                plugin_id: frameRoot.dataset.installedPlugin || frameRoot.dataset.pluginOwner || "",
-                bundle: id,
-                projection: source,
-              }
-            : packs[id] || { id, plugin_id: frameRoot.dataset.pluginOwner || "", bundle: id };
-          const pack = frameRoot.dataset.pluginStatic === "true" ? { ...base, static: true } : base;
-          const prefix = frameRoot.dataset.settingsRoutePrefix || "";
-          let rootScope: FrameScope | null = null;
-          const frameHost: FrameHost = {
-            mountPluginClient: (el) => {
-              const s = baseMountPluginClient(el);
-              if (s && el === frameRoot) {
-                rootScope = s;
-                scopes.push(s);
-                mountedByRoot.set(frameRoot, { alive: () => s.alive, dispose: () => s.dispose() });
-                s.own(() => {
-                  if (mountedByRoot.get(frameRoot)?.dispose) mountedByRoot.delete(frameRoot);
-                });
-                if (frameRoot.closest("[data-work-surface]") && !frameRoot.hasAttribute("data-settings-editor")) {
-                  s.whenVisible(() => () => {
-                    if (!disposed) disposeFrames(container);
-                  });
-                }
-              }
-              return s;
-            },
-            route: (path) => prefix + path,
-            projectId: () =>
-              prefix.startsWith("/projects/")
-                ? decodeURIComponent(prefix.slice("/projects/".length))
-                : document.body.dataset.projectId || "",
-            projectTitle: () => "",
-            showToast,
-          };
-          void globalThis.molisPluginFrames.mount(frameRoot, frameHost, pack).then(
-            (mounted) => {
-              if (disposed) mounted.scope.dispose();
-              else if (mounted.scope !== rootScope) scopes.push(mounted.scope);
-            },
-            (error) => {
-              if (!disposed && frameRoot.isConnected) toastFailure(error);
-            },
+          mountFrameRoot(
+            frameRoot, container, packs, baseMountPluginClient, mountedByRoot,
+            scopes, () => disposed, disposeFrames, showToast,
           );
         }
       },
@@ -150,28 +193,6 @@ export function install(surfaces: [string, FramePack][], lifecycle: () => Mount)
     );
   };
   globalThis.molisWorkMountSettingsFrames = mountSettingsFrames;
-  if (!globalThis.__molisStandaloneSettingsLinkListener) {
-    globalThis.__molisStandaloneSettingsLinkListener = true;
-    document.addEventListener("molis-work:open-settings-path", (event) => {
-      if (
-        event.defaultPrevented ||
-        !document.body.classList.contains("settings-page") ||
-        document.querySelector("[data-tab-workspace]")
-      )
-        return;
-      const href = (event as CustomEvent<{ href: string }>).detail?.href;
-      if (typeof href !== "string") return;
-      let url;
-      try {
-        url = new URL(href, location.origin);
-      } catch {
-        return;
-      }
-      if (url.origin === location.origin && url.pathname.startsWith("/settings")) {
-        event.preventDefault();
-        location.assign(url.pathname + url.search + url.hash);
-      }
-    });
-  }
+  installStandaloneLinkListener();
   if (document.body.classList.contains("settings-page")) mountSettingsFrames(document);
 }

@@ -23,7 +23,11 @@ export function mountDocument(config: DocumentConfig, mountPluginClient: FrameHo
     .catch((error) => {
       const note = document.createElement("p");
       note.setAttribute("role", "alert");
-      molisWorkRequest.show(note, error, globalThis.t.text("workbench.tab-workspace-plugins.could-not-open-item-try-again-select-list"));
+      molisWorkRequest.show(
+        note,
+        error,
+        globalThis.t.text("workbench.tab-workspace-plugins.could-not-open-item-try-again-select-list"),
+      );
       document.body.append(note);
     });
 }

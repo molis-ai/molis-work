@@ -16,9 +16,8 @@ import { providePlatformText, hostLog, activeLocale, runWithRegisteredText, text
 import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { ShelfPart } from "./shelf-part.js";
 import { webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
-import { PREINSTALLED_PACKAGES, preinstalledRow } from "./preinstalled-packages.js";
-import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
-import { registeredPackageDirectory, registeredPluginLocaleFiles } from "./registered-plugin-files.js";
+import { PREINSTALLED_PACKAGES, preinstalledRow, registeredPackageDirectory, registeredPluginLocaleFiles } from "./preinstalled-packages.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 
 export { workbenchPlatformText };
 

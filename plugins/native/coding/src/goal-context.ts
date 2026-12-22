@@ -11,7 +11,7 @@ import { planTextMaterial, type AgentTextMaterial, type AgentRunView } from "@mo
 
 /** Coding's immutable copy of the Goal facts used for a task, not a second Goal. */
 import { CODING_GOAL_CONTEXT_TYPE } from "./artifacts.js";
-import { codingData } from "./model-data.js";
+import { codingData } from "./words.js";
 import { codingErrors, codingRefusalText } from "./words.js";
 const PREFIX = "coding-goal-context:";
 /** Not `canonicalJsonText`: the digest of this text is the stored artifact id, and a Goal's open fields can hold integer-shaped keys, which it orders differently. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
+import { AttentionDispositions } from "@molis-ai/molis-work-app-local-host";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";

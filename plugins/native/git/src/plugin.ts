@@ -3,14 +3,45 @@ import {
   type HostReviewSettledPayload,
   type PluginContribution,
   type PluginDefinition,
+  type PluginRouteBinding,
   type PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-
+import { chunkedJsonRoute, createPluginRouteBinder, routePageQuery } from "@molis-ai/molis-work-plugin-sdk";
+import { gitActions } from "./action-definitions.js";
 import { GIT_OPERATION_UPDATED_EVENT, type GitOperationUpdate, gitEventTypes } from "./events.js";
-import { gitManifest } from "./manifest.js";
-import { gitUiContribution } from "./ui.js";
+import { gitManifest, gitUiContribution } from "./manifest.js";
 import { gitActionHandlers } from "./actions.js";
-import { gitRoutes } from "./routes.js";
+
+/** The folder a page read names (page state), or none for the project's output. */
+const named = (request: { query?: Record<string, string | undefined> }) =>
+  request.query?.workspace_id ? { workspace_id: request.query.workspace_id } : {};
+
+/** A list read's cursor and page size, as the page sent them; the record filters (`review_id`, `operation_id`) come along. */
+const paged = (request: { query?: Record<string, string | undefined> }, filter?: "review_id" | "operation_id") => {
+  const value = filter && request.query?.[filter];
+  return {
+    ...named(request),
+    ...routePageQuery(request.query),
+    ...(filter && value !== undefined ? { [filter]: value } : {}),
+  };
+};
+
+function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
+  const { route } = createPluginRouteBinder(context);
+  return [
+    route(gitActions.state, request => paged(request)),
+    route(gitActions.results, request => paged(request, "review_id")),
+    route(gitActions.selectDiff, request => request.body),
+    route(gitActions.prepareIndex, request => request.body),
+    route(gitActions.saveResult, request => request.body),
+    // Source control: the repository's state, whether a PR can be opened, the operations asked for, and a new one.
+    route(gitActions.summary, named),
+    route(gitActions.prSupport, named),
+    route(gitActions.conflict, request => ({ path: String(request.query?.path ?? ""), ...named(request) })),
+    route(gitActions.operations, request => paged(request, "operation_id")),
+    chunkedJsonRoute(route(gitActions.prepareOperation, request => request.body)),
+  ];
+}
 
 /**
  * Git as Plugin Runtime starts it.

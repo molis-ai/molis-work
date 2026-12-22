@@ -1,7 +1,7 @@
 import { GOALS_PLUGIN_ID } from "./identity.js";
 import { promptBodies } from "./native-markdown.js";
-import { splitStepsHandler } from "./split-steps.js";
-import { goalSections } from "./sync-sections.js";
+import { splitStepsHandler } from "./plugin-ports.js";
+import { goalSections } from "./plugin-ports.js";
 import { MATERIALS_PROVIDER_ID, materialsActions, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { setTimeout } from "node:timers/promises";
 import { ActionError, pinActionSubject, pinnableSubjectKinds, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -10,26 +10,26 @@ import { goalEntryActions } from "./contract/goal-actions.js";
 import { createGoalItemHandlers, createGoalsPresentationHandlers } from "./presentation.js";
 import { createGoalsActionHandlers } from "./actions.js";
 import { createGoalSourceReviewHandlers, type GoalsInputPorts } from "./input-actions.js";
-import { createGoalsAttachActionHandlers } from "./attach-actions.js";
+import { createGoalsAttachActionHandlers } from "./deliverable-actions.js";
 import { confirmedGoalDeliverables } from "./deliverable-actions.js";
-import { readMolisWorkSnapshot } from "./snapshot-query.js";
+import { readMolisWorkSnapshot } from "./stage-action.js";
 import { goalsRoutes } from "./http/index.js";
 import { GOALS_CATCH_UP_JOB, goalsManifest } from "./manifest.js";
 import { goalsStageUiContribution } from "./ui.js";
 import { GoalsModule, GoalInputBindings } from "./module/index.js";
 import { requestHash } from "./module/command-support.js";
-import { bindLibraryPartition } from "./module/library-partition.js";
+import { bindLibraryPartition } from "./module/command-support.js";
 import { GovernanceCollaborationModule, GovernanceEventDecisions } from "./governance/index.js";
 import { createGoalsApplication } from "./goals-application.js";
 import { PluginSqlite } from "./plugin-sqlite.js";
 import { eventDecisionVersion, goalsDecisionOfferHandlers, treeDecisionVersion } from "./decision-offers.js";
-import { goalForDecisionRequest } from "./module/event-state-decision-records.js";
+import { goalForDecisionRequest } from "./module/event-state-records.js";
 import { createGoalsPresentationBatchReader } from "./module/presentation-read.js";
-import { attentionOver, journalOver, ledgerOver } from "./runtime-ports.js";
-import { goalActor } from "./action-contract.js";
-import { goalPublication, publishedGoal } from "./publication.js";
-import { acceptanceReading } from "./acceptance-summary.js";
-import { goalsAcceptanceWiring, type GoalsProjectWindow } from "./plugin-acceptance.js";
+import { attentionOver, journalOver, ledgerOver } from "./plugin-ports.js";
+import { goalActor } from "./actions.js";
+import { goalPublication, publishedGoal } from "./plugin-ports.js";
+import { acceptanceReading } from "./plugin-ports.js";
+import { goalsAcceptanceWiring, type GoalsProjectWindow } from "./plugin-ports.js";
 
 const READ_ARTIFACT = { capability_id: "artifacts.read" } as const;
 /** The platform's materials service: a reference read back (head), and what fixed versions stand for. */
@@ -112,7 +112,7 @@ export function createGoalsPlugin(): PluginDefinition {
     const directory = actions.directory;
     const sqlite = new PluginSqlite(), clock = () => new Date();
     bindLibraryPartition(sqlite, projectId);
-    const journal = journalOver(sqlite, projectId), attentionPort = attentionOver(sqlite, attention, projectId), ledgerApi = ledgerOver(sqlite, ledger, projectId);
+    const journal = journalOver(sqlite, projectId), attentionPort = attentionOver(sqlite, attention, projectId, goalsManifest.attention), ledgerApi = ledgerOver(sqlite, ledger, projectId);
 
     const governanceModule = projectGovernance(sqlite, projectId, journal, approvalHistory);
     const inputs = new GoalInputBindings(sqlite, ledgerApi);

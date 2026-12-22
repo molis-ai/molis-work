@@ -430,7 +430,7 @@ test("the subtask record submits Work and SDK decisions against the original chi
   assert.equal(opened!.work_id, "child-work");
   const lifetime = { visible: true, alive: true, signal: opened!.signal, own: noop };
   let refreshes = 0;
-  const { assistantSubtaskReviews } = assistantModule("../assistant-subtask-reviews", globals);
+  const { assistantSubtaskReviews } = assistantModule("../assistant-subtasks", globals);
   const panel = assistantSubtaskReviews({
     mountPluginClient: () => lifetime, work: opened!.reviews, refresh: () => ++refreshes,
     api: async (path: string, body: unknown) => { decisions.push(structuredClone([path, body])); },

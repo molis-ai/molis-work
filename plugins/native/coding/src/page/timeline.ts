@@ -1,5 +1,5 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { FailureFacts } from "../failure-words.js";
+import type { FailureFacts } from "../words.js";
 import type { AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeUiLocale, dateArg, escapeHtml, listArg, renderRoundReportCard, type MwRoundReportCheck, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**

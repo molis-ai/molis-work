@@ -1,11 +1,8 @@
-import { feedDisplayTitle } from "../display-title.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { FEED_PLUGIN_ID } from "../identity.js";
 import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { feedRunFailure, type FeedRunFailure } from "../run-failure.js";
 import { t as uiText, renderSettingRow, renderSettingsSection, renderStateRing, renderStatusMark, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pullFrequencyChoices, pullFrequencyText } from "../pull-frequency.js";
-import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_DISPOSITION_IDS, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, visibleFeedDispositionIds } from "../scene-options.js";
+import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_DISPOSITION_IDS, FEED_PLUGIN_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, feedRunFailure, INBOX_ADMIT_OPTION_ID, visibleFeedDispositionIds, type FeedRunFailure } from "../constants.js";
+import { feedDisplayTitle, pullFrequencyChoices, pullFrequencyText } from "../helpers.js";
 import type { FeedUiEntry, FeedUiItem, FeedUiModel, FeedUiPrimitives, FeedUiSource, FeedUiProvider, FeedUiConnectorStatus, PersistedFeedDetailModel } from "../ui.js";
 
 function entrySourceId(entry: FeedUiEntry): string {
@@ -59,7 +56,7 @@ function renderFeedStageDirectory(model: FeedUiModel): string {
   // The column keeps Feed's own classes, not the platform's `plugin-stage-list` / `plugin-stage-chrome`: those hide a list once a
   // record is open (one record, one page), and Feed keeps its list beside the article it is reading (DESIGN「Feed」).
   return `<div class="feed-column" data-feed-column>
-    ${renderFeedColumnHead(model)}${renderFeedStageToolbar(model, total)}
+    ${renderFeedColumnHead(model)}${renderFeedStageToolbar(model)}
     <div class="mw-stage-list mw-stage-tree" data-feed-list><div class="feed-stage-rows" role="list" aria-label="${uiText("feed.ui.messages")}" data-feed-rows>${rows}</div><div class="feed-list-empty mw-empty" data-feed-empty${total ? " hidden" : ""}><span class="mw-empty__mark">${p.icon("rss")}</span><strong data-feed-empty-title>${uiText(model.sources.length ? "feed.ui.messages-will-appear-here-after-first-pull" : "feed.ui.no-sources-yet")}</strong><button class="mw-btn mw-btn--secondary" type="button" data-feed-clear-filters hidden>${uiText("feed.ui.show-all")}</button><button class="mw-btn mw-btn--secondary" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></div></div>
     <footer class="feed-column-foot">${model.page ? `<button class="mw-btn mw-btn--secondary" type="button" data-feed-page="${p.escape(model.page.next_cursor ?? "")}"${model.page.next_cursor == null ? " hidden" : ""}>${uiText("feed.ui.show-more")}</button>` : ""}${p.icon("check")}<span data-feed-result-count>${uiText("feed.ui.count-count", { count: total })}</span></footer>
   </div>
@@ -113,7 +110,7 @@ function feedTaskStatusMark(kind: FeedUiSource["status_kind"]): { state: StateRi
   return { state: kind === "active" ? "connected" : kind === "syncing" ? "syncing" : kind === "paused" ? "paused" : "verify", tone: kind === "active" ? "ready" : kind === "attention" ? "attention" : "quiet" };
 }
 
-function renderFeedStageToolbar(model: FeedUiModel, count: number): string {
+function renderFeedStageToolbar(model: FeedUiModel): string {
   const p = model.primitives;
   const sourceLabels = [...new Set((model.facets?.map(row => row.label) ?? model.entries.map((entry) => entry.source_label)).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right));
@@ -126,7 +123,6 @@ function renderFeedStageToolbar(model: FeedUiModel, count: number): string {
     options.map(([value, label]) => `<button class="feed-filter-option" type="button" role="radio" aria-checked="${value === selected}" data-feed-filter-option="${kind}" data-feed-filter-value="${p.escape(value)}"><span>${p.escape(label)}</span>${p.icon("check")}</button>`).join("");
   const selectOptions = (options: readonly (readonly [string, string])[]) => options.map(([value, label]) => `<option value="${p.escape(value)}">${p.escape(label)}</option>`).join("");
   const quick = [["all", uiText.text("feed.ui.all")], ["unread", uiText.text("feed.ui.unread")], ["saved", uiText.text("feed.ui.saved")]] as const;
-  void count;
   return `<header class="feed-stage-toolbar" data-feed-stage-chrome>
     <div class="feed-search-row"><label class="feed-stage-search">${p.icon("search")}<input data-feed-search data-mw-plain-input type="search" placeholder="${uiText("feed.ui.search-titles-sources")}" aria-label="${uiText("feed.ui.search-messages")}"></label>
     <div class="feed-directory-tools"><div class="feed-directory-toolbar"><div class="feed-filter-control"><button class="feed-filter-trigger" type="button" data-feed-filter-trigger aria-expanded="false" aria-haspopup="true" aria-controls="feed-filter-panel" aria-label="${uiText("feed.ui.filter-sort")}">${p.icon("filter")}<span data-feed-filter-badge hidden>0</span></button><section class="feed-filter-panel" id="feed-filter-panel" data-feed-filter-panel hidden aria-label="${uiText("feed.ui.filter-sort")}"><header><strong>${uiText("feed.ui.filter-sort")}</strong><button class="mw-btn mw-btn--link" type="button" data-feed-filter-reset>${uiText("feed.ui.clear-filters")}</button></header><div class="feed-filter-section"><span>${uiText("feed.ui.source")}</span><div class="feed-filter-options">${filterOptions("source", sourceOptions, "all")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.kind")}</span><div class="feed-filter-options">${filterOptions("type", typeOptions, "all")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.time")}</span><div class="feed-filter-options">${filterOptions("time", timeOptions, "all")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.status")}</span><div class="feed-filter-options">${filterOptions("status", statusOptions, "active")}</div></div><div class="feed-filter-section"><span>${uiText("feed.ui.sort")}</span><div class="feed-filter-options">${filterOptions("sort", sortOptions, "newest")}</div></div></section></div></div><select data-feed-source-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(sourceOptions)}</select><select data-feed-type-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(typeOptions)}</select><select data-feed-time-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(timeOptions)}</select><select data-feed-status-filter hidden tabindex="-1" aria-hidden="true">${selectOptions(statusOptions)}</select><select data-feed-sort hidden tabindex="-1" aria-hidden="true">${selectOptions(sortOptions)}</select></div>
@@ -143,7 +139,7 @@ function renderFeedStageItem(entry: FeedUiEntry, model: FeedUiModel): string {
   // summary is the article's to show. A message given a destination (kept, made a Goal, ignored) rests quieter (decision 63).
   return `<article class="mw-stage-item" role="listitem" data-feed-item-wrap="${p.escape(entry.entry_id)}"${visible ? "" : " hidden"}>
     <div class="feed-stage-item-line">
-      <button class="mw-stage-entry directory-list-row" type="button"${entry.disposition === "feed" ? "" : " data-dimmed"} aria-expanded="false" aria-controls="feed-reading-${p.escape(entry.entry_id)}" tabindex="-1" data-frame-asset="feed" data-frame-subject-kind="feed_item" data-frame-asset-id="${p.escape(entry.entry_id)}" data-frame-asset-title="${p.escape(entry.title)}" data-frame-asset-caption="${p.escape(entry.summary)}" data-frame-reading-surface="${FEED_PLUGIN_ID}" data-frame-reading-object="${p.escape(entry.item_id || entry.entry_id)}" data-craft-land="feed:${p.escape(entry.entry_id)}" data-feed-entry-id="${p.escape(entry.entry_id)}"${entry.item_id ? ` data-feed-item-id="${p.escape(entry.item_id)}"` : ""}${entry.inbox_entry ? ` data-inbox-entry-key="${p.escape(attentionEntryKey(entry.inbox_entry))}" data-inbox-subject-type="${entry.inbox_entry.subject_type}" data-inbox-reason="${entry.inbox_entry.reason}"` : ""} data-feed-entry-type="${entry.preset}" data-feed-entry-provider="${entry.provider}" data-feed-entry-attention-rank="${entry.attention_rank}" data-feed-entry-persisted="${entry.item ? "true" : "false"}" data-feed-entry-read="${entry.read ? "read" : "unread"}" data-feed-entry-source="${p.escape(entry.source_label)}" data-feed-entry-source-id="${p.escape(sourceId)}" data-feed-entry-task="${p.escape(model.sources.some((source) => source.source_id === sourceId) ? sourceId : "other")}" data-feed-entry-status="${p.escape(entry.disposition)}" data-feed-entry-time="${p.escape(entry.updated_at)}" data-feed-entry-title="${p.escape(entry.title)}" data-feed-entry-search="${p.escape(`${entry.title} ${entry.summary} ${entry.source_label}`.toLocaleLowerCase())}"><span class="feed-entry-meta"><span data-frame-drag-slot aria-hidden="true" style="display:inline-block;width:24px;height:24px;flex:0 0 24px;vertical-align:middle"></span><span class="feed-entry-provider" aria-hidden="true">${p.icon(sourceIconName(entry.provider))}</span><span class="mw-entry-source">${p.escape(entry.source_label)}</span>${renderFeedEntryStatus(entry, p)}<time datetime="${p.escape(entry.updated_at)}">${p.formatDate(entry.updated_at)}</time></span><span class="mw-stage-leading"><span class="feed-entry-copy"><strong title="${p.escape(entry.title)}">${p.escape(entry.title)}</strong></span></span></button>
+      <button class="mw-stage-entry directory-list-row" type="button"${entry.disposition === "feed" ? "" : " data-dimmed"} aria-expanded="false" aria-controls="feed-reading-${p.escape(entry.entry_id)}" tabindex="-1" data-frame-asset="feed" data-frame-subject-kind="feed_item" data-frame-asset-id="${p.escape(entry.entry_id)}" data-frame-asset-title="${p.escape(entry.title)}" data-frame-asset-caption="${p.escape(entry.summary)}" data-frame-reading-surface="${FEED_PLUGIN_ID}" data-frame-reading-object="${p.escape(entry.item_id || entry.entry_id)}" data-craft-land="feed:${p.escape(entry.entry_id)}" data-feed-entry-id="${p.escape(entry.entry_id)}"${entry.item_id ? ` data-feed-item-id="${p.escape(entry.item_id)}"` : ""}${entry.inbox_entry ? ` data-inbox-entry-key="${p.escape(attentionEntryKey(entry.inbox_entry))}" data-inbox-subject-type="${entry.inbox_entry.subject_type}" data-inbox-reason="${entry.inbox_entry.reason}"` : ""} data-feed-entry-type="${entry.preset}" data-feed-entry-provider="${entry.provider}" data-feed-entry-attention-rank="${entry.attention_rank}" data-feed-entry-persisted="${entry.item ? "true" : "false"}" data-feed-entry-read="${entry.read ? "read" : "unread"}" data-feed-entry-source="${p.escape(entry.source_label)}" data-feed-entry-source-id="${p.escape(sourceId)}" data-feed-entry-task="${p.escape(model.sources.some((source) => source.source_id === sourceId) ? sourceId : "other")}" data-feed-entry-status="${p.escape(entry.disposition)}" data-feed-entry-time="${p.escape(entry.updated_at)}" data-feed-entry-title="${p.escape(entry.title)}" data-feed-entry-search="${p.escape(`${entry.title} ${entry.summary} ${entry.source_label}`.toLocaleLowerCase())}"><span class="feed-entry-meta"><span data-frame-drag-slot aria-hidden="true" style="display:inline-block;width:24px;height:24px;flex:0 0 24px;vertical-align:middle"></span><span class="feed-entry-provider" aria-hidden="true">${p.icon(sourceIconName(entry.provider))}</span><span class="mw-entry-source">${p.escape(entry.source_label)}</span>${renderFeedEntryStatus(entry)}<time datetime="${p.escape(entry.updated_at)}">${p.formatDate(entry.updated_at)}</time></span><span class="mw-stage-leading"><span class="feed-entry-copy"><strong title="${p.escape(entry.title)}">${p.escape(entry.title)}</strong></span></span></button>
     </div>
   </article>`;
 }
@@ -169,7 +165,7 @@ export function renderPersistedFeedItemDetail(model: PersistedFeedDetailModel, s
   const body = p.richText(item.body || item.summary) || `<p>${uiText("feed.ui.message-has-no-displayable-body")}</p>`;
   const effectiveDisposition = item.disposition === "inbox" ? "feed" : item.disposition;
   const actions = renderItemActions(item, model.inbox_active, model.promote_available !== false, p);
-  const destination = destinationCopy(model.inbox_active ? "inbox" : effectiveDisposition, p);
+  const destination = destinationCopy(model.inbox_active ? "inbox" : effectiveDisposition);
   const materials = item.materials.length ? item.materials.map((material) => {
     const href = p.safeExternalHref(material.canonical_url);
     return `<li><span>${p.icon("link")}</span><div><strong>${p.escape(material.title || material.source_name)}</strong><small>${p.escape([material.source_name, material.published_at ? p.formatDate(material.published_at) : ""].filter(Boolean).join(" · "))}</small>${material.preview ? `<p>${p.escape(material.preview)}</p>` : ""}${material.content ? `<details class="feed-material-content" data-feed-material-content="${p.escape(material.material_id)}"><summary>${uiText("feed.ui.view-retained-full-content")}</summary><div>${p.escape(material.content)}</div></details>` : material.content_ref && !material.content_available ? `<small class="feed-material-unavailable">${uiText("feed.ui.full-content-currently-unavailable")}</small>` : ""}</div>${href ? `<a href="${p.escape(href)}" target="_blank" rel="noopener noreferrer" aria-label="${uiText("feed.ui.open-source-material")}">${p.icon("arrow")}</a>` : ""}</li>`;
@@ -438,7 +434,7 @@ function dispositionButton(
   return `<button class="${cls}" type="button" data-feed-action="archive" data-feed-item-id="${itemId}" data-feed-item-title="${p.escape(feedDisplayTitle(item))}" data-feed-revision="${revision}">${uiText("feed.ui.ignore")}</button>`;
 }
 
-function dispositionLabel(value: string, _p: FeedUiPrimitives): string {
+function dispositionLabel(value: string): string {
   const labels: Record<string, string> = {
     feed: uiText.text("feed.ui.feed-only"),
     inbox: uiText.text("feed.ui.added-inbox"),
@@ -454,7 +450,7 @@ function dispositionLabel(value: string, _p: FeedUiPrimitives): string {
  * it turns the ring to read in place (`stage.ts`). One given a destination names it. None of these is the person's turn, so none
  * is amber: an item added to Inbox waits there, not here.
  */
-function renderFeedEntryStatus(entry: FeedUiEntry, p: FeedUiPrimitives): string {
+function renderFeedEntryStatus(entry: FeedUiEntry): string {
   if (entry.disposition !== "feed") {
     const marks = {
       inbox: { icon: "inbox" },
@@ -465,7 +461,7 @@ function renderFeedEntryStatus(entry: FeedUiEntry, p: FeedUiPrimitives): string 
     const mark = marks[entry.disposition as keyof typeof marks] ?? { icon: "dot" as const };
     return renderStatusMark({
       // The row's line is short: 「已保存」, as the list's own filter says it; the reader's footer names it in full.
-      label: entry.disposition === "saved" ? uiText.text("feed.ui.saved") : dispositionLabel(entry.disposition, p),
+      label: entry.disposition === "saved" ? uiText.text("feed.ui.saved") : dispositionLabel(entry.disposition),
       tone: "quiet",
       icon: mark.icon, state: entry.disposition === "saved" ? "material" : entry.disposition === "archived" ? "archived" : undefined,
       plain: true,
@@ -482,7 +478,7 @@ function renderFeedEntryStatus(entry: FeedUiEntry, p: FeedUiPrimitives): string 
   });
 }
 
-function destinationCopy(value: string, _p: FeedUiPrimitives): readonly [string, string] {
+function destinationCopy(value: string): readonly [string, string] {
   const copy: Record<string, readonly [string, string]> = {
     feed: [uiText.text("feed.ui.kept-feed-only"), uiText.text("feed.ui.does-not-occupy-inbox-original-message-source-remain")],
     inbox: [uiText.text("feed.ui.added-inbox"), uiText.text("feed.ui.inbox-stores-only-attention-reference-original-message-remains")],

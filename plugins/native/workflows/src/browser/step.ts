@@ -1,20 +1,15 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { readPages } from "./request.js";
 import type { WorkflowActionStep } from "../model.js";
 import { WORKFLOW_PAYLOAD_FIELDS, tokenLabel } from "../template-fields.js";
-import { ruleKey } from "./chain.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { copy, ico, settle, uid } from "./dom.js";
-import type { WorkflowsPage } from "./page.js";
-import { fitPop, markOpen, placePop } from "./popover.js";
-import { chainOf, saveFlow } from "./save.js";
-import { insertStn } from "./chain.js";
-import type { ActionChoice, StepDraft } from "./types.js";
+import { copy, ico, insertStn, readPages, ruleKey, settleMotion, uid, type ActionChoice, type StepDraft, type WorkflowsPage } from "./page.js";
+import { fitPop, markOpen, placePop } from "./link.js";
+import { chainOf, saveFlow } from "./flow.js";
 
 const uiText = globalThis.t;
 
 /** The actions a step may run, read once. */
-export async function loadActions(page: WorkflowsPage): Promise<ActionChoice[]> {
+async function loadActions(page: WorkflowsPage): Promise<ActionChoice[]> {
   const { ui } = page;
   if (ui.actionSteps) return ui.actionSteps;
   try { ui.actionSteps = (await readPages("/steps/actions", path => page.api<Page<ActionChoice>>(path))).items; } catch (error) { ui.actionSteps = []; page.failure(error); }
@@ -113,7 +108,7 @@ export async function openStep(page: WorkflowsPage, index: number | null, anchor
   placePop(page, anchorOf);
   await loadActions(page);
   if (ui.workflow !== flow || pop.dataset.mode !== "step" || !pop.matches(":popover-open")) return;
-  drawStep(page); settle(pop.querySelector(".wf-link-fields"));
+  drawStep(page); settleMotion(pop.querySelector(".wf-link-fields"));
   pop.querySelector<HTMLElement>("[data-wf-step-action]")?.focus({ preventScroll: true });
 }
 
@@ -132,8 +127,7 @@ export function saveStep(page: WorkflowsPage) {
     saveFlow(page, { chain: inserted, undoable: true, announce: uiText.text("workflows.toast.action-added", { action: draft.title }) });
     return;
   }
-  const { availability, ...kept } = chain.stations[ui.stepIndex]!;
-  void availability;
+  const { availability: _availability, ...kept } = chain.stations[ui.stepIndex]!;
   chain.stations[ui.stepIndex] = { ...kept, action };
   saveFlow(page, { chain, undoable: true });
 }

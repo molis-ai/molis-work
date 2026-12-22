@@ -1,6 +1,6 @@
-import { readEventStream } from "../event-stream.js";
-import { sceneReviewPage, renderSceneReview } from "../scene-review-view.js";
-import { sceneSettingValues } from "../scene-setting-values.js";
+import { readEventStream } from "../browser-utils.js";
+import { sceneReviewPage, renderSceneReview } from "../scene-onboarding.js";
+import { sceneSettingValues } from "../scene-onboarding.js";
 import { sceneOnboarding } from "../scene-onboarding.js";
 
 sceneOnboarding(

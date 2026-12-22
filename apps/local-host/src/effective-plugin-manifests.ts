@@ -1,26 +1,27 @@
 import type { ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
+import type { ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { readInstalledManifest, readPluginRuntimeRecord, resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
+import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
+import { readInstalledManifest, readPluginRuntimeRecord, resolveActionProviderId, stateMachineActionProvider, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { HOST_SURFACE_REGISTRATIONS, SHELF_SURFACE } from "./host-surface-list.js";
-import { pluginChanged } from "./plugin-manifest-changes.js";
-import { installedManifestMatches, runningInstallationMatches } from "./installed-stage-identity.js";
-import { hasPackage, isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
-import { heldPermissions } from "./plugin-callers.js";
-import { pluginInstallRecords } from "./plugin-install-records.js";
+import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { activeReleaseProfile } from "./active-release-profile.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
+import { HOST_SURFACE_REGISTRATIONS, SHELF_SURFACE } from "./platform-sync-catalog.js";
+import { hasPackage, isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
+import { installedManifestMatches, runningInstallationMatches } from "./installed-stage-identity.js";
+import { pluginChanged, readPartitionReachSync } from "./partition-plugin-scope.js";
+import { heldPermissions } from "./plugin-callers.js";
+import type { PluginDataExportPorts } from "./plugin-data-export.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
-import { readPartitionReachSync } from "./partition-plugin-reach.js";
 import { projectCompanions, shippedParts, type ProjectPluginDeclaration } from "./plugin-registry.js";
-import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
-import { activeReleaseProfile } from "./active-release-profile.js";
-import { defaultProjectPluginUuids } from "./release-profile.js";
 import { isListedPackageDigest, isWithdrawnRecord, PREINSTALLED_LIST, PREINSTALLED_PACKAGES, preinstalledEntryOf } from "./preinstalled-packages.js";
-import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { defaultProjectPluginUuids } from "./release-profile.js";
 import { pluginPackageText } from "./ui-text-provider.js";
 
-export { onPluginChanged, pluginChanged } from "./plugin-manifest-changes.js";
+export { onPluginChanged, pluginChanged } from "./partition-plugin-scope.js";
 
 /** One assembly's declarations. A known but inactive plugin shadows its install-time declaration. */
 export interface PluginManifestView {
@@ -89,8 +90,11 @@ function rowDeclaration(home: string, record: PluginInstanceRecord, selection: S
   const manifest = listed?.manifest ?? archived ?? new PluginPackageStore(home).installedManifest(record);
   if (!installedManifestMatches(record, manifest)) return status;
   if (!listed && hasPackage(record) && isAvailableInstallState(record)) installedManifestSources.set(manifest, { home, record });
-  return { ...status, manifest,
-    confirmedGrants: withdrawn || state === "uninstalled" ? undefined : heldPermissions(manifest, record.grants) };
+  return {
+    ...status,
+    manifest,
+    confirmedGrants: withdrawn || state === "uninstalled" ? undefined : heldPermissions(manifest, record.grants),
+  };
 }
 
 // Stable presentation and companion selection order, independent of the install table's UUID lookup order.
@@ -164,8 +168,13 @@ export function pluginReachDirectory(home?: string): ReadonlyMap<string, PluginD
 }
 
 /** The partition switch wins over both explicit membership and a personal-space declaration. */
-export function partitionReachesPlugin(key: string, manifest: Pick<PluginManifest, "runtime"> | undefined,
-  reachable: ReadonlySet<string> | null, disabled: ReadonlySet<string>, fixture = false): boolean {
+export function partitionReachesPlugin(
+  key: string,
+  manifest: Pick<PluginManifest, "runtime"> | undefined,
+  reachable: ReadonlySet<string> | null,
+  disabled: ReadonlySet<string>,
+  fixture = false,
+): boolean {
   return reachable !== null && !disabled.has(key) && (reachable.has(key) || isPersonalScopePackage(manifest) || fixture);
 }
 
@@ -175,8 +184,11 @@ export function partitionReachesPlugin(key: string, manifest: Pick<PluginManifes
  * Match a saved declaration before coalescing live versions of one UUID. Known IDs always shadow
  * lower scopes, even when none of the active versions match.
  */
-export function effectivePluginManifests(projectId?: string | null, home = scopedMolisWorkHome(),
-  matches?: (manifest: PluginManifest) => boolean): PluginManifest[] {
+export function effectivePluginManifests(
+  projectId?: string | null,
+  home = scopedMolisWorkHome(),
+  matches?: (manifest: PluginManifest) => boolean,
+): PluginManifest[] {
   const homeKey = home && resolveHomeDirectory(home);
   const local: PluginManifestView[] = [], shared: PluginManifestView[] = [];
   for (const [view, owner] of views) {
@@ -189,7 +201,7 @@ export function effectivePluginManifests(projectId?: string | null, home = scope
   const unscoped = !home || !projectId || (reach === undefined && everyShippedPluginWithoutCatalog(home));
   const declarations = new Map<string, PluginManifest>();
   const include = (manifest: PluginManifest, entry: PluginDeclaration) => {
-    if (home && projectId === null) return HOST_SURFACE_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === manifest.plugin_uuid);
+    if (home && projectId === null) return HOST_SURFACE_REGISTRATIONS.some(item => item.manifest.plugin_uuid === manifest.plugin_uuid);
     if (reach === undefined) return unscoped || entry.source === "platform";
     return !!reach && partitionReachesPlugin(manifest.plugin_uuid, manifest, reach.reachable, reach.disabled);
   };
@@ -289,4 +301,18 @@ export function effectiveManifestText(manifest: PluginManifest, home?: string): 
     }
   }
   return pluginPackageText(manifest, home ?? scopedMolisWorkHome());
+}
+
+/** State-machine diagnostics include stopped or damaged installations. The query starts nothing. */
+export function stateMachineRegistryProvider(ports?: PluginDataExportPorts): ActionProviderRegistration {
+  return stateMachineActionProvider(ports && (async (projectId, assertCurrent, filter) => {
+    if (projectId) await ports.resolveProject(projectId);
+    assertCurrent();
+    if (filter?.plugin_id !== undefined) {
+      if (!filter.plugin_id || (filter.install_id !== undefined && filter.install_id !== filter.plugin_id)) return [];
+      const found = installedPluginDeclaration(ports.homeDirectory, filter.plugin_id);
+      return found ? [found] : [];
+    }
+    return installedPluginDeclarations(ports.homeDirectory);
+  }));
 }

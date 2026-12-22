@@ -1,8 +1,6 @@
-import { asRecord, bearer, text } from "../../http.js";
-import { catalogCloudOrigin } from "../../targets.js";
+import { asRecord, bearer, text, type CatalogAuthContext } from "../../http.js";
+import { catalogCloudOrigin, item, mapList, get, spec } from "../../catalog-entry.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, spec } from "../../catalog-entry.js";
-import type { CatalogAuthContext } from "../../types.js";
 
 function salesforceInstance(ctx: CatalogAuthContext): string {
   return catalogCloudOrigin(ctx.extra.instance ?? "", "salesforce.com");

@@ -1,27 +1,27 @@
-import type { ActionRecovery } from "../platform/action-errors.js";
-export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-stream.js";
+import type { ActionRecovery } from "../platform/action-errors-and-client.js";
 import type { Page } from "../platform/refresh.js";
-import type { AssistantSubtaskBinding } from "./assistant-subtasks.js";
-export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
+import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview } from "./assistant-parts.js";
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
-import type { AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-memory.js";
-export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-memory.js";
-import type { AssistantCard, AssistantPreparedCard } from "./assistant-cards.js";
-export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-cards.js";
-import type { AssistantActivity } from "./assistant-activity.js";
-import type { AssistantPendingReview } from "./assistant-review.js";
-export { assistantChildActivity, type AssistantActivity, type AssistantActivityFailure } from "./assistant-activity.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
-import type { OwnedTextRef } from "../platform/ui-text.js";
+import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
 import type { MemoryChange } from "./memory.js";
+
+export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
+export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
+export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-parts.js";
+export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-parts.js";
+export { assistantChildActivity, type AssistantActivity, type AssistantActivityFailure } from "./assistant-parts.js";
+/** An effect held for the person's decision in this work, exactly as the Runtime will execute it. */
+export { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "./assistant-parts.js";
+export type { AssistantRecovery } from "./assistant-parts.js";
 
 /** The identity the Assistant's sessions are owned by. It is a system module, not an installed Plugin. */
 export const ASSISTANT_PLUGIN_ID = "system.assistant";
@@ -50,7 +50,7 @@ export type AssistantWorkState =
  * - `waits_on_person`: nothing goes on until the person acts: an answer, a review, or a check of an interrupted round.
  * - `unknown`: the state could not be read, so nothing may assume the round is over: hand-over, archive and a follow-up wait.
  */
-export const ASSISTANT_WORK_STATE_TRAITS: Readonly<Record<AssistantWorkState, { readonly round_open: boolean; readonly resumes: boolean; readonly waits_on_person: boolean; readonly unknown: boolean }>> = Object.freeze({
+export const ASSISTANT_WORK_STATE_TRAITS: Readonly<Record<AssistantWorkState, { readonly round_open: boolean; readonly resumes: boolean; readonly waits_on_person: boolean; readonly unknown: boolean }>> = /* @__PURE__ */ Object.freeze({
   idle: { round_open: false, resumes: false, waits_on_person: false, unknown: false },
   queued: { round_open: true, resumes: true, waits_on_person: false, unknown: false },
   running: { round_open: true, resumes: true, waits_on_person: false, unknown: false },
@@ -394,9 +394,6 @@ export interface AssistantRound {
     uncertain?: AssistantRoundMemory[]; unverified?: true; recording_error?: "memory.receipt_unrecorded" };
 }
 
-/** An effect held for the person's decision in this work, exactly as the Runtime will execute it. */
-export { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "./assistant-review.js";
-
 /**
  * How a work relates to an object, as Context Ledger edges the Assistant owns. The object itself, its content and its
  * current revision stay with its owner; the edge keeps only the reference and the revision at the time.
@@ -549,8 +546,6 @@ export interface AssistantRoundsPage {
   /** Where the page before this one ends, as in `AssistantWorkView.earlier_rounds`; absent at the work's first round. */
   earlier_rounds?: string;
 }
-
-export type { AssistantRecovery } from "./assistant-recovery.js";
 
 /** Project membership and access are read at send. No path is accepted from the composer. */
 export interface AssistantFolder {

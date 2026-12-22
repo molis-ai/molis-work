@@ -1,4 +1,4 @@
-import { ownPage, type SettingsPage } from "../page.js";
+import { ownPage, type SettingsPage } from "../elements.js";
 import type { Host } from "./context.js";
 import type { mountRules } from "./entry.js";
 

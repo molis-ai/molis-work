@@ -412,7 +412,7 @@ m_cognia_sync_test('PR-42 / P0-32: Cognia project partition attributes pending r
 {
 const source=(label:string):SourceRecord=>({project_id:'project',source_id:'source',kind:'github',definition_id:'github.notifications',sync_kind:'github',name:label,description:label+' description',status:'active',enabled:true,origin:'molis_work',config:{connection_id:label+'-connection',repository:'owner/repository'},schedule:{mode:'interval',enabled:true,interval_minutes:30,next_pull_at:'2026-10-19T00:00:00.000Z'},connection_ref:label+'-reference',account_label:label,last_sync_at:'2026-10-18T00:00:00.000Z',last_outcome:'saved',last_error_code:null,imported_at:'2026-10-18T00:00:00.000Z',updated_at:'2026-10-18T00:00:00.000Z'});
 // Feed's tables name no partition since batch 109-1 (its library holds one project); the platform reads them under the library's bound
-// `sync_context` (`apps/local-host/src/plugin-sync-sections.ts`), and so does this section.
+// `sync_context` (`apps/local-host/src/plugin-sync-database.ts`), and so does this section.
 const LIBRARY_PROJECT_SQL=`(SELECT project_id FROM ${pluginSyncNamespace(feedManifest,'source_descriptions')}_context WHERE id=1)`;
 const underRoot=(definition:ProjectReplicaDefinition):ProjectReplicaDefinition=>({...definition,tables:definition.tables.map(table=>({...table,where:`? = ${LIBRARY_PROJECT_SQL}`}))});
 function fixture(){

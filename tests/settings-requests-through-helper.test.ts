@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createMemoryApi } from "../apps/workbench/src/browser/settings/memory/api.js";
+import { createMemoryApi } from "../apps/workbench/src/browser/settings/memory/model.js";
 
 // W3-10-1b: the Settings group (and the five programs that moved with it for the page budget) is the first part of the Workbench to send every
 // request through the page's one request helper (`molisWorkRequest`, ui-host). What these programs may no longer carry is a request of their
@@ -14,13 +14,13 @@ const SOURCES = "../apps/workbench/src/";
 const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["settings-prompts", "browser/settings/prompts.ts"],
   ["settings-assistant entry", "browser/settings/assistant/entry.ts"],
-  ["settings-assistant preferences", "browser/settings/assistant/preferences.ts"],
-  ["settings-assistant rows", "browser/settings/assistant/rows.ts"],
-  ["settings-assistant computer", "browser/settings/assistant/computer.ts"],
-  ["settings-assistant rules", "browser/settings/assistant/rules.ts"],
+  ["settings-assistant preferences", "browser/settings/assistant/sections.ts"],
+  ["settings-assistant rows", "browser/settings/assistant/sections.ts"],
+  ["settings-assistant computer", "browser/settings/assistant/sections.ts"],
+  ["settings-assistant rules", "browser/settings/assistant/sections.ts"],
   ["settings-agent-diagnostics", "browser/settings/diagnostics.ts"],
   ["settings-models", "browser/settings/models/entry.ts"],
-  ["settings-models fallback", "browser/settings/models/fallback.ts"],
+  ["settings-models fallback", "browser/settings/models/entry.ts"],
   ["settings-web-service", "browser/settings/web-service.ts"],
   ["settings-reread", "browser/settings/reread.ts"],
   ["connectors-settings", "browser/settings/connectors/page.ts"],
@@ -28,18 +28,18 @@ const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["mcp-access", "browser/settings/mcp-access.ts"],
   ["settings runtime plan", "browser/settings/runtime.ts"],
   ["project guidance", "browser/settings/project/guidance.ts"],
-  ["plugin enable", "browser/settings/plugins/enable.ts"],
-  ["plugin settings submission", "browser/plugin-frame/setting-parent.ts"],
+  ["plugin enable", "browser/settings/elements.ts"],
+  ["plugin settings submission", "browser/plugin-frame/parent-shell.ts"],
   ["project-settings entry", "browser/settings/project/entry.ts"],
-  ["project-settings identity", "browser/settings/project/identity.ts"],
-  ["project-settings delete", "browser/settings/project/delete.ts"],
-  ["discussion-unified", "browser/side-tools/discussion/model.ts"],
+  ["project-settings identity", "browser/settings/project/entry.ts"],
+  ["project-settings delete", "browser/settings/project/entry.ts"],
+  ["discussion-unified", "browser/side-tools/discussion/room.ts"],
   ["discussion connection", "browser/side-tools/discussion/room.ts"],
   // The programs the budget needed moved too (the helper is bytes in the same file): the panel's browser and files, the settings directory, and
   // the two that poll in the background.
   ["side-panel-browser", "browser/side-tools/browser/entry.ts"],
-  ["browser approvals", "browser/side-tools/browser/reviews.ts"],
-  ["browser sites", "browser/side-tools/browser/sites.ts"],
+  ["browser approvals", "browser/side-tools/browser/chrome.ts"],
+  ["browser sites", "browser/side-tools/browser/chrome.ts"],
   ["side-panel-files", "browser/side-tools/files/entry.ts"],
   ["knowledge card", "browser/side-tools/files/card.ts"],
   ["settings-directory", "browser/shell/settings-directory.ts"],
@@ -81,7 +81,7 @@ for (const [name, file] of PROGRAMS) {
 // The settings form submits to its parent frame, notifications open the market and the side panel delegates to the discussion client.
 for (const [name, file] of [
   ["plugin settings form", "browser/settings/editor.ts"],
-  ["plugin-notifications", "browser/shell/plugin-notifications.ts"],
+  ["plugin-notifications", "browser/shell/pane-messages.ts"],
   ["side-panel", "side-panel.ts"],
 ] as const) {
   test(`${name} sends no request of its own`, () => {

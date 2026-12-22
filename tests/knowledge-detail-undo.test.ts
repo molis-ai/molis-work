@@ -54,7 +54,7 @@ test("R3-5 knowledge detail Undo clears matching stale draft while preserving ne
       t: { text: (key: string) => key },
       format: { number: (n: number) => String(n), list: { text: (items: string[]) => items.join(", ") } },
     });
-    const { renderDetail } = await import("../apps/workbench/src/browser/knowledge/detail.ts");
+    const { renderDetail } = await import("../apps/workbench/src/browser/knowledge/settings-page.ts");
 
     const baseCard: KnowledgeCardRecord = {
       project_id: "proj-1",

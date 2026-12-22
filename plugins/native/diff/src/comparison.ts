@@ -1,6 +1,6 @@
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { DiffViewLabels } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { ownedTextRef, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { DIFF_PLUGIN_ID, DIFF_TEXT_PREFIX } from "./identity.js";
 import {
   parseChangeSet,
   parseFileSnapshot,
@@ -19,6 +19,28 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 
 export type { DiffFileEntry, DiffMode, DiffPhase, DiffSide } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+
+export const DIFF_PLUGIN_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
+export const DIFF_TEXT_PREFIX = "diff";
+
+/** Diff's own translation keys for the SDK's comparison labels. */
+export const DIFF_LABELS: DiffViewLabels = {
+  before: "diff.sides.before",
+  after: "diff.sides.after",
+  pinned: "diff.sides.held-snapshots",
+  mismatch: "diff.notice.mismatch",
+  partial: "diff.notice.partial",
+  coarse: "diff.notice.coarse",
+  created: "diff.notice.created",
+  removed: "diff.notice.removed",
+  identical: "diff.notice.identical",
+  comment_before: "diff.line.comment-before",
+  comment_after: "diff.line.comment-after",
+  insert: "diff.sign.insert",
+  delete: "diff.sign.delete",
+  same: "diff.sign.same",
+  reveal: "diff.fold.reveal",
+};
 
 /**
  * One bounded projection behind every comparison surface.
@@ -60,7 +82,10 @@ export interface DiffInputSnapshot {
 
 type DiffWord = readonly [original: string, key: string, args?: Record<string, string>];
 interface DiffWords { message?: DiffWord; recovery?: DiffWord; metadata?: readonly DiffWord[] }
-const owner = pluginTextOwner({ plugin_uuid: DIFF_PLUGIN_ID, ui: { locales: { text_prefix: DIFF_TEXT_PREFIX } } });
+// Lazily initialized so browser bundles importing DIFF_LABELS tree-shake server-only helpers cleanly.
+let cachedOwner: ReturnType<typeof pluginTextOwner> | undefined;
+const textOwner = () => (cachedOwner ??= pluginTextOwner({ plugin_uuid: DIFF_PLUGIN_ID, ui: { locales: { text_prefix: DIFF_TEXT_PREFIX } } }));
+
 const waiting = {
   none: ["先选一组对比内容：两个已固定的文件版本、Coding 准备的改动，或 Git 未提交改动", "diff.waiting.choose-input"],
   "git-change-set": ["在 Git 里选一处改动，这里就会显示", "diff.waiting.git-change-set"],
@@ -76,6 +101,7 @@ const recovery = {
 
 /** The view keeps its original facts. The page can translate these references after a round trip through JSON. */
 function withDisplay(view: DiffView, words: DiffWords): DiffView {
+  const owner = textOwner();
   const ref = ([, key, values]: DiffWord) => ownedTextRef({ key, ...(values ? {
     args: Object.entries(values).map(([name, text]) => ({ name, kind: "text" as const, text })),
   } : {}) }, owner);
@@ -111,8 +137,18 @@ export function chooseSnapshots(): DiffView {
 }
 
 function diffWithoutRows(group: DiffInputGroup, message: DiffWord, phase: DiffPhase): DiffView {
-  const hint = recovery[group], view = emptyDiffView(group, message[0], phase, hint[0]);
-  return withDisplay(view, { message, recovery: hint });
+  const hint = recovery[group];
+  return withDisplay(emptyDiffView(group, message[0], phase, hint[0]), { message, recovery: hint });
+}
+
+function sideOf(data: { workspace: { workspace_id: string; name: string }; path: readonly string[] }, input: DiffInputSnapshot): DiffSide {
+  return {
+    workspace_id: data.workspace.workspace_id,
+    workspace_name: data.workspace.name,
+    path: pathLabel(data.path),
+    source_plugin_id: input.source_plugin_id,
+    content_version: input.content_version,
+  };
 }
 
 /** Two captured snapshots, compared line by line. */
@@ -133,15 +169,7 @@ export function compareSnapshots(inputs: readonly DiffInputSnapshot[]): DiffView
     // Refused rather than rendered: a line-by-line comparison across two
     // workspaces looks like a change somebody made, and nobody made it.
     const message: DiffWord = ["这两个文件版本来自不同的项目文件夹，无法直接对比", "diff.msg.snapshots-different-workspaces"], hint = recovery[group];
-    return withDisplay({
-      ...emptyDiffView(group, waitingMessage(group)),
-      phase: "ready",
-      mismatch: true,
-      message: message[0],
-      recovery: hint[0],
-      before,
-      after,
-    }, { message, recovery: hint });
+    return withDisplay({ ...emptyDiffView(group, message[0], "ready", hint[0]), mismatch: true, before, after }, { message, recovery: hint });
   }
   return compareChange(group, { before, after }, { before: first.text, after: second.text });
 }
@@ -154,13 +182,7 @@ export function compareChangeSet(input: DiffInputSnapshot, group: DiffInputGroup
   } catch {
     return diffWithoutRows(group, ["读不了这次变更", "diff.msg.change-unreadable"], "unavailable");
   }
-  const side: DiffSide = {
-    workspace_id: change.workspace.workspace_id,
-    workspace_name: change.workspace.name,
-    path: pathLabel(change.path),
-    source_plugin_id: input.source_plugin_id,
-    content_version: input.content_version,
-  };
+  const side = sideOf(change, input);
   const view = compareChange(group, {
     before: change.file_meta?.previous_path ? { ...side, path: pathLabel(change.file_meta.previous_path) } : side,
     after: { ...side },
@@ -203,14 +225,4 @@ export function compareRunChangeSet(
     empty: empty[0], missing: missing[0], recovery: hint[0],
   });
   return view.before ? view : withDisplay(view, { message: view.phase === "unavailable" ? missing : empty, recovery: hint });
-}
-
-function sideOf(snapshot: FileSnapshot, input: DiffInputSnapshot): DiffSide {
-  return {
-    workspace_id: snapshot.workspace.workspace_id,
-    workspace_name: snapshot.workspace.name,
-    path: pathLabel(snapshot.path),
-    source_plugin_id: input.source_plugin_id,
-    content_version: input.content_version,
-  };
 }

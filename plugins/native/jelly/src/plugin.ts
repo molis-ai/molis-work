@@ -1,13 +1,9 @@
-import { publicationHandlers } from "./publication.js";
-import { jellyCollection } from "./replication.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { localDate } from "@molis-ai/molis-work-plugin-sdk";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { createPartitionStores, localDate, readOnlyPluginDatabase } from "@molis-ai/molis-work-plugin-sdk";
 import { createJellyActionHandlers } from "./actions.js";
-import { OVERVIEW_REFRESH_ENTRY_KEY, OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { armJellyWindow, jellyDue, jellyWindowNeeded, jellyWindowPending } from "./overview.js";
 import { jellyManifest } from "./manifest.js";
-import { JellyStore, rollJellySeriesOverview, type JellyStores } from "./store.js";
+import { armJellyWindow, jellyCollection, jellyDue, JellyStore, jellyWindowNeeded, jellyWindowPending, publicationHandlers, rollJellySeriesOverview, type JellyStores } from "./store.js";
 import { jellyUiContribution } from "./ui.js";
 
 /** One instance per partition Jelly is enabled in owns that partition's Jelly actions and views. It needs its database and nothing else: no model, no settings. */
@@ -23,9 +19,6 @@ export function createJellyPlugin(): PluginDefinition {
       const services = context.services;
       if (!services?.database) throw new ActionError("actions.unredeemed", "The host did not provide the Jelly database", { text_key: "common.error.unavailable" });
       const { database, due, ui } = services;
-      const readOnly = () => {
-        throw new ActionError("actions.execution_failed", "Jelly reads do not write", { text_key: "common.error.internal" });
-      };
       const roll = async (check: () => void, nowMs = Date.now()) => {
         const changed = await database.transaction(
           async () => check(),
@@ -41,33 +34,14 @@ export function createJellyPlugin(): PluginDefinition {
         armJellyWindow(database, due, true, nowMs);
         if (changed) ui.invalidate({ topics: ["overview"] });
       };
-      if (
-        jellyWindowNeeded(database, localDate()) &&
-        (!due || !jellyWindowPending(due))
-      )
+      if (jellyWindowNeeded(database, localDate()) && (!due || !jellyWindowPending(due)))
         await roll(() => context.requireGrant("storage:private"));
-      const stores: JellyStores = {
-        read: (run) =>
-          run(
-            new JellyStore({
-              get: (sql, parameters) => database.get(sql, parameters),
-              all: (sql, parameters) => database.all(sql, parameters),
-              run: readOnly,
-              savepoint: readOnly,
-            }),
-          ),
-        write: async (caller, run) => {
-          const result = await database.transaction(
-            () => caller.beforeEffect(),
-            (transaction) => run(new JellyStore(transaction)),
-          );
-          armJellyWindow(database, due);
-          return result;
-        },
-      };
+      const stores: JellyStores = createPartitionStores(database, db => new JellyStore(db), {
+        label: "Jelly",
+        afterWrite: () => armJellyWindow(database, due),
+      });
       if (!services.fixedVersions) throw new ActionError("actions.unredeemed", "The host did not provide fixed versions for Jelly", { text_key: "common.error.unavailable" });
       return {
-
         views: [jellyUiContribution],
         actions: [...createJellyActionHandlers(stores, ui), ...publicationHandlers(services.fixedVersions, stores)],
         onDue: async (entry, delivery) => {
@@ -76,7 +50,7 @@ export function createJellyPlugin(): PluginDefinition {
             await roll(delivery.beforeEffect, Number.isFinite(deliveredAt) ? deliveredAt : Date.now());
             return {};
           }
-          return jellyDue({ get: database.get.bind(database), run: readOnly }, entry.entry_key, entry.due_at);
+          return jellyDue(readOnlyPluginDatabase(database, "Jelly"), entry.entry_key, entry.due_at);
         },
       };
     },

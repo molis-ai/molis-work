@@ -8,10 +8,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assertNotSymbolicLink, assertPathInsideRoot, readRegularFileNoFollow } from "../safe-sqlite.js";
-import { atomicWriteFileSync } from "./atomic-write.js";
-import { resolveHomeSecurityDirectory } from "./local-security-paths.js";
-import { createFileSecretStore, type SecretStore } from "./file-secret-store.js";
+import { snapshotFileStat } from "../snapshot-files.js";
+import { assertNotSymbolicLink, assertPathInsideRoot, readRegularFileNoFollow } from "../sqlite-owner-boundary.js";
+import { createFileSecretStore, readSealedSecretSnapshotEntry, type SecretStore } from "./file-secret-store.js";
+import { atomicWriteFileSync, resolveHomeSecurityDirectory } from "./local-security-paths.js";
 
 const errors = defineErrorCodes("storage.evidence_content", {
   key_unavailable: "unavailable",
@@ -288,4 +288,52 @@ function hasBlobFile(root: string): boolean {
     }
   }
   return false;
+}
+
+const snapshotErrors = defineErrorCodes("storage.evidence_snapshot", { invalid: "invalid" });
+const invalidSnapshot = () => snapshotErrors.invalid("Invalid evidence archive or unavailable original key", { key: "common.error.invalid" });
+
+function checkSnapshotDirectory(target: string): boolean {
+  const info = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (!info) return false;
+  if (!info.isDirectory() || info.isSymbolicLink() || fs.realpathSync(target) !== target) throw invalidSnapshot();
+  return true;
+}
+
+function evidenceReferences(root: string): string[] {
+  if (!checkSnapshotDirectory(root)) return [];
+  if (fs.readdirSync(root).some(name => name !== "blobs")) throw invalidSnapshot();
+  const blobs = path.join(root, "blobs"), refs: string[] = [];
+  if (!checkSnapshotDirectory(blobs)) return refs;
+  for (const shard of fs.readdirSync(blobs)) {
+    if (!/^[0-9a-f]{2}$/u.test(shard) || !checkSnapshotDirectory(path.join(blobs, shard))) throw invalidSnapshot();
+    for (const name of fs.readdirSync(path.join(blobs, shard))) {
+      if (!/^[0-9a-f]{64}\.blob$/u.test(name) || !name.startsWith(shard)) throw invalidSnapshot();
+      snapshotFileStat(path.join(blobs, shard, name));
+      refs.push("molis-work-evidence/sha256/" + name.slice(0, -5));
+    }
+  }
+  return refs;
+}
+
+/** Authenticate the current evidence directory with its original AEAD/hash; no body, key or writable store escapes. */
+export function inspectEvidenceContentSnapshot(home: string, archiveFeedDirectory: string, archivedVault: string | undefined): { readonly contents: number } {
+  if (!path.isAbsolute(home) || !path.isAbsolute(archiveFeedDirectory) || !checkSnapshotDirectory(archiveFeedDirectory)) throw invalidSnapshot();
+  const root = path.join(archiveFeedDirectory, "evidence");
+  const refs = evidenceReferences(root);
+  if (!refs.length) return { contents: 0 };
+  if (archivedVault === undefined) throw invalidSnapshot();
+  const keys = new Map<string, string | null>();
+  const reader = createEvidenceContentStore({ rootDirectory: root, secretStore: {
+    get(authRef) {
+      if (!keys.has(authRef)) keys.set(authRef, readSealedSecretSnapshotEntry(home, archivedVault, authRef));
+      return keys.get(authRef) ?? null;
+    },
+    put() { throw invalidSnapshot(); }, delete() { throw invalidSnapshot(); },
+    createIfAbsent() { throw invalidSnapshot(); }, deleteIfPresent() { throw invalidSnapshot(); }, backend() { throw invalidSnapshot(); },
+  } });
+  try { for (const ref of refs) reader.read(ref); }
+  catch { throw invalidSnapshot(); }
+  finally { keys.clear(); }
+  return { contents: refs.length };
 }

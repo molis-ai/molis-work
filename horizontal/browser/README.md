@@ -8,7 +8,7 @@ The browser the Host drives for the person and for the Assistant. It keeps one C
 
 The three page programs (`surface-capture.js`, `surface-read.js`, `surface-resolve.js`) are built from `src/programs/surface-nodes.ts` into `dist/` next to `surface-nodes.js`, which reads them from its own directory at load.
 
-What stays with the Host: the browser's HTTP routes (`apps/local-host/src/browser/browser-http.ts`) and its WebSocket (`browser-socket.ts`), which belong to the Host's web entry; and the person's standing decisions about sites and the Assistant's browser switch (`browser-surfaces.ts`), which are grants in the Host's permission service.
+What stays with the Host: the browser's HTTP routes, its WebSocket (`attachMolisWorkBrowserSocket`), and the person's standing decisions about sites and the Assistant's browser switch (`BrowserSiteDecisions`, stored as grants in the Host's permission service), all in `apps/local-host/src/browser/browser-http.ts`.
 
 ## Development requirements
 

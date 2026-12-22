@@ -1,10 +1,9 @@
-import { inputSchemaFor } from "./action-input.js";
+import { objectSchema as closed } from "./shared-helpers.js";
+import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "./action-types-meta.js";
 import type { ActionSchema } from "./actions.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
-import { objectSchema as closed } from "./object-schema.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "./project-materials.js";
-import { STATE_RING_FAMILIES, type StateRingFamily } from "./ui-state-rings.js";
-import { TEXT_REF_SCHEMA, type TextRef } from "./ui-text.js";
+import { STATE_RING_FAMILIES, type StateRingFamily } from "./ui-core-types.js";
+import { TEXT_REF_SCHEMA, type TextRef } from "./ui-surface-types.js";
 
 // What onboarding hands a plugin (specs/plugin-equal-standing/contract-design.md §2.5): three materials the platform delivers to an
 // intake (`accepts: [{ kind: "code_root" | "documents" | "drafts" }]`, item-intake.ts). The platform finds the takers by that

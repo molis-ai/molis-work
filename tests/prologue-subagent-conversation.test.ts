@@ -1,8 +1,8 @@
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
 import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
-import { childPromptDelivery, childTail } from "../horizontal/agent-host/dist/adapters/prologue-child-setup.js";
-import { TASKBOARD_PROMPT } from "../horizontal/agent-host/dist/taskboard-prompt.js";
+import { childPromptDelivery, childTail } from "../horizontal/agent-host/dist/adapters/prologue-round-children.js";
+import { TASKBOARD_PROMPT } from "../horizontal/agent-host/dist/run-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";

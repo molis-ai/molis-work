@@ -1,17 +1,14 @@
-import { createHash } from "node:crypto";
-import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, IMPORTED_DOCUMENT_SCHEMA_VERSION, isImportedDocumentVersion, type ArtifactsApplicationApi, type ArtifactJsonValue, type ImportedDocumentWarning } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, IMPORTED_DOCUMENT_SCHEMA_VERSION, isImportedDocumentVersion, type ArtifactJsonValue, type ArtifactsApplicationApi, type ImportedDocumentWarning } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { ownedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ArtifactExternalImport, ArtifactFileImport } from "./action-schema.js";
-import { ARTIFACT_PRODUCER } from "./artifact-provider.js";
 import { artifactVersionPath } from "./artifact-browser.js";
-import { artifactContentDigest, canonicalArtifactJson, normalizeArtifactPayload } from "./content.js";
-import { libraryBodyOf, libraryOriginalAsset, withLibraryLine, type LibraryAsset } from "./library-bodies.js";
-import { libraryVersionUuid } from "./registration.js";
+import { ARTIFACT_PRODUCER, DOCUMENT_ARTIFACT_TYPE } from "./artifact-provider.js";
+import { artifactContentDigest, canonicalArtifactJson, libraryBodyOf, libraryOriginalAsset, normalizeArtifactPayload, sha256Hex, withLibraryLine, type LibraryAsset } from "./library-bodies.js";
+import { libraryVersionUuid, MEDIA_TYPE_PATTERN, UNSAFE_FILENAME_PATTERN } from "./registration.js";
 
-import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
-export { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
+export { DOCUMENT_ARTIFACT_TYPE } from "./artifact-provider.js";
 
 export interface ImportedArtifactDocument {
   source: string;
@@ -20,28 +17,18 @@ export interface ImportedArtifactDocument {
   connection_id?: string;
   title: string;
   content: string;
-  /**
-   * `file`: any other file, kept as its original bytes (A3). Its `content` is the text the Host read out of it (PDF, DOCX:
-   * specs/project-knowledge PMAT-14), or empty when it reads none.
-   */
+  /** `file`: kept as original bytes (A3); `content` holds extracted text when available (PDF, DOCX: PMAT-14). */
   format: "markdown" | "text" | "file";
   warnings: ImportedDocumentWarning[];
   original_html?: string;
   original_file?: ArtifactOriginalFile;
 }
 
-/**
- * An imported file's original: its bytes inline in the body up to `ARTIFACT_ORIGINAL_INLINE_MAX_BYTES`, or, bigger, kept as the 成果库's own
- * asset for the version (`libraryOriginalAsset`) and named in the body by digest and size. Two current shapes chosen by size, not an old and a
- * new one.
- */
+/** Original bytes inline up to `ARTIFACT_ORIGINAL_INLINE_MAX_BYTES`, or stored as a separate library asset above it. */
 export type ArtifactOriginalFile = { filename: string; mime: string; data_base64: string }
   | { filename: string; mime: string; sha256: string; size_bytes: number };
 
-/**
- * The file the person gave the Host for this import (`ActionCallContext.original_file`), as the Host reads it: never business input. One over
- * the inline size is read through twice, never whole in memory: `hash` for what the body names, `stream` for the asset that keeps it.
- */
+/** File supplied to the Host for this import (`ActionCallContext.original_file`), never business input. */
 export interface OfferedOriginal {
   size_bytes: number;
   read(): Promise<Buffer>;
@@ -49,31 +36,20 @@ export interface OfferedOriginal {
   stream(): AsyncIterable<Uint8Array>;
 }
 
-/**
- * Where an import keeps a version's body and big original: the Home's asset store, as the 成果库 (`system.artifacts`), supplied by the trusted
- * Host. `put` keeps nothing unless `beforeEffect` still passes right before it would, and answers what it kept.
- */
+/** Where an import keeps a version's body and large original in the Home's asset store as `system.artifacts`. */
 export interface LibraryAssetWriter {
   put(input: LibraryAsset & { readonly content: Uint8Array | AsyncIterable<Uint8Array> },
     write: { readonly beforeEffect: () => void | Promise<void>; readonly signal?: AbortSignal }): Promise<{ readonly sha256: string; readonly size: number }>;
-  /** Lets go of the 成果库's assets an import put and no version names. */
   release(assetUuids: readonly string[]): void;
 }
 
-/**
- * What the document import refuses, every code `artifacts.document.<reason>`. The kind is the sort of failure, and the Host's edge turns it into
- * the status (SDK `actionHttpStatus`): what is wrong with the request or the document is `invalid` (400, also for the files that were 415
- * and the documents that were 422), and a document over its size is `too_large` (413). The Host's reading of a connected service raises
- * the rest of the family (`artifactImportErrors` in apps/local-host/src/artifact-document-import.ts).
- */
+/** Document import errors (`artifacts.document.<reason>`); Host edge maps kinds to HTTP status. */
 export const documentErrors = defineErrorCodes("artifacts.document", {
   source_invalid: "invalid",
   content_invalid: "invalid",
   filename_invalid: "invalid",
   input_invalid: "invalid",
-  /** The original file's snapshot is not a safe name, a media type or valid base64. (Over its size the same code is `too_large`, below.) */
   original_invalid: "invalid",
-  /** An `original_file` without its bytes, where the Host was given no file for this import (or not by the person, for the 成果库). */
   original_not_offered: "invalid",
   empty: "invalid",
   binary: "invalid",
@@ -83,28 +59,20 @@ export const documentErrors = defineErrorCodes("artifacts.document", {
 
 export interface ArtifactDocumentImportPorts {
   projectId: string;
-  /** Who imports (a person, a workflow, an Agent, an MCP client): the producer, kept as the version's `created_by`. */
   actorId: string;
-  /** Who the snapshot belongs to: the Home's person, whoever imported it. The same source then has one line of snapshots. */
   ownerActorId: string;
   routePrefix: string;
   artifacts: ArtifactsApplicationApi;
   readExternal(input: ArtifactExternalImport): Promise<ImportedArtifactDocument>;
-  /** Allowed external document sources declared by the active integration registry. Without a catalog only local files are accepted. */
   externalSources?: readonly string[] | (() => readonly string[] | Promise<readonly string[]>);
   readHtml(html: string): { title: string; content: string } | Promise<{ title: string; content: string }>;
-  /** The text of a file kept as its original (PDF, DOCX), read by the Host's extraction; null for a kind it does not read. */
   readFileText?(file: { filename: string; bytes: Buffer }): Promise<{ text: string; warnings: ImportedDocumentWarning[] } | null>;
-  /** The file the Host was given for this import, when an `original_file` comes without its bytes. */
   offered?: OfferedOriginal;
-  /** Where the version's body (and an original over the inline size) is kept before the version is registered (batch 111-3b). */
   assets: LibraryAssetWriter;
   signal?: AbortSignal;
-  /** Trusted Host checks cancellation/revocation again after external reads and before writes. */
   beforeSave?: () => void | Promise<void>;
 }
 
-/** An offered original over the inline size: named in the body by its digest once it is hashed, kept as an asset once the version is known. */
 interface PendingOriginal {
   filename: string;
   mime: string;
@@ -112,7 +80,6 @@ interface PendingOriginal {
   sourceFilename?: string;
 }
 
-/** The import is also called without the action, so its values arrive unchecked; the field names still come from the schema. */
 type RawFields<T> = Partial<Record<keyof T, unknown>>;
 type RawOriginal = RawFields<NonNullable<ArtifactFileImport["original_file"]>>;
 
@@ -143,7 +110,6 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
   ports.signal?.throwIfAborted();
   const filename = localFile ? String(input.filename) : undefined;
   if (!pendingOriginal) return saveDocument(ports, document, filename);
-  // An original over the inline size is only read here (R-05 / F-modules-server-07): it is kept once the version is known, after the checks.
   const { sha256, size_bytes } = await pendingOriginal.offered.hash();
   ports.signal?.throwIfAborted();
   if (size_bytes <= ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) throw documentErrors.original_invalid("Original changed during import", { key: "workbench.artifacts.error.original-missing" });
@@ -155,28 +121,18 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
   return saveDocument(ports, document, filename, pendingOriginal.offered);
 }
 
-/**
- * Saves the document as a version the 成果库 keeps itself (batch 111-3b): the same content as the line's latest version reuses it; otherwise
- * the original over the inline size and then the body are put in the asset store, each behind the import's checks, and the version is
- * registered as a reference to that body. What a failed or cancelled import put is let go of again, unless a version names it.
- */
+/** Saves the document as a library-kept version (batch 111-3b), reusing the latest version when content matches. */
 async function saveDocument(ports: ArtifactDocumentImportPorts, document: ImportedArtifactDocument, filename?: string, offered?: OfferedOriginal) {
   const told = () => ({ text_available: document.content.trim().length > 0 });
-  // Project-scoped identity: the same source can be independently imported into two projects.
   const identity = [ports.projectId, document.source, document.source_id];
-  // R8 catalog data. A declared document_import named "file" has a separate identity from an uploaded file with the same id.
   if (filename === undefined && document.source === "file") identity.push("document_import");
-  const artifactId = `document-${digest(JSON.stringify(identity))}`;
-  // One write of a line at a time in this Host: a second import of the same file waits, then finds the first one's version (`reused`), and a
-  // failed one lets go of its assets only while no other write of the line can have put the same ones (`withLibraryLine`).
+  const artifactId = `document-${sha256Hex(JSON.stringify(identity))}`;
   return withLibraryLine(ports.projectId, artifactId, async () => {
     const latest = ports.artifacts.query.latestArtifactVersion(ports.projectId, artifactId);
     if (latest && !isImportedDocumentVersion(latest)) throw documentErrors.unsupported_version("Unsupported version of a previously imported document", { key: "workbench.artifacts.error.version-unsupported" });
     const warnings = document.warnings.map(warning => ownedTextRef(warning, WORKBENCH_TEXT_OWNER));
     const payload = JSON.parse(JSON.stringify(document)) as { [key: string]: ArtifactJsonValue };
     const digestOf = (body: ArtifactJsonValue) => artifactContentDigest(canonicalArtifactJson(normalizeArtifactPayload(body)));
-    // The same content is the same version, whatever URL it was read from. The row's metadata records the URL its body was read from, so the
-    // body compared is this one with that URL, by the digest the row keeps: no body is read to tell.
     const sameContent = latest !== null && digestOf({ ...payload, source_url: latest.metadata.source_url ?? null }) === latest.content_digest;
     if (latest?.schema_version === IMPORTED_DOCUMENT_SCHEMA_VERSION && sameContent && latest.lifecycle_state === "active" && latest.availability === "available") {
       return { version_uuid: latest.version_uuid, artifact_id: artifactId, version: latest.version, title: latest.title, reused: true,
@@ -195,7 +151,6 @@ async function saveDocument(ports: ArtifactDocumentImportPorts, document: Import
         const asset = libraryOriginalAsset(record, original.mime);
         put.push(asset.asset_uuid);
         const kept = await ports.assets.put({ ...asset, content: offered.stream() }, write);
-        // The file changed after it was hashed: the version would name bytes it does not have.
         if (kept.sha256 !== original.sha256 || kept.size !== original.size_bytes) throw documentErrors.original_invalid("Original changed during import", { key: "workbench.artifacts.error.original-missing" });
       }
       put.push(body.asset.asset_uuid);
@@ -204,13 +159,10 @@ async function saveDocument(ports: ArtifactDocumentImportPorts, document: Import
       const result = ports.artifacts.commands.registerVersion({
         project_id: ports.projectId, actor_id: ports.actorId, owner_actor_id: ports.ownerActorId, artifact_id: artifactId, version_uuid: record.version_uuid, version,
         artifact_type_id: DOCUMENT_ARTIFACT_TYPE, schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION,
-        producer: ARTIFACT_PRODUCER,
-        content: body.content,
-        // The version’s created_at records the import time. Metadata is compared across independent imports.
+        producer: ARTIFACT_PRODUCER, content: body.content,
         metadata: { source: document.source, source_id: document.source_id, source_url: document.source_url,
           title: document.title, ...(document.connection_id ? { connection_id: document.connection_id } : {}) },
         scope: "personal", supersedes_version: latest?.version ?? null,
-        // An imported document keeps its file name and the type of the text it was read into (artifact-positioning A1).
         origin: { kind: "imported", file_name: filename ?? document.title },
         title: document.title, media_type: document.format === "file" ? document.original_file!.mime
           : document.format === "text" ? "text/plain" : "text/markdown",
@@ -218,7 +170,6 @@ async function saveDocument(ports: ArtifactDocumentImportPorts, document: Import
       return { version_uuid: result.artifact.version_uuid, artifact_id: artifactId, version: result.artifact.version, title: result.artifact.title, reused: false,
         url: ports.routePrefix + artifactVersionPath(result.artifact), warnings, ...told() };
     } catch (error) {
-      // Another import of the same content may have registered this very version meanwhile: what it names stays.
       if (put.length && !ports.artifacts.query.getArtifactVersion(ports.projectId, { version_uuid: record.version_uuid })) ports.assets.release(put);
       throw error;
     }
@@ -227,19 +178,18 @@ async function saveDocument(ports: ArtifactDocumentImportPorts, document: Import
 
 const mediaType = /^(?:audio|video)\//iu;
 
-async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pick<ArtifactDocumentImportPorts, "readHtml" | "readFileText" | "offered">): Promise<{ document: ImportedArtifactDocument; pendingOriginal?: PendingOriginal }> {
+async function readFileDocument(
+  input: RawFields<ArtifactFileImport>,
+  ports: Pick<ArtifactDocumentImportPorts, "readHtml" | "readFileText" | "offered">,
+): Promise<{ document: ImportedArtifactDocument; pendingOriginal?: PendingOriginal }> {
   const filename = requiredFilename(input.filename);
-  if (/[\\/\u0000-\u001f]/u.test(filename)) throw documentErrors.filename_invalid("Invalid document filename", { key: "workbench.native-folder-files.file-name-isnt-valid" });
-  // Words and web pages (the text and HTML readers) become the version's own text. Any other file is kept as it is: its original
-  // bytes and media type, no text read out of it (A3).
+  if (UNSAFE_FILENAME_PATTERN.test(filename)) throw documentErrors.filename_invalid("Invalid document filename", { key: "workbench.native-folder-files.file-name-isnt-valid" });
   const format = materialFormatOf(filename), type = format?.extractor, html = type === "html";
   const originalFields: RawOriginal | undefined = input.original_file && typeof input.original_file === "object" ? input.original_file : undefined;
   const originalType = originalFields?.mime;
   const media = mediaType.test(format?.mime ?? "") || (typeof originalType === "string" && mediaType.test(originalType));
   if ((type !== "text" && !html) || media) {
     const resolved = await originalFileOf(input.original_file, ports.offered);
-    // The Host reads the text of what it can (PDF, DOCX); the original stays the snapshot, and its text is what agents find and read.
-    // A file too big to hold in memory (over 2 GB) is still kept whole in the store; only its text is not read.
     const held = !media && ports.readFileText ? await resolved.bytes().catch(error => {
       if ((error as { code?: unknown } | null)?.code === "ERR_FS_FILE_TOO_LARGE") return null;
       throw error;
@@ -255,7 +205,7 @@ async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pic
       return {
         document: {
           source: "file",
-          source_id: input.source_id === undefined ? `${filename}:${"sha256" in original ? original.sha256 : digest(original.data_base64)}` : sourceId(input.source_id),
+          source_id: input.source_id === undefined ? `${filename}:${"sha256" in original ? original.sha256 : sha256Hex(original.data_base64)}` : sourceId(input.source_id),
           source_url: null, title, content: text, format: "file", warnings, original_file: original,
         },
       };
@@ -278,8 +228,7 @@ async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pic
   return {
     document: {
       source: "file",
-      // A filename is not a durable remote document ID. Different files with the same name remain separate snapshots.
-      source_id: input.source_id === undefined ? `${filename}:${digest(originalFile && "data_base64" in originalFile ? originalFile.data_base64 : original)}` : sourceId(input.source_id),
+      source_id: input.source_id === undefined ? `${filename}:${sha256Hex(originalFile && "data_base64" in originalFile ? originalFile.data_base64 : original)}` : sourceId(input.source_id),
       source_url: null, title,
       content: extracted?.content ?? original,
       format: format?.document === "text" ? "text" : "markdown",
@@ -304,11 +253,6 @@ async function readOriginalText(read: () => Promise<Buffer>): Promise<string> {
   }
 }
 
-/**
- * The original of an imported file: a safe name and a media type, with either its bytes (valid base64, at most the inline size) or,
- * without them, the file the Host was given for this import. That one stays inline up to the same size; above it, it is kept as its own
- * asset once `beforeSave` / abort checks pass, so a version's shape follows only from the original's size.
- */
 async function originalFileOf(value: unknown, offered: OfferedOriginal | undefined): Promise<
   | { original: ArtifactOriginalFile; bytes: () => Promise<Buffer> }
   | { pending: PendingOriginal; bytes: () => Promise<Buffer> }
@@ -316,9 +260,9 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
   if (!value || typeof value !== "object") throw documentErrors.original_invalid("Invalid original file snapshot", { key: "common.error.invalid" });
   const file: RawOriginal = value;
   const name = requiredFilename(file.filename);
-  if (/[\\/\u0000-\u001f]/u.test(name)) throw documentErrors.original_invalid("Invalid original filename", { key: "workbench.native-folder-files.file-name-isnt-valid" });
+  if (UNSAFE_FILENAME_PATTERN.test(name)) throw documentErrors.original_invalid("Invalid original filename", { key: "workbench.native-folder-files.file-name-isnt-valid" });
   const mime = requiredString(file.mime, () => documentErrors.input_invalid("Invalid original media type", { key: "common.error.invalid" }), 128).toLowerCase();
-  if (!/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u.test(mime)) throw documentErrors.original_invalid("Invalid original media type", { key: "common.error.invalid" });
+  if (!MEDIA_TYPE_PATTERN.test(mime)) throw documentErrors.original_invalid("Invalid original media type", { key: "common.error.invalid" });
   const data = file.data_base64;
   if (data === undefined) {
     if (!offered) throw documentErrors.original_not_offered("Import lacks the original file", { key: "workbench.artifacts.error.original-missing" });
@@ -330,9 +274,7 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
   }
   if (typeof data !== "string" || data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(data)
     || Buffer.from(data, "base64").toString("base64") !== data) {
-    throw new ActionError("artifacts.document.original_invalid", "Original file has invalid base64", {
-      kind: "invalid", text_key: "common.error.invalid",
-    });
+    throw documentErrors.original_invalid("Original file has invalid base64", { key: "common.error.invalid" });
   }
   if (data.length > 8_000_000 || Buffer.from(data, "base64").length > ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) {
     throw new ActionError("artifacts.document.original_invalid", "Original file exceeds the inline limit", {
@@ -357,9 +299,6 @@ function requiredString(value: unknown, invalid: () => ActionError, maxLength?: 
   return value.trim();
 }
 
-/** A title the person typed, kept whole; a blank one means "name it for me", so the caller falls back to the file's own name. */
 function givenTitle(value: unknown): string | null {
   return typeof value === "string" ? value.trim() || null : null;
 }
-
-function digest(text: string): string { return createHash("sha256").update(text).digest("hex"); }

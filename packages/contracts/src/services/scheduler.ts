@@ -1,4 +1,4 @@
-import { defineErrorCodes } from "../platform/action-errors.js";
+import { defineErrorCodes } from "../platform/action-errors-and-client.js";
 
 /** Shortest interval the product clock accepts. Tests and owners share this floor. */
 export const MIN_SCHEDULE_INTERVAL_MS = 5_000;
@@ -73,7 +73,7 @@ export interface ScheduleWakeupControl {
 }
 
 /** Scheduler's existing input refusals; Schedule translates them at its own action boundary. */
-export const schedulerErrors = defineErrorCodes("scheduler", {
+export const schedulerErrors = /* @__PURE__ */ defineErrorCodes("scheduler", {
   job_invalid: "invalid",
   job_not_found: "not_found",
 });

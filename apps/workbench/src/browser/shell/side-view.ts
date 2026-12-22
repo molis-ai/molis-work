@@ -1,5 +1,5 @@
 import type { FrameHost, FramePack } from "../plugin-frame/types.js";
-import { bindSideBridge, createSidePlace, installSideTransferBridge } from "./side-bridge.js";
+import { bindSideBridge, createSidePlace, installSideTransferBridge } from "./side-messages.js";
 import type { MakeToolbar } from "../contextual/view.js";
 
 export function mountSideView(mountPluginClient: FrameHost["mountPluginClient"], toolbar: MakeToolbar) {
@@ -31,7 +31,10 @@ export function mountSideView(mountPluginClient: FrameHost["mountPluginClient"],
           showToast: (message, options) => window.molisToast?.(message, options),
           status: (status) => parent.postMessage({ type: "molis:side-status", status }, location.origin),
           openItem: (plugin, itemId, title) =>
-            parent.postMessage({ type: "molis:side-main-open", plugin, itemId, title, from: config.surfaceClient.id }, location.origin),
+            parent.postMessage(
+              { type: "molis:side-main-open", plugin, itemId, title, from: config.surfaceClient.id },
+              location.origin,
+            ),
         },
         config.surfaceClient,
       )

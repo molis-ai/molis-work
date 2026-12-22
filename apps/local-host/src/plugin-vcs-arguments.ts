@@ -1,5 +1,58 @@
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsProgram } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import { vcsErrors } from "./plugin-vcs-errors.js";
+
+/**
+ * The platform's restricted version-control executor (`services.vcs`, S-git-plugin-command-scope). Each refusal names its words.
+ * An interrupted write may already have taken effect, so the next step is to check the result.
+ */
+export const vcsErrors = defineErrorCodes("vcs", {
+  /** The installation is not one the executor serves now: not the Host's own build, stopped, or no longer holding `vcs:run`. */
+  not_given: "forbidden",
+  /** Called outside the call it must be bound to: reading outside a running action, writing outside a review's execution. */
+  call_unbound: "forbidden",
+  program_not_allowed: "invalid",
+  subcommand_not_allowed: "invalid",
+  /** An option outside the allow-list of this subcommand and mode, including an abbreviation of an allowed one. */
+  option_not_allowed: "invalid",
+  /** An option no subcommand may take (`--output`, `--upload-pack`, `--show-token`, …). */
+  option_refused: "forbidden",
+  value_invalid: "invalid",
+  ref_invalid: "invalid",
+  path_invalid: "invalid",
+  stdin_invalid: "invalid",
+  format_refused: "forbidden",
+  remote_refused: "forbidden",
+  config_refused: "forbidden",
+  index_info_invalid: "invalid",
+  args_too_large: "too_large",
+  /** The directory is not one this call may run in: not the project's, not verified, not the output for writing, outside the derived area. */
+  directory_denied: "forbidden",
+  /** The directory's repository is another one: a parent repository found upward, or a `.git` pointer elsewhere. */
+  parent_repository: "forbidden",
+  not_a_repository: "unavailable",
+  unavailable: "unavailable",
+  scratch_invalid: "invalid",
+  index_changed: "conflict",
+  index_locked: "conflict",
+  outside_review: "forbidden",
+  fingerprint_mismatch: "conflict",
+  link_refused: "forbidden",
+  file_invalid: "invalid",
+  output_too_large: "too_large",
+  timeout: "timeout",
+  cancelled: "cancelled",
+  /** A write may have happened: the caller reconciles before trying again. */
+  uncertain: "internal",
+  /**
+   * A `source_run` whose session is not the calling installation's: another project's (`details.reason: "project"`), or another plugin's or
+   * installation's (`"installation"`). Shared with the reviews service's `source_run` checks (`plugin-reviews-service.ts`).
+   */
+  source_foreign: "forbidden",
+  /** A `source_run` with nothing to take: the run is not in the session (`"run"`), or did not run in a worktree of its own (`"worktree"`). */
+  source_missing: "not_found",
+  /** A `source_run` that has not settled: the run, a later run of the session or a child still runs or awaits reconciling. */
+  source_unsettled: "conflict",
+}, { uncertain: "check_result" });
 
 /**
  * The argument rules of `services.vcs` (S-git-plugin-command-scope ②③⑥⑦⑧, design §2(a)「参数」). Everything here is decided from the argv
@@ -237,38 +290,43 @@ const ATTRIBUTES = ["filter", "text", "eol", "working-tree-encoding"];
 /** A scratch file argument of `merge-file`: `<scratch_id>/<name>`. */
 const SCRATCH_REF = /^([a-z0-9]{8,64})\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/u;
 
-function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): VcsPlan {
-  const [sub, ...rest] = args;
-  const plan = (subcommand: string, planMode: VcsMode, extra: Partial<VcsPlan> = {}, argv: string[] = [...args]): VcsPlan =>
-    ({ program: "git", subcommand, mode: planMode, argv, stdin: "none", scratchIndex: "forbidden", ...extra });
-  const write = (subcommand: string) => { if (mode !== "write") throw vcsErrors.call_unbound(`git ${subcommand} requires a review execution`, { key: "workbench.agent-review.error.approval-required" }); };
+const gitPlan = (subcommand: string, mode: VcsMode, argv: readonly string[], extra: Partial<VcsPlan> = {}): VcsPlan =>
+  ({ program: "git", subcommand, mode, argv: [...argv], stdin: "none", scratchIndex: "forbidden", ...extra });
+
+const requireGitWrite = (mode: VcsMode, subcommand: string): void => {
+  if (mode !== "write") {
+    throw vcsErrors.call_unbound(`git ${subcommand} requires a review execution`, { key: "workbench.agent-review.error.approval-required" });
+  }
+};
+
+function planGitRead(sub: string | undefined, rest: readonly string[], args: readonly string[]): VcsPlan | undefined {
   switch (sub) {
     case "rev-parse": {
       const p = parse(rest, 1, { "--verify": SWITCH, "-q": SWITCH, "--show-toplevel": SWITCH, "--abbrev-ref": SWITCH, "--show-object-format": SWITCH,
         "--git-path": space(oneOf("index")) }, { refs: true });
       requireRefs(p, 0, 1);
-      return plan("rev-parse", "read");
+      return gitPlan("rev-parse", "read", args);
     }
     case "cat-file": {
       const p = parse(rest, 1, { "-e": SWITCH, "-s": SWITCH }, { words: true, refs: true });
       const kinds = [p.switches.has("-e"), p.switches.has("-s"), p.words.length > 0].filter(Boolean).length;
       if (kinds !== 1 || p.words.some(word => word !== "blob") || p.words.length > 1) throw vcsErrors.value_invalid("cat-file requires exactly one of -e, -s or blob", { key: "common.error.invalid" });
       requireRefs(p, 1, 1);
-      return plan("cat-file", "read");
+      return gitPlan("cat-file", "read", args);
     }
     case "ls-files": {
       parse(rest, 1, { "--cached": SWITCH, "--others": SWITCH, "--exclude-standard": SWITCH, "--stage": SWITCH, "-z": SWITCH }, { paths: true });
-      return plan("ls-files", "read", { scratchIndex: "optional" });
+      return gitPlan("ls-files", "read", args, { scratchIndex: "optional" });
     }
     case "ls-tree": {
       const p = parse(rest, 1, { "-z": SWITCH }, { refs: true, paths: true });
       requireRefs(p, 1, 1);
-      return plan("ls-tree", "read");
+      return gitPlan("ls-tree", "read", args);
     }
     case "status": {
       parse(rest, 1, { "-z": SWITCH, "--branch": SWITCH, "--porcelain": eq(oneOf("v1")), "--untracked-files": eq(oneOf("all", "no")),
         "--ignored": eq(oneOf("matching")), "--ignore-submodules": eq(oneOf("dirty")) }, {});
-      return plan("status", "read");
+      return gitPlan("status", "read", args);
     }
     case "diff": {
       const p = parse(rest, 1, { "--cached": SWITCH, "--raw": SWITCH, "--no-abbrev": SWITCH, "-z": SWITCH, "--name-status": SWITCH, "--no-renames": SWITCH,
@@ -276,118 +334,46 @@ function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): 
       requireRefs(p, 0, 2);
       // External diff programs and textconv filters never run for a read: forced, before any marker.
       const forced = ["--no-ext-diff", "--no-textconv"].filter(flag => !p.switches.has(flag));
-      return plan("diff", "read", { scratchIndex: "optional" }, ["diff", ...forced, ...rest]);
+      return gitPlan("diff", "read", ["diff", ...forced, ...rest], { scratchIndex: "optional" });
     }
     case "log": {
       const p = parse(rest, 1, { "-1": SWITCH, "--format": eq(formatValue(false)), "--no-show-signature": SWITCH }, { refs: true });
       requireRefs(p, 0, 1);
       const forced = p.switches.has("--no-show-signature") ? [] : ["--no-show-signature"];
-      return plan("log", "read", {}, ["log", ...forced, ...rest]);
+      return gitPlan("log", "read", ["log", ...forced, ...rest]);
     }
     case "for-each-ref": {
       const p = parse(rest, 1, { "--format": eq(formatValue(true)) }, { words: true });
       if (p.words.length > 1 || p.words.some(word => word !== "refs/heads")) throw vcsErrors.value_invalid("for-each-ref may only list refs/heads", { key: "common.error.invalid" });
-      return plan("for-each-ref", "read");
-    }
-    case "config": {
-      const p = parse(rest, 1, { "--get": SWITCH, "--get-all": SWITCH, "--get-regexp": SWITCH, "--bool": SWITCH, "--null": SWITCH, "--name-only": SWITCH,
-        "--local": SWITCH }, { words: true });
-      const getters = ["--get", "--get-all", "--get-regexp"].filter(flag => p.switches.has(flag));
-      if (getters.length === 0) {
-        // Writing one key of the branch's own settings, in the repository's own file, with the value checked against the repository.
-        write("config --local");
-        if (!p.switches.has("--local") || p.switches.size !== 1 || p.words.length !== 2) throw vcsErrors.config_refused("A config write requires --local and one key-value pair", { key: "common.error.forbidden" });
-        const [key, value] = p.words as [string, string];
-        const branch = BRANCH_KEY.exec(key);
-        if (!branch || !validBranchName(branch[1]!)) throw vcsErrors.config_refused("Config write is outside the allowed branch settings", { key: "common.error.forbidden" });
-        if (branch[2] === "merge" && !(value.startsWith("refs/heads/") && validBranchName(value.slice("refs/heads/".length)))) {
-          throw vcsErrors.config_refused("Branch merge target must be a local branch ref", { key: "common.error.forbidden" });
-        }
-        if (branch[2] === "remote" && !validRemoteName(value)) throw vcsErrors.config_refused("Branch remote must be a remote name", { key: "workbench.plugin-vcs.error.remote-name" });
-        return plan("config --local", "write", { configWrite: { key, value } });
-      }
-      if (getters.length !== 1 || p.words.length !== 1) throw vcsErrors.config_refused("A config read requires one getter and one key", { key: "common.error.forbidden" });
-      const word = p.words[0]!;
-      if (getters[0] === "--get-regexp" ? !CONFIG_REGEXPS.includes(word) : !readableConfigKey(word)) throw vcsErrors.config_refused("Config key is outside the read allowlist", { key: "common.error.forbidden" });
-      return plan("config", "read");
+      return gitPlan("for-each-ref", "read", args);
     }
     case "check-attr": {
       // `--cached` reads attributes from the index only (no stdin, no tree-ish source), as the content-filter check needs.
       const p = parse(rest, 1, { "-z": SWITCH, "--cached": SWITCH }, { words: true, paths: true });
       if (!p.words.length || !p.words.every(word => ATTRIBUTES.includes(word)) || !p.paths?.length) throw vcsErrors.value_invalid("Invalid check-attr attributes or missing paths", { key: "common.error.invalid" });
-      return plan("check-attr", "read");
+      return gitPlan("check-attr", "read", args);
     }
     case "symbolic-ref": {
       const p = parse(rest, 1, { "-q": SWITCH }, { words: true });
       if (p.words.length !== 1 || p.words[0] !== "HEAD") throw vcsErrors.ref_invalid("symbolic-ref may only read HEAD", { key: "common.error.invalid" });
-      return plan("symbolic-ref", "read");
+      return gitPlan("symbolic-ref", "read", args);
     }
     case "name-rev": {
       const p = parse(rest, 1, { "--name-only": SWITCH, "--no-undefined": SWITCH }, { refs: true });
       requireRefs(p, 1, 1);
-      return plan("name-rev", "read");
+      return gitPlan("name-rev", "read", args);
     }
     case "check-ref-format": {
       const p = parse(rest, 1, { "--branch": SWITCH }, { words: true });
       if (p.words.length !== 1) throw vcsErrors.value_invalid("check-ref-format requires one name", { key: "common.error.invalid" });
-      return plan("check-ref-format", "read");
+      return gitPlan("check-ref-format", "read", args);
     }
     case "remote": {
-      if (rest.length === 0) return plan("remote", "read");
+      if (rest.length === 0) return gitPlan("remote", "read", args);
       const p = parse(rest, 1, { "--push": SWITCH, "--all": SWITCH }, { words: true, paths: true });
       // `parse` checked the remote's name as a path; a remote's name is narrower.
       if (p.words.length !== 1 || p.words[0] !== "get-url" || p.paths?.length !== 1 || !validRemoteName(p.paths[0]!)) throw vcsErrors.remote_refused("Expected remote get-url with one remote name after --", { key: "common.error.forbidden" });
-      return plan("remote get-url", "read");
-    }
-    case "worktree": {
-      if (rest[0] === "list") {
-        parse(rest.slice(1), 2, { "--porcelain": SWITCH, "-z": SWITCH }, {});
-        return plan("worktree list", "read");
-      }
-      if (rest[0] === "add") {
-        write("worktree add");
-        const p = parse(rest.slice(1), 2, { "-b": space(validBranchName) }, { words: true });
-        const [name, commit] = p.words;
-        if (!p.values.has("-b") || p.words.length !== 2 || !DERIVED_NAME.test(name!) || !FULL_OID.test(commit!)) {
-          throw vcsErrors.value_invalid("worktree add requires -b, a derived name and a commit", { key: "common.error.invalid" });
-        }
-        return plan("worktree add", "write", { derived: { index: p.wordIndex[0]!, name: name!, allocated: true } });
-      }
-      if (rest[0] === "remove") {
-        write("worktree remove");
-        const force = rest[1] === "--force", separator = force ? 2 : 1;
-        if (rest.length !== separator + 2 || rest[separator] !== "--" || !DERIVED_NAME.test(rest[separator + 1]!)) throw vcsErrors.value_invalid("worktree remove requires one derived name after --", { key: "common.error.invalid" });
-        return plan("worktree remove", "write", { derived: { index: separator + 2, name: rest[separator + 1]!, allocated: false } });
-      }
-      throw vcsErrors.subcommand_not_allowed("Unsupported worktree subcommand", { key: "common.error.invalid" });
-    }
-    case "hash-object": {
-      const p = parse(rest, 1, { "--stdin": SWITCH, "-w": SWITCH, "--path": eq(validRepoPath) }, {});
-      if (!p.switches.has("--stdin")) throw vcsErrors.value_invalid("hash-object requires --stdin", { key: "common.error.invalid" });
-      if (p.switches.has("-w")) {
-        write("hash-object -w");
-        if (p.values.has("--path") || !hasScratchIndex) throw vcsErrors.scratch_invalid("hash-object -w requires a scratch index and no --path", { key: "common.error.invalid" });
-        return plan("hash-object -w", "write", { stdin: "text", scratchIndex: "required" });
-      }
-      return plan("hash-object", "read", { stdin: "text" });
-    }
-    case "read-tree": {
-      write("read-tree");
-      parse(rest, 1, { "--empty": SWITCH }, {});
-      if (rest.length !== 1) throw vcsErrors.value_invalid("read-tree requires --empty", { key: "common.error.invalid" });
-      return plan("read-tree", "write", { scratchIndex: "required" });
-    }
-    case "update-index": {
-      write("update-index");
-      const p = parse(rest, 1, { "-q": SWITCH, "--unmerged": SWITCH, "--ignore-missing": SWITCH, "--ignore-submodules": SWITCH, "--refresh": SWITCH,
-        "-z": SWITCH, "--index-info": SWITCH }, {});
-      const refresh = ["-q", "--unmerged", "--ignore-missing", "--ignore-submodules", "--refresh"];
-      if (p.switches.has("--index-info")) {
-        if (!p.switches.has("-z") || p.switches.size !== 2) throw vcsErrors.index_info_invalid("update-index --index-info requires -z and no other options", { key: "common.error.invalid" });
-        return plan("update-index --index-info", "write", { stdin: "index-info", scratchIndex: "required" });
-      }
-      if (p.switches.size !== refresh.length || !refresh.every(flag => p.switches.has(flag))) throw vcsErrors.value_invalid("Unsupported update-index refresh options", { key: "common.error.invalid" });
-      return plan("update-index --refresh", "write", { scratchIndex: "required" });
+      return gitPlan("remote get-url", "read", args);
     }
     case "merge-file": {
       const p = parse(rest, 1, { "-p": SWITCH, "--diff3": SWITCH, "-L": space(plainValue(256), 3) }, { words: true });
@@ -397,54 +383,148 @@ function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): 
         if (!match) throw vcsErrors.scratch_invalid("Invalid merge-file scratch reference", { key: "common.error.invalid" });
         return { index: p.wordIndex[i]!, scratch_id: match[1]!, name: match[2]! };
       });
-      return plan("merge-file", "read", { scratchFiles });
+      return gitPlan("merge-file", "read", args, { scratchFiles });
+    }
+    default:
+      return undefined;
+  }
+}
+
+function planGitConfig(rest: readonly string[], args: readonly string[], mode: VcsMode): VcsPlan {
+  const p = parse(rest, 1, { "--get": SWITCH, "--get-all": SWITCH, "--get-regexp": SWITCH, "--bool": SWITCH, "--null": SWITCH, "--name-only": SWITCH,
+    "--local": SWITCH }, { words: true });
+  const getters = ["--get", "--get-all", "--get-regexp"].filter(flag => p.switches.has(flag));
+  if (getters.length === 0) {
+    // Writing one key of the branch's own settings, in the repository's own file, with the value checked against the repository.
+    requireGitWrite(mode, "config --local");
+    if (!p.switches.has("--local") || p.switches.size !== 1 || p.words.length !== 2) throw vcsErrors.config_refused("A config write requires --local and one key-value pair", { key: "common.error.forbidden" });
+    const [key, value] = p.words as [string, string];
+    const branch = BRANCH_KEY.exec(key);
+    if (!branch || !validBranchName(branch[1]!)) throw vcsErrors.config_refused("Config write is outside the allowed branch settings", { key: "common.error.forbidden" });
+    if (branch[2] === "merge" && !(value.startsWith("refs/heads/") && validBranchName(value.slice("refs/heads/".length)))) {
+      throw vcsErrors.config_refused("Branch merge target must be a local branch ref", { key: "common.error.forbidden" });
+    }
+    if (branch[2] === "remote" && !validRemoteName(value)) throw vcsErrors.config_refused("Branch remote must be a remote name", { key: "workbench.plugin-vcs.error.remote-name" });
+    return gitPlan("config --local", "write", args, { configWrite: { key, value } });
+  }
+  if (getters.length !== 1 || p.words.length !== 1) throw vcsErrors.config_refused("A config read requires one getter and one key", { key: "common.error.forbidden" });
+  const word = p.words[0]!;
+  if (getters[0] === "--get-regexp" ? !CONFIG_REGEXPS.includes(word) : !readableConfigKey(word)) throw vcsErrors.config_refused("Config key is outside the read allowlist", { key: "common.error.forbidden" });
+  return gitPlan("config", "read", args);
+}
+
+function planGitWorktree(rest: readonly string[], args: readonly string[], mode: VcsMode): VcsPlan {
+  if (rest[0] === "list") {
+    parse(rest.slice(1), 2, { "--porcelain": SWITCH, "-z": SWITCH }, {});
+    return gitPlan("worktree list", "read", args);
+  }
+  if (rest[0] === "add") {
+    requireGitWrite(mode, "worktree add");
+    const p = parse(rest.slice(1), 2, { "-b": space(validBranchName) }, { words: true });
+    const [name, commit] = p.words;
+    if (!p.values.has("-b") || p.words.length !== 2 || !DERIVED_NAME.test(name!) || !FULL_OID.test(commit!)) {
+      throw vcsErrors.value_invalid("worktree add requires -b, a derived name and a commit", { key: "common.error.invalid" });
+    }
+    return gitPlan("worktree add", "write", args, { derived: { index: p.wordIndex[0]!, name: name!, allocated: true } });
+  }
+  if (rest[0] === "remove") {
+    requireGitWrite(mode, "worktree remove");
+    const force = rest[1] === "--force", separator = force ? 2 : 1;
+    if (rest.length !== separator + 2 || rest[separator] !== "--" || !DERIVED_NAME.test(rest[separator + 1]!)) throw vcsErrors.value_invalid("worktree remove requires one derived name after --", { key: "common.error.invalid" });
+    return gitPlan("worktree remove", "write", args, { derived: { index: separator + 2, name: rest[separator + 1]!, allocated: false } });
+  }
+  throw vcsErrors.subcommand_not_allowed("Unsupported worktree subcommand", { key: "common.error.invalid" });
+}
+
+function planGitWrite(sub: string | undefined, rest: readonly string[], args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): VcsPlan | undefined {
+  switch (sub) {
+    case "hash-object": {
+      const p = parse(rest, 1, { "--stdin": SWITCH, "-w": SWITCH, "--path": eq(validRepoPath) }, {});
+      if (!p.switches.has("--stdin")) throw vcsErrors.value_invalid("hash-object requires --stdin", { key: "common.error.invalid" });
+      if (p.switches.has("-w")) {
+        requireGitWrite(mode, "hash-object -w");
+        if (p.values.has("--path") || !hasScratchIndex) throw vcsErrors.scratch_invalid("hash-object -w requires a scratch index and no --path", { key: "common.error.invalid" });
+        return gitPlan("hash-object -w", "write", args, { stdin: "text", scratchIndex: "required" });
+      }
+      return gitPlan("hash-object", "read", args, { stdin: "text" });
+    }
+    case "read-tree": {
+      requireGitWrite(mode, "read-tree");
+      parse(rest, 1, { "--empty": SWITCH }, {});
+      if (rest.length !== 1) throw vcsErrors.value_invalid("read-tree requires --empty", { key: "common.error.invalid" });
+      return gitPlan("read-tree", "write", args, { scratchIndex: "required" });
+    }
+    case "update-index": {
+      requireGitWrite(mode, "update-index");
+      const p = parse(rest, 1, { "-q": SWITCH, "--unmerged": SWITCH, "--ignore-missing": SWITCH, "--ignore-submodules": SWITCH, "--refresh": SWITCH,
+        "-z": SWITCH, "--index-info": SWITCH }, {});
+      const refresh = ["-q", "--unmerged", "--ignore-missing", "--ignore-submodules", "--refresh"];
+      if (p.switches.has("--index-info")) {
+        if (!p.switches.has("-z") || p.switches.size !== 2) throw vcsErrors.index_info_invalid("update-index --index-info requires -z and no other options", { key: "common.error.invalid" });
+        return gitPlan("update-index --index-info", "write", args, { stdin: "index-info", scratchIndex: "required" });
+      }
+      if (p.switches.size !== refresh.length || !refresh.every(flag => p.switches.has(flag))) throw vcsErrors.value_invalid("Unsupported update-index refresh options", { key: "common.error.invalid" });
+      return gitPlan("update-index --refresh", "write", args, { scratchIndex: "required" });
     }
     case "commit": {
-      write("commit");
+      requireGitWrite(mode, "commit");
       // `--cleanup=verbatim` and only that mode: git then keeps the message as the person wrote it (decision 91). It changes how git
       // treats the message text alone, no file, program or network.
       const p = parse(rest, 1, { "-F": { arity: 1, form: "space", dashValue: "-" }, "--cleanup": eq(value => value === "verbatim") }, {});
       if (!p.values.has("-F")) throw vcsErrors.value_invalid("commit requires -F - to read the message from stdin", { key: "common.error.invalid" });
-      return plan("commit", "write", { stdin: "text" });
+      return gitPlan("commit", "write", args, { stdin: "text" });
     }
     case "switch": {
-      write("switch");
+      requireGitWrite(mode, "switch");
       const p = parse(rest, 1, { "--create": eq(validBranchName) }, { refs: true });
       const created = p.values.has("--create");
       if (created ? p.refs !== null : refs(p).length !== 1 || !validBranchName(refs(p)[0]!)) throw vcsErrors.ref_invalid("switch requires one new or existing branch", { key: "common.error.invalid" });
-      return plan("switch", "write");
+      return gitPlan("switch", "write", args);
     }
     case "merge": {
-      write("merge");
+      requireGitWrite(mode, "merge");
       const p = parse(rest, 1, { "--no-edit": SWITCH, "--abort": SWITCH }, { refs: true });
       if (p.switches.has("--abort")) {
         if (p.switches.size !== 1 || p.refs !== null) throw vcsErrors.value_invalid("merge --abort takes no further arguments", { key: "common.error.invalid" });
-        return plan("merge --abort", "write");
+        return gitPlan("merge --abort", "write", args);
       }
       requireRefs(p, 1, 1);
-      return plan("merge", "write");
+      return gitPlan("merge", "write", args);
     }
     case "pull": {
-      write("pull");
+      requireGitWrite(mode, "pull");
       parse(rest, 1, { "--no-rebase": SWITCH, "--no-edit": SWITCH }, {});
-      return plan("pull", "write");
+      return gitPlan("pull", "write", args);
     }
     case "push": {
-      write("push");
+      requireGitWrite(mode, "push");
       const p = parse(rest, 1, { "--no-force": SWITCH, "--no-follow-tags": SWITCH, "--recurse-submodules": eq(oneOf("no")) }, { refs: true });
       const [remote, refspec] = refs(p);
       if (refs(p).length !== 2 || !validRemoteName(remote!)) throw vcsErrors.remote_refused("push requires a named remote and one refspec", { key: "workbench.plugin-vcs.error.remote-name" });
       const target = PUSH_REFSPEC.exec(refspec!);
       if (!target || !validBranchName(target[1]!)) throw vcsErrors.ref_invalid("Invalid push refspec or target branch", { key: "common.error.invalid" });
-      return plan("push", "write", { pushRemote: { index: p.refIndex[0]!, name: remote! } });
+      return gitPlan("push", "write", args, { pushRemote: { index: p.refIndex[0]!, name: remote! } });
     }
-    case "branch":
-    case "apply":
-      throw vcsErrors.subcommand_not_allowed(`git ${sub} is not allowed`, { key: "common.error.invalid" });
     default:
-      if (typeof sub === "string" && sub.startsWith("-")) throw vcsErrors.option_refused("Global options before a git subcommand are forbidden", { key: "common.error.forbidden" }, { option: optionName(sub) });
-      throw vcsErrors.subcommand_not_allowed("Unsupported git subcommand", { key: "common.error.invalid" });
+      return undefined;
   }
+}
+
+function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): VcsPlan {
+  const [sub, ...rest] = args;
+  if (sub === "config") return planGitConfig(rest, args, mode);
+  if (sub === "worktree") return planGitWorktree(rest, args, mode);
+  const read = planGitRead(sub, rest, args);
+  if (read) return read;
+  const write = planGitWrite(sub, rest, args, mode, hasScratchIndex);
+  if (write) return write;
+  if (sub === "branch" || sub === "apply") {
+    throw vcsErrors.subcommand_not_allowed(`git ${sub} is not allowed`, { key: "common.error.invalid" });
+  }
+  if (typeof sub === "string" && sub.startsWith("-")) {
+    throw vcsErrors.option_refused("Global options before a git subcommand are forbidden", { key: "common.error.forbidden" }, { option: optionName(sub) });
+  }
+  throw vcsErrors.subcommand_not_allowed("Unsupported git subcommand", { key: "common.error.invalid" });
 }
 
 function gh(args: readonly string[], mode: VcsMode): VcsPlan {

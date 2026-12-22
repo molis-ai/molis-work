@@ -1,10 +1,10 @@
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
-import { executorDelivery } from "./assistant/assistant-executor-input.js";
+import { executorDelivery } from "./assistant/assistant-action-policy.js";
 import { pluginPrompts } from "./plugin-instructions.js";
-import { attentionChanged } from "./attention-changes.js";
+import { attentionChanged } from "./attention-reader.js";
 import { PROLOGUE_APP_ID, PRODUCT_VERSION } from "./product-version.js";
-import { codeIntelligenceConfig } from "./language-server-settings.js";
-export { codeIntelligenceConfig } from "./language-server-settings.js";
+import { codeIntelligenceConfig } from "./directory-picker.js";
+export { codeIntelligenceConfig } from "./directory-picker.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { recoverPluginSubagents } from "./plugin-subagent-recovery.js";
@@ -35,7 +35,7 @@ import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-wo
 import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { storedSandboxConsent } from "./command-tier-entry.js";
+import { storedSandboxConsent } from "./board-permission.js";
 import { ActionError, actionErrorFromAvailability, bindActionClient, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -43,26 +43,32 @@ import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowle
 
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
-import { readDerivedDirectories } from "./plugin-vcs-derived.js";
+import { readDerivedDirectories } from "./plugin-vcs-files.js";
 import { draftText } from "./model-draft.js";
-import { answerAside } from "./conversation-aside.js";
-import { hostTextOrigin } from "./host-text-observation.js";
+import { answerAside } from "./configured-text-port.js";
+import { hostTextOrigin } from "./host-complete-text.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentHostCapabilities, type AgentMcpLibrary, type AgentReviewRequest, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { resolveConfiguredHome } from "./product-home.js";
 import { memoryForAgentRun } from "./memory/memory-host.js";
-import { assistantConnectionCheckers } from "./assistant/assistant-connection-authority.js";
-import { modelRoundLocale, replyLanguage } from "./reply-language.js";
-import { workAuthorityCheck } from "./agent-work-authority.js";
-import { currentNamedSkills, ownSkillSource, roundRoleSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-round-skills.js";
+import { assistantConnectionCheckers } from "./assistant/assistant-action-policy.js";
+import { modelRoundLocale, replyLanguage } from "./product-home.js";
+import {
+  agentContinuationStarts,
+  currentNamedSkills,
+  ownSkillSource,
+  roundRoleSkills,
+  roundSkillCatalog,
+  workAuthorityCheck,
+  type RoundSkillReaders,
+} from "./agent-continuation-starts.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { servicePermission } from "./permission-host.js";
-import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-service-permissions.js";
+import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
-import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
-import { modelPriceEstimator } from "./model-price.js";
+import { modelPriceEstimator } from "./model-provider-setup.js";
 
 /**
  * Wires the Agent Host into a running Host.
@@ -225,58 +231,9 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   };
   // Connected external MCP tools join the project directory; they follow every list, save and connection change.
   const externalMcp = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });
-  const unregister = registerAgentHostCapabilities<MolisWorkProjectRuntime>(
-    {
-      register: (definition, handler) => { // Every Agent Host entry is an action (R8); passive round facts only read an already-started runtime.
-        const started: typeof handler = async (project, input, invocation) => {
-          if (definition.capability_id !== agentHostCapabilities.readFinishedRuns.capability_id) await initialize();
-          return handler(project, input, invocation);
-        };
-        return options.localHost.registerAction(definition, started);
-      },
-    },
-    {
-      agentHost: () => agentHost,
-      originalInput: (_runtime, caller) => {
-        const original = currentOriginalInput(caller);
-        return original && { ...original, delivery: executorDelivery(caller)?.supplement };
-      },
-      authority: (runtime, pluginId, caller) => startAuthority(runtime, pluginId, options, caller),
-      projectId: (runtime) => runtime.project_id,
-      mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
-      answerAside: (runtime, aside, invocation) => answerAside({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, aside,
-        {
-          signal: invocation.signal,
-          beforeDispatch: () => invocation.beforeEffect(),
-          origin: hostTextOrigin({
-            project_id: invocation.plugin?.project_id ?? runtime.project_id,
-            ...(invocation.plugin?.actor_id ? { actor_id: invocation.plugin.actor_id } : {}),
-            ...(invocation.plugin?.install_id ? { install_id: invocation.plugin.install_id } : {}),
-            ...(invocation.call_id ? { call_id: invocation.call_id } : {}),
-          }),
-        }),
-      writeCheckers: async (runtime) => ({ workspaces: await workspaceGrants(options, runtime.project_id), store: keptWriteCheckers(prologue) }),
-    },
-  );
-  // Drafts borrow the same owner as Agent runs; only the ephemeral model Session is scoped to the request.
-  const unregisterDraft = options.localHost.registerAction(agentHostCapabilities.draftText, async (_project, input, invocation) => {
-    if (!options.prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" });
-    return draftText({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), plugin: invocation.plugin });
-  });
+  const unregister = registerAgentCompositionActions(options, agentHost, externalMcp, initialize, ownInference, () => prologue);
   const inference = inferenceClient(initialize, () => prologue);
-  const afterStart = async <T>(read: () => T): Promise<T> => {
-    await initialize();
-    return read();
-  };
-  // A default location not made yet is no repository: reviews answer so without running (§3 「碰磁盘的调用方」).
-  const made = async (projectId: string, workspaceId: string) => !options.prepareDirectory || (await options.prepareDirectory(projectId, workspaceId, "read")).exists;
-  const pluginReviews: PluginReviewsHostPorts = {
-    operations: () => afterStart(() => prologue?.pluginOperations),
-    queue: () => afterStart(() => agentHost.reviews),
-    runtime: () => afterStart(() => prologue),
-    workspaces: projectId => workspaceGrants(options, projectId), defaultDirectory: async projectId => options.workspaceFor(projectId),
-    writable: async projectId => (await runPlaces(options, projectId)).writable.map(item => item.workspace_id), made,
-  };
+  const pluginReviews = createPluginReviewsPorts(options, agentHost, initialize, () => prologue);
   const restoreExternalMcp = (reference: LocalHostProjectReference) => disposed ? Promise.resolve()
     : externalMcp.restore(reference, async runtimeId => { await initialize(); return agentHost.adapter(runtimeId).mcpLibrary; });
   const decideSurfaceSite = (decision: { scope: string; decision: "allow" | "block" | "forget" }) => {
@@ -307,13 +264,12 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     inHostContext(() => recoverPluginSubagents(caller, agentHost, started, options.localHost.assistantStore!,
       async () => (await preparePluginAgent(options, caller)).authority));
   };
-  return { recoverSubagents, preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw hostErrors.agent_runtime_unavailable("Session history service not configured",{key:"common.error.unavailable"});return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { recoverSubagents, preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory: { async read(id, owner, authorize) { authorize(); await initialize(); authorize(); if (!prologue) throw hostErrors.agent_runtime_unavailable("Session history service not configured", { key: "common.error.unavailable" }); return prologue.savedHistory.read(id, owner, authorize); } }, restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     offSiteRevoked?.();
     offUnsandboxedRevoked?.();
     unregister();
-    unregisterDraft();
     externalMcp.close();
     return disposal = (async () => {
       await ready?.catch(() => undefined);
@@ -321,6 +277,80 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       agentHost.reviews.close();
     })().catch(error => { disposal = undefined; throw error; });
   } };
+}
+
+type PrologueNodeAdapter = Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
+
+function registerAgentCompositionActions(
+  options: AgentHostCompositionOptions,
+  agentHost: AgentHost,
+  externalMcp: ReturnType<typeof createExternalMcpDirectory>,
+  initialize: () => Promise<void>,
+  ownInference: () => Promise<PrologueInferenceClient>,
+  currentPrologue: () => PrologueNodeAdapter | undefined,
+): () => void {
+  const unregisterHost = registerAgentHostCapabilities<MolisWorkProjectRuntime>(
+    {
+      register: (definition, handler) => { // Every Agent Host entry is an action (R8); passive round facts only read an already-started runtime.
+        const started: typeof handler = async (project, input, invocation) => {
+          if (definition.capability_id !== agentHostCapabilities.readFinishedRuns.capability_id) await initialize();
+          return handler(project, input, invocation);
+        };
+        return options.localHost.registerAction(definition, started);
+      },
+    },
+    {
+      agentHost: () => agentHost,
+      originalInput: (_runtime, caller) => {
+        const original = currentOriginalInput(caller);
+        return original && { ...original, delivery: executorDelivery(caller)?.supplement };
+      },
+      authority: (runtime, pluginId, caller) => startAuthority(runtime, pluginId, options, caller),
+      projectId: runtime => runtime.project_id,
+      mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
+      answerAside: (runtime, aside, invocation) => answerAside({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, aside,
+        {
+          signal: invocation.signal,
+          beforeDispatch: () => invocation.beforeEffect(),
+          origin: hostTextOrigin({
+            project_id: invocation.plugin?.project_id ?? runtime.project_id,
+            ...(invocation.plugin?.actor_id ? { actor_id: invocation.plugin.actor_id } : {}),
+            ...(invocation.plugin?.install_id ? { install_id: invocation.plugin.install_id } : {}),
+            ...(invocation.call_id ? { call_id: invocation.call_id } : {}),
+          }),
+        }),
+      writeCheckers: async runtime => ({ workspaces: await workspaceGrants(options, runtime.project_id), store: keptWriteCheckers(currentPrologue()) }),
+    },
+  );
+  // Drafts borrow the same owner as Agent runs; only the ephemeral model Session is scoped to the request.
+  const unregisterDraft = options.localHost.registerAction(agentHostCapabilities.draftText, async (_project, input, invocation) => {
+    if (!options.prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" });
+    return draftText({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), plugin: invocation.plugin });
+  });
+  return () => { unregisterHost(); unregisterDraft(); };
+}
+
+function createPluginReviewsPorts(
+  options: AgentHostCompositionOptions,
+  agentHost: AgentHost,
+  initialize: () => Promise<void>,
+  currentPrologue: () => PrologueNodeAdapter | undefined,
+): PluginReviewsHostPorts {
+  const afterStart = async <T>(read: () => T): Promise<T> => {
+    await initialize();
+    return read();
+  };
+  // A default location not made yet is no repository: reviews answer so without running (§3 「碰磁盘的调用方」).
+  const made = async (projectId: string, workspaceId: string) => !options.prepareDirectory || (await options.prepareDirectory(projectId, workspaceId, "read")).exists;
+  return {
+    operations: () => afterStart(() => currentPrologue()?.pluginOperations),
+    queue: () => afterStart(() => agentHost.reviews),
+    runtime: () => afterStart(() => currentPrologue()),
+    workspaces: projectId => workspaceGrants(options, projectId),
+    defaultDirectory: async projectId => options.workspaceFor(projectId),
+    writable: async projectId => (await runPlaces(options, projectId)).writable.map(item => item.workspace_id),
+    made,
+  };
 }
 
 /** The built-in Agent's engines, and the actions its rounds may be given in this project, as Characters reads them. */
@@ -598,8 +628,8 @@ async function startAuthority(
         const authorized = await authorizeMcpActions(source, baseCaller(signal, memorySelection), reference, checkBefore, checkSync(signal, memorySelection));
         return { ...authorized, context: action?.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
-      const currentOne = async (action: ActionReference, signal?: AbortSignal) => {
-        const authorized = await authorizeMcpAction(source, baseCaller(signal), action, reference, checkBefore, checkSync(signal));
+      const currentOne = async (action: ActionReference, signal?: AbortSignal, memorySelection?: { assert_current(): void }) => {
+        const authorized = await authorizeMcpAction(source, baseCaller(signal, memorySelection), action, reference, checkBefore, checkSync(signal, memorySelection));
         return { ...authorized, context: action.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
       return {

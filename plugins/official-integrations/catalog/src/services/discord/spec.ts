@@ -1,7 +1,7 @@
 import { asRecord, text, USER_AGENT } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
 import { item, mapList, get, spec } from "../../catalog-entry.js";
-import type { CatalogAuthContext } from "../../types.js";
+import type { CatalogAuthContext } from "../../http.js";
 
 function discordHeaders(ctx: CatalogAuthContext): Record<string, string> {
   const token = ctx.accessToken.startsWith("Bot ") ? ctx.accessToken : `Bot ${ctx.accessToken}`;

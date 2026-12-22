@@ -15,7 +15,7 @@ import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/service
 import { homeAgentDefinitions, personalConfigRegistrations, preparePrompt, promptEditor, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
 import { WebSessions, withWebSessionRequest, WEB_PAGE_SESSION_HEADER } from "@molis-ai/molis-work-host-base";
 import { ensureStorageSpace, openBaselineHomeSqlite, personalStorageSpace } from "@molis-ai/molis-work-storage";
-import { handleAgentDefinitionsHttp } from "../apps/local-host/dist/agent-definitions/agent-definitions-http.js";
+import { handleAgentDefinitionsHttp } from "../apps/local-host/dist/agent-definitions/skill-settings-http.js";
 import { homePermissionServiceNow } from "../apps/local-host/dist/home-side.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";

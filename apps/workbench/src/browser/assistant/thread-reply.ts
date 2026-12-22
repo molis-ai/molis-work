@@ -1,6 +1,5 @@
 import type { AssistantPluginMessage } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { PageMessage } from "./page-messages.js";
-import type { Api } from "./types.js";
+import type { Api, PageMessage } from "./types.js";
 import type { createWorks } from "./works.js";
 
 interface Options {

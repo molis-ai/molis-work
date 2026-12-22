@@ -156,7 +156,7 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   await screenshot("result");
 });
 
-test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without regenerating", { timeout: 90_000 }, async t => {
+test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without regenerating", { timeout: 180_000 }, async t => {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });

@@ -1,6 +1,6 @@
 import { createLocalWebCoreFactory, createLocalWebServerFactory, singleHomeWebServer, TERMINAL_RUNTIMES, terminalRuntimeRecipe, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
 import { localSearchPath, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
-import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "./project-catalog.js";
+import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "./host-adapters.js";
 import { desktopWorkbenchRendererPorts, NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "./shell.js";
 
 async function desktopRuntimeAvailability(): Promise<Record<string, boolean>> {

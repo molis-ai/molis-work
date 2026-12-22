@@ -1,4 +1,4 @@
-import { MolisWorkCommands } from "./library-commands.js";
+import { createMolisWorkCommands } from "./goal-commands.js";
 import type {
   AddGoalRelationInput,
   CreateGoalInput,
@@ -16,19 +16,17 @@ import {
   GoalsCommandContext,
   type GoalsCommandContextOptions,
 } from "./command-support.js";
-import {
-  GoalCommands,
-  type GoalRelationGraphIssue,
-} from "./goal-commands.js";
-import type { GoalApprovalRules } from "./policy-projection.js";
-import { ConfirmedRelationCommands } from "./confirmed-relations.js";
+import { createGoalCommands,
+  type GoalRelationGraphIssue, } from "./goal-commands.js";
+import type { GoalApprovalRules } from "./command-support.js";
+import { createConfirmedRelationCommands } from "./goal-commands.js";
 import { GoalLifecycleCommands } from "./lifecycle-commands.js";
-import { GoalsPlanningEngine } from "./planning/engine.js";
+import { GoalsPlanningEngine } from "./planning.js";
 import { GoalsQueryService } from "./query.js";
-import { GoalEventAcknowledgements } from "./event-acknowledgement.js";
+import { createGoalEventAcknowledgements } from "./event-facts.js";
 import { GoalEventFacts } from "./event-facts.js";
-import { GoalEventFactsRepository } from "./event-facts-repository.js";
-import { GoalEventStateRepository } from "./event-state-repository.js";
+import { createGoalEventFactsRepository } from "./event-facts-records.js";
+import { createGoalEventStateRepository } from "./event-state-records.js";
 import { GoalsRepository, type GoalsJournal, type GoalsSqliteDatabase } from "./repository.js";
 
 export interface GoalsModuleHooks {
@@ -58,13 +56,13 @@ export class GoalsModule {
     const query = new GoalsQueryService(repository, options);
     this.planning = new GoalsPlanningEngine(context);
     this.events = new GoalEventFacts(context);
-    this.acknowledgements = new GoalEventAcknowledgements(context, new GoalEventFactsRepository(db), new GoalEventStateRepository(db));
+    this.acknowledgements = createGoalEventAcknowledgements(context, createGoalEventFactsRepository(db), createGoalEventStateRepository(db));
     const lifecycle = new GoalLifecycleCommands(context, { validateRelationGraph: hooks.validateRelationGraph });
-    const goals = new GoalCommands(context, {
+    const goals = createGoalCommands(context, {
       validateRelationGraph: hooks.validateRelationGraph,
     });
-    const confirmedRelations = new ConfirmedRelationCommands(context);
-    const boards = new MolisWorkCommands(context);
+    const confirmedRelations = createConfirmedRelationCommands(context);
+    const boards = createMolisWorkCommands(context);
     this.commands = {
       initializeBoard: input => boards.initializeBoard(input),
       setActiveGoal: (...args) => boards.setActiveGoal(...args),
@@ -106,11 +104,11 @@ export class GoalsModule {
 
 export { GoalLifecycleCommands } from "./lifecycle-commands.js";
 export { GoalEventFacts } from "./event-facts.js";
-export { goalHasEventStateOwner } from "./event-state-owner-records.js";
-export { bindLibraryPartition } from "./library-partition.js";
+export { goalHasEventStateOwner } from "./event-state-records.js";
+export { bindLibraryPartition } from "./command-support.js";
 export {
   GoalsPlanningEngine,
-} from "./planning/engine.js";
+} from "./planning.js";
 export { GoalsQueryService, resolveGoalPolicy } from "./query.js";
 export {
   analyzeGoalChangeImpact,
@@ -123,7 +121,7 @@ export {
   type PlanningMetric,
   type PlanningRelationChange,
   type PlanningWorkStatus,
-} from "./planning/goal-graph.js";
+} from "./planning.js";
 export type {
   ConfigureGoalEventsApplicationInput,
   ConfigureGoalEventsInput,
@@ -156,7 +154,7 @@ export function createGoalReadServices(db: GoalsSqliteDatabase, journal: GoalsJo
 
 const noApprovalRules: GoalApprovalRules = () => [];
 
-export { DEFAULT_GOAL_POLICY } from "./default-policy.js";
+export { DEFAULT_GOAL_POLICY } from "./command-support.js";
 export { goalReplicationDefinition } from './replication.js';
 /** The module's refusals as declared, each with its kind (specs/archive/repository-anti-corruption W3-02). */
 export { goalErrors } from "./errors.js";

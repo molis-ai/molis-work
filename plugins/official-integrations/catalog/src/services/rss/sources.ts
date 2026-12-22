@@ -1,11 +1,281 @@
 import { createDefaultFeedParser } from "@adeptify/search-evidence-layer/feeds";
+import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { IntegrationProviderItem, IntegrationProviderPort, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import { normalizeCustomRssFeedUrl } from "./custom-rss.js";
-import { normalizeYouTubeChannelId } from "./youtube-channel.js";
-import { classifyFeedBody } from "./feed-body.js";
-import { extractRssDocumentMetadata, readRssHttpState, withRssHttpFailure, withRssHttpSuccess, type RssFetchReceipt } from "./http-state.js";
+
+// ── Custom RSS & YouTube public feed validation ─────────────────────────────
+
+/** What a custom RSS address is refused for: not a public https feed, or a feed that has its own source setup. */
+export const rssErrors = defineErrorCodes("rss", {
+  custom_url_invalid: "invalid",
+  use_youtube_channel: "invalid",
+});
+export const CUSTOM_RSS_MAX_URL_LENGTH = 2048;
+
+const IPV4_LITERAL = /^(?:\d{1,3}\.){3}\d{1,3}$/u;
+const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+
+function hostIsOrUnder(hostname: string, root: string): boolean {
+  return hostname === root || hostname.endsWith(`.${root}`);
+}
+
+/**
+ * The fetch form of a custom feed address: C-04 (SSRF) normalisation of the outgoing copy only (no fragment, no default port,
+ * lower-case host). It is never the person's text: the owner that stores the source keeps the address exactly as typed beside it.
+ */
+export function normalizeCustomRssFeedUrl(value: string | undefined): string {
+  const input = value?.trim() ?? "";
+  const invalid = () => rssErrors.custom_url_invalid("Invalid public HTTPS feed URL", { key: "rss.error.address-invalid" });
+  if (!input) throw invalid();
+  if (input.length > CUSTOM_RSS_MAX_URL_LENGTH) {
+    throw rssErrors.custom_url_invalid("Custom RSS URL exceeds the request limit", { key: "rss.error.address-too-long", args: { limit: CUSTOM_RSS_MAX_URL_LENGTH } });
+  }
+  let url: URL;
+  try { url = new URL(input); } catch { throw invalid(); }
+  if (url.protocol !== "https:" || url.username || url.password || (url.port !== "" && url.port !== "443")) throw invalid();
+  url.hash = "";
+  url.port = "";
+  const host = url.hostname.replace(/\.$/u, "").toLowerCase();
+  const labels = host.split(".");
+  if (isLocalOnlyHostname(host) || IPV4_LITERAL.test(host) || labels.length < 2 || !labels.every(label => DNS_LABEL.test(label))) throw invalid();
+  if (hostIsOrUnder(host, "youtube.com") || hostIsOrUnder(host, "youtu.be")) {
+    throw rssErrors.use_youtube_channel("YouTube feed requires a public channel source", { key: "rss.error.use-channel" });
+  }
+  url.hostname = host;
+  return url.toString();
+}
+
+/** A resolved address the fetch refuses: anything the platform's one table (S-10) does not call public (198.18.0.0/15 fake-IP proxy allowed). */
+export function isDisallowedResolvedAddress(address: string): boolean {
+  return !isPublicAddress(address.trim(), { fakeIpProxy: true });
+}
+
+/** What a YouTube channel is refused for: not a UC… channel id or a public channel address. */
+export const youtubeErrors = defineErrorCodes("youtube", {
+  channel_invalid: "invalid",
+});
+export const YOUTUBE_PUBLIC_FEED_HOST = "www.youtube.com";
+export const YOUTUBE_PUBLIC_FEED_PATH = "/feeds/videos.xml";
+
+const CHANNEL_ID_RE = /^UC[A-Za-z0-9_-]{22}$/u;
+
+/**
+ * The channel id a public-channel pull fetches, read from what the person typed (a UC… id, or a /channel/ or feed address on
+ * youtube.com only: C-04 SSRF host allowlist). It is the fetch form, never the person's text.
+ */
+export function normalizeYouTubeChannelId(value: string | undefined): string {
+  const input = value?.trim() ?? "";
+  let channelId = input;
+  const invalid = (): ActionError => youtubeErrors.channel_invalid("Invalid YouTube channel ID or URL", { key: "rss.error.channel-invalid" });
+  if (/^https?:\/\//iu.test(input)) {
+    let url: URL;
+    try { url = new URL(input); } catch { throw invalid(); }
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== "https:" || !["youtube.com", "www.youtube.com"].includes(host) || url.username || url.password || url.port) throw invalid();
+    const pathMatch = /^\/channel\/(UC[A-Za-z0-9_-]{22})\/?$/u.exec(url.pathname);
+    if (pathMatch?.[1]) {
+      channelId = pathMatch[1];
+    } else if (host === YOUTUBE_PUBLIC_FEED_HOST && url.pathname === YOUTUBE_PUBLIC_FEED_PATH && url.searchParams.size === 1) {
+      channelId = url.searchParams.get("channel_id") ?? "";
+    } else {
+      throw invalid();
+    }
+  }
+  if (!CHANNEL_ID_RE.test(channelId)) throw invalid();
+  return channelId;
+}
+
+export function youtubeChannelFeedUrl(channelId: string): string {
+  return `https://${YOUTUBE_PUBLIC_FEED_HOST}${YOUTUBE_PUBLIC_FEED_PATH}?channel_id=${channelId}`;
+}
+
+// ── Feed body classification ────────────────────────────────────────────────
+
+export type FeedBodyClass =
+  | "rss_xml"
+  | "html_waf_challenge"
+  | "html_other"
+  | "empty"
+  | "unknown";
+
+export interface FeedBodyClassification {
+  class: FeedBodyClass;
+  /** Safe machine code for lastErrorCode / SearchError.code */
+  errorCode?: string;
+  /** Diagnostic only. The source reports the failure by code. */
+  reason: string;
+}
+
+/** Classify a response body (+ optional Content-Type). Does not throw; pure and deterministic. */
+export function classifyFeedBody(
+  body: string,
+  contentType?: string | null,
+): FeedBodyClassification {
+  const trimmed = body.trim();
+  if (!trimmed) {
+    return { class: "empty", errorCode: "feed_empty_body", reason: "Feed response body is empty" };
+  }
+  const ct = (contentType ?? "").toLowerCase();
+  const head = trimmed.slice(0, 800).toLowerCase();
+  const looksXml =
+    head.startsWith("<?xml") ||
+    head.includes("<rss") ||
+    head.includes("<feed") ||
+    /application\/(rss|atom)\+xml|text\/xml|application\/xml/u.test(ct);
+
+  // Classify the third-party envelope before inspecting embedded article HTML, including CDATA.
+  const root = head.replace(/^(?:\s|<\?xml[^>]*>|<!--[\s\S]*?-->)+/u, "");
+  if (/^<(?:rss|feed|rdf:rdf)(?:\s|>)/u.test(root) || (looksXml && !head.includes("<!doctype html") && !head.includes("<html"))) {
+    return { class: "rss_xml", reason: "Feed response looks like RSS/Atom XML" };
+  }
+  if (head.includes("<!doctype html") || head.includes("<html") || ct.includes("text/html")) {
+    // 兜底（决定 90）：第三方站点的拦截页不给结构化标记；命中只把这次抓取记为被拦，不做别的决定。
+    const waf =
+      /captcha|challenge|waf|security|verify|robot|access denied|ddos|火山|火山引擎|x-tt-system|geetest|cloudflare/iu.test(body.slice(0, 20_000)) ||
+      /x-tt-system-error|proxy-status/iu.test(ct);
+    return waf
+      ? { class: "html_waf_challenge", errorCode: "feed_blocked_html", reason: "Feed response is an HTML verification challenge" }
+      : { class: "html_other", errorCode: "feed_not_rss", reason: "Expected RSS or Atom but received HTML" };
+  }
+  return { class: "unknown", errorCode: "feed_parse_failed", reason: "Unrecognized feed response format" };
+}
+
+// ── Conditional HTTP cursor state & XML metadata ────────────────────────────
+
+export interface RssFetchReceipt {
+  status: number;
+  not_modified: boolean;
+  final_url: string;
+  etag?: string;
+  last_modified?: string;
+  feed_title?: string;
+  home_url?: string;
+}
+
+const RSS_HTTP_CURSOR_SCHEMA = "molis-work-rss-http-v1";
+const MAX_HEADER_LENGTH = 1_024;
+const MAX_URL_LENGTH = 2_048;
+const MAX_TITLE_LENGTH = 240;
+
+export interface RssHttpState {
+  readonly schema: typeof RSS_HTTP_CURSOR_SCHEMA;
+  readonly etag?: string;
+  readonly last_modified?: string;
+  readonly final_url?: string;
+  readonly feed_title?: string;
+  readonly home_url?: string;
+  readonly last_success_at?: string;
+  readonly consecutive_failures: number;
+}
+
+function plainRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+function safeFailureCount(value: unknown): number {
+  return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 999 ? Number(value) : 0;
+}
+function optionalField<K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> {
+  return value ? { [key]: value } as Partial<Record<K, string>> : {};
+}
+function safeText(value: unknown, maximum: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim().replace(/\s+/gu, " ");
+  return text && Array.from(text).length <= maximum ? text : undefined;
+}
+function safeHeader(value: unknown): string | undefined {
+  const text = safeText(value, MAX_HEADER_LENGTH);
+  return text && !/[\r\n]/u.test(text) ? text : undefined;
+}
+function safeHttpUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || value.length > MAX_URL_LENGTH) return undefined;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return undefined;
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+function safeHttpsUrl(value: unknown): string | undefined {
+  const url = safeHttpUrl(value);
+  return url?.startsWith("https:") ? url : undefined;
+}
+
+const XML_ENTITIES: Readonly<Record<string, string>> = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'", "&#39;": "'", "&amp;": "&" };
+function decodeXmlText(value: string | undefined): string | undefined {
+  return value?.replace(/<[^>]+>/gu, " ").replace(/&(?:lt|gt|quot|apos|#39|amp);/gu, entity => XML_ENTITIES[entity] ?? entity).replace(/\s+/gu, " ").trim();
+}
+function firstTagText(xml: string, tag: string): string | undefined {
+  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  return new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${escaped}>`, "iu").exec(xml)?.[1]?.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/gu, "$1").trim();
+}
+function atomLink(xml: string, rel: string): string | undefined {
+  for (const match of xml.matchAll(/<link\b([^>]*?)\/?>/giu)) {
+    const attrs = match[1] ?? "";
+    const linkRel = /\brel\s*=\s*["']([^"']+)["']/iu.exec(attrs)?.[1] ?? "alternate";
+    const href = /\bhref\s*=\s*["']([^"']+)["']/iu.exec(attrs)?.[1];
+    if (linkRel === rel && href) return href;
+  }
+  return undefined;
+}
+
+export function readRssHttpState(cursor: unknown): RssHttpState {
+  const state = plainRecord(plainRecord(cursor)?.rss_http);
+  if (state?.schema !== RSS_HTTP_CURSOR_SCHEMA) return { schema: RSS_HTTP_CURSOR_SCHEMA, consecutive_failures: 0 };
+  const lastSuccess = typeof state.last_success_at === "string" && Number.isFinite(Date.parse(state.last_success_at)) ? state.last_success_at : undefined;
+  return {
+    schema: RSS_HTTP_CURSOR_SCHEMA,
+    ...optionalField("etag", safeText(state.etag, MAX_HEADER_LENGTH)),
+    ...optionalField("last_modified", safeText(state.last_modified, MAX_HEADER_LENGTH)),
+    ...optionalField("final_url", safeHttpsUrl(state.final_url)),
+    ...optionalField("feed_title", safeText(state.feed_title, MAX_TITLE_LENGTH)),
+    ...optionalField("home_url", safeHttpUrl(state.home_url)),
+    ...optionalField("last_success_at", lastSuccess),
+    consecutive_failures: safeFailureCount(state.consecutive_failures),
+  };
+}
+
+export function withRssHttpSuccess(cursor: unknown, receipt: RssFetchReceipt | null, completedAt: string): unknown {
+  const root = plainRecord(cursor) ?? {};
+  const previous = readRssHttpState(cursor);
+  const next: RssHttpState = {
+    schema: RSS_HTTP_CURSOR_SCHEMA,
+    ...optionalField("etag", safeHeader(receipt?.etag) ?? previous.etag),
+    ...optionalField("last_modified", safeHeader(receipt?.last_modified) ?? previous.last_modified),
+    ...optionalField("final_url", safeHttpsUrl(receipt?.final_url) ?? previous.final_url),
+    ...optionalField("feed_title", safeText(receipt?.feed_title, MAX_TITLE_LENGTH) ?? previous.feed_title),
+    ...optionalField("home_url", safeHttpUrl(receipt?.home_url) ?? previous.home_url),
+    last_success_at: completedAt,
+    consecutive_failures: 0,
+  };
+  return { ...root, rss_http: next };
+}
+
+export function withRssHttpFailure(cursor: unknown): { cursor: unknown; failures: number } {
+  const root = plainRecord(cursor) ?? {};
+  const previous = readRssHttpState(cursor);
+  const failures = Math.min(previous.consecutive_failures + 1, 999);
+  return { cursor: { ...root, rss_http: { ...previous, consecutive_failures: failures } }, failures };
+}
+
+export function extractRssDocumentMetadata(body: string, feedUrl: string): Pick<RssFetchReceipt, "feed_title" | "home_url"> {
+  if (/<!DOCTYPE|<!ENTITY/iu.test(body)) return {};
+  const isAtom = /<feed[\s>]/iu.test(body);
+  const title = safeText(decodeXmlText(firstTagText(body, "title")), MAX_TITLE_LENGTH);
+  const channel = /<channel(?:\s[^>]*)?>[\s\S]*?<\/channel>/iu.exec(body)?.[0];
+  const rawHome = isAtom ? atomLink(body, "alternate") : firstTagText(channel ?? body, "link");
+  let home: string | undefined;
+  if (rawHome && rawHome.length <= MAX_URL_LENGTH) {
+    try { home = safeHttpUrl(new URL(decodeXmlText(rawHome) ?? rawHome, feedUrl).toString()); } catch { /* ignore invalid link */ }
+  }
+  return { ...optionalField("feed_title", title), ...optionalField("home_url", home) };
+}
+
+// ── Polling source adapter ──────────────────────────────────────────────────
 
 export function rssSourcePresentation({ cursor }: SourcePresentationInput): SourcePresentation {
   const state = readRssHttpState(cursor);

@@ -1,14 +1,11 @@
-import type { RoleTemplate } from "../modules/characters.js";
-import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionReference, type ActionSchema, type ActionSubject, type InferActionInput } from "./actions.js";
-import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "./blueprint-source.js";
-import { objectSchema } from "./object-schema.js";
-import type { PluginRequirementDeclaration } from "./plugin-manifest.js";
+import { type ActionSchema, ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionReference, type ActionSubject, type InferActionInput } from "./actions.js";
 import type { JsonSchema, JsonValue } from "./json.js";
+import type { RoleTemplate } from "../modules/characters.js";
+import type { PluginRequirementDeclaration } from "./plugin-core-specs.js";
 import type { SettingLayer } from "./settings.js";
-import type { TextRef } from "./ui-text.js";
-
-export { BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, type BlueprintPartOrigin, type BlueprintSource } from "./blueprint-source.js";
-
+import type { TextRef } from "./ui-surface-types.js";
+import { BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, objectSchema, type BlueprintPartOrigin, type BlueprintSource } from "./shared-helpers.js";
+export { BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, type BlueprintPartOrigin, type BlueprintSource };
 
 /** The reusable content of a scene package or draft. Its identity comes from the caller. */
 export interface Blueprint {

@@ -2,9 +2,9 @@ import { ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-c
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginHostServices, PluginModelAvailability, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
-import { answerFlags, cogniaErrors, requireCognia, type AnswerFlags, type Draft, type Material, type Reference } from "./types.js";
-import type { DraftInput } from "./action-schema.js";
+import type { DraftInput } from "./actions.js";
 import type { CogniaStores } from "./store.js";
+import { answerFlags, cogniaErrors, requireCognia, type AnswerFlags, type Draft, type Material, type Reference } from "./types.js";
 
 const text = { type: "string" };
 const ANSWER_OUTPUT: PluginModelSchemaOutput = { name: "cognia_answer", schema: {
@@ -60,14 +60,13 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
     answer = { title: "", body: reply.text, cited: [] };
   }
   const title = answer.title.trim() || question || materials.map(m => m.title).join(" / ");
-  const body = answer.body;
   const cited = new Set(answer.cited);
   const references = sources.filter(source => cited.has(source.label));
   const domain_id = materials.every(m => m.domain_id === materials[0]!.domain_id) ? materials[0]!.domain_id : null;
   const draft = await stores.write({ beforeEffect: async () => { await ports.beforeEffect?.(); } }, store => {
     reply.validateResult?.();
     return store.addDraft({
-      id: randomUUID(), title, body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString(),
+      id: randomUUID(), title, body: answer.body, references, mode, domain_id, saved_id: null, created_at: new Date().toISOString(),
       ...flags, ...(!references.length ? { uncited: true as const } : {}),
     });
   });
@@ -90,16 +89,18 @@ async function pickForQuestion(stores: CogniaStores, question: string, domain: s
   const reply = await complete({ prompt_id: "cognia.pick", data: JSON.stringify({ question }), materials: catalog }, { output: PICK_OUTPUT, signal });
   requireCognia(!signal?.aborted, "Source selection cancelled", { key: "cognia.error.draft-cancelled" }, cogniaErrors.cancelled);
   reply.validateResult?.();
+  const invalidSelection = (truncated = false) => cogniaErrors.model_invalid(
+    truncated ? "The source selection reached the model output limit." : "The model returned an invalid source selection.",
+    { key: truncated ? "common.error.model-output-truncated" : "cognia.ai.invalid-selection" },
+    { ...answerFlags(reply), text: reply.text },
+  );
   // A selection cut short at the output limit says so in the platform's shared words, not as an invalid selection (104-1b).
-  if (reply.json_invalid) throw cogniaErrors.model_invalid(reply.truncated ? "The source selection reached the model output limit." : "The model returned an invalid source selection.",
-    { key: reply.truncated ? "common.error.model-output-truncated" : "cognia.ai.invalid-selection" }, { ...answerFlags(reply), text: reply.text });
+  if (reply.json_invalid) throw invalidSelection(reply.truncated);
   const picked = reply.value as { labels?: unknown } | null | undefined;
   if (!picked || typeof picked !== "object" || !Array.isArray(picked.labels) || !picked.labels.every(item => typeof item === "string")) {
-    throw cogniaErrors.model_invalid("The model returned an invalid source selection.",
-      { key: "cognia.ai.invalid-selection" }, { ...answerFlags(reply), text: reply.text });
+    throw invalidSelection();
   }
-  const { labels } = picked as { labels: string[] };
-  const chosen = [...new Set(labels)].flatMap(label => {
+  const chosen = [...new Set(picked.labels)].flatMap(label => {
     const index = catalog.findIndex(entry => entry.label === label);
     return index < 0 ? [] : [candidates[index]!];
   });

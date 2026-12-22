@@ -9,13 +9,12 @@ import {
   MODIFIER_EVENT_CODES,
   defaultShelfHotKeys,
 } from "../../../hotkeys.js";
-import type { ShelfHost } from "../types.js";
+import type { ShelfHost } from "../model.js";
 import { bindActionRows, bindSample, bindShortcutForm, showPermissions } from "./bind-actions.js";
-import { bindModel, bindPanelKeys } from "./bind-basic.js";
-import { bindDropWheel, bindHotkeys, installRecorder } from "./bind-hotkeys.js";
-import { reloadPage } from "./reload.js";
-import { markOccupied, refreshSettings, showSettingsLoadError } from "./save.js";
-import type { SettingsPage } from "./types.js";
+import {
+  bindDropWheel, bindHotkeys, bindModel, bindPanelKeys, installRecorder,
+  markOccupied, refreshSettings, reloadPage, showSettingsLoadError, type SettingsPage,
+} from "./save.js";
 
 /** Mounts Shelf's device settings page inside its opaque srcdoc settings frame. */
 export function shelfSettingsClient(host: ShelfHost): void {
@@ -53,9 +52,7 @@ export function shelfSettingsClient(host: ShelfHost): void {
   installRecorder(page, cleanup => host.scope.own(cleanup));
   bind(root);
   const loadSettings = (): void => {
-    refreshSettings(page, root).catch((error) => {
-      showSettingsLoadError(root, error, loadSettings);
-    });
+    refreshSettings(page, root).catch((error) => { showSettingsLoadError(root, error, loadSettings); });
   };
   loadSettings();
 }

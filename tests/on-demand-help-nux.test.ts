@@ -488,7 +488,7 @@ test("decision 63 ③: first-run production surface integrates into the single-s
     },
   };
   firstRunRealm.globalThis = firstRunRealm;
-  const firstRunMod = browserModule("first-run", firstRunRealm) as {
+  const firstRunMod = browserModule("project-home-panels", firstRunRealm) as {
     bindFirstRun(root: FakeElement, changed: () => void): () => void;
   };
   const unbind = firstRunMod.bindFirstRun(home, () => { changedCalls += 1; });

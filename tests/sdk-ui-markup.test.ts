@@ -199,11 +199,12 @@ test("icon() writes a reference into the page sprite, and the design system draw
   assert.equal(icon("folder"), icon("folder", ""));
   assert.match(icon("folder", "x"), /class="[^"]*\bx\b[^"]*"/u);
   assert.match(icon("folder"), /<use href="#icon-folder"><\/use>/u);
-  // The names are one list, the `PluginIconName` type in the SDK (`ui/icon-names`, which `ui/icon` re-exports); the design system's
+  // The names are one list, `PLUGIN_ICON_NAMES` / `PluginIconName` in the SDK (`ui/html`, which `ui` re-exports); the design system's
   // drawing table is typed `Record<PluginIconName, IconNode>`, so a name without a drawing, or a drawing without a name, does not
   // compile. This holds the built declaration of that list against what the page sprite actually carries.
-  const declaration = readFileSync(new URL("../packages/plugin-sdk/dist/ui/icon-names.d.ts", import.meta.url), "utf8");
-  const listed = [...new Set([...declaration.matchAll(/"([a-z0-9-]+)"/gu)].map((match) => match[1]!))].sort();
+  const declaration = readFileSync(new URL("../packages/plugin-sdk/dist/ui/html.d.ts", import.meta.url), "utf8");
+  const iconDecl = declaration.match(/export declare const PLUGIN_ICON_NAMES: readonly \[([^\]]+)\];/u)?.[1] ?? "";
+  const listed = [...new Set([...iconDecl.matchAll(/"([a-z0-9-]+)"/gu)].map((match) => match[1]!))].sort();
   assert.ok(listed.length > 100, `read ${listed.length} names from the declaration`);
   assert.deepEqual([...registeredIconNames()].sort(), listed);
   assert.ok(listedIconNames().every((name) => listed.includes(name)));

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
-import { DATASET_DATABASE, DatasetStore, createDatasetActionHandlers, datasetActions, datasetManifest, ownDatasetStores } from "../plugins/native/dataset/dist/index.js";
+import { DATASET_DATABASE, DatasetStore, createDatasetActionHandlers, datasetActions, datasetManifest } from "../plugins/native/dataset/dist/index.js";
 
 test("the directory lists tables by last edit", async t => {
   t.after(installTextForTest({ locale: "zh", packs: [shippedPack(new URL("../plugins/native/dataset/locales/zh.json", import.meta.url))] }));
@@ -21,7 +22,7 @@ test("the directory lists tables by last edit", async t => {
 
   const id = datasetManifest.plugin_uuid;
   const action = datasetManifest.actions!.find(item => item.capability_id === "dataset.directory.list")!;
-  const handlers = createDatasetActionHandlers({ ...ownDatasetStores(run => run(store)), modelAvailability: () => ({ available: true }) });
+  const handlers = createDatasetActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: true }) });
   const { boundActions } = createIsolatedPluginHarness({
     defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: action.action.permissions },
     plugins: [{

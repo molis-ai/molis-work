@@ -1,4 +1,4 @@
-import { renderAssistantPreferenceForms } from "../apps/workbench/dist/settings-assistant-preference-forms.js";
+import { renderAssistantPreferenceForms } from "../apps/workbench/dist/settings-assistant.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
 import { ASSISTANT_BUDGET_SETTING, DEFAULT_ASSISTANT_BUDGETS, assistantBudgetFields } from "@molis-ai/molis-work-contracts/services/assistant-budgets";

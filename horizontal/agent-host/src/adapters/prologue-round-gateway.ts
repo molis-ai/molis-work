@@ -1,17 +1,17 @@
-import type { ToolFailureRecords } from "./prologue-stream.js";
-import { feedbackFor } from "../gateway-feedback.js";
+import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
+import { feedbackFor } from "../gateway-prompts.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { childAnswerTool, gatewayProblem, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
-import { accountPostQuery } from "./prologue-gateway-declared.js";
+import { accountPostQuery } from "./prologue-action-invocation.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
 import { prepareRoundExtensions, type PreparedRoundExtension, type RoundExtension, type RoundExtensionPrepareContext } from "./prologue-round-extension.js";
-import type { RunDeps } from "./prologue-run-deps.js";
-import type { RoundMcp } from "./prologue-round-mcp.js";
+import type { RunDeps } from "./prologue-node-port.js";
+import type { RoundMcp } from "./prologue-mcp-dispatch.js";
 import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { PrologueStartInput } from "./prologue.js";
 

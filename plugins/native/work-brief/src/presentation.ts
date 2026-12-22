@@ -4,11 +4,9 @@ import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextActio
   type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationLede, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { WORK_BRIEF_READ, workBriefActions } from "./actions.js";
 import { briefReader, type BriefPorts } from "./briefs.js";
-import { workBriefErrors } from "./error.js";
-import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID } from "./identity.js";
-import { briefSubjectKey, type BriefRecord, type BriefVersion } from "./model.js";
+import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, briefSubjectKey, type BriefRecord, type BriefVersion } from "./model.js";
+import { WORK_BRIEF_READ, workBriefActions, workBriefErrors } from "./store.js";
 
 const values = definePresentationValuesAction("work-brief.presentation.values", [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
 const overview = definePresentationOverviewAction("work-brief.presentation.overview", "简报首页概况", [...WORK_BRIEF_READ]);

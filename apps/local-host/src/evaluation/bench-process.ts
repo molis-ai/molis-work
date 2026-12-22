@@ -9,7 +9,7 @@ import { basename, dirname } from "node:path";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { answerInRoom } from "./room.js";
-import { OWN_PREFIX, ROOM_PREFIX, type BenchOrder, type BenchReply } from "./bench.js";
+import { OWN_PREFIX, ROOM_PREFIX, type BenchOrder, type BenchReply } from "./host.js";
 
 const home = process.env.MOLIS_WORK_HOME, own = process.env.HOME, leaving = new AbortController();
 

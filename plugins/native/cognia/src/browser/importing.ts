@@ -1,16 +1,16 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cancelButton, dialogFailure, draw } from "./dialog.js";
-import { SKIP_REASON_KEY, STATUS_KEY } from "./labels.js";
-import { clearFilters, domainOptions, reload } from "./list.js";
-import { filterValue, noticeFailure, part, q, type CogniaPage } from "./page.js";
+import { COGNIA_LIMITS, SKIP_REASON, fileType, ignoredPath } from "../types.js";
+import { clearFilters, reload } from "./list.js";
+import { SKIP_REASON_KEY, STATUS_KEY, cancelButton, dialogFailure, domainOptions, draw, filterValue, grantDirectory, localPath, noticeFailure, part, q, type CogniaPage, type ImportEntry, type Preview, type Receipt, type Source } from "./page.js";
 import { fold } from "./reading.js";
-import { grantDirectory } from "./request.js";
-import { droppedFolder, uploadFiles, type UploadedFile } from "./upload.js";
-import type { ImportEntry, Preview, Receipt, Source } from "./types.js";
 
 const uiText = globalThis.t;
 
+/** One file of an uploaded folder, as the preview route takes it: its data, or the reason it is left out. */
+interface UploadedFile { path: string; data?: string; reason?: string }
+/** A folder dropped on the page, by its name. A folder inside it that is left out whole stands as one path with no file. */
+interface DroppedFolder { readonly name: string; readonly files: readonly { readonly path: string; readonly file: File | null }[] }
 /** How a chosen folder is read: where it goes, and whether it is an LLM Wiki (the one layout whose folders say what a file is). */
 interface Choice { domain: string; wiki: boolean }
 /** A dropped folder, read into memory once: whether it updates a source of the same name or becomes a new one can change after the preview. */
@@ -22,12 +22,55 @@ const ORDER = Object.keys(STATUS_KEY) as ImportEntry["status"][];
 const name = (source: Pick<Source, "name">): string => uiText.text("cognia.import.named", { name: source.name });
 let now: Importing = { choice: { domain: "", wiki: false }, control: null, preview: null, dropped: null, only: "" };
 
+function skipReason(path: string, size: number, total: number): string {
+  const type = fileType(path);
+  if (ignoredPath(path)) return SKIP_REASON.hidden;
+  if (!type) return SKIP_REASON.unsupported;
+  if (size > type.limit || total + size > COGNIA_LIMITS.batch_bytes) return SKIP_REASON.tooLarge;
+  return "";
+}
+
+async function encode(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+  return btoa(binary);
+}
+
+/** Reads a dropped folder for the preview: files beyond the limits are left out with a reason, never cut. `tooMany` is the words for a folder with more files than a batch takes. */
+async function uploadFiles(folder: DroppedFolder, tooMany: string, signal?: AbortSignal): Promise<UploadedFile[]> {
+  if (folder.files.length > COGNIA_LIMITS.files) throw new Error(tooMany);
+  let total = 0;
+  const result: UploadedFile[] = [];
+  for (const { path, file } of folder.files) {
+    signal?.throwIfAborted();
+    if (!file) { result.push({ path, reason: SKIP_REASON.hidden }); continue; }
+    const reason = skipReason(path, file.size, total);
+    if (reason) { result.push({ path, reason }); continue; }
+    total += file.size;
+    try { result.push({ path, data: await encode(file) }); } catch { result.push({ path, reason: SKIP_REASON.unreadable }); }
+  }
+  return result;
+}
+
+/** The folder a directory field took, with the paths inside it. What an import never reads (`.git`, caches) counts as one path, however much is in it. */
+function droppedFolder(files: readonly File[]): DroppedFolder {
+  const inside = new Map<string, File | null>();
+  for (const file of files) {
+    const parts = file.webkitRelativePath.split("/").slice(1), path = parts.join("/") || file.name;
+    const skipped = parts.findIndex((_, index) => ignoredPath(parts.slice(0, index + 1).join("/")));
+    if (skipped < 0) inside.set(path, file); else inside.set(parts.slice(0, skipped + 1).join("/"), null);
+  }
+  return { name: files[0]?.webkitRelativePath.split("/")[0] ?? "", files: Array.from(inside, ([path, file]) => ({ path, file })) };
+}
+
 /** First step: a folder, dropped here or chosen in the system's own window. Choosing one is enough to go on. */
 export function openImport(page: CogniaPage): void {
   const filed = filterValue(page, "domain");
   now = { choice: { domain: page.state.domains.some(domain => domain.id === filed) ? filed : "", wiki: false }, control: null, preview: null, dropped: null, only: "" };
   drawPick(page);
 }
+
 function drawPick(page: CogniaPage): void {
   draw(page, {
     title: uiText.text("cognia.action.import"),
@@ -65,6 +108,7 @@ async function look(page: CogniaPage, title: string, read: (signal: AbortSignal)
     dialogFailure(page, error);
   }
 }
+
 const discard = (page: CogniaPage, preview: Preview): Promise<unknown> => page.api("/import/cancel", { preview_id: preview.id }).catch(() => undefined);
 const kindOf = (): Source["kind"] => now.choice.wiki ? "llm-wiki" : "markdown";
 
@@ -84,7 +128,7 @@ const sendDropped = async (page: CogniaPage, dropped: Dropped, signal: AbortSign
 }, signal)).preview;
 
 /** A folder dropped anywhere on the page. One of the same name came before: it updates that one unless the person says it is another. */
-export async function importDropped(page: CogniaPage, files: readonly File[]): Promise<void> {
+async function importDropped(page: CogniaPage, files: readonly File[]): Promise<void> {
   const folder = droppedFolder(files);
   if (page.dialog.open) readChoice(page); else openImport(page);
   await look(page, uiText.text("cognia.import.named", { name: folder.name }), async signal => {
@@ -109,8 +153,7 @@ function drawPreview(page: CogniaPage): void {
   const { preview, dropped, only } = now;
   if (!preview) return;
   const { entries, source } = preview, amount = bringing(entries), known = page.state.sources.some(item => item.id === source.id);
-  const folder = source.locator.startsWith("local:") ? source.locator.slice("local:".length) : "";
-  const note = [folder, known && !dropped ? uiText.text("cognia.import.updates") : ""].filter(Boolean).join(" · ");
+  const note = [localPath(source), known && !dropped ? uiText.text("cognia.import.updates") : ""].filter(Boolean).join(" · ");
   const same = dropped?.same ? `<div class="cognia-same"><span>${uiText("cognia.import.same-name")}</span><div class="mw-toggle-group" role="group" aria-label="${uiText("cognia.import.same-name")}">${
     (["update", "new"] as const).map(as => {
       const on = dropped.update === (as === "update");

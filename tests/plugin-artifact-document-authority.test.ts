@@ -7,7 +7,7 @@ import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/pl
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { artifactReadCallers, issuePluginCaller, routedPluginCaller } from "../apps/local-host/dist/plugin-callers.js";
-import { notePageCommand } from "../apps/local-host/dist/plugin-page-commands.js";
+import { notePageCommand } from "../apps/local-host/dist/plugin-callers.js";
 import { hostOwnCall } from "./fixtures/principals.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";

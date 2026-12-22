@@ -6,8 +6,10 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts, type CliTextFn } from "@molis-ai/molis-work-app-cli";
-import { createMolisWorkLocalHost, runLocalCli, runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import {
+  cliFlagValue, createMolisWorkLocalHost, dispatchCli, printCliLine, readCliJsonPayload, runLocalCli, runV1Cli, withCliText,
+  type CliCommandPorts, type CliTextFn,
+} from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 async function captureCli(operation: () => Promise<number>): Promise<string[]> {

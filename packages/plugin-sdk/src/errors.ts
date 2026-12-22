@@ -1,8 +1,69 @@
+import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isRecord } from "./json-value.js";
 import { ACTION_ERROR_CODE, PLATFORM_REFUSAL_REF, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { trySharedUiText } from "./ui/text.js";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { readTextArgs, type TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+
+/** One call's fetch: the final authorization wait is followed by a synchronous check and the actual transport with no wait between. */
+export function controlledConnectorFetch<Input>(fetchImpl: (input: Input, init?: RequestInit) => Promise<Response>, control: ConnectorCallControl) {
+  return async function(this: unknown, input: Input, init?: RequestInit): Promise<Response> {
+    const signal = AbortSignal.any([control.signal, ...(init?.signal ? [init.signal] : [])]);
+    await control.beforeEffect(); control.current(); signal.throwIfAborted();
+    const response = await fetchImpl.call(this, input, { ...init, signal });
+    await control.beforeEffect(); control.current(); signal.throwIfAborted();
+    return response;
+  };
+}
+
+/** Credential and hop-by-hop headers owned by the Host and stripped before forwarding to `control.account.request`. */
+export const STRIPPED_ACCOUNT_HEADERS: ReadonlySet<string> = /* @__PURE__ */ new Set([
+  "authorization", "proxy-authorization", "cookie", "private-token", "x-figma-token", "x-subscription-token", "x-api-key",
+  "host", "connection", "content-length", "transfer-encoding", "upgrade", "keep-alive", "te", "trailer", "proxy-connection", "expect",
+  "user-agent",
+]);
+
+function extractAccountHeaders(raw: RequestInit["headers"]): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!raw) return out;
+  if (raw instanceof Headers) {
+    raw.forEach((value, key) => {
+      const lower = key.toLowerCase();
+      if (!STRIPPED_ACCOUNT_HEADERS.has(lower)) out[lower] = value;
+    });
+    return out;
+  }
+  const entries = Array.isArray(raw) ? raw : Object.entries(raw);
+  for (const [key, value] of entries) {
+    const lower = String(key).toLowerCase();
+    if (!STRIPPED_ACCOUNT_HEADERS.has(lower) && value !== undefined) out[lower] = String(value);
+  }
+  return out;
+}
+
+/** Route integration HTTP requests strictly through `control.account.request(...)` so Host-owned credentials never enter plugin workers. */
+export function createAccountFetch(control: ConnectorCallControl): (input: string, init?: RequestInit) => Promise<Response> {
+  return async (input: string, init?: RequestInit): Promise<Response> => {
+    if (!control.account) {
+      throw new ActionError("actions.unavailable", "source account is unavailable", { text_key: "common.error.unavailable" });
+    }
+    const method = (init?.method ?? "GET").toUpperCase() as PluginConnectionMethod;
+    const headers = extractAccountHeaders(init?.headers);
+    const body = typeof init?.body === "string" ? init.body : undefined;
+    const response = await control.account.request({
+      url: input,
+      method,
+      headers,
+      ...(body !== undefined ? { body } : {}),
+    });
+    const { status, headers: responseHeaders } = response;
+    return new Response(
+      status === 204 || status === 205 || status === 304 ? null : response.body,
+      { status, headers: responseHeaders },
+    );
+  };
+}
 
 // One error model (specs/archive/repository-anti-corruption W3-02): the transport derives the status from the failure's kind, and every
 // entry writes the same body, { error, code, details? }. Failures are read by shape, never by `instanceof`: a Runtime bundle or the
@@ -13,13 +74,17 @@ const KIND_STATUS: Readonly<Record<ActionErrorKind, number>> = {
   invalid: 400, forbidden: 403, not_found: 404, conflict: 409, too_large: 413, rate_limited: 429,
   cancelled: 499, internal: 500, upstream: 502, unavailable: 503, timeout: 504,
 };
+
 const STATUS_KIND = new Map<number, ActionErrorKind>([
   ...ACTION_ERROR_KIND_NAMES.map(kind => [KIND_STATUS[kind], kind] as const),
   [401, "forbidden"],
 ]);
+
 /** The code of a failure that has none of ours: it is a bug or an outage, not a mistake of the caller. */
 const FALLBACK_CODE = "actions.execution_failed";
+
 const FALLBACK_MESSAGE = "Action execution failed";
+
 /** The shared words such a failure names, so every exit (the Host's included) tells the generic sentence by its key, never by its words. */
 const FALLBACK_TEXT_KEY = "common.error.internal";
 
@@ -182,4 +247,33 @@ export function actionErrorFromResponse(status: number, body: unknown): ActionEr
     ...(isActionRecovery(answer.recovery) ? { recovery: answer.recovery } : {}) });
   if (raw) Object.defineProperty(error, RESPONSE_WORDS, { value: raw });
   return error;
+}
+
+/** The latest time a JavaScript date can hold; a `Retry-After` past it names no time at all. */
+const LATEST_TIME = 8.64e15;
+
+/**
+ * When a service asked to be retried (`Retry-After`, RFC 9110 §10.2.3), in milliseconds since the epoch: delay-seconds counted from `now`,
+ * or an HTTP date. Absent, unreadable or past any date it is undefined, and the caller keeps its own wait.
+ */
+export function parseRetryAfter(header: string | null | undefined, now: number): number | undefined {
+  const value = header?.trim();
+  if (!value) return undefined;
+  const at = /^\d+$/u.test(value) ? now + Number(value) * 1_000 : Date.parse(value);
+  return Number.isFinite(at) && Math.abs(at) <= LATEST_TIME ? at : undefined;
+}
+
+/** D0056/D0294: a failed rollback is diagnostic; it must never replace the failure that caused it. */
+export function rollbackPreservingError(original: unknown, rollback: () => unknown): void {
+  try { rollback(); }
+  catch (rollbackError) {
+    // Preserve the original identity and any existing cause. Frozen errors and primitive throws remain unchanged.
+    const isErrorLike = original !== null && typeof original === "object"
+      && typeof (original as { message?: unknown }).message === "string"
+      && typeof (original as { name?: unknown }).name === "string";
+    if (isErrorLike && Object.isExtensible(original)) {
+      try { Object.defineProperty(original, "rollbackError", { value: rollbackError, configurable: true }); }
+      catch { /* Diagnostic attachment must not replace the original error either. */ }
+    }
+  }
 }

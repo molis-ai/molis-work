@@ -33,7 +33,7 @@ export interface Shipped {
   readonly joins?: true;
   /**
    * A project plugin that is not personal: taking it out of the project stops the project's installation (`disabled`) and adding it
-   * back runs it again, where a personal plugin's installation keeps running whoever may reach it (apps/local-host/src/project-plugin-enablement.ts).
+   * back runs it again, where a personal plugin's installation keeps running whoever may reach it (apps/local-host/src/project-plugin-state.ts).
    */
   readonly stops_when_removed?: true;
   /** Another plugin's key whose removal takes this one out of the project (it needs that one, or that one embeds it); adding this back brings it too. */

@@ -7,18 +7,18 @@ import { promptIncludesCache } from "../inference.js";
 import { dispatchParts } from "../model-dispatch.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentImageMaterial, AgentRunHandle, AgentRunRef, AgentRunView, AgentRuntimeDescriptor, AgentStartExecution, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { STEP_TOOLS } from "../execution-plan.js";
+import { STEP_TOOLS } from "../tool-catalog.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { freezeRunStart, validateRunAttachments } from "./prologue-frozen.js";
-import type { PrologueAdapterPorts, PrologueModelConfiguration, PrologueRuntimePort, PrologueStartInput } from "./prologue-ports.js";
+import type { PrologueAdapterPorts, PrologueModelConfiguration, PrologueRuntimePort, PrologueStartInput } from "./prologue-node-kit.js";
 import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-store.js";
-import { RunMemoryBinding } from "./prologue-run-memory.js";
+import { createRunMemoryBinding } from "./prologue-memory.js";
 import { runStreamState } from "./prologue-stream.js";
-import { promptInstruction } from "./prologue-role-materials.js";
+import { promptInstruction } from "./prologue-model-switch.js";
 import { modelPersona, TASK_POINTER, UNMARKED_IMAGES } from "../run-prompts.js";
 
 /** What starting a round needs from the adapter (prologue.ts). */
-export interface RunStartContext {
+interface RunStartContext {
   runtime: PrologueRuntimePort;
   ports: PrologueAdapterPorts;
   descriptor: AgentRuntimeDescriptor;
@@ -185,7 +185,7 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
     await execution?.beforeStart?.();
     requireSynchronous(execution?.assertBeforeStart?.(), "Final authorization check must be synchronous");
   } catch (error) { images.release(); throw error; }
-  const memoryBinding = new RunMemoryBinding(role.memory, check);
+  const memoryBinding = createRunMemoryBinding(role.memory, check);
   const input = { selectPrompt: select, materialDispatch, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), persona, model, mode, { text_materials: textMaterials, image_materials: images.materials },
     { frozen, started_at: at, ...(paged ? { paged_task: paged } : {}), ...(materialDispatch?.taskSpans ? { task_spans: materialDispatch.taskSpans } : {}) }, held), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.

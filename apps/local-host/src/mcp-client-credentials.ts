@@ -2,7 +2,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createLazyFileSecretStore, HOME_SECURITY_DIRNAME, peekSealedEntry, resolveHomeDirectory, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { actionGatewayHomeId } from "./action-gateway-identity.js";
+import { actionGatewayHomeId } from "./action-call-log.js";
 
 /**
  * Each MCP client's connection credential is one entry of the Home's secret store (`C-02`): sealed in `security/secrets.json` under the

@@ -3,59 +3,52 @@ import { webSurfaceSession, readWorkbenchText, UI_LANGUAGE_PREVIEW_HEADER } from
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { actionPermission } from "./permission-host.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
-import { handleKitSettingsHttp } from "./kit-settings-http.js";
-import { handlePluginConsentSettingsHttp } from "./plugin-consent-settings-http.js";
-import { ownerUnavailableCard, refusedOwner, sendOwnerUnavailablePage, withOwnerUnavailablePage } from "./web-owner-unavailable.js";
+import { handleKitSettingsHttp } from "./side-files-http.js";
+import { handlePluginConsentSettingsHttp } from "./plugin-page-install-http.js";
+import { ownerUnavailableCard, refusedOwner, sendOwnerUnavailablePage, withOwnerUnavailablePage } from "./web-project-settings.js";
 import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { agentDefinitionsFor } from "./agent-definitions/agent-definitions.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
-import { modelRoundLocale } from "./reply-language.js";
-import { handleAgentDefinitionsHttp } from "./agent-definitions/agent-definitions-http.js";
+import { modelRoundLocale } from "./product-home.js";
+import { handleAgentDefinitionsHttp } from "./agent-definitions/skill-settings-http.js";
 import { HOSTED_PART_ROUTES, PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
-import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, localPersonCaller, localWebActionContext } from "./local-web-actions.js";
-import { arriveAtProjectPage } from "./web-settings-arrival.js";
+import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, LOCAL_OWNER_PERMISSIONS, localPersonCaller, localWebActionContext } from "./local-web-actions.js";
+import { arriveAtProjectPage } from "./web-appearance.js";
 import { ARTIFACT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-artifacts";
-import { readArtifactDisplayFor } from "./artifact-display-words.js";
+import { readArtifactDisplayFor } from "./artifact-type-registry.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readStorageSpace, sqliteErrorName } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
-import type { WebServerOptions, ResolvedWebRequest } from "./web-types.js";
+import { cachedMolisWorkWebView, dispatchWebRoutes, isCatalogIndexPath, resolveWebRequest, type MolisWorkWebView, type MolisWorkWebViewCache, type ResolvedWebRequest, type WebRequestContext, type WebRoute, type WebServerOptions } from "./web-routing.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { redirectProjectShellEvents, sendLocalWebNotFound, sendLocalWebRefusal } from "./web-http.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import fs from "node:fs";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
-import { cachedMolisWorkWebView, type MolisWorkWebView, type MolisWorkWebViewCache } from "./web-view.js";
-import { readCatalogAccess } from "./team-catalog-access.js";
+import { readCatalogAccess } from "./team-spaces.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { ensureProjectPlugins } from "./project-plugins.js";
-import { handleSurfaceHomeHttp } from "./surface-home-http.js";
-import { handleSurfaceAttentionHttp } from "./surface-position-http.js";
-import { handleSurfaceSlotHttp } from "./surface-slot-http.js";
+import { handleSurfaceAttentionHttp, handleSurfaceHomeHttp, handleSurfaceSlotHttp } from "./surface-home-http.js";
 import { readRuntimeStageData, renderPartitionPluginStages, stageEntryFor, runtimeStageOwner, setStageErrors, shownRuntimeOwners, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { handlePluginStageDataHttp } from "./plugin-stage-data-http.js";
-import { handleSubjectContextHttp } from "./subject-context-http.js";
-import { declaredStageRequests } from "./project-stage-data.js";
-import { matchPageRoute, type ProjectPageRoute } from "./page-routes.js";
-import { handleLocalProjectReferenceHttp } from "./web-project-reference.js";
-import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";
-import { isCatalogIndexPath, resolveWebRequest } from "./web-routing.js";
-import { catalogErrors } from "./project-catalog-contract.js";
+import { handleSubjectContextHttp } from "./side-files-http.js";
+import { declaredStageRequests } from "./project-plugin-stages.js";
+import { matchPageRoute, type ProjectPageRoute } from "./shelf-part-http.js";
+import { handleAutomationRecommendationsHttp } from "./attention-http.js";
+import { catalogErrors } from "./catalog-lookup.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { effectivePageDirectory } from "./plugin-directory.js";
 import { defaultNavigationPinSeed, readNavigationPins } from "./navigation-pins-store.js";
-import { dispatchWebRoutes, type WebRequestContext, type WebRoute } from "./web-route-table.js";
-import { assistantPortsFor, CATALOG_INDEX_ROUTES } from "./web-catalog-index-routes.js";
 import { projectPluginServices, projectRequestContext, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { handleProjectReviewHttp } from "./project-review-entry.js";
 import {
-  agentReviewsRoute, boardRoute, directoryGrantRoute, pluginPageRoute, directoryRoutes, homeDockRoute, installedPluginsRoute, projectAssistantRoutes, projectNotFoundRoute,
+  agentReviewsRoute, assistantPortsFor, boardRoute, CATALOG_INDEX_ROUTES, directoryGrantRoute, directoryRoutes, handleLocalProjectReferenceHttp,
+  homeDockRoute, installedPluginsRoute, pluginPageRoute, projectAssistantRoutes, projectNotFoundRoute,
   projectProbeRoutes, projectRuntimeRoute, projectWriteCheckersRoute, runtimePluginsRoute, sideFilesRoute, sideViewRoute,
   workspaceMembershipRoute,
 } from "./web-project-platform-routes.js";

@@ -1,12 +1,9 @@
 import { bindContext } from "./context.js";
-import { bindDocument } from "./document.js";
-import { bindEvents } from "./events.js";
-import { bindImport } from "./import.js";
-import { bindLanding } from "./landing.js";
+import { bindDocument, unwatchSave } from "./document.js";
+import { bindEvents, bindLanding } from "./events.js";
+import { bindImport, mountPagesWorkbench, renderPagesComments } from "./workbench.js";
 import { createPage } from "./page.js";
-import { unwatchSave } from "./save-line.js";
-import { mountPagesWorkbench, renderPagesComments } from "./workbench.js";
-import type { PagesHost, PagesEditorApi } from "./types.js";
+import type { PagesEditorApi, PagesHost } from "./dom.js";
 
 const uiText = globalThis.t;
 

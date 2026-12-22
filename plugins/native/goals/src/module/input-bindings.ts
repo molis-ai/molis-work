@@ -1,9 +1,9 @@
-import { libraryPartition } from "./library-partition.js";
+import { libraryPartition } from "./command-support.js";
 import { goalErrors } from "./errors.js";
 import type { GoalInputBindingRecord, GoalInputBindingsApi } from "../contract/goals.js";
 import type { ContextAccess, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { GoalsSqliteDatabase } from "./repository.js";
-import { feedItemRef, goalRef, isFeedItemRef, isGoalRef } from "../ledger-refs.js";
+import { feedItemRef, goalRef, isFeedItemRef, isGoalRef } from "../plugin-ports.js";
 
 type BindingRow = GoalInputBindingRecord & { source_edge_key: string | null };
 

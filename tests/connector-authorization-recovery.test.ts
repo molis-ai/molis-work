@@ -5,7 +5,7 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createConnectorAuthorizationMonitor } from "../apps/workbench/dist/scripts/connector-authorization-monitor.js";
+import { createConnectorAuthorizationMonitor } from "../apps/workbench/dist/scripts/connector-replacement.js";
 import { beginConnectorAuthorization, cancelConnectorAuthorization, connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connectors/oauth.js";
 import { startApiOAuth, completeApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";

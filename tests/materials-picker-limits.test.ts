@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pageMaterialsPicker } from "../apps/workbench/src/browser/plugin-frame/materials-picker.ts";
+import { pageMaterialsPicker } from "../apps/workbench/src/browser/plugin-frame/pickers.ts";
 
 test("a plugin's chosen materials all reach its picker and its answer, with or without a requested maximum", async t => {
   const doc = Object.assign(new EventTarget(), { documentElement: { dataset: { knowledgePicker: "1" } } });

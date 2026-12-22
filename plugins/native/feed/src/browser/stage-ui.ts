@@ -1,22 +1,18 @@
-import { feedItemBody } from "../item-hydration.js";
-import { feedDisplayTitle } from "../display-title.js";
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import { feedRunHttpStatus } from "../constants.js";
+import { feedDisplayTitle, feedItemBody, feedSourceUiKind, pullFrequencyText } from "../helpers.js";
 import type { FeedItemRecord, FeedItemType, FeedSourceRecord } from "../projection.js";
 import type { FeedStageData, FeedReaderData } from "../query-actions.js";
 import type { FeedUiEntry, FeedUiItem, FeedUiModel, FeedUiPrimitives, FeedUiSource, PersistedFeedDetailModel } from "../ui.js";
-import { feedSourceUiKind } from "../source-presentation.js";
-import { feedRunHttpStatus } from "../run-failure.js";
-import { pullFrequencyText } from "../pull-frequency.js";
 
-type FeedText = { readText: FeedUiPrimitives["text"] };
 type FeedStageView = { route_prefix: string; data: FeedStageData };
 
 /** The owner converts its stage read into the same source, message and reader UI models. */
 export function buildFeedStageUiModel(model: UiPageData<FeedStageData>, routePrefix: string): FeedUiModel {
   if (!model.data) throw new Error(uiText.text("feed.stage-ui.stage-data-unavailable"));
-  return buildFeedModel({ readText: uiText.text }, primitives, { route_prefix: routePrefix, data: model.data }, "feed");
+  return buildFeedModel(primitives, { route_prefix: routePrefix, data: model.data }, "feed");
 }
 export function buildFeedReaderUiModel(model: UiPageData<Omit<FeedReaderData, "frame_reading">>, routePrefix: string): PersistedFeedDetailModel {
   if (!model.data || !model.object) throw new Error(uiText.text("feed.stage-ui.item-data-unavailable"));
@@ -34,12 +30,11 @@ const primitives: FeedUiPrimitives = {
 };
 
 function buildFeedModel(
-  text: FeedText,
   ui: FeedUiPrimitives,
   view: FeedStageView,
   preset: FeedItemType,
 ): FeedUiModel {
-  const sources = view.data.snapshot.sources.map((source) => sourceModel(source, view, text.readText, ui));
+  const sources = view.data.snapshot.sources.map((source) => sourceModel(source, view, ui));
   return {
     route_prefix: view.route_prefix,
     preset,
@@ -132,7 +127,7 @@ const CONDITIONAL_REQUEST_KEYS = {
   "not-fetched": "feed.stage-ui.validate-the-feed-and-record-conditional-requests",
 } as const;
 
-function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: FeedText["readText"], ui: FeedUiPrimitives): FeedUiSource {
+function sourceModel(source: FeedSourceRecord, view: FeedStageView, ui: FeedUiPrimitives): FeedUiSource {
   const runs = view.data.snapshot.runs.filter((run) => run.source_id === source.source_id);
   const uiKind = feedSourceUiKind(source);
   const presentation = view.data.source_presentations[source.source_id];
@@ -172,7 +167,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
     ui_kind: uiKind,
     type_label: entry?.setup ? entry.name : (uiKind === "github" ? "GitHub" : uiKind === "gmail" ? "Gmail" : uiKind === "subscription" ? uiText.text("feed.source.artifact") : uiKind === "connector" ? source.name : uiText.text("feed.stage-ui.other-source")),
     status_kind: statusKind,
-    status_label: running ? uiText.text("feed.stage-ui.pulling") : sourceStatusLabel(source.status, readText),
+    status_label: running ? uiText.text("feed.stage-ui.pulling") : sourceStatusLabel(source.status),
     last_fetch_label: source.last_sync_at ? ui.formatDate(source.last_sync_at) : uiText.text("feed.stage-ui.not-pulled-yet"),
     next_fetch_label: !source.enabled || source.status === "paused"
       ? uiText.text("feed.stage-ui.paused")
@@ -188,7 +183,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
     scope_options: (presentation?.scope_options ?? []).map((preset) => ({ value: preset.value, label: preset.label })),
     configured_endpoint: configuredEndpoint,
     protocol_status: presentation?.conditional_request
-      ? readText(CONDITIONAL_REQUEST_KEYS[presentation.conditional_request])
+      ? ui.text(CONDITIONAL_REQUEST_KEYS[presentation.conditional_request])
       : null,
     home_url: presentation?.home_url ?? null,
     fields: entry?.setup?.fields.map(field => ({ ...field, value: values?.[field.key] ?? "", editable: Boolean(field.editable && !source.config.preset_id) })),
@@ -207,6 +202,6 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, readText: Fe
   };
 }
 
-function sourceStatusLabel(status: FeedSourceRecord["status"], _L: FeedText["readText"]): string {
+function sourceStatusLabel(status: FeedSourceRecord["status"]): string {
   return ({ active: uiText.text("feed.stage-ui.connected"), paused: uiText.text("feed.stage-ui.paused"), error: uiText.text("feed.stage-ui.needs-attention"), disconnected: uiText.text("feed.stage-ui.disconnected") } as const)[status];
 }

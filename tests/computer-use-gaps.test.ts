@@ -47,7 +47,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
-import { SIDE_COMPUTER_SCRIPT } from "../apps/workbench/dist/side-panel-computer.js";
+import { SIDE_COMPUTER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 

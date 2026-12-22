@@ -2,9 +2,9 @@ import { DEFAULT_CONNECTION_SERVICE_CATEGORY, type ConnectionServiceCategory } f
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, retainActionAuthority, ActionError, type ActionAudience, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
-import { admitToInbox, isIgnored } from "./inbox-admission.js";
+import { admitToInbox, isIgnored } from "./application-support.js";
 import type { FeedItemRecord, FeedSourceRecord } from "./projection.js";
-import { feedItemBody, type FeedHydrate } from "./item-hydration.js";
+import { feedItemBody, type FeedHydrate } from "./helpers.js";
 
 /**
  * What the Inbox plugin asks of Feed (FI-6, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §1.2.6): Feed's own facts

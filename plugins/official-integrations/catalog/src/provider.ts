@@ -9,8 +9,10 @@ import {
 import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogFallback } from "./fallback-text.js";
 import { getCatalogSpec } from "./catalog.js";
-import { CatalogLiveError, createCatalogHttp, tokenContext, asRecord, asList, text, nestedText } from "./http.js";
-import type { CatalogAuthContext, CatalogFetch, CatalogHttp, CatalogServiceSpec } from "./types.js";
+import {
+  asList, asRecord, CatalogLiveError, createCatalogHttp, nestedText, text, tokenContext,
+  type CatalogAuthContext, type CatalogFetch, type CatalogHttp, type CatalogServiceSpec,
+} from "./http.js";
 
 export type CatalogWhoamiResult =
   | { ok: true; login: string; account_id?: string }

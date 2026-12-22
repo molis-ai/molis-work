@@ -4,7 +4,8 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { emptyFixedVersions } from "./fixtures/published-object.js";
-import { COGNIA_DATABASE, CogniaStore, cogniaActions, cogniaManifest, createCogniaActionHandlers, ownCogniaStores } from "../plugins/native/cognia/dist/index.js";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { COGNIA_DATABASE, CogniaStore, cogniaActions, cogniaManifest, createCogniaActionHandlers } from "../plugins/native/cognia/dist/index.js";
 
 test("the directory groups materials by domain in list order and keeps unfiled materials last", async t => {
   const db = memoryPluginDatabase(COGNIA_DATABASE.schema);
@@ -26,7 +27,7 @@ test("the directory groups materials by domain in list order and keeps unfiled m
     plugins: [{
     id, actions: [{ ...action, provider: { provider_id: id, kind: "plugin", title: cogniaManifest.name }, availability: { available: true } }],
     invoke: (ref, input, caller, runtime) => {
-      const handlers = createCogniaActionHandlers({ ...ownCogniaStores(run => run(store)), fixedVersions: emptyFixedVersions,
+      const handlers = createCogniaActionHandlers({ ...ownPartitionStores(run => run(store)), fixedVersions: emptyFixedVersions,
         actions: runtime.actions, model: () => ({}), ai: () => ({}), scan: async () => assert.fail("listing does not scan files") });
       return handlers.find(handler => handler.capability_id === ref.capability_id)!
         .handle({ ...caller, beforeEffect: async () => assert.fail("listing must not write") }, input);

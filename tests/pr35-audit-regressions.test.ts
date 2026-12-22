@@ -9,10 +9,10 @@ import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { mountHome } from "../apps/workbench/src/browser/project-home.js";
 import { mountSkillPicks } from "../apps/workbench/src/browser/skill-picks.js";
 import { mount as mountGuidance } from "../apps/workbench/src/browser/settings/project/guidance.js";
-import { createState as createMemoryState } from "../apps/workbench/src/browser/settings/memory/state.js";
-import { memoryParts, type MemoryPage } from "../apps/workbench/src/browser/settings/memory/page.js";
+import { createState as createMemoryState } from "../apps/workbench/src/browser/settings/memory/model.js";
+import { memoryParts, type MemoryPage } from "../apps/workbench/src/browser/settings/memory/model.js";
 import { bindAccounts } from "../apps/workbench/src/browser/settings/connectors/accounts.js";
-import type { PromptRecordResponse, PromptUndoState } from "../apps/workbench/src/browser/kit/prompt-editor.js";
+import type { PromptRecordResponse, PromptUndoState } from "../apps/workbench/src/browser/kit/page.js";
 
 type Listener = (event: FakeEvent) => void;
 
@@ -620,7 +620,7 @@ test("PR-35 P1-41 S3-2-P1-09 memory clear and connector disconnect/remove requir
     return allowConfirm;
   });
 
-  const { bindControls: bindMemoryControls } = await import("../apps/workbench/src/browser/settings/memory/interactions.js");
+  const { bindControls: bindMemoryControls } = await import("../apps/workbench/src/browser/settings/memory/entry.js");
   // Memory clear confirmation
   const memRoot = doc.createElement("div");
   const partMap = new Map<string, FakeElement>();
@@ -758,12 +758,12 @@ test("PR-35 P1-41 S3-2-P1-12 kit prompt-editor preserves undo across remount and
     { writingContext },
     { editorTyping },
   ] = await Promise.all([
-    import("../apps/workbench/src/browser/kit/prompt-editor.js"),
+    import("../apps/workbench/src/browser/kit/page.js"),
     import("../apps/workbench/src/browser/kit/writing.js"),
     import("../apps/workbench/src/browser/kit/editor.js"),
-    import("../apps/workbench/src/browser/kit/skill-actions.js"),
-    import("../apps/workbench/src/browser/kit/writing-context.js"),
-    import("../apps/workbench/src/browser/kit/editor-typing.js"),
+    import("../apps/workbench/src/browser/kit/writing.js"),
+    import("../apps/workbench/src/browser/kit/writing.js"),
+    import("../apps/workbench/src/browser/kit/writing.js"),
   ]);
 
   // 1) Prompt editor undo survives remount via onSaved(next, undo) -> initialUndo.

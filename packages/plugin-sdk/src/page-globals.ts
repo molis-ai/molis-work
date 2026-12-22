@@ -5,7 +5,7 @@ import type { UiDevicePreferences } from "@molis-ai/molis-work-contracts/platfor
 import type { UiTransferLook, UiTransferPoint, UiTransferTone, UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { AgentSteerMode, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { MwComposerAiLabels, MwComposerLabels } from "./ui/composer.js";
-import type { PluginIconName } from "./ui/icon-names.js";
+import type { PluginIconName } from "./ui/html.js";
 
 /**
  * What the Workbench page puts on `window` for every plugin page, and the shapes those helpers take and give. The helpers are

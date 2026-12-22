@@ -1,8 +1,9 @@
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { UiFrameBlock, UiStageProjection, UiPageData, UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
-import { framePage } from "./document.js";
+import { framePage } from "./frame-io.js";
 import { frameLayout } from "./over-frame.js";
+import { checkPageGrant, createPortRpc, isSafePositiveId } from "./port-rpc.js";
 import { readFrameAssetsPage, readFrameData, validStageInput } from "./view.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
@@ -18,14 +19,11 @@ const route = (path: string) => (document.body.dataset.routePrefix ?? "") + path
 const key = (ref: UiFrameAssetReference) => ref.kind + "\0" + ref.id;
 const FRAME_ASSET_KIND = /^[a-z][a-z0-9-]{0,100}$/;
 const FRAME_READING_ID = /^[a-zA-Z0-9._:@/-]{1,1000}$/;
-// R8: caps sequential frame-asset page fetches per producer so a buggy or malicious producer emitting
-// unbounded unique `next_input` cursors cannot stall or flood the shell.
 const MAX_FRAME_ASSET_PAGES = 20;
 const reference = (value: unknown): value is UiFrameAssetReference => Boolean(value && typeof value === "object"
   && "kind" in value && typeof value.kind === "string" && value.kind.length <= 100
   && "id" in value && typeof value.id === "string" && value.id.length > 0 && value.id.length <= 1000);
 
-/** Allow only display fields of declared items to cross to a different page. */
 function assetItem(item: Omit<UiSerializedFrameAsset, "sourceId">, source: HTMLElement): FrameAsset[] {
   if (!item || !reference(item.reference) || item.reference.id !== item.id || typeof item.kind !== "string" || !FRAME_ASSET_KIND.test(item.kind)) return [];
   const text = (value: unknown) => typeof value === "string" ? value : "";
@@ -38,7 +36,6 @@ function assetItem(item: Omit<UiSerializedFrameAsset, "sourceId">, source: HTMLE
     reading: { reason: text(reason), relation: text(relation), next: text(next), status: text(status) } }];
 }
 
-/** The picker opens a temporary page for the declared producer even when its frame has never been mounted. */
 async function* load(root: HTMLElement, signal?: AbortSignal, consumerPageId?: string, scope?: FrameScope): AsyncGenerator<FrameAsset> {
   let input: UiPageData["request"] = framePage(root)?.assets;
   if (!root.isConnected || !root.dataset.pluginProducer || !input) throw new Error("View unavailable");
@@ -67,7 +64,7 @@ async function* load(root: HTMLElement, signal?: AbortSignal, consumerPageId?: s
       }
     } while (input);
   } finally {
-    void molisWorkRequest(route("/api/host/plugin-pages/" + encodeURIComponent(grant.page_id)), { method: "DELETE", body: {}, keepalive: true }).catch(() => { /* Leaving the document revokes its temporary page too. */ });
+    void molisWorkRequest(route("/api/host/plugin-pages/" + encodeURIComponent(grant.page_id)), { method: "DELETE", body: {}, keepalive: true }).catch(() => {});
   }
 }
 
@@ -80,10 +77,7 @@ export const frameAssets = {
         const owned: FrameAsset[] = [];
         for await (const asset of load(root, signal, consumerPageId, scope)) owned.push(asset);
         for (const asset of owned) items.set(key(asset.reference), asset);
-      } catch (error) {
-        if (signal?.aborted) throw error;
-        /* Withdrawn, unauthorized (403) or unreadable owners contribute no candidates, including their old payload. */
-      }
+      } catch (error) { if (signal?.aborted) throw error; }
     }
     return [...items.values()];
   },
@@ -102,14 +96,11 @@ export const frameAssets = {
   },
 };
 
-/** Each visible producer has one short drag handle; it is neither a page credential nor write authority. */
 export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement) {
   const producer = root.dataset.pluginProducer;
-  let handle = "";
-  let rows = new Map<string, FrameAsset>();
+  let handle = "", rows = new Map<string, FrameAsset>();
   const controls = new Map<string, HTMLElement>();
   const clear = () => { sources.delete(handle); handle = ""; for (const node of controls.values()) node.remove(); controls.clear(); };
-  // Whether the page around this document is shown comes with the scope (its parent says so); only this frame is measured here.
   const visible = () => scope.alive && scope.visible && root.isConnected && !frame.hidden && frame.checkVisibility({ visibilityProperty: true });
   const current = () => visible() && producer === root.dataset.pluginProducer;
   const publish = () => port.postMessage({ type: "frame-asset-source", handle } satisfies FrameDown);
@@ -125,11 +116,8 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
   const project = (page: UiPageData) => {
     if (page.object || !framePage(root)?.assets) return;
     const assets = (page.data as UiStageProjection | undefined)?.frame_assets;
-    clear();
-    rows = new Map();
-    if (Array.isArray(assets?.items)) {
-      for (const item of assets.items) for (const asset of assetItem(item, root)) rows.set(key(asset.reference), asset);
-    }
+    clear(); rows = new Map();
+    if (Array.isArray(assets?.items)) for (const item of assets.items) for (const asset of assetItem(item, root)) rows.set(key(asset.reference), asset);
     renew();
   };
   scope.observe(new MutationObserver(renew), root, { attributes: true, attributeFilter: ["data-plugin-producer"] });
@@ -137,7 +125,6 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
   scope.whenVisible(() => { renew(); return () => { clear(); publish(); }; });
   scope.own(clear);
   const layout = (message: Extract<FrameUp, { type: "frame-asset-layout" }>) => {
-    // The first empty layout asks for the current handle after the child's listeners are ready.
     if (message.handle === "") { publish(); return; }
     if (message.handle !== handle || !current() || !Array.isArray(message.slots) || message.slots.length > rows.size) return;
     const kept = new Set<string>(), owner = frame.getBoundingClientRect(), bounds = root.getBoundingClientRect();
@@ -145,7 +132,6 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
       if (!slot || !reference(slot.reference)) continue;
       const id = key(slot.reference), asset = rows.get(id), box = slot.box;
       if (!asset || kept.has(id) || !box || ![box.x, box.y, box.width, box.height].every(Number.isFinite)
-        // R8: allow touch-friendly 44px drag slots up to 64px while rejecting oversized overlays over the iframe.
         || box.width < 20 || box.height < 20 || box.width > 64 || box.height > 64 || box.x < 0 || box.y < 0
         || box.x + box.width > owner.width || box.y + box.height > owner.height) continue;
       kept.add(id);
@@ -170,10 +156,8 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
   return { layout, project };
 }
 
-/** A child proposes only small empty slots. The Host owns their references, labels and native dragstart. */
 export function childFrameAssets(port: MessagePort, scope: FrameScope, root: HTMLElement): void {
-  let handle = "", last = "";
-  let targets: HTMLElement[] = [];
+  let handle = "", last = "", targets: HTMLElement[] = [];
   const schedule = frameLayout(scope, { get size() { return targets.length; } }, {
     anchors: () => targets,
     measure() {
@@ -193,81 +177,44 @@ export function childFrameAssets(port: MessagePort, scope: FrameScope, root: HTM
     if (message.type === "frame-asset-source" && message.handle !== handle) { handle = message.handle; last = ""; schedule(); }
   });
   scope.whenVisible(() => {
-    const collect = () => {
-      targets = [...root.querySelectorAll<HTMLElement>("[data-frame-drag-slot]")];
-      schedule();
-    };
+    const collect = () => { targets = [...root.querySelectorAll<HTMLElement>("[data-frame-drag-slot]")]; schedule(); };
     const observer = new MutationObserver(collect);
     observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-frame-drag-slot"] });
-    last = "";
-    collect();
+    last = ""; collect();
     return () => { observer.disconnect(); targets = []; schedule(); handle = ""; last = ""; };
   });
 }
 
 type FrameAssetsConsumerMessage = Extract<FrameUp, { type: "frame-assets-list" | "frame-assets-resolve" | "frame-assets-drag" | "frame-assets-read-block" | "frame-assets-cancel" }>;
 
-/** Trusted parent consumer bridge for container frames (picker, cross-pane drag resolution, inert block preview). */
-export function pageFrameAssetsConsumer(
-  port: MessagePort,
-  scope: FrameScope,
-  pageId: string,
-  routePrefix: (path: string) => string,
-  visible: () => boolean,
-) {
-  const tokenToElement = new Map<string, HTMLElement>();
-  const elementToToken = new WeakMap<HTMLElement, string>();
+export function pageFrameAssetsConsumer(port: MessagePort, scope: FrameScope, pageId: string, routePrefix: (path: string) => string, visible: () => boolean) {
+  const tokenToElement = new Map<string, HTMLElement>(), elementToToken = new WeakMap<HTMLElement, string>();
   const active = new Map<number, AbortController>();
   const tokenOf = (element: HTMLElement): string => {
     let token = elementToToken.get(element);
-    if (!token) {
-      token = crypto.randomUUID();
-      elementToToken.set(element, token);
-      tokenToElement.set(token, element);
-    }
+    if (!token) { token = crypto.randomUUID(); elementToToken.set(element, token); tokenToElement.set(token, element); }
     return token;
   };
   const serialize = (asset: FrameAsset): UiSerializedFrameAsset => ({
-    kind: asset.kind,
-    id: asset.id,
-    title: asset.title,
-    caption: asset.caption,
-    readingSurface: asset.readingSurface,
-    readingObject: asset.readingObject,
-    reading: asset.reading,
-    reference: asset.reference,
-    sourceId: tokenOf(asset.source),
+    kind: asset.kind, id: asset.id, title: asset.title, caption: asset.caption, readingSurface: asset.readingSurface,
+    readingObject: asset.readingObject, reading: asset.reading, reference: asset.reference, sourceId: tokenOf(asset.source),
   });
-  const cancelAll = () => {
-    for (const controller of active.values()) controller.abort();
-    active.clear();
-    tokenToElement.clear();
-  };
-  scope.own(cancelAll);
+  scope.own(() => { for (const controller of active.values()) controller.abort(); active.clear(); tokenToElement.clear(); });
   return async (message: FrameAssetsConsumerMessage): Promise<void> => {
     const id = message.id;
-    if (!Number.isSafeInteger(id) || id <= 0) return;
-    if (message.type === "frame-assets-cancel") {
-      active.get(id)?.abort();
-      active.delete(id);
-      return;
-    }
+    if (!isSafePositiveId(id)) return;
+    if (message.type === "frame-assets-cancel") { active.get(id)?.abort(); active.delete(id); return; }
     if (active.has(id)) return;
-    const controller = new AbortController();
-    active.set(id, controller);
+    const controller = new AbortController(); active.set(id, controller);
     const signal = AbortSignal.any([scope.signal, controller.signal]);
     const send = (payload: Omit<Extract<FrameDown, { type: "frame-assets-result" }>, "type" | "id">) => {
       if (scope.alive && !controller.signal.aborted) port.postMessage({ type: "frame-assets-result", id, ...payload } satisfies FrameDown);
     };
     try {
       if (!visible()) throw new Error("View hidden");
-      await molisWorkRequest(routePrefix("/api/host/plugin-page-check"), {
-        body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId },
-      });
-      scope.assertCurrent(signal);
+      await checkPageGrant(routePrefix, pageId, scope, { signal }); scope.assertCurrent(signal);
       if (message.type === "frame-assets-list") {
-        const assets = await frameAssets.list(signal, pageId, scope);
-        scope.assertCurrent(signal);
+        const assets = await frameAssets.list(signal, pageId, scope); scope.assertCurrent(signal);
         send({ assets: assets.map(serialize) });
       } else if (message.type === "frame-assets-resolve") {
         const source = typeof message.sourceId === "string" ? tokenToElement.get(message.sourceId) : undefined;
@@ -276,11 +223,9 @@ export function pageFrameAssetsConsumer(
           kind: "", id: message.reference.id, title: "", caption: "", readingSurface: "", readingObject: "",
           reading: { reason: "", relation: "", next: "", status: "" }, reference: message.reference, source,
         }, signal, pageId, scope);
-        scope.assertCurrent(signal);
-        send({ asset: resolved ? serialize(resolved) : null });
+        scope.assertCurrent(signal); send({ asset: resolved ? serialize(resolved) : null });
       } else if (message.type === "frame-assets-drag") {
-        const resolved = await frameAssets.drag(message.value, signal, pageId, scope);
-        scope.assertCurrent(signal);
+        const resolved = await frameAssets.drag(message.value, signal, pageId, scope); scope.assertCurrent(signal);
         send({ asset: resolved ? serialize(resolved) : null });
       } else if (message.type === "frame-assets-read-block") {
         const target = message.target;
@@ -288,72 +233,34 @@ export function pageFrameAssetsConsumer(
         let block: UiFrameBlock;
         if (target.kind === "stage") {
           if (!WORK_SURFACE.test(target.surface) || !FRAME_READING_ID.test(target.objectId)) throw new Error("Invalid block target");
-          block = await molisWorkRequest<UiFrameBlock>(
-            routePrefix("/api/stage/" + encodeURIComponent(target.surface) + "/objects/" + encodeURIComponent(target.objectId) + "?surface=frame-block"),
-            { headers: { "x-molis-plugin-page": pageId }, scope, signal },
-          );
+          block = await molisWorkRequest<UiFrameBlock>(routePrefix("/api/stage/" + encodeURIComponent(target.surface) + "/objects/" + encodeURIComponent(target.objectId) + "?surface=frame-block"),
+            { headers: { "x-molis-plugin-page": pageId }, scope, signal });
         } else if (target.kind === "artifact") {
           if (!isUuid(target.version_uuid)) throw new Error("Invalid block target");
-          block = await molisWorkRequest<UiFrameBlock>(
-            routePrefix("/artifacts/versions/" + target.version_uuid),
-            { headers: { "x-molis-work-fragment": "frame-block", "x-molis-plugin-page": pageId }, scope, signal },
-          );
-        } else {
-          throw new Error("Invalid block target");
-        }
-        scope.assertCurrent(signal);
-        send({ block });
+          block = await molisWorkRequest<UiFrameBlock>(routePrefix("/artifacts/versions/" + target.version_uuid),
+            { headers: { "x-molis-work-fragment": "frame-block", "x-molis-plugin-page": pageId }, scope, signal });
+        } else throw new Error("Invalid block target");
+        scope.assertCurrent(signal); send({ block });
       }
     } catch (error) {
-      if (scope.alive && !controller.signal.aborted) {
-        send({ error: error instanceof Error ? error.message : "Frame asset operation failed" });
-      }
-    } finally {
-      if (active.get(id) === controller) active.delete(id);
-    }
+      if (scope.alive && !controller.signal.aborted) send({ error: error instanceof Error ? error.message : "Frame asset operation failed" });
+    } finally { if (active.get(id) === controller) active.delete(id); }
   };
 }
 
 export function childFrameAssetsConsumer(port: MessagePort, scope: FrameScope): UiFrameAssetConsumer {
-  let seq = 0;
   type Answer = Extract<FrameDown, { type: "frame-assets-result" }>;
-  const pending = new Map<number, { resolve(answer: Answer): void; reject(error: Error): void; cleanup(): void }>();
-  scope.own(() => {
-    for (const entry of [...pending.values()]) {
-      entry.cleanup();
-      entry.reject(new DOMException("View closed", "AbortError"));
-    }
-    pending.clear();
-  });
-  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
-    if (event.data.type !== "frame-assets-result") return;
-    const entry = pending.get(event.data.id);
-    if (!entry) return;
-    pending.delete(event.data.id);
-    entry.cleanup();
-    if (event.data.error !== undefined) entry.reject(new Error(event.data.error));
-    else entry.resolve(event.data);
-  });
-  const call = (build: (id: number) => FrameAssetsConsumerMessage, signal?: AbortSignal) => new Promise<Answer>((resolve, reject) => {
-    if (!scope.alive) { reject(new DOMException("View closed", "AbortError")); return; }
-    if (signal?.aborted) { reject(signal.reason || new DOMException("Aborted", "AbortError")); return; }
-    const id = ++seq;
-    const onAbort = () => {
-      if (!pending.delete(id)) return;
-      port.postMessage({ type: "frame-assets-cancel", id } satisfies FrameUp);
-      reject(signal?.reason || new DOMException("Aborted", "AbortError"));
-    };
-    const cleanup = () => signal?.removeEventListener("abort", onAbort);
-    pending.set(id, { resolve, reject, cleanup });
-    signal?.addEventListener("abort", onAbort, { once: true });
-    port.postMessage(build(id));
-  });
+  const rpc = createPortRpc<Answer>(port, scope, raw => {
+    const message = raw as FrameDown;
+    if (!message || message.type !== "frame-assets-result") return null;
+    if (message.error !== undefined) return { id: message.id, error: new Error(message.error) };
+    return { id: message.id, resolveValue: message };
+  }, () => new DOMException("View closed", "AbortError"));
+  const call = (build: (id: number) => FrameAssetsConsumerMessage, signal?: AbortSignal) =>
+    rpc(id => port.postMessage(build(id)), { signal, onAbort: id => port.postMessage({ type: "frame-assets-cancel", id } satisfies FrameUp) });
   return {
-    list: async (signal) => (await call(id => ({ type: "frame-assets-list", id }), signal)).assets ?? [],
-    resolve: async (asset, signal) => {
-      if (!asset.sourceId) return undefined;
-      return (await call(id => ({ type: "frame-assets-resolve", id, sourceId: asset.sourceId!, reference: asset.reference }), signal)).asset ?? undefined;
-    },
+    list: async signal => (await call(id => ({ type: "frame-assets-list", id }), signal)).assets ?? [],
+    resolve: async (asset, signal) => asset.sourceId ? (await call(id => ({ type: "frame-assets-resolve", id, sourceId: asset.sourceId!, reference: asset.reference }), signal)).asset ?? undefined : undefined,
     drag: async (value, signal) => (await call(id => ({ type: "frame-assets-drag", id, value }), signal)).asset ?? undefined,
     readBlock: async (target: UiFrameBlockTarget, signal?: AbortSignal) => {
       const { block } = await call(id => ({ type: "frame-assets-read-block", id, target }), signal);

@@ -19,8 +19,10 @@ import { join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
 import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { selectSystemProxy } from "../pinned-http.js";
-import { createNetworkForwarderCore, type ForwarderAddress, type ForwarderPorts } from "./network-forwarder-core.js";
-import type { ForwarderReply, ForwarderRequest, ForwarderStart } from "./network-forwarder.js";
+import {
+  createNetworkForwarderCore,
+  type ForwarderAddress, type ForwarderPorts, type ForwarderReply, type ForwarderRequest, type ForwarderStart,
+} from "./network-forwarder.js";
 
 const noRecords = (error: NodeJS.ErrnoException): string[] => {
   if (error.code === "ENODATA" || error.code === "ENOTFOUND") return [];

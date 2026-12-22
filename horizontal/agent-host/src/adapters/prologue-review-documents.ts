@@ -1,26 +1,27 @@
-import { REJECTED_EDIT, hostNote } from "../coordination-prompts.js";
+import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
 import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { actionToolReview, gatewayReview } from "./prologue-gateway-review.js";
 import { isGatewayChange } from "./prologue-action-gateway.js";
 import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
 import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-approvals.js";
-import { mcpConnectionId } from "./prologue-mcp.js";
+import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
+import { actionReferenceOf, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentReviewDocument, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { reviewField, reviewText } from "../review-presentation.js";
+import { reviewField, reviewText } from "../review-decisions.js";
 import { createSurfaceReview, type SurfaceReview } from "./prologue-surface-review.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
 import { readResource, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
-import { inspectReviewEffect } from "./prologue-review-effects.js";
+import { inspectReviewEffect } from "./prologue-checkpoints.js";
 import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
-import { reviewNotice } from "../reviews.js";
-import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-exact-permission.js";
-import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-permissions.js";
+import { reviewNotice } from "../review-helpers.js";
+import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-refusals.js";
+import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-decisions.js";
 import { reversibleAppAction } from "./prologue-surfaces.js";
 
 /**
@@ -49,7 +50,7 @@ const attemptOf = async (deps: ReviewDeps, pending: Pending) => {
 };
 const jsonObject = (input: string, message: string) => {
   const args = JSON.parse(input);
-  if (!args || typeof args !== "object" || Array.isArray(args)) throw agentErrors.review_unreadable(message, { key: "workbench.agent-review.unreadable" });
+  if (!isRecord(args)) throw agentErrors.review_unreadable(message, { key: "workbench.agent-review.unreadable" });
   return args;
 };
 
@@ -62,7 +63,7 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     const fixed = !attempt?.frozen.action_gateway && subject.name === GATEWAY_TOOLS.change && attempt?.frozen.action_tools;
     if (fixed) {
       const args = jsonObject(subject.input, "Invalid action arguments");
-      if (!fixed.some(ref => ref.capability_id === args.capability_id && ref.provider_id === args.provider_id)) throw agentErrors.review_not_permitted("Action outside frozen tool selection", { key: "common.error.forbidden" });
+      if (!fixed.some(ref => sameActionReference(ref, { capability_id: String(args.capability_id ?? ""), provider_id: typeof args.provider_id === "string" ? args.provider_id : undefined }) && typeof args.capability_id === "string")) throw agentErrors.review_not_permitted("Action outside frozen tool selection", { key: "common.error.forbidden" });
     } else if (!attempt?.frozen.action_gateway) throw agentErrors.review_not_permitted("Change is outside this run's action gateway", { key: "common.error.forbidden" });
     // History is drawn from the original proposal, never today's directory or
     // a recreated live gateway. This card cannot authorize execution.
@@ -79,7 +80,7 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     if (!selected) throw agentErrors.review_not_permitted("Action outside frozen tool selection", { key: "common.error.forbidden" });
     const args = jsonObject(subject.input, "Invalid action arguments");
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
-    if ((held?.view.action.agent_scenario?.review || held?.control.accountSelection) && held.view.capability_id === selected.capability_id && held.view.provider.provider_id === selected.provider_id)
+    if ((held?.view.action.agent_scenario?.review || held?.control.accountSelection) && sameActionReference(actionReferenceOf(held.view), selected))
       return actionToolReview(held.view, subject.name, args, held.control.accountSelection);
     return { kind: "tool-operation", tool: subject.name, summary_text: [effect.proposal.summary], fields: [
       reviewField("capability", { value: selected.capability_id }),

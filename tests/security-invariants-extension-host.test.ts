@@ -31,7 +31,7 @@ import { extensionHostFileFixture } from "./fixtures/extension-host-files.js";
 import { extensionHostRevocationFixture, networkRevocationFixture, probeWorkerEnv, readFromContribution } from "./fixtures/extension-host-revocation.js";
 import { linuxProtectedPaths, linuxRuntimeDirectories, linuxTemporaryDirectories } from "../apps/local-host/dist/extension-host/launch.js";
 import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
-import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/home-extension-host.js";
+import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/extension-host.js";
 import { catalogWorkspaceRoots } from "../apps/local-host/dist/permission-host.js";
 import { installationDataRoot } from "../apps/local-host/dist/product-home.js";
 import { gatewayActionErrorResponse, localizeActionErrorResponse, readErrorWord } from "@molis-ai/molis-work-host-base";
@@ -1494,7 +1494,7 @@ test("SEC: callable function properties (such as RetainedActionAuthority.assertC
 
 test("nonBlockingStub invokes synchronous worker functions without blocking Host, preserves ALS, rejects thenables when requireSynchronous, and enforces silence bound", async () => {
   const { nonBlockingStub } = await import("../apps/local-host/dist/extension-host/peer.js");
-  const { Mailslot } = await import("../apps/local-host/dist/extension-host/mailslot.js");
+  const { Mailslot } = await import("../apps/local-host/dist/extension-host/marshal.js");
   const scope = new AsyncLocalStorage<string>();
   const { definition } = await load(`export default {
     syncRead(read) { return "seen:" + read(); },

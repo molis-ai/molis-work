@@ -1,23 +1,50 @@
-import type { UiPageTerminal, UiTerminalCommand, UiTerminalEvent } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { FrameDown, FrameScope, FrameUp } from "./types.js";
+import type { UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiTerminalMountOptions, UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sendTerminalMessage, terminalMessageTooLarge } from "../../terminal/message.js";
-import { mountPageTerminal } from "./terminal-renderer.js";
+import { createPortRpc, errorMessage } from "./port-rpc.js";
+import type { FrameDown, FrameScope, FrameUp } from "./types.js";
+
+declare global {
+  var molisTerminalRenderer: ((element: HTMLElement, options: UiTerminalMountOptions,
+    connection: Pick<UiPageTerminal, "send" | "listen">) => Promise<UiTerminalView>) | undefined;
+}
+let rendererLoading: Promise<void> | undefined;
+
+async function mountPageTerminal(element: unknown, options: UiTerminalMountOptions, connection: UiPageTerminal,
+  scope: FrameScope, origin: string): Promise<UiTerminalView> {
+  scope.assertCurrent();
+  if (!(element instanceof HTMLElement) || !element.isConnected) throw new Error("Terminal needs a mounted element");
+  if (!globalThis.molisTerminalRenderer) await (rendererLoading ??= new Promise<void>((resolve, reject) => {
+    const script = document.createElement("script"); script.src = new URL("/desktop/pty-client.js", origin).href;
+    script.onload = () => resolve(); script.onerror = () => { rendererLoading = undefined; script.remove(); reject(new Error("Cannot load terminal")); };
+    document.head.append(script);
+  }));
+  scope.assertCurrent();
+  if (!globalThis.molisTerminalRenderer) throw new Error("Terminal renderer unavailable");
+  const view = await globalThis.molisTerminalRenderer(element, options, connection);
+  if (!scope.alive) { view.dispose(); scope.assertCurrent(); }
+  const dispose = scope.own(view.dispose);
+  return { focus: view.focus, fit: view.fit, dispose };
+}
 
 export function childTerminal(port: MessagePort, scope: FrameScope, origin: string): UiPageTerminal {
-  let sequence = 0;
-  const waiting = new Map<number, { resolve(): void; reject(error: Error): void }>();
   const listeners = new Set<(event: UiTerminalEvent) => void>();
-  scope.own(() => { for (const pending of waiting.values()) pending.reject(new Error("View closed")); waiting.clear(); listeners.clear(); });
+  scope.own(() => { listeners.clear(); });
   port.addEventListener("message", (message: MessageEvent<FrameDown>) => {
     if (message.data.type === "terminal-event") for (const listen of listeners) listen(message.data.event);
-    if (message.data.type !== "terminal-sent") return;
-    const result = message.data, pending = waiting.get(result.id); waiting.delete(result.id);
-    if (result.error) pending?.reject(new Error(result.error)); else pending?.resolve();
   });
-  const service: UiPageTerminal = { mount: (element, options) => mountPageTerminal(element, options, service, scope, origin), send(command) {
-    scope.assertCurrent(); const id = ++sequence;
-    return new Promise<void>((resolve, reject) => { waiting.set(id, { resolve, reject }); port.postMessage({ type: "terminal", id, command } satisfies FrameUp); });
-  }, listen(receive) { listeners.add(receive); return () => listeners.delete(receive); } };
+  const call = createPortRpc<void>(port, scope, raw => {
+    const message = raw as FrameDown;
+    if (!message || message.type !== "terminal-sent") return null;
+    return { id: message.id, ...(message.error ? { error: new Error(message.error) } : { resolveValue: undefined }) };
+  });
+  const service: UiPageTerminal = {
+    mount: (element, options) => mountPageTerminal(element, options, service, scope, origin),
+    send(command) {
+      scope.assertCurrent();
+      return call(id => port.postMessage({ type: "terminal", id, command } satisfies FrameUp));
+    },
+    listen(receive) { listeners.add(receive); return () => listeners.delete(receive); },
+  };
   return service;
 }
 
@@ -76,6 +103,6 @@ export function frameTerminal(port: MessagePort, scope: FrameScope, pageId: stri
       if (command.type === "resize" && attached.has(command.panelId)) attached.set(command.panelId, { ...command, type: "attach" });
       sendTerminalMessage(connected, command.type === "attach" ? { ...command, type: "spawn", attachOnly: true } : command);
       port.postMessage({ type: "terminal-sent", id: message.id } satisfies FrameDown);
-    } catch (error) { if (scope.alive) port.postMessage({ type: "terminal-sent", id: message.id, error: error instanceof Error ? error.message : String(error) } satisfies FrameDown); }
+    } catch (error) { if (scope.alive) port.postMessage({ type: "terminal-sent", id: message.id, error: errorMessage(error) } satisfies FrameDown); }
   };
 }

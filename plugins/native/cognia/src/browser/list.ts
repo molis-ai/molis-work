@@ -1,24 +1,12 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { bindListboxSelection, escapeHtml as esc, icon, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { ownSource, originOf, OWN_SOURCES, ROLE } from "./labels.js";
-import { domainName, filterValue, noticeFailure, notice, part, q, whenOf, type CogniaPage } from "./page.js";
-import type { Domain, DraftSummary, Summary, Workspace } from "./types.js";
+import { bindListboxSelection, escapeHtml as esc, icon, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { MAX_SELECTED, OWN_SOURCES, ROLE, UNFILED, domainName, draftFacts, filterValue, notice, noticeFailure, option, originOf, ownSource, part, q, whenOf, type CogniaPage, type DraftSummary, type Summary, type Workspace } from "./page.js";
 
 const uiText = globalThis.t;
-
-/** The model reads whole materials, so a synthesis takes a few at a time. */
-export const MAX_SELECTED = 5;
-/** The library's own word for "in no domain", in the domain filter. */
-const UNFILED = "unclassified";
-
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
-
-const option = (value: string, label: string): string => `<option value="${esc(value)}">${esc(label)}</option>`;
-/** The domains to put a material in; the first choice is none. */
-export const domainOptions = (domains: readonly Domain[]): string => option("", uiText.text("cognia.domain.unfiled")) + domains.map(domain => option(domain.id, domain.name)).join("");
-
-const filtering = (page: CogniaPage): boolean => Boolean(filterValue(page, "search").trim() || filterValue(page, "domain") || filterValue(page, "source"));
+const searchQuery = (page: CogniaPage): string => filterValue(page, "search").trim();
+const filtering = (page: CogniaPage): boolean => Boolean(searchQuery(page) || filterValue(page, "domain") || filterValue(page, "source"));
 
 /** Text with the first searched word set apart. */
 function marked(text: string, query: string): string {
@@ -35,19 +23,13 @@ function materialRow(page: CogniaPage, material: Summary, query: string): string
     + `${material.excerpt ? `<p class="cognia-hit">${marked(material.excerpt, query)}</p>` : ""}</div>`;
 }
 
-/** What a draft is and how many materials it cites. */
-export const draftFacts = (draft: Pick<DraftSummary, "mode" | "cited">): string => uiText.text("cognia.draft.facts", {
-  kind: uiText.text(draft.mode === "query" ? "cognia.draft.answer" : "cognia.draft.synthesis"),
-  cited: draft.cited ? uiText.text("cognia.draft.cited", { count: draft.cited }) : uiText.text("cognia.draft.uncited"),
-});
-
 const draftRow = (page: CogniaPage, draft: DraftSummary): string => `<button type="button" class="mw-stage-entry cognia-row" data-cognia-action="draft" data-id="${esc(draft.id)}">`
   + `${renderStateRing({ state: "answer", size: 14, label: uiText.text("cognia.draft.pending") })}<span class="cognia-name"><strong title="${esc(draft.title)}">${esc(draft.title)}</strong></span>`
   + `<span class="plugin-stage-fact cognia-origin">${esc(draftFacts(draft))}</span><span class="plugin-stage-meta cognia-filed">${esc(domainName(page, draft.domain_id))}</span><time datetime="${esc(draft.created_at)}">${esc(whenOf(draft.created_at))}</time></button>`;
 
 /** The asks under way and the drafts nobody has decided on, above the library whatever it is filtered to. Words in the search box are for materials, so they put the drafts aside. */
 export function renderDrafts(page: CogniaPage): void {
-  const slot = q(page, "[data-cognia-drafts]"), drafts = filterValue(page, "search").trim() ? [] : page.state.drafts.filter(draft => !draft.saved_id);
+  const slot = q(page, "[data-cognia-drafts]"), drafts = searchQuery(page) ? [] : page.state.drafts.filter(draft => !draft.saved_id);
   const focused = document.activeElement instanceof HTMLElement && slot.contains(document.activeElement) ? document.activeElement : null;
   slot.hidden = !drafts.length && !page.asks.length;
   if (slot.hidden) { slot.replaceChildren(); return; }
@@ -61,7 +43,7 @@ export function renderDrafts(page: CogniaPage): void {
 /** What the search box offers for the words in it: an answer out of the chosen domain, or where to get the model it needs. */
 export function renderAskLine(page: CogniaPage): void {
   const slot = q(page, "[data-cognia-ask-slot]"), { state } = page;
-  if (!page.loaded || !filterValue(page, "search").trim() || !state.materials.length && !filtering(page)) { slot.replaceChildren(); return; }
+  if (!page.loaded || !searchQuery(page) || !state.materials.length && !filtering(page)) { slot.replaceChildren(); return; }
   const domain = filterValue(page, "domain");
   const title = !state.ai_available ? uiText.text("cognia.ask.unavailable") : !domain ? uiText.text("cognia.ask.all")
     : domain === UNFILED ? uiText.text("cognia.ask.unfiled") : uiText.text("cognia.ask.domain", { name: domainName(page, domain) });
@@ -78,7 +60,7 @@ function emptyList(page: CogniaPage): string {
   if (!filtering(page)) {
     return `<div class="mw-empty"><span class="mw-empty__mark">${icon("book")}</span><strong>${uiText("cognia.list.empty-title")}</strong><p>${uiText("cognia.list.empty-hint")}</p></div>`;
   }
-  const searched = Boolean(filterValue(page, "search").trim());
+  const searched = Boolean(searchQuery(page));
   return `<div class="cognia-nothing"><strong>${uiText(searched ? "cognia.list.no-match" : "cognia.list.nothing-here")}</strong>${searched ? `<p>${uiText(page.state.ai_available ? "cognia.list.no-match-hint" : "cognia.list.no-match-words")}</p>` : ""}${
     renderButton({ label: uiText.text("cognia.list.clear-filters"), variant: "secondary", attrs: { "data-cognia-action": "clear-filters" } })}</div>`;
 }
@@ -140,7 +122,7 @@ type WorkspacePage = Page<Summary> & Omit<Workspace, "materials"> & { context_co
 
 export async function load(page: CogniaPage, signal?: AbortSignal, more = false): Promise<void> {
   const id = ++page.seq;
-  const query = new URLSearchParams({ q: filterValue(page, "search").trim(), domain_id: filterValue(page, "domain"), source_id: filterValue(page, "source") });
+  const query = new URLSearchParams({ q: searchQuery(page), domain_id: filterValue(page, "domain"), source_id: filterValue(page, "source") });
   const filterKey = query.toString();
   const filterChanged = page.loaded && filterKey !== page.filterKey;
   const append = more && filterKey === page.filterKey && page.nextCursor !== null;
@@ -154,10 +136,10 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
     if (cursor !== null) query.set("cursor", cursor);
     next = await page.api<WorkspacePage>("?" + query, undefined, signal);
     if (signal?.aborted || id !== page.seq) return;
-    for (const item of next.items) materials.push(item);
-    for (const domain of next.domains) domains.push(domain);
-    for (const source of next.sources) sources.push(source);
-    for (const draft of next.drafts) drafts.push(draft);
+    materials.push(...next.items);
+    domains.push(...next.domains);
+    sources.push(...next.sources);
+    drafts.push(...next.drafts);
     cursor = next.next_cursor;
     // All filter choices and drafts must be available even when the material directory has more pages.
   } while (!next.context_complete && cursor !== null);

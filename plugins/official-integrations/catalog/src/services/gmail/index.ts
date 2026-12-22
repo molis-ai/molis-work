@@ -1,23 +1,19 @@
-import { pluginDefinition } from "../../plugin-definition.js";
-import { gmailRecentMail } from "./recent-mail.js";
-import { accountFetch } from "../../account-fetch.js";
+import { accountFetch, pluginDefinition } from "../../account-fetch.js";
 import gmailActions from "./actions.js";
-import { gmailHealthResponse } from "./health-response.js";
-import { classifyGmailHttpBoundaryFailure } from "./errors.js";
-import { GMAIL_HOST, PROFILE_PATH } from "./provider-sync.js";
-import { connectionGuide, connectionLinks } from "./connection-guide.js";
+import { gmailHealthResponse } from "./provider.js";
+import { GMAIL_HOST, gmailRecentMail, PROFILE_PATH } from "./provider-sync.js";
 import type {
   IntegrationProviderPort,
   PluginAccountReader,
   PluginDefinition,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationBinding, SourcePresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import { gmailAccountPresentation } from "./account-presentation.js";
-import { GMAIL_SCOPE_PRESETS } from "./scope.js";
-import { gmailSays } from "./words.js";
-import type { SourcePresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import {
+  classifyGmailHttpBoundaryFailure, gmailAccountPresentation, gmailConnectionGuide, gmailConnectionLinks,
+  GMAIL_SCOPE_PRESETS, gmailSays,
+} from "./scope.js";
 
 export const gmailSourcePresentation = (): SourcePresentation => ({ scope_options: GMAIL_SCOPE_PRESETS.map(({ value, label_key }) => ({ value, label: gmailSays(label_key) })) });
 
@@ -49,7 +45,7 @@ export const gmailIntegrationManifest = {
   ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },
   actions: gmailActions.actions.map(action => action.definition),
   connection_services: [{
-    guides: connectionGuide,
+    guides: gmailConnectionGuide,
     service_id: "gmail",
     additional_scopes: gmailActions.additional_scopes,
     scope_upgrade: gmailActions.scope_upgrade,
@@ -76,7 +72,7 @@ export const gmailIntegrationManifest = {
       { label: { key: "gmail.connection.send-mail" }, fulfillment: "live" },
     ],
     outbound_note: { key: "gmail.connection.outbound" },
-    setup_links: connectionLinks,
+    setup_links: gmailConnectionLinks,
     origins: ["https://gmail.googleapis.com"],
     account_origins: ["https://openidconnect.googleapis.com"],
     request_credential: { token: "bearer", oauth: "bearer" },

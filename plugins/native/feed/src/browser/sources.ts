@@ -1,7 +1,7 @@
-import { refreshSurface } from "./refresh.js";
+import { refreshSurface } from "./stage.js";
 import type { UiConnectionSlotChoice } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedSourceRunRecord } from "../projection.js";
-import { feedRunFailure, feedRunHttpStatus, type FeedRunFailure } from "../run-failure.js";
+import { feedRunFailure, feedRunHttpStatus, type FeedRunFailure } from "../constants.js";
 import type { FeedPage } from "./factory.js";
 
 const uiText = globalThis.t;

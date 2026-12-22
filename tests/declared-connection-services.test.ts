@@ -9,7 +9,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-
 import type { PluginAuthMethodDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest, svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
-import { installedAuthPins } from "../apps/local-host/dist/connectors/install-auth.js";
+import { installedAuthPins } from "../apps/local-host/dist/connectors/service-records.js";
 import { activeMcpOperation, createConnectorMcpHost, resolveMcpServer, type McpConfiguration } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";

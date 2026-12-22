@@ -43,12 +43,12 @@
 - **Liveness of a collaborative project**: a live room authorized through the page keeps the project running during the handshake and while connected. When the page or the project closes, the room is cancelled at once. After the connection ends, the existing idle period is counted from that moment, which leaves time for automatic reconnection.
 - When a live room receives an explicit revocation of a member or a seat, it stops sending and receiving and immediately asks the current account's team scope to re-check permissions. Only when the re-check confirms the revocation does it start the existing retirement of the team replica and the recovery of drafts.
 - **Home hot backup and offline restore**: [src/home-backup.ts](src/home-backup.ts) provides the online snapshot (`home.snapshot`) and the offline restore (`molis-work home restore`, which requires the single-Home write lock and checks `home_directory`, `space_id`, link-free paths and hashes, and supports only `home {snapshot,restore,originals}`). A restore swaps the snapshot back in; the files swapped out stay in `<Home>/restore-originals-<op>/` and are cleaned with `home originals --remove`.
-- **Central account assembly**: `src/account-host.ts`, `src/account-auth-http.ts` and `src/account-callback-http.ts` assemble `horizontal/account` (the contract follows the Auth upstream). For details see the [central account service](../../docs/horizontal/account.md).
+- **Central account assembly**: `src/account-host.ts` assembles `horizontal/account` (the contract follows the Auth upstream). For details see the [central account service](../../docs/horizontal/account.md).
 - The installation opens a team Home only after Work confirms the signed-in member's seat. The Home path includes both the member's personal-space ID and the tenant space ID. Leaving the Home retires its page proofs, network sessions, and storage connections. A confirmed membership or seat revocation fences the replica before retirement and recovers saved drafts to the same member's personal Shelf before removal.
 
 ### Public material extraction
 
-[src/material-extraction.ts](src/material-extraction.ts) implements `contracts/services/materials`. In a bounded worker it extracts text from UTF-8 / HTML / PDF / DOCX / ZIP; native PDF/OCR belongs to `native/materials`. On cancel or timeout it ends the worker at once and cleans the temporary files. [src/material-web.ts](src/material-web.ts) handles explicit web fetches and public-network material reads. It pins the IP on every hop, strictly blocks the internal network and cloud metadata (`C-04`), and follows the system HTTP(S) proxy and `NO_PROXY` (see [Network access](../../docs/platform/NETWORK.md)). Public web search all goes through the platform's default `WebSearchReader` and the one outbound channel `anysearch-transport.ts`.
+[src/material-extraction.ts](src/material-extraction.ts) implements `contracts/services/materials`. In a bounded worker it extracts text from UTF-8 / HTML / PDF / DOCX / ZIP; native PDF/OCR belongs to `native/materials`. On cancel or timeout it ends the worker at once and cleans the temporary files. [src/material-source-providers.ts](src/material-source-providers.ts) handles explicit web fetches and public-network material reads. It pins the IP on every hop, strictly blocks the internal network and cloud metadata (`C-04`), and follows the system HTTP(S) proxy and `NO_PROXY` (see [Network access](../../docs/platform/NETWORK.md)). Public web search all goes through the platform's default `WebSearchReader` and the one outbound channel `anysearch-transport.ts`.
 
 ## Where to read the code
 
@@ -75,6 +75,9 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | [src/home-backup.ts](src/home-backup.ts) | Home online snapshot and offline restore |
 | [src/project-deletion-service.ts](src/project-deletion-service.ts) | Project deletion receipts and the coordination of cleanup by each data owner |
 | [src/model-provider-setup.ts](src/model-provider-setup.ts) | Saving a model provider, the connectivity probe and the same-origin rule for exclusive secrets |
+| [src/kit-catalog.ts](src/kit-catalog.ts) | AI kit gatherer (`gatherKit`, `KIT_SYSTEM_REPORTERS`; folded from `horizontal/kit`) |
+| [src/attention-dispositions.ts](src/attention-dispositions.ts) | Platform attention dispositions (`attention_dispositions`), effective-status merge, and replication (folded from `modules/attention-resumption`) |
+| [src/cli-protocol.ts](src/cli-protocol.ts) | CLI protocol parsing, dispatch, and presentation (`dispatchCli`, `cliText`; folded from `apps/cli`) |
 
 To see how it is assembled, read the existing caller [apps/desktop/src/web-host.ts](../desktop/src/web-host.ts).
 

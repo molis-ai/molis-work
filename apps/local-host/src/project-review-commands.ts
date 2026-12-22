@@ -1,23 +1,131 @@
-import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
-import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, type ActionCallContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionUserAction, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import {
-  TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_LOOKUP_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA, type ProjectReviewCoverage, type ProjectTrustedDecision, type BoundReviewOffer, type TrustedReviewCommand, type TrustedReviewLookup,
-  type TrustedReviewRead,
-  type TrustedReviewReference,
-} from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { assertActionInput, withTrustedDecision } from "@molis-ai/molis-work-kernel";
-import { readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import { TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_LOOKUP_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA, type BoundReviewOffer, type ProjectReviewCoverage, type ProjectTrustedDecision, type TrustedReviewCommand, type TrustedReviewLookup, type TrustedReviewRead, type TrustedReviewReference, type TrustedReviewRow } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import { assertActionInput, markTrustedDecisionRolledBack, markTrustedDecisionSubmitted, withTrustedDecision } from "@molis-ai/molis-work-kernel";
+import { currentPluginAction, inPluginInstance, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { assertJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
+import { readDatabaseSpace, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { servicePermission } from "./permission-host.js";
-import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
-import { bindProjectReview } from "./project-review-effect.js";
-import type { TeamApprovalBallot } from "./team-approval-vote.js";
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
+import type { TeamApprovalBallot } from "./team-spaces.js";
+
+/** Host-issued data for the exact transaction the trusted review commits. */
+export interface ProjectReviewCommit {
+  readonly command: TrustedReviewCommand;
+  readonly decisionId: string;
+  readonly frozenChoice: unknown;
+  readonly rulesRevision: string;
+  readonly review: Pick<ProjectTrustedDecision, "review" | "presentation">;
+  readonly actor_id: string;
+  readonly entry: ProjectTrustedDecision["source"]["entry"];
+  readonly row?: TrustedReviewRow;
+}
+
+/**
+ * Own-library one-time decision consumption table (`S-17`, s-own-library-decisions-1206 #3 Option A):
+ * lives inside a partition plugin's own WAL library (`molis_consumed_decisions`), hidden from plugin SQL by
+ * `nativeSqliteOwnerBoundary`, and commits atomically with the plugin's business write so a decision can never be reused.
+ */
+export const PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS molis_consumed_decisions (
+    decision_id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL UNIQUE,
+    request_key TEXT NOT NULL UNIQUE,
+    consumed_at TEXT NOT NULL
+  );
+`;
+
+/** Only the consumed registered handler's actual execution context can retrieve the Host's reservation. */
+const reservations = new WeakMap<ActionExecutionContext, ProjectReviewCommit>();
+
+export function bindProjectReview(held: ProjectReviewCommit): (execution: ActionExecutionContext) => void {
+  return execution => { reservations.set(execution, held); };
+}
+
+export function projectReviewCommitControl(instance: PluginInstance) {
+  const original = currentPluginAction();
+  if (!original || !inPluginInstance(original, instance)) throw new ActionError("actions.forbidden", "Original approval is no longer valid", { text_key: "workbench.project.error.review-expired" });
+  return {
+    submit: () => markTrustedDecisionSubmitted(original.caller),
+    rolledBack: () => markTrustedDecisionRolledBack(original.caller),
+  };
+}
+
+export function projectReviewForWrite(projectId: string | undefined, instance: PluginInstance): ProjectReviewCommit | undefined {
+  const scope = currentPluginAction();
+  if (scope?.definition.action.requires_trusted_decision !== true) return;
+  if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "Decision belongs to another action or installation", { text_key: "common.error.forbidden" });
+  const held = reservations.get(scope.caller);
+  if (!projectId || !held || !("install_id" in held.command.reference.owner)
+    || held.command.reference.owner.project_id !== projectId
+    || held.command.reference.owner.installation_generation !== instance.installation_generation
+    || held.command.reference.owner.install_id !== instance.install_id) throw new ActionError("actions.forbidden", "Original approval is no longer valid", { text_key: "workbench.project.error.review-expired" });
+  requireSynchronous(scope.caller.assert_authority_current?.());
+  return { ...held, row: scope.definition.action.trusted_decision_row };
+}
+
+export function projectReviewForSystemWrite(caller: ActionExecutionContext, projectId: string, providerId: string) {
+  const held = reservations.get(caller);
+  if (!held || "install_id" in held.command.reference.owner
+    || held.command.reference.owner.project_id !== projectId
+    || held.command.reference.owner.provider_id !== providerId) throw new ActionError("actions.forbidden", "Original approval is no longer valid", { text_key: "workbench.project.error.review-expired" });
+  requireSynchronous(caller.assert_authority_current?.());
+  return {
+    held,
+    submit: () => markTrustedDecisionSubmitted(caller),
+    rolledBack: () => markTrustedDecisionRolledBack(caller),
+  };
+}
+
+/** Both writers join the immutable platform record to the transaction applying the owner's change. */
+export function commitProjectReview(db: SqliteDatabase, held: ProjectReviewCommit, check: () => void): ProjectTrustedDecision {
+  const { project_id } = held.command.reference.owner;
+  const { actor_id, entry } = held;
+  if (projectApprovalRules(db, project_id).read(false).revision !== held.rulesRevision) {
+    throw new ActionError("actions.conflict", "Project approval rules changed", { text_key: "workbench.project.error.rules-changed" });
+  }
+  const { record, replayed } = projectReviewDecisions(db, project_id).commit(held.command, {
+    actor_id,
+    source: { kind: "person", actor_id, entry },
+  }, held.frozenChoice, held.review, new Date().toISOString(), check, held.decisionId);
+  if (replayed) throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.project.error.decided" });
+  return record;
+}
+
+/** Validates a person's reviewed decision against the project's approval rules and decision ledger before consuming it in a partition library's WAL transaction. */
+export function prepareProjectReview(projectDb: SqliteDatabase, held: ProjectReviewCommit, check: () => void): ProjectTrustedDecision {
+  const { project_id } = held.command.reference.owner;
+  const { actor_id, entry } = held;
+  if (projectApprovalRules(projectDb, project_id).read(false).revision !== held.rulesRevision) {
+    throw new ActionError("actions.conflict", "Project approval rules changed", { text_key: "workbench.project.error.rules-changed" });
+  }
+  return projectReviewDecisions(projectDb, project_id).prepare(held.command, {
+    actor_id,
+    source: { kind: "person", actor_id, entry },
+  }, held.frozenChoice, held.review, new Date().toISOString(), check, held.decisionId);
+}
+
+/** Records one-time decision consumption inside the plugin's own WAL transaction; duplicate decision/request/request_key throws `actions.conflict`. */
+export function recordConsumedDecision(pluginDb: { prepare(sql: string): { run(...params: unknown[]): unknown } }, record: ProjectTrustedDecision): void {
+  try {
+    pluginDb.prepare(`INSERT INTO molis_consumed_decisions (decision_id, request_id, request_key, consumed_at) VALUES (?, ?, ?, ?)`)
+      .run(record.decision_id, record.reference.id, record.request_key, record.decided_at);
+  } catch (error) {
+    if (sqliteErrorName(error) === "SQLITE_CONSTRAINT") throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.project.error.decided" });
+    throw error;
+  }
+}
+
+/** Persists the immutable platform decision record (with frozen outcome digest, when declared) into `molis-work.db` once the plugin's WAL transaction has committed. */
+export function persistProjectReview(projectDb: SqliteDatabase, record: ProjectTrustedDecision): void {
+  projectReviewDecisions(projectDb, record.reference.owner.project_id).persist(record);
+}
 
 const missing = () => new ActionError("actions.missing", "Review request missing for the project installation", { text_key: "workbench.agent-review.review-missing" });
 const stale = () => new ActionError("actions.conflict", "Review target, scope or choices changed", { text_key: "workbench.project.error.review-changed" });
@@ -168,9 +276,16 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
   const attachExecution = bindProjectReview({
     command, decisionId, frozenChoice, rulesRevision: held.rulesRevision, actor_id: caller.actor_id,
     entry: { ...entry.action, ...(wholeSubject ? { whole_confirmation_prompted: true, prompted_subject_id: wholeSubject } : {}) },
-    review: { review: coverage,
-      presentation: { summary: held.view.summary, approver: held.view.approver, requirements: held.view.requirements,
-        choices: held.view.choices, expires_at: held.view.expires_at } },
+    review: {
+      review: coverage,
+      presentation: {
+        summary: held.view.summary,
+        approver: held.view.approver,
+        requirements: held.view.requirements,
+        choices: held.view.choices,
+        expires_at: held.view.expires_at,
+      },
+    },
   });
   return withProtectedHostAction(entry.action, () => withTrustedDecision({
     actor_id: caller.actor_id, project_id: project.project_id, entry: entry.action,
@@ -245,16 +360,25 @@ async function holdCommand(host: HostActionClients & HostActionDirectory & HostA
     sharedOwner: ["plugin", installations?.manifest(install.install_id)?.plugin_uuid ?? install.plugin_id], targetOwner, assertCurrent };
 }
 
-async function loadOffer(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, lookup: TrustedReviewLookup, entry: ReadReviewEntry,
-  existing?: Awaited<ReturnType<typeof holdCommand>>) {
+async function loadOffer(
+  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects,
+  project: LocalHostProjectReference,
+  lookup: TrustedReviewLookup,
+  entry: ReadReviewEntry,
+  existing?: Awaited<ReturnType<typeof holdCommand>>,
+) {
   const held = existing ?? await holdCommand(host, project, lookup, entry);
   const { rules, decisions } = await host.withProject(project, ({ store }) => ({
-    rules: projectApprovalRules(store.db, project.project_id), decisions: projectReviewDecisions(store.db, project.project_id),
+    rules: projectApprovalRules(store.db, project.project_id),
+    decisions: projectReviewDecisions(store.db, project.project_id),
   }));
   held.assertCurrent();
   const rulesRevision = rules.read(false).revision;
-  const candidate = await host.actionClient(project).invoke({ ...held.caller, allowed_effects: narrowAllowedEffects(held.caller.allowed_effects, READ_ONLY_EFFECTS) }, held.reader,
-    { request_id: lookup.request_id, ...(lookup.draft ? { draft: lookup.draft } : {}) });
+  const candidate = await host.actionClient(project).invoke(
+    { ...held.caller, allowed_effects: narrowAllowedEffects(held.caller.allowed_effects, READ_ONLY_EFFECTS) },
+    held.reader,
+    { request_id: lookup.request_id, ...(lookup.draft ? { draft: lookup.draft } : {}) },
+  );
   held.assertCurrent();
   if (rules.read(false).revision !== rulesRevision) throw stale();
   // A plugin's review words are bound by the prefix the Plugin Runtime stamped on its provider; a system provider is the Host's own code,
@@ -267,12 +391,13 @@ async function loadOffer(host: HostActionClients & HostActionDirectory & HostAut
   // the frozen command and the call that runs are the same value, and the call is not refused after the decision for a dropped field.
   const commands = Object.fromEntries(Object.entries(offer.commands)
     .map(([id, command]) => [id, assertActionInput(held.definition.action.input_schema, command)])) as typeof offer.commands;
-  const version = createHash("sha256").update(canonicalJsonText([held.owner, lookup.action, lookup.request_id, lookup.draft, rulesRevision, target, request.requirements,
+  const version = createHash("sha256").update(canonicalJsonText([
+    held.owner, lookup.action, lookup.request_id, lookup.draft, rulesRevision, target, request.requirements,
     request.summary, request.approver, request.choices.map(({ id, label, accepts, returns }) => [id, label, accepts, returns]),
-    commands, whole_choices, round_id, request.expires_at], "null")).digest("hex");
+    commands, whole_choices, round_id, request.expires_at,
+  ], "null")).digest("hex");
   const reference: TrustedReviewReference = { owner: held.owner, id: fullId(held.owner, lookup.action, lookup.request_id, round_id), version };
-  const view: ReviewRequest & { reference: TrustedReviewReference } = { ...request, reference,
-    target: { ...target, owner: held.targetOwner } };
+  const view: ReviewRequest & { reference: TrustedReviewReference } = { ...request, reference, target: { ...target, owner: held.targetOwner } };
   function teamBallot(choice: string): TeamApprovalBallot {
     // Local installation generations guard dispatch but differ across Homes. The shared
     // identity pins the same signed manifest and the same action, project and review round.
@@ -280,12 +405,15 @@ async function loadOffer(host: HostActionClients & HostActionDirectory & HostAut
     const reviewId = digest([project.project_id, held.sharedOwner, lookup.action, lookup.request_id, round_id]);
     // The presentation validator has bound every requirement/evidence target to this owner.
     // Keep referenced prior decisions exact; only remove machine-local installation locators.
-    const sharedRequirements = request.requirements.map(requirement => ({ ...requirement,
+    const sharedRequirements = request.requirements.map(requirement => ({
+      ...requirement,
       target: { subject: requirement.target.subject, version: requirement.target.version },
       evidence: requirement.evidence.map(evidence => ({ ...evidence, target: { subject: evidence.target.subject, version: evidence.target.version } })),
     }));
-    const sharedVersion = digest([reviewId, lookup.draft, rulesRevision, target, sharedRequirements, request.summary, request.approver,
-      request.choices.map(({ id, label, accepts, returns }) => [id, label, accepts, returns]), commands, whole_choices, request.expires_at]);
+    const sharedVersion = digest([
+      reviewId, lookup.draft, rulesRevision, target, sharedRequirements, request.summary, request.approver,
+      request.choices.map(({ id, label, accepts, returns }) => [id, label, accepts, returns]), commands, whole_choices, request.expires_at,
+    ]);
     return { projectId: project.project_id, reviewId, version: sharedVersion, choice };
   }
   return { ...held, view, teamBallot, commands, wholeChoices: whole_choices, rules, rulesRevision };
@@ -313,8 +441,12 @@ function assertReviewJson(value: unknown): void {
   assertJson(value, () => { throw missing(); });
 }
 
-function reviewOffer(value: unknown, kinds: readonly string[], owner: Parameters<typeof projectReviewPresentation>[1],
-  fresh: NonNullable<Parameters<typeof projectReviewPresentation>[2]>): BoundReviewOffer {
+function reviewOffer(
+  value: unknown,
+  kinds: readonly string[],
+  owner: Parameters<typeof projectReviewPresentation>[1],
+  fresh: NonNullable<Parameters<typeof projectReviewPresentation>[2]>,
+): BoundReviewOffer {
   assertReviewJson(value);
   if (!isRecord(value) || !isRecord(value.target) || !isRecord(value.commands)) throw missing();
   const t = value.target;
@@ -350,7 +482,11 @@ function reviewLookup(reference: TrustedReviewReference): TrustedReviewLookup {
   return lookup;
 }
 
-async function inReviewLibrary<T>(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, entry: ReadReviewEntry,
-  read: (decisions: ReturnType<typeof projectReviewDecisions>) => T): Promise<T> {
+async function inReviewLibrary<T>(
+  host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects,
+  project: LocalHostProjectReference,
+  entry: ReadReviewEntry,
+  read: (decisions: ReturnType<typeof projectReviewDecisions>) => T,
+): Promise<T> {
   return host.withProject(project, runtime => { entry.assertCurrent(); return read(projectReviewDecisions(runtime.store.db, project.project_id)); });
 }

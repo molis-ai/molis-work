@@ -2,374 +2,277 @@ import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk
 import type {
   ActionSubject,
   FileContent,
-  FileEntry,
   FileEntriesPage,
+  FileEntry,
   SearchOpenTarget,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { FileHandlerTarget } from "../../../file-handlers.js";
-import type { SideShown } from "../events.js";
-import { readSideFileSources, type FileSource, type FilePage } from "./sources.js";
-import type { CardStatus, FilesHost, FilesTarget, Selection, Entry, Preview } from "./types.js";
-import { paintFileList, sizeText, type SearchResult } from "./list.js";
-import { bindCard } from "./card.js";
-import { fileTargetOf, paintFileHandlers } from "./handlers.js";
-import { renderPreview, type PreviewContent } from "./preview.js";
+import type { SideShown } from "../reviews.js";
+import {
+  readSideFileSources,
+  type CardStatus,
+  type Entry,
+  type FilePage,
+  type FilesHost,
+  type FileSource,
+  type FilesTarget,
+  type Preview,
+  type Selection,
+} from "./sources.js";
+import {
+  bindCard,
+  fileTargetOf,
+  paintFileHandlers,
+  paintFileList,
+  renderPreview,
+  sizeText,
+  type PreviewContent,
+  type SearchResult,
+} from "./card.js";
 
-export function mountFiles(host: FilesHost) {
-  const root = document.querySelector<HTMLElement>("[data-side-files-root]");
-  if (!root) return;
-  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
-  const list = $("[data-side-files-list]"),
-    filter = $<HTMLInputElement>("[data-side-files-filter]"),
-    browse = $("[data-side-files-browse]"),
-    preview = $("[data-side-files-preview]");
-  const body = $("[data-side-files-body]"),
-    title = $("[data-side-files-title]"),
-    meta = $("[data-side-files-meta]"),
-    openButton = $('[data-side-files-action="open"]'),
-    handlersBox = root.querySelector<HTMLElement>("[data-side-files-handlers]");
-  const fileIcon = root.querySelector("[data-side-files-icon]")?.innerHTML || "";
-  const cardBox = $("[data-side-files-card]");
-  let sources: FileSource[] = [],
-    entries = new Map<string, FilePage>(),
-    loading: Promise<void> | null = null;
-  let current: Selection | null = null,
-    currentFileTarget: FileHandlerTarget | null = null,
-    wide = false;
-  let states = new Map<string, CardStatus>(),
-    modelReady = true;
-  let found: SearchResult | null = null,
-    searchError: unknown = null,
-    searchTimer: ReturnType<typeof setTimeout> | undefined,
-    searchId = 0;
-  const get = <T>(path: string) =>
-    molisWorkRequest<T>(host.route(path), { fallback: globalThis.t.text("workbench.side-panel-files.file-could-not-be-read") });
-  const post = <T>(path: string, body: unknown) =>
-    molisWorkRequest<T>(host.route(path), { body, fallback: globalThis.t.text("workbench.side-panel-files.that-did-not-finish") });
-  // How far each piece's card is organized (project knowledge): only what needs the person's eye is shown on a row.
-  const cardStatus = (item?: CardStatus) => {
-    if (!item) return null;
-    if (item.excluded) return { tone: "muted", text: globalThis.t.text("workbench.side-panel-files.kept-agents") } as const;
-    if (item.state === "pending")
-      return {
-        tone: "muted",
-        text: modelReady ? globalThis.t.text("workbench.side-panel-files.sorting") : globalThis.t.text("workbench.side-panel-files.waiting"),
-      } as const;
-    if (item.state === "failed") return { tone: "problem", text: globalThis.t.text("workbench.side-panel-files.failed") } as const;
-    if (item.state === "over_quota") return { tone: "problem", text: globalThis.t.text("workbench.side-panel-files.over-allowance") } as const;
-    if (item.changed) return { tone: "attention", text: globalThis.t.text("workbench.side-panel-files.new-suggestion") } as const;
-    return null;
-  };
-  const stateOf = (kind: string, id: string) => states.get(kind + "\u0000" + id);
-  // Where the listed pieces stand, asked of project knowledge by their keys (materials-ui-contract §6): not every card of the project.
-  const loadStates = async (items: FileEntry[], into: Map<string, CardStatus>) => {
-    const subjects = items.map((item) => item.subject).filter(Boolean);
-    for (let at = 0; at < subjects.length; at += 500) {
-      const result = await post<{ states: (CardStatus & ActionSubject)[]; model_ready: boolean }>("/api/knowledge/states", {
-        subjects: subjects.slice(at, at + 500),
-      }).catch(() => null);
-      if (result) modelReady = result.model_ready !== false;
-      for (const item of result?.states || []) into.set(item.kind + "\u0000" + item.id, item);
-    }
-    return into;
-  };
-  const readFailure = (target: HTMLElement, error: unknown, retry: () => void) => {
-    target.innerHTML = '<p class="side-files-problem" role="alert"></p>' + renderButton({ label: globalThis.t.text("common.control.retry"), size: "sm", variant: "secondary" });
-    molisWorkRequest.show(target.querySelector("p")!, error, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
-    target.querySelector("button")!.addEventListener("click", retry);
-  };
-  const load = async () => {
-    if (loading) return loading;
-    loading = (async () => {
-      list.setAttribute("aria-busy", "true");
-      try {
-        // Every source and its first page in one request (N52), then the states of what it listed.
-        const read = await readSideFileSources(get);
-        states = await loadStates(
-          [...read.pages.values()].flatMap((held) => held.items),
-          new Map(),
-        );
-        sources = read.sources;
-        entries = read.pages;
-      } catch (error) {
-        sources = [];
-        readFailure(list, error, load);
-        return;
-      } finally {
-        list.setAttribute("aria-busy", "false");
-        loading = null;
-      }
-      paint();
-    })();
-    return loading;
-  };
-  const more = async (sourceId: string) => {
-    const held = entries.get(sourceId);
-    if (!held?.next) return;
-    try {
-      const page = (
-        await get<{ page: FileEntriesPage }>(
-          "/api/side/files/entries?source=" + encodeURIComponent(sourceId) + "&cursor=" + encodeURIComponent(held.next),
-        )
-      ).page;
-      if (entries.get(sourceId) !== held) return;
-      await loadStates(page.entries, states);
-      if (entries.get(sourceId) !== held) return;
-      entries.set(sourceId, { items: [...held.items, ...page.entries], next: page.next_cursor, error: null });
-      paint();
-    } catch (error) {
-      if (entries.get(sourceId) !== held) return;
-      entries.set(sourceId, {
-        ...held,
-        error: { cause: error },
-      });
-      paint();
-    }
-  };
-  const paint = () => {
-    const query = filter.value.trim();
-    paintFileList(list, query, {
-      sources,
-      entries,
-      current,
-      found,
-      fileIcon,
-      status: (kind, id) => cardStatus(stateOf(kind, id)),
+function cardStatusLabel(item: CardStatus | undefined, modelReady: boolean) {
+  if (!item) return null;
+  if (item.excluded)
+    return { tone: "muted", text: globalThis.t.text("workbench.side-panel-files.kept-agents") } as const;
+  if (item.state === "pending")
+    return {
+      tone: "muted",
+      text: modelReady
+        ? globalThis.t.text("workbench.side-panel-files.sorting")
+        : globalThis.t.text("workbench.side-panel-files.waiting"),
+    } as const;
+  if (item.state === "failed")
+    return { tone: "problem", text: globalThis.t.text("workbench.side-panel-files.failed") } as const;
+  if (item.state === "over_quota")
+    return { tone: "problem", text: globalThis.t.text("workbench.side-panel-files.over-allowance") } as const;
+  if (item.changed)
+    return { tone: "attention", text: globalThis.t.text("workbench.side-panel-files.new-suggestion") } as const;
+  return null;
+}
+
+function renderReadFailure(target: HTMLElement, error: unknown, retry: () => void): void {
+  target.innerHTML =
+    '<p class="side-files-problem" role="alert"></p>' +
+    renderButton({ label: globalThis.t.text("common.control.retry"), size: "sm", variant: "secondary" });
+  molisWorkRequest.show(
+    target.querySelector("p")!,
+    error,
+    globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"),
+  );
+  target.querySelector("button")!.addEventListener("click", retry);
+}
+
+interface FilesRuntime {
+  root: HTMLElement;
+  host: FilesHost;
+  list: HTMLElement;
+  filter: HTMLInputElement;
+  browse: HTMLElement;
+  preview: HTMLElement;
+  body: HTMLElement;
+  title: HTMLElement;
+  meta: HTMLElement;
+  openButton: HTMLElement;
+  openLabel: Element | null;
+  handlersBox: HTMLElement | null;
+  cardBox: HTMLElement;
+  back: HTMLButtonElement;
+  fileIcon: string;
+  reader: ReturnType<FilesHost["kit"]["materialsReader"]>;
+  sources: FileSource[];
+  entries: Map<string, FilePage>;
+  loading: Promise<void> | null;
+  current: Selection | null;
+  currentFileTarget: FileHandlerTarget | null;
+  wide: boolean;
+  states: Map<string, CardStatus>;
+  modelReady: boolean;
+  found: SearchResult | null;
+  searchError: unknown;
+  origin: (NonNullable<Preview["origin"]> & { restore?: () => void }) | undefined;
+  rendered: ReturnType<typeof renderPreview>;
+  get<T>(path: string): Promise<T>;
+  post<T>(path: string, body: unknown): Promise<T>;
+  showCard(kind: string, id: string, request: Selection): Promise<void>;
+  paint(): void;
+  load(): Promise<void>;
+  more(sourceId: string): Promise<void>;
+  search(): void;
+  show(on: boolean): void;
+  setOpen(target: SearchOpenTarget | null): void;
+  paintHandlers(target: FileHandlerTarget | null): void;
+  closePreview(): void;
+  paintPreview(file: PreviewContent, note?: string): void;
+  stopReading(restore?: boolean): void;
+  startReading(from?: Preview["origin"], restore?: () => void): boolean;
+  openFile(
+    sourceId: string,
+    kind: string,
+    id: string,
+    fallback?: Entry | null,
+    from?: Preview["origin"],
+    restore?: () => void,
+  ): Promise<void>;
+  openGiven(given: Preview, restore?: () => void): void;
+}
+
+const wordsAt = (at: string) =>
+  globalThis.t.text("common.generated.formatted", { value: { kind: "date", at, style: "datetime-with-seconds" } });
+
+async function openSideFile(
+  rt: FilesRuntime,
+  sourceId: string,
+  kind: string,
+  id: string,
+  fallback?: Entry | null,
+  from?: Preview["origin"],
+  restore?: () => void,
+): Promise<void> {
+  const source = rt.sources.find((item) => item.id === sourceId);
+  const item =
+    (rt.entries.get(sourceId)?.items || []).find((entry) => entry.subject.kind === kind && entry.subject.id === id) ||
+    fallback ||
+    null;
+  if (!rt.startReading(from, restore)) return;
+  const request = (rt.current = { source: sourceId, kind, id });
+  rt.paint();
+  rt.show(true);
+  rt.closePreview();
+  if (source?.plugin_id)
+    rt.body.dataset.assistantContext = JSON.stringify({
+      plugin_id: source.plugin_id,
+      object: { kind, id, title: item?.title || "" },
     });
-    if (query && found && found.query === query && found.error) {
-      const alert = list.querySelector?.<HTMLElement>('p[role="alert"]');
-      const retryButton = alert?.querySelector<HTMLElement>('[data-side-files-action="retry-search"]');
-      if (alert && retryButton) {
-        const message = document.createElement("span");
-        molisWorkRequest.show(message, searchError, globalThis.t.text("workbench.side-panel-files.search-error"));
-        alert.replaceChildren(message, " ", retryButton);
-      }
-    }
-  };
-  const find = (source: string, kind: string, id: string) =>
-    (entries.get(source)?.items || []).find((item) => item.subject.kind === kind && item.subject.id === id);
-  const show = (on: boolean) => {
-    preview.hidden = !on;
-    browse.hidden = on && !wide;
-  };
-  const openLabel = openButton.querySelector("span");
-  // A file of the project's folders opens in the main area's reader; another plugin's object in that plugin.
-  const setOpen = (target: SearchOpenTarget | null) => {
-    openButton.hidden = !target;
-    openButton.dataset.surface = target?.surface || "";
-    openButton.dataset.id = target?.id || "";
-    if (openLabel)
-      openLabel.textContent =
-        target?.surface === "materials"
-          ? globalThis.t.text("workbench.side-panel-files.open-main")
-          : globalThis.t.text("workbench.side-panel-files.open-its-plugin");
-  };
-
-  const paintHandlers = (target: FileHandlerTarget | null) => {
-    currentFileTarget = target;
-    paintFileHandlers(handlersBox, target);
-  };
-  let rendered: ReturnType<typeof renderPreview>;
-  const disposePreview = () => {
-    rendered?.dispose();
-    rendered = undefined;
-  };
-  const paintPreview = (file: PreviewContent, note?: string) => {
-    disposePreview();
-    rendered = renderPreview(body, host, file, note);
-  };
-  const { materialsReader } = host.kit;
-  // A file of the project's folders opens in the platform's reader: quote, pin, read on, add to the task (materials-ui-contract §4).
-  const reader = materialsReader({
-    name: "side-materials",
-    ports: true,
-    esc,
-    body,
-    tools: $("[data-side-materials-tools]"),
-    held: $("[data-side-materials-held]"),
-    problem: $("[data-side-materials-problem]"),
-    post,
-    renderFile: paintPreview,
-  });
-
-  const closePreview = () => {
-    disposePreview();
-    reader.close();
-  };
-  const showCard = bindCard(cardBox, { get, post, current: () => current, stateOf, stateText: (item) => cardStatus(item)?.text ?? "", paint });
-  const wordsAt = (at: string) =>
-    globalThis.t.text("common.generated.formatted", { value: { kind: "date", at, style: "datetime-with-seconds" } });
-  let origin: (NonNullable<Preview["origin"]> & { restore?: () => void }) | undefined;
-  const back = $<HTMLButtonElement>('[data-side-files-action="back"]');
-  const stopReading = (restore = false) => {
-    const from = origin;
-    if (!from) return;
-    origin = undefined;
-    from.signal.removeEventListener("abort", drop);
-    delete preview.dataset.returnable;
-    delete document.body.dataset.sideReading;
-    back.title = globalThis.t.text("workbench.side-panel-files.back-files");
-    back.setAttribute("aria-label", back.title);
-    current = null;
-    closePreview();
-    body.replaceChildren();
-    title.textContent = title.title = meta.textContent = "";
-    paintHandlers(null);
-    setOpen(null);
-    show(false);
-    if (restore || from.signal.aborted) from.restore?.();
-    if (restore && !from.signal.aborted) from.back();
-  };
-  const drop = () => stopReading();
-  const startReading = (from?: Preview["origin"], restore?: () => void) => {
-    drop();
-    if (!from || !(from.signal instanceof AbortSignal) || typeof from.back !== "function") return true;
-    if (from.signal.aborted) return false;
-    origin = { ...from, restore };
-    origin.signal.addEventListener("abort", drop, { once: true });
-    preview.dataset.returnable = "";
-    document.body.dataset.sideReading = "";
-    back.title = globalThis.t.text("workbench.side-panel-files.back-reading");
-    back.setAttribute("aria-label", back.title);
-    return true;
-  };
-  const openFile = async (sourceId: string, kind: string, id: string, fallback?: Entry | null, from?: Preview["origin"], restore?: () => void) => {
-    const source = sources.find((item) => item.id === sourceId),
-      item = find(sourceId, kind, id) || fallback || null;
-    if (!startReading(from, restore)) return;
-    const request = (current = { source: sourceId, kind, id });
-    paint();
-    show(true);
-    closePreview();
-    // The file shown is the object a selection in it is about: what is in hand on the right (context-landing.ts); one it could not read is not.
-    if (source?.plugin_id)
-      body.dataset.assistantContext = JSON.stringify({ plugin_id: source.plugin_id, object: { kind, id, title: item?.title || "" } });
-    else delete body.dataset.assistantContext;
-    title.textContent = item?.title || globalThis.t.text("workbench.side-panel-files.files");
-    title.title = title.textContent;
-    const stamp = item?.updated_at ? document.createElement("time") : null;
-    if (stamp) {
-      stamp.dateTime = item!.updated_at!;
-      stamp.textContent = wordsAt(stamp.dateTime);
-    }
-    const details = [source?.title, stamp, sizeText(item?.size)].filter((detail): detail is string | HTMLTimeElement => Boolean(detail));
-    meta.replaceChildren(...details.flatMap((detail, index) => (index ? [" · ", detail] : [detail])));
-    setOpen(item?.open || null);
-    body.innerHTML = '<p class="side-files-note">' + esc(globalThis.t.text("workbench.side-panel-files.reading")) + "</p>";
-    body.scrollTop = 0;
-    const initialTarget = fileTargetOf(item, null);
-    paintHandlers(initialTarget);
-    void showCard(kind, id, request);
-    try {
-      const result = await get<{ content: FileContent | null }>(
-        "/api/side/files/content?source=" +
-          encodeURIComponent(sourceId) +
-          "&kind=" +
-          encodeURIComponent(kind) +
-          "&id=" +
-          encodeURIComponent(id) +
-          "&media_type=" +
-          encodeURIComponent(item?.media_type || ""),
-      );
-      if (current !== request) return;
-      if (!result.content) {
-        body.innerHTML =
-          '<p class="side-files-note">' +
-          esc(globalThis.t.text("workbench.side-panel-files.plugin-offers-no-preview-can-open-its-plugin")) +
-          "</p>";
-        return;
-      }
-      const fullTarget = fileTargetOf(item, result.content);
-      paintHandlers(fullTarget);
-      if (
-        source?.plugin_id === "system.materials" &&
-        (await reader.open({ item, file: result.content, isCurrent: () => current === request }))
-      )
-        return;
-      if (current !== request) return;
-      const raw =
-        result.content.encoding === "base64"
-          ? host.route(
-              "/api/side/files/raw?source=" +
-                encodeURIComponent(sourceId) +
-                "&kind=" +
-                encodeURIComponent(kind) +
-                "&id=" +
-                encodeURIComponent(id),
-            )
-          : "";
-      paintPreview({ ...result.content, url: "", raw });
-    } catch (error) {
-      if (current === request) {
-        delete body.dataset.assistantContext;
-        readFailure(body, error, () => openFile(sourceId, kind, id, fallback, from, restore));
-      }
-    }
-  };
-  // A preview another surface hands over (the Assistant's attachment, a result it made): shown as given.
-  const openGiven = (given: Preview, restore?: () => void) => {
-    if (!startReading(given.origin, restore)) return;
-    current = { source: "", kind: "", id: given.id || given.title || "" };
-    paint();
-    show(true);
-    closePreview();
-    delete body.dataset.assistantContext;
-    cardBox.hidden = true;
-    title.textContent = given.title || globalThis.t.text("workbench.side-panel-files.files");
-    title.title = title.textContent;
-    meta.textContent = given.meta || "";
-    setOpen(given.open || null);
-    body.scrollTop = 0;
-    paintHandlers(fileTargetOf({ title: given.title, media_type: given.media_type }, null));
-    paintPreview(
-      {
-        title: given.title || "",
-        media_type: given.media_type || "text/plain",
-        encoding: "utf8",
-        data: given.text || "",
-        url: given.url,
-        truncated: !!given.truncated,
-        source_url: given.source_url || "",
-        mark: given.mark,
-      },
-      given.problem || "",
+  else delete rt.body.dataset.assistantContext;
+  rt.title.textContent = item?.title || globalThis.t.text("workbench.side-panel-files.files");
+  rt.title.title = rt.title.textContent;
+  const stamp = item?.updated_at ? document.createElement("time") : null;
+  if (stamp) {
+    stamp.dateTime = item!.updated_at!;
+    stamp.textContent = wordsAt(stamp.dateTime);
+  }
+  const details = [source?.title, stamp, sizeText(item?.size)].filter((detail): detail is string | HTMLTimeElement =>
+    Boolean(detail),
+  );
+  rt.meta.replaceChildren(...details.flatMap((detail, index) => (index ? [" · ", detail] : [detail])));
+  rt.setOpen(item?.open || null);
+  rt.body.innerHTML =
+    '<p class="side-files-note">' + esc(globalThis.t.text("workbench.side-panel-files.reading")) + "</p>";
+  rt.body.scrollTop = 0;
+  rt.paintHandlers(fileTargetOf(item, null));
+  void rt.showCard(kind, id, request);
+  try {
+    const result = await rt.get<{ content: FileContent | null }>(
+      "/api/side/files/content?source=" +
+        encodeURIComponent(sourceId) +
+        "&kind=" +
+        encodeURIComponent(kind) +
+        "&id=" +
+        encodeURIComponent(id) +
+        "&media_type=" +
+        encodeURIComponent(item?.media_type || ""),
     );
-    // A marked line is located for any opener; only one in this document can take focus back (a plugin page keeps its own).
-    const from = origin, shown = current;
-    if (given.mark || from) requestAnimationFrame(() => {
-      if (origin !== from || current !== shown) return;
-      body.querySelector("mark[data-mw-highlight]")?.scrollIntoView({ block: "center", behavior: "instant" });
-      if (from) back.focus({ preventScroll: true });
+    if (rt.current !== request) return;
+    if (!result.content) {
+      rt.body.innerHTML =
+        '<p class="side-files-note">' +
+        esc(globalThis.t.text("workbench.side-panel-files.plugin-offers-no-preview-can-open-its-plugin")) +
+        "</p>";
+      return;
+    }
+    rt.paintHandlers(fileTargetOf(item, result.content));
+    if (
+      source?.plugin_id === "system.materials" &&
+      (await rt.reader.open({ item, file: result.content, isCurrent: () => rt.current === request }))
+    )
+      return;
+    if (rt.current !== request) return;
+    const raw =
+      result.content.encoding === "base64"
+        ? rt.host.route(
+            "/api/side/files/raw?source=" +
+              encodeURIComponent(sourceId) +
+              "&kind=" +
+              encodeURIComponent(kind) +
+              "&id=" +
+              encodeURIComponent(id),
+          )
+        : "";
+    rt.paintPreview({ ...result.content, url: "", raw });
+  } catch (error) {
+    if (rt.current === request) {
+      delete rt.body.dataset.assistantContext;
+      renderReadFailure(rt.body, error, () => rt.openFile(sourceId, kind, id, fallback, from, restore));
+    }
+  }
+}
+
+function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: () => void): void {
+  if (!rt.startReading(given.origin, restore)) return;
+  rt.current = { source: "", kind: "", id: given.id || given.title || "" };
+  rt.paint();
+  rt.show(true);
+  rt.closePreview();
+  delete rt.body.dataset.assistantContext;
+  rt.cardBox.hidden = true;
+  rt.title.textContent = given.title || globalThis.t.text("workbench.side-panel-files.files");
+  rt.title.title = rt.title.textContent;
+  rt.meta.textContent = given.meta || "";
+  rt.setOpen(given.open || null);
+  rt.body.scrollTop = 0;
+  rt.paintHandlers(fileTargetOf({ title: given.title, media_type: given.media_type }, null));
+  rt.paintPreview(
+    {
+      title: given.title || "",
+      media_type: given.media_type || "text/plain",
+      encoding: "utf8",
+      data: given.text || "",
+      url: given.url,
+      truncated: !!given.truncated,
+      source_url: given.source_url || "",
+      mark: given.mark,
+    },
+    given.problem || "",
+  );
+  const from = rt.origin,
+    shown = rt.current;
+  if (given.mark || from)
+    requestAnimationFrame(() => {
+      if (rt.origin !== from || rt.current !== shown) return;
+      rt.body.querySelector("mark[data-mw-highlight]")?.scrollIntoView({ block: "center", behavior: "instant" });
+      if (from) rt.back.focus({ preventScroll: true });
     });
-  };
-  root.addEventListener("click", (event) => {
+}
+
+function bindFileEvents(rt: FilesRuntime): void {
+  rt.root.addEventListener("click", (event) => {
     const target = event.target as Element | null;
     if (target?.nodeType !== 1) return;
     const row = target.closest<HTMLElement>("[data-side-file]");
     if (row) {
-      void openFile(row.dataset.source!, row.dataset.kind!, row.dataset.id!);
+      void rt.openFile(row.dataset.source!, row.dataset.kind!, row.dataset.id!);
       return;
     }
     const hit = target.closest<HTMLElement>("[data-knowledge-hit]");
     if (hit) {
-      const source = sources.find((item) => item.kinds.some((kind) => kind.kind === hit.dataset.kind))?.id;
+      const source = rt.sources.find((item) => item.kinds.some((kind) => kind.kind === hit.dataset.kind))?.id;
       const name = hit.querySelector("strong")?.textContent || "";
       if (source)
-        void openFile(source, hit.dataset.kind!, hit.dataset.id!, {
+        void rt.openFile(source, hit.dataset.kind!, hit.dataset.id!, {
           title: name,
           subject: { kind: hit.dataset.kind!, id: hit.dataset.id! },
           open: hit.dataset.surface ? { surface: hit.dataset.surface, id: hit.dataset.open! } : null,
         });
-      else if (hit.dataset.surface) host.openRecord?.(hit.dataset.surface, hit.dataset.open!, name);
+      else if (hit.dataset.surface) rt.host.openRecord?.(hit.dataset.surface, hit.dataset.open!, name);
       return;
     }
     const handlerButton = target.closest<HTMLElement>("[data-side-files-handler]");
-    if (handlerButton && currentFileTarget) {
+    if (handlerButton && rt.currentFileTarget) {
       document.dispatchEvent(
         new CustomEvent("molis-work:open-file", {
           detail: {
-            file: currentFileTarget,
+            file: rt.currentFileTarget,
             mode: handlerButton.dataset.handlerMode || "any",
             surfaceId: handlerButton.dataset.handlerSurface || undefined,
           },
@@ -379,131 +282,388 @@ export function mountFiles(host: FilesHost) {
     }
     const moreButton = target.closest<HTMLElement>("[data-side-files-more]");
     if (moreButton) {
-      void more(moreButton.dataset.sideFilesMore!);
+      void rt.more(moreButton.dataset.sideFilesMore!);
       return;
     }
     const action = target.closest<HTMLElement>("[data-side-files-action]")?.dataset.sideFilesAction;
     if (action === "retry-search") {
-      search();
+      rt.search();
       return;
     }
     if (action === "refresh") {
-      void load();
+      void rt.load();
       return;
     }
     if (action === "back") {
-      if (origin) { stopReading(true); return; }
-      show(false);
-      current = null;
-      paintHandlers(null);
-      closePreview();
-      paint();
-      list.querySelector?.<HTMLElement>("[data-side-file]")?.focus();
-      return;
-    }
-    if (action === "open" && openButton.dataset.surface) {
-      const surface = openButton.dataset.surface,
-        id = openButton.dataset.id!,
-        name = title.textContent || "";
-      // The person's explicit open of a project-folder file (materials-ui-contract §5): where they read is kept, then the main area shows it.
-      if (surface === "materials") {
-        const at = id.indexOf(":");
-        void post("/api/materials/open", { workspace_id: id.slice(0, at), path: id.slice(at + 1).split("/") }).then(
-          () => host.openRecord?.(surface, id, name),
-          reader.say,
-        );
+      if (rt.origin) {
+        rt.stopReading(true);
         return;
       }
-      host.openRecord?.(surface, id, name);
+      rt.show(false);
+      rt.current = null;
+      rt.paintHandlers(null);
+      rt.closePreview();
+      rt.paint();
+      rt.list.querySelector?.<HTMLElement>("[data-side-file]")?.focus();
+      return;
+    }
+    if (action === "open" && rt.openButton.dataset.surface) {
+      const surface = rt.openButton.dataset.surface,
+        id = rt.openButton.dataset.id!,
+        name = rt.title.textContent || "";
+      if (surface === "materials") {
+        const at = id.indexOf(":");
+        void rt
+          .post("/api/materials/open", { workspace_id: id.slice(0, at), path: id.slice(at + 1).split("/") })
+          .then(() => rt.host.openRecord?.(surface, id, name), rt.reader.say);
+        return;
+      }
+      rt.host.openRecord?.(surface, id, name);
       return;
     }
     if (action === "source") {
       const url = target.closest<HTMLElement>("[data-url]")?.dataset.url;
-      if (url) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "browser", target: { url }, focus: true } }));
-      return;
-    }
-  });
-  root.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !preview.hidden && (!wide || origin) && !(event.target as Element).closest?.("dialog")) {
-      event.preventDefault();
-      if (origin) { event.stopPropagation(); stopReading(true); return; }
-      show(false);
-      current = null;
-      closePreview();
-      paint();
-    }
-  });
-  const search = () => {
-    const id = ++searchId,
-      query = filter.value.trim();
-    clearTimeout(searchTimer);
-    found = null;
-    searchError = null;
-    paint();
-    if (!query) return;
-    searchTimer = setTimeout(async () => {
-      try {
-        const result = await molisWorkRequest<KnowledgeSearchResponse>(
-          host.route("/api/knowledge/search?q=" + encodeURIComponent(query)),
-          { fallback: globalThis.t.text("workbench.side-panel-files.search-error") },
+      if (url)
+        document.dispatchEvent(
+          new CustomEvent("molis:side-open", { detail: { tab: "browser", target: { url }, focus: true } }),
         );
-        if (searchId === id && filter.value.trim() === query) {
-          searchError = null;
-          found = { query, cards: result.cards || [] };
-          paint();
-        }
-      } catch (error) {
-        if (searchId === id && filter.value.trim() === query) {
-          if ((error as { name?: string } | null)?.name === "AbortError") return;
-          searchError = error;
-          found = { query, cards: [], error: true };
-          paint();
-        }
-      }
-    }, 300);
-  };
-  filter.addEventListener("input", search);
-  new ResizeObserver(() => {
-    wide = root.clientWidth >= 720;
-    if (!preview.hidden) browse.hidden = !wide;
-  }).observe(root);
-  document.addEventListener("molis-work:plugins-changed", () => {
-    if (currentFileTarget) paintHandlers(currentFileTarget);
+    }
   });
+  rt.root.addEventListener("keydown", (event) => {
+    if (
+      event.key === "Escape" &&
+      !rt.preview.hidden &&
+      (!rt.wide || rt.origin) &&
+      !(event.target as Element).closest?.("dialog")
+    ) {
+      event.preventDefault();
+      if (rt.origin) {
+        event.stopPropagation();
+        rt.stopReading(true);
+        return;
+      }
+      rt.show(false);
+      rt.current = null;
+      rt.closePreview();
+      rt.paint();
+    }
+  });
+}
+
+function bindSideShown(rt: FilesRuntime): void {
   document.addEventListener("molis:side-shown", async (event) => {
     const { detail } = event as SideShown<FilesTarget>;
     if (detail?.tab !== "files") return;
     if (detail.open === false) {
-      stopReading(true);
+      rt.stopReading(true);
       return;
     }
     const target = detail.target;
     if (target?.preview) {
-      openGiven(target.preview, detail.restore);
-      void load();
+      rt.openGiven(target.preview, detail.restore);
+      void rt.load();
       return;
     }
     if (target?.subject) {
-      const request = (current = { source: target.source || "", kind: target.subject.kind, id: target.subject.id });
-      await load();
-      if (current !== request) return;
-      if (target.origin?.signal.aborted) { detail.restore?.(); return; }
-      const source = target.source || sources.find((item) => item.kinds.some((kind) => kind.kind === request.kind))?.id;
+      const request = (rt.current = { source: target.source || "", kind: target.subject.kind, id: target.subject.id });
+      await rt.load();
+      if (rt.current !== request) return;
+      if (target.origin?.signal.aborted) {
+        detail.restore?.();
+        return;
+      }
+      const source =
+        target.source || rt.sources.find((item) => item.kinds.some((kind) => kind.kind === request.kind))?.id;
       if (source)
-        void openFile(
+        void rt.openFile(
           source,
           target.subject.kind,
           target.subject.id,
           target.entry || (target.title ? { title: target.title, open: target.open || null } : null),
-          target.origin, detail.restore,
+          target.origin,
+          detail.restore,
         );
       else
-        openGiven({
-          title: target.title || globalThis.t.text("workbench.side-panel-files.content"),
-          problem: globalThis.t.text("workbench.side-panel-files.cannot-preview-here"),
-          open: target.open,
-          origin: target.origin,
-        }, detail.restore);
-    } else await load();
+        rt.openGiven(
+          {
+            title: target.title || globalThis.t.text("workbench.side-panel-files.content"),
+            problem: globalThis.t.text("workbench.side-panel-files.cannot-preview-here"),
+            open: target.open,
+            origin: target.origin,
+          },
+          detail.restore,
+        );
+    } else await rt.load();
   });
+}
+
+async function loadCardStates(
+  rt: FilesRuntime,
+  items: FileEntry[],
+  into: Map<string, CardStatus>,
+): Promise<Map<string, CardStatus>> {
+  const subjects = items.map((item) => item.subject).filter(Boolean);
+  for (let at = 0; at < subjects.length; at += 500) {
+    const result = await rt
+      .post<{ states: (CardStatus & ActionSubject)[]; model_ready: boolean }>("/api/knowledge/states", {
+        subjects: subjects.slice(at, at + 500),
+      })
+      .catch(() => null);
+    if (result) rt.modelReady = result.model_ready !== false;
+    for (const item of result?.states || []) into.set(item.kind + "\u0000" + item.id, item);
+  }
+  return into;
+}
+
+function paintFilesList(rt: FilesRuntime): void {
+  const query = rt.filter.value.trim();
+  paintFileList(rt.list, query, {
+    sources: rt.sources,
+    entries: rt.entries,
+    current: rt.current,
+    found: rt.found,
+    fileIcon: rt.fileIcon,
+    status: (k, id) => cardStatusLabel(rt.states.get(k + "\u0000" + id), rt.modelReady),
+  });
+  if (query && rt.found && rt.found.query === query && rt.found.error) {
+    const alert = rt.list.querySelector?.<HTMLElement>('p[role="alert"]');
+    const retryButton = alert?.querySelector<HTMLElement>('[data-side-files-action="retry-search"]');
+    if (alert && retryButton) {
+      const message = document.createElement("span");
+      molisWorkRequest.show(message, rt.searchError, globalThis.t.text("workbench.side-panel-files.search-error"));
+      alert.replaceChildren(message, " ", retryButton);
+    }
+  }
+}
+
+function loadFilesSources(rt: FilesRuntime): Promise<void> {
+  if (rt.loading) return rt.loading;
+  rt.loading = (async () => {
+    rt.list.setAttribute("aria-busy", "true");
+    try {
+      const read = await readSideFileSources(rt.get);
+      rt.states = await loadCardStates(
+        rt,
+        [...read.pages.values()].flatMap((held) => held.items),
+        new Map(),
+      );
+      rt.sources = read.sources;
+      rt.entries = read.pages;
+    } catch (error) {
+      rt.sources = [];
+      renderReadFailure(rt.list, error, rt.load);
+      return;
+    } finally {
+      rt.list.setAttribute("aria-busy", "false");
+      rt.loading = null;
+    }
+    rt.paint();
+  })();
+  return rt.loading;
+}
+
+async function loadMoreFiles(rt: FilesRuntime, sourceId: string): Promise<void> {
+  const held = rt.entries.get(sourceId);
+  if (!held?.next) return;
+  try {
+    const page = (
+      await rt.get<{ page: FileEntriesPage }>(
+        "/api/side/files/entries?source=" + encodeURIComponent(sourceId) + "&cursor=" + encodeURIComponent(held.next),
+      )
+    ).page;
+    if (rt.entries.get(sourceId) !== held) return;
+    await loadCardStates(rt, page.entries, rt.states);
+    if (rt.entries.get(sourceId) !== held) return;
+    rt.entries.set(sourceId, { items: [...held.items, ...page.entries], next: page.next_cursor, error: null });
+    rt.paint();
+  } catch (error) {
+    if (rt.entries.get(sourceId) !== held) return;
+    rt.entries.set(sourceId, { ...held, error: { cause: error } });
+    rt.paint();
+  }
+}
+
+function createFilesSearch(rt: FilesRuntime): () => void {
+  let searchTimer: ReturnType<typeof setTimeout> | undefined,
+    searchId = 0;
+  return () => {
+    const id = ++searchId,
+      query = rt.filter.value.trim();
+    clearTimeout(searchTimer);
+    rt.found = null;
+    rt.searchError = null;
+    rt.paint();
+    if (!query) return;
+    searchTimer = setTimeout(async () => {
+      try {
+        const result = await molisWorkRequest<KnowledgeSearchResponse>(
+          rt.host.route("/api/knowledge/search?q=" + encodeURIComponent(query)),
+          { fallback: globalThis.t.text("workbench.side-panel-files.search-error") },
+        );
+        if (searchId === id && rt.filter.value.trim() === query) {
+          rt.searchError = null;
+          rt.found = { query, cards: result.cards || [] };
+          rt.paint();
+        }
+      } catch (error) {
+        if (
+          searchId === id &&
+          rt.filter.value.trim() === query &&
+          (error as { name?: string } | null)?.name !== "AbortError"
+        ) {
+          rt.searchError = error;
+          rt.found = { query, cards: [], error: true };
+          rt.paint();
+        }
+      }
+    }, 300);
+  };
+}
+
+function stopFilesReading(rt: FilesRuntime, onAbort: () => void, restore = false): void {
+  const from = rt.origin;
+  if (!from) return;
+  rt.origin = undefined;
+  from.signal.removeEventListener("abort", onAbort);
+  delete rt.preview.dataset.returnable;
+  delete document.body.dataset.sideReading;
+  rt.back.title = globalThis.t.text("workbench.side-panel-files.back-files");
+  rt.back.setAttribute("aria-label", rt.back.title);
+  rt.current = null;
+  rt.closePreview();
+  rt.body.replaceChildren();
+  rt.title.textContent = rt.title.title = rt.meta.textContent = "";
+  rt.paintHandlers(null);
+  rt.setOpen(null);
+  rt.show(false);
+  if (restore || from.signal.aborted) from.restore?.();
+  if (restore && !from.signal.aborted) from.back();
+}
+
+export function mountFiles(host: FilesHost) {
+  const root = document.querySelector<HTMLElement>("[data-side-files-root]");
+  if (!root) return;
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+  const openButton = $('[data-side-files-action="open"]');
+  const get = <T>(path: string) =>
+    molisWorkRequest<T>(host.route(path), {
+      fallback: globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"),
+    });
+  const post = <T>(path: string, body: unknown) =>
+    molisWorkRequest<T>(host.route(path), {
+      body,
+      fallback: globalThis.t.text("workbench.side-panel-files.that-did-not-finish"),
+    });
+  const drop = () => stopFilesReading(rt, drop);
+
+  const rt: FilesRuntime = {
+    root,
+    host,
+    list: $("[data-side-files-list]"),
+    filter: $<HTMLInputElement>("[data-side-files-filter]"),
+    browse: $("[data-side-files-browse]"),
+    preview: $("[data-side-files-preview]"),
+    body: $("[data-side-files-body]"),
+    title: $("[data-side-files-title]"),
+    meta: $("[data-side-files-meta]"),
+    openButton,
+    openLabel: openButton.querySelector("span"),
+    handlersBox: root.querySelector<HTMLElement>("[data-side-files-handlers]"),
+    cardBox: $("[data-side-files-card]"),
+    back: $<HTMLButtonElement>('[data-side-files-action="back"]'),
+    fileIcon: root.querySelector("[data-side-files-icon]")?.innerHTML || "",
+    reader: null!,
+    sources: [],
+    entries: new Map(),
+    loading: null,
+    current: null,
+    currentFileTarget: null,
+    wide: false,
+    states: new Map(),
+    modelReady: true,
+    found: null,
+    searchError: null,
+    origin: undefined,
+    rendered: undefined,
+    get,
+    post,
+    showCard: async () => {},
+    paint: () => paintFilesList(rt),
+    load: () => loadFilesSources(rt),
+    more: (sourceId) => loadMoreFiles(rt, sourceId),
+    search: () => {},
+    show(on) {
+      rt.preview.hidden = !on;
+      rt.browse.hidden = on && !rt.wide;
+    },
+    setOpen(target) {
+      openButton.hidden = !target;
+      openButton.dataset.surface = target?.surface || "";
+      openButton.dataset.id = target?.id || "";
+      if (rt.openLabel)
+        rt.openLabel.textContent =
+          target?.surface === "materials"
+            ? globalThis.t.text("workbench.side-panel-files.open-main")
+            : globalThis.t.text("workbench.side-panel-files.open-its-plugin");
+    },
+    paintHandlers(target) {
+      rt.currentFileTarget = target;
+      paintFileHandlers(rt.handlersBox, target);
+    },
+    closePreview() {
+      rt.rendered?.dispose();
+      rt.rendered = undefined;
+      rt.reader.close();
+    },
+    paintPreview(file, note) {
+      rt.rendered?.dispose();
+      rt.rendered = renderPreview(rt.body, host, file, note);
+    },
+    stopReading: (restore = false) => stopFilesReading(rt, drop, restore),
+    startReading(from, restore) {
+      drop();
+      if (!from || !(from.signal instanceof AbortSignal) || typeof from.back !== "function") return true;
+      if (from.signal.aborted) return false;
+      rt.origin = { ...from, restore };
+      rt.origin.signal.addEventListener("abort", drop, { once: true });
+      rt.preview.dataset.returnable = "";
+      document.body.dataset.sideReading = "";
+      rt.back.title = globalThis.t.text("workbench.side-panel-files.back-reading");
+      rt.back.setAttribute("aria-label", rt.back.title);
+      return true;
+    },
+    openFile: (sourceId, kind, id, fallback, from, restore) =>
+      openSideFile(rt, sourceId, kind, id, fallback, from, restore),
+    openGiven: (given, restore) => openGivenPreview(rt, given, restore),
+  };
+  rt.search = createFilesSearch(rt);
+  rt.reader = host.kit.materialsReader({
+    name: "side-materials",
+    ports: true,
+    esc,
+    body: rt.body,
+    tools: $("[data-side-materials-tools]"),
+    held: $("[data-side-materials-held]"),
+    problem: $("[data-side-materials-problem]"),
+    post,
+    renderFile: rt.paintPreview,
+  });
+  rt.showCard = bindCard(rt.cardBox, {
+    get,
+    post,
+    current: () => rt.current,
+    stateOf: (kind, id) => rt.states.get(kind + "\u0000" + id),
+    stateText: (item) => cardStatusLabel(item, rt.modelReady)?.text ?? "",
+    paint: rt.paint,
+  });
+  bindFileEvents(rt);
+  rt.filter.addEventListener("input", rt.search);
+  new ResizeObserver(() => {
+    rt.wide = root.clientWidth >= 720;
+    if (!rt.preview.hidden) rt.browse.hidden = !rt.wide;
+  }).observe(root);
+  document.addEventListener("molis-work:plugins-changed", () => {
+    if (rt.currentFileTarget) rt.paintHandlers(rt.currentFileTarget);
+  });
+  bindSideShown(rt);
 }

@@ -1,5 +1,5 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { compositionTail } from "@molis-ai/molis-work-design-system/browser";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 /** One card's answer in a round's deck (105-1b scheme D), as the page holds it; `null` is not chosen. */
 export interface AgentReviewDeckPick {
@@ -37,7 +37,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
   // Each card's answer is kept by review and version (in sessionStorage too, like the note draft); the page, the fold, the open details,
   // what came back from a submission and the deck's last outcome are kept per round. A refresh that redraws the deck loses none of them.
   const deckDecisions=(${agentReviewDeckDecisions.toString()});
-  const makeImeTail=(${compositionTail.toString()});
+  const makeImeTail=(${createImeGuard.toString()});
   const deckT=(key,values)=>globalThis.t.text(key,values);
   const MOD=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl';
   const choices=new Map(),deckPages=new Map(),deckFolded=new Set(),deckOpen=new Set(),deckReturned=new Map(),deckStatus=new Map(),deckBusy=new Set();
@@ -392,7 +392,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       state.lifetime.listen(container,'compositionend',event=>{imeTail.ended(event.timeStamp);});
       state.lifetime.listen(container,'focusout',()=>{imeTail.reset();});
       state.lifetime.listen(container,'keydown',event=>{
-        if(imeTail.isComposing(event) || !event.isTrusted || !state.control.lifetime.visible)return;
+        if(imeTail.isActive(event) || !event.isTrusted || !state.control.lifetime.visible)return;
         const deck=event.target.closest?.('[data-agent-review-deck]');
         if(deck && container.contains(deck))deckKey(event,deck);
       });

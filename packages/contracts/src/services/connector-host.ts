@@ -1,11 +1,75 @@
+import { ACTION_ERROR_CODE, defineErrorCodes } from "../platform/action-errors-and-client.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
+import { ACTION_REFERENCE_SCHEMA, type ActionDefinition, type ActionReference, type ActionSchema } from "../platform/actions.js";
 import type { PluginConnectionServiceDeclaration, ConnectorAuthKind, ConnectorDirectoryGroupId, ConnectorCapability, ConnectorSetupLink, ConnectorMethodKind, ConnectorMethodSupport } from "../platform/plugin-integrations.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { PluginConnectionDescription, PluginConnectionRequest, PluginConnectionResponse } from "../platform/plugin-connections.js";
-import { defineErrorCodes } from "../platform/action-errors.js";
-export type { ConnectorCheckObservation, ConnectorCallObservation, ConnectorObservations, ConnectorConnectionStatus } from "./connector-status.js";
-export { defineConnectorUsagesAction, CONNECTOR_USAGES_INPUT_TYPE, CONNECTOR_USAGES_OUTPUT_TYPE, CONNECTOR_USAGES_INPUT_SCHEMA, CONNECTOR_USAGE_SCHEMA, CONNECTOR_USAGES_OUTPUT_SCHEMA,
-  defineConnectorUsagesSwitchAction, CONNECTOR_USAGES_SWITCH_INPUT_TYPE, CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE, CONNECTOR_USAGES_SWITCH_INPUT_SCHEMA, CONNECTOR_USAGES_SWITCH_OUTPUT_SCHEMA } from "./connector-usages.js";
-export type { ConnectorUsage, ConnectorUsagesInput, ConnectorUsagesSwitchInput, ConnectorUsagesSwitchResult } from "./connector-usages.js";
+
+export type { ConnectorAuthKind, ConnectorDirectoryGroupId, ConnectorCapabilityFulfillment, ConnectorCapability, ConnectorSetupLink, ConnectorMethodKind, ConnectorMethodSupport } from "../platform/plugin-integrations.js";
+export {
+  connectorGatewayBase,
+  connectorRequestServiceFrom,
+  type ConnectorRequestCredential,
+  type ConnectorRequestService,
+  type ConnectorRequestTenant,
+} from "../platform/plugin-integrations.js";
+
+// ── connector-usages.ts ──
+
+/** Each consumer reports its own live saved references; this is not a second binding store. */
+export const CONNECTOR_USAGES_INPUT_TYPE = "molis.connector-usages.input.v1";
+export const CONNECTOR_USAGES_OUTPUT_TYPE = "molis.connector-usages.output.v1";
+export interface ConnectorUsagesInput { connection_id: string }
+export interface ConnectorUsage {
+  usage_id: string; title: string; detail?: string; enabled: boolean;
+  /** Partial business input: object ids only, never credentials or trusted caller identity. */
+  actions: Array<{ action: ActionReference; input: Record<string, unknown> }>;
+}
+const text = { type: "string", minLength: 1, maxLength: 1000 } as const;
+const connectionId = { ...text, maxLength: 160 } as const;
+export const CONNECTOR_USAGES_INPUT_SCHEMA = { type: "object", properties: { connection_id: connectionId }, required: ["connection_id"] } as const;
+export const CONNECTOR_USAGE_SCHEMA = { type: "object", properties: { usage_id: text, title: text, detail: text, enabled: { type: "boolean" },
+  actions: { type: "array", items: { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA, input: { type: "object" } }, required: ["action", "input"] } } },
+  required: ["usage_id", "title", "enabled", "actions"] };
+export const CONNECTOR_USAGES_OUTPUT_SCHEMA = { type: "object", properties: { usages: { type: "array", items: CONNECTOR_USAGE_SCHEMA } }, required: ["usages"] };
+
+/** A Home-wide usage list is the person's settings, not a space's: no plugin reads it through the agent route (batch 113 P3). */
+export function defineConnectorUsagesAction(id: string, title: string, permissions: readonly string[], scope: "home" | "project"): ActionDefinition<ConnectorUsagesInput, { usages: ConnectorUsage[] }> {
+  return { capability_id: id, operation: "query", action: { title, description: "List settings and operations in this module that use the chosen connection. Do not access credentials or contact the external service.", kind: "query", effect: "read", scope,
+    audiences: ["user", "agent", "mcp"], ...(scope === "home" ? { space: "home" as const } : {}), permissions, subject_kinds: ["connector"], input_type: CONNECTOR_USAGES_INPUT_TYPE, output_type: CONNECTOR_USAGES_OUTPUT_TYPE,
+    input_schema: inputSchemaFor<ConnectorUsagesInput>()(CONNECTOR_USAGES_INPUT_SCHEMA), output_schema: CONNECTOR_USAGES_OUTPUT_SCHEMA } };
+}
+
+/**
+ * Move a consumer's live references from one connection of a service to another (spec assistant-service-connections §13.4).
+ * Each consumer declares its own switch, paired with its usages read; `connectors.usages.switch@1` reaches it only as a
+ * nested call carrying the person's own context. Only a person decides which account a plugin or model uses.
+ */
+export const CONNECTOR_USAGES_SWITCH_INPUT_TYPE = "molis.connector-usages-switch.input.v1";
+export const CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE = "molis.connector-usages-switch.output.v1";
+export interface ConnectorUsagesSwitchInput {
+  from_connection_id: string; to_connection_id: string;
+  /** `usage_id`s this consumer reported for `from_connection_id`; absent means all of them. */
+  usage_ids?: string[];
+}
+export interface ConnectorUsagesSwitchResult {
+  switched: string[];
+  /** `code` is a stable `<owner>.<reason>` error code (`ACTION_ERROR_CODE`) the page words; never free text. */
+  refused: Array<{ usage_id: string; code: string }>;
+}
+export const CONNECTOR_USAGES_SWITCH_INPUT_SCHEMA = { type: "object", properties: { from_connection_id: connectionId, to_connection_id: connectionId,
+  usage_ids: { type: "array", items: text, minItems: 1, maxItems: 1000 } }, required: ["from_connection_id", "to_connection_id"] } as const;
+export const CONNECTOR_USAGES_SWITCH_OUTPUT_SCHEMA = { type: "object", properties: { switched: { type: "array", items: text },
+  refused: { type: "array", items: { type: "object", properties: { usage_id: text, code: { type: "string", maxLength: 200, pattern: ACTION_ERROR_CODE.source } }, required: ["usage_id", "code"] } } },
+  required: ["switched", "refused"] };
+
+export function defineConnectorUsagesSwitchAction(id: string, title: string, permissions: readonly string[], scope: "home" | "project"): ActionDefinition<ConnectorUsagesSwitchInput, ConnectorUsagesSwitchResult> {
+  return { capability_id: id, operation: "command", action: { title, description: "Switch this module's uses of an account to another account on the same service. Report changed and unchanged uses separately. Leave the accounts themselves unchanged.", kind: "operation", effect: "local_write", scope,
+    audiences: ["user"], permissions, subject_kinds: ["connector"], input_type: CONNECTOR_USAGES_SWITCH_INPUT_TYPE, output_type: CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE,
+    input_schema: inputSchemaFor<ConnectorUsagesSwitchInput>()(CONNECTOR_USAGES_SWITCH_INPUT_SCHEMA), output_schema: CONNECTOR_USAGES_SWITCH_OUTPUT_SCHEMA } };
+}
+
+// ── connector-host.ts ──
 
 /** The provider id the Host registers the person's own connection actions under: one name, shared by the Host and the AI kit's reporter table (`services/kit`). */
 export const CONNECTOR_PROVIDER_ID = "system.connectors";
@@ -152,7 +216,6 @@ export interface ConnectorHostApi {
 }
 
 export type ConnectorDirectoryAvailability = "live" | "placeholder";
-export type { ConnectorAuthKind, ConnectorDirectoryGroupId, ConnectorCapabilityFulfillment, ConnectorCapability, ConnectorSetupLink, ConnectorMethodKind, ConnectorMethodSupport } from "../platform/plugin-integrations.js";
 
 /** A provider-supported route, with an independent statement of current app support. */
 export interface ConnectorMethodOption {
@@ -217,14 +280,6 @@ export interface ConnectorCardView {
   readonly client_note?: string;
 }
 
-export {
-  connectorGatewayBase,
-  connectorRequestServiceFrom,
-  type ConnectorRequestCredential,
-  type ConnectorRequestService,
-  type ConnectorRequestTenant,
-} from "../platform/plugin-integrations.js";
-
 /** A single account or API credential managed at Home scope. Never contains plaintext. */
 export type ConnectorConnectionAuthMethod = "oauth" | "token" | "cli" | "mcp" | "none";
 export type ConnectorConnectionState = keyof typeof STATE_VOCABULARIES.connectorConnection.states;
@@ -270,13 +325,13 @@ export type ConnectorConnectionView = Pick<ConnectorConnectionRecord,
     readonly agent_available?: boolean;
   };
 
-const connectionFailures = defineErrorCodes("connector.connection", {
+const connectionFailures = /* @__PURE__ */ defineErrorCodes("connector.connection", {
   disconnected: "invalid",
   invalid: "invalid",
   not_found: "invalid",
   service_mismatch: "invalid",
 });
-const mcpFailures = defineErrorCodes("connector.mcp", {
+const mcpFailures = /* @__PURE__ */ defineErrorCodes("connector.mcp", {
   authorization: "invalid",
   configuration: "invalid",
   disconnected: "invalid",
@@ -294,3 +349,68 @@ export const connectorErrors = {
   "connector.mcp.disconnected": mcpFailures.disconnected,
   "connector.mcp.provider": mcpFailures.provider,
 };
+
+// ── connector-status.ts ──
+
+/** Technical observations carry no credentials, arguments, response body or business content. */
+export interface ConnectorCheckObservation {
+  at: string; revision: string; outcome: "connected" | "failed";
+  authorization: "verified" | "not-required" | "unknown" | "required";
+  scopes?: string[]; code?: string; account?: { login: string; account_id?: string };
+  /** The service asked to be left alone until then (HTTP 429 with `Retry-After`); the connection is not at fault. */
+  retry_at?: string;
+  /**
+   * What was checked when it is not the connection alone: a model provider checks its own address and model with the connection's key.
+   * Such a check counts toward the connection's own state only when it passed or the key was refused; any other failure is the provider's.
+   */
+  subject?: { kind: "model-provider"; id: string; revision: string };
+}
+export interface ConnectorCallObservation {
+  at: string; revision: string; outcome: "succeeded" | "failed" | "unknown";
+  action: ActionReference; actor_id: string; project_id: string | null; call_id?: string;
+  /**
+   * How many uses of this connection version in a row have failed for the same `failure_class`. Absent once a use succeeds or the version
+   * changes (a passing check ends a `reauth` or `unavailable` run, not a `denied` one); a failure of another class, or one more than a day after the run's last recorded
+   * use, starts a new run at 1. Only failures that are the connection's or the service's count. A use that reached the service and was
+   * answered for its own reason (400, 404, 409, 422, an MCP tool's `isError` or a JSON-RPC error) does not count and ends the run;
+   * its `outcome` is still `failed`, which is the call's result, not part of the run. A request refused before it was sent (connection
+   * disabled, disconnected, unbound, wrong origin, call cancelled) or rate limited (429) neither counts nor ends a run: when such a use writes
+   * this observation it carries the run's three fields over unchanged, so they then describe the run, not this call. Counted by the Host;
+   * it decides when the person is told (ASC-58), not this field.
+   */
+  failures?: number;
+  /** When the first failure of the current run happened; unchanged while the run lasts, so one run is one problem. Set with `failures`. */
+  failing_since?: string;
+  /**
+   * What the run is: `reauth` the account must be logged in again (its refresh was refused), `denied` the service refused the key or the
+   * permission (401 after any refresh, or 403), `unavailable` the service could not be reached or kept failing (timeout, no connection, 5xx,
+   * each after the read resends). Set with `failures`.
+   */
+  failure_class?: "reauth" | "denied" | "unavailable";
+}
+export interface ConnectorObservations { check?: ConnectorCheckObservation; call?: ConnectorCallObservation }
+
+/** A projection for one caller and configuration revision, not a second connection record. */
+export interface ConnectorConnectionStatus {
+  configuration: { state: "complete" | "incomplete"; enabled: boolean; revision: string; source: string };
+  connectivity: {
+    state: "disconnected" | "unchecked" | "connected" | "failed" | "unknown";
+    source: string; observed_at?: string; last_check?: ConnectorCheckObservation; current?: boolean;
+    /**
+     * Set while the service is rate limiting this connection: the check failed for the service's reason, and is worth trying again after
+     * this time. Projected from `last_check.retry_at` (at most an hour ahead), not written apart.
+     */
+    retry_at?: string;
+  };
+  authorization: {
+    service: { state: ConnectorCheckObservation["authorization"]; scopes: string[] | null; scope_state: "reported" | "unknown" };
+    work: { state: "allowed" | "partial" | "blocked" | "unknown"; missing_permissions: string[]; source: string; note: string };
+  };
+  capabilities: {
+    state: "none-discovered" | "callable" | "partial" | "blocked";
+    entries: Array<{ capability_id: string; provider_id: string; title: string; operation: string;
+      input_schema: ActionSchema; permissions: readonly string[]; available: boolean; reason?: string }>;
+    coverage: string; note: string;
+  };
+  last_call?: ConnectorCallObservation & { current_revision: boolean };
+}

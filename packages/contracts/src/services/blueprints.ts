@@ -1,19 +1,12 @@
-import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, inputSchemaFor,
-  type ActionAudience, type ActionDefinition, type ActionSchema, type ActionSubject, type ExactActionReference, type InferActionInput,
-} from "../platform/actions.js";
-import { defineErrorCodes } from "../platform/action-errors.js";
-import { blueprintDraftSourceSchema } from "../platform/blueprint-source.js";
-import {
-  ADOPTION_OUTCOMES, ADOPTION_REVISION_SCHEMA, BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA,
-  type AdoptionOutcome, type AdoptionRevision, type Blueprint, type BlueprintPartOrigin, type BlueprintProposal, type BlueprintSource,
-} from "../platform/blueprints.js";
-import { objectSchema } from "../platform/object-schema.js";
-import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
+import { blueprintDraftSourceSchema, objectSchema } from "../platform/shared-helpers.js";
+import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionAudience, type ActionDefinition, type ActionSchema, type ActionSubject, type ExactActionReference, type InferActionInput } from "../platform/actions.js";
+import { defineErrorCodes } from "../platform/action-errors-and-client.js";
+import { ADOPTION_OUTCOMES, ADOPTION_REVISION_SCHEMA, BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, type AdoptionOutcome, type AdoptionRevision, type Blueprint, type BlueprintPartOrigin, type BlueprintProposal, type BlueprintSource } from "../platform/blueprints.js";
 import type { JsonValue } from "../platform/json.js";
-import type { TextArgs } from "../platform/ui-text.js";
-import type { PluginDeclarationProblem } from "../platform/plugin-errors.js";
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
+import { type TextArgs, LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, type TextRef } from "../platform/ui-surface-types.js";
+import type { PluginDeclarationProblem } from "../platform/plugin-core-specs.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingConsequence, type SettingLayer, type SettingSource } from "../platform/settings.js";
-import { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, type TextRef } from "../platform/ui-text.js";
 
 /** Shared provider of public scene actions. */
 export const BLUEPRINTS_PROVIDER_ID = "system.blueprints";

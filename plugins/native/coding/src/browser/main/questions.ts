@@ -2,13 +2,14 @@ import { showFailure } from "../dom.js";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderInteractionQuestion, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { HostInteraction } from "./host.js";
-import { questionAnswered } from "./answered.js";
+import type { HostInteraction } from "./helpers.js";
+import { questionAnswered } from "./helpers.js";
 import type { Page } from "./page.js";
-import { api, sessionPath } from "./request.js";
+import { api, sessionPath } from "./helpers.js";
 import type { PendingQuestion, QuestionRun } from "./shapes.js";
-import { continueRound } from "./composer.js";
+import { continueRound } from "./configuration.js";
 import { refreshState } from "./configuration.js";
 import { readCurrent } from "./read.js";
 import { draftKey, toInput } from "./helpers.js";
@@ -40,11 +41,7 @@ function remember(asking: Asking, values: Record<string, unknown> | null = askin
   if (values) drafts[key] = values;
   else delete drafts[key];
   s.questionDrafts.set(id, drafts);
-  try {
-    sessionStorage.setItem(draftKey(page, id) + ":questions", JSON.stringify(drafts));
-  } catch {
-    // The browser keeps no session storage here: the draft lives for this page only.
-  }
+  writeStoredJson(draftKey(page, id) + ":questions", drafts, "session");
 }
 
 /** The card was answered: it becomes the receipt, and the session is read again. */

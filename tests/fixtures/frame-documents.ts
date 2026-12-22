@@ -10,7 +10,7 @@ export function platformDocuments(html: string): string[] {
   });
 }
 
-const frame = browserModule("plugin-frame/document", {
+const frame = browserModule("plugin-frame/frame-io", {
   location: { origin: "http://127.0.0.1:4173" }, URL,
   document: { documentElement: { lang: "zh", dataset: { theme: "light" }, hasAttribute: () => false }, querySelector: () => null },
 });

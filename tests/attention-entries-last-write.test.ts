@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { ATTENTION_TABLE_SQL, type PluginAttentionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
-import { attentionContentDigest, effectiveAttention } from "@molis-ai/molis-work-module-attention-resumption";
+import { attentionContentDigest, effectiveAttention } from "@molis-ai/molis-work-app-local-host";
 
 const declaration: PluginAttentionDeclaration = { subjects: [{ type: "review", object_kind: "review", reasons: [{ id: "needs_decision" }] }] };
 

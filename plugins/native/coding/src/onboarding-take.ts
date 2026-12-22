@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingOnboardingTake } from "./route-actions.js";
-import { projectDirectories } from "./project-folders.js";
+import { projectDirectories } from "./route-entry.js";
 import { materialSelection } from "./materials.js";
 import type { CodingActivation } from "./route-activation.js";
 import { codingActions } from "./route-entry.js";

@@ -1,6 +1,5 @@
-import { syncActionError } from './project-replica-sync-errors.js';
 import { createSyncConflictState, isRecord, splitFields, SECRET_TOKEN_PATTERNS } from '@molis-ai/molis-work-plugin-sdk';
-import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, syncActionError, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
 
 const invalid = () => syncActionError('actions.input_invalid', 'sync.config_content_invalid');
 const refuse = (): never => { throw invalid(); };

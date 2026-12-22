@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { SHELF_BUTTONS, shelfErrors, type ShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
-import { materialImageTextAvailable } from "../apps/local-host/dist/material-native.js";
+import { materialImageTextAvailable } from "../apps/local-host/dist/material-extraction.js";
 import { pagePack, withPageText } from "./fixtures/page-text.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";

@@ -1,37 +1,28 @@
 import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type UiConnectionNeedOutcome, type UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
+import { type UiConnectionNeedOutcome, type UiConnectionNeedTarget, type UiConnectionSlotChoice, type UiConnectionSlotRequest, type UiPageData, type UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CONNECTION_NEED_HEIGHTS, connectionNeedHtml, isConnectionLoginUrl, sayNamed, type ConnectionNeedStage, type ConnectionNeedView } from "../../connection-need-card.js";
-import type { FramedArea, PageFramedAreas } from "./framed-area.js";
-import { childPlaces } from "./over-frame.js";
+import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
+import { isSafePositiveId } from "./port-rpc.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
-import type { ConnectionNeedDown, ConnectionNeedUp, FrameScope, Translate } from "./types.js";
+import type { ConnectionNeedDown, ConnectionNeedUp, FrameDown, FrameScope, FrameUp, Translate } from "./types.js";
 
-/**
- * 原处的连接卡 (specs/assistant-service-connections/spec.md §13.5): a page keeps an empty element where it needs an account and names
- * the target; the shell draws the card outside the page's frame on that place (the framed-area registry of 18 P3), and every write in
- * it is the person's own deliberate press, made as the person through the Host's page route (C2) or the connections page's own routes.
- * The page hears the account's display name once connected, or that the person cancelled; never which account, its state or a key.
- */
-
-/** The one thing the page hears when a card cannot be drawn, whatever the reason. */
-export const CONNECTION_NEED_UNAVAILABLE = "Unavailable";
+const CONNECTION_NEED_UNAVAILABLE = "Unavailable";
 
 type Choice = { connection_id: string; label: string; auth_method: string; state: string };
 type Read = { service_id: string; service_title: string; reason?: string; origin?: string; connection: Choice | null; disabled?: true;
   authorization?: { authorization_id: string; status: string; url: string; method: string } };
 type Auth = { id: string; url: string; relogin: boolean; unlisten?: () => void };
-const stopAuth = (entry: Entry) => {
-  entry.auth?.unlisten?.();
-  entry.auth = undefined;
-};
-interface Entry extends ConnectionNeedView { id: number; readonly key: string; readonly target: UiConnectionNeedTarget; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
-  read: Read | null; failure?: unknown; auth?: Auth; other?: Choice }
+const stopAuth = (entry: Entry) => { entry.auth?.unlisten?.(); entry.auth = undefined; };
+interface Entry extends ConnectionNeedView {
+  id: number; readonly key: string; readonly target: UiConnectionNeedTarget; readonly area: FramedArea;
+  readonly heights: { narrow: number; wide: number }; read: Read | null; failure?: unknown; auth?: Auth; other?: Choice;
+}
 
 const closed = () => new DOMException("Card closed", "AbortError");
 const SLOT = /^[a-z][a-z0-9-]{0,63}$/u, KEY = "[data-connection-need-key]";
-/** A target exactly as `UiConnectionNeedTarget` has it; a name more, or a value of another shape, is no target. */
+
 export function needTarget(value: unknown): UiConnectionNeedTarget | null {
   const target = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
   const names = Object.keys(target).sort().join(), { slot_id: slot, record_key: record, base_url: base } = target;
@@ -42,52 +33,42 @@ export function needTarget(value: unknown): UiConnectionNeedTarget | null {
     ? { kind: "image", slot_id: slot, base_url: base } : null;
 }
 
-/** What the Host's answer and the person's accounts make the card show first (§13.5 三第 3 条). */
 function startStage(entry: Entry): ConnectionNeedStage {
   const image = entry.target.kind === "image";
   if (entry.read!.connection) return image ? "refused" : entry.read!.disabled ? "disabled" : "expired";
   return entry.accounts.length ? "choose" : image ? "paste" : "ask";
 }
 
-/** What the card's steps share with the card that holds them. */
 interface Card {
   readonly t: Translate; readonly scope: FrameScope;
   live(entry: Entry): boolean; draw(entry: Entry): void; act(entry: Entry, work: () => Promise<void>): Promise<void>;
-  host<T>(entry: Entry, body: Record<string, unknown>): Promise<T>; settings<T>(path: string, body?: unknown, method?: "PATCH" | "DELETE"): Promise<T>;
-  /** Shows what an answer says: connected folds the card, anything else is the stage it starts from again. */
-  settle(entry: Entry, answer: Read): void; fail(entry: Entry, note?: string): void; load(entry: Entry): Promise<void>; put(entry: Entry, connection_id: string): Promise<void>;
+  host<T>(entry: Entry, body: Record<string, unknown>): Promise<T>;
+  settings<T>(path: string, body?: unknown, method?: "PATCH" | "DELETE"): Promise<T>;
+  settle(entry: Entry, answer: Read): void; fail(entry: Entry, note?: string): void;
+  load(entry: Entry): Promise<void>; put(entry: Entry, connection_id: string): Promise<void>;
 }
 
-/** The person's own login or key, prepared as the person (C2), then in the browser or pasted, and the login watched until it ends. */
 function loginSteps(c: Card) {
   const { t, live, settings } = c;
-  /**
-   * The login a card started, read again when the Home says a connection request changed (a `platform` frame on the shell's one event
-   * stream: the login's callback ended it, it expired or was cancelled), when that stream comes back, and at once when the window comes
-   * back (§13.5 三第 6 条). Nothing is polled.
-   */
   const watch = (entry: Entry, auth: Auth) => {
     let reading = false, again = false, lost = false;
     const check = async () => {
       if (!live(entry) || entry.auth !== auth) return;
       if (reading) { again = true; return; }
       reading = true;
-      try { await read(); }
-      finally { reading = false; if (again) { again = false; void check(); } }
+      try { await read(); } finally { reading = false; if (again) { again = false; void check(); } }
     };
     const read = async () => {
       let state: { status: string; connection_id?: string };
       try { state = await settings("authorizations/" + encodeURIComponent(auth.id)); }
       catch (error) { state = { status: (error as { status?: number }).status === 404 ? "expired" : "pending" }; }
       if (!live(entry) || entry.auth !== auth) return;
-      // Refused, failed or expired in the browser: said in the card, which starts over from where it was (§13.5 三第 3 条).
       if (["cancelled", "failed", "expired"].includes(state.status)) { stopAuth(entry); c.fail(entry); c.draw(entry); return; }
       if (state.status !== "connected") return;
       stopAuth(entry);
       await c.act(entry, async () => {
         const now = await c.host<Read>(entry, { operation: "read" }), id = state.connection_id;
         if (!live(entry)) return;
-        // Logging in again came back as another account: offered for this one place, never put there unasked (§13.2).
         if (now.connection?.state !== "connected" && auth.relogin && id && id !== now.connection?.connection_id) {
           await c.load(entry); const row = entry.accounts.find(item => item.connection_id === id);
           entry.other = { connection_id: id, label: row ? row.account_label || row.display_name : "", auth_method: "", state: "connected" }; entry.stage = "other"; return;
@@ -101,12 +82,9 @@ function loginSteps(c: Card) {
     });
     const unfocus = c.scope.listen(window, "focus", () => void check());
     auth.unlisten = () => { stream.close(); unfocus(); };
-    // A login that ended before the card began to listen (a quick callback in another window) is read once now.
     void check();
   };
-  /** 连接 / 再加一个 / 用原账号重新登录. */
   const connect = (entry: Entry, relogin: boolean) => {
-    // Reserved during the press, so a browser that blocks a later window does not; a desktop shell opens the system browser instead.
     const external = globalThis.molisWorkOpenExternalUrl, popup = external ? null : window.open("", "_blank");
     if (popup) popup.opener = null;
     const again = relogin ? { connection_id: entry.read!.connection!.connection_id } : {};
@@ -115,7 +93,6 @@ function loginSteps(c: Card) {
       if (!live(entry)) throw closed();
       if (setup.method !== "oauth") { popup?.close(); stopAuth(entry); entry.auth = { id: setup.authorization_id, url: "", relogin }; entry.stage = "key"; return; }
       const started = await settings<{ authorization_url: string; authorization_id?: string }>("methods/oauth/start", { service_id: prepared.service_id, display_name: prepared.service_title, setup_id: setup.authorization_id, ...again });
-      // Only a web page goes into the window: https, or the login's own callback on this computer.
       const url = started.authorization_url;
       if (!isConnectionLoginUrl(url)) throw new Error(t("common.connection-need.service-returned-invalid-authorization-address-please-retry"));
       if (!live(entry)) throw closed();
@@ -126,7 +103,6 @@ function loginSteps(c: Card) {
       entry.stage = "running"; watch(entry, auth);
     } catch (error) { popup?.close(); throw error; } });
   };
-  /** A key typed in the card: an image target's is checked, saved, pinned and put on it by C2 in one pass; a service's through the connections page's own check-before-save. */
   const save = (entry: Entry) => {
     const input = entry.area.surface?.querySelector<HTMLInputElement>(KEY), value = input?.value.trim() ?? "";
     if (!value) { input?.focus(); return; }
@@ -144,25 +120,22 @@ function loginSteps(c: Card) {
   return { connect, save };
 }
 
-/**
- * The trusted half. `owner` is the installation's name as the shell lists it. The installation, project and person are the page's
- * authority (the Host route reads them from the outer header), never anything here.
- */
-/** How the card's 「还不能一键连接」 goes to the connections page and back (plugin-frame/returns.ts `connection`). */
-export type ConnectionNeedTrip = (service_id: string, slot: { slot_id: string; record_key?: string } | null, back: () => void) => void;
+type ConnectionNeedTrip = (service_id: string, slot: { slot_id: string; record_key?: string } | null, back: () => void) => void;
 
-export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: PageFramedAreas, pageId: string, route: (path: string) => string, translate: Translate, owner: string, trip: ConnectionNeedTrip) {
+function createConnectionCard(
+  scope: FrameScope, translate: Translate, owner: string, pageId: string,
+  route: (path: string) => string, send: (kind: string, id: number, more?: object) => void,
+  entries: Map<string, Entry>, refused: Set<string>, trip: ConnectionNeedTrip,
+) {
   const t: (text: string, values?: Record<string, string | number>) => string = sayNamed(translate);
   const wordsFor = (target: UiConnectionNeedTarget) => sayNamed(translate, target.kind === "image");
-  const entries = new Map<string, Entry>(), refused = new Set<string>();
-  const opening = new Map<string, Extract<ConnectionNeedUp, { type: "connection-need-open" }>>();
-  const send = (kind: string, id: number, more: object = {}) => { if (scope.alive) port.postMessage({ type: "connection-need-" + kind, id, ...more } as ConnectionNeedDown); };
   const ask = <T>(target: UiConnectionNeedTarget, body: Record<string, unknown>) => molisWorkRequest<T>(route("/api/host/plugin-page-connection"),
     { body: { target, ...body }, headers: { "x-molis-context-page": pageId }, scope });
-  const byId = (id: number) => [...entries.values()].find(entry => entry.id === id);
   const live = (entry: Entry) => scope.alive && entries.get(entry.key) === entry;
-  const close = (key: string) => { const entry = entries.get(key); if (!entry) return; stopAuth(entry); entry.area.close(); entries.delete(key); };
-  scope.own(() => { opening.clear(); for (const key of [...entries.keys()]) close(key); });
+  const settings: Card["settings"] = (path, body, method) => molisWorkRequest("/api/settings/connectors/" + path, { scope, ...(body === undefined ? {} : { body }), ...(method ? { method } : {}) });
+  const offered = async (read: Read) => (await settings<{ connections: Array<ConnectorConnectionView | { project_id: string }> }>("connections?service_id=" + encodeURIComponent(read.service_id)))
+    .connections.filter((row): row is ConnectorConnectionView => !("project_id" in row) && row.state === "connected"
+      && row.connection_id !== read.connection?.connection_id && (!row.target_origin || row.target_origin === read.origin));
   const draw = (entry: Entry) => {
     const surface = entry.area.surface;
     if (!surface || !live(entry)) return;
@@ -175,7 +148,6 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     }
     const key = surface.querySelector<HTMLInputElement>(KEY); if (key) key.value = typed;
   };
-  /** Folds the card into its one line, after the page has its answer; the focus, if it was in the card, lands on the line. */
   const fold = (entry: Entry, line: string, outcome?: UiConnectionNeedOutcome) => {
     stopAuth(entry);
     const held = entry.area.surface?.contains(document.activeElement);
@@ -184,11 +156,6 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     entry.stage = "line"; entry.line = line; entry.busy = false; draw(entry);
     if (held) entry.area.surface?.querySelector<HTMLElement>("[role=status]")?.focus({ preventScroll: true });
   };
-  const settings: Card["settings"] = (path, body, method) => molisWorkRequest("/api/settings/connectors/" + path, { scope, ...(body === undefined ? {} : { body }), ...(method ? { method } : {}) });
-  /** This service's accounts the card may offer for what the target read says (an image target's: unpinned or pinned here). */
-  const offered = async (read: Read) => (await settings<{ connections: Array<ConnectorConnectionView | { project_id: string }> }>("connections?service_id=" + encodeURIComponent(read.service_id)))
-    .connections.filter((row): row is ConnectorConnectionView => !("project_id" in row) && row.state === "connected"
-      && row.connection_id !== read.connection?.connection_id && (!row.target_origin || row.target_origin === read.origin));
   const c: Card = {
     t, scope, live, draw, host: (entry, body) => ask(entry.target, body), settings,
     settle: (entry, answer) => {
@@ -197,18 +164,12 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
       else { entry.read = answer; entry.stage = startStage(entry); }
     },
     fail: (entry, note) => { entry.note = note || t("common.connection-need.not-connected-nothing-changed-here-can-try-again"); entry.danger = true; if (entry.stage === "running") entry.stage = startStage(entry); },
-    /** Reads the target and the accounts the card may offer for it. */
-    load: async entry => {
-      const read = entry.read = await ask<Read>(entry.target, { operation: "read" });
-      entry.accounts = await offered(read);
-    },
-    /** The connection the person ended with goes on this place: a first one is bound, another over a working one is a switch (S-108). */
+    load: async entry => { const read = entry.read = await ask<Read>(entry.target, { operation: "read" }); entry.accounts = await offered(read); },
     put: async (entry, connection_id) => {
       const bound = entry.read!.connection;
       const answer = await ask<Read>(entry.target, { operation: bound && bound.connection_id !== connection_id && entry.target.kind === "slot" ? "switch" : "bind", connection_id });
       if (live(entry)) c.settle(entry, answer);
     },
-    /** One write, at most one at a time; a failure is said in the card, and the person may try again (§13.5 三第 3 条). */
     act: async (entry, work) => {
       entry.busy = true; entry.note = ""; entry.danger = false; entry.failure = undefined; draw(entry);
       try { await work(); }
@@ -224,18 +185,16 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
   const { connect, save } = loginSteps(c);
   const begin = async (entry: Entry) => {
     Object.assign(entry.heights, { narrow: CONNECTION_NEED_HEIGHTS.narrow, wide: CONNECTION_NEED_HEIGHTS.wide });
-    await c.load(entry);
-    if (!live(entry)) return;
+    await c.load(entry); if (!live(entry)) return;
     entry.note = ""; entry.danger = false; entry.failure = undefined; c.settle(entry, entry.read!); if (entry.stage !== "line") draw(entry);
   };
-  const cancel = (entry: Entry) => {
-    const auth = entry.auth; refused.add(entry.key);
-    // The login under way is cancelled as the person (§4.6.1): a late return then only leaves its connection, put on no place.
-    if (auth) void c.settings("authorizations/" + encodeURIComponent(auth.id), undefined, "DELETE").catch(() => undefined);
-    fold(entry, t("common.connection-need.not-connected-nothing-changed-here"), { status: "cancelled" });
-  };
   const steps: Record<string, (entry: Entry) => void> = {
-    cancel, connect: entry => connect(entry, false), save,
+    cancel: entry => {
+      if (entry.auth) void c.settings("authorizations/" + encodeURIComponent(entry.auth.id), undefined, "DELETE").catch(() => undefined);
+      refused.add(entry.key);
+      fold(entry, t("common.connection-need.not-connected-nothing-changed-here"), { status: "cancelled" });
+    },
+    connect: entry => connect(entry, false), save,
     fill: entry => { entry.stage = "paste"; draw(entry); }, other: entry => { entry.stage = "choose"; draw(entry); },
     relogin: entry => { if (entry.stage === "expired") connect(entry, true); },
     enable: entry => { if (entry.stage === "disabled") void c.act(entry, async () => { const answer = await ask<Read>(entry.target, { operation: "enable" }); if (live(entry)) c.settle(entry, answer); }); },
@@ -244,48 +203,44 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
       const target = entry.auth?.url;
       if (!target || !isConnectionLoginUrl(target)) return;
       const openExternal = globalThis.molisWorkOpenExternalUrl;
-      if (typeof openExternal === "function") {
-        void Promise.resolve(openExternal(target)).catch(() => undefined);
-      } else {
-        window.open(target, "_blank", "noopener,noreferrer");
-      }
+      if (typeof openExternal === "function") void Promise.resolve(openExternal(target)).catch(() => undefined);
+      else window.open(target, "_blank", "noopener,noreferrer");
     },
     retry: entry => void c.act(entry, () => begin(entry)),
-    // The connections page as a return trip of this page with the card's slot (specs/draft-and-return §4, R4): back here, the card reads
-    // its target again and goes on from what it finds.
     settings: entry => trip(entry.read!.service_id, entry.target.kind === "slot" ? { slot_id: entry.target.slot_id, ...(entry.target.record_key ? { record_key: entry.target.record_key } : {}) } : null,
       () => { if (live(entry)) steps.retry!(entry); }),
   };
-  /** A press on one of the card's controls: the six checks of §3.3 (18 P3), then at most one step. */
   const press = (entry: Entry, event: MouseEvent) => {
-    const control = (event.target as Element).closest<HTMLElement>("[data-framed-control]");
-    if (!control || !entry.area.surface?.contains(control)) return;
-    event.preventDefault();
-    const refusal = entry.area.gate(event, control);
-    if (refusal?.reason === "silent" || refusal?.reason === "cramped" || entry.busy || !live(entry) || !entry.read) return;
-    if (refusal) {
-      entry.note = refusal.reason === "moved" ? t("common.connection-need.just-moved-press-again") : t("common.connection-need.show-whole-area-first"); entry.danger = false;
-      if (refusal.reason === "partial") { if (refusal.reveal) send("reveal", entry.id); else control.scrollIntoView({ block: "nearest", inline: "nearest" }); }
-      draw(entry); return;
-    }
-    const name = control.dataset.framedControl!, id = name.slice(4);
+    const name = gateFramedAreaPress(event, entry.area, () => !entry.busy && live(entry) && Boolean(entry.read), () => send("reveal", entry.id), reason => {
+      entry.note = reason === "moved" ? t("common.connection-need.just-moved-press-again") : t("common.connection-need.show-whole-area-first");
+      entry.danger = false; draw(entry);
+    });
+    if (!name) return;
+    const id = name.slice(4);
     if (name.startsWith("use:")) { if (entry.accounts.some(row => row.connection_id === id)) void c.act(entry, () => c.put(entry, id)); }
     else if (Object.hasOwn(steps, name)) steps[name]!(entry);
   };
+  return { t, wordsFor, ask, offered, draw, press, settle: c.settle };
+}
+
+export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: PageFramedAreas, pageId: string, route: (path: string) => string, translate: Translate, owner: string, trip: ConnectionNeedTrip) {
+  const entries = new Map<string, Entry>(), refused = new Set<string>();
+  const opening = new Map<string, Extract<ConnectionNeedUp, { type: "connection-need-open" }>>();
+  const send = (kind: string, id: number, more: object = {}) => { if (scope.alive) port.postMessage({ type: "connection-need-" + kind, id, ...more } as ConnectionNeedDown); };
+  const card = createConnectionCard(scope, translate, owner, pageId, route, send, entries, refused, trip);
+  const byId = (id: number) => [...entries.values()].find(entry => entry.id === id);
+  const close = (key: string) => { const entry = entries.get(key); if (!entry) return; stopAuth(entry); entry.area.close(); entries.delete(key); };
+  scope.own(() => { opening.clear(); for (const key of [...entries.keys()]) close(key); });
 
   const open = async (message: Extract<ConnectionNeedUp, { type: "connection-need-open" }>) => {
     const target = Object.keys(message).length === 3 ? needTarget(message.target) : null, key = JSON.stringify(target);
     const fail = () => send("done", message.id, { error: CONNECTION_NEED_UNAVAILABLE });
     if (!target || byId(message.id) || [...opening.values()].some(item => item.id === message.id) || !scope.visible) { fail(); return; }
-    // One card a target on a page: asked again, the card already there answers the new request and its place is brought into view.
     const existing = entries.get(key);
     if (existing && !existing.answered) {
-      send("done", existing.id, { error: "AbortError" });
-      existing.id = message.id;
-      existing.area.layout(null);
+      send("done", existing.id, { error: "AbortError" }); existing.id = message.id; existing.area.layout(null);
       if (existing.area.height >= 0) send("size", message.id, { height: existing.area.height });
-      send("shown", message.id, { service: existing.read!.service_title });
-      send("reveal", message.id);
+      send("shown", message.id, { service: existing.read!.service_title }); send("reveal", message.id);
       return;
     }
     if (existing) close(key);
@@ -294,17 +249,9 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     if (previous) send("done", previous.id, { error: "AbortError" });
     opening.set(key, message);
     try {
-      read = await ask<Read>(target, { operation: "read" });
-      // The card is drawn once, at the stage it starts from: the accounts it offers are read before it shows, so what it shows does
-      // not change under the person's aim once its steady time has passed (§3.3), however long the second read takes.
-      if (opening.get(key) === message && read.connection?.state !== "connected" && !refused.has(key)) accounts = await offered(read);
-    } catch {
-      if (opening.get(key) === message) {
-        opening.delete(key);
-        fail();
-      }
-      return;
-    }
+      read = await card.ask<Read>(target, { operation: "read" });
+      if (opening.get(key) === message && read.connection?.state !== "connected" && !refused.has(key)) accounts = await card.offered(read);
+    } catch { if (opening.get(key) === message) { opening.delete(key); fail(); } return; }
     if (opening.get(key) !== message) return;
     opening.delete(key);
     if (!scope.alive || !scope.visible) { fail(); return; }
@@ -315,9 +262,9 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
       mount(surface) {
         surface.className = "mw-platform-area connection-need-area";
         surface.dataset.connectionNeedArea = "";
-        surface.setAttribute("aria-label", wordsFor(target)("common.connection-need.connect-name-owner", { name: read.service_title, owner }));
-        surface.addEventListener("click", event => press(entry, event));
-        draw(entry);
+        surface.setAttribute("aria-label", card.wordsFor(target)("common.connection-need.connect-name-owner", { name: read.service_title, owner }));
+        surface.addEventListener("click", event => card.press(entry, event));
+        card.draw(entry);
         const input = surface.querySelector<HTMLInputElement>(KEY);
         if (input) input.value = draft;
         draft = "";
@@ -326,13 +273,12 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     });
     const entry: Entry = { id: message.id, key, target, area, heights, read, stage: "ask", accounts, note: "", danger: false, busy: false, answered: false };
     entries.set(key, entry);
-    // Cancelled once on this page: asked again, only the folded line shows, opened by the person (§13.5 三第 1 条).
-    if (refused.has(key)) { heights.narrow = heights.wide = CONNECTION_NEED_HEIGHTS.line; entry.stage = "line"; entry.line = t("common.connection-need.not-connected"); }
-    else c.settle(entry, read);
+    if (refused.has(key)) { heights.narrow = heights.wide = CONNECTION_NEED_HEIGHTS.line; entry.stage = "line"; entry.line = card.t("common.connection-need.not-connected"); }
+    else card.settle(entry, read);
     send("shown", entry.id, { service: read.service_title });
   };
   return (message: ConnectionNeedUp) => {
-    if (!message || !Number.isSafeInteger(message.id) || message.id < 1) return;
+    if (!message || !isSafePositiveId(message.id)) return;
     if (message.type === "connection-need-open") { void open(message); return; }
     if (message.type === "connection-need-close") {
       for (const [key, pending] of opening) if (pending.id === message.id) opening.delete(key);
@@ -345,65 +291,132 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
 
 type ChildConnectionNeed = (place: HTMLElement, target: UiConnectionNeedTarget, options?: { signal?: AbortSignal }) => Promise<UiConnectionNeedOutcome>;
 const childNeeds = new WeakMap<MessagePort, ChildConnectionNeed>();
-/**
- * The page's half: an empty element, where it is, kept at the height the shell gives it; the answer when the person is done. One a
- * port, whoever asks for it (the client host and the slot picker share it), so their requests never share a number.
- */
+
 export function childConnectionNeed(port: MessagePort, scope: FrameScope): ChildConnectionNeed {
   const made = childNeeds.get(port);
   if (made) return made;
-  let sequence = 0;
-  type Waiting = { element: HTMLElement; image: boolean; restoreLabel?: () => void; settle?: { resolve(outcome: UiConnectionNeedOutcome): void; reject(error: Error): void }; stop?: () => void };
-  const entries = new Map<number, Waiting>(), up = (message: ConnectionNeedUp) => port.postMessage(message);
-  const close = (id: number, error: Error = closed()) => {
-    const entry = entries.get(id); if (!entry) return;
-    entries.delete(id); places.untrack(id); entry.stop?.(); entry.settle?.reject(error);
-    entry.restoreLabel?.();
-    entry.element.style.removeProperty("height"); up({ type: "connection-need-close", id });
-  };
-  const places = childPlaces(scope, (id, box) => up({ type: "connection-need-layout", id, box }), id => close(id), "framed");
-  scope.own(() => { for (const id of [...entries.keys()]) close(id); });
-  port.addEventListener("message", (event: MessageEvent<ConnectionNeedDown>) => {
-    const message = event.data, entry = entries.get(message.id), kind = typeof message.type === "string" && message.type.startsWith("connection-need-") ? message.type.slice(16) : "";
-    if (!entry || !kind) return;
-    // One shape a kind (types.ts); read by its kind alone.
-    const element = entry.element, said = message as { height?: number; service?: string; error?: string; outcome?: UiConnectionNeedOutcome };
-    if (kind === "size") element.style.height = Math.max(0, Number(said.height) || 0) + "px";
-    else if (kind === "reveal") element.scrollIntoView({ block: "nearest" });
-    // Shown: the place is reported again, since a report made while the shell was still reading the target had no card to go to.
-    else if (kind === "shown") {
-      places.resend(message.id);
-      if (!entry.restoreLabel) {
-        const original = ["role", "aria-label"].map(name => [name, element.getAttribute(name)] as const);
-        entry.restoreLabel = () => {
-          for (const [name, value] of original) {
-            if (value === null) element.removeAttribute(name);
-            else element.setAttribute(name, value);
-          }
-        };
-      }
+  const ask = childFramedAreaRequest<UiConnectionNeedTarget, UiConnectionNeedOutcome, ConnectionNeedUp, ConnectionNeedDown>(port, scope, {
+    prefix: "connection-need-", unavailable: CONNECTION_NEED_UNAVAILABLE, closedMessage: "Card closed", restoreLabel: true,
+    isImage: target => target.kind === "image",
+    makeOpen: (id, target) => ({ type: "connection-need-open", id, target }),
+    makeLayout: (id, box) => ({ type: "connection-need-layout", id, box }),
+    makeClose: id => ({ type: "connection-need-close", id }),
+    onShown: (element, said, isImage) => {
       element.setAttribute("role", "note");
-      element.setAttribute("aria-label", sayNamed(uiText.text, entry.image)("common.connection-need.name-needs-be-connected-here-connection-card-page", { name: String(said.service) }));
-    }
-    else if (kind !== "done") return;
-    else if (said.error) close(message.id, said.error === "AbortError" ? closed() : new Error(CONNECTION_NEED_UNAVAILABLE));
-    else if (said.outcome) { const settle = entry.settle, outcome = said.outcome; entry.settle = undefined; entry.stop?.(); settle?.resolve(outcome.status === "connected" ? { status: "connected", account: { label: String(outcome.account.label) } } : { status: "cancelled" }); }
+      element.setAttribute("aria-label", sayNamed(uiText.text, isImage)("common.connection-need.name-needs-be-connected-here-connection-card-page", { name: String(said.service) }));
+    },
+    normalizeOutcome: outcome => outcome.status === "connected" ? { status: "connected", account: { label: String(outcome.account.label) } } : { status: "cancelled" },
   });
-  const ask: ChildConnectionNeed = (place, target, options = {}) => {
-    if (!scope.alive || !(place instanceof HTMLElement)) return Promise.reject(new Error(CONNECTION_NEED_UNAVAILABLE));
-    const signal = options.signal;
-    if (signal?.aborted) return Promise.reject(closed());
-    // The same element asked again: its card closes first.
-    for (const [id, entry] of entries) if (entry.element === place) close(id);
-    const id = ++sequence;
-    return new Promise((resolve, reject) => {
-      const entry: Waiting = { element: place, image: target.kind === "image", settle: { resolve, reject } };
-      entries.set(id, entry);
-      if (signal) { const abort = () => close(id); signal.addEventListener("abort", abort, { once: true }); entry.stop = () => signal.removeEventListener("abort", abort); }
-      up({ type: "connection-need-open", id, target });
-      places.track(id, place);
-    });
-  };
   childNeeds.set(port, ask);
   return ask;
+}
+
+/* ─── Connection slot picker ─── */
+
+export function childConnectionSlot(port: MessagePort, scope: FrameScope) {
+  let sequence = 0;
+  const need = childConnectionNeed(port, scope);
+  const pending = new Map<number, { finish(value: UiConnectionSlotChoice | null, error?: Error, card?: true): void; cancel(): void }>();
+  scope.own(() => { for (const waiter of [...pending.values()]) waiter.cancel(); });
+  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
+    if (event.data.type !== "connection-slot") return;
+    pending.get(event.data.id)?.finish(event.data.value ?? null, event.data.error ? new Error(event.data.error) : undefined, event.data.need);
+  });
+  const choose = (query: UiConnectionSlotRequest<HTMLElement>): Promise<UiConnectionSlotChoice | null> => new Promise((resolve, reject) => {
+    scope.assertCurrent(); query.signal?.throwIfAborted();
+    const id = ++sequence, box = query.mode === "choose" ? query.anchor.getBoundingClientRect() : undefined;
+    const finish = (value: UiConnectionSlotChoice | null, error?: Error, card?: true) => {
+      if (!pending.delete(id)) return;
+      query.signal?.removeEventListener("abort", cancel);
+      if (error) reject(error); else if (!card) resolve(value); else resolve(connectHere(query));
+    };
+    const cancel = () => { port.postMessage({ type: "connection-slot-cancel", id } satisfies FrameUp); finish(null, new DOMException("View changed", "AbortError")); };
+    pending.set(id, { finish, cancel }); query.signal?.addEventListener("abort", cancel, { once: true });
+    port.postMessage({ type: "connection-slot", id, mode: query.mode, slot_id: query.slot_id, record_key: query.record_key,
+      ...(box ? { box: { x: box.x, y: box.y, width: box.width, height: box.height } } : {}) } satisfies FrameUp);
+  });
+  const connectHere = async (query: UiConnectionSlotRequest<HTMLElement>): Promise<UiConnectionSlotChoice | null> => {
+    if (query.mode !== "choose") return null;
+    const place = document.createElement("div"); query.anchor.after(place);
+    try {
+      const outcome = await need(place, { kind: "slot", slot_id: query.slot_id, record_key: query.record_key }, query.signal ? { signal: query.signal } : {});
+      return outcome.status === "connected" ? await choose({ ...query, mode: "read" }) : null;
+    } finally { place.remove(); }
+  };
+  return choose;
+}
+
+export function pageConnectionSlot(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement, pageId: string, route: (path: string) => string) {
+  let records: UiStageProjection["connection_slots"];
+  const project = (page: UiPageData) => {
+    if (page.object) return page;
+    const entries = (page.data as UiStageProjection | undefined)?.connection_slots;
+    records = Array.isArray(entries) ? entries : undefined;
+    return page;
+  };
+  let current: { id: number; finish(value: UiConnectionSlotChoice | null): void } | null = null;
+  const cancel = (id?: number) => { if (current && (id === undefined || current.id === id)) current.finish(null); };
+  scope.own(cancel); scope.whenVisible(() => () => cancel());
+  scope.observe(new MutationObserver(() => { if (frame.hidden) cancel(); }), frame, { attributes: true, attributeFilter: ["hidden"] });
+  const receive = async (message: Extract<FrameUp, { type: "connection-slot" }>): Promise<void> => {
+    cancel();
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const controller = new AbortController(); let popup: HTMLDialogElement | undefined, settled = false;
+    const finish = (value: UiConnectionSlotChoice | null, error?: string, need?: true) => {
+      if (settled) return; settled = true; controller.abort(); popup?.remove();
+      if (current === request) current = null;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      if (scope.alive) port.postMessage({ type: "connection-slot", id: message.id, value, ...(error ? { error } : {}), ...(need ? { need } : {}) } satisfies FrameDown);
+    };
+    const request = { id: message.id, finish }; current = request;
+    const check = () => { scope.assertCurrent(); if (!scope.visible || frame.hidden || current !== request || settled || controller.signal.aborted) throw new DOMException("View changed", "AbortError"); };
+    const read = async (mode: "read" | "bind", connection_id?: string) => {
+      check(); if (!records?.some(row => row?.slot_id === message.slot_id && row.record_key === message.record_key)) throw new Error(uiText.text("common.connection-slot.previous-connection-no-longer-available"));
+      const result = await molisWorkRequest<{ service_id: string; connection: UiConnectionSlotChoice | null }>(route("/api/host/plugin-page-slot"), {
+        headers: { "x-molis-context-page": pageId }, scope, signal: controller.signal,
+        body: { slot_id: message.slot_id, record_key: message.record_key, mode, ...(connection_id ? { connection_id } : {}) },
+      }); check(); return result;
+    };
+    try {
+      check(); if (!["read", "choose"].includes(message.mode) || typeof message.slot_id !== "string" || typeof message.record_key !== "string") throw new Error(uiText.text("common.connection-slot.previous-connection-no-longer-available"));
+      const bound = await read("read"); check();
+      if (message.mode === "read" || bound.connection) { finish(bound.connection); return; }
+      const directory = await molisWorkRequest<{ connections: Array<ConnectorConnectionView | { project_id: string }> }>(
+        "/api/settings/connectors/connections?service_id=" + encodeURIComponent(bound.service_id), { scope, signal: controller.signal });
+      check();
+      const accounts = directory.connections.filter((connection): connection is ConnectorConnectionView => !("project_id" in connection));
+      if (!accounts.length) { finish(null, undefined, true); return; }
+      popup = document.createElement("dialog"); popup.className = "mw-dialog mw-dialog--form"; popup.setAttribute("aria-label", uiText.text("common.connection-slot.choose-account-connection"));
+      const area = document.createElement("div"); area.className = "mw-dialog__body"; area.style.cssText = "display:grid;gap:8px;overflow:auto"; popup.append(area);
+      popup.addEventListener("cancel", event => { event.preventDefault(); finish(null); });
+      const authLabel = (method: string) => method === "oauth" ? uiText.text("common.connection-slot.auth-oauth")
+        : method === "api_key" ? uiText.text("common.connection-slot.auth-api-key")
+        : method === "token" ? uiText.text("common.connection-slot.auth-token") : uiText.text("common.connection-slot.auth-other");
+      for (const account of accounts) {
+        const button = document.createElement("button"); button.type = "button"; button.className = "mw-btn mw-btn--ghost";
+        const stateText = account.state === "connected" ? uiText.text("common.connection-slot.available")
+          : account.state === "reauth_required" ? uiText.text("common.connection-slot.reauthorization-required") : uiText.text("common.connection-slot.disconnected");
+        button.textContent = (account.account_label || account.display_name) + " · " + authLabel(account.auth_method) + " · " + stateText;
+        button.disabled = account.state !== "connected";
+        button.style.cssText = "max-width:100%;white-space:normal;text-align:left";
+        button.addEventListener("click", () => {
+          try { check(); } catch { return; }
+          for (const control of area.querySelectorAll("button")) control.disabled = true;
+          void (async () => { check(); const selected = await read("bind", account.connection_id); check(); finish(selected.connection); })()
+            .catch(error => { if (current === request && !settled) finish(null, error instanceof Error ? error.message : String(error)); });
+        }); area.append(button);
+      }
+      const back = document.createElement("button"); back.type = "button"; back.className = "mw-btn"; back.textContent = uiText.text("common.control.cancel"); back.addEventListener("click", () => finish(null)); area.append(back);
+      popup.style.cssText = "max-height:min(400px,80vh);max-width:min(440px,90vw)";
+      const box = frame.getBoundingClientRect(), anchor = message.box;
+      if (anchor && Object.values(anchor).every(Number.isFinite)) popup.style.cssText += ";position:fixed;inset:auto;margin:0;translate:none;transform:none;width:min(440px,90vw)";
+      check(); document.body.append(popup); popup.showModal();
+      if (anchor && Object.values(anchor).every(Number.isFinite)) {
+        const bounds = popup.getBoundingClientRect();
+        popup.style.left = Math.max(8, Math.min(innerWidth - bounds.width - 8, box.left + anchor.x)) + "px";
+        popup.style.top = Math.max(8, Math.min(innerHeight - bounds.height - 8, box.top + anchor.y + anchor.height)) + "px";
+      }
+    } catch (error) { if (current === request && !settled) finish(null, error instanceof Error ? error.message : String(error)); }
+  };
+  return Object.assign(receive, { cancel, project });
 }

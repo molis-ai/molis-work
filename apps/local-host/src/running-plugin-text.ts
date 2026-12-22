@@ -2,7 +2,7 @@ import type { HostHomeParts } from "./project-host-ports.js";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import type { LocalProjectDatabase } from "./project-database.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
 import type { ShelfPart } from "./shelf-part.js";
 

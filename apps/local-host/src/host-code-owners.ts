@@ -1,6 +1,6 @@
 import type { PluginOwners } from "@molis-ai/molis-work-plugin-runtime";
-import { HOST_OWNED_IDS } from "./host-owned-ids.js";
-import { hostRuleKeyOwners } from "./scene-rule-admission.js";
+import { HOST_OWNED_IDS } from "./host-plugin-ids.js";
+import { hostRuleKeyOwners } from "./judgment-rules-actions.js";
 import { PLATFORM_TEXT_PREFIX_OWNERS } from "./ui-text-provider.js";
 
 /**

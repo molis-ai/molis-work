@@ -1,11 +1,11 @@
 import type { OwnedTextRef, TextArgs, TextDateOptions, TextDateStyle, TextNumberStyle, UiFormatTool, UiLocalePack, UiProjectedLocalePack, UiSayOptions, UiSayTool, UiTextProvider, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { keyBelongsTo, PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./text-keys.js";
+import { keyBelongsTo, PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./text-lookup.js";
 import { escapeHtml } from "./html.js";
 import { formatDate, formatList, formatMessage, formatNumber } from "./message-format.js";
-import { uiTextErrors } from "./text-errors.js";
+import { uiTextErrors } from "./text-lookup.js";
 import { findMessage, guarded, languageFor, localeChain, packsProvider, report, sayText, UI_TEXT_UNAVAILABLE, wordText } from "./text-lookup.js";
-import { platformTextOwner, projectedTextOwner, textOwnerIndex, type TextOwner } from "./text-owner.js";
-import { textArgs, textRefProblems } from "./text-ref.js";
+import { platformTextOwner, projectedTextOwner, textOwnerIndex, type TextOwner } from "./text-lookup.js";
+import { textArgs, textRefProblems } from "./text-lookup.js";
 
 export { UI_TEXT_UNAVAILABLE };
 

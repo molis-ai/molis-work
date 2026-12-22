@@ -1,41 +1,20 @@
-import { CATALOG_DIRECTORY, catalogTitleKey } from "./catalog-directory.js";
-import { colorSample, paletteIntro, studioLinks, studioOverview } from "./catalog-studio.js";
-import { chapterIcons, stylePreview, topicNav, welcomeSteps } from "./catalog-gallery.js";
-import { GALLERY_STYLES } from "./catalog-gallery-styles.js";
-import { STUDIO_STYLES } from "./catalog-studio-styles.js";
-import { renderCatalogExamples } from "./catalog-examples.js";
+import { CATALOG_DIRECTORY, catalogTitleKey, mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
+import { colorSample, paletteIntro, studioLinks, studioOverview, STUDIO_STYLES } from "./catalog-studio.js";
+import { chapterIcons, stylePreview, topicNav, welcomeSteps, GALLERY_STYLES } from "./catalog-gallery.js";
+import { renderCatalogExamples, CATALOG_CLIENT_SCRIPT } from "./catalog-examples.js";
 import { escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CATALOG_PRIMITIVE_STYLES } from "./catalog-primitives.js";
 import { TASK_BOARD_STYLES, WORKSPACE_FRAME_STYLES, ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, CAPSULE_COMPOSER_STYLES, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderStateRingCatalog, RING_STATE_KEY } from "./status-ring-catalog.js";
-import { mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
-import { CATALOG_CLIENT_SCRIPT } from "./board-clients.js";
-import { choiceSection, composeSection } from "./catalog-compose.js";
-import { advancedFieldSection, badgeSection, buttonSection, severityGridSection, calendarSection, feedbackSection, fieldSection, formSection, groupsSection, menuSection, overlaySection, separatorSection, tabsSection } from "./catalog-controls.js";
-import { directorySection, layoutSection } from "./catalog-layout.js";
-import { COMPOSER_BOARD_STYLES, commandsSection, composerSection, menuDescSection, micSection } from "./catalog-composer.js";
-import { fieldWashSection, keepEditsSections, KEEP_EDITS_BOARD_STYLES } from "./catalog-keep-edits.js";
-import { noteSection, sourceLadderSection } from "./catalog-source-ladder.js";
-import { buttonGroupSection, CATALOG_PATTERN_STYLES, dataTableSection, dropZoneSection, rowsSection, statSection, tagInputSection } from "./catalog-patterns.js";
-import { lookSections } from "./catalog-appearance.js";
-import { APPEARANCE_BOARD_STYLES } from "./catalog-appearance-styles.js";
-import { PRESENTATION_BOARD_STYLES, presentationSection, type CatalogPresentationPlugin } from "./catalog-presentation.js";
+import { choiceSection, composeSection, advancedFieldSection, badgeSection, buttonSection, severityGridSection, calendarSection, feedbackSection, fieldSection, formSection, groupsSection, menuSection, overlaySection, separatorSection, tabsSection, noteSection, sourceLadderSection, CATALOG_USAGE } from "./catalog-controls.js";
+import { directorySection, layoutSection, COMPOSITION_BOARD_STYLES, compositionBudgetSection, compositionLevelsSection, compositionSection, compositionSettingsSection, detailBarSection, dimmedRowsSection, listStageSection, reflowSection, selectionBarSection, STAGE_BOARD_STYLES, widthsSection, windowBlurSection } from "./catalog-layout.js";
+import { COMPOSER_BOARD_STYLES, commandsSection, composerSection, menuDescSection, micSection, LANGUAGE_BOARD_STYLES, languageSection, motionGrammarSpecimens, pairingSection, zonesSection, CODING_BASICS_BOARD_STYLES, codingBasicsSection } from "./catalog-language.js";
+import { fieldWashSection, keepEditsSections, KEEP_EDITS_BOARD_STYLES, SKILL_SELECTION_BOARD_STYLES, skillLineSection, skillWhySection, itemChoiceSection, itemDetailsSection, listDetailSection, statusLinkSection, CAPABILITY_PACK_BOARD_STYLES, askRowSection, cellGridSection, detailTrailSection, iconCountsSection, itemGroupSection, leaveBarSection, nowBlockSection, placeholderListSection, replayGridSection, saveBarSection, stateRowsSection, stickyDetailSection, textCountSection, usageSection } from "./catalog-skill-packs.js";
+import { buttonGroupSection, CATALOG_PATTERN_STYLES, dataTableSection, dropZoneSection, rowsSection, statSection, tagInputSection, WORK_RECORDS_BOARD_STYLES, categoryBarSection, kindMarkSection, HOME_PAGE_ADOPTION_BOARD_STYLES, homePageAdoptionSections } from "./catalog-patterns.js";
+import { lookSections, APPEARANCE_BOARD_STYLES } from "./catalog-appearance.js";
+import { PRESENTATION_BOARD_STYLES, presentationSection, type CatalogPresentationPlugin, RECOVERY_BOARD_STYLES, recoverySections, contentStatesSection, diffSection, DISPLAY_BOARD_STYLES, overflowSection, chartsSection, NOTICE_BOARD_STYLES, notificationsSection } from "./catalog-display.js";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { SKILL_SELECTION_BOARD_STYLES, skillLineSection, skillWhySection } from "./catalog-skill-selection.js";
-import { itemChoiceSection, itemDetailsSection, listDetailSection, statusLinkSection } from "./catalog-skill-packs.js";
-import { CAPABILITY_PACK_BOARD_STYLES, askRowSection, cellGridSection, detailTrailSection, iconCountsSection, itemGroupSection, leaveBarSection, nowBlockSection, placeholderListSection, replayGridSection, saveBarSection, stateRowsSection, stickyDetailSection, textCountSection, usageSection } from "./catalog-capability-packs.js";
-import { WORK_RECORDS_BOARD_STYLES, categoryBarSection, kindMarkSection } from "./catalog-work-records.js";
-import { LANGUAGE_BOARD_STYLES, languageSection, motionGrammarSpecimens, pairingSection, zonesSection } from "./catalog-language.js";
-import { TRANSFER_BOARD_STYLES, transferSection } from "./catalog-transfer.js";
-import { RECOVERY_BOARD_STYLES, recoverySections } from "./catalog-recovery.js";
-import { CODING_BASICS_BOARD_STYLES, codingBasicsSection } from "./catalog-coding-basics.js";
-import { HOME_PAGE_ADOPTION_BOARD_STYLES, homePageAdoptionSections } from "./catalog-home-page-adoption.js";
-import { CATALOG_USAGE } from "./catalog-usage.js";
-import { contentStatesSection, diffSection, DISPLAY_BOARD_STYLES, overflowSection } from "./catalog-display.js";
-import { chartsSection, NOTICE_BOARD_STYLES, notificationsSection } from "./catalog-notices.js";
-import { recordTabsSection, residentBarSection, sideColumnSection, taskBoardSection, textDirectorySection, WORKSPACE_BOARD_STYLES, workspaceFrameSection } from "./catalog-workspace.js";
-import { COMPOSITION_BOARD_STYLES, compositionBudgetSection, compositionLevelsSection, compositionSection, compositionSettingsSection } from "./catalog-composition.js";
-import { detailBarSection, dimmedRowsSection, listStageSection, reflowSection, selectionBarSection, STAGE_BOARD_STYLES, widthsSection, windowBlurSection } from "./catalog-stage.js";
+import { TRANSFER_BOARD_STYLES, transferSection, recordTabsSection, residentBarSection, sideColumnSection, taskBoardSection, textDirectorySection, WORKSPACE_BOARD_STYLES, workspaceFrameSection } from "./catalog-workspace.js";
 
 /** The baseline's UI catalog components (`BASELINE_SPEC.components`): the board lists one entry per kind. */
 const CATALOG_COMPONENTS = BASELINE_SPEC.components;
@@ -638,7 +617,7 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
     feedback: () => [feedbackSection(say), platformFeedbackSection(say), keepEditsSections(say), noteSection(say), sourceLadderSection(say), overlaySection(say), menuSection(say), menuDescSection(say, options.delivery), leaveBarSection(say), notificationsSection(say)],
     lists: () => [directorySection(say), rowsSection(say), itemChoiceSection(say), itemDetailsSection(say), listDetailSection(say), listStageSection(say), selectionBarSection(say), detailBarSection(say), dimmedRowsSection(say), statusLinkSection(say), nowBlockSection(say), itemGroupSection(say), cellGridSection(say), detailTrailSection(say), stateRowsSection(say), stickyDetailSection(say), categoryBarSection(say), dataTableSection(say), layoutSection(say)],
     motion: () => [motionSection(say), transferSection(say), reflowSection(say), fieldWashSection(say)],
-    display: () => [contentStatesSection(say), overflowSection(say), widthsSection(say), windowBlurSection(say), statSection(say), usageSection(say), chartsSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, options.presentationPlugins) : ""],
+    display: () => [contentStatesSection(say), overflowSection(say), widthsSection(say), windowBlurSection(say), statSection(say), usageSection(say), chartsSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, say, options.presentationPlugins) : ""],
     patterns: () => [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), saveBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
     platform: () => [renderCatalogExamples(section, say), connectionCardLink()],
     workspace: () => [workspaceFrameSection(say), taskBoardSection(say), recordTabsSection(say), textDirectorySection(say), sideColumnSection(say), residentBarSection(say)],

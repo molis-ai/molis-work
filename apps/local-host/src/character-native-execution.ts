@@ -1,16 +1,19 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
-import { charactersStore } from "./characters-store.js";
-import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { mkdirSync, mkdtempSync, writeFileSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { characterErrors, type CharacterContent, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
 import { directoryReadOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { CharactersImportPorts, CharacterRunRecord } from "@molis-ai/molis-work-module-characters";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
-import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
-import { folderBusyNotice } from "./folder-busy.js";
+import { createCharactersOwner, type CharacterRunRecord, type CharactersImportPorts } from "@molis-ai/molis-work-module-characters";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { openOwnPromptTexts } from "@molis-ai/molis-work-service-prompts";
+import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
+import { folderBusyNotice } from "./directory-access.js";
+import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+
+/** The Home's Characters, with the prompt register's tables keeping what the roles are told. */
+export const charactersOwner = createCharactersOwner(openOwnPromptTexts);
 
 const characterNativeNotice = () => readWorkbenchText("workbench.characters.native-notice");
 
@@ -33,7 +36,6 @@ function writeCharacterBundle(home: string, character: CharacterContent): { path
   const skills = snapshot.skills.map((skill, index) => {
     const directory = `skills/${index + 1}`;
     for (const file of skill.files) {
-      // Snapshot parsing at the Artifact boundary has already checked every relative path.
       const target = join(path, directory, file.path);
       mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
       writeFileSync(target, file.encoding === "base64" ? Buffer.from(file.content, "base64") : file.content, { mode: 0o600 });
@@ -53,29 +55,20 @@ function writeCharacterBundle(home: string, character: CharacterContent): { path
   return { path, prompt: `Use the user-selected Character "${character.title}". Before starting, read ${JSON.stringify(join(path, "CHARACTER.md"))}, then read the rules it lists and the pinned skill files and attachments needed for the task. Do not substitute live files from the original configuration directory for this snapshot; native permissions, trust, and authorization checks remain in effect.` };
 }
 
-/** Whether a run found under a request's panel answers this same request; a lost response may only reattach to it. */
 function sameRequest(previous: CharacterRunRecord, owner: { actorId: string; projectId: string }, content: CharacterContent,
   input: { workspace_id: string; task: string }): boolean {
   return previous.owner_actor_id === owner.actorId && previous.project_id === owner.projectId && previous.character_id === content.character_id
     && previous.task === input.task && previous.workspace_id === input.workspace_id;
 }
 
-/**
- * Native launches use the Character content admitted at startup. Characters records each run in its own store (`charactersStore.openRuns`). The terminal
- * is reached by the run's panel alone, so nothing of the run goes to the Sessions registry and its output is not recorded.
- * A native Agent writes where it runs, so it starts only in a read-write folder of the project (SSC-15): a read-only one is refused.
- */
 export function characterNativeExecution(options: { home: string; actorId: string; projectId: string; workspaces(): Promise<readonly ProjectWorkspaceRef[]>;
-  /** Whether this folder of the project is read-write now: only such a folder may a native run start in (batch 113 D-10). */
   writable(workspaceId: string): Promise<boolean>;
-  /** Makes the folder on disk if it is a default location not made yet, before a run starts there (§3 「碰磁盘的调用方」). */
   prepare?(workspaceId: string): Promise<void>;
   spawn(request: PtySpawnRequest): PtySpawnResult; executable(runtime: CharacterImportRuntimeId): string | null }): Pick<CharactersImportPorts, "execution" | "launch" | "runs"> {
-  const runs = <T>(action: (store: ReturnType<typeof charactersStore.openRuns>["runs"]) => T): T => {
-    const handle = charactersStore.openRuns(options.home, options.actorId, options.projectId);
+  const runs = <T>(action: (store: ReturnType<typeof charactersOwner.openRuns>["runs"]) => T): T => {
+    const handle = charactersOwner.openRuns(options.home, options.actorId, options.projectId);
     try { return action(handle.runs); } finally { handle.close(); }
   };
-  // The run store has one text column for status. A failed launch keeps the refusal there until a reader asks for it.
   const present = (run: CharacterRunRecord["run"]) => run.status === "failed"
     ? { ...run, status_message: resolveActionErrorText(JSON.parse(run.status_message!)) ?? readWorkbenchText("common.error.internal") } : run;
   return {
@@ -94,11 +87,8 @@ export function characterNativeExecution(options: { home: string; actorId: strin
       if (!await options.writable(workspace.workspace_id)) throw directoryReadOnly(workspace.workspace_id);
       const executable = options.executable(snapshot.runtime_id);
       if (!executable) throw characterErrors.invalid("External executable not found", { key: "workbench.characters.error.install-tool" });
-      // The terminal it starts in gets the person's login environment, read once: wait for that read, as the other terminal callers do,
-      // so a run right after a cold start does not get the minimal one.
       await localSearchPath();
       await control?.beforeStart();
-      // The caller still may: a default location not made yet is made for the run (§3 「碰磁盘的调用方」), then read where it is.
       await options.prepare?.(workspace.workspace_id);
       const cwd = realpathSync(workspace.canonical_path);
       const source = snapshot.project_root;
@@ -107,13 +97,11 @@ export function characterNativeExecution(options: { home: string; actorId: strin
         if (path === ".." || path.startsWith("../") || isAbsolute(path)) throw characterErrors.invalid("Project-specific character outside its source project", { key: "workbench.characters.error.wrong-project" });
       }
       control?.assert_current();
-      // From here on nothing waits: the record, the bundle and the dispatch happen for the call that was just checked.
       const panelId = `character-${input.request_id}`, spawn = { panelId, attachOnly: true } as const;
       return runs(store => {
         const previous = store.byPanel(panelId);
         if (previous) {
           if (!sameRequest(previous, options, content, input)) throw characterErrors.invalid("Native request already bound to another task", { key: "workbench.characters.error.request-used" });
-          // A lost HTTP response can only reattach; it never reruns a completed task.
           return { run: present(previous.run), spawn };
         }
         const bundle = writeCharacterBundle(options.home, content);
@@ -128,7 +116,6 @@ export function characterNativeExecution(options: { home: string; actorId: strin
           store.settle(run, "failed", JSON.stringify({ code: failure.code, text_key: failure.text_key, text_args: failure.text_args }));
           throw failure;
         }
-        // A plugin's approved operation changing this folder right now is told, never refused: the person decides (batch 109-2 B4).
         const busy = folderBusyNotice(options.home, cwd);
         return { run: store.settle(run, "dispatched", readWorkbenchText("workbench.characters.native-dispatched")), spawn, ...(busy ? { folder_busy: busy } : {}) };
       });

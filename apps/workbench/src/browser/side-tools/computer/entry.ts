@@ -1,4 +1,5 @@
 import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { UiRequestCall, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
   ComputerActivity,
   ComputerClientMessage,
@@ -6,54 +7,261 @@ import type {
   ComputerServerMessage,
   ComputerState,
 } from "@molis-ai/molis-work-contracts/services/computer";
-import type { SideShown } from "../events.js";
+import type { SideShown } from "../reviews.js";
 import { bindComputerReviews } from "./reviews.js";
-import { putComputerRecordOnShelf } from "./shelf.js";
 
 type Control = "pause" | "stop" | "takeover" | "handback" | "shelf";
 
-function mountComputer() {
-  const root = document.querySelector<HTMLElement>("[data-computer]");
-  if (!root) return;
-  const readText = globalThis.t.text;
-  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
-  const view = $("[data-computer-view]"),
-    canvas = $<HTMLCanvasElement>("[data-computer-canvas]"),
-    cover = $("[data-computer-cover]"),
-    marker = $("[data-computer-marker]");
-  const strip = $("[data-computer-strip]"),
-    appEl = $("[data-computer-app]"),
-    activityEl = $("[data-computer-activity]"),
-    controls = root.querySelectorAll<HTMLButtonElement>("[data-computer-action]");
-  const statusBox = $("[data-computer-status]"),
-    live = $("[data-computer-live]"),
-    approval = $("[data-computer-approval]");
-  const ctx = canvas.getContext("2d")!;
-  const projectId = document.body.dataset.projectId || "";
-  const routePrefix = document.body.dataset.routePrefix || (projectId ? "/projects/" + encodeURIComponent(projectId) : "");
+interface ComputerRecord {
+  started_at: string;
+  goal?: string;
+  outcome: string;
+  steps: { summary: string; app?: { name: string } | null }[];
+}
+interface ShelfHost {
+  request: UiRequestCall;
+  routePrefix: string;
+  say(text: string): void;
+  sayError(error: unknown, fallback: string): void;
+  readText: UiTextTool["text"];
+  state: { record_id?: string | null } | null;
+}
+
+// Put the current round's record on the Shelf (specs/computer-use §5): the goal, the result and a short step summary as text,
+// in the person's words; the Host adds the latest screenshot and reaches Shelf through its public actions (PG-057).
+export async function putComputerRecordOnShelf(env: ShelfHost) {
+  const id = env.state?.record_id;
+  if (!id) return;
+  try {
+    const result = await env.request<{ record: ComputerRecord | null }>(
+      env.routePrefix + "/api/computer/records/" + encodeURIComponent(id),
+    );
+    const record = result.record;
+    if (!record) throw new Error(env.readText("workbench.side-panel-computer.could-not-add-shelf"));
+    const outcome =
+      record.outcome === "completed"
+        ? env.readText("common.control.done")
+        : record.outcome === "failed"
+          ? env.readText("workbench.side-panel-computer.failed")
+          : record.outcome === "stopped"
+            ? env.readText("workbench.side-panel-computer.stopped")
+            : env.readText("workbench.side-panel-computer.progress");
+    const lines = [
+      record.goal ? env.readText("workbench.side-panel-computer.goal-goal", { goal: record.goal }) : "",
+      env.readText("workbench.side-panel-computer.result-outcome", { outcome }),
+      "",
+      env.readText("workbench.side-panel-computer.steps-n", { n: record.steps.length }),
+      ...record.steps
+        .slice(-40)
+        .map(
+          (step) =>
+            "- " +
+            (step.app ? env.readText("workbench.side-panel-computer.app-quote", { name: step.app.name }) : "") +
+            step.summary,
+        ),
+    ].filter(Boolean);
+    const startedAt = new Date(record.started_at);
+    const startedText = Number.isNaN(startedAt.getTime())
+      ? String(record.started_at)
+      : globalThis.format && typeof globalThis.format.date === "function"
+        ? globalThis.format.date(startedAt.toISOString(), "datetime")
+        : startedAt.toISOString().slice(0, 16).replace("T", " ");
+    const title =
+      env.readText("workbench.side-panel-computer.computer-operation") +
+      env.readText("common.punctuation.in-parens", { value: startedText });
+    await env.request(env.routePrefix + "/api/computer/records/" + encodeURIComponent(id) + "/receive", {
+      body: { title, text: lines.join("\n") },
+      fallback: env.readText("workbench.side-panel-computer.could-not-add-shelf"),
+    });
+    env.say(env.readText("workbench.side-panel-computer.added-shelf"));
+  } catch (error) {
+    env.sayError(error, env.readText("workbench.side-panel-computer.could-not-add-shelf"));
+  }
+}
+
+interface ComputerElements {
+  view: HTMLElement;
+  canvas: HTMLCanvasElement;
+  cover: HTMLElement;
+  marker: HTMLElement;
+  strip: HTMLElement;
+  appEl: HTMLElement;
+  activityEl: HTMLElement;
+  controls: NodeListOf<HTMLButtonElement>;
+  statusBox: HTMLElement;
+}
+
+function renderComputerStatus(statusBox: HTMLElement, state: ComputerState, projectId: string): void {
+  const problem = state.helper?.problem,
+    perms = state.permissions;
+  const missing = perms ? (Object.keys(perms) as ComputerPermission[]).filter((k) => !perms[k]) : [];
+  let statusHtml = "",
+    failureWords: string | undefined;
+  const box = (titleText: string, words: string) => "<h3>" + esc(titleText) + "</h3><p>" + esc(words) + "</p>";
+  if (!state.enabled) {
+    const qs = new URLSearchParams();
+    if (projectId) qs.set("project", projectId);
+    const settingsHref = "/settings/assistant" + (qs.size ? "?" + qs.toString() : "") + "#assistant-computer-title";
+    statusHtml =
+      box(
+        globalThis.t.text("workbench.side-panel-computer.assistants-use-computer-off"),
+        globalThis.t.text("workbench.side-panel-computer.needs-system-permissions-affects-whole-computer-so-off"),
+      ) +
+      '<p><a class="mw-btn mw-btn--secondary mw-btn--sm" href="' +
+      esc(settingsHref) +
+      '">' +
+      esc(globalThis.t.text("workbench.side-panel-computer.open-assistant-settings")) +
+      "</a></p>";
+  } else if (state.helper?.state === "unsupported") {
+    failureWords = globalThis.t.text("workbench.side-panel-computer.using-computer-needs-mac-os-14-later");
+    statusHtml = box(globalThis.t.text("workbench.side-panel-computer.unavailable"), failureWords);
+  } else if (state.helper?.state === "missing") {
+    failureWords = globalThis.t.text("workbench.side-panel-computer.install-has-no-computer-helper");
+    statusHtml = box(globalThis.t.text("workbench.side-panel-computer.computer-helper-missing"), failureWords);
+  } else if (perms && missing.length) {
+    const names = {
+      accessibility: globalThis.t.text("workbench.side-panel-computer.accessibility"),
+      screen_recording: globalThis.t.text("workbench.side-panel-computer.screen-recording"),
+      input_monitoring: globalThis.t.text("workbench.side-panel-computer.input-monitoring"),
+    };
+    statusHtml =
+      box(
+        globalThis.t.text("workbench.side-panel-computer.system-permissions-needed"),
+        globalThis.t.text("workbench.side-panel-computer.system-settings-privacy-security-turn-these-molis-work"),
+      ) +
+      missing
+        .map(
+          (k, index) =>
+            '<div class="side-computer-perm"><span>' +
+            esc(names[k] || k) +
+            "</span>" +
+            renderButton({
+              label: globalThis.t.text("workbench.side-panel-computer.grant"),
+              variant: index === 0 ? "primary" : "secondary",
+              attrs: { "data-computer-grant": k },
+            }) +
+            "</div>",
+        )
+        .join("");
+  } else if (problem) {
+    failureWords = globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again");
+    statusHtml = box(
+      globalThis.t.text("workbench.side-panel-computer.computer-helper-unavailable-right-now"),
+      failureWords,
+    );
+  } else if (state.presence?.locked || state.presence?.away) {
+    statusHtml =
+      "<p>" +
+      esc(
+        state.presence.reason
+          ? globalThis.t.text("workbench.side-panel-computer.reason-assistant-not-using-computer-right-now", {
+              reason: state.presence.reason,
+            })
+          : globalThis.t.text("workbench.side-panel-computer.assistant-not-using-computer-right-now"),
+      ) +
+      "</p>";
+  }
+  statusBox.innerHTML = statusHtml;
+  if (failureWords && problem) molisWorkRequest.show(statusBox.querySelector("p")!, problem, failureWords);
+  statusBox.hidden = !statusHtml;
+}
+
+function renderComputerPanel(els: ComputerElements, state: ComputerState, projectId: string): void {
+  renderComputerStatus(els.statusBox, state, projectId);
+  const mode = state.control?.mode || "idle";
+  const acting = mode === "assistant" || mode === "paused" || mode === "taken-over";
+  els.strip.hidden = !acting;
+  const placeMarker = (point: ComputerActivity["point"] | undefined) => {
+    if (!point || !els.canvas.width) {
+      els.marker.hidden = true;
+      return;
+    }
+    const rect = els.canvas.getBoundingClientRect(),
+      vrect = els.view.getBoundingClientRect();
+    els.marker.style.left = rect.left - vrect.left + (point.x / els.canvas.width) * rect.width + "px";
+    els.marker.style.top = rect.top - vrect.top + (point.y / els.canvas.height) * rect.height + "px";
+    els.marker.hidden = false;
+  };
+  if (acting) {
+    els.appEl.textContent = state.target
+      ? globalThis.t.text("workbench.side-panel-computer.app-quote", { name: state.target.name })
+      : state.control?.activity?.app || "";
+    const paused =
+      mode === "paused"
+        ? globalThis.t.text("workbench.side-panel-computer.paused-why", {
+            why:
+              state.control?.paused_reason === "person-input"
+                ? globalThis.t.text("workbench.side-panel-computer.moved-mouse-keyboard")
+                : globalThis.t.text("workbench.side-panel-computer.paused"),
+          })
+        : mode === "taken-over"
+          ? globalThis.t.text("workbench.side-panel-computer.have-taken-over")
+          : "";
+    const repeats = state.control?.activity?.unchanged_repeats || 0;
+    els.activityEl.toggleAttribute("data-repeating", !paused && repeats > 1);
+    els.activityEl.textContent =
+      paused ||
+      (repeats > 1 ? globalThis.t.text("workbench.side-panel-computer.unchanged-repeats", { count: repeats }) : "") ||
+      state.control?.activity?.summary ||
+      globalThis.t.text("workbench.side-panel-computer.using-computer");
+    placeMarker(mode === "assistant" ? state.control?.activity?.point : null);
+  } else els.marker.hidden = true;
+  const show = {
+    pause: mode === "assistant",
+    handback: mode === "paused" || mode === "taken-over",
+    takeover: mode === "assistant" || mode === "paused",
+    shelf: !!state.record_id,
+    stop: acting,
+  };
+  els.controls.forEach((btn) => (btn.hidden = !show[btn.dataset.computerAction as Control]));
+  els.cover.hidden = els.canvas.width > 0 && acting;
+}
+
+function createComputerSocket(opts: {
+  els: ComputerElements;
+  visible: () => boolean;
+  onState: (state: ComputerState) => void;
+  sayError: (error: unknown) => void;
+}) {
+  const { els, visible, onState, sayError } = opts;
+  const ctx = els.canvas.getContext("2d")!;
   let socket: WebSocket | null = null,
     ready = false,
-    state: ComputerState | null = null;
-  let shown = false,
     retry = 0,
     reconnectPending = false,
     retryTimer: ReturnType<typeof setTimeout> | undefined;
   let pending: ArrayBuffer | null = null,
     drawing = false;
-  const say = (text: string) => {
-    if (live) live.textContent = text || "";
-  };
-  const sayError = (error: unknown) => {
-    if (live) molisWorkRequest.show(live, error, readText("workbench.side-panel-computer.computer-helper-unavailable-right-now"));
-  };
+
   const sendRaw = (message: ComputerClientMessage) => {
     if (socket && socket.readyState === 1 && ready) socket.send(JSON.stringify(message));
   };
-  const visible = () => shown && document.visibilityState === "visible";
+  const draw = async () => {
+    if (!pending) {
+      drawing = false;
+      return;
+    }
+    drawing = true;
+    const data = pending;
+    pending = null;
+    try {
+      const bmp = await createImageBitmap(new Blob([data], { type: "image/png" }));
+      els.canvas.width = bmp.width;
+      els.canvas.height = bmp.height;
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close?.();
+      els.cover.hidden = true;
+    } catch {
+      /* a dropped frame is fine; the next one redraws */
+    }
+    void draw();
+  };
   const connect = () => {
     if (socket) return;
     clearTimeout(retryTimer);
-    const connection = (socket = new WebSocket((location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + "/computer"));
+    const connection = (socket = new WebSocket(
+      (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + "/computer",
+    ));
     socket.binaryType = "arraybuffer";
     socket.addEventListener("open", () =>
       connection.send(
@@ -80,15 +288,8 @@ function mountComputer() {
         retry = 0;
         sendRaw({ type: "watch" });
         sendRaw({ type: "visible", visible: visible() });
-        return;
-      }
-      if (message.type === "state") {
-        state = message.state;
-        render();
-        follow();
-        return;
-      }
-      if (message.type === "error") sayError(message);
+      } else if (message.type === "state") onState(message.state);
+      else if (message.type === "error") sayError(message);
     });
     socket.addEventListener("close", () => {
       socket = null;
@@ -96,164 +297,74 @@ function mountComputer() {
       if (document.visibilityState === "visible") {
         reconnectPending = false;
         retryTimer = setTimeout(connect, Math.min(15000, 500 * 2 ** retry++));
-      } else {
-        reconnectPending = true;
-      }
+      } else reconnectPending = true;
     });
   };
-  const draw = async () => {
-    if (!pending) {
-      drawing = false;
-      return;
+  const syncVisibility = () => {
+    if (document.visibilityState === "visible" && reconnectPending && !socket) {
+      reconnectPending = false;
+      connect();
+    } else if (document.visibilityState !== "visible" && retryTimer !== undefined) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      reconnectPending = true;
     }
-    drawing = true;
-    const data = pending;
-    pending = null;
-    try {
-      const bmp = await createImageBitmap(new Blob([data], { type: "image/png" }));
-      canvas.width = bmp.width;
-      canvas.height = bmp.height;
-      ctx.drawImage(bmp, 0, 0);
-      bmp.close?.();
-      cover.hidden = true;
-    } catch {
-      /* a dropped frame is fine; the next one redraws */
-    }
-    void draw();
+    sendRaw({ type: "visible", visible: visible() });
   };
-  const placeMarker = (point: ComputerActivity["point"] | undefined) => {
-    if (!point || !canvas.width) {
-      marker.hidden = true;
-      return;
-    }
-    const rect = canvas.getBoundingClientRect(),
-      vrect = view.getBoundingClientRect();
-    marker.style.left = rect.left - vrect.left + (point.x / canvas.width) * rect.width + "px";
-    marker.style.top = rect.top - vrect.top + (point.y / canvas.height) * rect.height + "px";
-    marker.hidden = false;
+  return { sendRaw, connect, syncVisibility };
+}
+
+function mountComputer() {
+  const root = document.querySelector<HTMLElement>("[data-computer]");
+  if (!root) return;
+  const readText = globalThis.t.text;
+  const $ = <T extends HTMLElement = HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
+  const els: ComputerElements = {
+    view: $("[data-computer-view]"),
+    canvas: $<HTMLCanvasElement>("[data-computer-canvas]"),
+    cover: $("[data-computer-cover]"),
+    marker: $("[data-computer-marker]"),
+    strip: $("[data-computer-strip]"),
+    appEl: $("[data-computer-app]"),
+    activityEl: $("[data-computer-activity]"),
+    controls: root.querySelectorAll<HTMLButtonElement>("[data-computer-action]"),
+    statusBox: $("[data-computer-status]"),
   };
-  const render = () => {
-    if (!state) return;
-    const mode = state.control?.mode || "idle";
-    // The status panel: off, unsupported, missing permissions, or nothing in the way.
-    const problem = state.helper?.problem,
-      perms = state.permissions,
-      missing = perms ? (Object.keys(perms) as ComputerPermission[]).filter((k) => !perms[k]) : [];
-    let statusHtml = "";
-    const box = (h: string, p: string) => "<h3>" + esc(globalThis.t.text(h)) + "</h3><p>" + esc(p) + "</p>";
-    let failureWords: string | undefined;
-    const problemBox = (title: string, words: string) => {
-      failureWords = words;
-      return box(title, words);
-    };
-    if (!state.enabled) {
-      const qs = new URLSearchParams();
-      if (projectId) qs.set("project", projectId);
-      const settingsHref = "/settings/assistant" + (qs.size ? "?" + qs.toString() : "") + "#assistant-computer-title";
-      statusHtml =
-        box(
-          "workbench.side-panel-computer.assistants-use-computer-off",
-          globalThis.t.text("workbench.side-panel-computer.needs-system-permissions-affects-whole-computer-so-off"),
-        ) +
-        '<p><a class="mw-btn mw-btn--secondary mw-btn--sm" href="' +
-        esc(settingsHref) +
-        '">' +
-        esc(globalThis.t.text("workbench.side-panel-computer.open-assistant-settings")) +
-        "</a></p>";
-    } else if (state.helper?.state === "unsupported") {
-      statusHtml = problemBox(
-        "workbench.side-panel-computer.unavailable",
-        globalThis.t.text("workbench.side-panel-computer.using-computer-needs-mac-os-14-later"),
+  const live = $("[data-computer-live]"),
+    approval = $("[data-computer-approval]");
+  const projectId = document.body.dataset.projectId || "";
+  const routePrefix =
+    document.body.dataset.routePrefix || (projectId ? "/projects/" + encodeURIComponent(projectId) : "");
+  let state: ComputerState | null = null,
+    shown = false;
+  const say = (text: string) => {
+    if (live) live.textContent = text || "";
+  };
+  const sayError = (error: unknown) => {
+    if (live)
+      molisWorkRequest.show(
+        live,
+        error,
+        readText("workbench.side-panel-computer.computer-helper-unavailable-right-now"),
       );
-    } else if (state.helper?.state === "missing") {
-      statusHtml = problemBox(
-        "workbench.side-panel-computer.computer-helper-missing",
-        globalThis.t.text("workbench.side-panel-computer.install-has-no-computer-helper"),
-      );
-    } else if (perms && missing.length) {
-      const names = {
-        accessibility: globalThis.t.text("workbench.side-panel-computer.accessibility"),
-        screen_recording: globalThis.t.text("workbench.side-panel-computer.screen-recording"),
-        input_monitoring: globalThis.t.text("workbench.side-panel-computer.input-monitoring"),
-      };
-      statusHtml =
-        box(
-          "workbench.side-panel-computer.system-permissions-needed",
-          globalThis.t.text("workbench.side-panel-computer.system-settings-privacy-security-turn-these-molis-work"),
-        ) +
-        missing
-          .map(
-            (k, index) =>
-              '<div class="side-computer-perm"><span>' +
-              esc(names[k] || k) +
-              "</span>" +
-              renderButton({
-                label: globalThis.t.text("workbench.side-panel-computer.grant"),
-                variant: index === 0 ? "primary" : "secondary",
-                attrs: { "data-computer-grant": k },
-              }) +
-              "</div>",
-          )
-          .join("");
-    } else if (problem) {
-      statusHtml = problemBox("workbench.side-panel-computer.computer-helper-unavailable-right-now", readText("common.request-client.can-t-do-that-right-now-try-again"));
-    } else if (state.presence?.locked || state.presence?.away) {
-      statusHtml =
-        "<p>" +
-        esc(
-          state.presence.reason
-            ? globalThis.t.text("workbench.side-panel-computer.reason-assistant-not-using-computer-right-now", {
-                reason: state.presence.reason,
-              })
-            : globalThis.t.text("workbench.side-panel-computer.assistant-not-using-computer-right-now"),
-        ) +
-        "</p>";
-    }
-    statusBox.innerHTML = statusHtml;
-    if (failureWords && problem) molisWorkRequest.show(statusBox.querySelector("p")!, problem, failureWords);
-    statusBox.hidden = !statusHtml;
-    // The doing strip and controls.
-    const acting = mode === "assistant" || mode === "paused" || mode === "taken-over";
-    strip.hidden = !acting;
-    if (acting) {
-      appEl.textContent = state.target
-        ? globalThis.t.text("workbench.side-panel-computer.app-quote", { name: state.target.name })
-        : state.control?.activity?.app || "";
-      const paused =
-        mode === "paused"
-          ? globalThis.t.text("workbench.side-panel-computer.paused-why", {
-              why:
-                state.control?.paused_reason === "person-input"
-                  ? globalThis.t.text("workbench.side-panel-computer.moved-mouse-keyboard")
-                  : globalThis.t.text("workbench.side-panel-computer.paused"),
-            })
-          : mode === "taken-over"
-            ? globalThis.t.text("workbench.side-panel-computer.have-taken-over")
-            : "";
-      const repeats = state.control?.activity?.unchanged_repeats || 0;
-      activityEl.toggleAttribute("data-repeating", !paused && repeats > 1);
-      activityEl.textContent =
-        paused ||
-        (repeats > 1 ? globalThis.t.text("workbench.side-panel-computer.unchanged-repeats", { count: repeats }) : "") ||
-        state.control?.activity?.summary ||
-        globalThis.t.text("workbench.side-panel-computer.using-computer");
-      placeMarker(mode === "assistant" ? state.control?.activity?.point : null);
-    } else marker.hidden = true;
-    const show = {
-      pause: mode === "assistant",
-      handback: mode === "paused" || mode === "taken-over",
-      takeover: mode === "assistant" || mode === "paused",
-      shelf: !!state.record_id,
-      stop: acting,
-    };
-    controls.forEach((btn) => (btn.hidden = !show[btn.dataset.computerAction as Control]));
-    cover.hidden = canvas.width > 0 && acting;
   };
+  const visible = () => shown && document.visibilityState === "visible";
   const { follow, decide } = bindComputerReviews({ state: () => state, visible, sayError, routePrefix, approval });
+  const ws = createComputerSocket({
+    els,
+    visible,
+    sayError,
+    onState: (next) => {
+      state = next;
+      renderComputerPanel(els, state, projectId);
+      follow();
+    },
+  });
+
   const control = async (action: Control) => {
     if (action === "stop") {
       const work = state?.control?.work_id;
-      sendRaw({ type: "stop" });
+      ws.sendRaw({ type: "stop" });
       if (work)
         await molisWorkRequest(routePrefix + "/api/assistant/works/" + encodeURIComponent(work) + "/control", {
           body: { kind: "stop" },
@@ -261,12 +372,11 @@ function mountComputer() {
       return;
     }
     if (action === "shelf") {
-      await putOnShelf();
+      await putComputerRecordOnShelf({ request: molisWorkRequest, routePrefix, say, sayError, readText, state });
       return;
     }
-    sendRaw({ type: action });
+    ws.sendRaw({ type: action });
   };
-  const putOnShelf = () => putComputerRecordOnShelf({ request: molisWorkRequest, routePrefix, say, sayError, readText, state });
   root.addEventListener("click", (event) => {
     const target = event.target as Element;
     const review = target.closest<HTMLElement>("[data-computer-review]");
@@ -284,33 +394,22 @@ function mountComputer() {
     const grant = target.closest<HTMLElement>("[data-computer-grant]");
     if (grant) {
       void molisWorkRequest(routePrefix + "/api/computer/permissions", { body: { kind: grant.dataset.computerGrant } })
-        .then(() => say(globalThis.t.text("workbench.side-panel-computer.opened-system-settings-grant-there-come-back-here")))
+        .then(() =>
+          say(globalThis.t.text("workbench.side-panel-computer.opened-system-settings-grant-there-come-back-here")),
+        )
         .catch(sayError);
-      return;
     }
   });
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && reconnectPending && !socket) {
-      reconnectPending = false;
-      connect();
-    } else if (document.visibilityState !== "visible" && retryTimer !== undefined) {
-      clearTimeout(retryTimer);
-      retryTimer = undefined;
-      reconnectPending = true;
-    }
-    sendRaw({ type: "visible", visible: visible() });
-  });
-  connect();
+  document.addEventListener("visibilitychange", ws.syncVisibility);
+  ws.connect();
   document.addEventListener("molis:side-shown", (event) => {
     const { detail } = event as SideShown;
     if (detail?.tab !== "computer") return;
     const now = detail.open !== false,
       came = now && !shown;
     shown = now;
-    if (came) {
-      connect();
-    }
-    sendRaw({ type: "visible", visible: visible() });
+    if (came) ws.connect();
+    ws.sendRaw({ type: "visible", visible: visible() });
   });
 }
 

@@ -1,6 +1,6 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition } from "../platform/actions.js";
-import type { AgentConversationBoardView } from "./agent-host-conversation-board.js";
+import type { AgentConversationBoardView } from "./agent-host-runtime.js";
 import type { AgentHandoffWrite, AgentRunRef, AgentSessionRef } from "./agent-host.js";
 
 /**

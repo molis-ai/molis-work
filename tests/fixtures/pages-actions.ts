@@ -1,7 +1,8 @@
-import { readMaterialUploads } from "../../apps/local-host/dist/material-documents.js";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { readMaterialUploads } from "../../apps/local-host/dist/material-extraction.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesErrors, pagesManifest, createPagesActionHandlers, createPagesContentHandlers, ownPagesStores, preparePagesImport, PAGES_ACTION_PERMISSIONS,
+import { pagesErrors, pagesManifest, createPagesActionHandlers, createPagesContentHandlers, preparePagesImport, PAGES_ACTION_PERMISSIONS,
   type PagesImportFile, type PagesStore, type PagesActionPorts, type PreparedPagesImport } from "@molis-ai/molis-work-plugin-pages";
 
 /**
@@ -31,7 +32,7 @@ interface PagesTestOptions {
 
 /** Isolated plugin tests still execute the production registry, validators and business handlers. */
 export function pagesTestPorts(store: PagesStore, projectId: string, options: PagesTestOptions = {}) {
-  const stores = ownPagesStores(run => run(store));
+  const stores = ownPartitionStores<PagesStore>(run => run(store));
   const { completeText, ...rest } = options;
   const complete = rest.complete ?? (completeText ? async (prompt: Parameters<NonNullable<PagesActionPorts["complete"]>>[0], callOptions: CompleteOptions) =>
     ({ text: await completeText(prompt, callOptions), validateResult: () => {} }) : undefined);

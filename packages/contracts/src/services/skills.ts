@@ -1,13 +1,55 @@
-export { skillErrors } from "./skill-errors.js";
-
+import { objectSchema as object, skillRefSchema, skillSelectionSchema as skillSelection } from "../platform/shared-helpers.js";
+import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../platform/actions.js";
 import { PLUGIN_INSTALL_WRITE } from "../platform/plugin-trust.js";
-import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
-import { inputSchemaFor } from "../platform/action-input.js";
-import { objectSchema as object } from "../platform/object-schema.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { isPluginSceneName, PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
-import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/character-import.js";
+import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/characters.js";
 import type { SkillSelection } from "./agent-definitions.js";
-import { skillRefSchema, skillSelectionSchema as skillSelection } from "./skill-ref-schema.js";
+
+/*
+ * Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
+ * person edits the form and saves it (`skills.authored.save`, the install provider's): the scope's package of own Skills is updated
+ * at once, and the next round that uses the Skill reads it. Trying the form against a known answer, comparing it with the
+ * Skill in effect and 「告诉助理怎么改」 are previews before saving: they store nothing. Known answers are kept with a saved Skill; a
+ * copy of another Skill remembers where it came from.
+ */
+
+export { skillPlaceholders } from "./skill-placeholders.js";
+export { parseSkillRefs } from "../platform/shared-helpers.js";
+
+// ── skill-errors.ts ──
+
+/**
+ * The refusals of the Skill actions, declared once. A reference no longer current, off, not named, or unavailable is `read_refused`
+ * with `details.reason` a `SkillReadRefusal`; `skills.body.read` answers the same reasons item by item instead of refusing the call.
+ */
+export const skillErrors = /* @__PURE__ */ defineErrorCodes("skills", {
+  /** No Skill of this installation and id in this scope's catalog. */
+  not_found: "not_found",
+  read_refused: "forbidden",
+  /** The path is not one the Skill's declaration lists. */
+  resource_undeclared: "not_found",
+  /** The Skill is unavailable for a reason in `SKILL_SETTINGS_LOCKED_REASONS` (`details.reason`). */
+  settings_locked: "conflict",
+  /** `home` named for a Skill installed in a project: it can only be enabled in that project. */
+  scope_mismatch: "invalid",
+  /** The Runtime has no Skills folder here, or the directory is not granted to this project. */
+  import_source_unavailable: "not_found",
+  /** The preview is unknown, used, or not this person's. */
+  import_preview_unknown: "not_found",
+  /** A `skill_ids` entry is not an importable candidate of the preview. */
+  import_skill_unknown: "invalid",
+  /** The confirmation's `applies_to` misses a chosen Skill that writes none, names one that writes its own or is not chosen, or repeats one. */
+  import_applies_to_invalid: "invalid",
+  /** `skill_id` is not one of the person's own Skills in this scope, or the reference is not in the catalog. */
+  authored_unknown: "not_found",
+  /** A field is empty or over its limit (`details.field`). */
+  authored_invalid: "invalid",
+  /** A known answer is empty or over its field limit, or `case_id` is not the Skill's (`details.field`). */
+  case_invalid: "invalid",
+});
+
+// ── skills.ts ──
 
 /** The system provider of the catalog, its reads and its settings (§8). Who registers the import actions is the import slice's to say. */
 export const SKILLS_PROVIDER_ID = "system.skills";
@@ -363,16 +405,6 @@ export interface SkillFieldsProposal extends SkillAuthoredFields {
   answer?: string;
 }
 
-/*
- * Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
- * person edits the form and saves it (`skills.authored.save`, the install provider's): the scope's package of own Skills is updated
- * at once, and the next round that uses the Skill reads it. Trying the form against a known answer, comparing it with the
- * Skill in effect and 「告诉助理怎么改」 are previews before saving: they store nothing. Known answers are kept with a saved Skill; a
- * copy of another Skill remembers where it came from.
- */
-
-export { skillPlaceholders } from "./skill-placeholders.js";
-
 /** One installed Skill a copy comes from: enough to find it again. */
 export interface SkillSourceRef {
   install_id: string;
@@ -686,5 +718,3 @@ export const skillWorkshopActions = {
     input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillSelection }, ["scope"])),
     output_schema: object({ fields: object(editingFields, [...authoredRequired]), source: sourceRef, replacements }) } } as ActionDefinition<SkillSourceReadRequest, SkillSourceFields>,
 };
-
-export { parseSkillRefs } from "./skill-ref-schema.js";

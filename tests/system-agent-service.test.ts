@@ -13,7 +13,7 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { acquirePrologueStorageOwner } from "../horizontal/agent-host/dist/adapters/prologue-storage-owner.js";
+import { acquirePrologueStorageOwner } from "../horizontal/agent-host/dist/adapters/prologue-common.js";
 import { runtimeBusinessEntries } from "./fixtures/home-storage-files.js";
 
 const catalog = withMolisWorkProjectCatalog;

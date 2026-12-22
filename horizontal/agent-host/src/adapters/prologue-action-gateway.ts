@@ -1,4 +1,5 @@
-import { feedbackFor, isDelegationRefusal, type GatewayFeedback } from "../gateway-feedback.js";
+import { actionRefOf } from "./prologue-common.js";
+import { feedbackFor, isDelegationRefusal, type GatewayFeedback } from "../gateway-prompts.js";
 import { GATEWAY_TOOLS, DELEGATION_TOOLS, DELIVERY_TOOLS, MEMORY_TOOLS, GATEWAY_GUIDES } from "../gateway-prompts.js";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -10,19 +11,15 @@ import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ToolRunner } from "@prologue/sdk";
 import type { RoundTool } from "./prologue-action-tools.js";
 import { ACTION_ERROR_TEXT_KEYS, actionReasonForModel, actionSchemaForModel, actionViewFor, isIrreversible, ActionError, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { agentErrors } from "../errors.js";
 import type { AgentActionClient, AgentDelegatedWork, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ToolFailureRecords } from "./prologue-stream.js";
+import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { actionClientFailure, modelActionFailure, runActionTool, toolFeedback, unavailableAction, UnknownSkillHandle, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
-import { accountPostQuery, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
-import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
-import { type CapabilityArgs, gatewayInput, parseCapability, capabilityInput } from "./prologue-gateway-input.js";
+import { actionClientFailure, assertPinnedMaterialResult, modelActionFailure, resolveSkillHandleInput, runActionTool, toolFeedback, unavailableAction, UnknownSkillHandle, withPinnedKnowledgeRevision, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
+import { accountPostQuery, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-action-invocation.js";
+import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";
+import { type CapabilityArgs, gatewayInput, parseCapability, capabilityInput } from "./prologue-action-invocation.js";
 import { offerWords } from "./prologue-gateway-review.js";
 
 /** A child of a gateway round gets the ordinary capability tools under its own execution, never Work/delegation/memory closures. */
@@ -250,7 +247,7 @@ function notOfferedReason(feedback: GatewayFeedback, views: readonly ActionView[
 function fitsContract(client: AgentActionClient, view: ActionView, args: CapabilityArgs): () => Promise<boolean> {
   return async () => {
     if (!client.check) return false;
-    try { await client.check({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, args)); return true; }
+    try { await client.check(actionRefOf(view), gatewayInput(view, args)); return true; }
     catch { return false; }
   };
 }
@@ -315,7 +312,7 @@ function guardGatewayTool(run: GatewayToolRun, feedback: GatewayFeedback, runSig
 async function invokeGatewayAction(feedback: GatewayFeedback, client: AgentActionClient, args: CapabilityArgs, view: ActionView, execution: ActionToolExecution,
   review?: ReturnType<PrologueActionReviews["forCall"]>, pinnedRevisions?: ReadonlyMap<string, string>, results?: RoundReadResults): Promise<string> {
   try {
-    const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    const reference = actionRefOf(view);
     const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions, feedback);
     const { value: result, assertReadCurrent } = await execution.invoke(client, view, input, review);
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions, feedback);
@@ -332,99 +329,6 @@ async function invokeGatewayAction(feedback: GatewayFeedback, client: AgentActio
  * uninstalled or changed since the round began is refused, and one installed since is found. Reads run at once;
  * changes pass the Host's current permissions and any required review of their exact arguments.
  */
-export function withPinnedKnowledgeRevision(
-  reference: ExactActionReference,
-  input: unknown,
-  pinned: ReadonlyMap<string, string> | undefined,
-  feedback: GatewayFeedback = feedbackFor(),
-): unknown {
-  if (!pinned?.size || !input || typeof input !== "object" || Array.isArray(input)) return input;
-  const record = input as Record<string, unknown>;
-  if (reference.capability_id === materialsActions.read.capability_id) {
-    const rawRef = record.ref;
-    if (!rawRef || typeof rawRef !== "object" || Array.isArray(rawRef)) return input;
-    const refRec = rawRef as { subject?: unknown; pin?: unknown };
-    const sub = refRec.subject as { kind?: unknown; id?: unknown } | undefined;
-    if (!sub || typeof sub.kind !== "string" || typeof sub.id !== "string") return input;
-    const expected = pinned.get(`subject:${sub.kind}\u0000${sub.id}`);
-    if (expected === undefined) return input;
-    const pin = refRec.pin as { mode?: unknown; read_revision?: unknown } | undefined;
-    if (pin && typeof pin === "object" && pin.mode === "current") {
-      if (pin.read_revision !== undefined && pin.read_revision !== expected) {
-        throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("readRevision"), { key: "common.error.conflict" }));
-      }
-      return { ...record, ref: { ...rawRef, pin: { ...pin, read_revision: expected } } };
-    }
-    return input;
-  }
-  if (reference.provider_id !== KNOWLEDGE_PROVIDER_ID || reference.capability_id !== knowledgeActions.read.capability_id) return input;
-  const rawSubject = record.subject;
-  let expected: string | undefined;
-  if (typeof rawSubject === "string") {
-    expected = pinned.get(`ref:${rawSubject.trim().toLowerCase()}`);
-  } else if (rawSubject && typeof rawSubject === "object" && !Array.isArray(rawSubject)) {
-    const candidate = rawSubject as { kind?: unknown; id?: unknown };
-    if (typeof candidate.kind === "string" && typeof candidate.id === "string") {
-      expected = pinned.get(`subject:${candidate.kind}\u0000${candidate.id}`);
-    }
-  }
-  if (expected === undefined) return input;
-  if (record.expected_revision !== undefined && record.expected_revision !== expected) {
-    throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("expectedRevision"), { key: "common.error.conflict" }));
-  }
-  return { ...record, expected_revision: expected };
-}
-
-export function assertPinnedMaterialResult(
-  reference: ExactActionReference,
-  input: unknown,
-  result: unknown,
-  pinned: ReadonlyMap<string, string> | undefined,
-  feedback: GatewayFeedback = feedbackFor(),
-): void {
-  if (!pinned?.size || reference.capability_id !== materialsActions.read.capability_id) return;
-  if (!input || typeof input !== "object" || Array.isArray(input)) return;
-  const sub = ((input as { ref?: { subject?: { kind?: unknown; id?: unknown } } }).ref?.subject);
-  if (!sub || typeof sub.kind !== "string" || typeof sub.id !== "string") return;
-  const expected = pinned.get(`subject:${sub.kind}\u0000${sub.id}`);
-  if (expected === undefined || !result || typeof result !== "object") return;
-  const out = result as { state?: unknown; read_revision?: unknown };
-  if (out.state === "changed" || (typeof out.read_revision === "string" && out.read_revision !== expected)) {
-    throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("mixedRevision"), { key: "common.error.conflict" }));
-  }
-}
-
-/**
- * Translate per-round compact skill handles (`s1`..`sN`) into their frozen `SkillSelection`s
- * ONLY at the Host/Gateway boundary for `system.skills` reads (`skills.body.read` and `skills.resource.read`).
- * Full `SkillSelection` objects pass through unchanged; unknown string handles are rejected immediately
- * so the closed `SkillSelection` contract schema is never weakened and unlisted/manual skills can never be guessed.
- */
-export function resolveSkillHandleInput(
-  reference: ExactActionReference,
-  input: unknown,
-  handles: ReadonlyMap<string, SkillSelection> | undefined,
-): unknown {
-  if (!handles?.size || reference.provider_id !== SKILLS_PROVIDER_ID || !input || typeof input !== "object" || Array.isArray(input)) return input;
-  const record = input as Record<string, unknown>;
-  const resolveOne = (value: unknown): unknown => {
-    if (typeof value !== "string") return value;
-    const found = handles.get(value);
-    if (!found) {
-      throw new UnknownSkillHandle();
-    }
-    return structuredClone(found);
-  };
-  if (reference.capability_id === skillCatalogActions.readBodies.capability_id
-    && Array.isArray(record.refs)) {
-    return { ...record, refs: record.refs.map(resolveOne) };
-  }
-  if (reference.capability_id === skillCatalogActions.readResource.capability_id
-    && typeof record.ref === "string") {
-    return { ...record, ref: resolveOne(record.ref) };
-  }
-  return input;
-}
 
 /**
  * Wrap an `AgentActionClient` with round-scoped skill handle translation on `check` and `invoke` ONLY
@@ -572,7 +476,7 @@ export function prologueActionGateway(
       }
       try {
         const offer = { ...offerWords(args, feedback),
-          reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) };
+          reference: actionRefOf(view), input: gatewayInput(view, parsed) };
         const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => gateway.client.offer!(offer, signal))
           .catch(error => { throw actionClientFailure(view, error); });
         return JSON.stringify({ offered: recorded.offer_id, note: feedback("offered") });
@@ -698,7 +602,7 @@ function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: G
 }
 
 /** Fixed-action parents get only the factual branch of the same delegation tool. */
-export function childAnswerTool(inform: NonNullable<import("./prologue-ports.js").PrologueStartInput["informChild"]>,
+export function childAnswerTool(inform: NonNullable<import("./prologue-node-kit.js").PrologueStartInput["informChild"]>,
   session: string, timeoutMs: number, feedback: GatewayFeedback, signal: AbortSignal, reviews: PrologueActionReviews,
   refused: GatewayRefusalRecorder): import("./prologue-round-extension.js").RoundExtensionToolAugmentation {
   const name = DELEGATION_TOOLS.follow;
@@ -772,7 +676,7 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
 }
 
 /** A gateway refusal: its code as a field, the fields a refused input broke, and the words the model reads (code first). */
-export interface GatewayRefusal { code: string; why: string; fields?: AgentToolActivity["error_fields"] }
+interface GatewayRefusal { code: string; why: string; fields?: AgentToolActivity["error_fields"] }
 const refusal = (code: string, message: string): GatewayRefusal => ({ code, why: modelActionFailure({ code, message }) });
 
 /**
@@ -810,7 +714,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   const sent = capabilityInput(view, parsed.input);
   try {
     if (isGatewayChange(toolName) && review) await review.calls.prepare(review.origin, toolName, input, view, gatewayInput(view, parsed), gateway.client, toolName === GATEWAY_TOOLS.direct);
-    else await gateway.client.check?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, parsed));
+    else await gateway.client.check?.(actionRefOf(view), gatewayInput(view, parsed));
   }
   catch (cause) {
     if (cause instanceof ActionError && cause.code === "actions.gateway_mismatch" && accountPostQuery(view))

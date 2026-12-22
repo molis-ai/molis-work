@@ -209,13 +209,14 @@
       status.setAttribute("aria-label", name);
       status.innerHTML = I(question || pending ? "clip" : "clock");
     }
-    if (cur() !== "capFolder" || S.rec || S.tag !== null || S.att.length) return;
+    if (cur() !== "capFolder" || voiceBusy() || S.tag !== null || S.att.length) return;
     const head = $("#ch");
     head.innerHTML = folderHeader();
     head.hidden = !head.innerHTML;
     grow();
   };
   send = function (text) {
+    if (voiceBusy()) return;
     if (cur() !== "capFolder") return originalSend(text);
     const value = (text ?? $("#say").value).trim();
     if (!value) return;

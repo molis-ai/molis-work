@@ -1,11 +1,11 @@
 import type { TodoMaterialInput } from "./action-schema.js";
-import type { TodoOrganizeReply } from "./model-replies.js";
+import type { TodoOrganizeReply } from "./date-reading.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { fencedMaterialText, planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { type TodoCandidate, type TodoItem, type TodoMaterialFailure } from "./contract.js";
-import { isTodoDate, isTodoTime, localDate } from "./dates.js";
+import { isTodoDate, isTodoTime, localDate } from "./action-schema.js";
 import { resolveTodoDate, todoDateExpression, wallClock, writtenStamps, type TodoDateExpression } from "./date-reading.js";
 
 /**

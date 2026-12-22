@@ -1,5 +1,5 @@
 import { DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
-import { commandCaches } from "./command-caches.js";
+import { commandCaches } from "./prologue-write-checks.js";
 import { resolveModelHostname } from "./node-model-dns.js";
 
 /**

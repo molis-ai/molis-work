@@ -1,24 +1,21 @@
-import { NO_FAVICON_LINK, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { NO_FAVICON_LINK, activeUiIntlLocale, activeUiLocale, escapeHtml as esc, safeJsonScriptLiteral as scriptJson, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn } from "./pagination.js";
 import { questionContent, type FormRecord, type FormSubmissionRecord } from "./contract.js";
 
-function localized(key: string, fallback: string): string {
-  return tryUiText(key) ?? fallback;
-}
-
-/** One of the fill page's words in the exporter's language; where no language is in scope, the key itself, which names it in every language. */
-const pageWord = (key: string): string => tryUiText(key) ?? key;
+/** One word in the exporter's language, falling back to `fallback` (or the key itself, which names it in every language). */
+const localized = (key: string, fallback = key): string => tryUiText(key) ?? fallback;
 
 /** What an exported fill page writes and `form.answers.import` reads back. */
 export const FORM_ANSWER_FORMAT = "molis.form.answer.v1";
 
-/** JSON that can sit inside a <script> element without ending it. */
-const scriptJson = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
-
 function resolveFillHtmlLang(locale?: string): string {
   const explicit = locale?.trim();
-  if (explicit) return explicit;
-  return activeUiIntlLocale() ?? activeUiLocale() ?? "";
+  return explicit || activeUiIntlLocale() || activeUiLocale() || "";
+}
+
+function exportFilename(title: string, suffixKey: string, fallbackSuffix: string): string {
+  const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_").trim() || localized("form.page.title", "问卷");
+  return [...base].slice(0, 80).join("") + localized(suffixKey, fallbackSuffix);
 }
 
 /**
@@ -27,14 +24,14 @@ function resolveFillHtmlLang(locale?: string): string {
  * (specs/archive/work-placement §6: forms are shared without a hosted collector).
  */
 export function formFillPageHtml(form: FormRecord, locale?: string): string {
-  const displayTitle = form.title || pageWord("form.untitled");
+  const displayTitle = form.title || localized("form.untitled");
   const data = { format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, title: displayTitle, description: form.description, questions: form.questions.map(questionContent) };
   const initialLang = resolveFillHtmlLang(locale);
   // The page speaks the language of the person who exports it, in Form's own words; the page's script reads the same words.
   const words = {
-    title: pageWord("form.page.title"), untitled: pageWord("form.fillpage.untitled"), required: pageWord("form.fillpage.required"), missing: data.questions.map(({ title }) => tryUiText("form.fill.missing-required-title", { title }) ?? title),
-    file: pageWord("form.fillpage.file"), go: pageWord("form.fillpage.go"), h: pageWord("form.fillpage.hint"), okt: pageWord("form.fillpage.ok-title"),
-    okd: pageWord("form.fillpage.ok-text"), again: pageWord("form.fillpage.again"), foot: pageWord("form.fillpage.foot"),
+    title: localized("form.page.title"), untitled: localized("form.fillpage.untitled"), required: localized("form.fillpage.required"), missing: data.questions.map(({ title }) => tryUiText("form.fill.missing-required-title", { title }) ?? title),
+    file: localized("form.fillpage.file"), go: localized("form.fillpage.go"), h: localized("form.fillpage.hint"), okt: localized("form.fillpage.ok-title"),
+    okd: localized("form.fillpage.ok-text"), again: localized("form.fillpage.again"), foot: localized("form.fillpage.foot"),
   };
   return `<!doctype html>
 <html${initialLang ? ` lang="${esc(initialLang)}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -114,10 +111,8 @@ h1{font-size:22px;margin:0 0 6px}.lede,.hint{color:var(--muted);margin:0 0 18px}
 </script></body></html>`;
 }
 
-export function formFillPageFilename(title: string): string {
-  const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_").trim() || localized("form.page.title", "问卷");
-  return [...base].slice(0, 80).join("") + localized("form.export.fill-suffix", " · 填写页.html");
-}
+export const formFillPageFilename = (title: string): string =>
+  exportFilename(title, "form.export.fill-suffix", " · 填写页.html");
 
 /** Keep column identity and answers independent of the spreadsheet's presentation and safety rules. */
 export function formResultsTable(form: FormRecord, submissions: readonly FormSubmissionRecord[]) {
@@ -152,7 +147,5 @@ export function formResultsCsv(form: FormRecord, submissions: readonly FormSubmi
   return "\ufeff" + [header, ...rows].map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
 }
 
-export function formResultsCsvFilename(title: string): string {
-  const base = title.replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_").trim() || localized("form.page.title", "问卷");
-  return [...base].slice(0, 80).join("") + localized("form.export.csv-suffix", " · 答卷.csv");
-}
+export const formResultsCsvFilename = (title: string): string =>
+  exportFilename(title, "form.export.csv-suffix", " · 答卷.csv");

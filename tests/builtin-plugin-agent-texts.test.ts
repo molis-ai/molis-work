@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
 import { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_PACKAGES, preinstalledRelease } from "../apps/local-host/dist/preinstalled-packages.js";
-import { packageAgentBodies } from "../apps/local-host/dist/installed-agent-bodies.js";
+import { packageAgentBodies } from "../apps/local-host/dist/installed-code-definition.js";
 import { installedPackage, PluginPackageStore } from "../apps/local-host/dist/plugin-package-store.js";
 import { exportablePackage } from "../apps/local-host/dist/installed-release.js";
 import { mkdtempSync, rmSync } from "node:fs";

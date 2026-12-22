@@ -14,10 +14,10 @@ The public entry is [src/index.ts](src/index.ts). Production callers use the pac
 
 | File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | `SearchService` keeps the instance state, the lifecycle and authorized queries; functions in the same file do index sync, body reads, and source and status projection |
+| [src/index.ts](src/index.ts) | `SearchService` instance state, lifecycle, authorized queries, and object references (`findReferenceCandidates`, `readReferences`, `confirmReferences`) |
+| [src/search-sync.ts](src/search-sync.ts) | Index sync, body hydration, opening hits, catalog fences, and source/status projection |
 | [src/text-index-store.ts](src/text-index-store.ts) | The local full-text index of system search (write, query, rebuild) |
-| [src/overview-index.ts](src/overview-index.ts) | The overview index (`overview_libraries`, `overview_rows`) |
-| [src/references.ts](src/references.ts) | Objects that can be referenced: `findReferenceCandidates` (the `search.references` action; it looks by kind in the caller's projects and re-reads each one from the object's owner) and `confirmReferences` (before a reply that carries references is handed to the run, the Host re-reads each one; security invariant S-26). The context bar's landing spot also takes its candidates through this pair |
+| [src/overview.ts](src/overview.ts) | `OverviewService`, reader rules, and the overview index storage (`overview_libraries`, `overview_rows`) |
 
 The contracts are in `@molis-ai/molis-work-contracts/services/search` (the consumer contract and the index port) and `@molis-ai/molis-work-contracts/platform/actions` (the search source protocol that plugins implement). Index persistence is implemented by this package's `openTextSearchIndex` ([src/text-index-store.ts](src/text-index-store.ts)); splitting and opening the database use the public part of `@molis-ai/molis-work-storage`; the Host assembles it in [apps/local-host/src/search-actions.ts](../../apps/local-host/src/search-actions.ts).
 

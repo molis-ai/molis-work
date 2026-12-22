@@ -1,30 +1,25 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import type { ReviewDecision } from "./assistant-action-schema.js";
-import { assistantWords, savedFailure } from "./assistant-saved-text.js";
+import { type ReviewDecision, ownerOf, afterParkedAnswer, roundAfterParkedAnswer, workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
+import { assistantWords, savedFailure, assistantErrors } from "./assistant-errors.js";
 import { isDeepStrictEqual } from "node:util";
-import { type AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { recordAssistantResultCard } from "./assistant-result-card.js";
+import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
-import { assistantErrors } from "./assistant-errors.js";
 import { randomUUID } from "node:crypto";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
-import { ownerOf } from "./assistant-round-start.js";
-import { afterParkedAnswer, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
-import { workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
 import { activityLocale, activityTitles, titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
-import type { AssistantStepGate } from "./assistant-step-gate.js";
-import { isAccountQuestionId } from "../agent-definitions/skill-connector-categories.js";
+import type { AssistantStepGate } from "./assistant-continuations.js";
+import { isAccountQuestionId } from "../agent-definitions/skill-catalog.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 // An SDK run's roots are frozen. Never interrupt a new question, a review, or a person's stop to attach a folder.
@@ -48,6 +43,7 @@ async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRu
 }
 
 export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow">; stepGate?: Pick<AssistantStepGate, "answer"> };
+
 export interface AssistantAnswerExecution {
   beforeEffect(): Promise<void>; assertCurrent(): void; handed(): void; accepted(): void;
 }
@@ -333,4 +329,16 @@ export class AssistantOutcomes {
     this.#undoing.set(undoId, running);
     try { return await running; } finally { this.#undoing.delete(undoId); }
   }
+}
+
+/** A directly executed command's declared entry stays usable even when the model omits it from its answer. */
+export function recordAssistantResultCard(store: Pick<AssistantStore, "addCard" | "rounds">, work: StoredWork, view: ActionView, output: unknown, now: Date): void {
+  const presentation = presentActionResult(view.action.result_view, output, workPartition(work));
+  if (view.operation !== "command" || !presentation?.link) return;
+  const at = now.toISOString();
+  store.addCard({ card_id: `card-${randomUUID()}`, work_id: work.work_id, run_id: store.rounds(work.work_id).at(-1)?.run_id ?? null,
+    revision: 1, status: "done", title: view.action.title, summary: presentation.summary, provider: view.provider.title,
+    capability_title: view.action.title, effect: view.action.effect,
+    reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id },
+    input: {}, input_schema: {}, editable: [], missing: [], outcome: presentation.summary_text ?? { literal: presentation.summary }, presentation, created_at: at, updated_at: at });
 }

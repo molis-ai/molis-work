@@ -1,58 +1,34 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError, type ActionDefinition, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SecretDecision } from "./context-onboarding-action-schema.js";
-import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import type { Readable } from "node:stream";
-import { fencedMaterials, type OwnedPrompt, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { ONBOARDING_NOTES, ONBOARDING_PROPOSAL } from "./agent-definitions/system-prompts.js";
 import { createHash, randomUUID } from "node:crypto";
-import {
-  presentContextJourney,
-  withContextJourneys,
-  type CallTiming,
-  type ContextJourney,
-  type ContextReference,
-} from "./context-onboarding-store.js";
-import { codeRoot, contextFilePath, contextSources, type readContextSource } from "./context-onboarding-sources.js";
-import {
-  classifyContextModelFailure,
-  commitHeldSecretDecision,
-  computeScopeDelta,
-  deduplicateSelectedReferences,
-  mergeSourceIncrementally,
-  prepareHeldSecretDecision,
-  readScopePathTags,
-  stageHeldSecretDecision,
-} from "./context-onboarding-delta.js";
-import { draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts } from "./context-onboarding-adopt.js";
-import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
-import {
-  diskFull,
-  isStagedDigest,
-  readStagedNote,
-  readStagedText,
-  removeJourneyStaging,
-  stageContextUpload,
-  stageNote,
-  stagedJourneyIds,
-} from "./context-onboarding-staging.js";
-import type { PeriodicTasks } from "./periodic-tasks.js";
-import { onboardingTextModel, type OnboardingModelAnswer, type TextModelPort } from "./configured-text-port.js";
-import { sessionReadRefusal } from "./context-onboarding-sessions.js";
-import { bindSessionSelection, readContextMaterials, verifySessionReview, type SessionReadGuard } from "./context-onboarding-read.js";
-import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
-import { partTitle, textParts } from "./context-onboarding-parts.js";
+import type { Readable } from "node:stream";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
+import { fencedMaterials, type OwnedPrompt, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { assertOnboardingWritable, completeMolisWorkOnboarding } from "./onboarding.js";
-import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
-import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostLog } from "@molis-ai/molis-work-host-base";
-import { contextFailure, contextOnboardingErrors } from "./context-onboarding-errors.js";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
-import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding-takers.js";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
+import { ONBOARDING_NOTES, ONBOARDING_PROPOSAL } from "./agent-definitions/system-prompts.js";
+import { onboardingTextModel, type OnboardingModelAnswer, type TextModelPort } from "./configured-text-port.js";
+import {
+  contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, readStagedNote, readStagedText,
+  removeJourneyStaging, secretDecision, stageContextUpload, stageNote, stagedJourneyIds, timedCall, withContextJourneys,
+  type ContextJourney, type ContextReference, type SecretDecision,
+} from "./context-onboarding-store.js";
+import { codeRoot, contextFilePath, contextSources, sessionReadRefusal, type readContextSource } from "./context-onboarding-sources.js";
+import {
+  classifyContextModelFailure, commitHeldSecretDecision, computeScopeDelta, deduplicateSelectedReferences,
+  mergeSourceIncrementally, prepareHeldSecretDecision, readScopePathTags, stageHeldSecretDecision,
+} from "./context-onboarding-documents.js";
+import {
+  bindSessionSelection, draftFromMaterials, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts, readContextMaterials, verifySessionReview,
+  type SessionReadGuard,
+} from "./context-onboarding-adopt.js";
+import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
+import { assertOnboardingWritable, completeMolisWorkOnboarding, type OnboardingMaterialKind, type OnboardingTaker } from "./onboarding.js";
+import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
+import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
+import type { PeriodicTasks } from "./periodic-tasks.js";
+import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 export interface ContextOnboardingPorts {
   withCatalog: LocalWebCatalogRunner;
@@ -385,7 +361,7 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
     if (!ai.completeText) { journey.needs_model = true; throw new ActionError("actions.model_required", "No text model for onboarding", { text_key: "common.error.model-required" }); }
     reachedModel = true;
     // Drafts come from the same materials, beside the overview; a failure there never stops the overview.
-    const drafts = journey.session_keys ? undefined : draftFromMaterials(home, journey, unique, signal, ports, save, sessionGuard);
+    const drafts = journey.session_keys ? undefined : draftFromMaterials(home, journey, unique, signal, ports, chosenTaker(ports, "drafts", journey.drafts_taker), save, STALE_EPOCH, sessionGuard);
     const { answer, truncated } = await summarizeContext(home, unique, ai, journey, signal, save, sessionGuard).finally(() => drafts);
     const review = journey.session_keys ? await sessionReview(home, journey.id, unique, answer, truncated) : undefined;
     await sessionGuard?.check();
@@ -455,13 +431,6 @@ const BATCH_LIMIT = 80_000;
 /** A round's notes are about a tenth of its input until measured. */
 const NOTE_SHRINK = 0.1;
 
-/** A model call, its time added to the phase's: the page divides the rest by the calls done to say how long it may take. */
-async function timedCall<T>(timing: CallTiming, call: () => Promise<T>): Promise<T> {
-  const started = Date.now();
-  const result = await call();
-  timing.ms += Date.now() - started; timing.calls++;
-  return result;
-}
 /** Calls still to come: the rest of this round, the rounds its notes will make (each about `shrink` of the one before), the final one. */
 function summaryCallsLeft(total: number, completed: number, shrink: number): number {
   let left = total - completed + 1;
@@ -592,88 +561,6 @@ export function chosenTaker<K extends OnboardingMaterialKind>(ports: Pick<Contex
   return takers.length === 1 ? takers[0] : takers.find(one => one.plugin_id === chosen);
 }
 
-/**
- * Every material for the drafts taker, which takes 50 materials a call and reads ONBOARDING_DRAFT_PART_CHARS characters of each:
- * long ones in parts of that size, so all of the text is read, 50 a batch.
- */
-async function* draftBatches(home: string, id: string, references: ContextReference[]): AsyncGenerator<{ title: string; text: string }[]> {
-  const batchSize = 50;
-  let batch: { title: string; text: string }[] = [];
-  for (const ref of references) {
-    const parts = textParts(await readStagedText(home, id, ref.text), ONBOARDING_DRAFT_PART_CHARS, "characters");
-    for (const [index, text] of parts.entries()) {
-      if (!text.trim()) continue;
-      batch.push({ title: partTitle(ref.title, index + 1, parts.length, 200), text });
-      if (batch.length === batchSize) { yield batch; batch = []; }
-    }
-  }
-  if (batch.length) yield batch;
-}
-/**
- * Drafts from every material, beside the overview (user 2026-10-22: no 50-material cap), by the `drafts` taker: one call per batch,
- * each kept as it lands (the platform-shaped batch, as the page shows it), so a retry goes on after the last one; the batches' drafts are
- * one list to confirm. A failure never stops the overview; with no plugin that drafts, the round goes on without drafts.
- */
-async function draftFromMaterials(
-  home: string,
-  journey: ContextJourney,
-  references: ContextReference[],
-  signal: AbortSignal,
-  ports: ContextOnboardingPorts,
-  save: () => unknown,
-  sessionGuard?: SessionReadGuard,
-): Promise<void> {
-  if (!ports.take) return;
-  // Batches belong to the materials they came from; after the person chose again, the drafts start over.
-  const bKey = createHash("sha256").update(JSON.stringify(references.map(r => [r.source_id, r.version]))).digest("hex").slice(0, 16);
-  // Drafts are made by a taker the drafting partition has (batch 108): the platform adds no plugin there on its own (V6), so a personal
-  // space without Todo drafts nothing.
-  const chosen = chosenTaker(ports, "drafts", journey.drafts_taker);
-  const present = chosen && await ports.withCatalog({ homeDirectory: home }, catalog => catalog.listProjectPlugins(draftPartition(journey)).some(id => id === chosen.plugin_id));
-  const taker = present ? chosen : undefined;
-  if (journey.drafts?.key === bKey && journey.drafts.status === "ready" && journey.drafts.plugin_id === (taker?.plugin_id ?? null)) return;
-  let total = 0;
-  for await (const _ of draftBatches(home, journey.id, references)) total++;
-  const same = journey.drafts?.key === bKey && journey.drafts.plugin_id === taker?.plugin_id;
-  if (!taker) { journey.drafts = { plugin_id: null, surface: null, status: "none", key: bKey, batches: [], total, error: null, timing: { ms: 0, calls: 0 } }; save(); return; }
-  const drafts: NonNullable<ContextJourney["drafts"]> = journey.drafts = { plugin_id: taker.plugin_id, surface: taker.surface, status: "pending", key: bKey,
-    batches: same ? journey.drafts!.batches : [], total, error: null, timing: same ? journey.drafts!.timing : { ms: 0, calls: 0 } }; save();
-  try {
-    const completed = drafts.batches.length;
-    if (total > completed) {
-      let index = 0;
-      for await (const materials of draftBatches(home, journey.id, references)) {
-        signal.throwIfAborted();
-        if (++index <= completed) continue;
-        // Caller cancellation ends drafting; no arbitrary wall-clock cap kills a healthy batch (Decision 70, D-30).
-        const client = await ports.take(home, draftPartition(journey), taker.take, signal);
-        // The journey id and the batch number make a retried pass return the same drafts instead of drafting twice.
-        const { batch } = await timedCall(drafts.timing, () => client.invoke(
-          taker.take,
-          { origin: "onboarding",
-            title: total > 1 ? uiText.text("workbench.context-onboarding-service.todos-found-while-getting-started-batch-k-n", { k: index, n: total }) : uiText.text("workbench.context-onboarding-service.todos-found-while-getting-started"),
-            request_id: `onboarding:${journey.id}:${bKey}:${index}`, materials },
-          sessionGuard ? { beforeEffect: sessionGuard.check } : undefined,
-        ));
-        await sessionGuard?.check();
-        const live = existingPartitionPluginHost(home)?.platform(taker.plugin_id, draftPartition(journey))?.installRecords.list()
-          .find(item => item.plugin_id === taker.plugin_id && item.state !== "uninstalled");
-        if (live) {
-          drafts.install_id = live.install_id;
-          drafts.installation_generation = live.installation_generation;
-          drafts.manifest_digest = live.manifest_digest;
-        }
-        drafts.batches.push({ batch_id: batch.batch_id, snapshot: batch }); save();
-      }
-    }
-    drafts.status = "ready";
-  } catch (error) {
-    if (error === STALE_EPOCH || signal.aborted) return;
-    drafts.status = "failed"; drafts.failure = contextFailure(error);
-  }
-  save();
-}
-
 export async function adoptContextJourney(home: string, id: string, input: Record<string, unknown>, ports: ContextOnboardingPorts): Promise<ContextJourney> {
   if (running.has(key(home, id))) { await running.get(key(home, id)); return readContextJourney(home, id); }
   const journey = loadContextJourney(home, id);
@@ -796,3 +683,85 @@ export function updateContextDraft(home: string, id: string, input: Record<strin
   else { journey.summary.title = input.title; journey.summary.body = input.body; }
   return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
 }
+
+/** What the onboarding page's route hands its actions for one request: the Home, the journey's ports and, for a file, the request body itself. */
+export interface ContextOnboardingEntry {
+  readonly home: string;
+  readonly ports: ContextOnboardingPorts;
+  /** One chosen file streams from the request into staging as before (no size limit, user 2026-10-22); never an action input. */
+  readonly body?: Readable;
+}
+
+export const contextOnboardingDoor = webEntryDoor<ContextOnboardingEntry>("onboarding:context");
+
+const journeySchema = { type: "string", minLength: 1, maxLength: 200, pattern: "^[a-z0-9-]+$" } as const;
+// A body's fields and the messages about them stay the journey's own checks (selectContextSources, updateContextDraft, adoptContextJourney).
+const bodySchema = { type: "object", additionalProperties: true } as const;
+const actionScope = "home";
+
+/** The call a handler runs for is still the one it began with; asked after a wait, right before a write. */
+const assertCallerCurrent = (caller: ActionExecutionContext) => {
+  if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "Onboarding request cancelled", { text_key: "common.error.cancelled" });
+  requireSynchronous(caller.assert_authority_current?.());
+};
+
+export const contextOnboardingActions = {
+  create: contextOnboardingDoor.define({ capability_id: "onboarding.context.create", scope: actionScope, effect: "local_write",
+    title: "开始一轮整理", description: "首次引导：建一轮整理旅程，之后选来源；带上已有项目时，这一轮给那个项目补材料（如外部会话）。",
+    input_schema: { type: "object", properties: { id: { type: "string", maxLength: 200 }, project_id: { type: "string", minLength: 1, maxLength: 200 } } } },
+  async (entry, input, caller) => {
+    // The project is one the person has: read from the catalog, never made here (batch 35 item 1).
+    if (input.project_id) await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
+    assertCallerCurrent(caller);
+    return presentContextJourney(withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id)));
+  }),
+  stageFile: contextOnboardingDoor.define({ capability_id: "onboarding.context.stage_file", scope: actionScope, effect: "local_write",
+    title: "暂存一份原文件", description: "首次引导：把本人选的一份文件按内容摘要存进这一轮的暂存，供选择引用。",
+    input_schema: { type: "object", properties: { journey: journeySchema, path: { type: ["string", "null"], maxLength: 4096 } }, required: ["journey", "path"] } },
+  async (entry, input, caller) => {
+    if (!entry.body) throw new ActionError("actions.input_invalid", "Upload request contains no file", { text_key: "workbench.context-onboarding.error.choose-files" });
+    return stageContextFile(entry.home, input.journey, input.path, entry.body, () => assertCallerCurrent(caller));
+  }),
+  select: contextOnboardingDoor.define({ capability_id: "onboarding.context.select", scope: actionScope, effect: "local_write",
+    title: "保存整理来源", description: "首次引导：保存这一轮的来源范围与预览。",
+    input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
+  (entry, input, caller) => selectAuthorizedContextSources(entry.home, input.journey, { ...input.body }, entry.ports, caller.signal, () => assertCallerCurrent(caller))),
+  start: contextOnboardingDoor.define({ capability_id: "onboarding.context.start", scope: actionScope, effect: "local_write", metered: true,
+    title: "开始整理", description: "首次引导：进入读取阶段并在后台整理这一轮的来源。",
+    input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
+  // The round the start wrote, as it was then: the background job goes on with the same object (and may fail it at once), while the
+  // answer is read only after the action returns.
+  (entry, input) => structuredClone(startContextJourney(entry.home, input.journey, entry.ports))),
+  reopen: contextOnboardingDoor.define({ capability_id: "onboarding.context.reopen", scope: actionScope, effect: "local_write",
+    title: "回到选择来源", description: "首次引导：这一轮回到选择阶段。",
+    input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
+  (entry, input) => reopenContextJourney(entry.home, input.journey)),
+  draft: contextOnboardingDoor.define({ capability_id: "onboarding.context.draft", scope: actionScope, effect: "local_write",
+    title: "保存整理草稿", description: "首次引导：保存本人改过的摘要标题与正文。", draft: true,
+    input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
+  async (entry, input, caller) => {
+    const round = withContextJourneys(entry.home, store => store.get(input.journey));
+    if (round.session_keys) {
+      await verifySessionReview(entry.home, round, entry.ports, caller.signal, () => assertCallerCurrent(caller));
+      assertCallerCurrent(caller);
+      if (withContextJourneys(entry.home, store => store.get(input.journey)).epoch !== round.epoch) {
+        throw new ActionError("actions.conflict", "Session review superseded", { text_key: "workbench.sessions.organize-changed" });
+      }
+    }
+    return updateContextDraft(entry.home, input.journey, { ...input.body });
+  }),
+  adopt: contextOnboardingDoor.define({ capability_id: "onboarding.context.adopt", scope: actionScope, effect: "local_write",
+    title: "采用整理结果", description: "首次引导：固定确认的内容，建项目，把材料和摘要交给保存文档的插件、选中的草稿交给起草它们的插件，并存进成果库。",
+    input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
+  (entry, input) => adoptContextJourney(entry.home, input.journey, { ...input.body }, entry.ports)),
+  secret: contextOnboardingDoor.define({ capability_id: "onboarding.context.secret", scope: actionScope, effect: "local_write",
+    title: "决定疑似密钥材料的发送方式", description: "首次引导：对默认拦截的疑似密钥材料选择只发变量名、原样发送或不发。",
+    input_schema: { type: "object", properties: { journey: journeySchema, body: secretDecision }, required: ["journey", "body"] } },
+  async (entry, input, caller) => structuredClone(await decideContextSecret(entry.home, input.journey, input.body, entry.ports, {
+    signal: caller.signal,
+    beforeEffect: () => caller.beforeEffect(),
+    assertCurrent: () => assertCallerCurrent(caller),
+  }))),
+};
+
+export const contextOnboardingProvider = () => webEntryProvider("system.onboarding", "首次引导", Object.values(contextOnboardingActions), { owner: "workbench", key: "workbench.provider.onboarding" });

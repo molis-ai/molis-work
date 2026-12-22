@@ -2,7 +2,7 @@ import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-syste
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 
 // RAC-1869–1871 (决定 91): what a "put it in" control (data-context-intake) carries goes on whole, however long: the frame bridge
-// (browser/plugin-frame/intake.ts, bundled here from its source), and the context bus's intake handler and starters (the shipped
+// (browser/plugin-frame/pickers.ts, bundled here from its source), and the context bus's intake handler and starters (the shipped
 // CONTEXT_ACTIONS_FACTORY_SCRIPT on a small page port). Only the entry's id, an ASCII identifier, is bounded.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -29,7 +29,7 @@ const FIELDS = ["title", "text"] as const;
 
 // The frame bridge, bundled from its source: the shell's side of one frame. What the page posts goes through `pageIntake`; what it
 // dispatches on the surface is kept.
-const FRAME = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/intake.ts", import.meta.url))],
+const FRAME = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/pickers.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Intake", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
 interface Detail { intake_id: string; id: string; title: string; text: string }
 function frameBridge() {

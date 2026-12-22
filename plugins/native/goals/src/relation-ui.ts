@@ -1,8 +1,11 @@
+import { type GoalRelationRecord, goalRelationTypes } from "./contract/goals.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { goalRelationTypes, type GoalRelationRecord } from "./contract/goals.js";
-import { goalRelationLabel, relationWord } from "./relation-presentation.js";
-import { sortGoalTreeItems as sortGoals } from "./tree-order.js";
-import type { GoalsRelationItem, GoalsRelationView, GoalsRelationUiPrimitives } from "./relation-ui-model.js";
+import {
+  GOALS_RELATION_LABELS, goalRelationLabel, relationWord, sortGoalTreeItems as sortGoals,
+  type GoalsRelationItem, type GoalsRelationUiPrimitives, type GoalsRelationView,
+} from "./view-models.js";
+
+export { GOALS_RELATION_LABELS, goalRelationLabel, relationWord, type GoalsRelationItem, type GoalsRelationUiPrimitives, type GoalsRelationView };
 
 export function createRelationRenderer(primitives: GoalsRelationUiPrimitives) {
   const { escapeHtml, icon } = primitives;

@@ -1,6 +1,10 @@
 import { readFileSync } from "node:fs";
-import { WHO_STYLES } from "@molis-ai/molis-work-design-system";
-import { escapeHtml, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AgentReviewDocument, AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { resolveCatalogSay, type CatalogSay } from "@molis-ai/molis-work-design-board";
+import { SESSION_SOURCE_STYLES, WHO_STYLES, renderPermitRow, renderTranscript, type MwPermitNote, type MwTranscriptEntry, type MwTranscriptOptions } from "@molis-ai/molis-work-design-system";
+import { escapeHtml, icon, renderBadge, renderButton, renderComposer, renderStatusMark, renderSubtaskConversation, renderSwitch, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { AGENT_REVIEW_STYLES, assistantComposerLabels, renderAgentReviewSurface, subtaskConversationLabels } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { subtaskSpecimenView, subtaskStateLabel, type SubtaskSpecimenState } from "./subtask-specimen-view.js";
 
 /**
  * The component board's 协作零件 section: the parts the four Molis Work introduction demos (a bad review fixed the same day,
@@ -176,3 +180,190 @@ export const COLLAB_SECTION_STYLES = `#collab svg{width:14px;height:14px;flex:no
 /** The section's program and the palette switch's, written in `src/browser/board/collab-section.ts` and bundled into `dist/`
  * when the package builds. */
 export const COLLAB_SECTION_SCRIPT = readFileSync(new URL("./board-collab-section.js", import.meta.url), "utf8").trim();
+
+const DEMO_WORD = {
+  history: "workbench.subtask-conversation.demo-history",
+  "read-error": "workbench.subtask-conversation.demo-read-error",
+  reset: "workbench.subtask-conversation.demo-reset",
+} as const;
+
+export function renderSubtaskSpecimen(state: SubtaskSpecimenState): string {
+  const view = subtaskSpecimenView(state);
+  const input = renderComposer({ kind: "ai", labels: { ...assistantComposerLabels(t.text, true), input: t.text("workbench.subtask-conversation.input") }, add: false,
+    receiver: { label: t.text("workbench.subtask-conversation.writer"), icon: "user" }, ...(view.running ? { state: "running" as const } : {}),
+    ...(view.inputUnavailable ? { disabled: { caption: view.status.label, reason: view.inputUnavailable } } : {}) });
+  return renderSubtaskConversation({ view, labels: subtaskConversationLabels(), composerHtml: input }).replace('<section class=', `<section data-subtask-demo-state="${state}" class=`);
+}
+export function renderSubtaskConversationSection(): string {
+  const states: readonly SubtaskSpecimenState[] = ["running", "round-ended", "answer", "approval", "stopped", "failed", "interrupted", "unavailable"];
+  const tools = `<div class="mw-subtask-demo-tools">${(["history", "read-error", "reset"] as const).map(key => renderButton({ label: t.text(DEMO_WORD[key]), variant: "secondary", size: "sm", attrs: { "data-subtask-demo": key } })).join("")}</div>`;
+  const figures = states.map(state => `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(subtaskStateLabel(state))}</figcaption><div class="mw-subtask-specimen">${renderSubtaskSpecimen(state)}</div></figure>`).join("");
+  const unreadable = renderSubtaskSpecimen("running").replace('<div class="mw-subtask__feedback" data-subtask-feedback role="status"></div>',
+    `<div class="mw-subtask__feedback" data-subtask-feedback role="status">${escapeHtml(t.text("workbench.subtask-conversation.read-failed"))} ${renderButton({ label: t.text("workbench.subtask-conversation.retry"), variant: "link", attrs: { "data-subtask-retry": true } })}</div>`);
+  return `<section class="mw-catalog__section" id="subtask-conversation" data-primitive="subtask-conversation"><h2>${escapeHtml(t.text("workbench.subtask-conversation.title"))}</h2>`
+    + `<p class="mw-catalog__hint">${escapeHtml(t.text("workbench.subtask-conversation.specimen-note"))}</p><div class="mw-catalog__specimens mw-subtask-specimens">${figures}`
+    + `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(t.text("workbench.subtask-conversation.read-failed"))}</figcaption><div class="mw-subtask-specimen">${unreadable}</div></figure></div>${tools}</section>`;
+}
+export const SUBTASK_SPECIMEN_STYLES = `
+  .mw-subtask-specimens { grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); }
+  .mw-subtask-demo-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 16px; }
+  .mw-subtask-specimen { width: min(100%, 330px); height: 570px; min-width: 0; }
+`;
+
+/**
+ * The component board's 外部会话 section: the two parts the external-sessions designs added (docs/design/sessions-sources/README.md
+ * 「组件板新增」, batch 22), drawn from the design system (`renderPermitRow`, `renderTranscript`) in their normal and failing states.
+ * The projects, paths and the conversation are sample data, written through the board's words; nothing is read from a Home and
+ * no tool is called.
+ */
+
+function sessionFigure(caption: string, body: string): string {
+  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption>${body}</figure>`;
+}
+
+interface Row { readonly id: string; readonly name: string; readonly line: string; readonly on: boolean; readonly note?: MwPermitNote; readonly badges?: string; readonly current?: boolean }
+
+function permitRow(row: Row): string {
+  const described = `catalog-permit-${row.id}`;
+  const control = renderSwitch({ checked: row.on, attrs: { "aria-label": t.text("workbench.session-source-specimens.let-ai-read", { project: row.name }), "aria-describedby": described } });
+  return renderPermitRow({ project: { id: row.id, name: row.name }, badges: row.badges, description: row.line, descriptionId: described, control, note: row.note, current: row.current, attrs: { "aria-busy": row.note?.kind === "saving" ? "true" : undefined } });
+}
+
+const onNote = (): MwPermitNote => ({ kind: "on", status: t.text("workbench.session-source-specimens.on"), text: t.text("workbench.session-source-specimens.on-note") });
+const offNote = (): MwPermitNote => ({ kind: "off", status: t.text("workbench.session-source-specimens.off"), text: t.text("workbench.session-source-specimens.off-note") });
+
+function statesSpecimen(): string {
+  return `<div class="mw-permits">${[
+    permitRow({ id: "project-demo", name: t.text("workbench.session-source-specimens.project-demo"), line: t.text("workbench.session-source-specimens.line-filed", { dir: "~/code/molis-work", n: 12 }), on: true, note: { kind: "saving", label: t.text("workbench.session-source-specimens.saving") }, badges: renderBadge({ label: t.text("workbench.session-source-specimens.current") }), current: true }),
+    permitRow({ id: "project-growth", name: t.text("workbench.session-source-specimens.project-growth"), line: t.text("workbench.session-source-specimens.line-readable", { dir: "~/work/growth", n: 8 }), on: true, note: onNote() }),
+    permitRow({ id: "project-research", name: "Research", line: t.text("workbench.session-source-specimens.line-filed", { dir: "~/research", n: 5 }), on: false, note: offNote() }),
+    permitRow({ id: "project-brand", name: t.text("workbench.session-source-specimens.project-brand"), line: t.text("workbench.session-source-specimens.line-filed", { dir: "~/brand", n: 3 }), on: false, note: { kind: "failed", text: t.text("workbench.session-source-specimens.not-saved-still-off"), retry: t.text("workbench.session-source-specimens.retry") } }),
+  ].join("")}</div>`;
+}
+
+function edgesSpecimen(): string {
+  const team = renderPermitRow({
+    project: { id: "project-team", name: t.text("workbench.session-source-specimens.project-team") }, badges: renderBadge({ label: t.text("workbench.session-source-specimens.team") }), description: t.text("workbench.session-source-specimens.line-team", { dir: "~/team/site", n: 6 }), action: true,
+    control: renderStatusMark({ label: t.text("workbench.session-source-specimens.not-open-yet"), tone: "quiet", plain: true }) + renderButton({ label: t.text("workbench.session-source-specimens.view-sessions"), variant: "secondary", size: "sm" }),
+  });
+  const long = permitRow({ id: "project-long", name: t.text("workbench.session-source-specimens.project-long"), line: t.text("workbench.session-source-specimens.line-filed", { dir: "~/Documents/Clients/2026/Q4/very-long-folder-name-for-the-annual-review-and-planning", n: 214 }), on: false });
+  const empty = permitRow({ id: "project-empty", name: "Onboarding", line: t.text("workbench.session-source-specimens.line-none", { dir: "~/onboarding" }), on: false });
+  return `<div class="mw-permits">${team}${long}${empty}</div>`;
+}
+
+const people = (): Pick<MwTranscriptOptions, "you" | "tool" | "label"> => ({
+  label: t.text("workbench.session-source-specimens.conversation"),
+  you: { name: t.text("workbench.session-source-specimens.you"), mark: t.text("workbench.session-source-specimens.you-mark"), label: t.text("workbench.session-source-specimens.you-person") },
+  tool: { name: "Claude Code", mark: "C", label: t.text("workbench.session-source-specimens.tool-ai", { tool: "Claude Code" }) },
+});
+
+function conversation(): MwTranscriptEntry[] {
+  return [
+    { kind: "note", text: t.text("workbench.session-source-specimens.started", { when: t.text("workbench.session-source-specimens.started-when"), dir: "~/code/molis-work" }) },
+    { kind: "you", time: "13:02", text: t.text("workbench.session-source-specimens.say-1") },
+    { kind: "tool", time: "13:03", text: t.text("workbench.session-source-specimens.say-2") },
+    { kind: "step", icon: "file", action: t.text("workbench.session-source-specimens.read-file"), object: "apps/workbench/src/assistant-island.ts", result: t.text("workbench.session-source-specimens.lines-read", { n: 412 }) },
+    { kind: "step", icon: "search", action: t.text("workbench.session-source-specimens.search"), object: "mw-receipt", result: t.text("workbench.session-source-specimens.matches-in-files", { n: 8, files: 3 }) },
+    { kind: "tool", time: "13:05", text: t.text("workbench.session-source-specimens.say-3") },
+    { kind: "step", icon: "edit", action: t.text("workbench.session-source-specimens.edit-file"), object: "packages/design-system/src/receipts.ts", result: "+38 −21" },
+    { kind: "you", time: "13:20", text: t.text("workbench.session-source-specimens.say-4") },
+    { kind: "tool", time: "13:21", text: t.text("workbench.session-source-specimens.say-5") },
+    { kind: "step", icon: "terminal", action: t.text("workbench.session-source-specimens.run-command"), object: "node scripts/run-tests.mjs tests/input-receipts.test.ts", result: t.text("workbench.session-source-specimens.passed", { n: 14 }) },
+  ];
+}
+
+function logSpecimen(): string {
+  const entries = [...conversation(), { kind: "you", time: "14:18", text: t.text("workbench.session-source-specimens.say-6") } as const, { kind: "tool", time: "14:20", text: t.text("workbench.session-source-specimens.say-7"), status: t.text("workbench.session-source-specimens.running") } as const];
+  return renderTranscript({ ...people(), entries, earlier: { label: t.text("workbench.session-source-specimens.load-earlier", { n: 73 }) } });
+}
+
+function searchSpecimen(): string {
+  const entries = conversation().slice(6).map((entry, index) => (index === 1 && entry.kind === "you" ? { ...entry, focus: true } : entry));
+  return `<div class="mw-session-board__search"><span>${escapeHtml(t.text("workbench.session-source-specimens.hits", { n: 3, term: t.text("workbench.session-source-specimens.search-term") }))}</span>${renderButton({ label: t.text("workbench.session-source-specimens.previous-hit"), variant: "ghost", size: "sm", icon: "chevron-up", iconOnly: true })}${renderButton({ label: t.text("workbench.session-source-specimens.next-hit"), variant: "ghost", size: "sm", icon: "chevron-down", iconOnly: true })}</div>`
+    + renderTranscript({ ...people(), entries, highlight: t.text("workbench.session-source-specimens.search-term"), earlier: { label: t.text("workbench.session-source-specimens.loading-earlier", { n: 74 }), loading: true } });
+}
+
+function longSpecimen(): string {
+  return renderTranscript({ ...people(), entries: [
+    { kind: "you", time: "09:41", text: t.text("workbench.session-source-specimens.say-long") },
+    { kind: "step", icon: "terminal", action: t.text("workbench.session-source-specimens.run-command"), object: "pnpm --filter @molis-ai/molis-work-design-system run build && node scripts/run-tests.mjs tests/ui-baseline.test.ts tests/soft-workbench-refinement.test.ts --jobs 1", result: t.text("workbench.session-source-specimens.passed", { n: 31 }) },
+    { kind: "tool", time: "09:44", text: t.text("workbench.session-source-specimens.say-url") },
+    { kind: "note", text: t.text("workbench.session-source-specimens.ended", { when: "09:52" }) },
+  ] });
+}
+
+export function renderSessionSourceSection(): string {
+  return `<section class="mw-catalog__section" id="session-sources" data-primitive="session-sources"><h2>${escapeHtml(t.text("workbench.session-source-specimens.title"))}</h2>
+    <div class="mw-catalog__specimens">
+      ${sessionFigure(t.text("workbench.session-source-specimens.permit-states"), statesSpecimen())}
+      ${sessionFigure(t.text("workbench.session-source-specimens.permit-edges"), edgesSpecimen())}
+      ${sessionFigure(t.text("workbench.session-source-specimens.log-normal"), logSpecimen())}
+      ${sessionFigure(t.text("workbench.session-source-specimens.log-search"), searchSpecimen())}
+      ${sessionFigure(t.text("workbench.session-source-specimens.log-long"), longSpecimen())}
+    </div>
+  </section>`;
+}
+
+/** The parts' look is the design system's; the board only lays the specimens out. */
+export const SESSION_SOURCE_SECTION_STYLES = SESSION_SOURCE_STYLES
+  + "#session-sources .mw-catalog__specimens{grid-template-columns:minmax(0,1fr)}#session-sources .mw-permits{width:min(640px,100%)}"
+  + "#session-sources .mw-transcript{max-width:760px}"
+  + ".mw-session-board__search{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}.mw-session-board__search>span{margin-right:4px}";
+
+/**
+ * The component board's 一轮待批 section: the parts 105-1b scheme D added (docs/design/batch-review-105-1b/README.md 「组件板新增」):
+ * the round's group with its head and fold, the one-question card, the summary that submits the round together, and the card a
+ * submission handed back because its content changed. Drawn by the product's own `renderAgentReviewSurface`; the page script
+ * (scripts/client/agent-review.ts) lays the person's choices on, so a state the script draws is set here the way it sets it.
+ * The paths and commands are sample data; nothing is read from a Home and nothing is submitted.
+ */
+
+const AT = "2026-12-15T09:00:00.000Z";
+const later = (seconds: number) => new Date(Date.parse(AT) + seconds * 1000).toISOString();
+
+function reviewRow(run: string, id: string, document: AgentReviewDocument, requested_at: string): AgentReviewRow {
+  return {
+    decisions: { approve: { available: true }, reject: { available: true } },
+    request: { review_id: `${run}:${id}`, reference: { owner: { kind: "agent-review", project_id: "board-sample", plugin_id: "board-plugin", install_id: "board-install" }, id: `${run}:${id}`, version: "sample-1" },
+      run: { run_id: run, session_id: "board-session" }, project_id: "board-sample", plugin_id: "board-plugin", kind: document.kind, document, requested_at },
+  } as AgentReviewRow;
+}
+
+const edit = (): AgentReviewDocument => ({ kind: "text-edit", target_path: "src/parser.ts", exists: true, before_text: "export const limit = 1;\nexport const retry = 0;\n", after_text: "export const limit = 1;\nexport const retry = 3;\nexport const backoff = 200;\n" });
+const check = (): AgentReviewDocument => ({ kind: "command", command: "pnpm", args: ["test", "--", "parser.test.ts"], cwd: ".", timeout_ms: 120000, env_allowlist: ["PATH"], escalate: false });
+const install = (args: string[]): AgentReviewDocument => ({ kind: "command", command: "npm", args: ["install", ...args], cwd: ".", timeout_ms: 120000, env_allowlist: ["PATH"], escalate: false, grants: { paths: [], network: true } });
+
+const deck = (rows: readonly AgentReviewRow[]) => renderAgentReviewSurface({ rows, primitives: { escape: escapeHtml, icon, formatDate: value => value } });
+
+function reviewDeckFigure(caption: string, body: string): string {
+  return `<figure class="mw-catalog__specimen"><figcaption>${escapeHtml(caption)}</figcaption><div class="mw-review-deck-specimen">${body}</div></figure>`;
+}
+
+/** The summary page, as the page script shows it after the last card: the cards' sheet put away, the summary shown. */
+const onSummary = (html: string) => html.replace(" data-deck-sheet>", " data-deck-sheet hidden>").replace(/(data-deck-summary[^>]*?) hidden>/, "$1>");
+
+/** The first card as a submission handed it back: what it was, what it is now (the page script fills these from the Host's answer). */
+function handedBack(html: string, was: string, now: string): string {
+  return html.replace('data-deck-returned role="note" hidden><p data-deck-returned-text></p><dl data-deck-returned-diff hidden>',
+    `data-deck-returned role="note"><p data-deck-returned-text>${escapeHtml(t.text("workbench.agent-review.deck-returned-changed"))}</p><dl data-deck-returned-diff>`)
+    .replace("<dd translate=\"no\" data-deck-was></dd>", `<dd translate="no" data-deck-was>${escapeHtml(was)}</dd>`)
+    .replace("<dd translate=\"no\" data-deck-now></dd>", `<dd translate="no" data-deck-now>${escapeHtml(now)}</dd>`);
+}
+
+export function renderReviewDeckSection(explicitSay?: CatalogSay): string {
+  const say = resolveCatalogSay(explicitSay);
+  const round = (run: string) => [reviewRow(run, "edit", edit(), later(0)), reviewRow(run, "check", check(), later(1)), reviewRow(run, "install", install(["zod"]), later(2))];
+  const figures = [
+    reviewDeckFigure(say("workbench.catalog-review-deck.first"), deck(round("board-round-first"))),
+    reviewDeckFigure(say("workbench.catalog-review-deck.summary"), onSummary(deck(round("board-round-summary")))),
+    reviewDeckFigure(say("workbench.catalog-review-deck.returned"), handedBack(deck([reviewRow("board-round-returned", "install", install(["zod@4"]), later(0)), reviewRow("board-round-returned", "check", check(), later(1))]), "npm install zod", "npm install zod@4")),
+    reviewDeckFigure(say("workbench.catalog-review-deck.single"), deck([reviewRow("board-round-single", "check", check(), later(0))])),
+  ].join("");
+  return `<section class="mw-catalog__section" id="review-deck" data-primitive="review-deck"><h2>${escapeHtml(say("workbench.catalog-review-deck.title"))}</h2>`
+    + `<p class="mw-catalog__hint">${escapeHtml(say("workbench.catalog-review-deck.note"))}</p><div class="mw-catalog__specimens mw-review-deck-specimens">${figures}</div></section>`;
+}
+
+export const REVIEW_DECK_SECTION_STYLES = `${AGENT_REVIEW_STYLES}
+  .mw-review-deck-specimens { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+  .mw-review-deck-specimen { width: min(100%, 480px); min-width: 0; }
+`;

@@ -1,29 +1,99 @@
-import { pluginManifestRevision } from "./plugin-manifest-changes.js";
-import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, ruleFunctionKey, ruleFunctionProvider, ruleFunctionAction, ruleFunctionReference, functionContextActions, isReadyToEvaluate, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { isDeepStrictEqual } from "node:util";
-import { bindActionHandler, sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { AGENT_MCP_DESTINATION_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import {
+  ActionError, bindActionHandler, retainActionAuthority, sceneConfigurationActions,
+  type ActionCallContext, type ActionClient, type ActionProvider, type ActionProviderRegistration,
+  type ActionRegistryPort, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneReference,
+  type ActionSceneTarget,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
+import {
+  FUNCTIONS_PROVIDER_ID, functionContextActions, functionsActionProvider, functionsErrors,
+  isReadyToEvaluate, ruleFunctionAction, ruleFunctionKey, ruleFunctionProvider, ruleFunctionReference,
+  type FunctionsActionPorts,
+} from "@molis-ai/molis-work-module-judgment-rules";
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
-import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, projectRules, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
-import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { holdAssetEditPermission } from "./board-permission.js";
+import {
+  admitSceneRules, functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService,
+  projectRules, ruleDeclarer, type FunctionsHostOptions, type SubjectOfferSource,
+} from "./judgment-rules-host.js";
+import { HOME_PROVIDER_ID } from "./local-provider-permissions.js";
+import { pluginManifestRevision } from "./partition-plugin-scope.js";
+import { shippedParts } from "./plugin-registry.js";
+import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
+import { SYSTEM_SCENE_WORDS } from "./system-action-words.js";
+
+// ---- Scene default-rule admission ----
+
+let owners: ReadonlyMap<string, string> | undefined;
+
+export function hostRuleKeyOwners(): ReadonlyMap<string, string> {
+  owners ??= new Map([
+    ...shippedParts().flatMap(({ manifest }) => (manifest.action_scenes ?? []).flatMap(scene => scene.default_rule ? [[scene.default_rule.function_key, manifest.plugin_uuid] as const] : [])),
+    [SYSTEM_HOME_DOCK_FUNCTION_KEY, HOME_PROVIDER_ID],
+  ]);
+  return owners;
+}
+
+export function admitProviderRules(homeDirectory: string | undefined, provider: ActionProvider, scenes: readonly ActionSceneDefinition[] | undefined): void {
+  if (!homeDirectory || !scenes?.length) return;
+  const declarer = ruleDeclarer(provider);
+  for (const { default_rule: rule } of scenes) {
+    const owner = rule ? hostRuleKeyOwners().get(rule.function_key) : undefined;
+    if (rule && owner !== undefined && owner !== declarer) throw functionsErrors.rule_key_taken("Default rule key belongs to another provider", { key: "common.error.conflict" });
+  }
+  admitSceneRules(homeDirectory, provider, scenes);
+}
+
+// ---- Scene configuration actions adapter ----
+
+export function withSceneConfigurationActions(registration: ActionProviderRegistration, scenes: ActionSceneClient): ActionProviderRegistration {
+  if (!registration.scenes?.length) return registration;
+  const definitions = [...registration.definitions], handlers = [...registration.handlers];
+  for (const scene of registration.scenes) {
+    const owner = registration.scene_handlers?.find(handler => handler.scene_id === scene.scene_id && handler.version === scene.version);
+    if (!owner?.targets || !scene.configuration_permissions) continue;
+    const actions = sceneConfigurationActions(scene);
+    const reference = { scene_id: scene.scene_id, scene_version: scene.version, provider_id: registration.provider.provider_id };
+    for (const [operation, definition] of Object.entries(actions)) {
+      const words = registration.provider.kind === "system"
+        ? SYSTEM_SCENE_WORDS[`${registration.provider.provider_id}/${scene.scene_id}/${operation}`] : undefined;
+      definitions.push(words ? { ...definition, action: { ...definition.action, ...words } } : definition);
+    }
+    handlers.push(bindActionHandler(actions.targets, async (input, caller) => {
+      const targets = await scenes.targets(caller, input.judgment, reference);
+      await caller.validate_authority?.({ ...actions.targets, provider_id: reference.provider_id });
+      return { targets };
+    }, { availability: owner.configuration_availability }));
+    for (const [definition, enabled] of [[actions.enable, true], [actions.disable, false]] as const) {
+      handlers.push(bindActionHandler(definition, async (args, caller) => {
+        const origin = { ...definition, provider_id: reference.provider_id };
+        const nested = retainActionAuthority(caller, origin);
+        const target = (await scenes.targets(nested, undefined, reference)).find(row => row.binding_id === args.binding_id);
+        if (!target) throw new ActionError("actions.binding_missing", "Configuration target missing or inaccessible", { text_key: "workbench.scene.error.target-missing" });
+        await scenes.bind(nested, { scene_id: reference.scene_id, scene_version: reference.scene_version, scene_provider_id: reference.provider_id, binding_id: args.binding_id, project_id: target.project_id, function: args.judgment,
+          title: target.title, href: target.href, enabled }, { provider_id: reference.provider_id, expected_revision: args.expected_revision,
+          before_write: () => caller.validate_authority?.(origin) });
+        return { ok: true };
+      }, { availability: caller => {
+        const configuration = owner.configuration_availability?.(caller) ?? { available: true };
+        return configuration.available && enabled ? owner.availability?.(caller) ?? configuration : configuration;
+      } }));
+    }
+  }
+  return { ...registration, definitions, handlers };
+}
+
+// ---- System judgment-rules provider & live rule registrations ----
 
 type FunctionContext = (caller: ActionCallContext) => { actions: ActionClient; scenes: ActionSceneClient; projectId?: string };
 
-/**
- * Who may change or delete a saved judgment rule, answered by the Host's one permission service and nothing else: the person acting
- * directly, whoever the person allowed this rule (`asset:edit:judgment-rule:<id>`), and an enabled plugin holding `functions:manage`
- * (user decision 103, decided in the service by `ASSET_MANAGE_PERMISSIONS`, not here). The question is "may it change this rule",
- * so a delete asks `local_write` too; the delete itself stays destructive where the action is dispatched. Only an `allow` lets it
- * through; a prompt, a refusal, a check that throws, or a Host without a permission service is a refusal.
- */
 export function hostJudgmentRuleEditPermission(service: LocalPermissionService | undefined): FunctionsActionPorts["holdEdit"] {
   return holdAssetEditPermission(service, "judgment-rule");
 }
 
-/** Ephemeral registrations reflect the existing function store; this is not a second function catalog. */
 export class SystemFunctionsActions {
   private readonly registrations = new Map<string, { projectId?: string; hash: string; dispose(): void }>();
   private readonly projects = new Map<string, ActionRegistryPort>();
@@ -60,8 +130,6 @@ export class SystemFunctionsActions {
       checkSave: async (current, next, caller) => {
         const { actions, scenes } = context(caller);
         const sceneOf = (record: JudgmentRuleRecord) => [record.scene_id, record.scene_version, record.scene_provider_id];
-        // A save that would stop a rule from evaluating is refused before this, for every rule. Bindings matter only when a rule that
-        // evaluates now keeps evaluating but might no longer fit the scene it is bound to; they are the ones in the caller's own space.
         const bound = current && isReadyToEvaluate(current) && isReadyToEvaluate(next) && !isDeepStrictEqual(
           [current.criteria, current.scene_map, current.subject_kinds, sceneOf(current)], [next.criteria, next.scene_map, next.subject_kinds, sceneOf(next)])
           ? (await scenes.usages(caller, { ...ruleFunctionAction(current), provider_id: FUNCTIONS_PROVIDER_ID })).filter(usage => usage.enabled) : [];
@@ -84,7 +152,6 @@ export class SystemFunctionsActions {
           scene = { scene_id: matched.definition.scene_id, version: matched.definition.version, provider_id: matched.provider.provider_id };
         }
         if (bound.length) {
-          // A rule in use keeps fitting every scene that uses it; the save is refused and the last saved rule stays in effect.
           const definition = ruleFunctionAction({ ...next, ...(scene && { scene_version: scene.version, scene_provider_id: scene.provider_id }) });
           for (const usage of bound) {
             const target = consumers.find(view => view.definition.scene_id === usage.scene_id && view.definition.version === usage.scene_version
@@ -105,7 +172,6 @@ export class SystemFunctionsActions {
     const judgmentProviderTitle = { owner: "workbench", key: "workbench.provider.judgment-rules" } as const;
     this.removeManagement = registry.registerProvider({ ...management,
       provider: { ...management.provider, title_text: judgmentProviderTitle },
-      // A rule is deleted when this Home's rule store has no rule of its key; one still being filled in is kept, only not registered.
       deleted: reference => {
         const key = ruleFunctionKey(reference);
         return key !== null && this.ports.read(service => service.getByKey(key)) === null;
@@ -125,10 +191,10 @@ export class SystemFunctionsActions {
           const [directory, consumers] = await Promise.all([actions.discover(nested), scenes.discoverScenes(nested)]);
           const targets = await Promise.all(consumers.filter(scene => scene.definition.configuration_permissions).map(async scene => {
             const query = sceneConfigurationActions(scene.definition).targets;
-            const view = directory.find(view => view.capability_id === query.capability_id && view.provider.provider_id === scene.provider.provider_id);
+            const view = directory.find(v => v.capability_id === query.capability_id && v.provider.provider_id === scene.provider.provider_id);
             if (!view?.availability.available) return [];
             const result = await actions.invoke(nested, { ...query, provider_id: scene.provider.provider_id },
-              { judgment: ruleFunctionReference(record) }) as { targets: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneTarget[] };
+              { judgment: ruleFunctionReference(record) }) as { targets: ActionSceneTarget[] };
             return result.targets;
           }));
           return { targets: targets.flat() };
@@ -137,8 +203,8 @@ export class SystemFunctionsActions {
           const record = this.ports.read(service => service.get(args.id, caller.project_id ?? undefined));
           const { actions, scenes } = context(caller);
           const nested = retainActionAuthority(caller, { ...functionContextActions.configure, provider_id: FUNCTIONS_PROVIDER_ID });
-          const scene = (await scenes.discoverScenes(nested)).find(scene => scene.definition.scene_id === args.scene_id && scene.definition.version === args.scene_version
-            && scene.provider.provider_id === args.provider_id && scene.definition.configuration_permissions);
+          const scene = (await scenes.discoverScenes(nested)).find(s => s.definition.scene_id === args.scene_id && s.definition.version === args.scene_version
+            && s.provider.provider_id === args.provider_id && s.definition.configuration_permissions);
           if (!scene) throw new ActionError("actions.binding_missing", "Original binding is missing or inaccessible", { text_key: "workbench.judgment-rules.error.binding-missing" });
           const configuration = sceneConfigurationActions(scene.definition);
           await actions.invoke(nested, { ...(args.enabled ? configuration.enable : configuration.disable), provider_id: args.provider_id },
@@ -180,7 +246,6 @@ export class SystemFunctionsActions {
   }
 
   refresh(offers?: readonly SubjectOfferSource[]): void {
-    // A grouped installation can already have changed while its single change notification is pending.
     if (offers || this.revision !== pluginManifestRevision) {
       this.revision = pluginManifestRevision;
       if (offers) this.offers = offers;
@@ -207,7 +272,6 @@ export class SystemFunctionsActions {
     for (const [key, registration] of this.registrations) {
       if (!wanted.has(key)) { registration.dispose(); this.registrations.delete(key); }
     }
-    // One project that is closing (its entry no longer takes registrations) must not stop the others, nor the rules after it.
     let failure: unknown;
     for (const [key, { projectId, record, registry, homeOnly }] of wanted) {
       const hash = JSON.stringify([record.config_hash, ruleFunctionAction(record), homeOnly]);

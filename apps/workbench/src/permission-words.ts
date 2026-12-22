@@ -1,4 +1,13 @@
+import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+/** An action supplies its own complete text_key, including for a third-party plugin. Resolve that reference with its
+ * arguments in the page's language. An unkeyed refusal falls back to common.error.unavailable (Decision 97).
+ * Shared with the judgment editor. */
+export function actionRefusalText(availability: Extract<ActionAvailability, { available: false }>, translate: UiTextTool["text"]): string {
+  return availability.text_key ? translate(availability.text_key, availability.text_args) : translate("common.error.unavailable");
+}
 
 /**
  * How the platform names a permission a plugin asks for, in plain words, and what it says the permission lets a plugin do. The install
@@ -113,7 +122,7 @@ function permissionTable(): { readonly exact: Readonly<Record<string, Permission
     own: entry("shield", "plain", "workbench.permission-words.plugins-own-permission", "", { own: true }),
   };
 }
-export const PERMISSION_WORDS = permissionTable();
+export const PERMISSION_WORDS = /* @__PURE__ */ permissionTable();
 
 /**
  * One permission's words: its exact entry, else its kind's read words for a `<kind>:read`, else its kind's, else the platform's for a

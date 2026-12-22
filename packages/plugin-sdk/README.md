@@ -4,7 +4,7 @@ Stable public SDK shared by plugin authors and the Molis Work platform. Zero pri
 
 ## Plugin identity and Manifest
 
-Every plugin is identified by a UUID (`plugin_uuid`), with no runtime plugin version number. Manifest parsing (`src/manifest.ts`, `src/package-manifest.ts`) rejects invalid declarations while non-blocking `manifestAdvisories` reports authoring warnings by field path.
+Every plugin is identified by a UUID (`plugin_uuid`), with no runtime plugin version number. Manifest parsing (`src/manifest.ts`, `src/content-package.ts`) rejects invalid declarations while non-blocking `manifestAdvisories` reports authoring warnings by field path.
 
 Per `S-105`, security blocks (`databases`, `owner_files`, `permissions`, `local_access`) reject unknown fields fail-closed. Evolving blocks (`agent`, `agent.roles`, `agent.prompts`, `subagents`, `subagents.roles`) ignore unknown fields and emit author warnings during validation/packing and in Studio previews. Top-level manifest fields outside the contract are refused by name during packing and installation. Packaged prompt bodies live at `prompts/<prompt_id>.md`; undeclared files outside the package format are refused by name before any install effect.
 
@@ -56,7 +56,7 @@ Declare `realtime: { rooms: true }` to use `connectRealtimeRoom` from the SDK’
 
 ## In this repository
 
-- Public implementation entries: [src/index.ts](src/index.ts), [src/manifest.ts](src/manifest.ts), [src/package-manifest.ts](src/package-manifest.ts), [src/manifest-advisories.ts](src/manifest-advisories.ts), [src/manifest-text.ts](src/manifest-text.ts).
+- Public implementation entries: [src/index.ts](src/index.ts), [src/manifest.ts](src/manifest.ts), [src/content-package.ts](src/content-package.ts), [src/manifest-advisories.ts](src/manifest-advisories.ts), [src/manifest-text.ts](src/manifest-text.ts).
 - Minimal sample: [examples/plugin-sample/README.md](../../examples/plugin-sample/README.md) and [examples/plugin-sample/index.mjs](../../examples/plugin-sample/index.mjs).
 - Action wording example: [plugins/native/feed/src/manifest-action-text.ts](../../plugins/native/feed/src/manifest-action-text.ts).
 - When changing a public export, manifest shape, or action contract, document author impact in [docs/system/CONTRACT-CHANGES.md](../../docs/system/CONTRACT-CHANGES.md).

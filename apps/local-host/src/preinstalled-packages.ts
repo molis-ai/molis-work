@@ -8,22 +8,23 @@
  * under `<uuid>/<digest>/` against the digest: they are trusted as the application's own files are, from the installed application. A Home installs the listed packages like any other
  * (`preinstall-reconcile.ts`); a damaged package fails its own plugin alone.
  */
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
-import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
-import { freezeCatalogActions } from '@molis-ai/molis-work-kernel';
-import { assertPluginPackagePath, pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader, type PreinstalledPackages } from '@molis-ai/molis-work-plugin-runtime';
-import { freezeReleaseManifest } from '@molis-ai/molis-work-plugin-runtime/release-manifest';
-import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
-import { PREINSTALLED_PLUGINS_DIRECTORY } from './extension-host/launch.js';
-import { hostLog } from '@molis-ai/molis-work-host-base';
-import type { InstalledRelease } from './installed-release.js';
-import { packagedMethodBodies } from './packaged-method-bodies.js';
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { freezeCatalogActions } from "@molis-ai/molis-work-kernel";
+import { assertPluginPackagePath, pluginLocaleFilePaths, pluginLocaleReader, pluginManifestDigest, type PluginLocaleRead, type PluginLocaleReader, type PreinstalledPackages } from "@molis-ai/molis-work-plugin-runtime";
+import { freezeReleaseManifest } from "@molis-ai/molis-work-plugin-runtime/release-manifest";
+import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { packagedMethodBodies } from "./code-package.js";
+import { PREINSTALLED_PLUGINS_DIRECTORY } from "./extension-host/launch.js";
+import type { InstalledRelease } from "./installed-release.js";
 
 /** The list of a release's preinstalled packages, beside them in their folder. */
-export const PREINSTALLED_LIST_FILE = 'preinstalled.json';
+export const PREINSTALLED_LIST_FILE = "preinstalled.json";
 
 /** One package the release preinstalls, as its list names it. */
 export interface PreinstalledEntry {
@@ -43,11 +44,11 @@ export interface PreinstalledEntry {
 }
 
 /** What the Host keeps of a listed package: the list's own check of its schemas is used once, when the Manifest is frozen. */
-export type PreinstalledDeclaration = Pick<PreinstalledEntry, 'plugin_uuid' | 'package_digest' | 'manifest' | 'manifest_digest' | 'icon_data_uris'>;
+export type PreinstalledDeclaration = Pick<PreinstalledEntry, "plugin_uuid" | "package_digest" | "manifest" | "manifest_digest" | "icon_data_uris">;
 
 /** The release's list as its file holds it. A build always writes it; a missing list is a broken build, not an empty release. */
 function readPreinstalledList(): readonly PreinstalledEntry[] {
-  return (JSON.parse(readFileSync(join(PREINSTALLED_PLUGINS_DIRECTORY, PREINSTALLED_LIST_FILE), 'utf8')) as { plugins: PreinstalledEntry[] }).plugins;
+  return (JSON.parse(readFileSync(join(PREINSTALLED_PLUGINS_DIRECTORY, PREINSTALLED_LIST_FILE), "utf8")) as { plugins: PreinstalledEntry[] }).plugins;
 }
 
 /**
@@ -83,37 +84,37 @@ export function preinstalledPackageOf(pluginId: string, packageDigest: string): 
 }
 
 /** The listed package an installation runs, when its UUID, package digest and Manifest digest are the ones the release lists. */
-export function preinstalledEntryOf(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'> | null | undefined): PreinstalledDeclaration | undefined {
+export function preinstalledEntryOf(record: Pick<PluginInstanceRecord, "plugin_id" | "package_digest" | "manifest_digest"> | null | undefined): PreinstalledDeclaration | undefined {
   const entry = record ? listed.get(record.plugin_id) : undefined;
   return entry && record?.package_digest === entry.package_digest && record.manifest_digest === entry.manifest_digest ? entry : undefined;
 }
 
 /** Standalone tools without a Home can read the release files by the same package identity. */
-export function preinstalledRow(pluginId: string): Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'> | undefined {
+export function preinstalledRow(pluginId: string): Pick<PluginInstanceRecord, "plugin_id" | "package_digest" | "manifest_digest" | "package_source"> | undefined {
   const entry = listed.get(pluginId);
-  return entry && { plugin_id: entry.plugin_uuid, package_digest: entry.package_digest, manifest_digest: entry.manifest_digest, package_source: 'release' };
+  return entry && { plugin_id: entry.plugin_uuid, package_digest: entry.package_digest, manifest_digest: entry.manifest_digest, package_source: "release" };
 }
 
 /** Whether an installation runs a package this release lists (S-34): decided by its row's digests and the list alone. */
-export const isPreinstalledRecord = (record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'> | null | undefined): boolean =>
+export const isPreinstalledRecord = (record: Pick<PluginInstanceRecord, "plugin_id" | "package_digest" | "manifest_digest"> | null | undefined): boolean =>
   preinstalledEntryOf(record) !== undefined;
 
 /**
  * Whether an installation the release's list installed (`package_source: "release"`) runs a package this release no longer lists: withdrawn,
  * its data kept until the person uninstalls it (`plugin.package_withdrawn`).
  */
-export const isWithdrawnRecord = (record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>): boolean =>
-  record.package_source === 'release' && !isPreinstalledRecord(record);
+export const isWithdrawnRecord = (record: Pick<PluginInstanceRecord, "plugin_id" | "package_digest" | "manifest_digest" | "package_source">): boolean =>
+  record.package_source === "release" && !isPreinstalledRecord(record);
 
 /** Whether a definition is a listed package, run in the extension process (S-75): its UUID, package digest and Manifest are the list's. */
-export const isPreinstalledDefinition = (definition: Pick<PluginDefinition, 'manifest' | 'package_digest' | 'execution'>): boolean =>
-  definition.execution === 'sandbox' && definition.package_digest !== undefined && listed.has(definition.manifest.plugin_uuid)
+export const isPreinstalledDefinition = (definition: Pick<PluginDefinition, "manifest" | "package_digest" | "execution">): boolean =>
+  definition.execution === "sandbox" && definition.package_digest !== undefined && listed.has(definition.manifest.plugin_uuid)
   && PREINSTALLED_PACKAGES.matches(definition.manifest.plugin_uuid, definition.package_digest, pluginManifestDigest(definition.manifest));
 
 /** The folder a listed package is unpacked in. */
 export function preinstalledDirectory(entry: PreinstalledDeclaration): string {
   if (!isPluginUuid(entry.plugin_uuid) || !/^[0-9a-f]{64}$/u.test(entry.package_digest)) {
-    throw pluginErrors.package_invalid('Invalid preinstalled plugin UUID or package digest', { key: 'common.error.invalid' });
+    throw pluginErrors.package_invalid("Invalid preinstalled plugin UUID or package digest", { key: "common.error.invalid" });
   }
   return join(PREINSTALLED_PLUGINS_DIRECTORY, entry.plugin_uuid, entry.package_digest);
 }
@@ -125,13 +126,13 @@ const formats = new WeakMap<PluginManifest, ReadonlySet<string>>();
 function packageFile(entry: PreinstalledDeclaration, path: string): Buffer | null {
   assertPluginPackagePath(path);
   if (!formats.has(entry.manifest)) formats.set(entry.manifest, codePackageFiles(entry.manifest).paths);
-  if (!formats.get(entry.manifest)!.has(path)) throw pluginErrors.package_invalid('Not a file of the package format', { key: 'common.error.invalid' });
+  if (!formats.get(entry.manifest)!.has(path)) throw pluginErrors.package_invalid("Not a file of the package format", { key: "common.error.invalid" });
   try { return readFileSync(join(preinstalledDirectory(entry), path)); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
 }
 
 /** The bodies a listed package ships, read by the same readers as a stored package's (`readPackagedSkills`, `readPackagedPrompts`). */
-function preinstalledPackagedBodies(entry: PreinstalledDeclaration): Pick<InstalledRelease['packaged'], 'agentBodies' | 'agentSkillBodies' | 'promptBodies'> {
+function preinstalledPackagedBodies(entry: PreinstalledDeclaration): Pick<InstalledRelease["packaged"], "agentBodies" | "agentSkillBodies" | "promptBodies"> {
   const { manifest } = entry;
   const declaredAgentSkills = (manifest.agent?.skills ?? []).filter(skill => Boolean(skill.body || skill.resources?.length));
   const paths = [...(manifest.prompts ?? []).map(({ prompt_id }) => promptBodyPath(prompt_id)),
@@ -151,13 +152,15 @@ const words = new WeakMap<PluginManifest, PluginLocaleReader | null>();
  * own words, as a missing one does, and is logged.
  */
 function preinstalledLocalePacks(entry: PreinstalledDeclaration): PluginLocaleReader | null {
-  if (!words.has(entry.manifest)) words.set(entry.manifest, pluginLocaleReader(entry.manifest, path => {
-    try { return packageFile(entry, path)?.toString('utf8') ?? null; }
-    catch (error) {
-      hostLog.warn('plugins', 'preinstalled_words_unreadable', error, { plugin_id: entry.plugin_uuid, path });
-      return null;
-    }
-  }));
+  if (!words.has(entry.manifest)) {
+    words.set(entry.manifest, pluginLocaleReader(entry.manifest, path => {
+      try { return packageFile(entry, path)?.toString("utf8") ?? null; }
+      catch (error) {
+        hostLog.warn("plugins", "preinstalled_words_unreadable", error, { plugin_id: entry.plugin_uuid, path });
+        return null;
+      }
+    }));
+  }
   return words.get(entry.manifest)!;
 }
 
@@ -185,7 +188,7 @@ export function preinstalledRelease(entry: PreinstalledDeclaration): InstalledRe
   const known = releases.get(entry.manifest);
   if (known) return known;
   const directory = preinstalledDirectory(entry), { manifest } = entry;
-  const sha256 = (path: string) => createHash('sha256').update(readFileSync(join(directory, path))).digest('hex');
+  const sha256 = (path: string) => createHash("sha256").update(readFileSync(join(directory, path))).digest("hex");
   let entrySha256: string | undefined, publishedAt: string | undefined;
   // An optional page file's digest, read the first time it is asked for: none when the package does not ship it.
   const pageFile = (path: typeof PLUGIN_PACKAGE_FILES.client | typeof PLUGIN_PACKAGE_FILES.style) => {
@@ -203,7 +206,7 @@ export function preinstalledRelease(entry: PreinstalledDeclaration): InstalledRe
   };
   let bodies: ReturnType<typeof preinstalledPackagedBodies> | undefined;
   const read = () => bodies ??= preinstalledPackagedBodies(entry);
-  const packaged: InstalledRelease['packaged'] = {
+  const packaged: InstalledRelease["packaged"] = {
     manifest,
     ...(code ? { code } : {}),
     get agentBodies() { return read().agentBodies; },
@@ -218,4 +221,33 @@ export function preinstalledRelease(entry: PreinstalledDeclaration): InstalledRe
   };
   releases.set(entry.manifest, release);
   return release;
+}
+
+/**
+ * A name from the Host's build registry, not the plugin's Manifest or a browser request. It may name an export of the package (Shelf's
+ * runtime is `@molis-ai/molis-work-module-shelf/surface`, 44B): the directory is the package's own, whose name is the specifier's first part.
+ */
+export function registeredPackageDirectory(name: string): string {
+  const root = name.split("/").slice(0, name.startsWith("@") ? 2 : 1).join("/");
+  let directory = dirname(fileURLToPath(import.meta.resolve(name)));
+  for (;;) {
+    const file = join(directory, "package.json");
+    if (existsSync(file) && (JSON.parse(readFileSync(file, "utf8")) as { name?: unknown }).name === root) return directory;
+    const parent = dirname(directory);
+    if (parent === directory) throw new Error("Registered plugin package directory missing");
+    directory = parent;
+  }
+}
+
+export function registeredPluginLocaleFiles(packageName: string, manifest: PluginManifest): PluginLocaleRead {
+  const allowed = new Set(pluginLocaleFilePaths(manifest)), sources = new Map<string, string | null>();
+  let directory: string | undefined;
+  return path => {
+    if (!allowed.has(path)) return null;
+    if (sources.has(path)) return sources.get(path)!;
+    const file = join(directory ??= registeredPackageDirectory(packageName), path);
+    const source = existsSync(file) ? readFileSync(file, "utf8") : null;
+    sources.set(path, source);
+    return source;
+  };
 }

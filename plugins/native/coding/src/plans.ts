@@ -1,14 +1,12 @@
+import { parseCodingPlan, parseSubmittedPlan, type CodingPlanContent } from "./active-steps.js";
 import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData } from "./model-data.js";
-import { codingArtifacts } from "./artifacts.js";
+import { codingData, codingErrors } from "./words.js";
+import { codingArtifacts, CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { readRound, roundRequest, roundTask, type CodingRunView } from "./rounds.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { CODING_PLAN_SCHEMA_VERSION, CODING_PLAN_TYPE } from "./artifacts.js";
-import { parseCodingPlan, parseSubmittedPlan, type CodingPlanContent } from "./plan-content.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { codingErrors } from "./words.js";
 
 interface PlanningInput {
   readonly task: string;

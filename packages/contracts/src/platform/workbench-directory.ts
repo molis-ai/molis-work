@@ -1,7 +1,7 @@
+import { objectSchema as closed } from "./shared-helpers.js";
 import type { ActionDefinition, ActionSchema } from "./actions.js";
-import { inputSchemaFor } from "./action-input.js";
-import { objectSchema as closed } from "./object-schema.js";
-import { TEXT_REF_SCHEMA, type TextRef } from "./ui-text.js";
+import { inputSchemaFor } from "./action-types-meta.js";
+import { TEXT_REF_SCHEMA, type TextRef } from "./ui-surface-types.js";
 
 /**
  * What a plugin lists in the workbench's one directory while a page of it is in front (decision 104). The plugin answers with rows

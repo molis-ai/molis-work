@@ -10,9 +10,7 @@ import type {
 import { clipInput, id, jobInput, type ShelfClipboardOptions } from "../action-schema.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
 import { isHttpUrl, shelfErrors, SHELF_BUTTONS } from "../index.js";
-import { shelfTextMaterial } from "./material.js";
-import { isDirectShelfHuman } from "./direct-human.js";
-import { createShelfSearchHandlers, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction } from "./search.js";
+import { assertSensitiveReadable, createShelfSearchHandlers, isDirectShelfHuman, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction, shelfTextMaterial } from "./search.js";
 
 const text = { type: "string" } as const;
 // Records are owned by the Shelf store; the contract names what callers rely on without freezing every display field.
@@ -158,12 +156,6 @@ export interface ShelfActionPorts {
   findItem?(itemId: string): ShelfItemRecord | undefined;
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
   extract?: ShelfMaterialPorts["extract"];
-}
-
-function assertSensitiveReadable(item: ShelfItemRecord | undefined, caller: ActionCallContext): void {
-  if (item?.sensitive && !isDirectShelfHuman(caller)) {
-    throw shelfErrors.forbidden("Only the owner can read sensitive material", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
-  }
 }
 
 async function resolveItem(ports: ShelfActionPorts, itemId: string): Promise<ShelfItemRecord | undefined> {

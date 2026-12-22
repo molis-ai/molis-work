@@ -1,4 +1,4 @@
-import type { FragmentApply, FragmentGranularity, FragmentIntent, FragmentTarget } from "../platform/action-fragments.js";
+import type { FragmentApply, FragmentGranularity, FragmentIntent, FragmentTarget } from "../platform/action-presentation.js";
 
 /**
  * Context-driven interaction (specs/archive/contextual-interaction). A surface declares what the person has in hand; the Host

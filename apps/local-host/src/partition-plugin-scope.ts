@@ -1,8 +1,59 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { EventEmitter } from "node:events";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { pluginLibraryFile, realPathThroughExisting } from "@molis-ai/molis-work-storage";
+import type { PluginDueReminder } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { partitionRoot, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { LocalSqliteStorage, pluginLibraryFile, realPathThroughExisting, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { homeListeners } from "./home-tables.js";
+import type { PluginPlatform } from "./plugin-platform.js";
+import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
+
+export interface PartitionReach {
+  readonly reachable: ReadonlySet<string>;
+  readonly disabled: ReadonlySet<string>;
+  readonly recycled: boolean;
+}
+
+/** One read-only look at the catalog, without creating `catalog.db` or waking any plugin: `undefined` when there is none. One that cannot be read throws. */
+function withCatalogReach<T>(home: string, read: (projects: ProjectsModule, reachOf: (partitionId: string) => PartitionReach) => T): T | undefined {
+  const catalogPath = path.join(home, "projects", "catalog.db");
+  if (!existsSync(catalogPath)) return undefined;
+  const storage = new LocalSqliteStorage(catalogPath, { readonly: true });
+  try {
+    const projects = new ProjectsModule({
+      db: storage.db,
+      projects_directory: path.join(home, "projects"),
+      outputs_directory: path.join(home, "outputs"),
+      plugins: BUILTIN_PLUGIN_REGISTRY,
+    });
+    return read(projects, partitionId => ({
+      reachable: new Set(projects.query.projectPluginMembership(partitionId).plugins),
+      disabled: new Set(projects.query.disabledPartitionPlugins(partitionId)),
+      recycled: projects.recycle.isRecycled(partitionId),
+    }));
+  } finally {
+    storage.close();
+  }
+}
+
+/** `partitionId`'s enabled plugin keys: `undefined` when no catalog exists, `null` when the catalog says the partition is not there. */
+export function readPartitionReachSync(home: string, partitionId: string): PartitionReach | null | undefined {
+  return withCatalogReach(home, (_projects, reachOf) => {
+    try { return reachOf(partitionId); }
+    catch (error) {
+      if ((error as { code?: string }).code === "catalog.project_not_found") return null;
+      throw error;
+    }
+  });
+}
+
+/** The same of every live partition, the personal space among them; none when no catalog exists. */
+export function readPartitionReachesSync(home: string): PartitionReach[] {
+  return withCatalogReach(home, (projects, reachOf) => projects.query.listPartitions().map(({ project_id }) => reachOf(project_id))) ?? [];
+}
 
 // Where one partition's files are, and the check that a path stays there (S-partition-isolation). A leaf: the assembly, the platform's
 // records and the Attention reader all ask it, and it asks none of them.
@@ -80,4 +131,89 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
     throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
   }
   return resolved;
+}
+
+/**
+ * A reminder a per-partition plugin's due entry raised (batch 108): its overview table's reminder time, or an entry it registered, fell due,
+ * the platform woke only that plugin in that partition, and this is what the person is told. The Assistant takes it and tells it once, under
+ * the person's notice rules, as it told the reminders it once asked the plugins for.
+ */
+export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"> {
+  readonly partition_id: string;
+  readonly plugin_id: string;
+  readonly install_id: string;
+  readonly entry_key: string;
+  readonly due_at: string;
+  /** Reached well after its time: the Host was off or asleep. */
+  readonly late: boolean;
+  /** The plugin's name, which the notice says it came from. */
+  readonly source_title: string;
+  readonly title: string;
+  readonly open: { readonly surface: string; readonly id: string } | null;
+}
+
+/** A reminder told later than this after its time is said to be missed. */
+export const REMINDER_LATE_MS = 10 * 60 * 1000;
+
+type Listener = (reminder: PartitionReminder) => void | Promise<void>;
+const listeners = homeListeners<Listener>("partition-reminders");
+
+/** The Assistant of this Home takes the reminders from now on; answers how to stop. */
+export const onPartitionReminder = (home: string, listener: Listener): (() => void) => listeners.add(home, listener);
+
+/**
+ * Hands a reminder to whoever takes them here. Refused while nobody does (the Assistant is not attached yet): the due entry stays and is
+ * tried again, so a reminder that fell due while the Host was starting is not lost.
+ */
+export async function tellPartitionReminder(home: string, reminder: PartitionReminder): Promise<void> {
+  const set = listeners.of(home);
+  if (!set.length) throw new ActionError("actions.plugin_unavailable", "No reminder receiver available", { text_key: "workbench.partition.error.no-receiver" });
+  await Promise.all(Array.from(set, listener => listener(reminder)));
+}
+
+const changes = new EventEmitter();
+// R8, P1 protocol: installation and activation share one invalidation event.
+const PLUGIN_CHANGED = "plugin.changed";
+
+const rounds = new AsyncLocalStorage<{ home: string; changed: boolean; open: boolean }>();
+// Readers can run between starts, before the round sends its one notification.
+export let pluginManifestRevision = 0;
+
+/** Only changes made by this round are grouped. Other starts, even in the same Home, stay immediate. */
+export async function inPluginChangeRound<T>(home: string, run: () => Promise<T>): Promise<T> {
+  const round = { home: resolveHomeDirectory(home), changed: false, open: true };
+  try { return await rounds.run(round, run); }
+  finally {
+    // A callback started by a plugin can outlive the round whose async context it inherited.
+    round.open = false;
+    if (round.changed) changes.emit(PLUGIN_CHANGED, round.home);
+  }
+}
+
+/** An invalidation only. Readers re-read the committed declarations for their own scope. */
+export function pluginChanged(home?: string): void {
+  pluginManifestRevision++;
+  const key = home && resolveHomeDirectory(home), round = rounds.getStore();
+  if (round?.open && round.home === key) round.changed = true;
+  else changes.emit(PLUGIN_CHANGED, key);
+}
+
+export function onPluginChanged(listener: (home?: string) => void): () => void {
+  changes.on(PLUGIN_CHANGED, listener);
+  return () => { changes.off(PLUGIN_CHANGED, listener); };
+}
+
+/**
+ * Why a plugin of a project is not running, in the platform's own words for the current language: never the message its start threw, which
+ * may be the plugin's own words or the Runtime's in one language. A quarantined installation and a failed start each say what brings it back
+ * (the page's restart controls); a plugin held back by what it needs says so. Anything else is said by the caller's own words.
+ */
+export function pluginStopReason(platform: PluginPlatform, pluginId: string): string | null {
+  const state = platform.supervisor.state(pluginId);
+  if (!state) return null;
+  if (state.status === "blocked") return uiText.text("workbench.project-plugin-stages.blocked");
+  if (state.status !== "failed" || state.code === "plugin.revoked") return null;
+  let quarantined = false;
+  try { quarantined = state.install_id !== null && platform.installRecords.get(state.install_id)?.state === "quarantined"; } catch { /* no record: a failed start */ }
+  return uiText.text(quarantined ? "workbench.project-plugin-stages.quarantined" : "workbench.project-plugin-stages.start-failed");
 }

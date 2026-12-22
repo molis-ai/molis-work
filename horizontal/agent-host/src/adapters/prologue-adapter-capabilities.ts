@@ -8,9 +8,9 @@ import type {
   AgentRuntimeDescriptor,
   AgentSubagentsCapability,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { emptyCapabilityMatrix } from "../capabilities.js";
+import { emptyCapabilityMatrix } from "../tool-catalog.js";
 import { AGENT_RUNTIME } from "../tool-catalog.js";
-import type { PrologueAdapterOptions, PrologueRuntimePort } from "./prologue-ports.js";
+import type { PrologueAdapterOptions, PrologueRuntimePort } from "./prologue-node-kit.js";
 import type { PrologueRunStore } from "./prologue-run-store.js";
 
 export const PROLOGUE_RUNTIME_ID = "prologue";

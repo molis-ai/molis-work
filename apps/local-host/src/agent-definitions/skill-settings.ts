@@ -1,13 +1,89 @@
+import { randomUUID } from "node:crypto";
+import type { AgentDefinitionRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { SkillSettingsSetRequest, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
-import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import type { SkillCase, SkillCaseFields, SkillLineage, SkillSettingsSetRequest, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
+import {
+  applySqliteBaseline,
+  openHomeBlockDatabase,
+  rollbackPreservingError,
+  type HomeTables,
+  type openHomeSqliteDatabase,
+  type SqliteBaseline,
+} from "@molis-ai/molis-work-storage";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 
-// A Skill's state in a scope and the record of its uses (specs/skill-packs/contract-design.md §7, §8): two tables of the Agent definitions
-// store, read and written only here. An absent setting inherits the next layer; a use is recorded only after a
-// round accepted the body, and keeps the reference and name of that moment, so it is still read after the installation is gone.
+// The Agent definitions SQLite tables in `home/home.db`:
+// - `agent_declarations`: each installation's last registered Agent declaration (PG-051 Q1 b, SLIM-05).
+// - `skill_settings` & `skill_uses`: a Skill's state in a scope and the record of its accepted uses (specs/skill-packs §7–8).
+// - `skill_cases` & `skill_lineage`: known answers of the person's own Skills and sources of their copies (authoring-path-design §3).
 
+type HomeBlockDatabase = ReturnType<typeof openHomeBlockDatabase>;
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
+type Row = Record<string, string | number | null>;
+
+const AGENT_DECLARATIONS_STORE = "home";
+const AGENT_DECLARATIONS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS agent_declarations (
+  install_id TEXT NOT NULL, owner_id TEXT NOT NULL, registration TEXT NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY (install_id, owner_id)
+);`;
+
+/** Each installation's last registered Agent declaration (PG-051 Q1 b) in `home/home.db` (`SLIM-05`). */
+export const AGENT_DECLARATIONS_BASELINE: SqliteBaseline = { version: 1, schema: AGENT_DECLARATIONS_SCHEMA };
+
+export const AGENT_DECLARATIONS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "apps/local-host",
+  schema: AGENT_DECLARATIONS_SCHEMA,
+};
+
+export class AgentDeclarations {
+  constructor(private readonly db: HomeBlockDatabase, private readonly now = () => new Date()) {
+    applySqliteBaseline(db, AGENT_DECLARATIONS_STORE, AGENT_DECLARATIONS_BASELINE);
+  }
+
+  static open(homeDirectory: string): AgentDeclarations {
+    return new AgentDeclarations(openHomeBlockDatabase(homeDirectory, AGENT_DECLARATIONS_HOME_TABLES));
+  }
+
+  /** The installation's declaration for an owner, whole: a new version replaces the earlier one, nothing of it is kept. */
+  remember(installId: string, registration: AgentDefinitionRegistration): void {
+    this.db.prepare(`INSERT INTO agent_declarations (install_id, owner_id, registration, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT (install_id, owner_id) DO UPDATE SET registration = excluded.registration, updated_at = excluded.updated_at`)
+      .run(installId, registration.owner_id, JSON.stringify(registration), this.now().toISOString());
+  }
+
+  /** Whether the installation has a declaration remembered for an owner. */
+  has(installId: string, ownerId: string): boolean {
+    return this.db.prepare("SELECT 1 FROM agent_declarations WHERE install_id = ? AND owner_id = ?").get(installId, ownerId) !== undefined;
+  }
+
+  /** Forget the installation's declaration for one owner: its newer version declares nothing. */
+  forgetOwner(installId: string, ownerId: string): void {
+    this.db.prepare("DELETE FROM agent_declarations WHERE install_id = ? AND owner_id = ?").run(installId, ownerId);
+  }
+
+  /** Forget an uninstalled installation; returns the owners it had declared for. */
+  forget(installId: string): string[] {
+    const owners = this.db.prepare("SELECT owner_id FROM agent_declarations WHERE install_id = ?").all(installId).map(row => String(row.owner_id));
+    this.db.prepare("DELETE FROM agent_declarations WHERE install_id = ?").run(installId);
+    return owners;
+  }
+
+  all(): Array<{ install_id: string; registration: AgentDefinitionRegistration }> {
+    return this.db.prepare("SELECT install_id, registration FROM agent_declarations ORDER BY updated_at, install_id").all()
+      .map(row => ({ install_id: String(row.install_id), registration: JSON.parse(String(row.registration)) as AgentDefinitionRegistration }));
+  }
+
+  close(): void {
+    if (this.db.isOpen) this.db.close();
+  }
+}
+
+/** A remembered declaration as the register shows it while its installation does not run: visible and editable, never called. */
+export function notRunning(registration: AgentDefinitionRegistration): AgentDefinitionRegistration {
+  return registration.source.kind === "plugin" ? { ...registration, source: { ...registration.source, state: "disabled" } } : registration;
+}
 
 /** The two tables, as the store's baseline creates them and as the 1 → 2 step adds them (the step only creates them, empty). */
 export const SKILL_TABLES_SQL = `
@@ -151,5 +227,88 @@ export class SkillSettingsStore {
     const rows = this.db.prepare("SELECT ref, name, scope_ref, caller, run_ref, at FROM skill_uses WHERE install_id = ? AND skill_id = ? ORDER BY at DESC LIMIT ?")
       .all(installId, skillId, limit) as Array<{ ref: string; name: string; scope_ref: string; caller: SkillUseCaller; run_ref: string | null; at: string }>;
     return rows.map(({ ref, run_ref, ...row }) => ({ ...row, ref: JSON.parse(ref) as SkillSelection, ...(run_ref ? { run_ref } : {}) }));
+  }
+}
+
+/** The two tables, as the store's baseline creates them. */
+export const SKILL_WORK_TABLES_SQL = `
+CREATE TABLE skill_cases (
+  case_id TEXT PRIMARY KEY, owner_ref TEXT NOT NULL, title TEXT NOT NULL, task TEXT NOT NULL, material TEXT, expected TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX skill_cases_by_owner ON skill_cases(owner_ref, created_at);
+CREATE TABLE skill_lineage (
+  scope_ref TEXT NOT NULL, skill_id TEXT NOT NULL, source TEXT NOT NULL, replacements TEXT NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY (scope_ref, skill_id)
+);`;
+
+/** A copy's source and the placeholders it replaced. */
+export interface StoredSkillLineage extends SkillLineage {
+  scope_ref: string;
+  skill_id: string;
+}
+
+/** The known answers of one of the person's own Skills in one scope. */
+export const skillCases = (scopeRef: string, skillId: string) => `skill:${scopeRef}/${skillId}`;
+
+const caseOf = (row: Row): SkillCase => ({ case_id: row.case_id as string, title: row.title as string, task: row.task as string,
+  ...(row.material ? { material: row.material as string } : {}), expected: row.expected as string });
+
+export class SkillCaseStore {
+  constructor(private readonly db: DatabaseSync, private readonly now: () => Date) {}
+
+  private transaction<Result>(work: () => Result): Result {
+    this.db.exec("BEGIN IMMEDIATE");
+    try { const result = work(); this.db.exec("COMMIT"); return result; } catch (error) { rollbackPreservingError(error, () => this.db.exec("ROLLBACK")); throw error; }
+  }
+
+  /** Records where a saved Skill came from and the placeholders it replaced. */
+  recordLineage(scopeRef: string, skillId: string, lineage: SkillLineage): void {
+    this.db.prepare(`INSERT INTO skill_lineage(scope_ref,skill_id,source,replacements,updated_at) VALUES (?,?,?,?,?)
+      ON CONFLICT(scope_ref,skill_id) DO UPDATE SET source=excluded.source, replacements=excluded.replacements, updated_at=excluded.updated_at`)
+      .run(scopeRef, skillId, JSON.stringify(lineage.source), JSON.stringify(lineage.replacements), this.now().toISOString());
+  }
+
+  /** A Skill of one's own that is taken away leaves no known answers and no source behind. */
+  forgetSkill(scopeRef: string, skillId: string): void {
+    this.transaction(() => {
+      this.db.prepare("DELETE FROM skill_cases WHERE owner_ref = ?").run(skillCases(scopeRef, skillId));
+      this.db.prepare("DELETE FROM skill_lineage WHERE scope_ref = ? AND skill_id = ?").run(scopeRef, skillId);
+    });
+  }
+
+  cases(owner: string): SkillCase[] {
+    return (this.db.prepare("SELECT * FROM skill_cases WHERE owner_ref = ? ORDER BY created_at, case_id").all(owner) as Row[]).map(caseOf);
+  }
+
+  /**
+   * Adds a known answer, or changes one of the owner's own; `missing` when `case_id` is not the owner's.
+   * `assertOwner` runs inside the write, so a Skill removed while the caller waited gets no answer.
+   */
+  putCase(owner: string, fields: SkillCaseFields, caseId: string | undefined, assertOwner: () => void): SkillCase | "missing" {
+    return this.transaction(() => {
+      assertOwner();
+      if (caseId) {
+        const changed = this.db.prepare("UPDATE skill_cases SET title = ?, task = ?, material = ?, expected = ? WHERE case_id = ? AND owner_ref = ?")
+          .run(fields.title, fields.task, fields.material ?? null, fields.expected, caseId, owner);
+        return Number(changed.changes) === 1 ? this.cases(owner).find(item => item.case_id === caseId)! : "missing";
+      }
+      const id = `case-${randomUUID()}`;
+      this.db.prepare("INSERT INTO skill_cases(case_id,owner_ref,title,task,material,expected,created_at) VALUES (?,?,?,?,?,?,?)")
+        .run(id, owner, fields.title, fields.task, fields.material ?? null, fields.expected, this.now().toISOString());
+      return this.cases(owner).find(item => item.case_id === id)!;
+    });
+  }
+
+  removeCase(owner: string, caseId: string): boolean {
+    return Number(this.db.prepare("DELETE FROM skill_cases WHERE case_id = ? AND owner_ref = ?").run(caseId, owner).changes) === 1;
+  }
+
+  lineage(scopeRef: string): StoredSkillLineage[] {
+    return (this.db.prepare("SELECT * FROM skill_lineage WHERE scope_ref = ?").all(scopeRef) as Row[]).map(row => ({ scope_ref: row.scope_ref as string, skill_id: row.skill_id as string,
+      source: JSON.parse(row.source as string), replacements: JSON.parse(row.replacements as string) }));
+  }
+
+  lineageOf(scopeRef: string, skillId: string): StoredSkillLineage | undefined {
+    return this.lineage(scopeRef).find(row => row.skill_id === skillId);
   }
 }

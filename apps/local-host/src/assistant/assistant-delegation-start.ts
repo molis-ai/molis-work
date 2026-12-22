@@ -4,8 +4,8 @@ import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/se
 import type { DelegationPorts } from "./assistant-delegation.js";
 import type { DelegationCapacity, PendingDelegation } from "./assistant-delegation-capacity.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
-import { handoffBlocked, savedFailure } from "./assistant-saved-text.js";
-import { roleKey } from "./assistant-characters.js";
+import { handoffBlocked, savedFailure } from "./assistant-errors.js";
+import { roleKey } from "./assistant-service-shared.js";
 import { RUNTIME, workPartition } from "./assistant-service-shared.js";
 import type { StoredWork } from "./assistant-store.js";
 import { assistantWorkPermission, inAssistantWorkEffect } from "./assistant-work-permissions.js";

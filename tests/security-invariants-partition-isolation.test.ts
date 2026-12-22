@@ -1816,7 +1816,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
 });
 
 test("PR-09 / P0-17: query-only or aborted plugin calls cannot mutate due entries or person settings", async () => withPartitions(async (home, a) => {
-  const { pluginDueFor, pluginPersonSettingsFor } = await import("../apps/local-host/dist/plugin-partition-services.js");
+  const { pluginDueFor, pluginPersonSettingsFor } = await import("../apps/local-host/dist/partition-platform-services.js");
   const { runInPluginAction } = await import("@molis-ai/molis-work-plugin-runtime");
   const { createActionDefinition } = await import("@molis-ai/molis-work-plugin-sdk");
   const installId = "pr09-install";

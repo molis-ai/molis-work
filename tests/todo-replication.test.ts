@@ -9,7 +9,8 @@ import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-r
 import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import {type TodoAccess, createTodoActionHandlers, ownTodoStores, todoActions, todoManifest, TODO_ACTION_PERMISSIONS, } from "@molis-ai/molis-work-plugin-todo";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import {type TodoAccess, createTodoActionHandlers, todoActions, todoManifest, TODO_ACTION_PERMISSIONS, } from "@molis-ai/molis-work-plugin-todo";
 
 const access: TodoAccess = { actor: "user", actorId: "alice" };
 
@@ -42,7 +43,7 @@ function fixture(t: TestContext) {
 function actionsFor(store: ReturnType<typeof openTodoStore>, permissions = TODO_ACTION_PERMISSIONS) {
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)),
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)),
       today: () => "2026-10-22", now: () => new Date("2026-10-22T10:00:00Z") }) });
   return bindActionClient(service, () => ({ actor_id: "alice", project_id: "personal", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions }));
 }

@@ -1,6 +1,6 @@
 import { escapeHtml, preferredHttpLanguages, preferredUiLanguage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
-import { WORKBENCH_LANGUAGES } from "./platform-languages.js";
+import { WORKBENCH_LANGUAGES } from "./language-resource.js";
 
 export type WebLocale = UiLanguageTag;
 export type WebLocalePreference = WebLocale | "system";

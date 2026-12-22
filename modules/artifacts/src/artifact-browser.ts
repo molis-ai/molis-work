@@ -1,15 +1,19 @@
-import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { contentAssetOf } from "./owner-versions.js";
-import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import type {
-  ArtifactConsumptionCompatibility, ArtifactConsumerType, ArtifactReference,
-  ArtifactsQueryApi, ArtifactVersionRecord,
+  ArtifactConsumptionCompatibility,
+  ArtifactConsumerType,
+  ArtifactReference,
+  ArtifactsQueryApi,
+  ArtifactVersionRecord,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ARTIFACT_SUBJECT_KIND, artifactSubjectId, importedDocumentFile } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { type ActionCallContext, ActionError, subjectContext, type SubjectContextRequest, type ActionSubject, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { artifactsErrors } from "./artifact-errors.js";
-import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
+import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
+import { ActionError, subjectContext, type ActionCallContext, type ActionSubject, type ActionSubjectContext, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { DOCUMENT_ARTIFACT_TYPE, linkKindOf, type ArtifactLinkKinds } from "./artifact-provider.js";
+import { artifactsErrors } from "./errors.js";
+import { contentAssetOf } from "./registration.js";
 
 export interface ArtifactBrowserView {
   readonly versions: readonly ArtifactVersionRecord[];
@@ -29,7 +33,9 @@ export function readArtifactBrowser(
 
 /** Shared exact selection for pages and embeds; embeds never load the Project directory. */
 export function readArtifactSelection(
-  query: ArtifactsQueryApi, projectId: string, reference: ArtifactReference | null,
+  query: ArtifactsQueryApi,
+  projectId: string,
+  reference: ArtifactReference | null,
   supportedTypes: ArtifactConsumerType[] = [],
 ): Omit<ArtifactBrowserView, "versions"> {
   const selected = reference ? query.getArtifactVersion(projectId, reference) : null;
@@ -40,52 +46,75 @@ export function readArtifactSelection(
   };
 }
 
+export interface SubjectArtifactEmbed {
+  readonly relationship: "input" | "output";
+  readonly view: ArtifactBrowserView;
+}
+
 /**
- * Called only after the original Action gate; this checks the exact record, not grants. A personal 成果 belongs to the
- * Home's person whoever produced it, so who is reading it is the Action gate's question, not the record's.
+ * The 成果 versions an owner's object links to as input or output (`artifacts.links` kinds), for that object's page (M3):
+ * read from owner-authored relations only; locators, private sessions and object status are not Artifact facts.
  */
+export function readSubjectArtifactEmbeds(input: {
+  projectId: string;
+  subjectId: string;
+  ledger: ContextLedgerApi["query"];
+  artifacts: ArtifactsQueryApi;
+  supportedTypes?: ArtifactConsumerType[];
+  linkKinds?: ArtifactLinkKinds;
+}): SubjectArtifactEmbed[] {
+  const scope = { kind: "personal" as const, id: input.projectId };
+  const edges = [...input.linkKinds?.values() ?? []].filter(kind => !kind.proposal).flatMap(kind =>
+    input.ledger.list({ actor_id: "plugin:artifacts", scope }, { type: kind.kind })
+      .filter(edge => edge.source.module === "plugins" && edge.source.plugin_id === kind.plugin_id && edge.source.id === input.subjectId));
+  return edges.flatMap((edge): SubjectArtifactEmbed[] => {
+    const kind = linkKindOf(input.linkKinds, edge);
+    if (!kind || kind.proposal || edge.target.module !== "artifacts" || (edge.target.project_id != null && edge.target.project_id !== input.projectId)) return [];
+    return [{ relationship: kind.role, view: { versions: [], ...readArtifactSelection(input.artifacts, input.projectId, { version_uuid: edge.target.id }, input.supportedTypes) } }];
+  });
+}
+
+/** Checks the exact record after the Action gate; personal 成果 belong to the Home's person, so reads are gated by Action. */
 export function requireArtifactAnalysisRecord(
   record: ArtifactVersionRecord | null,
   access: { project_id: string; reference: ArtifactReference },
 ): ArtifactVersionRecord {
-  if (!record || record.project_id !== access.project_id || record.version_uuid !== access.reference.version_uuid) throw new ActionError("actions.subject_unavailable", "Artifact version not found in this project", { text_key: "common.artifact.artifact-version-not-found" });
+  if (!record || record.project_id !== access.project_id || record.version_uuid !== access.reference.version_uuid) {
+    throw new ActionError("actions.subject_unavailable", "Artifact version not found in this project", { text_key: "common.artifact.artifact-version-not-found" });
+  }
   if (record.lifecycle_state !== "active" || record.availability !== "available") {
     throw new ActionError("actions.subject_unavailable", "Artifact version archived or unavailable", { text_key: "workbench.artifacts.error.version-unavailable" });
   }
-  // A body kept as an asset (its owner's, or the 成果库's own) is read by the caller; a version that names none (a placeholder) has none.
   if (contentAssetOf(record) === null) {
     throw new ActionError("actions.subject_unavailable", "Artifact has no body for analysis", { text_key: "workbench.artifacts.error.text-required" });
   }
   return record;
 }
 
-/**
- * An imported document is read as its text (specs/project-knowledge PMAT-14): what was read out of the file, a PDF's or a Word
- * document's included, never the original's bytes. One no text was read out of is empty, so it is listed by its name and sent
- * to no model (PMAT-44). Other types are read as their whole record.
- */
 function importedDocumentText(record: ArtifactVersionRecord): string | null {
   if (record.artifact_type_id !== DOCUMENT_ARTIFACT_TYPE) return null;
   const payload = record.payload as { content?: unknown } | null;
   return typeof payload?.content === "string" ? payload.content.trim() ? payload.content : "" : "";
 }
 
-/** Provenance comes from immutable owner fields. Opaque payload metadata cannot replace it. */
-/**
- * `attached`: the objects a link kind's owner attached this version to (a Goal's input), each by its kind. `kept`: the text of a version its
- * owner keeps itself, which the record does not hold.
- */
-export function artifactAnalysisContext(record: ArtifactVersionRecord, attached: readonly ActionSubject[] = [], page?: { request: SubjectContextRequest; caller: ActionCallContext }, kept?: string): ActionSubjectContext {
+/** Provenance comes from immutable owner fields; opaque payload metadata cannot replace it. */
+export function artifactAnalysisContext(
+  record: ArtifactVersionRecord,
+  attached: readonly ActionSubject[] = [],
+  page?: { request: SubjectContextRequest; caller: ActionCallContext },
+  kept?: string,
+): ActionSubjectContext {
   const related = [...new Map(attached.map(subject => [JSON.stringify([subject.kind, subject.id]), { kind: subject.kind, id: subject.id }])).entries()]
     .sort(([a], [b]) => compareCodeUnits(a, b)).map(([, subject]) => subject);
   const context = subjectContext({
     subject: { kind: ARTIFACT_SUBJECT_KIND, id: artifactSubjectId(record) },
     revision: JSON.stringify([record.version, record.content_digest, related]), title: record.title,
-    content: kept ?? importedDocumentText(record) ?? JSON.stringify({ version_uuid: record.version_uuid, artifact_id: record.artifact_id, version: record.version,
+    content: kept ?? importedDocumentText(record) ?? JSON.stringify({
+      version_uuid: record.version_uuid, artifact_id: record.artifact_id, version: record.version,
       artifact_type_id: record.artifact_type_id, schema_version: record.schema_version,
-      producer: { plugin_id: record.producer_plugin_id,
-        binding_signature: record.producer_binding_signature },
-      created_at: record.created_at, payload: record.payload, metadata: record.metadata }),
+      producer: { plugin_id: record.producer_plugin_id, binding_signature: record.producer_binding_signature },
+      created_at: record.created_at, payload: record.payload, metadata: record.metadata,
+    }),
     attached_to: related,
   });
   return page ? subjectContextPage(context, page.request, page.caller) : context;
@@ -101,19 +130,13 @@ export function matchArtifactBrowserRoute(pathname: string): ArtifactBrowserRout
   const match = pathname.match(/^\/(api\/)?artifacts\/versions\/([^/]+)(\/export|\/file)?$/);
   if (!match || (Boolean(match[1]) !== Boolean(match[3]))) return null;
   if (!isUuid(match[2])) throw artifactsErrors.reference_invalid("Invalid artifact version UUID", { key: "common.error.invalid" });
-  // `/file` hands back an imported file's original bytes (A3); `/export` the version's JSON record.
   return { kind: match[3] === "/file" ? "file" : match[1] ? "export" : "detail", reference: { version_uuid: match[2]! } };
 }
 
 /** Inline in the page only for raster images; everything else, SVG included, is a download. */
 const INLINE_IMAGE = /^image\/(?:png|jpeg|gif|webp|avif)$/u;
 
-/**
- * An imported version's file (specs/artifact-positioning A3): the original bytes when the body holds them, else the text it was read
- * into; an original kept as the 成果库's own asset (`stored`, over 6 MB) has no bytes here, its reader is the Host's
- * (`openLibraryOriginal`), and `text` is what was read out of it. Null when the version is not an available imported document, or its
- * body was not read.
- */
+/** An imported version's file: original bytes, extracted text, or a pointer to a stored original over 6 MB. */
 export function importedFileOf(artifact: ArtifactVersionRecord | null): { filename: string; mime: string; inline: boolean } & (
   { bytes: Buffer; stored?: undefined } | { stored: { sha256: string; size_bytes: number }; text: string }) | null {
   const file = importedDocumentFile(artifact);
@@ -123,7 +146,6 @@ export function importedFileOf(artifact: ArtifactVersionRecord | null): { filena
   const bytes = file.data_base64 !== undefined ? Buffer.from(file.data_base64, "base64") : Buffer.from(file.text ?? "", "utf8");
   return { filename: file.filename, mime: file.mime, bytes, inline };
 }
-
 
 export function artifactVersionPath(reference: ArtifactReference): string {
   return `/artifacts/versions/${reference.version_uuid}`;

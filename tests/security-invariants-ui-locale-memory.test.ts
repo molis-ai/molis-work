@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createLocaleMemory, UI_LOCALE_FILE } from "../horizontal/appearance/dist/locale-memory.js";
+import { createLocaleMemory, UI_LOCALE_FILE } from "../horizontal/appearance/dist/index.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";

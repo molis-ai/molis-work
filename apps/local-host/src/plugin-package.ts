@@ -8,7 +8,7 @@
 import { declaresOnly, pluginErrors, type PluginManifest, type PluginAgentBody, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { parseContentPackage, regexPatternSafetyProblem, type ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 import { pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
-import { packagedMethodBodies } from './packaged-method-bodies.js';
+import { packagedMethodBodies } from './code-package.js';
 import { readCodePackage, type CodePackage } from './code-package.js';
 
 const refuse = (detail: string): never => { throw pluginErrors.declaration_invalid(detail, { key: 'common.error.invalid' }); };

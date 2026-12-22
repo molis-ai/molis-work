@@ -1,7 +1,6 @@
-import { asRecord, bearer, nestedText, text } from "../../http.js";
+import { asRecord, bearer, nestedText, text, type CatalogAuthContext } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
 import { item, mapList, get, spec } from "../../catalog-entry.js";
-import type { CatalogAuthContext } from "../../types.js";
 
 function vercelUrl(path: string, ctx: CatalogAuthContext): string {
   const url = new URL(path, "https://api.vercel.com");

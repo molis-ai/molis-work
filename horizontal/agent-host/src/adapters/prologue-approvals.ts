@@ -382,7 +382,7 @@ export async function prepareDispatchFence(control: DispatchControl | undefined)
 }
 
 /** NodeHost `beforeCommandDispatch` port: gates foreground, background, and interactive spawns fail-closed with a final sync fence. */
-export function createCommandDispatchGuard(guards: DispatchGuards, assertNetwork: (root: CommandDispatchContext["rootRef"]) => void): CommandDispatchGuard {
+export function createCommandDispatchGuard(guards: DispatchGuards, starting: (command: CommandDispatchContext) => void): CommandDispatchGuard {
   return async (context) => {
     if (context.kind === "run" && !context.commandId) {
       throw agentErrors.review_not_permitted("Command call identity is missing or already in use", { key: "common.error.forbidden" });
@@ -404,7 +404,7 @@ export function createCommandDispatchGuard(guards: DispatchGuards, assertNetwork
     }
     requireSynchronous(control.assertCurrent());
     await control.beforeEffect();
-    return () => { requireSynchronous(control.assertCurrent()); assertNetwork(context.rootRef); };
+    return () => { requireSynchronous(control.assertCurrent()); starting(context); };
   };
 }
 

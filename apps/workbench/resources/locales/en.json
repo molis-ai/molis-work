@@ -14325,7 +14325,7 @@
     "workbench.agent-network.project-off": "Block network for project",
     "workbench.agent-network.task-off": "Block network for task",
     "workbench.agent-network.task-later": "Send the first message to take only this task offline.",
-    "workbench.agent-network.reach": "Applies to search, web pages, the browser, commands and sub-tasks across restarts.",
+    "workbench.agent-network.reach": "Applies to search, web pages, the browser, commands and sub-tasks across restarts. Going offline stops running commands, development servers included.",
     "workbench.agent-network.restriction": "Sign-in, uploads, pushes and publishing require separate permission.",
     "workbench.agent-network.rules": "Saved rules",
     "workbench.agent-network.rules-back": "Back to network settings",

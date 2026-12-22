@@ -13336,7 +13336,7 @@
     "workbench.agent-network.project-off": "整个项目断网",
     "workbench.agent-network.task-off": "本次任务断网",
     "workbench.agent-network.task-later": "发出第一条消息后，可以只断这个任务。",
-    "workbench.agent-network.reach": "搜索、网页、浏览器、命令和子任务共用。重启后保留。",
+    "workbench.agent-network.reach": "搜索、网页、浏览器、命令和子任务共用，重启后保留。断网会停下正在跑的命令，包括开发服务器。",
     "workbench.agent-network.restriction": "登录、上传、推送和发布需要另行授权。",
     "workbench.agent-network.rules": "长期规则",
     "workbench.agent-network.rules-back": "返回联网设置",

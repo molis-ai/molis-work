@@ -1,4 +1,4 @@
-import { bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, blobFromBytes, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError, bindActionHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction,
   fileContentOf, searchRevisionOf, searchText, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA,
@@ -145,14 +145,14 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
   const file_name = item.kind === "pdf" && format?.extractor !== "pdf" ? "source.pdf" : item.name;
   signal?.throwIfAborted();
   try {
-    const { text, coverage } = await extract({ file_name, bytes: copy.bytes }, { signal, limits: { maxBytes: copy.bytes.byteLength } });
+    const { text, coverage } = await extract({ file_name, blob: blobFromBytes(copy.bytes) }, { signal, limits: { maxBytes: copy.bytes.byteLength } });
     signal?.throwIfAborted();
     const truncated = coverage.truncated === true || coverage.processed_pages < coverage.total_pages || coverage.status === "partial";
     return { text: text.trim() ? text : tryUiText("shelf.subject.no-text") ?? "无法读取文字：文件中没有可提取的文字。", truncated };
   } catch (error) {
     signal?.throwIfAborted();
     // S-39: cancellation and lost authority must escape the reader. Never expose raw parser diagnostics or paths.
-    if (error instanceof ActionError && (!error.code.startsWith("material.") || error.code === "material.cancelled")) throw error;
+    if (error instanceof ActionError && !error.code.startsWith("material.")) throw error;
     if (error instanceof ActionError && error.code === "material.locked_pdf") {
       return { text: tryUiText("shelf.subject.locked-pdf") ?? "无法读取文字：PDF 已加密。" };
     }

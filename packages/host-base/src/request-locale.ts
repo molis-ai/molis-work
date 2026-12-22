@@ -4,7 +4,7 @@ import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { currentPluginTextCall, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { defaultPlatformLocale, isPlatformLocale } from "./platform-text.js";
+import { defaultPlatformLocale, isPlatformLocale, platformLanguage } from "./platform-text.js";
 
 /** The language a request was read in, and where it came from: the person's choice, the system's, or the platform default. */
 export interface RequestLocale { readonly tag: UiLanguageTag; readonly source: "explicit" | "system" | "default" }
@@ -101,3 +101,11 @@ export const appearanceLocale = (): RequestLocale => localeStore.getStore() ?? {
 
 /** A plain word for platform renderers that escape it at the HTML boundary. */
 export const readText = t.text;
+
+/**
+ * The `Intl` locale dates, times and collation of a request are written in: the language given, otherwise the page's, otherwise the platform
+ * default; a language the platform does not list falls back to the default's.
+ */
+export function requestDateTimeLocale(locale: UiLanguageTag = pageLocale() ?? defaultPlatformLocale()): string {
+  return (platformLanguage(locale) ?? platformLanguage(defaultPlatformLocale())!).intl;
+}

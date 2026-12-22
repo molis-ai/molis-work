@@ -16,7 +16,7 @@ import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "../apps/l
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
-import { pointerFromNode } from "../apps/local-host/dist/computer/computer-act.js";
+import { pointerFromNode } from "@molis-ai/molis-work-service-computer/testing";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";

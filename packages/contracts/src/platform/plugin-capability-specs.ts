@@ -2,6 +2,7 @@ import { objectSchema as closed } from "./shared-helpers.js";
 import type { AgentRunRef, AgentRunView, AgentSessionRef } from "../services/agent-host.js";
 import type { AgentPendingQuestion } from "../services/agent-interaction.js";
 import type { ArtifactContentInput, ArtifactMetadata, ArtifactReference, ArtifactVersionRecord, ProcessItemRecord, ProcessItemResult } from "../modules/artifacts.js";
+import type { BlobSource } from "./asset-ref.js";
 import type { Page, PageRequest } from "./refresh.js";
 import type { PersonSettingRecord } from "../services/person-settings.js";
 import { inputSchemaFor } from "./action-types-meta.js";
@@ -375,6 +376,11 @@ export interface PluginOwnerFileEntry { readonly name: string; readonly kind: "f
 export interface PluginOwnerFilesReader {
   stat(relative: string): PluginOwnerFileInfo | null;
   read(relative: string): Uint8Array | null;
+  /**
+   * The file to be read part by part instead of whole; `null` when there is none. The handle is for the call that opened it, every part
+   * checks authority again, and it names the content the file had then: a file changed since is refused (`host.owner_file_changed`).
+   */
+  open(relative: string): BlobSource | null;
   list(relative: string): readonly PluginOwnerFileEntry[];
 }
 export interface PluginOwnerFilesWriter extends PluginOwnerFilesReader {

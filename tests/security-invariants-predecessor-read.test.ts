@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -124,7 +125,9 @@ test("S-predecessor-read Manifest validation refuses self supersedes, invalid UU
 
 test("S-predecessor-read refuses predecessor access without explicit install consent (never scope_default) and invalidates held handles immediately on revocation or disablement (C-09, C-10)", async t => {
   const home = makeTempHome(t);
-  seedPredecessorPartition(home, PROJECT_A, PREDECESSOR_UUID, "secret-a");
+  const seeded = seedPredecessorPartition(home, PROJECT_A, PREDECESSOR_UUID, "secret-a");
+  const large = Buffer.alloc(600_000, "secret-a");
+  writeFileSync(join(seeded.filesDir, "nested", "large.bin"), large);
   const active = new Map<string, Set<string>>([[PROJECT_A, new Set([SUCCESSOR_UUID])]]);
   const permissions = makePermissions(t, home, active);
   const manifest = baseManifest({ supersedes: PREDECESSOR_UUID });
@@ -159,6 +162,13 @@ test("S-predecessor-read refuses predecessor access without explicit install con
     { name: "nested", kind: "directory" },
   ]);
 
+  const opened = handle.client.files!.open("nested/large.bin")!;
+  assert.equal(opened.info.size, large.length);
+  assert.deepEqual(await buffer(opened.stream()), large);
+  assert.equal(handle.client.files!.open("missing.txt"), null);
+  const reading = opened.stream()[Symbol.asyncIterator]();
+  assert.equal((await reading.next()).done, false);
+
   // Revoking the grant immediately invalidates already-held database and files handles with zero reads (C-09).
   await permissions.service.patchToggle(personCaller(PROJECT_A), {
     scope: { kind: "partition", partitionId: PROJECT_A },
@@ -170,6 +180,9 @@ test("S-predecessor-read refuses predecessor access without explicit install con
   assert.throws(() => reader.all("SELECT body FROM notes"), noAccess);
   assert.throws(() => handle.client.database(), noAccess);
   assert.throws(() => handle.client.files!.read("export.txt"), noAccess);
+  await assert.rejects(reading.next(), noAccess, "a file half read stops at its next part");
+  await assert.rejects(buffer(opened.stream()), noAccess);
+  assert.throws(() => handle.client.files!.open("export.txt"), noAccess);
   assert.throws(() => handle.client.files!.stat("export.txt"), noAccess);
   assert.throws(() => handle.client.files!.list(""), noAccess);
   handle.dispose();
@@ -276,6 +289,7 @@ test("S-predecessor-read refuses symlink escapes on predecessor database and fil
   const filesDir = join(root, OWNER_FILES_DIRECTORY, PREDECESSOR_UUID);
   mkdirSync(filesDir, { recursive: true });
   symlinkSync(outsideSecret, join(filesDir, "escape.txt"));
+  writeFileSync(join(filesDir, "swapped.txt"), "own content", "utf8");
 
   const active = new Map<string, Set<string>>([[PROJECT_A, new Set([SUCCESSOR_UUID])]]);
   const permissions = makePermissions(t, home, active);
@@ -289,6 +303,12 @@ test("S-predecessor-read refuses symlink escapes on predecessor database and fil
   try {
     assert.throws(() => handle.client.database(), (error: unknown) => (error as { code?: string })?.code === "host.owner_file_unsafe");
     assert.throws(() => handle.client.files!.read("escape.txt"), (error: unknown) => (error as { code?: string })?.code === "host.owner_file_unsafe");
+    assert.throws(() => handle.client.files!.open("escape.txt"), { code: "host.owner_file_unsafe" });
+    assert.throws(() => handle.client.files!.open("../escape.txt"), { code: "host.owner_file_invalid" });
+    const opened = handle.client.files!.open("swapped.txt")!;
+    rmSync(join(filesDir, "swapped.txt"));
+    symlinkSync(outsideSecret, join(filesDir, "swapped.txt"));
+    await assert.rejects(buffer(opened.stream()), { code: "host.owner_file_unsafe" }, "a link put in place of an opened file is not followed");
     assert.throws(() => handle.client.files!.read("../escape.txt"), (error: unknown) => (error as { code?: string })?.code === "host.owner_file_invalid");
     assert.throws(() => handle.client.files!.list(""), (error: unknown) => (error as { code?: string })?.code === "host.owner_file_unsafe");
   } finally {

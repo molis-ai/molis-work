@@ -488,7 +488,7 @@
     "pages.template.published": "发布到这个项目的模板",
     "pages.template.save": "存为个人模板",
     "pages.template.save-lead": "把当前正文存进个人空间。发布到项目之前，只有你能用。",
-    "pages.template.saved-note": "新建文档时可以选它；要给项目用，在个人空间发布",
+    "pages.template.saved-note": "要给项目用，在个人空间发布",
     "pages.template.set-default": "设为默认，新建文档时直接用它",
     "pages.template.unreadable": "有 {count} 份发布内容这次读不出来，里面可能有没列出的模板。",
     "pages.template.unreadable-blank": "有发布内容这次读不出来，里面可能有你的默认模板。这篇先用了空白文档。",

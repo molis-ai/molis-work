@@ -518,7 +518,7 @@
     "pages.template.published": "Published to this project",
     "pages.template.save": "Save as personal template",
     "pages.template.save-lead": "Saves the current text to your personal space. Only you can use it until you publish it to a project.",
-    "pages.template.saved-note": "Choose it when you create a document; to use it in a project, publish it from your personal space",
+    "pages.template.saved-note": "Publish it there to use it in a project",
     "pages.template.set-default": "Make default for new documents",
     "pages.template.unreadable": {
       "plural_arg": "count",

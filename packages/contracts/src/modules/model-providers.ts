@@ -111,6 +111,11 @@ export interface ModelRecord {
    * and no effort is offered or sent — accepting the field is the provider's matter, not something a format implies.
    */
   reasoning_effort?: boolean;
+  /**
+   * The person marked that this model takes an explicit "thinking off" in its request. Some models think whenever nothing is said, and
+   * others answer the field with an error, even within one service. Absent: not marked, and turning thinking off sends no field.
+   */
+  thinking_off?: boolean;
   /** The person's price for this model. Absent: no amount is estimated for it, only its tokens are shown (75-A). */
   price?: ModelPrice;
   enabled: boolean;
@@ -178,7 +183,7 @@ export interface ModelProviderRecord {
   enabled: boolean;
   /** Absent means `DEFAULT_PROMPT_CACHE_MODE` (`best-effort`). `off` behaves exactly as if caching did not exist. */
   prompt_cache?: ModelPromptCacheMode;
-  /** Absent means `off`: no thinking field is sent at all. `adaptive` or a budget (`{ type: "enabled", budget_tokens }`) turns it on. */
+  /** Absent means `off`: a model marked `thinking_off` is told so, any other is sent no thinking field. `adaptive` or a budget (`{ type: "enabled", budget_tokens }`) turns it on. */
   thinking?: ModelThinkingMode;
   models: ModelRecord[];
   created_at: string;

@@ -16,7 +16,7 @@ import type { MolisWorkLocalHostOptions } from "./project-host-options.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { homeBinding } from "./home-tables.js";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
 
 /**
  * What a plugin platform is given of the Home it runs in. A platform that reaches no Home in this process is given `null`

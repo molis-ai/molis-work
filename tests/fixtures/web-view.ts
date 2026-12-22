@@ -2,7 +2,11 @@ import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { createLocalFeedApplication } from "./feed-library.js";
 import { feedDatabaseOf } from "./feed-assembly.js";
-import { withConnectorConnections, buildMolisWorkWebView as composeWebView, cachedMolisWorkWebView as readCachedWebView, type LocalProjectDatabase, type WebViewOptions, type MolisWorkWebViewCache } from "@molis-ai/molis-work-app-local-host";
+import {
+  buildMolisWorkWebView as composeWebView, cachedMolisWorkWebView as readCachedWebView, type LocalProjectDatabase, type MolisWorkWebViewCache,
+  type WebViewOptions,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { buildGoalsDocumentCollection, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication, boardSnapshot } from "./goal-application.js";

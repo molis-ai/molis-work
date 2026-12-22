@@ -23,7 +23,7 @@ import type { PluginModelClient, PluginModelRequest, PluginModelResult } from "@
 import { shelfActions as a, shelfAiPorts, shelfManifest, SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import { createExtractablePdf, openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { agentDefinitionsFor } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { extractMaterial } from "@molis-ai/molis-work-service-materials";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";

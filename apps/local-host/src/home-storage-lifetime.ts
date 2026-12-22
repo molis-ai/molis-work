@@ -4,9 +4,8 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, assertStorageOwner, readStorageSpace, releaseHeldHomeSqlite, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
-import { endLeftoverMcpProcessGroups } from "./connectors/mcp-process-groups.js";
-import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
-import { releaseHomeTables } from "./home-tables.js";
+import { endLeftoverMcpProcessGroups } from "@molis-ai/molis-work-service-connectors";
+import { hostErrors, hostLog, releaseHomeTables } from "@molis-ai/molis-work-host-base";
 
 /**
  * The Home's one operation line, as a project has its own in LocalHost. A serial call waits for the calls ahead of it. A concurrent

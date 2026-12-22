@@ -18,7 +18,7 @@ import { savedModelFallback } from "./assistant/assistant-setting-records.js";
 import type { ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { currentCallId, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "@molis-ai/molis-work-host-base";
-import { connectorChangeMark } from "./connectors/store.js";
+import { connectorChangeMark } from "@molis-ai/molis-work-service-connectors";
 import { liveObservation } from "./observation-live.js";
 import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
@@ -64,7 +64,8 @@ export type HostTextGeneration = (prompt: string, options?: HostTextRequestOptio
 export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "structured" | "kept" | "validateResult">;
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
 export interface HostTextOptions { homeDirectory?: string; selection?: TextModelSelection; resolveInference?: typeof resolvePrologueInference; env?: NodeJS.ProcessEnv }
-interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number; max_output_tokens?: number }
+interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number; max_output_tokens?: number;
+  /** Thinking is off and the model takes an explicit "off". */ thinking_off?: true }
 const unavailable = () => new ActionError("actions.model_required", "The chosen text model or its connection is no longer available", { text_key: "common.error.model-required" });
 
 // No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is
@@ -265,7 +266,8 @@ function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnT
   return {
     config: { ...before.provider, model_id: before.model.model_id,
       ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
-      ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }) },
+      ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }),
+      ...((before.provider.thinking ?? "off") === "off" && before.model.thinking_off === true ? { thinking_off: true as const } : {}) },
     credentialRef: keyless ? "" : before.provider.credential_ref,
     credential: () => { if (changed()) throw unavailable(); return apiKey; },
     changed,
@@ -458,6 +460,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           },
           ...(backupTakes([delivery.system ?? "", input.prompt]) ? recovery : {}),
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
+          ...(config.thinking_off ? { thinking_off: true as const } : {}),
           ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
           ...delivery, ...(pageSelection ? { pageSelection } : {}),
           ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),

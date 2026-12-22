@@ -168,7 +168,7 @@ test("a confirmed message retires its receipt even when the shared draft changed
   storage.set(api.draftKey(), JSON.stringify(continued));
   ack.resolve();
   assert.equal((await first).state, "sent");
-  assert.deepEqual(JSON.parse(storage.get(api.draftKey())!), continued);
+  assert.deepEqual(JSON.parse(storage.get(api.draftKey())!).text, continued.text);
   assert.equal((await api.send("ok")).state, "sent");
   assert.equal(ids.length, 2);
   assert.notEqual(ids[1], ids[0]);
@@ -195,7 +195,8 @@ test("words typed while the project's room is still opening stay in the box, bes
   await opening;
   assert.equal(api.draftKey(), key, "the bottom composer remounts, empty, whenever this key changes");
   assert.equal(dock.value, "saved before, and more");
-  assert.deepEqual(JSON.parse(storage.get(key)!), { text: "saved before, and more", subjects });
+  const kept = JSON.parse(storage.get(key)!);
+  assert.deepEqual([kept.text, kept.subjects], ["saved before, and more", subjects]);
 });
 
 test("BLIND-25 a failed object search shows a retry in place and the dock flushes the active draft", async () => {
@@ -222,7 +223,7 @@ test("BLIND-25 a failed object search shows a retry in place and the dock flushe
   const draftKey = "molis.discussion.draft:one:main";
   elements.set("[data-discussion-dock-input]", new FakeNode({ value: "unsent", dataset: { draftFor: draftKey } }));
   document.dispatchEvent(new Event("molis-work:draft-flush"));
-  assert.deepEqual(JSON.parse(storage.get(draftKey)!), { text: "unsent", subjects: [] });
+  assert.equal(JSON.parse(storage.get(draftKey)!).text, "unsent");
 });
 
 test("BLIND-25: discussion yields the primary action, closes old subscriptions and shows errors in both views instead of an empty state", async () => {

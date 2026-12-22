@@ -12,7 +12,7 @@ import type { AsideMaterial, PrologueSavedHistoryPort } from "@molis-ai/molis-wo
 import { materialPrompt, preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
-import { homeBinding } from "./home-tables.js";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { hostTextGeneration, hostTextOrigin, observeHostTextUsage, textModelRequired, type HostTextCommitResult, type HostTextObservationOrigin, type HostTextOptions, type HostTextRequestOptions } from "./host-complete-text.js";
 import { draftMaterials } from "./model-draft.js";
 import { CONVERSATION_ASIDE } from "./prologue-inference-host.js";

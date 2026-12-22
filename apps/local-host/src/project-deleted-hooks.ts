@@ -3,7 +3,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginTextOwner, say, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { homeSlot, homeTable } from "./home-tables.js";
+import { homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { pluginManifestRevision } from "./partition-plugin-scope.js";
 import type { HostProjects } from "./project-host-ports.js";
 import { directoryWordResolver } from "./ui-text-provider.js";

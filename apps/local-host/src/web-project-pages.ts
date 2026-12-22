@@ -14,8 +14,7 @@ import { captureWebSessionAuthority, hostLog } from "@molis-ai/molis-work-host-b
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
 import { sessionReviewModel } from "./configured-text-port.js";
-import { listConnectorConnectionViews } from "./connectors/access.js";
-import { connectorLoginReady } from "./connectors/directory.js";
+import { connectorLoginReady, listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
 import { draftPartition, verifySessionReview } from "./context-onboarding-adopt.js";
 import { contextOnboardingActions, contextOnboardingDoor, contextReferenceText, readContextJourney, sameSessionReview, type ContextOnboardingEntry, type ContextOnboardingPorts } from "./context-onboarding-service.js";
 import { codeRoot, sessionReadRefusal } from "./context-onboarding-sources.js";

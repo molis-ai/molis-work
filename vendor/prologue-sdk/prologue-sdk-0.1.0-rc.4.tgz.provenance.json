@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "f7d36512441283cc32fcb84278d260c9ae8f9974",
+    "commit": "f4d29264231674f9016d507fa5e504f0fa4253a4",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit f7d3651244 (Prologue PR #268, tree 19dc0c6e7ad82a85d7dd6ba1f368d52210f34eec), four first-parent commits after #264: #265 (one path for web search and timeouts), #266 (only public unicast addresses count as public), #267 (MCP login token requests go only through the Host) and #268 (repeatable lookups can be compacted; an oversized history is compacted before the first send). No local SDK patches."
+    "note": "Official main commit f4d2926423 (Prologue PR #269, tree 8ff0f66c35a99dc6fc7fc527401b677547251c7a), directly after #268. The OpenAI-compatible protocol declares thinkingOff: an explicit thinking-disabled value goes on the wire and stays with the target it was chosen for. No local SDK patches."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2005120,
-    "sha256": "93732b3b78be7206622193faed21f1e62de3223d247d319bc513b96cd6fc51fd",
-    "integrity": "sha512-/2nEbeYkwxa1P0HxOHX99w8igmtHDahLxpO57rD4Mz3XNOaYqmFAXh6+9/PJbCsAt6jZNf9insNaVvLDvQNlJA=="
+    "bytes": 2005624,
+    "sha256": "b65468a57b5779c5b3b4c0a4828c79c8d3e6acb943c683cd848c9157dfee6804",
+    "integrity": "sha512-bgLgAK3amgRGkSfL0Z5dd1tjVKNChCNUbAi+p+U0aQN31Rcf2cREVqc9QIllmwKrbI/F6/n58ZAdi0+xXXGhVQ=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive f7d36512441283cc32fcb84278d260c9ae8f9974 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive f4d29264231674f9016d507fa5e504f0fa4253a4 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
     "packedOn": "2026-12-22",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2005120 bytes)."
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2005624 bytes)."
   }
 }

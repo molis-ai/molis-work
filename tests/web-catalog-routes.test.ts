@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CATALOG_ROUTES } from "../apps/local-host/dist/web-catalog.js";

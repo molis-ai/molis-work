@@ -15,7 +15,7 @@ import type { PrologueInferenceClient } from "@molis-ai/molis-work-service-agent
 import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { hostErrors } from "@molis-ai/molis-work-host-base";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { createExternalMcpDirectory } from "./connectors/outbound-mcp.js";
+import { createExternalMcpDirectory } from "@molis-ai/molis-work-service-connectors";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {

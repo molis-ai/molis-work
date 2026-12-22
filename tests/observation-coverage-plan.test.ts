@@ -51,8 +51,9 @@ function ownerWriteFiles(owner: string): ReadonlyArray<{ rel: string; text: stri
     const dir = pluginDirs.get(owner);
     return dir ? writeSourceFiles.filter(file => file.rel.startsWith(dir)) : [];
   }
-  const service = owner.slice("service:".length);
-  return writeSourceFiles.filter(file => file.rel.startsWith("apps/local-host/src/") || file.rel.startsWith(`horizontal/${service}/src/`));
+  // The connections service is the package `horizontal/connectors`; every other service is named after its own.
+  const service = owner.slice("service:".length), directory = service === "connections" ? "connectors" : service;
+  return writeSourceFiles.filter(file => file.rel.startsWith("apps/local-host/src/") || file.rel.startsWith(`horizontal/${directory}/src/`));
 }
 
 function writesFact(text: string, fact: string): boolean {

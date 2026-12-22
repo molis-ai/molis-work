@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, realpathSync, symlinkSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";

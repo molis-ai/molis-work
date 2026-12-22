@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
-import { MINIMAX_ANTHROPIC_BASE_URL, MODEL_PROVIDER_TEMPLATES, hostCompleteText, modelProviderTemplate, withConnectorConnections, type HostTextOptions } from "@molis-ai/molis-work-app-local-host";
+import { hostCompleteText, type HostTextOptions, MINIMAX_ANTHROPIC_BASE_URL, MODEL_PROVIDER_TEMPLATES, modelProviderTemplate } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 
 /**
  * First-time model setup, through the production routes: the templates the settings page offers, and the one connectivity
@@ -99,6 +100,7 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     assert.match(deepseek, /value="https:\/\/api\.deepseek\.com"/);
     assert.match(deepseek, /value="openai-chat-completions" selected/);
     assert.match(deepseek, /data-model-id value="deepseek-flash"/);
+    assert.match(deepseek, /data-model-no-thinking checked/, "DeepSeek thinks unless told not to, so its template says it can be told");
     assert.match(deepseek, /aria-pressed="true"[^>]*data-model-template="deepseek"/, "选中的模板亮着");
     assert.equal((deepseek.match(/aria-pressed="true"[^>]*data-model-template=/g) ?? []).length, 1);
     assert.match(deepseek, /还差 API Key。/);

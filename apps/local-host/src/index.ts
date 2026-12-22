@@ -1,3 +1,4 @@
+import "./connector-host.js";
 export { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
 export { accountSessionForHost } from "./account-host.js";
 export {syncDocumentFiles} from './sync-owner-connections.js';
@@ -150,15 +151,6 @@ export { seedSceneRules, withFunctionsService } from "./judgment-rules-host.js";
 
 
 
-export { withConnectorConnections } from "./connectors/store.js";
-export { connectLocalMcp } from "./connectors/mcp-transport.js";
-export { callMcpConnectionTool, mcpSessionOwner } from "./connectors/mcp-transport.js";
-export type { McpSessionOwner } from "./connectors/mcp-transport.js";
-export { connectionEffectGuard, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, requireConnectionForCaller } from "./connectors/actions.js";
-export { checkConnectorConnection } from "./connectors/access.js";
-export { connectorUsagesAction } from "./connectors/actions.js";
-export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages } from "./connectors/actions.js";
-export { connectorUsagesSwitchAction } from "./connectors/actions.js";
 export { modelProviderSwitch } from "./model-provider-setup.js";
 export { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "./installed-plugin-consent-actions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
@@ -178,46 +170,20 @@ export { readKeptPackage } from "./plugin-package.js";
 
 export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
-export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connectors/access.js";
-export { sourceAccountClientFor } from "./connectors/access.js";
 export { createConnectorSourcePort } from "./plugin-source-pull-service.js";
-export { activateConnectorConnection } from "./connectors/oauth.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-web-actions.js";
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";
 export { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-actions.js";
 export { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
 export { HOST_CODE_OWNERS } from "./host-code-owners.js";
-export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connectors/actions.js";
 export { webSearchActions } from "./web-search-actions.js";
-export { connectorSetupAction } from "./connectors/actions.js";
-export { connectorSetupExecuteAction } from "./connectors/actions.js";
-export { connectorAuthorizationStatus } from "./connectors/oauth.js";
-export { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, type OAuthOwners } from "./connectors/oauth.js";
-export { resolveApiConnection } from "./connectors/access.js";
 export { handleConnectorApiMethodsHttp } from "./web-connector-connections.js";
 export { handleLocalConnectorsSettingsHttp } from "./web-connector-connections.js";
-export { startSharedRefresh } from "./connectors/oauth.js";
-export { publicOAuthFetch } from "./connectors/oauth.js";
-export { connectorAccountActionProvider, readConnectorAccount } from "./connectors/actions.js";
-export { connectorProtocolSecrets, withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
-export {
-  ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA, ConnectorProtocolStore, CONNECTOR_PROTOCOLS_SCHEMA, CONNECTOR_AUTH_TTL_MS,
-  ConnectorObservationStore, CONNECTOR_OBSERVATIONS_SCHEMA, forgetPluginBindings, hasPluginBindings, normalizeConnectorTokenInput,
-  parsePluginBindingScope, pluginBindingErrors, pluginBindingScope,
-  type ConnectorBindingKey, type ConnectorConnectionSecrets, type ConnectorTokenInput, type PluginBindingTarget,
-} from "./connectors/store.js";
-export { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthClientAuth, oauthContextValue, oauthDeviceRequest, oauthEndpoint, oauthEndpointFingerprint, oauthExpiry, oauthKept, oauthMethodOption, oauthPinnedTenant, oauthScope, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, resolveOAuthSettings } from "./connectors/oauth.js";
-export { listConnectorConnectionViews } from "./connectors/access.js";
-export { startDeviceOAuth, pollDeviceOAuth, registerConnectorDevicePolling } from "./connectors/oauth.js";
 export { createPeriodicTasks } from "./periodic-tasks.js";
 
 
-export { stdioMcpLaunch } from "./directory-picker.js";
-export { McpProcessGroupTransport } from "./connectors/mcp-transport.js";
-export { endLeftoverMcpProcessGroups } from "./connectors/mcp-process-groups.js";
-export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
-export { homeIntegrationRegistry, declaredRequestService } from "./integration-registry.js";
-export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connectors/directory.js";
+export { IntegrationRegistry } from "./integration-registry.js";
+export { homeIntegrationRegistry } from "./integration-registry.js";
 
 export { handleHomeDockJudgmentHttp, type HomeDockHttpOptions } from "./home-actions.js";
 export { handleFunctionsHttp } from "./judgment-rules-http.js";
@@ -341,7 +307,6 @@ export { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential
 
 export { createAnySearchTransport } from "./anysearch-transport.js";
 // Home stores' one current schema each (repository-anti-corruption §4.1); compared with the stores' fixtures by tests/home-store-baselines.test.ts.
-export { CONNECTORS_BASELINE } from "./connectors/store.js";
 export { CONTEXT_ONBOARDING_HOME_TABLES, withContextJourneys } from "./context-onboarding-store.js";
 // An onboarding round run with the caller's own ports (a stub model), for checking the page while it organizes.
 export { adoptContextJourney, type ContextOnboardingPorts, readContextJourney, selectContextSources, startContextJourney, updateContextDraft, waitContextJourney } from "./context-onboarding-service.js";
@@ -434,8 +399,6 @@ export { PLUGIN_STOP_HOOK_MS } from "./installed-code-definition.js";
 
 
 export { assistantConnectionCheckers } from "./assistant/assistant-action-policy.js";
-export { connectorLocalActions } from "./connectors/cli.js";
-export { connectorCliActions } from "./connectors/cli.js";
 export { handleProjectRecycleHttp } from "./web-project-settings.js";
 export { bindSavedHistory } from "./configured-text-port.js";
 
@@ -523,7 +486,6 @@ export { readCodePackage, type CodePackage } from "./code-package.js";
 export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
 export { assertCodeRoots, PREINSTALLED_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, linuxIsolatedLaunch, protectedLocalRoots, seatbeltProfile, type ExtensionHostLaunch, type ExtensionHostLaunchOptions, type LinuxNetworkSandbox, type LocalAccessPolicy } from "./extension-host/launch.js";
 export { runRefreshAction } from "./shell-events.js";
-export { mcpToolEffect } from "./connectors/outbound-mcp.js";
 export {
   assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica, PERSON_SETTINGS_BASELINE,
   PERSON_SETTINGS_JOURNAL, PERSON_SETTINGS_STORE, PersonSettingsStore,

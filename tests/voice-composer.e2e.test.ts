@@ -68,7 +68,7 @@ test("VOICE-01: the first press says what happens; then the words go where the c
   await c.shot("first");
   await c.act("begin");
   await c.page.wait("voice.sent.length");
-  assert.deepEqual(await c.sent(), [{ type: "start", language: "zh" }], "in the language of the page");
+  assert.deepEqual(await c.sent(), [{ type: "start", language: "zh-CN" }], "in the language of the page");
   for (const [index, level] of [0.2, 0.9, 0.5, 0.7].entries()) await c.tell({ type: "recording", route: DEVICE, seconds: index, level });
   await c.page.wait("document.querySelector('[data-voice-time]')?.textContent === '00:03'");
   assert.equal(await c.sendable(), false, "a half-said message cannot be sent");

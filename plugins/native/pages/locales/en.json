@@ -562,6 +562,8 @@
       }
     },
     "pages.word.preview": "What this version says",
+    "pages.word.ready": "The file is ready. Press once more to save it to your computer.",
+    "pages.word.save": "Save file",
     "pages.word.version": "Version to export",
     "pages.word.writing": "Making the Word file…",
     "pages.version.added": "Added",

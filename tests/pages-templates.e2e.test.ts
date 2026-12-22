@@ -9,6 +9,9 @@ import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/revie
 
 const chrome = sharedGoalChrome(), PAGES = builtinPluginUuid("pages");
 
+/** Every look at the clock is four seconds after the one before: whatever the page does next was slow. */
+const SLOW = "(() => { const now = performance.now.bind(performance); let looks = 0; performance.now = () => now() + 4_000 * looks++; })()";
+
 async function pages(t: test.TestContext) {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
   if (!b) return null;
@@ -95,6 +98,17 @@ test("Word export starts from the menu's newest version or the comparison's late
   await frame.click("[data-pages-more]");
   await frame.click("[data-pages-word]");
   await frame.waitFor("document.querySelector('[data-pages-word-preview]')?.innerText.includes('East gate')");
+  // A file that took longer than the workbench remembers a press for is not called exported: it waits for another press.
+  await frame.evaluate(SLOW);
+  await listenForFile();
+  await frame.click("[data-pages-word-export]");
+  await frame.waitFor("document.querySelector('[data-pages-word-export]').textContent === '保存文件' && !document.querySelector('[data-pages-word-export]').disabled");
+  assert.equal(await b.evaluate("window.savedFile"), null);
+  assert.equal(await text("[data-pages-word-status]"), "文件已经生成，再点一次保存到电脑。");
+  await frame.evaluate("delete performance.now");
+  await frame.click("[data-pages-word-export]");
+  await b.waitFor("window.savedFile");
+  assert.equal(await b.evaluate("window.savedFile"), "Guide · 第 2 版.docx");
 });
 
 test("a personal template kept from a project is published back to it, and starts the person's new documents", { timeout: 240_000 }, async t => {
@@ -103,11 +117,23 @@ test("a personal template kept from a project is published back to it, and start
   const { frame, web, river, personal, api, open, text, shot } = b;
   const { document } = await web.post<{ document: { id: string } }>(api(river), { title: "Screening", markdown: "## Doors\n\nEast gate, 18:30." });
   await open(river, document.id);
-  await frame.click("[data-pages-more]");
-  await frame.click("[data-pages-save-template]");
-  await frame.waitFor("document.querySelector('[data-pages-template-save]').open && document.activeElement.matches('[data-template-name]')");
-  assert.equal(await frame.evaluate("document.activeElement.value"), "Screening");
-  await frame.evaluate("document.activeElement.value = 'Guide'");
+  const save = async (title: string) => {
+    await frame.click("[data-pages-more]");
+    await frame.click("[data-pages-save-template]");
+    await frame.waitFor("document.querySelector('[data-pages-template-save]').open && document.activeElement.matches('[data-template-name]')");
+    assert.equal(await frame.evaluate("document.activeElement.value"), "Screening");
+    await frame.evaluate(`document.activeElement.value = ${JSON.stringify(title)}`);
+  };
+  // Saying no to turning Pages on leaves the template where it was made, and says so.
+  await save("Not yet");
+  await frame.click("[data-template-store]");
+  await b.waitFor("document.querySelector('.placement-dialog [data-placement-confirm]')", 20_000);
+  await b.click(".placement-dialog footer button:first-child");
+  await b.waitFor("document.body.innerText.includes('《Not yet》还没有存进个人空间')");
+  const { items: [left] } = await web.get<{ items: { id: string; title: string }[] }>(api(river, "/templates"));
+  assert.equal(left!.title, "Not yet");
+  await web.post(api(river, `/${left!.id}/delete`), {});
+  await save("Guide");
   await shot("save-template");
   await frame.click("[data-template-store]");
   // Pages is off in a new personal space: the workbench asks before it turns it on.
@@ -160,7 +186,8 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-pages-more]");
   await frame.click("[data-pages-save-template]");
   await frame.waitFor("document.activeElement.matches('[data-template-name]')");
-  await frame.evaluate("(() => { const now = performance.now.bind(performance); let asked = 0; performance.now = () => now() + (asked++ ? 10_000 : 0); document.activeElement.value = 'Slow'; })()");
+  await frame.evaluate("document.activeElement.value = 'Slow'");
+  await frame.evaluate(SLOW);
   await frame.click("[data-template-store]");
   await frame.waitFor("document.querySelector('[data-template-store]').textContent === '移到个人空间' && !document.querySelector('[data-template-store]').disabled");
   assert.equal(await text("[data-template-lead]"), "模板已经生成，还放在这个项目里。再点一次，把它移到个人空间。");

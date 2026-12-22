@@ -2,7 +2,7 @@ import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-cont
 import { escapeHtml, icon, renderBadge, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TEMPLATE_CARDS } from "../template-cards.js";
 import type { PagesTemplateChoice, PagesTemplateChoices } from "../templates.js";
-import { readAllPages, required } from "./dom.js";
+import { PRESS_HOLDS_MS, readAllPages, required } from "./dom.js";
 import type { DocumentAnswer } from "./dom.js";
 import { createPage, openDocument, persist, placed } from "./document.js";
 import { pageTail } from "./page.js";
@@ -43,20 +43,21 @@ const personal = (page: PagesPage) => page.host.projectId() === PERSONAL_SPACE_P
 
 /** Every template that can be used here, as it is now. */
 export async function loadTemplates(page: PagesPage): Promise<readonly PagesTemplateChoice[]> {
-  let unreadable = 0;
+  let unreadable = 0, missing = false;
   page.templates = await readAllPages<PagesTemplateChoice>("/templates", async path => {
     const read = await page.api<PagesTemplateChoices>("GET", path);
-    unreadable = read.unreadable;
+    ({ unreadable, default_missing: missing } = read);
     return read;
   });
   page.templatesUnreadable = unreadable;
+  page.defaultTemplateMissing = missing;
   return page.templates;
 }
 
 /** 「新建文档」: from the person's default template where this space has it, else a blank page. */
 export async function newDocument(page: PagesPage, folderId?: string): Promise<void> {
   const chosen = (await loadTemplates(page)).find(template => template.is_default);
-  const unread = !chosen && page.templatesUnreadable;
+  const unread = page.defaultTemplateMissing && page.templatesUnreadable > 0;
   await createPage(page, { ...(chosen ? { template_id: chosen.id } : {}), folder_id: folderId });
   // The person's default may be the one that could not be read: a blank page is said to be one, not left to look like the choice.
   if (unread) showNote(page, uiText.text("pages.template.unreadable-blank"), true);
@@ -147,8 +148,6 @@ export async function templateClick(page: PagesPage, hit: (selector: string) => 
 
 // ── Keeping a document as one ──
 
-/** The workbench acts for a press within five seconds of it. A save slower than this asks for another press instead of being dropped. */
-const PRESS_HOLDS_MS = 3_500;
 
 /** 「存为个人模板」: a copy of what the document says now, which in a project goes on to the personal space. */
 export function openSaveTemplate(page: PagesPage): void {

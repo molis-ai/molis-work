@@ -6,6 +6,9 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
+/** A press and the click that ends it, or a token minted as focus arrives with the press, are one gesture within this time. */
+const SAME_GESTURE_MS = 1_000;
+
 export type FrameGestureCheck = (credential?: unknown, options?: { readonly requireFocus?: boolean }) => boolean;
 export type TakeInteractionCredential = () => string | undefined;
 
@@ -77,7 +80,7 @@ export function createFrameInteractionGate(options: {
   const claimSecret = mintClaimSecret();
   let lastTrustedPointerEnterAt = 0;
   let lastMintedPointerEnterAt = 0;
-  let deferredClaim: { readonly claimId: string; readonly expiresAt: number } | null = null;
+  let deferredClaim: { readonly claimId: string; readonly expiresAt: number } | null = null, mintedAt = -Infinity;
 
   const isFrameLive = () => scope.alive && scope.visible && !frame.hidden && frame.isConnected;
   const hasParentActivation = () => Boolean(navigator.userActivation?.isActive);
@@ -91,6 +94,7 @@ export function createFrameInteractionGate(options: {
   const mint = (claimId?: string): void => {
     if (!isFrameLive()) return;
     deferredClaim = null;
+    mintedAt = now();
     const issued = issuer.issue(claimId !== undefined ? { claimId } : undefined);
     port.postMessage({
       type: "interaction-credential",
@@ -182,7 +186,8 @@ export function createFrameInteractionGate(options: {
         // Parent may have preemptively minted an unbound token on pointerdown/blur before the child's
         // async reply arrived; attach the child's correlated claimId without extending TTL or stockpiling.
         if (claimId !== undefined) {
-          const bound = issuer.bindClaim(claimId);
+          // A token minted for the focus some time ago is not this press's: binding it would leave the press only what remains of it.
+          const bound = now() - mintedAt < SAME_GESTURE_MS ? issuer.bindClaim(claimId) : null;
           if (bound) {
             port.postMessage({
               type: "interaction-credential",
@@ -221,7 +226,6 @@ export function fallbackGestureCheck(_credential?: unknown): boolean {
  * still good, and the parent puts the new one in its place. Without that, a press shortly before the held credential ran out
  * was left with what remained of it, and what it asked for after a short save was dropped without a word.
  */
-const SAME_GESTURE_MS = 1_000;
 
 export function installChildInteractionWallet(
   port: MessagePort,

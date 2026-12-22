@@ -520,6 +520,8 @@
     "pages.word.no-version": "导出的是固定版本，这篇文档还没有。先把当前内容存成一版。",
     "pages.word.pictures-left-out": "{count} 张图片没有放进文件：网页图片保留为链接，Word 可能打不开的格式只留名称。",
     "pages.word.preview": "这一版的内容",
+    "pages.word.ready": "文件已经生成，再点一次保存到电脑。",
+    "pages.word.save": "保存文件",
     "pages.word.version": "导出版本",
     "pages.word.writing": "正在生成 Word 文件…",
     "pages.version.added": "新增",

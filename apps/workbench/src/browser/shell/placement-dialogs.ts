@@ -560,7 +560,8 @@ export async function keepPersonally(env: PlacementCtx, view: PlacementDescripti
   const { t: readText } = env, plugin = view.plugin!;
   const keep = () => carry(env, view, "move", PERSONAL_SPACE_PROJECT_ID, note);
   if ((await spacePlugins(PERSONAL_SPACE_PROJECT_ID))?.plugins.includes(plugin.plugin_id) !== false) return keep();
-  let kept = false;
+  let state: "asking" | "keeping" | "kept" = "asking";
+  const stayed = (detail: unknown, tone: string) => env.card(readText("workbench.placement.not-kept-personally", { title: view.title }), detail, [], tone);
   const dialog = openPlacementDialog(
     env,
     readText("workbench.placement.keep-personally-title", { name: plugin.title }),
@@ -568,20 +569,21 @@ export async function keepPersonally(env: PlacementCtx, view: PlacementDescripti
     [],
     readText("workbench.placement.keep-personally-ok"),
     async () => {
-      await enablePlugin(PERSONAL_SPACE_PROJECT_ID, plugin.plugin_id);
-      await keep();
-      kept = true;
+      state = "keeping";
+      try {
+        await enablePlugin(PERSONAL_SPACE_PROJECT_ID, plugin.plugin_id);
+        await keep();
+        state = "kept";
+      } catch (error) {
+        state = "asking";
+        // Closed meanwhile, the dialog can no longer say so.
+        if (!dialog.open) stayed(error, "error");
+        throw error;
+      }
     },
   );
   dialog.addEventListener("close", () => {
-    if (kept) return;
-    const place = view.location ? view.location.title : "";
-    env.card(
-      readText("workbench.placement.not-kept-personally", { title: view.title }),
-      readText("workbench.placement.not-kept-personally-note", { place }),
-      [],
-      "done",
-    );
+    if (state === "asking") stayed(readText("workbench.placement.not-kept-personally-note", { place: view.location ? view.location.title : "" }), "done");
   });
 }
 

@@ -33,10 +33,12 @@ test("the default template follows the person, wherever that template can be use
   const defaults = async (client: typeof f.a) => (await client.invoke(pagesActions.templates, {})).items.filter(item => item.is_default).map(item => item.title);
   await f.personal.invoke(pagesActions.defaultTemplate, { template_key: template.template_key! });
   assert.deepEqual([await defaults(f.personal), await defaults(f.a)], [["Guide"], []], "not where it was not published");
+  const missing = async (client: typeof f.a) => (await client.invoke(pagesActions.templates, {})).default_missing;
+  assert.deepEqual([await missing(f.personal), await missing(f.a)], [false, true]);
   await f.publish(template.id);
   assert.deepEqual([await defaults(f.a), await defaults(f.b)], [["Guide"], []]);
   const agent = f.as(f.one, { audience: "agent", principal: { kind: "assistant" } });
-  assert.deepEqual(await defaults(agent), []);
+  assert.deepEqual([await defaults(agent), await missing(agent)], [[], false]);
   await assert.rejects(agent.invoke(pagesActions.defaultTemplate, { template_key: null }), { code: "actions.forbidden" });
   await assert.rejects(f.b.invoke(pagesActions.defaultTemplate, { template_key: template.template_key! }), { code: "pages.not_found" });
   await f.a.invoke(pagesActions.defaultTemplate, { template_key: null });

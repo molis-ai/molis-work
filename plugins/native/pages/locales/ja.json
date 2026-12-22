@@ -540,6 +540,8 @@
     "pages.word.no-version": "書き出せるのは固定版です。この文書にはまだありません。先に現在の内容を固定版として保存してください。",
     "pages.word.pictures-left-out": "{count} 点の画像はファイルに含まれていません。Web 上の画像はリンクとして残り、Word で開けない可能性がある形式は名前だけ残ります。",
     "pages.word.preview": "この版の内容",
+    "pages.word.ready": "ファイルができました。もう一度押すとパソコンに保存します。",
+    "pages.word.save": "ファイルを保存",
     "pages.word.version": "書き出す版",
     "pages.word.writing": "Word ファイルを作成しています…",
     "pages.version.added": "追加",

@@ -133,7 +133,7 @@ export const pagesActions = {
   list: define<Page<PagesRecord>>()("list", "文档列表", "List this project's documents by cursor with bodies, folders and versions.", "query", pageInput, pageOutput(page), read),
   folders: withAction(define<Page<PagesFolder>>()("folders.list", "文件夹列表", "List this project's document folders by name, one page at a time. Documents are excluded.", "query", pageInput, pageOutput(folder), read), { subject_kinds: [PAGES_FOLDER_KIND] }),
   templates: define<PagesTemplateChoices>()("templates", "文档模板", "List templates for creating documents, one page at a time: the ones saved in this space, the ones published to this project, then the built-in ones. Pass id to pages.create as template_id. unreadable counts published documents that could not be read now and may be templates.", "query", pageInput,
-    object({ items: array(object({ id, title: text, summary: text, source: { enum: ["builtin", "saved", "published"] }, template_key: id, ordinal: count, is_default: { type: "boolean" } })), next_cursor: { type: ["string", "null"] }, unreadable: count }), read),
+    object({ items: array(object({ id, title: text, summary: text, source: { enum: ["builtin", "saved", "published"] }, template_key: id, ordinal: count, is_default: { type: "boolean" } })), next_cursor: { type: ["string", "null"] }, unreadable: count, default_missing: { type: "boolean" } }), read),
   saveTemplate: define<{ document: PagesRecord }>()("templates.save", "存为模板", "Keep what a document says now as a template in this space, under its own title. Comments and block notes are left out, and the document itself does not change. Edit or delete the template like any other document.", "local_write",
     object({ id, title: { ...text, minLength: 1, pattern: "\\S" }, request_id: { type: "string", minLength: 1, description: "Reuse it on a retry: the same request makes one template." } }, ["id", "title"]), object({ document: page }), write),
   /** The person's own preference: it follows them to every space, so nobody else may set it (S-person-settings-private). */
@@ -220,17 +220,18 @@ export interface PagesActionPorts extends PagesStores {
   promote?(id: string, goalId: string | undefined, caller: ActionExecutionContext): Promise<PagesPinResult>;
 }
 
-async function templateChoices(ports: PagesActionPorts, caller: ActionCallContext): Promise<{ all: PagesTemplateChoice[]; unreadable: number }> {
+async function templateChoices(ports: PagesActionPorts, caller: ActionCallContext): Promise<{ all: PagesTemplateChoice[] } & Pick<PagesTemplateChoices, "unreadable" | "default_missing">> {
   // An agent or a workflow is given the templates but not the person's preference.
   const chosen = caller.audience === "user" ? ports.defaultTemplate?.get() ?? null : null;
   const choice = (row: Omit<PagesTemplateChoice, "is_default">): PagesTemplateChoice => ({ ...row, is_default: row.template_key === chosen });
   const lead = (body: PagesBody) => cutHead(String(actionFieldValue("body", body) ?? "").replace(/\s+/gu, " ").trim(), 80);
   const { templates: published, unreadable } = await ports.publishedTemplates?.() ?? { templates: [], unreadable: 0 };
-  return { unreadable, all: [
+  const all = [
     ...ports.read(store => store.templates()).map(item => choice({ id: item.id, title: pagesDisplayTitle(item), summary: lead(item.body), source: "saved", template_key: item.template_key!, ordinal: item.fixed_ordinal })),
     ...published.map(item => choice({ id: item.version_uuid, title: pagesDisplayTitle({ id: item.version_uuid, title: item.title }), summary: lead(item.body), source: "published", template_key: item.template_key, ordinal: item.ordinal })),
     ...pagesTemplateSummaries().map(item => choice({ ...item, source: "builtin", template_key: item.id, ordinal: 0 })),
-  ] };
+  ];
+  return { all, unreadable, default_missing: chosen !== null && !all.some(row => row.is_default) };
 }
 
 /** A template published into this project is read before the write; every other one is found by the store inside it. */
@@ -382,11 +383,11 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.list, input => ports.read(store => store.list(input))),
     bind(pagesActions.folders, input => ports.read(store => store.listFolders(input))),
     bind(pagesActions.templates, async (input, caller) => {
-      const { all, unreadable } = await templateChoices(ports, caller), size = pageSize(input);
+      const { all, ...facts } = await templateChoices(ports, caller), size = pageSize(input);
       const start = input.cursor == null ? 0 : all.findIndex(row => row.id === input.cursor) + 1;
       if (input.cursor != null && start === 0) throw pagesErrors.invalid("Invalid template cursor", { key: "common.error.invalid" });
       const items = all.slice(start, start + size);
-      return { items, next_cursor: start + size < all.length ? items.at(-1)!.id : null, unreadable };
+      return { items, next_cursor: start + size < all.length ? items.at(-1)!.id : null, ...facts };
     }),
     bind(pagesActions.saveTemplate, ({ request_id, ...asked }, caller) => ports.write(caller, store => {
       try { return { document: createPagesDocument(store, store.templateDraft(asked.id, asked.title), request_id, asked).document }; }

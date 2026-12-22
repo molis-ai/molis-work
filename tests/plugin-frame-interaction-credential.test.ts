@@ -1220,6 +1220,25 @@ test("BLIND-22 a press shortly before the held credential runs out gets the whol
   for (const claim of waiting.splice(0)) gate.onClaim(claim.secret, claim.claimId);
   assert.equal(gate.consume(asked), true, "it names its own press, not the credential the parent has just replaced");
   assert.equal(wallet.take(), undefined, "the late answer to a press already used is not kept for another request");
+  // A slow answer to the first of two presses arrives after the second one claimed: the parent has replaced it by then.
+  clock += 2_000; answering = false;
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  clock += 1_500;
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  answering = true;
+  const [early, late] = waiting.splice(0);
+  gate.onClaim(early!.secret, early!.claimId);
+  const latest = wallet.take();
+  gate.onClaim(late!.secret, late!.claimId);
+  assert.equal(gate.consume(latest), true);
+  // A token minted when focus arrived, long before the press, does not leave the press with what remains of it.
+  clock += 6_000;
+  frame.dispatchEvent(trustedEvent("pointerdown"));
+  clock += INTERACTION_CREDENTIAL_TTL_MS - 200;
+  wallet.take();
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  clock += 3_000;
+  assert.equal(gate.consume(wallet.take()), true);
   clock += 2_000; claims = 0;
   childWindow.dispatchEvent(trustedEvent("pointerdown"));
   assert.equal(claims, 1);

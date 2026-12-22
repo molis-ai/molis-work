@@ -103,3 +103,57 @@ test("a suspended wake cannot carry a cancelled or rescheduled neighbour along",
   assert.deepEqual(woken, ["a"]);
   assert.equal(due.next(), later);
 });
+
+// A repeating entry is the platform's to move on: the plugin registers the rule once and never works out a date (batch 125, 125-4a).
+test("a repeating entry goes on to its next time by itself, notes the times the Host was off for, and stops when its rule ends", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-repeat-"));
+  let now = new Date("2026-12-14T00:30:00.000Z");
+  const owner = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" };
+  const due = openDueRegistry(home, { now: () => now }), woken: string[] = [], expired: string[] = [];
+  const timer = new DueTimer(due, { now: () => now, wake: async entry => { woken.push(entry.due_at); }, expired: entries => { expired.push(...entries.map(entry => entry.due_at)); } });
+  t.after(() => { timer.close(); due.close(); rmSync(home, { recursive: true, force: true }); });
+  const daily = { rule: { unit: "day", every: 1, until: "2026-12-19" }, start: "2026-12-14", time: "09:00", time_zone: "Asia/Shanghai" } as const;
+  assert.equal(due.repeat(owner, "brief", daily)?.due_at, "2026-12-14T01:00:00.000Z");
+
+  now = new Date("2026-12-14T01:00:02.000Z");
+  await timer.fire();
+  assert.deepEqual(woken, ["2026-12-14T01:00:00.000Z"]);
+  assert.equal(due.next(), "2026-12-15T01:00:00.000Z");
+
+  // Off for two days and back five minutes after the third time: the two are missed and never run, the third is still within the grace.
+  now = new Date("2026-12-17T01:05:00.000Z");
+  await timer.fire();
+  const missed = ["2026-12-15T01:00:00.000Z", "2026-12-16T01:00:00.000Z"];
+  assert.deepEqual(expired, missed);
+  assert.deepEqual(due.expired({ entry_key: "brief", source: "plugin" }).items.map(item => item.due_at), missed);
+  assert.deepEqual(woken.slice(1), ["2026-12-17T01:00:00.000Z"]);
+  assert.equal(due.next(), "2026-12-18T01:00:00.000Z");
+
+  // Past its last date nothing is left, and an ended rule registers nothing.
+  now = new Date("2026-12-25T00:00:00.000Z");
+  await timer.fire();
+  assert.equal(due.next(), null);
+  assert.equal(due.repeat(owner, "brief", daily), null);
+  assert.throws(() => due.repeat(owner, "brief", { ...daily, rule: { unit: "week", every: 1 } }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid");
+});
+
+test("a rule changed while its wake runs is kept as changed, and a wake that failed leaves the same time to try again", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-repeat-change-")), now = new Date("2026-12-17T01:00:00.000Z");
+  const owner = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "personal" };
+  const due = openDueRegistry(home, { now: () => now });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  const at = (time: string) => ({ rule: { unit: "day", every: 1 }, start: "2026-12-01", time, time_zone: "Asia/Shanghai" }) as const;
+  const set = (key: string) => { const before = openDueRegistry(home, { now: () => new Date(now.getTime() - 1) }); before.repeat(owner, key, at("09:00")); before.close(); };
+  set("changed");
+  set("failed");
+  const timer = new DueTimer(due, { now: () => now, wake: async entry => {
+    if (entry.entry_key === "failed") throw new Error("not running");
+    due.repeat(owner, entry.entry_key, at("20:00"));
+  } });
+  t.after(() => timer.close());
+  await timer.fire();
+  const kept = new Map(due.entries().items.map(entry => [entry.entry_key, entry.due_at]));
+  assert.equal(kept.get("changed"), "2026-12-17T12:00:00.000Z");
+  assert.equal(kept.get("failed"), "2026-12-17T01:00:00.000Z");
+});

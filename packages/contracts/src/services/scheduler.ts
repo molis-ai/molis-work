@@ -1,4 +1,5 @@
 import { defineErrorCodes } from "../platform/action-errors-and-client.js";
+import type { RecurrenceTiming } from "../platform/recurrence.js";
 
 /** Shortest interval the product clock accepts. Tests and owners share this floor. */
 export const MIN_SCHEDULE_INTERVAL_MS = 5_000;
@@ -91,10 +92,13 @@ export interface DueEntryOwner {
 export type DueEntrySource = "plugin" | "overview";
 export interface DueEntryRecord extends DueEntryOwner {
   readonly entry_key: string;
+  /** For a repeating entry, its next time. */
   readonly due_at: string;
   readonly source: DueEntrySource;
+  /** The rule of an entry that repeats. */
+  readonly repeat?: RecurrenceTiming;
 }
-/** An entry reached seven days after its time (batch 95-3's rule for missed runs): kept, never run. */
+/** A time reached past the missed grace (`RUN_MISSED_GRACE_MS`): kept, never run. */
 export interface DueExpiredRecord extends DueEntryRecord {
   readonly expired_at: string;
 }

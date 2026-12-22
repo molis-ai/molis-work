@@ -10,6 +10,10 @@
   },
   "sideEffects": false,
   "exports": {
+    "./platform/recurrence": {
+      "types": "./dist/platform/recurrence.d.ts",
+      "import": "./dist/platform/recurrence.js"
+    },
     "./platform/timer": {
       "types": "./dist/platform/timer.d.ts",
       "import": "./dist/platform/timer.js"

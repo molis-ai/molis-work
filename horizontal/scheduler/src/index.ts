@@ -1,9 +1,11 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
-import { ActionError, runIsMissed } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, RUN_MISSED_GRACE_MS, runIsMissed } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
+import { isTimeZone, nextRecurrenceTimes, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk";
 import { openHomeBlockDatabase, readSqliteKeysetPage, rollbackPreservingError, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
@@ -16,6 +18,9 @@ export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
  * device rings too. An entry reached past the missed grace period (`runIsMissed`) is never backfilled and is recorded as expired
  * (User 2026-12-06 §5.3, replacing the 7-day backfill window). Each entry taken off is noted in `due_done` with its time, so an overview
  * reminder read again at the same time does not ring twice. Entries go with the plugin's disabling or uninstalling and with the partition.
+ *
+ * An entry may repeat (`repeat`, batch 125): the registry keeps its rule and puts it on its next time by itself once it was woken or
+ * missed, so no plugin runs a clock of its own. `due_at` is always its next time, worked out by the SDK's one calendar arithmetic.
  */
 export const DUE_REGISTRY_STORE = "home";
 const DUE_REGISTRY_SCHEMA = `
@@ -27,6 +32,7 @@ CREATE TABLE IF NOT EXISTS due_entries (
   due_at TEXT NOT NULL,
   source TEXT NOT NULL CHECK (source IN ('plugin', 'overview')),
   registered_at TEXT NOT NULL,
+  repeat_json TEXT,
   PRIMARY KEY (install_id, partition_id, source, entry_key)
 );
 CREATE INDEX IF NOT EXISTS due_entries_due ON due_entries (due_at, install_id, partition_id, entry_key, source);
@@ -48,6 +54,8 @@ CREATE INDEX IF NOT EXISTS due_done_expired ON due_done (due_at, install_id, par
 export const DUE_REGISTRY_BASELINE: SqliteBaseline = { version: 1, schema: DUE_REGISTRY_SCHEMA };
 export const DUE_REGISTRY_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/scheduler", schema: DUE_REGISTRY_SCHEMA };
 // Times are normalized to UTC. The remaining columns distinguish every owner, source and entry at that time.
+/** How long a plugin's own missed times stay readable (`services.due.missed`). */
+const MISSED_KEPT_MS = 30 * 86_400_000;
 const DUE_ORDER = ["due_at", "install_id", "partition_id", "entry_key", "source"] as const;
 
 type Database = ReturnType<typeof openHomeBlockDatabase>;
@@ -62,7 +70,9 @@ const iso = (value: string): string => {
   return new Date(at).toISOString();
 };
 const rowOf = (row: Record<string, unknown>): DueEntryRecord => ({ install_id: String(row.install_id), plugin_id: String(row.plugin_id),
-  partition_id: String(row.partition_id), entry_key: String(row.entry_key), due_at: String(row.due_at), source: row.source as DueEntrySource });
+  partition_id: String(row.partition_id), entry_key: String(row.entry_key), due_at: String(row.due_at), source: row.source as DueEntrySource,
+  ...(typeof row.repeat_json === "string" ? { repeat: JSON.parse(row.repeat_json) as RecurrenceTiming } : {}) });
+const nextTime = (timing: RecurrenceTiming, after: number): string | null => nextRecurrenceTimes(timing, after)[0]?.at ?? null;
 
 export class DueRegistry {
   constructor(private readonly db: Database, private readonly now: () => Date) {}
@@ -70,13 +80,44 @@ export class DueRegistry {
   /** Registers (or moves) one entry of the owner; the owner is the Host's stamp from the trusted context, never the plugin's word. */
   register(owner: DueEntryOwner, entry: { readonly entry_key: string; readonly due_at: string }, source: DueEntrySource = "plugin"): DueEntryRecord {
     checkOwner(owner);
-    if (typeof entry.entry_key !== "string" || entry.entry_key.length < 1) throw new ActionError("actions.input_invalid", "Due entry key is required", { text_key: "common.error.invalid" });
-    const dueAt = iso(entry.due_at);
+    checkKey(entry.entry_key);
+    return this.put(owner, entry.entry_key, iso(entry.due_at), source);
+  }
+
+  /** Registers (or changes) an entry that repeats, on its next time from now. Null when the rule has no time left: nothing stays under the key. */
+  repeat(owner: DueEntryOwner, entryKey: string, timing: RecurrenceTiming): DueEntryRecord | null {
+    checkOwner(owner);
+    checkKey(entryKey);
+    const problem = recurrenceProblem(timing.rule, timing.start);
+    // A rule that no longer has a time ahead is not an error: it simply is over.
+    if ((problem && problem !== "never") || (timing.time_zone !== null && !isTimeZone(timing.time_zone))) {
+      throw new ActionError("actions.input_invalid", `Repeating due entry has an unusable rule (${problem ?? "time_zone"})`, { text_key: "common.error.invalid" });
+    }
+    const next = problem ? null : nextTime(timing, this.now().getTime());
+    if (next !== null) return this.put(owner, entryKey, next, "plugin", timing);
+    this.cancel(owner, entryKey);
+    return null;
+  }
+
+  private put(owner: DueEntryOwner, entryKey: string, dueAt: string, source: DueEntrySource, repeat?: RecurrenceTiming): DueEntryRecord {
     return this.write(() => {
-      this.db.prepare(`INSERT INTO due_entries VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT (install_id, partition_id, source, entry_key) DO UPDATE SET due_at = excluded.due_at, plugin_id = excluded.plugin_id, registered_at = excluded.registered_at`)
-        .run(owner.install_id, owner.plugin_id, owner.partition_id, entry.entry_key, dueAt, source, this.now().toISOString());
-      return { ...owner, entry_key: entry.entry_key, due_at: dueAt, source };
+      this.db.prepare(`INSERT INTO due_entries (install_id, plugin_id, partition_id, entry_key, due_at, source, registered_at, repeat_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (install_id, partition_id, source, entry_key) DO UPDATE SET due_at = excluded.due_at, plugin_id = excluded.plugin_id, registered_at = excluded.registered_at, repeat_json = excluded.repeat_json`)
+        .run(owner.install_id, owner.plugin_id, owner.partition_id, entryKey, dueAt, source, this.now().toISOString(), repeat ? JSON.stringify(repeat) : null);
+      return { install_id: owner.install_id, plugin_id: owner.plugin_id, partition_id: owner.partition_id, entry_key: entryKey, due_at: dueAt, source, ...(repeat ? { repeat } : {}) };
+    });
+  }
+
+  /** Entries that follow this computer's clock are put on their next time again: the computer may have moved to another zone since. One already due stays due. */
+  followClock(): void {
+    const now = this.now();
+    this.write(() => {
+      const move = this.db.prepare("UPDATE due_entries SET due_at = ? WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?");
+      for (const raw of this.db.prepare("SELECT * FROM due_entries WHERE repeat_json IS NOT NULL AND due_at > ?").all(now.toISOString())) {
+        const row = rowOf(raw);
+        const next = row.repeat!.time_zone === null ? nextTime(row.repeat!, now.getTime()) : null;
+        if (next !== null && next !== row.due_at) move.run(next, row.install_id, row.partition_id, row.source, row.entry_key);
+      }
     });
   }
 
@@ -119,7 +160,7 @@ export class DueRegistry {
         yield;
       }
     }
-    const insert = this.db.prepare(`INSERT OR IGNORE INTO due_entries
+    const insert = this.db.prepare(`INSERT OR IGNORE INTO due_entries (install_id, plugin_id, partition_id, entry_key, due_at, source, registered_at)
       SELECT ?, ?, ?, ?, ?, 'overview', ? WHERE NOT EXISTS
       (SELECT 1 FROM due_done WHERE ${scope} AND entry_key = ? AND due_at = ?)`);
     const at = this.now().toISOString();
@@ -171,10 +212,15 @@ export class DueRegistry {
     return { ...page, items: page.items.map(rowOf) };
   }
 
-  expired(query: PageRequest & { readonly partition_id?: string } = {}): Page<DueExpiredRecord> {
-    const scoped = query.partition_id !== undefined;
-    const page = readSqliteKeysetPage(this.db, query, `SELECT * FROM due_done WHERE outcome = 'expired'${scoped ? " AND partition_id = ?" : ""}`,
-      scoped ? [query.partition_id!] : [], DUE_ORDER, "scheduler");
+  expired(query: PageRequest & { readonly partition_id?: string; readonly install_id?: string; readonly source?: DueEntrySource; readonly entry_key?: string } = {}, reader = "scheduler"): Page<DueExpiredRecord> {
+    const filters = ["outcome = 'expired'"], values: string[] = [];
+    for (const column of ["partition_id", "install_id", "source", "entry_key"] as const) {
+      if (query[column] === undefined) continue;
+      filters.push(`${column} = ?`);
+      values.push(query[column]);
+    }
+    const page = readSqliteKeysetPage(this.db, query, `SELECT * FROM due_done WHERE ${filters.join(" AND ")}`, values, DUE_ORDER, reader,
+      ["due.expired", query.partition_id, query.install_id, query.source, query.entry_key]);
     return { ...page, items: page.items.map(row => ({ ...rowOf(row), expired_at: String(row.done_at) })) };
   }
 
@@ -182,6 +228,7 @@ export class DueRegistry {
    * One page due by the start of this round, in time order, without taking it off: an entry goes only once its wake succeeded (`settle`), so a wake that fails
    * or a Host that stops halfway leaves it to be tried again within the missed grace window. An entry past `RUN_MISSED_GRACE_MS` (`runIsMissed`) is taken off here and
    * kept as expired without waking (User 2026-12-06 §5.3: missed runs are not backfilled). A projection refresh rebuilds current data whenever the Host returns.
+   * A repeating entry notes every time it missed and goes on: it is due now when its latest time is still within the grace, else waits for the next.
    */
   dueNow(request: PageRequest = {}, now = this.now()): { due: DueEntryRecord[]; expired: DueExpiredRecord[]; next_cursor: string | null } {
     const at = now.toISOString();
@@ -194,8 +241,21 @@ export class DueRegistry {
           due.push(row);
           continue;
         }
-        this.remove(row, "expired", at);
-        expired.push({ ...row, expired_at: at });
+        const oldest = now.getTime() - RUN_MISSED_GRACE_MS;
+        if (!row.repeat) {
+          this.remove(row, "expired", at);
+          expired.push({ ...row, expired_at: at });
+          continue;
+        }
+        let missed: string | null = row.due_at;
+        while (missed !== null && Date.parse(missed) < oldest) {
+          this.note({ ...row, due_at: missed }, "expired", at);
+          expired.push({ ...row, due_at: missed, expired_at: at });
+          // A Home closed for years is not walked day by day: only the times still kept are noted.
+          missed = nextTime(row.repeat, Math.max(Date.parse(missed), now.getTime() - MISSED_KEPT_MS));
+        }
+        this.advance(row, missed);
+        if (missed !== null && Date.parse(missed) <= now.getTime()) due.push({ ...row, due_at: missed });
       }
       return { due, expired, next_cursor: page.next_cursor };
     });
@@ -209,7 +269,8 @@ export class DueRegistry {
 
   /**
    * Takes one entry off once its wake succeeded, noted as woken. Only the entry as it was handed out: one the plugin registered again under
-   * the same key for another time is a new entry and stays (the alternating one-shot of #2257). False when it was no longer there.
+   * the same key for another time is a new entry and stays (the alternating one-shot of #2257). A repeating entry goes on to its next time.
+   * False when it was no longer there.
    */
   settle(entry: DueEntryRecord): boolean {
     const at = this.now().toISOString();
@@ -227,14 +288,31 @@ export class DueRegistry {
   }
 
   private remove(entry: DueEntryRecord, outcome: "woken" | "expired", at: string): boolean {
-    const removed = Number(this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ? AND due_at = ?")
-      .run(entry.install_id, entry.partition_id, entry.source, entry.entry_key, entry.due_at).changes) > 0;
-    if (!removed) return false;
-    this.db.prepare("INSERT OR REPLACE INTO due_done VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(entry.install_id, entry.plugin_id, entry.partition_id, entry.entry_key, entry.source, entry.due_at, outcome, at);
-    // A plugin's own entry is never read again, so its woken note serves nothing. An overview note lives as long as its reminder is in the table (`replaceOverview`).
-    this.db.prepare("DELETE FROM due_done WHERE source = 'plugin' AND outcome = 'woken'").run();
+    // The rule as it is kept now: a wake may have changed it under the same key and time.
+    const kept = this.db.prepare("SELECT * FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ? AND due_at = ?")
+      .get(entry.install_id, entry.partition_id, entry.source, entry.entry_key, entry.due_at);
+    if (!kept) return false;
+    const row = rowOf(kept);
+    this.advance(row, row.repeat ? nextTime(row.repeat, Math.max(Date.parse(row.due_at), Date.parse(at))) : null);
+    this.note(entry, outcome, at);
     return true;
+  }
+
+  /** Puts an entry on its next time, or takes it off when it has none. */
+  private advance(row: DueEntryRecord, next: string | null): void {
+    const where = "WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ? AND due_at = ?";
+    const key = [row.install_id, row.partition_id, row.source, row.entry_key, row.due_at] as const;
+    if (next === null) this.db.prepare(`DELETE FROM due_entries ${where}`).run(...key);
+    else this.db.prepare(`UPDATE due_entries SET due_at = ? ${where}`).run(next, ...key);
+  }
+
+  private note(entry: DueEntryRecord, outcome: "woken" | "expired", at: string): void {
+    // A plugin's own woken entry is never read again. Its missed ones are, for a while. An overview note lives as long as its reminder is in the table (`replaceOverview`).
+    if (entry.source === "overview" || outcome === "expired") {
+      this.db.prepare("INSERT OR REPLACE INTO due_done VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(entry.install_id, entry.plugin_id, entry.partition_id, entry.entry_key, entry.source, entry.due_at, outcome, at);
+    }
+    this.db.prepare("DELETE FROM due_done WHERE source = 'plugin' AND due_at < ?").run(new Date(Date.parse(at) - MISSED_KEPT_MS).toISOString());
   }
 
   close(): void { this.db.close(); }
@@ -252,6 +330,10 @@ export class DueRegistry {
       throw error;
     }
   }
+}
+
+function checkKey(entryKey: unknown): void {
+  if (typeof entryKey !== "string" || entryKey.length < 1) throw new ActionError("actions.input_invalid", "Due entry key is required", { text_key: "common.error.invalid" });
 }
 
 function checkOwner(owner: DueEntryOwner): void {

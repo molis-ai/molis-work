@@ -3,6 +3,8 @@ import { existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { type ActionCallContext, ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewReadRequest, OverviewReadResult, PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginPersonSettingsDeclaration, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { AttentionDispositions } from "./attention-dispositions.js";
 import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
@@ -188,6 +190,14 @@ export function registerPartitionDue(home: string, owner: DueEntryOwner, entry: 
   try { return due.register(owner, entry); } finally { due.close(); }
 }
 
+/** As `registerPartitionDue`, for an entry that repeats; null when its rule has no time left. */
+function repeatPartitionDue(home: string, owner: DueEntryOwner, entryKey: string, timing: RecurrenceTiming): DueEntryRecord | null {
+  const services = runningPartitionPlatformServices(home);
+  if (services) return services.repeatDue(owner, entryKey, timing);
+  const due = openDueRegistry(home);
+  try { return due.repeat(owner, entryKey, timing); } finally { due.close(); }
+}
+
 const overviewKey = (library: OverviewLibrary) => JSON.stringify([library.partition_id, library.install_id]);
 
 export class PartitionPlatformServices {
@@ -239,14 +249,25 @@ export class PartitionPlatformServices {
         if (refreshed || failed) platformChanged(this.home, "overview");
       },
     });
-    this.timer.arm();
-    this.unwatchWake = onHostWake(() => this.timer.arm());
+    this.followClock();
+    this.unwatchWake = onHostWake(() => this.followClock());
     running.bind(this.home, this);
   }
 
   private *refreshReminders(library: OverviewLibrary, stage: Pick<OverviewIndexStage, "reminders" | "reminder">) {
     yield* this.due.reconcileOverview(library, stage);
     this.timer.arm();
+  }
+
+  private followClock(): void {
+    this.due.followClock();
+    this.timer.arm();
+  }
+
+  repeatDue(owner: DueEntryOwner, entryKey: string, timing: RecurrenceTiming): DueEntryRecord | null {
+    const record = this.due.repeat(owner, entryKey, timing);
+    this.timer.arm();
+    return record;
   }
 
   /** Registers one of the plugin's own due entries; the owner is the Host's stamp from the trusted context. */
@@ -606,11 +627,26 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
     try { return run(registry); } finally { registry.close(); }
   };
   const entry = (record: { readonly entry_key: string; readonly due_at: string }): PluginDueEntry => ({ entry_key: record.entry_key, due_at: record.due_at });
+  const read = (page: (registry: DueRegistry, reader: string) => Page<DueEntryRecord>): Page<PluginDueEntry> => {
+    assertActive();
+    assertPluginReadCurrent(instance);
+    return withRegistry(registry => {
+      const invocation = currentPluginInvocation();
+      const found = page(registry, invocation ? pageCaller(invocation.caller) : instance.install_id);
+      return { ...found, items: found.items.map(entry) };
+    });
+  };
   return Object.freeze<PluginDueClient>({
     register(input) {
       assertActive();
       assertPluginActionCurrent(instance);
       return entry(registerPartitionDue(home, owner, input));
+    },
+    repeat(entryKey, timing) {
+      assertActive();
+      assertPluginActionCurrent(instance);
+      const record = repeatPartitionDue(home, owner, entryKey, timing);
+      return record && entry(record);
     },
     cancel(entryKey) {
       assertActive();
@@ -619,14 +655,10 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
       return services ? services.cancelDue(owner, entryKey) : withRegistry(registry => registry.cancel(owner, entryKey));
     },
     list(request) {
-      assertActive();
-      assertPluginReadCurrent(instance);
-      return withRegistry(registry => {
-        const invocation = currentPluginInvocation();
-        const reader = invocation ? pageCaller(invocation.caller) : instance.install_id;
-        const page = registry.entries({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" }, reader);
-        return { ...page, items: page.items.map(entry) };
-      });
+      return read((registry, reader) => registry.entries({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" }, reader));
+    },
+    missed(request) {
+      return read((registry, reader) => registry.expired({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" }, reader));
     },
   });
 }

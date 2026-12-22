@@ -1,0 +1,97 @@
+// C-09: stopping a local program the Host started stops what that program started too: Git and gh, the read-only commands of outside
+// sessions, the Codex app server, language servers, and the npm that installs one. Local MCP servers already did. A grandchild
+// that outlives a cancelled run keeps working on the person's files, and one that holds the output pipe kept the Host waiting for it.
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { spawn } from "node:child_process";
+import { chmod, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { endProgram, OWN_PROCESS_GROUP, ProgramStopped, runProgram } from "@molis-ai/molis-work-host-base";
+import { spawnVcsProcess } from "@molis-ai/molis-work-app-local-host";
+import { connectLanguageServer } from "@molis-ai/molis-work-service-code-intelligence";
+import { ensureTool } from "@molis-ai/molis-work-service-code-intelligence/testing";
+
+const posix = { skip: process.platform === "win32" ? "process groups are POSIX" : false, timeout: 30_000 };
+const env = { PATH: "/usr/bin:/bin" };
+const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** Linux lists an ended orphan until init collects it, so a process the Host stopped may still be there for a moment. */
+async function gone(pid: number): Promise<boolean> {
+  for (const deadline = Date.now() + 5_000; alive(pid); await new Promise(resolve => setTimeout(resolve, 20))) if (Date.now() > deadline) return false;
+  return true;
+}
+
+/** A program that starts a grandchild, which ignores a hang-up and holds the output, writes its pid and waits for it. */
+async function nested(t: TestContext) {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "local-program-"))), pidFile = join(dir, "grandchild");
+  let pid = 0;
+  t.after(async () => { if (pid && alive(pid)) process.kill(pid, "SIGKILL"); await rm(dir, { recursive: true, force: true }); });
+  const script = `sleep 60 & echo $! > ${pidFile}; wait`;
+  return {
+    dir, script,
+    async started(): Promise<number> {
+      for (;;) {
+        pid = Number(await readFile(pidFile, "utf8").catch(() => ""));
+        if (pid) return pid;
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+    },
+  };
+}
+
+test("C-09 a cancelled run ends what the program started and is answered at once", posix, async t => {
+  const n = await nested(t), stop = new AbortController();
+  const run = runProgram({ program: "/bin/sh", argv: ["-c", n.script], cwd: n.dir, env, output_limit: 1024, signal: stop.signal });
+  const pid = await n.started(), from = Date.now();
+  stop.abort();
+  await assert.rejects(run, (error: unknown) => error instanceof ProgramStopped && error.reason === "cancelled");
+  assert.ok(Date.now() - from < 5_000, "the grandchild holding the output does not keep the Host waiting");
+  assert.ok(await gone(pid));
+});
+
+test("C-09 cancelling a version-control run ends what git started", posix, async t => {
+  const n = await nested(t), stop = new AbortController();
+  const run = spawnVcsProcess({ program: "/bin/sh" as never, argv: ["-c", n.script], cwd: n.dir, env, signal: stop.signal, purpose: "run" });
+  const pid = await n.started(), from = Date.now();
+  stop.abort();
+  await assert.rejects(run, { code: "vcs.cancelled" });
+  assert.ok(Date.now() - from < 5_000);
+  assert.ok(await gone(pid));
+});
+
+test("a program that ignores SIGTERM is killed after its grace, with what it started", posix, async t => {
+  const n = await nested(t);
+  const child = spawn("/bin/sh", ["-c", `trap '' TERM; ${n.script}; wait`], { ...OWN_PROCESS_GROUP, cwd: n.dir, env, stdio: "ignore" });
+  const pid = await n.started();
+  await endProgram(child, 300);
+  assert.deepEqual([await gone(child.pid!), await gone(pid)], [true, true]);
+});
+
+test("a run that ends by itself keeps its answer, its exit code and its input; one byte past the limit stops it", posix, async () => {
+  const run = (script: string, output_limit: number, stdin?: string) => runProgram({ program: "/bin/sh", argv: ["-c", script], cwd: tmpdir(), env, output_limit, ...(stdin === undefined ? {} : { stdin }) });
+  const answered = await run("cat; echo wrong >&2; exit 3", 64, "in");
+  assert.deepEqual([answered.exit_code, answered.stdout.toString(), answered.stderr.toString()], [3, "in", "wrong\n"]);
+  await assert.rejects(run("printf 12345", 4), (error: unknown) => error instanceof ProgramStopped && error.reason === "output_limit");
+  await assert.rejects(runProgram({ program: "/no/such/program", argv: [], cwd: tmpdir(), env, output_limit: 1 }), { code: "ENOENT" });
+});
+
+test("C-09 a language server that will not leave is ended with its helpers", posix, async t => {
+  const n = await nested(t);
+  const child = spawn("/bin/sh", ["-c", n.script], { ...OWN_PROCESS_GROUP, cwd: n.dir, env, stdio: ["pipe", "pipe", "pipe"] });
+  const client = connectLanguageServer(child), pid = await n.started();
+  await client.close();
+  assert.ok(await gone(pid));
+});
+
+test("C-09 stopping a tool install ends npm's own workers", posix, async t => {
+  const n = await nested(t), npm = join(n.dir, "npm"), stop = new AbortController();
+  await writeFile(npm, `#!/bin/sh\n${n.script}\n`);
+  await chmod(npm, 0o755);
+  const install = ensureTool({ package: "fake-lsp", version: "1.2.3", bin: "fake-lsp" },
+    { findProgram: name => name === "npm" ? npm : null, toolsRoot: join(n.dir, "tools"), allow: () => true, signal: stop.signal });
+  const pid = await n.started();
+  const stopped = new Error("stopped by the person");
+  stop.abort(stopped);
+  await assert.rejects(install, error => error === stopped);
+  assert.ok(await gone(pid));
+});

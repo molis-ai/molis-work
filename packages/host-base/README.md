@@ -12,6 +12,8 @@ The platform's own words and languages belong to the Workbench, which this packa
 
 `pinned-http.ts` chooses the system proxy for a site and pins a connection to an address already checked. It has its own entry, `@molis-ai/molis-work-host-base/pinned-http`, because the network forwarder's process needs only this and must not load the rest of the package.
 
+`local-program.ts` starts a local program and stops it with everything it started itself: `runProgram` for a run with an answer (Git, the read-only commands of outside sessions and of connectors), `OWN_PROCESS_GROUP` with `endProgram` or `signalProgram` for a program that stays (language servers, the Codex app server, local MCP servers). What such a program may inherit is not decided here: that list is `contracts/platform/local-process` (C-06).
+
 `web-sessions.ts` and `socket-authority.ts` are the page-session and socket-authority checks every HTTP and WebSocket surface of the Host goes through. A Host listener takes its upgrades through `receiveUpgrades` only (it holds the raw socket from the first moment, makes the Host and Origin check and answers 404 to what nobody claims); the Host serves each page socket (`/pty`, `/browser`, `/computer`) behind it with `servePageSocket` (`apps/local-host/src/page-socket.ts`); `control-token.ts` compares a presented Host control token in constant time. Reading and writing the control token file stays with the Host (`web-control-token.ts`), which knows the Home.
 
 `public-https.ts` and `source-https.ts` are the only doors a plugin's or a feed's request takes to a public address (S-10): the address is checked against the shared public-address table and the connection is pinned to the checked address.

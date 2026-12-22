@@ -30,7 +30,7 @@ pnpm --filter @molis-ai/molis-work-service-code-intelligence build
 - Owns: language server processes for one folder, symbol lookups, the check of a proposed write, what is installed, and the isolated download of a missing server.
 - Does not own: which tool a model sees and its words (Agent Host), the person's `language-servers.json` file, finding a program on this machine, and the operating-system sandbox of a one-off server (all `apps/local-host`), the review card (Coding).
 - Public entry: `@molis-ai/molis-work-service-code-intelligence` (`src/index.ts`, exported through `dist`); `./testing` is for tests only.
-- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. Direction: it does not depend on the Agent Host, the Prologue SDK, the Host, Modules or plugins ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-host-base` (starting and stopping local programs), `@molis-ai/molis-work-plugin-sdk`. Direction: it does not depend on the Agent Host, the Prologue SDK, the Host, Modules or plugins ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants: (security invariant [S-code-intelligence](../../docs/system/security-invariants/S-code-intelligence.md))
   - Only real files inside the folder are read: both sides go through `realpath` first, and links that point outside, absolute paths and `..` are refused.
   - A path the caller protects is refused as written and again by its real location, for a lookup and for a write check.

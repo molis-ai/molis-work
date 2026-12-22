@@ -580,10 +580,15 @@ test("WLN-41/42: one input greets in the middle, keeps its place until the first
   assert.equal(await evaluate("shown('[data-work-state]')"), false);
   await evaluate("one('[data-work-state]').dataset.state = 'wait'");
   assert.ok(await evaluate("shown('[data-work-state]') && bounds('[data-work-state]').right <= bounds('[data-composer-add]').left + 1"));
+  assert.ok(await evaluate("parseFloat(getComputedStyle(one('[data-work-pop]')).maxHeight) <= bounds(capsule).top - bounds('.immersive-titlebar').bottom"), "its list has only the room above the input");
   await evaluate("one('[data-work-state]').dataset.state = 'idle'");
-  // A tall draft in a small window keeps Send in reach.
-  await page.setViewport(320, 480, true);
-  await putInput(page, Array.from({ length: 12 }, (_, at) => "第 " + (at + 1) + " 行").join("\n"));
+  // A tall draft with files in a small window keeps Send in reach, and the greeting gives way.
+  await page.setViewport(320, 400, true);
+  await putInput(page, Array.from({ length: 12 }, (_, at) => "第 " + (at + 1) + " 行").join("\n"), "首轮访谈纪要");
+  await evaluate(`(() => { const data = new DataTransfer(); for (const name of ["核对.txt", "排期.txt"]) data.items.add(new File(["附件正文"], name, { type: "text/plain" })); editor.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data })); })()`);
+  await waitFor("document.querySelectorAll('[data-assistant-composer] .mw-upload:not(.is-reading)').length === 2");
+  // Kept in the middle, this one would end below the window.
+  assert.ok(await evaluate("(innerHeight - 48) * .41 + 48 + one(capsule).offsetHeight > innerHeight"));
   await waitFor(`bounds("${send}").bottom <= innerHeight && bounds(capsule).top >= bounds(".immersive-titlebar").bottom - 1`);
   assert.equal(await evaluate("shown('.talk-greeting') && bounds('.talk-hello').top < bounds('.immersive-titlebar').bottom"), false);
 });
@@ -742,6 +747,15 @@ test("handing a long conversation on works with the column closed, and what was 
   await waitFor("shown('.assistant-side .assistant-handoff')");
   await click(".assistant-side .assistant-handoff .assistant-folder-actions button:first-child");
   await waitFor("!shown('.assistant-side')");
+  // Maximizing in the middle of the choice keeps it in sight.
+  await click("[data-assistant-retract]");
+  await waitFor("shown('.assistant-handoff-end button')");
+  await click(".assistant-handoff-end button");
+  await waitFor("shown('.assistant-side .assistant-handoff')");
+  await click("[data-assistant-expand]");
+  await waitFor("shown('[data-assistant-retract]') && shown('.assistant-side .assistant-handoff')");
+  await click(".assistant-side .assistant-handoff .assistant-folder-actions button:first-child");
+  await waitFor("!shown('.assistant-side') && shown('.assistant-handoff-end button')");
   // The same empty conversation is a beginning without anything handed on, and something to read with it.
   await evaluate("sample.rounds = []; sample.cards = []; sample.work.state = 'idle'; snapshot()");
   await waitFor(`${started} && shown('.talk-greeting')`);

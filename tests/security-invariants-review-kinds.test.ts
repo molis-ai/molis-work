@@ -63,12 +63,12 @@ function kindManifest(name: string, permissions: PluginManifest["permissions"], 
 }
 
 /** A Host with the Agent service and Git on in a project whose output is one clean repository, and plugins started the way the Host starts them. */
-async function openHost(t: TestContext) {
+async function openHost(t: TestContext, { served = false }: { /** Serve the plugins from the Home, as the product does. */ served?: boolean } = {}) {
   t.mock.method(globalThis, "fetch", async () => { throw new Error("this test sends nothing"); });
   let reads = 0, revokeAt = 0, revoke = async () => {};
   const f = await gitHomeHost(t, { readWorkspaces: async read => { if (++reads === revokeAt) await revoke(); return read(); } });
   const { host, reference, projectId, workspaceId, agent: composition } = f;
-  const plugins = reviewPlugins(host, reference, join(f.root, "plugins.sqlite"), { reviewPorts: () => composition.pluginReviews });
+  const plugins = reviewPlugins(host, reference, join(f.root, "plugins.sqlite"), { reviewPorts: () => composition.pluginReviews, ...(served ? { home: f.home } : {}) });
   return {
     runtime: plugins.runtime, projectId, workspaceId,
     reviews: composition.agentHost.reviews, permissions: host.permissions!.service,
@@ -689,6 +689,24 @@ test("S-50 PG-009 services.reviews refuses a kind its own Manifest does not decl
     assert.equal(host.reviews.receipt(asked.review_id)?.status, "cancelled");
     await assert.rejects(host.reviews.respond({ review_id: asked.review_id, version: host.reviews.get(asked.review_id)!.reference.version, decision: "approve", actor_id: "web-user" }), WITHDRAWN);
     assert.deepEqual(executed, [], "nothing ran for a kind the installation does not hold");
+  } finally {
+    await host.close();
+  }
+});
+
+test("S-50 S-workspace-credential-read a plugin raises no review in a folder the person refused it", { timeout: 60_000 }, async t => {
+  const host = await openHost(t, { served: true });
+  try {
+    const own = askerActions("asker", [], host.workspaceId);
+    await host.start("asker", asker("asker", "asker-op"), ["asker:ask", "review:asker-op"], own);
+    const person = { principal: { kind: "human", entry: "workbench" }, project_id: host.projectId } as const;
+    const { grantId } = await host.permissions.recordGrant(person, { scope: { kind: "partition", partitionId: host.projectId }, subjectKey: `plugin:${pluginId("asker")}`,
+      capability: capability.dirRead(host.workspaceId), origin: "explicit_grant", effect: "deny" });
+    await assert.rejects(host.asPerson(own.ask, { kind: "asker-op", operation_id: "operation-refused" }, ["asker:ask"]),
+      (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden" && error.details?.floor === "explicit_deny");
+    assert.deepEqual(host.reviews.list(host.projectId), []);
+    await host.permissions.revoke(person, grantId);
+    assert.ok((await host.asPerson(own.ask, { kind: "asker-op", operation_id: "operation-allowed" }, ["asker:ask"])).review_id);
   } finally {
     await host.close();
   }

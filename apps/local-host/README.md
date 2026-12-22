@@ -67,6 +67,7 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | [src/mcp-server.ts](src/mcp-server.ts) | The Molis Work MCP server assembly and action/context forwarding |
 | [src/home-side.ts](src/home-side.ts) | Host and Home registration and runtime binding |
 | [src/permission-host.ts](src/permission-host.ts) | The only `UnifiedPermissionService` instance (`home/home.db`) |
+| [src/workspace-path-permission.ts](src/workspace-path-permission.ts) | The one question a plugin's folder entry (`services.vcs`, `services.reviews`) asks the permission service, and the one refusal it gives |
 | [src/directory-access.ts](src/directory-access.ts) | Reading and writing the project folder "read-only / read-write" switch |
 | [src/partition-plugin-host.ts](src/partition-plugin-host.ts) | The plugin host that runs per partition, and opening the standalone WAL partition databases |
 | [src/extension-host/launch.ts](src/extension-host/launch.ts) | Starting and isolating each tiered extension process (macOS + Linux, up to 4 per `local_access` tier, A9) |

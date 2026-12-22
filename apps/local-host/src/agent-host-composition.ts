@@ -729,7 +729,7 @@ async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginRe
   if (!original?.folder || !original.folder.realpath_verified) return undefined;
   const output = original.folder.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);
   if (!worktree && directory !== output) return undefined;
-  const floorCheck = host.permissions?.service.check({
+  const allowed = host.permissions?.service.check({
     scope: { kind: "partition", partitionId: project },
     subject: { kind: "assistant" },
     caller: { principal: { kind: "assistant" }, project_id: project },
@@ -737,7 +737,7 @@ async function holdCommandWorkspace(host: HostAuthorizationAccess & HostPluginRe
     effect: "read",
     resourcePath: directory,
   });
-  if (floorCheck?.verdict === "deny" && floorCheck.floorId === "C-03") return undefined;
+  if (allowed?.verdict !== "allow") return undefined;
   const verifyDirectory = () => {
     if (realpathSync.native(directory) !== directory) throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
     const state = statSync(directory);

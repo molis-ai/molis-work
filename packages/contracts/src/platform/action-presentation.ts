@@ -450,10 +450,10 @@ function uniqueSubjects(subjects: readonly ActionSubject[]): ActionSubject[] {
  * Only an action that is neither a query nor a navigation and names exactly one subject kind has one. Declared, `result_subject` names where the id (and revision) are in
  * the output. Undeclared, the rule is: the output itself when it has a string `id`, else its only top-level field that is an object
  * with a string `id`; the revision is that object's `version`, else its `revision`. When the output shows no such object, the input
- * decides: an input that has a string `id` names the object, with no revision. Nothing checks that this reads the right object, so
+ * decides, with no revision: the place a declared `input_subject` names, else a string `id`. Nothing checks that this reads the right object, so
  * an action that writes should declare `result_subject` (docs/platform/PLUGIN-DEVELOPMENT.md).
  */
-export function actionResultSubject(action: Pick<ActionDefinition["action"], "kind" | "subject_kinds" | "result_subject">, input: unknown, output: unknown):
+export function actionResultSubject(action: Pick<ActionDefinition["action"], "kind" | "subject_kinds" | "input_subject" | "result_subject">, input: unknown, output: unknown):
   { subject: ActionSubject; revision: string | null } | null {
   if (action.kind === "query" || action.kind === "navigation" || action.subject_kinds.length !== 1) return null;
   const kind = action.subject_kinds[0]!;
@@ -468,8 +468,8 @@ export function actionResultSubject(action: Pick<ActionDefinition["action"], "ki
   const nested = output && typeof output === "object" ? Object.values(output as Record<string, unknown>).map(record).filter(Boolean) : [];
   const found = record(output) ?? (nested.length === 1 ? nested[0]! : null);
   if (found) return { subject: { kind, id: String(found.id) }, revision: token(found.version ?? found.revision) };
-  const named = record(input);
-  return named ? { subject: { kind, id: String(named.id) }, revision: null } : null;
+  const named = action.input_subject ? at(input, action.input_subject.id) : record(input)?.id;
+  return typeof named === "string" && named ? { subject: { kind, id: named }, revision: null } : null;
 }
 
 /**

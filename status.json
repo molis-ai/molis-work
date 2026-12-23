@@ -1,11 +1,11 @@
 {
   "revision": "013609c3fc5234d7ad0ecc75a8bda5d0cce46d5d",
-  "generatedAt": "2026-12-23T03:46:42Z",
+  "generatedAt": "2026-12-23T03:47:40Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
-    "next": 2,
-    "ready": 8,
+    "active": 6,
+    "next": 3,
+    "ready": 7,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -16,11 +16,13 @@
       "117-10",
       "119-4",
       "124-2",
+      "124-3",
       "125-2"
     ],
     "next": [
       "115-9",
-      "123-5"
+      "123-5",
+      "124-8"
     ],
     "ready": [
       "115-2A",
@@ -29,7 +31,6 @@
       "118-4",
       "119-5",
       "123-4",
-      "124-3",
       "132-4"
     ],
     "design": [
@@ -7072,19 +7073,22 @@
       "batch": "124",
       "title": "判断能选模型，工作流能串任何插件",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
-        "3734"
+        "3734",
+        "3753"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3753"
+      ],
       "parts": [
         "124-3b"
       ],
-      "who": "",
-      "note": "工作流升级（含 123-4）；判断选模型归 124-3a，未包含",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3753 124-3a-judgment-models。此前工作流升级（含 123-4）；判断选模型归 124-3a，未包含",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8071,7 +8075,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 124-3",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

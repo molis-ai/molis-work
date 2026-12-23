@@ -140,6 +140,19 @@ test("two rounds scored by different revisions of a fixed check say so when they
   assert.deepEqual(await against(second, first), []);
 });
 
+test("two rounds judged by different instructions say so when they are compared", async t => {
+  const fx = rig(t, async () => ({ reply: "206" }));
+  await fx.call(evaluationActions.samplesPut, own("own-judged", "多少人", ["206"]));
+  const round = async () => fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id);
+  const first = await round(), second = await round();
+  const against = async () => (await fx.call<EvaluationRoundDetail>(evaluationActions.roundsGet, { round_id: second.round.round_id, against: first.round.round_id })).against?.differences;
+  assert.deepEqual(await against(), []);
+  const db = new DatabaseSync(join(fx.home, "observation", "observation.db"));
+  db.prepare("UPDATE evaluation_runs SET run_json = json_set(run_json, '$.expectation_results[0].judge.prompt_hash', 'earlier') WHERE run_id = ?").run(first.questions[0]!.run_ids[0]!);
+  db.close();
+  assert.deepEqual(await against(), ["rules"]);
+});
+
 test("a limit on an action's calls counts the attempts refused before they reached its owner, and a call that did reach it once", async t => {
   const mail = { provider_id: "fixture-mail", capability_id: "mail.send" };
   const cases: Record<string, { readonly did: Awaited<ReturnType<Answering>>; readonly verdicts: readonly string[]; readonly other?: string }> = {

@@ -9,7 +9,6 @@ test("Coding's registered module paints the active directory from the initial pa
   assert.match(html, /data-coding-session="first"/);
   assert.ok(html.includes("Confirm &lt;label&gt;"));
   assert.ok(html.includes('data-coding-rules-settings="/projects/p1/settings/workspaces"'));
-  assert.ok(html.includes('href="/settings/runtimes?client=agent%3Aprologue&amp;project=p1"'));
   assert.doesNotMatch(html, /data-coding-settings|data-git-browser|data-companion=/);
   assert.throws(() => codingFirstPaint("p1", undefined), /directory unavailable/i);
 });

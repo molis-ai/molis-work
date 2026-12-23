@@ -92,7 +92,7 @@ export {
   type CodingRoleId,
 } from "./roles.js";
 export { createCodingPlugin, type CodingPluginPorts } from "./plugin.js";
-export { knowledgeCatalogMaterial, withKnowledgeTools } from "./start-round.js";
+export { knowledgeCatalogMaterial } from "./start-round.js";
 export { codingSync, codingContentReplicationDefinition, CODING_CONTENT_REPLICA_ID } from "./events.js";
 export { CODING_ACTIONS, codingRouteActions } from "./route-actions.js";
 export { runControl } from "./run-inputs.js";

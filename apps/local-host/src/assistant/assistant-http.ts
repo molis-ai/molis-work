@@ -13,7 +13,7 @@ import type { HoldFolder } from "./assistant-hosted.js";
 import { assistantScheduledRegistration } from "./assistant-scheduled.js";
 import { holdRoundFolder, RUNTIME, workReference, saveRuleInput, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
-import { spacePlugins } from "../plugin-directory.js";
+import { connectedAccountServices, spacePlugins } from "../plugin-directory.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
 import { projectPluginRoles, scopedRoles } from "../plugin-local-tools-service.js";
 import { assistantLineAcceptance } from "../acceptance-review.js";
@@ -69,7 +69,7 @@ import { memoryHostFor } from "../memory/memory-host.js";
 import { builtinRegistrations } from "../agent-definitions/builtin-agents.js";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
-import { cancelConnectorAuthorizationsForSession, listConnectorConnectionViews, supportsAccountSource } from "@molis-ai/molis-work-service-connectors";
+import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { assistantSetupMaterial } from "./assistant-round-materials.js";
 import { assistantTurnContext } from "./assistant-turn-context.js";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
@@ -281,8 +281,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).
     readReferences: async (projectId, picked) => ports.localHost.search ? ports.localHost.search.readReferences(projectId, picked) : picked.map(() => null),
     spacePlugins: projectId => spacePlugins(projectId, ports.homeDirectory),
-    // Only the accounts an action can use: a service connected through MCP or its command line is reached there, not by its plugin.
-    connectedServices: () => new Set(listConnectorConnectionViews(ports.homeDirectory).flatMap(row => supportsAccountSource(row) && row.enabled && row.state === "connected" ? [row.service_id] : [])),
+    connectedServices: () => connectedAccountServices(ports.homeDirectory),
     // How many documents the round could list in the project, for 「本轮情况」 (specs/project-knowledge PMAT-33).
     knowledgeTally: (projectId, views) => ports.localHost.search?.knowledgeTally(projectId, views) ?? null,
     knowledgeCatalog: async (projectId, views, words) => {

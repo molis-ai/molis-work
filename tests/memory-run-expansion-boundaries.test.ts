@@ -362,15 +362,11 @@ async function memory35Business(t: TestContext, business: Memory35Business, resp
     get web() { return web; } };
 }
 
-function memory35Context(actual: Awaited<ReturnType<Awaited<ReturnType<typeof memory35Business>>["start"]>>, expected: MemoryItem, forbidden: readonly string[] = [],
-  addressable = true) {
+function memory35Context(actual: Awaited<ReturnType<Awaited<ReturnType<typeof memory35Business>>["start"]>>, expected: MemoryItem, forbidden: readonly string[] = []) {
   const entries = actual.requests.flatMap(canonical);
-  if (addressable) assert.ok(entries.some(entry => entry.memory?.id === expected.memory_id && entry.memory.scope === "project" && entry.text === expected.text),
+  // Both businesses go through the capability gateway, so both can address a memory and are told which one it is (BL-1073).
+  assert.ok(entries.some(entry => entry.memory?.id === expected.memory_id && entry.memory.scope === "project" && entry.text === expected.text),
     "the real model payload contains the current canonical identity and complete value");
-  // A round that cannot address a memory (no gateway, no Memory Action) gets the complete value without an identity it could not use (BL-1073);
-  // the dispatch receipt below still ties it to the same canonical ID and version.
-  else assert.ok(entries.some(entry => entry.memory === undefined && entry.text === expected.text) && entries.every(entry => entry.memory === undefined),
-    "the real model payload contains the complete value and no identity");
   for (const text of forbidden) assert.ok(!entries.some(entry => entry.text === text), "the old canonical value never reaches the new task");
   const dispatched = actual.view.memory_recalled?.contexts?.filter(context => context.status === "response-observed") ?? [];
   assert.ok(dispatched.some(context => context.references.some(ref => ref.memory_id === expected.memory_id && ref.version === expected.version)),
@@ -386,18 +382,17 @@ for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business
   const oldText = `${topic}项目服务于独立设计师`, newText = `${topic}项目服务于小型设计工作室`, task = `根据 ${topic} 项目的服务对象写产品介绍。`;
   const saved = await f.manager().invoke(memoryActions.write, { scope: "project", kind, text: oldText,
     classification: { scenes: [business], lifecycle: "long-term" } }); assert.ok(saved.memory);
-  const addressable = business === "assistant";
-  const first = await f.start(task); memory35Context(first, saved.memory, [], addressable);
+  const first = await f.start(task); memory35Context(first, saved.memory);
   const corrected = await f.manager(randomUUID()).invoke(memoryActions.change, { action: "update", memory_id: saved.memory.memory_id,
     expected_version: saved.memory.version, text: newText }); assert.ok(corrected.memory);
   assert.equal(corrected.memory.memory_id, saved.memory.memory_id); assert.ok(corrected.memory.version > saved.memory.version);
   const next = await f.start(task); assert.notEqual(next.view.ref.session_id, first.view.ref.session_id);
-  memory35Context(next, corrected.memory, [oldText], addressable);
+  memory35Context(next, corrected.memory, [oldText]);
   await f.reopen();
   const persisted = (await f.manager().invoke(memoryActions.list, { scope: "project" })).items.find(item => item.memory_id === saved.memory!.memory_id);
   assert.ok(persisted); assert.equal(persisted.text, newText); assert.equal(persisted.version, corrected.memory.version);
   const restarted = await f.start(task); assert.notEqual(restarted.view.ref.session_id, next.view.ref.session_id);
-  memory35Context(restarted, persisted, [oldText], addressable);
+  memory35Context(restarted, persisted, [oldText]);
   t.diagnostic(JSON.stringify({ kind: "memory35-corrected", business, canonical: { id: persisted.memory_id, version: persisted.version },
     runs: [first.view.ref, next.view.ref, restarted.view.ref], contexts: [next.view.memory_recalled, restarted.view.memory_recalled] }));
 });
@@ -476,7 +471,7 @@ for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business
   remember = false;
   await f.manager().invoke(memoryActions.savePrefs, { scope: "project", prefs: { learn_from_work: false } });
   const next = await f.start(`根据 ${topic} 项目的服务对象写产品介绍。`);
-  memory35Context(next, fresh.memory, [], business === "assistant");
+  memory35Context(next, fresh.memory);
   assert.ok(!next.requests.flatMap(canonical).some(entry => entry.memory?.id === old.memory.memory_id));
   assert.ok(!(next.view.memory_recalled?.contexts ?? []).some(context => context.references.some(ref => ref.memory_id === old.memory.memory_id)),
     "the forgotten identity is not in any dispatch receipt either, with or without identities in the payload");

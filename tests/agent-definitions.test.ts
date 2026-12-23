@@ -563,14 +563,6 @@ test("an internal role prompt refuses edits, and English display words cover all
     assert.doesNotMatch(enValue, cjk, `English locale key must not contain CJK: ${key}=${enValue}`);
     assert.ok(workbenchJa[key], `missing Japanese locale key: ${key}`);
   }
-  const codingEn = readMessages("../plugins/native/coding/locales/en.json");
-  const codingJa = readMessages("../plugins/native/coding/locales/ja.json");
-  for (const key of ["coding.agent-prompt.coding-auto-skill-catalog.title", "coding.agent-prompt.coding-auto-skill-catalog.purpose"]) {
-    const enValue = codingEn[key];
-    assert.ok(enValue, `missing English locale key: ${key}`);
-    assert.doesNotMatch(enValue, cjk, `English locale key must not contain CJK: ${key}=${enValue}`);
-    assert.ok(codingJa[key], `missing Japanese locale key: ${key}`);
-  }
 });
 
 test("CPK-13: a usage place that names one of its owner's words is shown in the reader's language and retained without a bound reader", async t => {

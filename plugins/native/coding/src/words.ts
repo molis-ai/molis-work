@@ -160,20 +160,27 @@ export function codingIntentOptions(readText: (key: string) => string, offered: 
 }
 
 // Merged from material-labels.ts
-export const autoCatalog = {
-  material_id: "coding-auto-skills",
-  prompt_id: "coding.auto-skill-catalog",
-  title: { key: "coding.agent-prompt.coding-auto-skill-catalog.title" },
-} as const;
-
 export const knowledgeCatalogId = "knowledge-catalog";
 
-/** Restore the current display language from the resource identity, including Host-split catalog parts. */
+/** What the platform opens every round with (`rounds/catalogue.ts` in agent-host), by the id the round reads it with. */
+const ROUND_DIRECTORY_WORDS: Readonly<Record<string, string>> = {
+  "round-catalogue": "coding.material.space-overview",
+  capabilities: "coding.material.capability-directory",
+  readers: "coding.material.reader-directory",
+  methods: "coding.material.method-directory",
+};
+/** The word of one of those directories, a part the Host split it into included; undefined for anything else. */
+const directoryWord = (material_id: string): string | undefined => {
+  const id = material_id.replace(/\.\d+$/u, "");
+  return Object.hasOwn(ROUND_DIRECTORY_WORDS, id) ? ROUND_DIRECTORY_WORDS[id] : undefined;
+};
+/** A directory every round is given, not a material of this one: the materials card leaves it out. */
+export const isRoundDirectory = (item: { material_id: string }): boolean => directoryWord(item.material_id) !== undefined;
+
+/** Restore the current display language from the resource identity. */
 export function materialLabel(item: { material_id: string; title?: string }): string | undefined {
-  if (item.material_id === autoCatalog.material_id) return t.text(autoCatalog.title.key);
-  if (item.material_id.startsWith(autoCatalog.material_id + ".")) {
-    return t.text(autoCatalog.title.key) + " · " + item.material_id.slice(autoCatalog.material_id.length + 1);
-  }
+  const directory = directoryWord(item.material_id);
+  if (directory) return t.text(directory);
   if (item.material_id.startsWith("coding-earlier-words-")) return t.text("coding.material.earlier-words");
   if (item.material_id.startsWith("reask-")) return t.text("common.question.reask-draft");
   if (item.material_id.startsWith(STOPPED_ROUND_MATERIAL_PREFIX)) return t.text("common.material.stopped-round");

@@ -1,5 +1,5 @@
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { declaredPrompts, offeredAction } from "./fixtures/agent-prompts.js";
+import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -367,8 +367,8 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
     if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     seen.push(given);
     if (seen.length === 1) {
-      const tool = offeredAction(given.tools, MEMORY_PROVIDER_ID, memoryActions.list.capability_id);
-      assert.ok(tool); return cogniaScriptedResponse({ name: tool.name, input: { scope: "project", query: "Release checklist" } });
+      assert.ok(given.tools?.some(tool => tool.name === "read-capability"));
+      return cogniaScriptedResponse({ name: "read-capability", input: { ...action, input: { scope: "project", query: "Release checklist" } } });
     }
     return cogniaScriptedResponse(undefined, "核对完成。");
   });
@@ -385,7 +385,7 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
   await grantMcpAction(f.web, { clientId: "agent:prologue", projectId: null, action });
   const created = await f.call<{ session: { session_id: string } }>(row.project_id, "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions", { title: "Release checklist" });
   const started = await f.call<{ run: AgentRunView }>(row.project_id, `/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${created.body.session.session_id}/runs`, {
-    intent: "discuss", task: "Release checklist 核对发布清单并调用能力检查。", workspace_id: f.workspaceId, action_tools: [action], provider_id: "fixture", model_id: "fixture-model" });
+    intent: "discuss", task: "Release checklist 核对发布清单并调用能力检查。", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(started.status, 200, JSON.stringify(started.body));
   const final = await f.ended(started.body.run.ref);
   const actual = { phase: final.phase, stop_reason: final.stop_reason, requests: seen.length, memory: final.memory_recalled };

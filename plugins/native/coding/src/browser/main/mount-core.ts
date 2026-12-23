@@ -43,16 +43,16 @@ function phaseWords(_L: Page["readText"]): Record<string, string> {
 function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" | "earlierWatch" | "roundSizes"> {
   return {
     ROLE_NAMES: roleNames(), SECTION_SHORT: {}, SESSION_STATE: sessionStateWords(readText),
-    actionSelections: new Map(), allRuns: [], answeredQuestions: new Set(), artifactRows: [], artifactTicket: 0,
+    allRuns: [], answeredQuestions: new Set(), artifactRows: [], artifactTicket: 0,
     board: null, boardAsk: null, boardBeside: false, boardOffered: new Set(), changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, checkpointKey: "", checkpointLoading: false,
-    choiceDialogs: ["workspace", "goal", "writer-directories", "method", "mcp", "actions", "character", "delegate"], composerDrawn: "", composerSending: false, composerSendingSessions: new Set(),
+    choiceDialogs: ["workspace", "goal", "writer-directories", "method", "mcp", "character", "delegate"], composerDrawn: "", composerSending: false, composerSendingSessions: new Set(),
     configurations: new Map(), creating: false, creatingCharacterSession: false, current: "", dialogueOffset: 0,
     directoryClaimed: false, directoryGroups: new Map(), directoryRows: new Map(), earlierFingerprint: "", earlierRuns: [],
     freshRuns: new Set(), freshSentText: new Set(),
     generation: 0, goalChoice: null, goalCursor: null, goalReading: 0, goalRows: [], goalSaving: false, goalTicket: 0,
     indexSignature: "", intent: "discuss", intents: [], indexed: [], itemTicket: 0, lastData: null, lastRun: null, live: null, liveCuts: 0, loading: false, readAgain: false, reading: Promise.resolve("gone"),
-    materialSelections: new Map(), materialTicket: 0, mcpChoices: [], mcpSelections: new Map(), mcpSourceChoices: [], mcpSourceSelections: new Map(),
+    materialSelections: new Map(), materialTicket: 0, mcpSourceChoices: [], mcpSourceSelections: new Map(),
     methodChoices: [], methodSelections: new Map(), offeredApprovals: new Set(), offsets: new Map(), drawn: "",
     olderPlanEntries: [], olderSubagents: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, phases: phaseWords(readText), planEntries: [],
     progressSaving: false, progressTicket: 0, progressView: null, questionDrafts: new Map(), queuedInputs: undefined, queuedKey: "",
@@ -254,13 +254,12 @@ async function takeMaterials(page: Page, picked: KnowledgePicked) {
   }
 }
 
-/** The MCP tools and sources chosen for the session's next round. */
+/** The MCP material sources chosen for the session's next round. */
 async function saveMcp(page: Page, form: HTMLFormElement) {
   const { lifetime, q, refs, s } = page, button = submitOf(form);
   if (button.disabled) return;
   button.disabled = true;
-  const id = s.current, previous = s.mcpSelections.get(id), previousSources = s.mcpSourceSelections.get(id);
-  s.mcpSelections.set(id, structuredClone(s.mcpChoices));
+  const id = s.current, previous = s.mcpSourceSelections.get(id);
   s.mcpSourceSelections.set(id, structuredClone(s.mcpSourceChoices));
   try {
     await refs.draft.saveChoices(id);
@@ -269,8 +268,7 @@ async function saveMcp(page: Page, form: HTMLFormElement) {
     status(page, uiText.text("coding.mcp.saved"));
   } catch (error) {
     if (!lifetime.alive) return;
-    s.mcpSelections.set(id, previous || []);
-    s.mcpSourceSelections.set(id, previousSources || []);
+    s.mcpSourceSelections.set(id, previous || []);
     showFailure(q("[data-coding-mcp-error]"), error);
   } finally {
     button.disabled = false;
@@ -395,8 +393,8 @@ function mountDraft(page: Page) {
     premise: id => page.refs.inputEditor.premise(id),
     confirmed: id => page.refs.inputEditor.confirmed(id),
     questions: s.questionDrafts,
-    choices: [{ action_tools: s.actionSelections }, { character: s.characterSelections, character_skill_ids: s.characterSkills }, { configuration: s.configurations }, { materials: s.materialSelections },
-      { mcp_sources: s.mcpSourceSelections }, { mcp_tools: s.mcpSelections }, { skills: s.methodSelections }],
+    choices: [{ character: s.characterSelections, character_skill_ids: s.characterSkills }, { configuration: s.configurations }, { materials: s.materialSelections },
+      { mcp_sources: s.mcpSourceSelections }, { skills: s.methodSelections }],
   });
 }
 

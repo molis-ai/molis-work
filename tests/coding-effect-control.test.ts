@@ -2,6 +2,7 @@ import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
+import { nothingOn } from "./fixtures/coding-sdk-runtime.js";
 import test from "node:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,7 +39,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
     const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits }), reference = { project_id: DEMO_PROJECT_ID, storage_key: join(home, "project.db") };
     registerAgentHostCapabilities({ register: (definition, handler) => local.registerAction(definition, handler) }, {
-      agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home] }),
+      agentHost: () => agentHost, projectId: () => DEMO_PROJECT_ID, authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], actions: nothingOn }),
     });
     // The plugin's actions and the Agent Host's are one directory, as in the product: the agent actions registered above are what Coding calls.
     const registry = local.actionRegistry(reference), client = { ...local.actionClient(reference), ...local.syncActionClient(reference) };

@@ -346,22 +346,23 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   assert.equal(await b.evaluate(`!${addMenu} || ${addMenu}.hidden`), true);
   await b.click(`${CODING_COMPOSER} [data-composer-add]`);
   assert.deepEqual(await b.evaluate(`Array.from(${addMenu}.querySelectorAll('[data-composer-command]'), item => [item.querySelector('kbd, .mw-menu__shortcut')?.textContent.trim(), !!item.querySelector('svg')])`),
-    ["settings", "materials", "character", "methods", "actions", "mcp", "delegate", "memory", "context"].map(command => [`/${command}`, true]),
+    ["settings", "materials", "character", "methods", "mcp", "delegate", "memory", "context"].map(command => [`/${command}`, true]),
     "each command in the ＋ menu has its glyph, including the Session memory shortcut");
   await b.evaluate(codingAdd("context"));
   assert.equal(await b.evaluate(`${addMenu}.hidden && !${addMenu}.childElementCount`), true, "choosing an item closes the menu");
   assert.equal(await evaluate(`document.querySelector('${coding} [data-coding-rename]').getBoundingClientRect().height > 0`), true, 'compact session settings retain rename');
   await b.evaluate(codingAdd("context"));
   await capture("coding-mobile");
-  // The frame's actions dialog must release its modal focus before the workbench takes over.
-  await b.evaluate(codingAdd("actions"));
-  await click("[data-coding-actions-settings]");
-  const access = "document.querySelector('[data-runtime-settings] [data-mcp-access]')";
-  await b.waitFor(`${access}?.checkVisibility() && !${access}.closest('[inert]')`, 30_000);
+  // The frame's MCP dialog must release its modal focus before the workbench takes over.
+  await b.evaluate(codingAdd("mcp"));
+  await waitFor("document.querySelector('[data-coding-mcp-dialog][open]')", 30_000);
+  await click("[data-coding-mcp-settings-link]");
+  const back = "document.querySelector('[data-settings-return-bar] [data-return-bar-back]')";
+  await b.waitFor(`${back}?.checkVisibility() && !${back}.closest('[inert]')`, 30_000);
   await b.click("[data-settings-return-bar] [data-return-bar-back]");
   await b.waitFor(`!document.querySelector('[data-settings-return-bar]')?.checkVisibility() && ${CODING_TAKEN}`, 30_000);
   assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), "second session draft");
-  assert.equal(await evaluate("!!document.querySelector('[data-coding-actions-dialog][open]')"), false);
+  assert.equal(await evaluate("!!document.querySelector('[data-coding-mcp-dialog][open]')"), false);
   await click(`${coding} [data-coding-results-open]`);
   // 07-1 S3: a phone's strip shows the current tab only; the others are opened from 全部标签.
   await b.click("[data-titlebar-tabs] [data-tab-all]");

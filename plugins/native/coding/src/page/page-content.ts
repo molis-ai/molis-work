@@ -98,7 +98,6 @@ export function renderCodingContent(model: CodingUiModel): string {
   const { primitives: p } = model;
   const project = encodeURIComponent(model.project_id);
   const settingsHref = "/settings/" + CODING_PLUGIN_ID + "?project=" + project;
-  const accessHref = "/settings/runtimes?client=agent%3Aprologue&project=" + project;
   const tools = model.tools.map((tool) => renderToolTab(tool, p)).join("");
   const panels = model.tools.map((tool) => renderToolPanel(tool, p)).join("");
   // The results panel is in reading order (screen-polish §6.5): what changed, what waits on a decision, the checks, the
@@ -145,12 +144,6 @@ export function renderCodingContent(model: CodingUiModel): string {
       <p>${p.escape(uiText.text("coding.workspace.note"))}</p><p data-coding-workspace-error role="alert"></p></section>
       <footer class="mw-form__footer"><button class="mw-btn mw-btn--primary" type="submit">${p.escape(uiText.text("coding.workspace.use"))}</button></footer>
     </form></dialog>${renderRulesDialog(p, model.workspace_settings_href)}
-    <dialog class="mw-dialog mw-dialog--form" data-coding-actions-dialog aria-label="${p.escape(uiText.text("coding.actions.label"))}"><form class="mw-form mw-dialog__shell" data-coding-actions-form>
-      <header class="mw-form__header"><h2>${p.escape(uiText.text("coding.actions.title"))}</h2>${renderButton({label:uiText.text("coding.common.cancel"),variant:"ghost",attrs:{"data-coding-actions-close":""}})}</header>
-      <section class="mw-form__body"><p>${p.escape(uiText.text("coding.actions.note"))}</p>
-      <p><a data-coding-actions-settings href="${p.escape(accessHref)}">${p.escape(uiText.text("coding.actions.manage-access"))}</a></p><div data-coding-actions-list></div><p role="alert" data-coding-actions-error></p></section>
-      <footer class="mw-form__footer">${renderButton({label:uiText.text("coding.actions.save"),type:"submit",attrs:{"data-coding-actions-save":""}})}</footer>
-    </form></dialog>
     <dialog class="mw-dialog mw-dialog--form" data-coding-mcp-dialog aria-label="${p.escape(uiText.text("coding.mcp.title"))}"><form class="mw-form mw-dialog__shell" data-coding-mcp-form>
       <header class="mw-dialog__header"><h2>${p.escape(uiText.text("coding.mcp.title"))}</h2>${renderButton({label:uiText.text("coding.common.cancel"),variant:"ghost",attrs:{"data-coding-mcp-close":""}})}</header>
       <p>${p.escape(uiText.text("coding.mcp.note"))}</p>

@@ -68,7 +68,8 @@ export { mcpToolTarget } from "./review-decisions.js";
 export type { ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
 export { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 export type { DelegationRefusal } from "./gateway-prompts.js";
-export { withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
+import { withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
+export { withRoundSkillHandles };
 export { fitsModelInput } from "./adapters/prologue-frozen.js";
 export { COORDINATION_PROMPTS } from "./run-prompts.js";
 export { SURFACE_PROMPTS } from "./run-prompts.js";
@@ -81,6 +82,8 @@ export { reviewText } from "./review-decisions.js";
 export { pickedTextMaterial, readPickedMaterials, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./start-materials.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
+export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundDirectory, SKILL_READING, skillRow, spaceText, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
+import { ROUND_CATALOGUE, roundCatalogue, type SpacePlugins } from "./rounds/catalogue.js";
 import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
 export { TASKBOARD_PROMPT } from "./run-prompts.js";
@@ -192,6 +195,10 @@ export interface AgentStartAuthority {
   resolveCharacter?(choice: CharacterChoiceRef, actorId: string): AgentFrozenCharacter;
   /** Host-bound: a fixed version as it was saved, or a throw when it can no longer be read (member removed, original deleted). */
   readCharacter?(ref: CharacterRoleRef, actorId: string): AgentFrozenCharacter;
+  /** The space's plugins, as the round's catalogue names them. Given for a plugin's rounds; the Assistant still lists its own. */
+  space?(): SpacePlugins | undefined;
+  /** The services the person has a working account of, by service id: a service with none is not said to be in the space. */
+  connectedServices?(): ReadonlySet<string>;
   /** The Plugin's own Agent block. A role outside it can never start. */
   manifest: AgentManifest;
   /**
@@ -533,7 +540,14 @@ export class AgentHost implements AgentHostApi {
     const context = turnContext({ adapter, request, session, character, picks: picked.picks, skillRound, replyLanguage: authority.reply_language?.locale });
     const source: ActionSource = { adapter, runtimeId, authority, execution, validateCharacter, round: { session: session.session, skillRound, memory, context } };
     const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
-    const gateway = request.action_gateway ? await frozenGateway(source, character) : undefined;
+    let gateway = request.action_gateway ? await frozenGateway(source, character) : undefined;
+    // What a plugin's round may use, told by the platform: the caller declares nothing and lists nothing (decision 118).
+    const catalogue = gateway && authority.space && resolve ? await roundCatalogue(gateway.client, { space: authority.space, connectedServices: () => authority.connectedServices?.() ?? new Set(), autoSkills: request.auto_skills !== false, operate: gateway.operate,
+      known: [...authority.skillCatalog?.named ?? [], ...request.skills ?? []], instruction: resolve.inForce(ROUND_CATALOGUE.owner_id, ROUND_CATALOGUE.prompt_id, ROUND_CATALOGUE), tag: dispatch.tagMaterial }) : undefined;
+    if (gateway && catalogue) {
+      gateway = { ...gateway, client: withRoundSkillHandles(gateway.client, catalogue.handles) };
+      resolvedTextMaterials.unshift(...catalogue.materials);
+    }
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
     const compaction = frozenCompaction(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, promptAuthority, characterTools, worktrees);
@@ -563,7 +577,7 @@ export class AgentHost implements AgentHostApi {
     if (request.reask) instructions.push(REASK_QUESTION);
     if (request.resume_answer && !instructions.includes(PARKED_ANSWER)) instructions.push(PARKED_ANSWER);
     if (request.resume === "from-stop") instructions.push(STOPPED_ROUND);
-    if (!instructions.includes(SKILL_BINDINGS) && (bindings.length
+    if (!instructions.includes(SKILL_BINDINGS) && (bindings.length || catalogue?.bindings
       || roleSkills.some(entry => entry.resources.length > 0 || entry.connector_categories.length > 0)
       || actions?.tools.some(view =>
         view.provider.provider_id === SKILLS_PROVIDER_ID && view.capability_id === skillCatalogActions.readBodies.capability_id))) {

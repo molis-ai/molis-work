@@ -192,12 +192,12 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
         invoke: async (reference, input) => { await current(); return client.invoke(caller, reference, input); } };
     } };
   const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["p"] }) }), reviewed: { kind: string; approved: boolean; what: string }[] = [];
-  // With a real model: a file it writes in the sandbox and a call of one of the round's action tools are approved (the eval counts which
+  // With a real model: a file it writes in the sandbox and a call of one of the round's actions are approved (the eval counts which
   // actions ran); any command and any other tool operation is turned down (nothing runs on this machine).
   if (live) queue.observe(request => {
     const document = request.document;
     if (document.kind !== "text-edit" && document.kind !== "command" && document.kind !== "tool-operation") return;
-    const approved = document.kind === "text-edit" || document.kind === "tool-operation" && document.tool.startsWith("act__");
+    const approved = document.kind === "text-edit" || document.kind === "tool-operation" && (document.tool.startsWith("act__") || document.tool === "change-capability");
     reviewed.push({ kind: document.kind, approved, what: document.kind === "text-edit" ? document.target_path : document.kind === "command" ? [document.command, ...document.args].join(" ") : document.tool });
     queueMicrotask(() => void queue.respond({ review_id: request.review_id, version: request.reference.version, decision: approved ? "approve" : "reject", actor_id: "user" }).catch(() => undefined));
   });

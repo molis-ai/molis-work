@@ -1,4 +1,3 @@
-import { offeredAction } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -43,7 +42,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   const firstRequest = Promise.withResolvers<void>(), releaseFirst = Promise.withResolvers<void>();
-  const requests: ProviderRequest[][] = [[], []], toolNames: string[] = [], providerErrors: unknown[] = [];
+  const requests: ProviderRequest[][] = [[], []], providerErrors: unknown[] = [];
   let round = 0, host: MolisWorkLocalHost | undefined, served: Awaited<ReturnType<typeof serveTestHost>> | undefined;
   const provider = createServer(async (request, response) => {
     try {
@@ -64,11 +63,10 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
         if (seen.length !== 1) {
           reply = cogniaScriptedResponse(undefined, "检查完成。");
         } else {
-          const tool = offeredAction(input.tools, MEMORY_PROVIDER_ID, readAction.capability_id);
-          assert.ok(tool, `the granted ${readAction.capability_id} action must actually be offered to this Run; tools: ${input.tools?.map(item => item.name).join(", ")}`);
-          toolNames[round] = tool.name;
+          assert.ok(input.tools?.some(tool => tool.name === "read-capability"), "a Coding round reads through the platform's gateway");
           if (round === 0) { firstRequest.resolve(); await releaseFirst.promise; }
-          reply = cogniaScriptedResponse({ name: tool.name, input: readAction.capability_id === "memory.list" ? { scope: "project" } : { scopes: ["project"], query: "项目约定" } });
+          reply = cogniaScriptedResponse({ name: "read-capability", input: { capability_id: readAction.capability_id, provider_id: MEMORY_PROVIDER_ID,
+            input: readAction.capability_id === "memory.list" ? { scope: "project" } : { scopes: ["project"], query: "项目约定" } } });
         }
       }
       response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await reply.text());
@@ -134,8 +132,8 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   const { session } = await served.web.post<{ session: { session_id: string } }>(`${coding}/sessions`, { title: "Memory action snapshot" });
   const web = served.web;
   const start = async () => (await web.post<{ run: AgentRunView }>(`${coding}/sessions/${session.session_id}/runs`, {
-    intent: "discuss", task: "请调用所选能力查看项目记忆。", workspace_id: output.workspace_id,
-    action_tools: [action], provider_id: "fixture", model_id: "fixture-model",
+    intent: "discuss", task: "请查看项目记忆。", workspace_id: output.workspace_id,
+    provider_id: "fixture", model_id: "fixture-model",
   })).run;
   // Coding's real routes call the plugin-only readSession/readRun Actions, including their strict output schemas.
   const read = async (ref: AgentRunRef) => {
@@ -160,7 +158,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   assert.equal(oldView.phase, "completed", oldView.stop_reason ?? undefined);
   assert.deepEqual(oldView.class_restrictions?.project, [restriction], "the round keeps its original policy after settings reopen");
   assert.equal(oldView.memory_scene, "coding");
-  assert.ok(oldView.activity.some(item => item.name === toolNames[0]), "the old Run really invoked its selected action");
+  assert.ok(oldView.activity.some(item => item.name === "read-capability" && item.target === readAction.capability_id), "the old Run really invoked its selected action");
   const toolResults = (index: number) => requests[index]!.flatMap(request => request.messages.flatMap(message =>
     Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result") : []));
   assert.ok(toolResults(0).length > 0, "the real action result reached the next HTTP model request");
@@ -175,7 +173,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   assert.equal(nextView.phase, "completed", nextView.stop_reason ?? undefined);
   assert.deepEqual(nextView.class_restrictions?.project, []);
   assert.ok(JSON.stringify(requests[1]![0]).includes(SENTINEL), "the next reviewed Run uses its newly captured automatic read permission");
-  assert.ok(nextView.activity.some(item => item.name === toolNames[1] && item.state === "completed"), "the new Run must execute the same granted action successfully");
+  assert.ok(nextView.activity.some(item => item.name === "read-capability" && item.target === readAction.capability_id && item.state === "completed"), "the new Run must execute the same granted action successfully");
   // A Run's read tool answers with a bounded receipt and budget, never the body (spec「C1 独审后的合同收束」): the body reaches the model
   // only through the Run's Context, which the next assertion checks.
   const receipts = toolResults(1).map(block => JSON.parse(String(block.content)) as { receiptId?: unknown; outcome?: unknown });

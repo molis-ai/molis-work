@@ -1,5 +1,5 @@
 import { activeLeafSteps } from "../active-steps.js";
-import { materialLabels } from "../words.js";
+import { isRoundDirectory, materialLabels } from "../words.js";
 import { languageRow, missingLanguages } from "./code-intelligence-parts.js";
 import type {
   AgentMaterialChecklistItem,
@@ -300,7 +300,7 @@ function wasMaterialContinuedRead(
 function roundMaterials(run: CodingRoundMaterialsRunInput) {
   const raw = run.frozen?.text_materials || [];
   // The picks past the inline ones travel as one list the Host made (`overflow_materials`): its rows are the materials, not the list.
-  const inline = raw.filter(item => !item.overflow_materials);
+  const inline = raw.filter(item => !item.overflow_materials && !isRoundDirectory(item));
   const overflow = raw.find(item => item.overflow_materials)?.overflow_materials || [];
   return { inline, overflow };
 }

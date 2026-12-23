@@ -80,9 +80,8 @@ test("不可用的工具页保留标签但禁用，并带上理由", () => {
 
 test("项目没绑定工作区时如实说明，不显示一个猜出来的路径", () => {
   const html = renderCodingWorkbench(model({ workspace_path: null }));
-  // Global settings carry the current project; workspace settings stay inside its project route.
+  // Workspace settings stay inside the project's own route.
   const project = renderCodingWorkbench(model({ project_id: "p-1" }));
-  assert.match(project, /href="\/settings\/runtimes\?client=agent%3Aprologue&amp;project=p-1"/);
   assert.ok(project.includes('data-coding-rules-settings="/projects/p-1/settings/workspaces"'));
   assert.match(html, /还没有绑定项目目录/);
   assert.doesNotMatch(html, /data-coding-workspace="/);

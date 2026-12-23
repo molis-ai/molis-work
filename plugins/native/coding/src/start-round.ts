@@ -3,17 +3,17 @@ import { type CodingRound, saveRound, saveStart, readStart, withRound, readRound
 import { tellSessionChanged, nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions, type MemoryLearningOwnedSource } from "@molis-ai/molis-work-contracts/services/memory";
-import { ActionError, parseExactActionReferences, type ExactActionReference, defineErrorCodes, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ExactActionReference, defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginStartContext, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { GIT_ACTIONS, gitAnswers } from "./executor.js";
 import { codingDraft } from "./drafts.js";
-import { projectFolders, codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite, skillSelection, mcpSelection, mcpSources, savedActions } from "./route-entry.js";
+import { projectFolders, codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite, skillSelection, mcpSources } from "./route-entry.js";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentStartRequest, type AgentSubagentWorkspace, type AgentTextMaterial, type AgentRunRef, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData, taskFields, noticeFields, codingErrors, codingRefusalText, codingText, knowledgeCatalogId, autoCatalog } from "./words.js";
+import { codingData, taskFields, noticeFields, codingErrors, codingRefusalText, codingText, knowledgeCatalogId } from "./words.js";
 import { citationPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { planForExecution, planMaterial, type CodingFixedPlan } from "./plans.js";
 import { executionSteps } from "./active-steps.js";
@@ -28,11 +28,7 @@ import { checkRoundNotices, chosenEffort, text } from "./run-inputs.js";
 import { continuedBody } from "./waits.js";
 import { codingWriterAssignments } from "./writers.js";
 import english from "../locales/en.json" with { type: "json" };
-import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { KNOWLEDGE_CATALOG_RELATED, KNOWLEDGE_CATALOG_WHOLE_PIECES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, knowledgeCatalogWhole } from "@molis-ai/molis-work-contracts/services/knowledge";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { skillChoiceRow, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
-import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 
 // A round started here is followed until it settles, so the session's recorded state — which the directory and the
 // cross-project background list read — stays right while no page is open. The follower is the activation's `follow` job
@@ -188,13 +184,6 @@ async function roundCharacter(context: PluginStartContext, record: CodingSession
   return { character, character_skill_ids, characterTools, pinCharacter };
 }
 
-/** Wait for every sibling Host call to finish before rethrowing, so an early rejection never leaves in-flight worker promises calling released Host handles. */
-async function allSettledOrThrow<T extends readonly unknown[]>(promises: { readonly [K in keyof T]: Promise<T[K]> }): Promise<T> {
-  const settled = await Promise.allSettled(promises);
-  for (const outcome of settled) if (outcome.status === "rejected") throw outcome.reason;
-  return settled.map(outcome => (outcome as PromiseFulfilledResult<unknown>).value) as unknown as T;
-}
-
 /** Marks a confirmed plan's start as begun until its run is recorded under the same key. */
 const PLAN_STARTING = "starting";
 
@@ -306,24 +295,11 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const priorSession = () => listed ??= record.runtime_session_id ? readSession({ runtime_id: record.runtime_id, session_id: record.runtime_session_id }) : Promise.resolve(null);
   const selection = previous ? { character: previous.character?.ref ?? null, character_skill_ids: previous.character_skill_ids ?? [] } : body;
   const { character, character_skill_ids, characterTools, pinCharacter } = await roundCharacter(context, record, selection, execution, beforeWrite, priorSession);
-  const chosenActions = previous ? savedActions(context, record.session_id).filter(action =>
-    previous.action_tools?.some(prior => prior.capability_id === action.capability_id && prior.provider_id === action.provider_id))
-    : body.action_tools === undefined ? savedActions(context, record.session_id) : parseExactActionReferences(body.action_tools);
   const chosenSkills = skillSelection(body.skills ?? []);
-  const chosenMcpTools = mcpSelection(body.mcp_tools ?? []);
   const chosenMcpSources = mcpSources(body.mcp_sources ?? []);
-  // Read the Runtime's offered actions, Skills metadata (SKP-10) and repository HEAD revision before `knowledge.list`,
-  // so read-only Git inspection does not contend with background knowledge organizing triggered by listing.
-  const [offered, roundSkills, codeRevision] = await allSettledOrThrow([
-    codingActions(context, beforeWrite).invoke(agent.listActions, [record.runtime_id]),
-    roundSkillsOf(context.services?.actions, chosenSkills, body.auto_skills !== false, control),
-    roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree),
-  ]);
-  const selectedActions = withKnowledgeTools(chosenActions, offered, characterTools);
-  // Which MCP tools a read-only role may use is the Host's to judge, per tool (a trusted read is allowed); actions are checked here first.
-  if (role === "planner" && (selectedActions.some(tool => !offered.some(action => action.capability_id === tool.capability_id
-    && action.provider.provider_id === tool.provider_id && action.operation === "query")))) throw codingErrors.invalid("Planning only permits query actions", { key: "coding.server.plan-tools" });
-  const action_tools = withSkillTools(selectedActions, offered, characterTools, roundSkills);
+  // Read the repository HEAD revision before `knowledge.list`, so read-only Git inspection does not contend with background knowledge
+  // organizing triggered by listing.
+  const codeRevision = await roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree);
   // Validate the session's Goal and reask source before listing project knowledge.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
   const text_materials: AgentTextMaterial[] = [];
@@ -342,10 +318,10 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   }
   // 「请 AI 重新问」: the closed question and the person's draft, read here, never from the request.
   if (reask) text_materials.push(reask.material);
-  const catalog = await knowledgeCatalogMaterial(context.services?.actions, action_tools, `${record.title}\n${task.text}`, control);
+  // Read as Coding, given to the built-in AI: one the person turned listing off for is not handed the list this way either.
+  const catalog = await agentMayList(codingActions(context, beforeWrite), record.runtime_id)
+    ? await knowledgeCatalogMaterial(context.services?.actions, characterTools, `${record.title}\n${task.text}`, control) : null;
   if (catalog) text_materials.push(catalog);
-  const skills = autoSkillMaterial(roundSkills.automatic, action_tools);
-  if (skills) text_materials.push(skills);
   await beforeWrite(); beforeWrite.assert_current();
   const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
     : await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
@@ -366,8 +342,11 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     // Listed in the project's work by the name the person sees (a new session is named from its first task).
     session_title: record.title,
     queued, ...(answer ? { resume_answer: answer } : {}),
-    budget: { max_turns: Math.max(60, plan ? 8 + plan.content.steps.length * 3 : 0) },
-    model_selection: { provider_id: model.provider_id, model_id: model.model_id }, ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), action_tools, mcp_tools: chosenMcpTools, mcp_sources: chosenMcpSources }]);
+    // What the space has reaches the round through the platform's gateway; the role and its Character narrow it (decision 118).
+    action_gateway: true,
+    // No turn limit of Coding's own. Left out, the Runtime would stop the round at its default of 20.
+    budget: { max_turns: Number.MAX_SAFE_INTEGER },
+    model_selection: { provider_id: model.provider_id, model_id: model.model_id }, ...(effort ? { reasoning_effort: effort } : {}), skills: chosenSkills, ...(body.auto_skills === false ? { auto_skills: false as const } : {}), mcp_sources: chosenMcpSources }]);
   if (planStartKey) { await beforeWrite(); beforeWrite.assert_current(); context.services!.storage!.set(planStartKey, PLAN_STARTING); }
   const follower = follow(a, execution, record.session_id, session, workspace.workspace_id, { provider_id: model.provider_id, model_id: model.model_id });
   let run, receipted = false;
@@ -396,7 +375,6 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       ...(effort ? { reasoning_effort: effort } : {}),
       workspace_id: body.workspace_id, ...(tree ? { worktree_id: tree.worktree_id } : {}),
       ...(chosenSkills.length ? { skills: chosenSkills } : {}),
-      ...(chosenMcpTools.length ? { mcp_tools: chosenMcpTools } : {}),
       ...(chosenMcpSources.length ? { mcp_sources: chosenMcpSources } : {}),
       ...(body.auto_skills === false ? { auto_skills: false } : {}),
       ...savedOrigin, origin_run_id: run.ref.run_id });
@@ -515,38 +493,25 @@ export function codingMemoryLearning(activation: CodingActivation): void {
 }
 
 // Merged from knowledge-tools.ts
-export const toolKey = (ref: ExactActionReference) => JSON.stringify([ref.capability_id, ref.provider_id]);
-
-/**
- * The tools a round carries: the person's own picks, plus project knowledge (specs/project-knowledge, open to the built-in
- * Agent by default, the person's 2026-10-19 decision). Only knowledge the directory offers this plugin's Agent now is added,
- * so a knowledge action the person revoked in 对外接入, or one outside the round's Character, is simply not there.
- * Material references for selected files and snapshots also have their own permission-checked reader.
- */
-export function withKnowledgeTools(chosen: readonly ExactActionReference[], offered: readonly ActionView[], character?: readonly ExactActionReference[] | null): ExactActionReference[] {
-  const tools = [...chosen], have = new Set(chosen.map(toolKey));
-  for (const view of offered) {
-    const provider = view.provider.provider_id;
-    const readsMaterial = provider === MATERIALS_PROVIDER_ID && view.capability_id === materialsActions.read.capability_id;
-    if ((provider !== KNOWLEDGE_PROVIDER_ID && !readsMaterial) || !view.availability.available || !view.action.audiences.includes("agent")) continue;
-    const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-    if (have.has(toolKey(ref)) || (character && !character.some(allowed => toolKey(allowed) === toolKey(ref)))) continue;
-    have.add(toolKey(ref));
-    tools.push(ref);
-  }
-  return tools;
-}
-
 export type ToolControl = Pick<ActionExecutionContext, "signal" | "beforeEffect">;
 
+/** Whether the round's Agent may list project knowledge now (对外接入). A directory that cannot be read lists nothing, and the round goes on. */
+async function agentMayList(actions: Pick<PluginActionClient, "invoke">, runtimeId: string): Promise<boolean> {
+  try {
+    return (await actions.invoke(agent.listActions, [runtimeId])).some(view => view.capability_id === knowledgeActions.list.capability_id
+      && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.availability.available);
+  } catch (error) { rethrowIfCancelledOrDenied(error); return false; }
+}
+
 /**
- * 「项目资料目录」for a round that carries 「列出项目资料」 (specs/project-knowledge §6.4, PMAT-36): the whole catalog when it is
+ * 「项目资料目录」for a round that may list project knowledge (specs/project-knowledge §6.4, PMAT-36): the whole catalog when it is
  * small, otherwise the pieces related to the round's words, titles and briefs only, so the Agent picks what to pull with its
- * tools. Null when the round cannot list knowledge, there is none, or the listing fails: the round goes on without it.
+ * tools. Null when the round's Character names its actions and listing is not one (`character`), the plugin may not list knowledge,
+ * there is none, or the listing fails: the round goes on without it.
  */
-export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient, "invoke"> | undefined, tools: readonly ExactActionReference[], words: string, control?: ToolControl): Promise<AgentTextMaterial | null> {
+export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient, "invoke"> | undefined, character: readonly ExactActionReference[] | null | undefined, words: string, control?: ToolControl): Promise<AgentTextMaterial | null> {
   const list = knowledgeActions.list;
-  if (!actions || !tools.some(tool => tool.capability_id === list.capability_id && tool.provider_id === KNOWLEDGE_PROVIDER_ID)) return null;
+  if (!actions || character && !character.some(tool => tool.capability_id === list.capability_id && tool.provider_id === KNOWLEDGE_PROVIDER_ID)) return null;
   try {
     // One listing, the related pieces first: it is the whole catalog when small, otherwise its first 20 are the related ones.
     const related = words.trim();
@@ -560,74 +525,4 @@ export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient,
     if (control?.signal?.aborted) throw error;
     return null;
   }
-}
-
-// Merged from skill-tools.ts
-const { readBodies, readResource } = skillCatalogActions;
-
-interface RoundSkills {
-  automatic: SkillCatalogEntry[];
-  selectedFiles: boolean;
-}
-
-/**
- * The pre-round directory often omits the catalog's reads: only the Host can attach `skill_round`. Use exact action identities
- * within the Character's ceiling. The Host checks these again at start, then checks the installed method and path at every read.
- */
-export function withSkillTools(chosen: readonly ExactActionReference[], offered: readonly ActionView[], character: readonly ExactActionReference[] | null | undefined,
-  skills: RoundSkills): ExactActionReference[] {
-  const tools = [...chosen];
-  const include = ({ capability_id }: { capability_id: string }) => {
-    const ref = { capability_id, provider_id: SKILLS_PROVIDER_ID };
-    if (character && !character.some(allowed => toolKey(allowed) === toolKey(ref))) return false;
-    const view = offered.find(item => item.provider.provider_id === ref.provider_id && item.capability_id === capability_id);
-    if (view && !view.availability.available) return false;
-    if (!tools.some(tool => toolKey(tool) === toolKey(ref))) tools.push(ref);
-    return true;
-  };
-  const mayChoose = skills.automatic.length > 0 && include(readBodies);
-  if (skills.selectedFiles || (mayChoose && skills.automatic.some(entry => entry.resources.length))) include(readResource);
-  return tools;
-}
-
-/** One metadata read under this installation's `skills:read`. A pick may need files even when automatic choices are off.
- * Only the Host decides whether a selection counts as named. An unselected manual Skill never contributes a tool or a row. */
-export async function roundSkillsOf(actions: Pick<PluginActionClient, "invoke"> | undefined, selected: readonly SkillSelection[],
-  automatic: boolean, control?: ToolControl): Promise<RoundSkills> {
-  const scope: RoundSkills = { automatic: [], selectedFiles: false };
-  if (!actions || (!automatic && !selected.length)) return scope;
-  const chosen = new Set(selected.map(skillSelectionKey));
-  try {
-    const { skills } = await actions.invoke(skillCatalogActions.list, {
-      view: "model", applies_to: "coding", states: chosen.size ? ["auto", "manual"] : ["auto"],
-    }, control);
-    for (const entry of skills) {
-      if (!entry.availability.available || entry.state === "off") continue;
-      if (chosen.has(skillSelectionKey(entry.ref))) scope.selectedFiles ||= entry.resources.length > 0;
-      else if (automatic && entry.state === "auto") scope.automatic.push(entry);
-    }
-    return scope;
-  } catch (error) {
-    if (control?.signal?.aborted || (error as { code?: unknown })?.code === "actions.cancelled") throw error;
-    return { automatic: [], selectedFiles: false };
-  }
-}
-
-/**
- * 「可自动使用的技能」for one round (SKP-10): the name, description, when-to-use and exact reference of every automatic Skill the round can
- * read, and how to read one with the round's tool. Skills the person named or chose this round are left out: their bodies already travel with
- * it and are the ones to follow. Null when the round carries no read tool or has nothing to offer, so nothing is said or added then.
- */
-export function autoSkillMaterial(entries: readonly SkillCatalogEntry[], tools: readonly ExactActionReference[]): AgentTextMaterial | null {
-  if (!tools.some(tool => toolKey(tool) === toolKey({ capability_id: readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID }))) return null;
-  // Agent Host carries large instruction materials as ordered parts. Never drop the tail of the catalog.
-  const listed = entries.map(skillChoiceRow);
-  if (!listed.length) return null;
-  return {
-    material_id: autoCatalog.material_id,
-    // A model resource uses the registered English title even when the caller's UI uses another language.
-    title: english.messages[autoCatalog.title.key],
-    ...codingData("automatic_skills", listed),
-    instruction_prompt_id: autoCatalog.prompt_id,
-  };
 }

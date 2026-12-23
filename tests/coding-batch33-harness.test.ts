@@ -710,10 +710,10 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
   assert.equal(bigRun.status, 200, JSON.stringify(bigRun.body));
   const bigEnded = await ended(bigRun.body.run.ref);
   assert.equal(bigEnded.phase, "completed");
-  // The Host's list of the role's own Skills (127-3) is not a user material.
-  const inlineMaterials = bigEnded.frozen.text_materials.filter(item => item.delivery !== "on-demand" && item.material_id !== "role-skills");
+  // The Host's list of the role's own Skills (127-3), its overview of the space (115-2A) and the project's own index are not user materials.
+  const inlineMaterials = bigEnded.frozen.text_materials.filter(item => item.delivery !== "on-demand" && !["role-skills", "round-catalogue", "knowledge-catalog"].includes(item.material_id));
   assert.ok(inlineMaterials.length >= 30 && inlineMaterials.length <= 31, `expected 30 inline user materials (+ optional project guidance), got ${inlineMaterials.length}`);
-  const overflow = bigEnded.frozen.text_materials.find(item => item.delivery === "on-demand");
+  const overflow = bigEnded.frozen.text_materials.find(item => item.overflow_materials?.length);
   assert.ok(overflow, "expected on-demand overflow directory material");
   assert.equal(overflow.overflow_materials?.length, 10);
   assert.ok(overflow.overflow_materials?.every(item => Boolean(item.read_revision)));

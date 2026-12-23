@@ -4,7 +4,7 @@ import {
 import { assistantBox, discussionBox, DOCK, messageBox, type MessageBox } from "./carry-box.js";
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
 import { filesOf, FOLDER, OWN_PLACE_EVENT, OWN_PLACES, type OwnPlace, type OwnPlaceAsked } from "./carry-source.js";
-import { BOX, closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
+import { ASIDE, BOX, closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
 
 /**
  * A drag across the workbench (119-4): what follows the pointer, what lights up under it, and what letting go does. A light place takes
@@ -294,8 +294,6 @@ function theBox(carried: SurfaceFocus | "files", ports: CarryPorts, changed: (pl
     async settled() { this.end(); no = await box.refuses() ?? ""; asking = false; return this.places(); },
   };
 }
-/** The discussion open on the right, whose own box is a place too. */
-const ASIDE = "discussion";
 const asidePlace = async (focus: SurfaceFocus, ports: CarryPorts) => document.querySelector(DOCK)?.checkVisibility() ? (await theBox(focus, ports, () => undefined, ASIDE, discussionBox).settled()).slice(0, 1) : [];
 const assistantPlace = (carried: SurfaceFocus | "files", ports: CarryPorts): LightPlace => {
   const { title, put } = assistantBox(carried, ports);

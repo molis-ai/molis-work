@@ -121,6 +121,12 @@ test("until the page's plugin has been asked, nothing says a whole object can go
   assert.deepEqual(s.given, []);
 });
 
+test("the list of places keeps a box that takes nothing of this, with why: the bottom's and the discussion's on the right", async t => {
+  const s = setup(t, {}), { ASIDE, BOX, listed } = await import("../apps/workbench/src/browser/contextual/carry-places.js"), place = (id: string, refused?: string) => ({ id, title: id, face: "", ...(refused ? { refused } : {}), put: () => undefined });
+  assert.deepEqual(listed([place(BOX, "no"), place(ASIDE, "no"), place("shelf", "no"), place("work-item")], { x: 0, y: 0 }, s.ports).map(({ title, refused }) => [title, Boolean(refused)]),
+    [[`carry.way-in:${BOX},no`, true], [`carry.way-in:${ASIDE},no`, true], ["work-item", false]]);
+});
+
 test("a box that turns to one that takes nothing says that and nothing before it, once", async t => {
   const s = setup(t, { source: "gone" }), { cells } = drawn(t), heard: string[] = [];
   Object.assign(globalThis.window, { molisAnnounce: (words: string) => { heard.push(words); } });

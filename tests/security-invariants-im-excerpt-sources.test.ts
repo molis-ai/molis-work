@@ -9,6 +9,7 @@ import { WORKSPACE_FILE_SUBJECT_KIND, workspaceFileSubjectId } from "@molis-ai/m
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 async function json<T>(response: Response, status = 200): Promise<T> {
@@ -82,6 +83,34 @@ test("IM-05 where quoted words came from is proved when they are sent and told o
 
   // What it names is opened by the same entry as anywhere else in the workbench.
   for (const subject of Object.values(from)) assert.ok((await json<{ target?: { title: string } }>(await post(prefix + "/api/mainline/open", { subject }))).target?.title);
+
+  // One that was not read this time is said as that, and a message that waits for it did not go out: it can be sent again as it is.
+  const sources = f.host.surfaceSources, before_slow = count();
+  Object.defineProperty(f.host, "surfaceSources", { configurable: true, value: async (...given: Parameters<typeof sources>) => { const answer = await sources(...given); return answer && { ...answer, sources: answer.sources.map((source, index) => index ? source : { state: "unread" }) }; } });
+  assert.deepEqual(await ask({ sources: [from.goal, from.file] }), [{ state: "unread" }, read(from.file, "secret-plan.md")]);
+  const late = await post(messages, { client_id: randomUUID(), body: "等一下", excerpts: [words[0]] });
+  assert.partialDeepStrictEqual(await json(late, late.status), { text_key: "workbench.im.error.excerpt-unread", recovery: "retry" });
+  Object.defineProperty(f.host, "surfaceSources", { configurable: true, value: sources });
+  assert.equal(count(), before_slow);
+
+  // A reader the person has switched off is not nowhere: the source is named as one that cannot be read, and nothing goes out with it.
+  const service = f.host.permissions!.service, reading = (on: boolean) => setServiceSwitch(service, goals, project.project_id, "goals:read", on);
+  await reading(false);
+  const off = await post(surfaces, { sources: [from.goal, from.file] });
+  assert.deepEqual((await json<{ sources: ImExcerptOrigin[] }>(off)).sources, [{ state: "gone" }, read(from.file, "secret-plan.md")]);
+  assert.ok(!(await post(messages, { client_id: randomUUID(), body: "", excerpts: [words[0]] })).ok);
+  await reading(true);
+  // Switched off after it was read and before the answer, or the write.
+  for (const attempt of [() => post(surfaces, { sources: [from.goal] }), () => post(messages, { client_id: randomUUID(), body: "", excerpts: [words[0]] })]) {
+    const switched: Promise<void>[] = [];
+    Object.defineProperty(f.host, "surfaceSources", { configurable: true, value: async (...given: Parameters<typeof sources>) => { const answer = await sources(...given); switched.push(reading(false)); await switched[0]; return answer; } });
+    const refused = await attempt();
+    assert.ok(switched.length && !refused.ok);
+    assert.deepEqual(named(await refused.text(), secrets), []);
+    Object.defineProperty(f.host, "surfaceSources", { configurable: true, value: sources });
+    await reading(true);
+  }
+  assert.equal(count(), before_slow);
 
   // The person's own copy is gone: its title with it, in every message that quoted it, and the words stay.
   await json(await post(`/api/platform/shelf/items/${item.item_id}/delete`, {}));

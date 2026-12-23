@@ -294,20 +294,35 @@ function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void
 }
 
 /** The words that go with the next message, whole, with where they came from as far as it can be seen now. */
-function paintExcerpts(state: DiscussionState, saveAttached: () => void, paintAll: () => void): void {
+function paintExcerpts(state: DiscussionState, saveAttached: () => void, paintAll: () => void, ask: () => void): void {
   const { t } = globalThis;
-  const fromOf = ({ source }: DiscussionState["excerpts"][number]) => {
-    if (source.kind === "assistant") return assistantOf(state.member?.display_name);
-    if (source.kind === "none") return "";
-    const title = state.origins.get(subjectKey(source.subject));
-    if (typeof title === "string") return title ? t.text("workbench.discussion.excerpt-from", { title }) : t.text("workbench.discussion.excerpt-unnamed");
-    return title === undefined && !lostAccess(state) ? t.text("workbench.discussion.excerpt-checking") : t.text("workbench.discussion.excerpt-gone");
+  const fromOf = ({ source }: DiscussionState["excerpts"][number]): HTMLElement => {
+    if (source.kind === "assistant") return excerptFrom(t.text("workbench.discussion.excerpt-own-assistant"));
+    if (source.kind === "none") return excerptFrom("");
+    const { origins } = state,
+      key = subjectKey(source.subject),
+      origin = origins.get(key);
+    if (origin?.state === "read") return excerptFrom(origin.title ? t.text("workbench.discussion.excerpt-from", { title: origin.title }) : t.text("workbench.discussion.excerpt-unnamed"));
+    if (origin?.state === "unread" && !lostAccess(state)) {
+      const from = excerptFrom(""),
+        again = el("button", "", t.text("workbench.discussion.excerpt-unread"));
+      again.type = "button";
+      again.addEventListener("click", () => {
+        origins.delete(key);
+        ask();
+        paintAll();
+        focusBox(state);
+      });
+      from.append(again);
+      return from;
+    }
+    return excerptFrom(origin || lostAccess(state) ? t.text("workbench.discussion.excerpt-gone") : t.text("workbench.discussion.excerpt-checking"));
   };
   for (const bar of document.querySelectorAll<HTMLElement>("[data-discussion-excerpts]")) {
     replaceChanged(
       bar,
       state.excerpts.map((excerpt, index) => {
-        const box = excerptBox(excerpt.text, excerptFrom(fromOf(excerpt)));
+        const box = excerptBox(excerpt.text, fromOf(excerpt));
         box.insertAdjacentHTML(
           "beforeend",
           renderButton({ label: t.text("workbench.discussion.remove-excerpt", { at: index + 1 }), variant: "ghost", iconOnly: true, icon: "x", attrs: { "data-remove": "" } }),
@@ -504,7 +519,7 @@ export function createView(
       // The bottom's box can be sent for these alone, so it follows what is left of them.
       emitState();
     };
-    paintExcerpts(state, drafts.saveAttached, changed);
+    paintExcerpts(state, drafts.saveAttached, changed, () => checkAttached());
     paintSubjectChips(state, drafts.saveAttached, changed);
   };
   const checkAttached = createAttachedCheck(

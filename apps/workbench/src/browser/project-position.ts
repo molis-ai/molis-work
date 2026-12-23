@@ -401,7 +401,7 @@ async function runDiscussionBatches(
   }
 }
 
-/** As many as the workbench reads at once. */
+/** So many fit one request, whatever their ids. */
 const SOURCES_AT_ONCE = 50;
 
 /** Under words quoted from outside: where they came from, as far as it may be read now. Nothing at all when there was nowhere to look. */
@@ -420,7 +420,7 @@ function excerptSources(api: DiscussionApi, open: (subject: ActionSubject) => vo
   const forget = (line: HTMLElement) => { delete line.dataset.read; line.hidden = false; line.replaceChildren(); };
   const linesIn = (rows: Iterable<HTMLElement>) => [...rows].flatMap(row => [...row.querySelectorAll<HTMLElement>(LINE)]);
   const read = async (room: string, lines: readonly HTMLElement[]) => {
-    const { signal } = request ??= new AbortController();
+    const { signal } = request ??= new AbortController(), unread = (line: HTMLElement) => said(line, uiText.text("workbench.discussion.excerpt-unread"), () => void read(room, [line]));
     for (const line of lines) line.dataset.read = "";
     try {
       const { sources } = await api<{ sources: ImExcerptOrigin[] }>(discussionSurfacePath(room), { excerpts: lines.map(line =>
@@ -428,11 +428,12 @@ function excerptSources(api: DiscussionApi, open: (subject: ActionSubject) => vo
       if (signal.aborted) return;
       lines.forEach((line, index) => {
         const source = sources[index]!;
-        if (source.state !== "read") said(line, source.state === "gone" ? uiText.text("workbench.discussion.excerpt-gone") : "");
+        if (source.state === "unread") unread(line);
+        else if (source.state !== "read") said(line, source.state === "gone" ? uiText.text("workbench.discussion.excerpt-gone") : "");
         else said(line, source.title ? uiText.text("workbench.discussion.excerpt-from", { title: source.title }) : uiText.text("workbench.discussion.excerpt-unnamed"), () => open(source.subject));
       });
     } catch {
-      if (!signal.aborted) for (const line of lines) said(line, uiText.text("workbench.discussion.excerpt-unread"), () => void read(room, [line]));
+      if (!signal.aborted) lines.forEach(unread);
     }
   };
   return {

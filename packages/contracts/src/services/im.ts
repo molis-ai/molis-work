@@ -95,9 +95,10 @@ export interface ImExcerptInput { text: string; source: ImExcerptSource }
 export interface ImExcerpt { text: string; source?: "assistant" }
 /**
  * Where quoted words came from, as the person asking may read it now, told to the lasting owner of the project at the local workbench only.
- * `gone`: there is a source, and it cannot be read now. `none`: there is nothing to look up.
+ * `gone`: there is a source, and it cannot be read now. `unread`: it was not read this time, and asking again may tell. `none`: there is
+ * nothing to look up.
  */
-export type ImExcerptOrigin = { state: "read"; subject: ActionSubject; title: string } | { state: "gone" } | { state: "none" };
+export type ImExcerptOrigin = { state: "read"; subject: ActionSubject; title: string } | { state: "gone" } | { state: "unread" } | { state: "none" };
 
 /** L5-16: the local service parses a whole JSON request in memory, words quoted from outside the chat included. */
 export const IM_REQUEST_MAX_BYTES = 64_000;

@@ -1,6 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ImConclusionHead,
+  ImExcerptOrigin,
   ImMember,
   ImMessage,
   ImMessagePage,
@@ -84,8 +85,8 @@ export interface DiscussionState {
   excerpts: DraftExcerpt[];
   /** Attached objects seen with today's access, by kind and id: the name they go by now, or "" when not found. */
   checked: Map<string, string>;
-  /** The same for where those words were taken from; null when it cannot be seen, for one without a name is seen all the same. */
-  origins: Map<string, string | null>;
+  /** The last answer about where those words were taken from, the same way. */
+  origins: Map<string, ImExcerptOrigin>;
   dockedRight: boolean;
   bottomActive: boolean;
   error: string | { cause: unknown };

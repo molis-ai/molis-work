@@ -17,7 +17,8 @@ export interface DiscussionPlace {
   /** Into the draft it was let go on, whichever conversation is open by the time it is there. */
   put(): Promise<{ added: number; refused?: string; undo(): void }>;
 }
-type Proved = { refused: string } | Pick<Draft, "excerpts" | "subjects">;
+/** `again`: it may be answered otherwise the next time it is asked. */
+type Proved = { refused: string; again?: true } | Pick<Draft, "excerpts" | "subjects">;
 
 const sameExcerpt = (one: ImExcerptInput, other: ImExcerptInput) => JSON.stringify([one.text, one.source]) === JSON.stringify([other.text, other.source]);
 /** As the service will count it, its receipt's number included. */
@@ -46,7 +47,7 @@ export function givenTo({ state, drafts, view, ensureReady }: DiscussionIntake) 
     const { signal } = new AbortController();
     if ("objects" in what) {
       const { items } = await bridge.named(room.id, what.objects.map(({ kind, id }) => ({ kind, id })), signal),
-        names = new Map(items.map((item) => [subjectKey(item), item.label]));
+        names = new Map(items.map((item) => [subjectKey(item), item.label || item.id]));
       if (what.objects.some((object) => !names.has(subjectKey(object))))
         return { refused: text("workbench.carry.not-taken", { name: view.activeTitle() }) };
       for (const [key, label] of names) state.checked.set(key, label);
@@ -58,8 +59,8 @@ export function givenTo({ state, drafts, view, ensureReady }: DiscussionIntake) 
       [origin] = (await bridge.sources(room.id, [subject], signal)).sources;
     // Nobody can be asked about it: the words go alone.
     if (origin?.state === "none") return { excerpts: quoted({ kind: "none" }), subjects: [] };
-    if (origin?.state !== "read") return { refused: text("workbench.carry.source-gone") };
-    state.origins.set(subjectKey(subject), origin.title);
+    if (origin?.state !== "read") return { refused: text(origin?.state === "gone" ? "workbench.carry.source-gone" : "workbench.carry.source-unread"), again: true };
+    state.origins.set(subjectKey(subject), origin);
     return { excerpts: quoted({ kind: "object", subject }), subjects: [] };
   };
 
@@ -67,8 +68,14 @@ export function givenTo({ state, drafts, view, ensureReady }: DiscussionIntake) 
   return (what: DiscussionGiven): DiscussionPlace => {
     const key = drafts.draftKey();
     let asked: Promise<Proved> | undefined;
-    // Asked once: over the box it is known, and what is let go is what was asked about. One that failed is asked again.
-    const proved = () => (asked ??= prove(what).catch((error) => ((asked = undefined), { refused: errorText(error) })));
+    // Asked once: over the box it is known, and what is let go is what was asked about. What failed is asked again as it is let go.
+    const proved = () =>
+      (asked ??= prove(what)
+        .catch((error): Proved => ({ refused: errorText(error), again: true }))
+        .then((found) => {
+          if ("again" in found) asked = undefined;
+          return found;
+        }));
     const attach = (change: (draft: Draft) => Pick<Draft, "excerpts" | "subjects">) => {
       drafts.attach(key, change(drafts.readDraft(key)));
       view.paintAll();

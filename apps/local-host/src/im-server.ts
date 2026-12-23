@@ -9,7 +9,7 @@ import {
   createLocalCollabService, createServerRequestHandler, ImError,
   type ContinuityService, type DiscussionMessagePart, type Identity, type ImDomain, type ImRequest, type ImSession, type ServerOptions,
 } from "@molis-ai/molis-work-module-local-collab";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { actionHttpStatus, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { CloudImClient } from "./cloud-im-client.js";
 import { cloudImHttp } from "./cloud-im-http.js";
 import { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
@@ -89,6 +89,10 @@ function discussionSourcesOf(body: Record<string, unknown>): DiscussionSources |
   }) };
 }
 
+/** All this is asked before a message is written: whatever fails here, it did not go out and can be sent again, which is said as such. */
+const notSent = (error: unknown) => error instanceof ActionError && !error.recovery && actionHttpStatus(error) >= 500
+  ? new ActionError(error.code, error.message, { ...(error.kind ? { kind: error.kind } : {}), text_key: error.text_key ?? "common.error.unavailable", ...(error.text_args ? { text_args: error.text_args } : {}), recovery: "retry", cause: error }) : error;
+
 export function discussionSurfaces(
   host: HostHomeParts,
   projectFor: DiscussionProjectLookup,
@@ -130,29 +134,32 @@ export function discussionSurfaces(
   const match = /^\/im\/api\/rooms\/([A-Za-z0-9_-]{1,128})\/surfaces$/u.exec(url.pathname);
   if (!match) {
     const authorizeSubjects: ImRequest["authorizeSubjects"] = (projectId, session, { subjects, sources }, assertRoom) => waited(async signal => {
-      const current = () => {
-        signal.throwIfAborted();
-        if (request.aborted || response.destroyed) throw new ActionError("actions.cancelled", "Discussion request ended", { text_key: "common.error.cancelled" });
-        ownerCurrent(projectId, session); assertRoom();
-      };
-      const reference = await referenceFor(projectId, current);
-      const proofs = [current];
-      if (subjects.length) {
-        const groups = [{ subjects, expanded: true as const }];
-        const proved = await host.surfacePosition(reference, discussionSurfaceRequest(groups), "", signal, current,
-          position => position.assertReadable(subjects), groups);
-        if (!proved) throw discussionDenied();
-        proofs.push(proved);
-      }
-      if (sources.length) {
-        const read = await host.surfaceSources(reference, sources, signal, current);
-        if (!read) throw discussionDenied();
-        if (read.sources.some(source => source.state !== "read")) throw new ActionError("actions.subject_unavailable", "Where the quoted words came from cannot be read", { text_key: "workbench.im.error.excerpt-source" });
-        proofs.push(read.current);
-      }
-      const proved = () => { for (const proof of proofs) proof(); };
-      proved();
-      return proved;
+      try {
+        const current = () => {
+          signal.throwIfAborted();
+          if (request.aborted || response.destroyed) throw new ActionError("actions.cancelled", "Discussion request ended", { text_key: "common.error.cancelled" });
+          ownerCurrent(projectId, session); assertRoom();
+        };
+        const reference = await referenceFor(projectId, current);
+        const proofs = [current];
+        if (subjects.length) {
+          const groups = [{ subjects, expanded: true as const }];
+          const proved = await host.surfacePosition(reference, discussionSurfaceRequest(groups), "", signal, current,
+            position => position.assertReadable(subjects), groups);
+          if (!proved) throw discussionDenied();
+          proofs.push(proved);
+        }
+        if (sources.length) {
+          const read = await host.surfaceSources(reference, sources, signal, current);
+          if (!read) throw discussionDenied();
+          if (read.sources.some(({ state }) => state === "gone" || state === "none")) throw new ActionError("actions.subject_unavailable", "Where the quoted words came from cannot be read", { text_key: "workbench.im.error.excerpt-source" });
+          if (read.sources.some(({ state }) => state !== "read")) throw new ActionError("actions.timeout", "Where the quoted words came from was not read in time", { text_key: "workbench.im.error.excerpt-unread" });
+          proofs.push(read.current);
+        }
+        const proved = () => { for (const proof of proofs) proof(); };
+        proved();
+        return proved;
+      } catch (error) { throw notSent(error); }
     });
     return im.handleImRequest({ ...input, ...(authenticated() && !pluginPageRequest(request) ? { authorizeSubjects } : {}) });
   }

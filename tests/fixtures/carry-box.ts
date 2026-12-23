@@ -14,7 +14,7 @@ export const whole = (kind = "pages_document", id = "d1"): SurfaceFocus => ({ co
 
 export interface CarryBoxSetup { front?: false; receiver?: "page" | "discussion"; excerpts?: boolean; takes?: boolean; alive?: () => boolean; put?: (given: readonly ComposerReference[]) => ComposerPut; read?: (body: unknown) => unknown;
   /** What the person may read of where words come from in the discussion; its box on the right is there. */
-  source?: "gone"; dock?: true }
+  source?: "gone" | "unread"; dock?: true }
 /** The workbench's one message box with a framed page in front, the discussion, or nobody but the Assistant; what is let go over it is kept in lists. */
 export function carryBox(t: TestContext, options: CarryBoxSetup) {
   const kept = { document: globalThis.document, words: globalThis.t, bar: globalThis.molisBarReceivers, request: globalThis.molisWorkRequest, frame: globalThis.requestAnimationFrame, room: globalThis.molisWorkDiscussion };

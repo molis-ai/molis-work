@@ -218,6 +218,35 @@ test("IM-05 words let go on the discussion wait in its draft, once and exactly a
   assert.partialDeepStrictEqual(ask.draft.excerpts, [quoted()]);
 });
 
+test("IM-05 a source that could not be read this time says so and is asked for again, and what waits for it comes back to the box unsent", async () => {
+  let answer: () => Promise<{ sources: object[] }> = async () => { throw new Error("offline"); };
+  const { page, api, draft, given, storage } = await withOwners({ sources: async () => await answer() as never }), { state } = api.intake, origin = () => state.origins.get("shelf_item:s-1")?.state;
+  const place = given(quoted());
+  assert.equal(await place.refuses(), t.text("workbench.discussion.request-failed"));
+  answer = async () => ({ sources: [{ state: "unread" }] });
+  assert.equal(await place.refuses(), t.text("workbench.carry.source-unread"));
+  answer = async () => ({ sources: [{ state: "read", subject: SHELF, title: "嘉宾名单" }] });
+  assert.equal((await place.put()).added, 1, "asked once more as it is let go");
+
+  // The draft taken up again: the reading that failed is no reading still under way.
+  answer = async () => { throw new Error("offline"); };
+  const reload = async () => { state.origins.clear(); state.checked.clear(); await api.intake.view.checkAttached(); await settle(); };
+  await reload();
+  assert.equal(origin(), "unread");
+  answer = async () => ({ sources: [{ state: "read", subject: SHELF, title: "" }] });
+  await api.intake.view.checkAttached(); await settle();
+  assert.equal(origin(), "read", "one without a name is seen all the same");
+
+  const request = page.molisWorkRequest;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (path.endsWith("/messages") && options?.body) throw Object.assign(new Error("late"), { status: 504, recovery: "retry" });
+    return request(path, options);
+  }, { show: request.show, text: (_error: unknown, fallback: string) => fallback });
+  assert.equal((await api.send("")).state, "failed");
+  assert.deepEqual(draft()!.excerpts.map(({ text }) => text), [WORDS], "it did not go out, so it is there to be sent again or taken off");
+  assert.ok(![...storage.keys()].some(key => key.includes(":sent:message:")), "nothing waits to be checked");
+});
+
 test("IM-05 what the discussion cannot bring along says why and leaves the draft as it was", async () => {
   const answers = { sources: [{ state: "gone" }] as object[], items: [] as object[] };
   const { given, draft } = await withOwners({ sources: async () => ({ sources: answers.sources }) as never, named: async () => ({ items: answers.items }) as never }), words = (key: string, args?: Record<string, string>) => t.text(key, args);

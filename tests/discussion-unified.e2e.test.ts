@@ -11,12 +11,12 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 type Page = Awaited<ReturnType<ChromeHarness["page"]>>;
 const homes = new WeakMap<Page, Awaited<ReturnType<typeof serveHomeRuntime>>>();
 
-async function discussion(t: TestContext, goal?: string) {
+async function discussion(t: TestContext, goal?: string, plugins: readonly string[] = []) {
   // Hooks run in the order they are registered, and one that fails stops the rest: the browser goes before the Home it writes in.
   let browser: Awaited<ReturnType<typeof ChromeHarness.start>> | undefined;
   t.after(() => browser?.close());
   const f = await serveHomeRuntime(t);
-  const { project_id } = await f.project("Discussion", goal ? [builtinPluginUuid("goals")] : []);
+  const { project_id } = await f.project("Discussion", [...(goal ? ["goals"] : []), ...plugins].map(builtinPluginUuid));
   if (goal) {
     const response = await f.request("/projects/" + project_id + "/api/plugins/" + builtinPluginUuid("goals") + "/goals", {
       method: "POST", body: { title: goal, outcome: "Share the project goal", idempotency_key: randomUUID() },
@@ -2927,7 +2927,8 @@ test("IM-11 IM-12 the newest version of each conclusion is found under the topic
 });
 
 test("IM-05 a line dragged out of a preview waits in the discussion's draft with where it came from, on the right and at the bottom, until it is sent; once its source is gone only the words are left", { timeout: 180_000 }, async t => {
-  const page = await discussion(t, "Release scope"), f = homes.get(page)!;
+  // Pages takes words as they are, so the bar comes up beside what is selected and says that it is in hand.
+  const page = await discussion(t, "Release scope", ["pages"]), f = homes.get(page)!;
   await page.viewport(1440, 900);
   const { item } = await (await f.request("/api/platform/shelf/items", { method: "POST", body: { text: "Doors open at 18:30.\n\nThe terrace holds 100.", title: "Venue notice" } })).json() as { item: { item_id: string } };
   const dock = "document.querySelector('[data-discussion-dock-form]')", drafts = (box: string) => page.evaluate<string[]>(`[...document.querySelectorAll('${box} .mw-disc-excerpt')].map(one => one.querySelector('p').textContent + ' | ' + one.querySelector('.mw-disc-excerpt-from').textContent)`);

@@ -337,12 +337,14 @@ interface Objects {
   sources(subjects: readonly ActionSubject[]): Promise<{ sources: ImExcerptOrigin[] }> | undefined;
 }
 export const subjectKey = ({ kind, id }: ActionSubject) => kind + ":" + id;
+/** Each once, and nothing but which one it is. */
+const apart = (subjects: readonly ActionSubject[]): ActionSubject[] => [...new Map(subjects.map(({ kind, id }) => [subjectKey({ kind, id }), { kind, id }])).values()];
 
 /**
  * What a restored draft refers to is read again with today's access before any of it is shown: the quoted message by its place
  * in the conversation, an object and where words were taken from by asking whoever owns them. The words themselves are the person's copy.
  */
-export function createAttachedCheck(state: DiscussionState, roomPath: () => string, objects: Objects, paint: () => void) {
+export function createAttachedCheck(state: DiscussionState, roomPath: () => string, ask: Objects, paint: () => void) {
   const asking = new Set<unknown>();
   const once = async (what: object, run: () => Promise<void>) => {
     if (asking.has(what)) return;
@@ -370,34 +372,22 @@ export function createAttachedCheck(state: DiscussionState, roomPath: () => stri
   return () => {
     const { quote } = state;
     if (quote && !quote.state) void once(quote, () => readQuote(quote));
-    /** Asks about those that nothing is known of. Access that ended meanwhile took the names with it. */
-    const learn = <Name extends string | null>(what: object, map: () => Map<string, Name>, subjects: ActionSubject[], ask: (asked: ActionSubject[]) => Promise<Name[]> | undefined, unseen: Name) => {
-      const known = map(),
-        unique = new Map(subjects.map(({ kind, id }) => [subjectKey({ kind, id }), { kind, id }])),
-        asked = [...unique].flatMap(([key, subject]) => ((known.get(key) ?? unseen) === unseen ? [subject] : []));
-      if (asked.length)
-        void once(what, async () => {
-          const names = await ask(asked);
-          if (names && known === map()) asked.forEach((subject, index) => known.set(subjectKey(subject), names[index]!));
-        });
-    };
-    learn(
-      state.subjects,
-      () => state.checked,
-      state.subjects,
-      (asked) =>
-        objects.named(asked)?.then(({ items }) => {
-          const names = new Map(items.map((item) => [subjectKey(item), item.label]));
-          return asked.map((subject) => names.get(subjectKey(subject)) ?? "");
-        }),
-      "",
-    );
-    learn(
-      state.excerpts,
-      () => state.origins,
-      state.excerpts.flatMap(({ source }) => (source.kind === "object" ? [source.subject] : [])),
-      (asked) => objects.sources(asked)?.then(({ sources }) => sources.map((source) => (source.state === "read" ? source.title : null))),
-      null,
-    );
+    const { checked, origins } = state;
+    const objects = apart(state.subjects).filter((subject) => !checked.get(subjectKey(subject)));
+    if (objects.length)
+      void once(state.subjects, async () => {
+        const answer = await ask.named(objects);
+        // Access that ended meanwhile took the names with it.
+        if (!answer || checked !== state.checked) return;
+        const names = new Map(answer.items.map((item) => [subjectKey(item), item.label || item.id]));
+        for (const subject of objects) checked.set(subjectKey(subject), names.get(subjectKey(subject)) ?? "");
+      });
+    const sources = apart(state.excerpts.flatMap(({ source }) => (source.kind === "object" ? [source.subject] : []))).filter((subject) => origins.get(subjectKey(subject))?.state !== "read");
+    if (sources.length)
+      void once(state.excerpts, async () => {
+        // What failed is said to be unread, with the way to ask again.
+        const answers = await ask.sources(sources)?.then(({ sources }) => sources, () => sources.map(() => ({ state: "unread" as const })));
+        if (answers && origins === state.origins) sources.forEach((subject, index) => origins.set(subjectKey(subject), answers[index]!));
+      });
   };
 }

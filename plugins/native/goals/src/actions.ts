@@ -90,9 +90,9 @@ function protectedHandler<I, O>(definition: ActionDefinition<I, O>, run: (input:
 const policy = goalPolicySchema;
 const relation = goalRelationSchema;
 export const goalsConfigurationActions = {
-  relations: goalAction<Page<GoalRelationRecord> & { observed_event_cursor: number }>()("goals.relations.list", "读取目标关系",
+  relations: withResultItems(goalAction<Page<GoalRelationRecord> & { observed_event_cursor: number }>()("goals.relations.list", "读取目标关系",
     "Lists incoming and outgoing relationships for the project or a goal, keeping proposed, active, and inactive states.", "query",
-    object({ goal_id: identifier, ...pageFields }, []), object({ ...pageSchema(relation).properties, observed_event_cursor: count })),
+    object({ goal_id: identifier, ...pageFields }, []), object({ ...pageSchema(relation).properties, observed_event_cursor: count })), { list: "items", id: "relation_id" }),
   relationAdd: affectsGoalSlices(userOperation(goalAction<ReturnType<GoalsCommandApi["addRelation"]>>()("goals.relations.add", "建立目标关系",
     "Create a directed relationship with explicit endpoints and type. The default state is active. Use proposed for a suggestion. Duplicates, self-links, trashed goals and cycles are rejected. Retry with the same key.", "local_write",
     addRelationInput, object({ relation_id: identifier, replayed: boolean, observed_event_cursor: count }))), "home"),
@@ -381,8 +381,8 @@ export const goalsActions = {
   directoryItem: goalEntryActions.directoryItem,
   events: withResultItems(goalAction<GoalEventListPage>()("goals.events.list", "读取目标事件", "Read original events in recorded order. Continue with the previous page's after_cursor.", "query",
     eventsInput, goalEventPageSchema), { list: "events", id: "event_id", title: "title" }),
-  latestEvents: goalAction<GoalEventHistoryPage>()("goals.events.latest", "读取最近目标事件", "Read original events newest first. Continue with the previous page's before_cursor.", "query",
-    latestEventsInput, goalEventPageSchema),
+  latestEvents: withResultItems(goalAction<GoalEventHistoryPage>()("goals.events.latest", "读取最近目标事件", "Read original events newest first. Continue with the previous page's before_cursor.", "query",
+    latestEventsInput, goalEventPageSchema), { list: "events", id: "event_id", title: "title" }),
   timeline: withResultItems(goalAction<GoalEventTimelinePage>()("goals.timeline.list", "读取目标事件时间线", "Read a compact newest-first event index using numeric cursors. For the full journal including creation, updates, decisions and relationships, use goals.history.list.", "query",
     latestEventsInput, goalTimelineSchema), { list: "items", id: "event_id", title: "title" }),
   event: goalAction<GoalWorkEventRecord>()("goals.events.read", "读取目标事件正文", "Reads the full content, type version, and author of a specific goal event.", "query",

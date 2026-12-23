@@ -34,10 +34,14 @@ export function schemaFields(schema: unknown): { properties: string[]; required:
   };
 }
 
-/** Whether `path` leads to a single value (not an object or a list) in one item of the list at `list`. */
+/** Whether `path` leads to a text or a number (or nothing) in one item of the list at `list`. */
 export function listItemValueExists(schema: unknown, list: string, path: string): boolean {
   const levels = (found: unknown) => isSchema(schema) && isSchema(found) ? [...levelsOf(schema, found, new Map(), true)].map(level => level.schema) : [];
-  const single = (found: unknown) => isSchema(found) && levels(found).every(level => ![level.type].flat().some(type => type === "object" || type === "array"));
+  const types = (level: Schema) => level.type !== undefined ? [level.type].flat() : Array.isArray(level.enum) ? level.enum.map(value => value === null ? "null" : typeof value) : "const" in level ? [typeof level.const] : level.properties ? ["object"] : [];
+  const single = (found: unknown) => {
+    const all = levels(found).flatMap(types);
+    return all.some(type => type !== "null") && all.every(type => ["string", "number", "integer", "null"].includes(String(type)));
+  };
   return isSchema(schema) && reaches(schema, schema, list.split("."), found => levels(found).some(level => isSchema(level.items) && reaches(schema, level.items, path.split("."), single)));
 }
 

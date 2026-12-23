@@ -327,7 +327,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.pullsSends, async input => ({ sends: await sends.list((await scope.workspace(input.workspace_id)).workspace_id, input.number ?? null) })),
     bindOwnerPluginAction(context, gitActions.pullsSendOffer, input => sends.offer(input.request_id, input.draft)),
     bindOwnerPluginAction(context, gitActions.pullsSend, async input => ({ send: await sends.send(input) })),
-    bindOwnerPluginAction(context, gitActions.pullsCheckSend, async input => ({ send: await sends.check((await scope.workspace(input.workspace_id)).workspace_id, input.id) })),
+    bindOwnerPluginAction(context, gitActions.pullsCheckSend, async input => ({ send: await sends.check(input.id, input.absent === true) })),
     bindOwnerPluginAction(context, gitActions.operations, async input => {
       const current = await scope.workspace(input.workspace_id);
       const page = await readOperations(platform, current.workspace_id, input);
@@ -351,7 +351,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       if (!current) return directoryList([], limit);
       const view = await scope.readStatus(current.workspace_id);
       if (view.phase === "error") throw gitRefusal("Git status could not be read", { key: "git.error.status-unreadable" }, gitErrors.read_failed);
-      return directoryList([...await pulls.directory(current.workspace_id), ...gitDirectorySections(view)], limit);
+      return directoryList([...pulls.directory(current.workspace_id), ...gitDirectorySections(view)], limit);
     }, browsing),
     bindOwnerPluginAction(context, gitActions.state, async input => {
       const current = await scope.workspace(input.workspace_id, true), view = await scope.readStatus(current.workspace_id);

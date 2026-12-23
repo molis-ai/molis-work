@@ -16,11 +16,11 @@ const number = { type: "integer", minimum: 1, title: "Number", ...word("github.f
 const body = { type: "string", pattern: "\\S", contentMediaType: "text/markdown", title: "Comment", ...word("github.field.body") } as const;
 const commit_id = { ...str, title: "Commit", ...word("github.field.commit"), ...settled } as const, path = { ...str, title: "File", ...word("github.field.path"), ...settled } as const;
 const line = { type: "integer", minimum: 1, title: "Line", ...word("github.field.line"), ...settled } as const, side = { type: "string", oneOf: [{ const: "LEFT", title: "Before", ...word("github.field.before") }, { const: "RIGHT", title: "After", ...word("github.field.after") }], title: "Side", ...word("github.field.side"), ...settled } as const;
-const failures = { ...authAndRateFailures, 404: "not_found", 422: "invalid" } as const;
+const refused = { ...authAndRateFailures, 403: "forbidden" } as const, failures = { ...refused, 404: "not_found", 422: "invalid" } as const;
 const made = objectSchema({ node_id: str, html_url: str });
 const written = objectSchema({ id: str, url: nullableSchema(str) });
 
-type Failures = Readonly<Record<string, "reauth_required" | "rate_limited" | "not_found" | "invalid">>;
+type Failures = Readonly<Record<string, "reauth_required" | "rate_limited" | "forbidden" | "not_found" | "invalid">>;
 const account = (method: "POST" | "PUT", at: string, definite_failures: Failures = failures) => ({ service_id: "github", methods: ["oauth", "token"], scopes: ["repo"], send: { method, path: at, definite_failures } }) as const;
 /** What the button on the card says, where it is not a message that goes out. */
 const press = (key: string) => ({ press_text: { key } });
@@ -48,7 +48,9 @@ const review = post("github.pull.review", "github.pull.review.help", "Review a p
 const PULLS = "/repos/{owner}/{repository}/pulls";
 const create = serviceAction("github.pull.create", {
   ...described("github.pull.create", "github.pull.create.help", "Open a pull request", "Open a pull request from a branch that is already on GitHub."), ...press("github.press.create"), account: account("POST", PULLS), effect: "external_send",
-  input: objectSchema({ ...repo, title: { ...str, title: "Title", ...word("github.field.title") }, head: { ...str, title: "From", ...word("github.field.head"), ...settled }, base: { ...str, title: "Into", ...word("github.field.base"), ...settled }, body: { type: "string", contentMediaType: "text/markdown", title: "Description", ...word("github.field.description") }, draft: { ...flag, title: "Draft", ...word("github.field.draft") } }),
+  input: objectSchema({ ...repo, title: { ...str, title: "Title", ...word("github.field.title") }, head: { ...str, title: "From", ...word("github.field.head"), ...settled },
+    /** Only for a fork with the same owner: `head` alone names the owner. */
+    head_repo: { ...str, title: "From repository", ...word("github.field.head-repo"), ...settled }, base: { ...str, title: "Into", ...word("github.field.base"), ...settled }, body: { type: "string", contentMediaType: "text/markdown", title: "Description", ...word("github.field.description") }, draft: { ...flag, title: "Draft", ...word("github.field.draft") } }, ["owner", "repository", "title", "head", "base", "body", "draft"]),
   output: objectSchema({ id: str, number: { type: "integer" }, url: str }),
 }, async ({ owner: _owner, repository: _repository, ...content }, { request }) => {
   const { data } = await request(PULLS, { method: "POST", headers: jsonContentTypeHeader, body: JSON.stringify(content), response: objectSchema({ node_id: str, number: { type: "integer" }, html_url: str }) });
@@ -80,7 +82,7 @@ const rerun = serviceAction("github.check.rerun", {
 const settling = (id: string, help: string, title: string, description: string, mutation: string, key: string) => {
   const document = `mutation($thread_id:ID!){result:${mutation}(input:{threadId:$thread_id}){record:thread{id}}}`;
   return serviceAction(id, { ...described(id, help, title, description), ...press(key), effect: "external_send", input: objectSchema({ thread_id: { ...str, title: "Thread", ...word("github.field.thread"), ...settled } }), output: receipt,
-    account: { service_id: "github", methods: ["oauth", "token"], scopes: ["repo"], send: { method: "POST", path: "/graphql", graphql: document, definite_failures: authAndRateFailures } } },
+    account: { service_id: "github", methods: ["oauth", "token"], scopes: ["repo"], send: { method: "POST", path: "/graphql", graphql: document, definite_failures: refused } } },
   async (variables, { request }) => {
     const { data } = await request("/graphql", { method: "POST", headers: jsonContentTypeHeader, body: JSON.stringify({ query: document, variables }), response: objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt }) }) }) });
     return { id: data.data.result.record.id };

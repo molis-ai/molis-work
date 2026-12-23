@@ -5,7 +5,7 @@ import type { PullCheck, PullDetail, PullFile, PullsAnswer, PullTalk } from "../
 import { inFolder, inItem, request, type GitPage } from "./page.js";
 import { failing, sectionHtml, threadHtml, type PullsState } from "./pulls-view.js";
 import { loadReview, pressLine, putAway, readSends, type WritingPage, writing, written } from "./pull-writes.js";
-import { jotHtml, lineTarget, NO_REVIEW, noteHtml, outgoing, type LinePlace } from "./pull-writes-view.js";
+import { folded, jotHtml, lineOf, lineTarget, movedHtml, NO_REVIEW, noteHtml, outgoing, type LinePlace } from "./pull-writes-view.js";
 
 /** GitHub is asked again on its own only this long after the last answer: the working tree changes far more often than a pull request does. */
 const FRESH_MS = 60_000;
@@ -14,7 +14,7 @@ const RUNNING_MS = 30_000;
 
 interface Held extends PullsState { workspace: string; readAt: number; ticket: number; detailTicket: number; timer: ReturnType<typeof setTimeout> | undefined;
   /** The thread the person asked to see at its line, until its file is there to show it. */
-  seek: string | null; connection: AbortController | null;
+  seek: { readonly path: string; readonly anchor: string } | null; connection: AbortController | null;
   /** The element the platform draws its card over, carried from one drawing to the next, and what takes the card away. */
   readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } }
 const held = new WeakMap<GitPage, Held>();
@@ -66,11 +66,11 @@ function draw(page: GitPage, at?: string): void {
   if (now !== undefined) page.home.scrollTop += now - before;
 }
 
-/** Goes to the thread's line once its file is read; to the file itself when the change on show no longer has that line. */
+/** Goes to what stands under a line once its file is read; to the file itself when the change on show no longer has that line. */
 function soughtLine(page: GitPage, state: Held): boolean {
-  const thread = state.talk?.threads.find(one => one.id === state.seek), read = thread && state.patches.get(thread.path);
-  if (thread && (read === undefined || read === "reading")) return false;
-  const place = anchored(page, `thread:${state.seek}`) ?? (thread && anchored(page, `file:${thread.path}`));
+  const { path, anchor } = state.seek!, read = state.patches.get(path);
+  if (read === undefined || read === "reading") return false;
+  const place = anchored(page, anchor) ?? anchored(page, `file:${path}`);
   state.seek = null;
   if (!place) return false;
   reveal(page, place.dataset.pullAnchor!);
@@ -102,13 +102,15 @@ function hang(section: HTMLElement, state: Held): void {
     for (const thread of state.talk?.threads ?? []) {
       if (!thread.resolved && !thread.outdated && thread.path === path && thread.line !== null) under({ line: thread.line, side: thread.side }, threadHtml(state, thread, true), `thread:${thread.id}`);
     }
-    for (const note of state.review.notes) if (note.path === path) under(note, noteHtml(note), `note:${lineTarget(note)}`);
-    if (state.review.jot?.path === path) under(state.review.jot, jotHtml(state.review.jot), "jot-line");
+    const head = state.detail!.head_sha;
+    for (const note of folded(state.review).notes) if (note.path === path && note.commit !== head) under(note, movedHtml(note, true), `moved:${lineTarget(note)}`);
+    for (const note of state.review.notes) if (note.path === path && note.commit === head) under(note, noteHtml(note), `note:${lineTarget(note)}`);
+    if (state.review.jot?.path === path && state.review.jot.commit === head) under(state.review.jot, jotHtml(state.review.jot), "jot-line");
     // A comment on a line of one's own pull request goes out from under that line, and so does what is known of the last one there.
     const targets = new Set([...[state.card?.place, state.trouble?.place].flatMap(place => place?.startsWith("line:") ? [place.slice("line:".length)] : []), ...state.sends.filter(send => send.kind === "line").map(send => send.target)]);
     for (const target of targets) {
-      const [, at, side, line] = /^(.*):(before|after):(\d+)$/u.exec(target) ?? [];
-      if (at === path) under({ line: Number(line), side: side as LinePlace["side"] }, outgoing(state, "line", target), `line:${target}`);
+      const at = lineOf(target);
+      if (at?.path === path) under(at, outgoing(state, "line", target), `line:${target}`);
     }
   });
 }
@@ -291,14 +293,14 @@ function act(page: GitPage, name: string, value: string, inFile: boolean): void 
     case "file-again": void readFile(page, state, value); draw(page, `file:${value}`); return;
     case "check": state.checks.delete(value); void readCheck(page, state, value, "run"); draw(page); return;
     case "more": toggle(state.more, value); draw(page, `more:${value}`); return;
-    case "line": {
-      const thread = state.talk?.threads.find(one => one.id === value);
-      if (!thread) return;
+    case "line": case "moved-open": {
+      const path = name === "line" ? state.talk?.threads.find(one => one.id === value)?.path : lineOf(value)?.path;
+      if (!path) return;
       state.items.add("files");
-      state.seek = thread.id;
-      openFile(page, state, thread.path);
+      state.seek = { path, anchor: `${name === "line" ? "thread" : "moved"}:${value}` };
+      openFile(page, state, path);
       draw(page);
-      anchored(page, `file:${thread.path}`)?.focus({ preventScroll: true });
+      anchored(page, `file:${path}`)?.focus({ preventScroll: true });
       return;
     }
     case "again": if (state.open !== null) { state.detailFailed = state.talkFailed = false; void readDetail(page, state, state.open); draw(page); } return;

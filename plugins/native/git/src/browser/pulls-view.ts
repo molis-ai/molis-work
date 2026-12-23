@@ -3,7 +3,7 @@ import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { escapeHtml as esc, icon, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSummary, PullTalk, PullThread } from "../pull-schemas.js";
 import { diffLabels } from "./diff.js";
-import { commentActs, commentPart, mergePart, rerunPart, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
+import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
 
 const uiText = globalThis.t;
 const format = globalThis.format;
@@ -34,7 +34,7 @@ export interface PullsState extends WritesState {
 }
 
 const ring = (state: StateRingState, progress?: number) => renderStateRing({ state, size: 16, ...(progress === undefined ? {} : { progress }) });
-const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1), folderName = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+const folderName = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const time = (at: string) => `<time datetime="${esc(at)}" title="${esc(format.date(at, "datetime-with-seconds"))}">${esc(format.date(at, "relative"))}</time>`;
 const action = (name: string, label: string, { value = "", look = "ghost", glyph, disabled = false }: { value?: string; look?: "ghost" | "secondary"; glyph?: PluginIconName; disabled?: boolean } = {}) =>
   `<button type="button" class="mw-btn mw-btn--${look} mw-btn--sm" data-pull-do="${name}" data-value="${esc(value)}"${disabled ? " disabled" : ""}>${glyph ? icon(glyph) : ""}<span>${label}</span></button>`;
@@ -127,7 +127,7 @@ function body(state: PullsState): string {
     threads && !asked && !over ? "" : item(state, "talk", icon("message"), uiText("git.pulls.talk"), talkSay(state, () => uiText("git.pulls.said", { count: discussion })), () => talk(state), true),
     asked ? "" : item(state, "files", icon("git-compare"), uiText("git.pulls.changes"), filesSay, files, true), about(!asked),
   ].join("");
-  if (asked) return `${description(state, pull)}${rules}<p class="pr-ok">${filesSay}</p><div class="pr-in pr-flat">${files()}</div>${reviewPart(state)}${quiet}`;
+  if (asked) return `${description(state, pull)}${rules}<p class="pr-ok">${filesSay}</p><div class="pr-in pr-flat">${files()}</div>${reviewPart(state, pull.head_sha)}${quiet}`;
   // Said only of what was read: not while the discussion is still out, and nothing of checks that could not be read or that there are none of.
   const passedAll = !pull.checks_unreadable && !!pull.checks?.passed && !pull.checks.failed && !pull.checks.running;
   const ready = !over && !rows.length && state.talk && !state.talkFailed ? uiText(pull.standing.state !== "ready" ? "git.pulls.nothing-left" : passedAll ? "git.pulls.ready" : "git.pulls.ready-unchecked", { base: pull.base }) : "";
@@ -223,7 +223,7 @@ function talk(state: PullsState): string {
   const open = said.threads.filter(thread => !thread.resolved), done = said.threads.filter(thread => thread.resolved);
   const rest = [...said.comments.filter(comment => !comment.handled).map(message => ({ message, extra: "", acts: commentActs(state, message) })), ...said.reviews.filter(review => review.body.trim() || verdict(review)).map(review => ({ message: review, extra: verdict(review) ? `<span class="mw-badge">${verdict(review)}</span>` : "", acts: "" }))]
     .sort((a, b) => Date.parse(a.message.at) - Date.parse(b.message.at));
-  const comment = state.detail?.state === "open" ? commentPart(state) : "";
+  const comment = `${lineSends(state)}${state.detail?.state === "open" ? commentPart(state) : ""}`;
   const handled = said.comments.filter(comment => comment.handled);
   if (!open.length && !done.length && !rest.length && !handled.length) return `<p class="pr-hint">${uiText("git.pulls.nobody-said")}</p>${comment}`;
   return `<p class="pr-hint">${uiText("git.pulls.talk-hint")}</p>${open.map(thread => threadHtml(state, thread)).join("")}${rest.map(({ message, extra, acts }) => `<article class="pr-talk">${heading(message, extra)}${message.body.trim() ? words(state, message) : ""}${acts}</article>`).join("")}${

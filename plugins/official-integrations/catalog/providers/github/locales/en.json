@@ -111,6 +111,7 @@
     "github.field.comments": "Comments on lines",
     "github.field.title": "Title",
     "github.field.head": "From",
+    "github.field.head-repo": "From repository",
     "github.field.base": "Into",
     "github.field.description": "Description",
     "github.field.draft": "Draft",

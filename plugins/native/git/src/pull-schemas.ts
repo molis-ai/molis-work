@@ -61,7 +61,8 @@ const message = {
   outside: flag,
 } as const;
 const talkOutput = objectSchema({ head_sha: text,
-  threads: arraySchema(objectSchema({ id: text, comment_id: nullableSchema(count), path: text, line: nullableSchema(count), start_line: nullableSchema(count), side: { enum: ["before", "after"] }, resolved: flag, outdated: flag, can_reply: flag, can_resolve: flag, hunk: text, comments: arraySchema(objectSchema(message)), comments_total: count })),
+  /** By GitHub's own clock, as every `at` here. */
+  read_at: optional, threads: arraySchema(objectSchema({ id: text, comment_id: nullableSchema(count), path: text, line: nullableSchema(count), original_line: nullableSchema(count), start_line: nullableSchema(count), side: { enum: ["before", "after"] }, resolved: flag, outdated: flag, can_reply: flag, can_resolve: flag, hunk: text, comments: arraySchema(objectSchema(message)), comments_total: count })),
   /** `handled`: the person is done with it. Kept on this computer: GitHub has no such state for a plain comment. */
   comments: arraySchema(objectSchema({ ...message, handled: flag })), reviews: arraySchema(objectSchema({ ...message, verdict: text })),
   /** GitHub has more than Git reads at once: the rest is on its page. */

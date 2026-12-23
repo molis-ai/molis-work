@@ -346,7 +346,7 @@ const define = <O>() => <const S extends ActionSchema>(
 const read = ["artifact:read", "storage:private"], write = [...read, "artifact:write"];
 /**
  * An action that reads the repository says so: its callers hold `workspace:read` (a declaration never grants what the read needs), and
- * `vcs:run`, since the read runs git (or gh) through the platform: a caller holds that itself and never runs a program on Git's holding
+ * `vcs:run`, since the read runs git through the platform: a caller holds that itself and never runs a program on Git's holding
  * (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review). The platform refuses a git run in an action that does not name it.
  */
 const readingRepository = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, owner_only: true,
@@ -387,6 +387,7 @@ const readingPulls = <Input, Output>(definition: ActionDefinition<Input, Output>
 /** The person's own settings and decisions on Git's page; no agent, workflow or plugin reads or changes them. */
 const forPerson = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, audiences: ["user"] } });
 
+const concurrent = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, scheduling: "concurrent" } });
 /** One send to GitHub is an object of its own: the decision about it is held to that one and its version. */
 const aboutSend = <Input, Output>(definition: ActionDefinition<Input, Output>, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, subject_kinds: ["git_send"], ...more } });
 const pullsSendOffer = aboutSend(forPerson(define<TrustedReviewOffer>()("git.pulls.send-offer", "发出前看一眼", "Show exactly what would go out, for the person to read and change before it does.", "query", ["storage:private"], TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" })));
@@ -405,8 +406,9 @@ const gitActionDefinitions = {
   pullsSends: forPerson(readingRepository(define<{ sends: PullSend[] }>()("git.pulls.sends", "读取还没发完的内容", "Read what waits to go out to a pull request, and what may have gone out and is not confirmed.", "query", ["storage:private"], sendsInput, sendsOutput))),
   pullsSendOffer,
   pullsSend: aboutSend(forPerson(define<{ send: PullSend }>()("git.pulls.send", "发出", "Send what the person has just read and approved on the platform's card, once.", "operation", ["storage:private"], sendInput, sendOutput)),
-    { requires_trusted_decision: true, trusted_decision_request: { capability_id: pullsSendOffer.capability_id }, trusted_send: { action: "action", input: "input" } }),
-  pullsCheckSend: readingPulls(define<{ send: PullSend }>()("git.pulls.check-send", "核对发出去没有", "Look on GitHub for something whose sending was cut off, and say whether it arrived.", "operation", ["storage:private"], sendCheckInput, sendOutput)),
+    { requires_trusted_decision: true, trusted_decision_request: { capability_id: pullsSendOffer.capability_id }, trusted_send: { action: "action", input: "input" }, scheduling: "concurrent" }),
+  // Both wait on GitHub, for as long as it takes; the folder's own commands go on meanwhile.
+  pullsCheckSend: concurrent(readingGithub(define<{ send: PullSend }>()("git.pulls.check-send", "核对发出去没有", "Look on GitHub for something whose sending was cut off, and say whether it arrived.", "operation", ["storage:private"], sendCheckInput, sendOutput))),
   signingRead: forPerson(readingRepository(define<SigningView>()("git.signing.read", "读取提交签名设置", "Read how this project's commits are signed and who they are by, what Git itself is configured to do, and the keys ssh-agent holds.", "query", ["storage:private"], signingReadInput, signingOutput))),
   signingSet: forPerson(readingRepository(define<SigningView>()("git.signing.set", "更改提交签名设置", "Choose how this project's commits are signed and who they are by.", "operation", ["storage:private"], signingSetInput, signingOutput))),
   signingKnown: readingGithub(define<KeyKnown>()("git.signing.known", "核对 GitHub 上的签名公钥", "Check whether the connected GitHub account lists this public key as a signing key.", "query", [], keyKnownInput, keyKnownOutput)),

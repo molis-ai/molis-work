@@ -2,7 +2,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PullDetail, PullTalk } from "../pull-schemas.js";
 import type { PullSend, SendAsk } from "../pull-send-schemas.js";
 import { inFolder, request, type GitPage } from "./page.js";
-import { canPost, lineTarget, NO_REVIEW, placeOf, type LinePlace, type ReviewDraft, type Verdict, type WritesState } from "./pull-writes-view.js";
+import { canPost, folded, lineTarget, NO_REVIEW, placeOf, type LinePlace, type ReviewDraft, type Verdict, type WritesState } from "./pull-writes-view.js";
 
 /** What the writing needs of the page that reads: the open pull request, and drawing or reading it again. */
 export interface WritingPage {
@@ -56,7 +56,11 @@ async function put(on: WritingPage, what: SendAsk, target = "", inFile = false):
     whole.observe(element);
     decided = (await page.host.sendCard(element, { action: "git.pulls.send", request_id: send.id }, { signal: AbortSignal.any([asking.signal, page.lifetime.signal]) })).status === "decided";
   } catch (error) {
-    if (!isAbort(error)) state.trouble = { place, what: "card" };
+    if (!isAbort(error)) {
+      // The last one from here may still be on its way, pressed in another window: then that is what is said, with what to do about it.
+      await readSends(on);
+      if (!state.sends.some(one => one.kind === what.kind && one.target === target && one.state !== "waiting")) state.trouble = { place, what: "card" };
+    }
   } finally {
     whole.disconnect();
     if (state.asking.now === asking) { state.asking.now = null; state.card = null; state.cardElement.now = null; }
@@ -79,16 +83,16 @@ async function put(on: WritingPage, what: SendAsk, target = "", inFile = false):
 /** The person went on to something else: what they wrote on the card is kept by the platform for the next time it is opened. */
 export function putAway(state: WritingPage["state"]): void { state.asking.now?.abort(); state.asking.now = null; state.card = null; state.cardElement.now = null; }
 
-async function check(on: WritingPage, id: string): Promise<void> {
+async function check(on: WritingPage, id: string, absent = false): Promise<void> {
   const { page, state } = on;
   if (state.checking) return;
   state.checking = id; state.trouble = null;
   on.draw();
   try {
-    const { send } = await request<{ send: PullSend }>(page, "/pulls/sends/check", "POST", { workspace_id: state.workspace, id });
+    const { send } = await request<{ send: PullSend }>(page, "/pulls/sends/check", "POST", { id, ...(absent ? { absent } : {}) });
     if (!on.current()) return;
     state.sends = [...state.sends.filter(one => one.id !== id), ...(send.state === "sent" ? [] : [send])];
-    page.heard.textContent = globalThis.t.text(send.state === "sent" ? "git.sends.arrived" : "git.sends.not-there");
+    page.heard.textContent = send.state === "sent" ? globalThis.t.text("git.sends.arrived") : send.problem === "unsure" ? globalThis.t.text("git.sends.unsure") : absent ? "" : globalThis.t.text("git.sends.not-there");
     if (send.state === "sent" && send.kind === "review") keepReview(on, NO_REVIEW);
     if (send.state === "sent") await on.again();
   } catch (error) {
@@ -114,9 +118,14 @@ export function pressLine(on: WritingPage, at: LinePlace): void {
   const { state } = on, pull = state.detail;
   if (!pull || pull.state !== "open" || state.card) return;
   if (!pull.mine) {
-    const kept = state.review.notes.find(note => lineTarget(note) === lineTarget(at));
-    keepReview(on, { jot: { ...at, text: kept?.text ?? "" }, notes: state.review.notes.filter(note => note !== kept) });
-    on.draw();
+    // What went out with the last review is not known yet: a note now would be taken for part of it.
+    if (state.sends.some(send => send.kind === "review" && send.state !== "waiting")) return;
+    const target = lineTarget(at);
+    if (state.review.jot?.commit !== pull.head_sha || lineTarget(state.review.jot) !== target) {
+      const { notes } = folded(state.review), kept = notes.find(note => lineTarget(note) === target && note.commit === pull.head_sha);
+      keepReview(on, { notes: notes.filter(note => note !== kept), jot: { ...at, text: kept?.text ?? "", commit: pull.head_sha, ...(kept ? { was: kept } : {}) } });
+      on.draw();
+    }
     (on.page.q("[data-git-pulls]").querySelector<HTMLTextAreaElement>("[data-pull-jot]"))?.focus({ preventScroll: true });
     on.reveal("jot");
     return;
@@ -136,14 +145,26 @@ export function writing(on: WritingPage, name: string, value: string, inFile: bo
     case "handle": void handle(on, value); return true;
     case "rerun": void put(on, { kind: "rerun", number, job_id: Number(value) }, value); return true;
     case "merge": void put(on, { kind: "merge", number, head_sha, method: value as "merge" | "squash" | "rebase" }); return true;
-    case "review": { const { verdict, summary, notes } = state.review; void put(on, { kind: "review", number, head_sha, verdict, summary, notes: [...notes] }); return true; }
-    case "check-send": void check(on, value); return true;
+    case "review": {
+      keepReview(on, folded(state.review));
+      const { verdict, summary } = state.review, notes = state.review.notes.map(({ commit: _commit, ...note }) => note);
+      if (!canPost(state.review, head_sha)) on.draw(); else void put(on, { kind: "review", number, head_sha, verdict, summary, notes });
+      return true;
+    }
+    case "check-send": case "absent-send": void check(on, value, name === "absent-send"); return true;
     case "verdict": keepReview(on, { verdict: value as Verdict }); on.draw(); return true;
-    case "jot-keep": { const { jot, notes } = state.review; if (jot?.text.trim()) keepReview(on, { notes: [...notes, { ...jot, text: jot.text.trim() }], jot: null }); on.draw(); return true; }
-    case "jot-close": keepReview(on, { jot: null }); on.draw(); return true;
+    case "jot-keep": if (state.review.jot?.text.trim()) keepReview(on, folded(state.review)); on.draw(); return true;
+    // Left as it was before: a new note goes, one that was kept stands again.
+    case "jot-close": { const { jot, notes } = state.review; keepReview(on, { notes: jot?.was ? [...notes, jot.was] : notes, jot: null }); on.draw(); return true; }
     case "note-edit": case "note-drop": {
-      const note = state.review.notes.find(one => lineTarget(one) === value);
-      if (note) keepReview(on, { notes: state.review.notes.filter(one => one !== note), ...(name === "note-edit" ? { jot: note } : {}) });
+      const review = name === "note-edit" ? folded(state.review) : state.review, note = review.notes.find(one => lineTarget(one) === value && one.commit === head_sha);
+      if (note) keepReview(on, { notes: review.notes.filter(one => one !== note), ...(name === "note-edit" ? { jot: { ...note, was: note } } : {}) });
+      on.draw();
+      return true;
+    }
+    case "moved-still": case "moved-drop": {
+      const review = folded(state.review), note = review.notes.find(one => lineTarget(one) === value && one.commit !== head_sha), rest = review.notes.filter(one => one !== note);
+      if (note) keepReview(on, { notes: name === "moved-drop" ? rest : [...rest, { ...note, commit: head_sha }], jot: null });
       on.draw();
       return true;
     }
@@ -154,7 +175,8 @@ export function writing(on: WritingPage, name: string, value: string, inFile: bo
 export function written(on: WritingPage, field: HTMLTextAreaElement): void {
   if (field.matches("[data-pull-summary]")) {
     keepReview(on, { summary: field.value });
-    const post = on.page.q("[data-git-pulls]").querySelector<HTMLButtonElement>("[data-pull-do=review]");
-    if (post) post.disabled = !canPost(on.state.review);
   } else if (field.matches("[data-pull-jot]") && on.state.review.jot) keepReview(on, { jot: { ...on.state.review.jot, text: field.value } });
+  else return;
+  const post = on.page.q("[data-git-pulls]").querySelector<HTMLButtonElement>("[data-pull-do=review]"), pull = on.state.detail;
+  if (post && pull) post.disabled = !canPost(on.state.review, pull.head_sha);
 }

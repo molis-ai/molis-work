@@ -430,10 +430,10 @@ test("development and task actions reach the provider through the selected accou
       ["github", "https://api.github.com", "repo", [
         ["github.issue.create", { repositoryId: "R_1", title: "T" }, true],
         ["github.issue.comment", { owner: "a", repository: "b", number: 9, body: "hi" }, false,
-          [[400, "actions.outcome_unknown"], [401, "service.reauth_required"], [403, "actions.outcome_unknown"], [404, "service.not_found"], [422, "service.invalid"], [502, "actions.outcome_unknown"]]],
+          [[400, "actions.outcome_unknown"], [401, "service.reauth_required"], [403, "service.forbidden"], [404, "service.not_found"], [422, "service.invalid"], [502, "actions.outcome_unknown"]]],
         ["github.pull.merge", { owner: "a", repository: "b", number: 9, sha: "c0", merge_method: "merge" }, false,
           [[401, "service.reauth_required"], [404, "service.not_found"], [405, "service.invalid"], [409, "service.invalid"], [500, "actions.outcome_unknown"]]],
-        ["github.thread.resolve", { thread_id: "T_1" }, false, [[401, "service.reauth_required"], [500, "actions.outcome_unknown"]]],
+        ["github.thread.resolve", { thread_id: "T_1" }, false, [[401, "service.reauth_required"], [403, "service.forbidden"], [500, "actions.outcome_unknown"]]],
         ["github.issue.close", { owner: "a", repository: "b", number: 9, state: "closed" }, false,
           [[400, "actions.outcome_unknown"], [401, "service.reauth_required"], [403, "actions.outcome_unknown"], [404, "service.not_found"], [422, "service.invalid"]]],
         ["github.issue.reopen", { id: "I_1" }, true],

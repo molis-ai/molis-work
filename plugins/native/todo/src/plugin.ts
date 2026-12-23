@@ -6,6 +6,7 @@ import { createTodoActionHandlers, todoActions } from "./actions.js";
 import { todoManifest, todoSkills } from "./manifest.js";
 import { todoOrganizeActions } from "./organize.js";
 import { todoDateActions } from "./date-reading.js";
+import { todoNudgeActions } from "./nudge.js";
 import { promptBodies } from "./native-markdown.js";
 import { todoDue } from "./store-support.js";
 import { TodoStore, type TodoStores } from "./store.js";
@@ -26,7 +27,7 @@ export function createTodoPlugin(): PluginDefinition {
     const stores: TodoStores = createPartitionStores(database, db => new TodoStore(db), { label: "Todo" });
     const model = context.services?.model;
     return { views: [todoUiContribution], routes: todoRoutes(context),
-      onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, id => store.find(id))),
+      onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, store)),
       actions: createTodoActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions, ui: context.services?.ui,
         modelAvailability: (): ActionAvailability => modelAvailabilityOf(model, "Todo needs a configured text model"),
         ...(model ? { complete: (prompt, options) => model.complete(prompt, options) } : {}) }) };
@@ -41,13 +42,15 @@ function todoRoutes(context: PluginStartContext) {
   return [
     route(todoActions.list, "todo.list", request => ({ ...page(request),
       ...(request.query.view ? { view: request.query.view } : {}), ...(request.query.q ? { query: request.query.q } : {}),
-      ...(flag(request.query.archived) ? { archived: true } : {}), ...(request.query.today ? { today: request.query.today } : {}),
+      ...(flag(request.query.archived) ? { archived: true } : {}), ...(request.query.person !== undefined ? { person: request.query.person } : {}), ...(request.query.today ? { today: request.query.today } : {}),
     })),
     route(todoActions.create, "todo.create", fields),
     route(todoActions.batch, "todo.batch", fields),
     route(todoActions.revert, "todo.revert", fields),
     route(todoActions.dueReminders, "todo.reminders", page),
     route(todoDateActions.read, "todo.dates.read", fields),
+    route(todoNudgeActions.draft, "todo.nudge.draft", fields),
+    route(todoNudgeActions.record, "todo.nudge.record", fields),
     route(todoOrganizeActions.list, "todo.organize.list", request => ({ ...page(request), ...(request.query.status === "all" ? { status: "all" } : {}) })),
     route(todoOrganizeActions.get, "todo.organize.get", id),
     route(todoOrganizeActions.apply, "todo.organize.apply", identified),

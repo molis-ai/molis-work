@@ -109,6 +109,7 @@ function source(overrides: Partial<FeedUiModel["sources"][number]> = {}): FeedUi
     configured_endpoint: "https://example.com/feed.xml",
     protocol_status: null,
     home_url: null,
+    searched_with: null,
     fields: [{ key: "feed_url", label: "Address", value: "https://example.com/feed.xml", editable: true }],
     messages: [],
     runs: [],

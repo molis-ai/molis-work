@@ -1,6 +1,7 @@
 import { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent, type RequestOptions } from "node:https";
 import { isIP } from "node:net";
+import type { Duplex } from "node:stream";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { materialSourceErrors } from "@molis-ai/molis-work-contracts/services/materials";
 
@@ -68,4 +69,25 @@ export function pinnedHttpOptions(url: URL, address: string): RequestOptions {
   return { agent: url.protocol === "https:" ? new HttpsAgent(options) : new HttpAgent(options),
     hostname: address, servername: isIP(host) ? undefined : host,
     path: url.protocol === "http:" ? target.origin + target.pathname + target.search : url.pathname + url.search };
+}
+
+/**
+ * Keep hold of the connection to the proxy while a request made with `pinnedHttpOptions` waits for its tunnel. Until the agent hands over the
+ * tunneled socket, destroying the request neither closes that connection nor reports an error, so the caller ends the wait with `close`.
+ * Call this before the request is created, and `handOver` when the request emits `socket`. A direct route has nothing to hold.
+ */
+export function holdProxyTunnel(route: RequestOptions): { handOver(): void; close(error: Error): void } {
+  let tunnel: Duplex | null | undefined;
+  if (route.agent instanceof HttpAgent) {
+    const agent = route.agent, connect = agent.createConnection;
+    agent.createConnection = (options, callback) => {
+      tunnel = connect.call(agent, options, callback);
+      tunnel?.on("error", () => undefined); // Reported through the request; Node drops its own listener once the proxy has answered.
+      return tunnel;
+    };
+  }
+  return {
+    handOver() { tunnel = undefined; }, // The request owns the connection from here.
+    close(error) { tunnel?.destroy(error); },
+  };
 }

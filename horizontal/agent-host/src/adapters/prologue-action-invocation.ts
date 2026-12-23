@@ -17,7 +17,7 @@ import { skillReadFacts } from "../start-materials.js";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { ROUND_TEXT_READER, readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -214,8 +214,10 @@ function codeOnly(error: Pick<ActionError, "code" | "text_key">): boolean {
   return error.code.startsWith("agent.review_") || error.code === "agent.pending_not_open" || (!!error.text_key && !(TOOL_FEEDBACK in error));
 }
 
-export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key">): string {
-  return codeOnly(error) ? error.code : `${error.code}: ${error.message}`;
+/** An owner's own code need not say whether the call was refused or may be tried later, so the sort its owner declared goes with it. */
+export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key" | "kind">): string {
+  if (!codeOnly(error)) return `${error.code}: ${error.message}`;
+  return error.kind && !platformErrorKind(error.code) ? `${error.code}: ${error.kind}` : error.code;
 }
 
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
@@ -372,16 +374,22 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       signal.throwIfAborted();
       item.assertReadCurrent?.();
       checkPrompt(item.prompt);
-      // A page the observation budget cannot carry whole is halved until it fits; the rest stays readable through `next`.
-      let size = length ?? Math.max(1, item.text.length - offset);
+      const page = this.page(item.text, offset, length, { source: "untrusted-action-result" });
+      item.prompt?.include(offset, offset + page.text.length);
+      return page;
+    },
+    /**
+     * One range of a text this round may read. A page the observation budget cannot carry whole is made smaller until it fits, and the rest
+     * stays readable through `next`: past the budget the SDK cuts the middle out of an answer, which leaves `next` skipping what was cut.
+     */
+    page<Extra extends object>(text: string, offset: number, length: number | undefined, extra: Extra): TextRange & Extra {
+      let size = length ?? Math.max(1, text.length - offset);
       for (;;) {
-        const page = { ...readTextRange(item.text, offset, size), source: "untrusted-action-result" };
-        if (Buffer.byteLength(JSON.stringify(page)) <= maxBytes) {
-          item.prompt?.include(offset, offset + page.text.length);
-          return page;
-        }
+        const page = { ...readTextRange(text, offset, size), ...extra };
+        const bytes = Buffer.byteLength(JSON.stringify(page));
+        if (bytes <= maxBytes) return page;
         if (size <= 1) throw new Error(feedback("rangeBudget"));
-        size = Math.floor(size / 2);
+        size = Math.max(1, Math.min(size - 1, Math.floor(page.text.length * maxBytes / bytes)));
       }
     },
   };

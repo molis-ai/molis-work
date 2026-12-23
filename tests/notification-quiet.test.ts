@@ -178,7 +178,7 @@ test("the Assistant finds quiet times like any capability, says exceptions by ki
   assert.deepEqual([rule?.from, rule?.to, rule?.label, rule?.except], ["22:00", "08:00", "晚上别弹，没办成和要我点头的除外", [{ owner_id: "system.platform", channel_id: "stuck" }, { owner_id: "system.platform", channel_id: "confirm" }]]);
   await assert.rejects(actions.invoke(caller, QUIET_ACTIONS.add, { kind: "sometimes", label: "x" } as never), { code: "actions.input_invalid" });
   assert.deepEqual((await actions.invoke(caller, QUIET_ACTIONS.remove, { rule_id: rule!.rule_id }) as { rules: NotificationQuietRule[] }).rules, []);
-  assert.doesNotMatch(JSON.stringify(QUIET_ACTIONS.add.action.input_schema.properties.surfaces), /"enum"/, "PG-036: the pages are read when it is written, not listed in the contract");
+  assert.doesNotMatch(JSON.stringify((QUIET_ACTIONS.add.action.input_schema.properties as { surfaces: object }).surfaces), /"enum"/, "PG-036: the pages are read when it is written, not listed in the contract");
 });
 
 for (const change of ["cancelled", "withdrawn", "withdrawn and granted again", "loaded again by its provider"] as const) {

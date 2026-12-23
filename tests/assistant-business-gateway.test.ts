@@ -3156,7 +3156,8 @@ test("a change's receipt survives micro-compaction in the next request; gateway 
     // Six reads after the change (8 tool turns total): the SDK keeps the last four tool turns whole and steps micro-compaction in batches of four (`stepTurns: 4`), so the change and the first two reads fall behind the cutoff.
     () => reply(read), () => reply(read), () => reply(read), () => reply(read), () => reply(read), () => reply(read),
     () => reply(undefined, "Posted, then read six pages."),
-  ]);
+    // Below the default window, where older reads go by turns (`observationRetention`).
+  ], { contextTokens: 100_000 });
   f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "8125a309-73d7-46f3-91fc-3446e290808a", kind: "plugin", title: "Ledger" }, definitions: [post, page],
     handlers: [{ ...post, handle: () => ({ receipt }) }, { ...page, handle: () => ({ page: `PAGE-${++pages}-${"p".repeat(800)}` }) }] });
   try {

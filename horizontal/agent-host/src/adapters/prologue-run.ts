@@ -462,10 +462,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       if (page) return page;
       const observation = await readObservationText?.(id, offset, length);
       if (observation) return { ...observation, source: "untrusted-browser-observation" };
-      const step = await readEarlierStep(id, runId);
+      const earlier = await readEarlierStep(id, runId);
       runDone.signal.throwIfAborted();
       fence();
-      return step === undefined ? undefined : gateway.results.page(step, offset, length, { source: "untrusted-earlier-result" });
+      return earlier && gateway.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
     }, index.ref.id, input.selectPrompt) : undefined;
     // A round the person queued, started because its wait is over or because they start it now anyway: it is taken out of the queue
     // here, before the round's intent is recorded and long before a tool can run, so nothing starts it a second time and the cell does

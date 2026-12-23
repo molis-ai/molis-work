@@ -137,7 +137,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-// The SDK keeps the receipt for a state-changing board-open even when it compacts away the opening snapshot.
+// Compaction keeps the plan the round opened with and the receipt of a state-changing board-open; what was read goes.
 test("after compaction a held step still requires an explicit version, and a fresh read lets the round report", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-compacted-board-"));
   // Enough text that reading it takes the round past the compaction threshold below.
@@ -166,7 +166,8 @@ test("after compaction a held step still requires an explicit version, and a fre
           return response("", { name: "read", input: { path: "evidence.txt" } });
         }
         assert.ok(messages.includes(`version ${heldVersion}`) && messages.includes(cell), "the board-open receipt survives compaction");
-        assert.ok(!messages.includes("BEGIN_PLAN_"), "the initial snapshot was compacted away");
+        assert.ok(messages.includes("BEGIN_PLAN_"), "the plan the round opened with stays whole");
+        assert.ok(!messages.includes("evidence line 399:"), "the evidence it read was compacted away");
         beforeStale = board; phase = "reread";
         return report(undefined, "Missing the required version");
       case "reread":

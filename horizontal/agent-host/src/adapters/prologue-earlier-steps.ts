@@ -2,7 +2,7 @@ import { ActionError, type ExactActionReference, exactBoundActionView } from "@m
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
-import type { Session } from "@prologue/sdk";
+import { projectInputReceipts, type Session } from "@prologue/sdk";
 import type { GatewayFeedback } from "../gateway-prompts.js";
 import { toolFeedback } from "./prologue-action-invocation.js";
 import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
@@ -12,16 +12,22 @@ import type { RunDeps } from "./prologue-node-port.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
 
+/** What an earlier round holds under an id: the person's own long supplement, or a step and what it answered. */
+export interface EarlierText { readonly kind: "supplement" | "step"; readonly text: string }
+
 /**
  * One earlier step of this conversation by its call id: what was asked and what came back, a command with the whole output its receipt
  * kept. Compaction leaves one line for such a step; this is where the rest is read. Only this conversation's own ledger is searched, the
  * round asking first.
  *
+ * A supplement too long to send whole stays in the conversation as the way to read it, so later rounds read it here by the same id. One
+ * still queued, or withdrawn, was never part of the conversation and is not found.
+ *
  * What an action answered is given back only while this round may still use that action. A Skill's text is never given back here, nor a page
  * read of something else: the Skill catalog and the text's own reader each decide that now, as they did then.
  */
 export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "state">, session: Session, client: AgentActionClient | undefined,
-  feedback: GatewayFeedback, signal?: AbortSignal): (callId: string, runId?: string) => Promise<string | undefined> {
+  feedback: GatewayFeedback, signal?: AbortSignal): (id: string, runId?: string) => Promise<EarlierText | undefined> {
   const refuse = (key: Parameters<GatewayFeedback>[0]) => toolFeedback(new ActionError("actions.forbidden", feedback(key), { text_key: "common.error.forbidden" }));
   /** The session that ran the round: this one, or the one this conversation branched off with that round. */
   const indexOf = async (runId: string) => {
@@ -46,6 +52,8 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
     for (const run of [...(runId ? [{ kind: "run", id: runId, revision: 1 } as const] : []), ...finished.filter(one => one.id !== runId)]) {
       signal?.throwIfAborted();
       const events = await originalRunEvents(session, run);
+      const said = projectInputReceipts(events).find(item => item.key === callId && item.applied && item.state !== "withdrawn")?.original?.text;
+      if (said !== undefined) return { kind: "supplement", text: said };
       const result = [...events].reverse().find(event => event.type === "tool-result" && event.callId === callId);
       if (result?.type !== "tool-result") continue;
       const asked = events.find(event => event.type === "tool-call" && event.call.id === callId);
@@ -61,9 +69,9 @@ export function earlierStepReader(deps: Pick<RunDeps, "runtime" | "index" | "sta
       // A receipt that cannot be read leaves what the step showed at the time.
       const output = ran && await matchCommandReceipts(deps, ran.ref.id, run.id, new Set([callId]))
         .then(found => { const match = found.get(callId); return match ? readCommandReceipt(deps.runtime, run.id, match) : undefined; }).catch(() => undefined);
-      return JSON.stringify({ tool: result.name, ...(input && { input }), outcome: result.outcome ?? "unknown", ...(result.errorCode && { error_code: result.errorCode }),
+      return { kind: "step", text: JSON.stringify({ tool: result.name, ...(input && { input }), outcome: result.outcome ?? "unknown", ...(result.errorCode && { error_code: result.errorCode }),
         ...(output ? { exit_code: output.exit_code, stdout: output.stdout, stderr: output.stderr, ...(output.stop_reason && { stop_reason: output.stop_reason }),
-          ...(output.truncated && { output_truncated: true }) } : { result: result.text }) }, null, 1);
+          ...(output.truncated && { output_truncated: true }) } : { result: result.text }) }, null, 1) };
     }
     return undefined;
   };

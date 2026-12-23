@@ -41,6 +41,9 @@ export function judgmentMismatch({ use, owner }: DeclaredJudgmentUse, judgment: 
 
 export interface JudgmentUsePorts {
   readonly actions: HostActionClient;
+  /** Asks the rule as a step of the action that asked, so no line of the project or the Home is held while a model answers, however the
+   * judgment is declared (`LocalHost.actionClient(reference, true)`). Absent, `actions` does. */
+  readonly asking?: Pick<HostActionClient, "invoke">;
   /** The rule library, when this Host has one. */
   readonly read?: FunctionsActionPorts["read"];
   /** Whether there is a model to judge with now. */
@@ -129,7 +132,7 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
     /** Asks the rule as this caller. The rule is looked at again once it has answered: one withdrawn meanwhile answers nobody (C-09). */
     async judge(caller: ActionCallContext, declared: DeclaredJudgmentUse, rule: ActionReference, content: string): Promise<JudgmentUseResult & { config_hash?: string }> {
       const reference = await usable(caller, declared, rule, "actions.binding_invalid");
-      const result = await actions.invoke({ ...caller, judgment_use: { use_id: declared.use.use_id } }, reference, { content }) as { status?: unknown; suggested_behavior_ids?: unknown; config_hash?: unknown };
+      const result = await (ports.asking ?? actions).invoke({ ...caller, judgment_use: { use_id: declared.use.use_id } }, reference, { content }) as { status?: unknown; suggested_behavior_ids?: unknown; config_hash?: unknown };
       await usable(caller, declared, reference, "actions.binding_invalid");
       const answered = Array.isArray(result.suggested_behavior_ids) ? result.suggested_behavior_ids.filter((id): id is string => typeof id === "string") : [];
       const allowed = declared.use.options && new Set(declared.use.options.map(option => option.key));

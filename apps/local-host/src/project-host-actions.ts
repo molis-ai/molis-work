@@ -141,7 +141,8 @@ export class HostActionAccess<Runtime> {
 
   /** What `services.judgments` and the judgment pages ask in this project, or in the Home alone. */
   judgments(reference?: LocalHostProjectReference, projectReaders?: ActionLocaleReaders): ProjectJudgments {
-    return createProjectJudgments({ actions: reference ? this.actionClient(reference) : this.homeActionClient(), ...this.judgmentRules(), ...(projectReaders ? { projectReaders } : {}) });
+    return createProjectJudgments({ actions: reference ? this.actionClient(reference) : this.homeActionClient(),
+      asking: reference ? this.ports.host().actionClient(reference, true) : this.ports.host().homeActionClient(true), ...this.judgmentRules(), ...(projectReaders ? { projectReaders } : {}) });
   }
 
   /** The rule library as judgments read it; nothing in a Host without a Home. */

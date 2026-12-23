@@ -89,7 +89,7 @@ export function projectRuntimeFactory(parts: ProjectRuntimeParts): LocalHostOpti
         add(projectGuidanceActionProvider(reference.project_id, store.db, clock));
         if (options.homeDirectory) add(charactersActionProvider(runtime, { ...options, homeDirectory: options.homeDirectory }, () => parts.agents()?.service.charactersCatalog(runtime), () => parts.local.shelf?.records() ?? [], parts.local.permissions?.service));
         if (options.homeDirectory) add(homeActionProvider(options.homeDirectory, reference.project_id,
-          { actions: parts.local.actionClient(reference), functions: options.functions, readFunctions: parts.systemFunctions()?.read, pageDrafts: parts.draftReferences,
+          { actions: parts.local.actionClient(reference), asking: parts.host().actionClient(reference, true), functions: options.functions, readFunctions: parts.systemFunctions()?.read, pageDrafts: parts.draftReferences,
             projectPlugins: projectId => parts.local.projectPluginReach(projectId) }, (judgment, caller) => {
             new LocalSqliteJournal(store.db).appendEvent({ eventId: `event-${randomUUID()}`, projectId: reference.project_id, actorId: caller.actor_id,
               objectType: "judgment", objectId: judgment.judgment_id, type: "judgment_completed", reason: judgment.outcome,

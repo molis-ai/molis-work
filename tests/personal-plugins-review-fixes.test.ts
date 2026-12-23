@@ -280,9 +280,9 @@ test("再次打开库不改已有内置规则的 instructions", async () => {
       functions.close();
     }
     const db = new DatabaseSync(homeSqlitePath(home, "home"));
-    db.prepare("UPDATE functions SET instructions = ? WHERE function_key = ?").run("用户改过", SYSTEM_HOME_DOCK_FUNCTION_KEY);
+    db.prepare("UPDATE judgment_rules SET instructions = ? WHERE function_key = ?").run("用户改过", SYSTEM_HOME_DOCK_FUNCTION_KEY);
     db.close();
-    // The Host registers its scenes again on the next start; that seeds nothing over what the person changed.
+    // The Host registers its judgment uses again on the next start; that seeds nothing over what the person changed.
     seedHomeDock(home);
     const again = createFunctionsService({ home, provider: NO_JUDGE });
     try {

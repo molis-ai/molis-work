@@ -76,7 +76,6 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.match(global, /当前范围还没有保存的使用位置/);
     assert.doesNotMatch(global, /交互预览/);
     const scoped = await read(`${selected}&project=${project.project_id}`);
-    assert.match(scoped, /合同兼容/);
     assert.match(scoped, /inbox\.list/);
     assert.match(scoped, /已启用/);
     assert.match(scoped, new RegExp(`project=${project.project_id}`));

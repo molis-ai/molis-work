@@ -12,7 +12,7 @@ import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-wor
 import { callerDirectory, confirmSubjectOffer, draftReferenceActions, prepareSubjectOffers, type DraftReferences, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
 import { hostLog, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { functionsModelAvailable, parseRuleKey, withFunctionsService, type FunctionsHostOptions } from "./judgment-rules-host.js";
-import { createProjectJudgments, type ProjectJudgments } from "./judgment-uses.js";
+import { createProjectJudgments, type JudgmentUsePorts, type ProjectJudgments } from "./judgment-uses.js";
 import { matchingActions, type HostActionClient } from "./local-host-project-line.js";
 import { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID } from "./local-provider-permissions.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
@@ -302,7 +302,7 @@ export const homeSlotActions = defineJudgmentSlotActions(homeDockUse,
 
 /** Home owns its judgment; Functions keeps its saved slot and history. */
 export interface HomeJudgmentServices {
-  actions: HostActionClient; functions?: FunctionsHostOptions;
+  actions: HostActionClient; asking?: JudgmentUsePorts["asking"]; functions?: FunctionsHostOptions;
   pageDrafts?: Pick<DraftReferences, "handlers">;
   /** A running Host owns this connection; standalone callers use a scoped service. */
   readFunctions?: FunctionsActionPorts["read"];
@@ -473,7 +473,7 @@ async function changeHomeSlot(dock: HomeDockRuntime, caller: ActionExecutionCont
 
 export function homeActionProvider(home: string, projectId: string, services: HomeJudgmentServices, onRecorded: (judgment: JudgmentRecord, caller: ActionCallContext) => void): ActionProviderRegistration {
   const read = services.readFunctions ?? (<T>(operation: Parameters<typeof withFunctionsService<T>>[1]) => withFunctionsService(home, operation, services.functions));
-  const judgments = createProjectJudgments({ actions: services.actions, read, modelAvailable: () => functionsModelAvailable(home, services.functions), homeDirectory: home });
+  const judgments = createProjectJudgments({ actions: services.actions, ...(services.asking && { asking: services.asking }), read, modelAvailable: () => functionsModelAvailable(home, services.functions), homeDirectory: home });
   const slot = (): ChosenSlot | null => {
     const stored = read(service => service.judgmentSlot(HOME_DOCK_USE_ID, projectId));
     return stored && { ...stored, slot_id: homeDockSlotId(projectId), title: homeDockUse.title, href: homeHref(projectId) };

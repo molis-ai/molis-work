@@ -213,7 +213,7 @@ function projectReaders(runtime: MolisWorkProjectRuntime): import("./action-word
 
 /** Asked through the running project's own client: preparing its plugins again from inside one of them would wait on itself. */
 const pluginJudgments = (source: ProjectPluginHost, reference: LocalHostProjectReference, runtime: MolisWorkProjectRuntime) =>
-  createProjectJudgments({ actions: source.host.actionClient(reference), ...source.localHost?.judgmentRules?.(), projectReaders: projectReaders(runtime) });
+  createProjectJudgments({ actions: source.host.actionClient(reference), asking: source.host.actionClient(reference, true), ...source.localHost?.judgmentRules?.(), projectReaders: projectReaders(runtime) });
 
 async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHostProjectReference, runtime: MolisWorkProjectRuntime, platformOpen = false) {
   const { host, options } = source;

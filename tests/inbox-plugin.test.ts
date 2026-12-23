@@ -87,7 +87,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   // No Inbox page has been opened: project activation must already register every action.
   const discovered = (await actions.discover(caller)).filter(action => action.provider.plugin_id === "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
   const declared = inboxManifest.actions!.filter(definition => definition.action.permissions.every(permission => caller.permissions.includes(permission)));
-  assert.deepEqual(discovered.map(action => action.capability_id).sort(), [...declared.map(action => action.capability_id), "scenes.targets:inbox.next:1", "scenes.enable:inbox.next:1", "scenes.disable:inbox.next:1"].sort());
+  assert.deepEqual(discovered.map(action => action.capability_id).sort(), declared.map(action => action.capability_id).sort());
   assert.ok(discovered.filter(action => ![inboxActions.generatePages.capability_id, inboxActions.evaluateJudgment.capability_id].includes(action.capability_id))
     .every(action => action.availability.available), JSON.stringify(discovered.filter(action => !action.availability.available).map(action => [action.capability_id, action.availability])));
   assert.equal(discovered.find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)?.availability.available, false);

@@ -90,10 +90,10 @@ test("RAC-1014 113 P 0a PW-4 PW-6: Home's dock judgment is reachable by a plugin
   await f.person.invoke(WRITE_RULE, { function_key: "system_pick_home_dock" });
   const judge = await f.start("judge", [...JUDGE, ...OFFERED]), plain = await f.start("plain", JUDGE), nobody = await f.start("nobody", ["actions:invoke", "feed:read", ...OFFERED]);
   const entry = { kind: "inbox_entry", id: attentionEntryKey(f.entry) };
-  // Without what the rule may recommend, the dock is not available to the plugin: nothing is read, nothing judged. Since 113 P 0a a same-space
+  // Without what the rule may recommend, there is nothing the dock could suggest to the plugin, so nothing is judged. Since 113 P 0a a same-space
   // plugin reaches the Inbox's status change by default (PW-6), so what takes it away is the person's refusal of that action to this plugin.
   await f.refuse("plain", "inbox.entry.status");
-  await assert.rejects(plain.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })), { code: "actions.binding_invalid" });
+  await assert.rejects(plain.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })), { code: "actions.subject_unavailable" });
   // Without the dock's model permission (refused in UPS per 113 P3 / P1-06 scope_default), the model is never asked.
   await f.refuseService("nobody", "model:invoke");
   await assert.rejects(nobody.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })), { code: "actions.plugin_permission" });
@@ -136,9 +136,11 @@ test("RAC-1015: the trigger passes over the codes that say the item or the rule 
     const directory = { discover: async () => [view(discovered++ === 0 ? true : availableAfter)] as never, invoke: async () => { throw failure; } };
     await feedHomeJudgmentTrigger({ projectId: "p", directory: () => directory as never })({ kind: "inbox_entry", id: "e", project_id: "p" });
   };
-  for (const code of ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable", "actions.subject_incompatible"]) {
+  for (const code of ["actions.binding_changed", "actions.binding_missing", "actions.subject_changed", "actions.subject_unavailable", "actions.subject_incompatible"]) {
     await run(new ActionError(code, "moved", { text_key: "" }), true);
   }
   await assert.rejects(run(new ActionError("home.failed", "broken", { text_key: "" }), true), { code: "home.failed" });
+  // Edited while it answered: Feed keeps the question and asks again (124-3a).
+  await assert.rejects(run(new ActionError("actions.provider_changed", "edited", { text_key: "" }), true), { code: "actions.provider_changed" });
   await run(new ActionError("home.failed", "broken", { text_key: "" }), false);
 });

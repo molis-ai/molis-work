@@ -381,7 +381,7 @@ test("what was just typed is kept as soon as the person turns to a row, which th
 
 test("what is typed in one material never goes into another picked beside it", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
-  const { shelf, evaluate, waitFor, requests } = browser, [first] = shelf.snapshot().materials;
+  const { shelf, evaluate, waitFor, requests, loseAnswer } = browser, [first] = shelf.snapshot().materials;
   const second = await shelf.admit({ filename: "第二份.md", bytes: Buffer.from("第二份原文"), mime: "text/markdown" });
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   const row = (id: string) => `document.querySelector('[data-shelf-item="${id}"]')`, read = (id: string) => shelf.readFile(id).bytes.toString("utf8");
@@ -390,12 +390,34 @@ test("what is typed in one material never goes into another picked beside it", {
   await waitFor("document.querySelector('[data-shelf-edit]')?.checkVisibility()");
   await evaluate("document.querySelector('[data-shelf-edit]').click()");
   await waitFor("document.activeElement?.matches('[data-shelf-editor]')");
-  await evaluate(`(() => { const editor = document.activeElement; editor.value = '只属于第一份'; editor.dispatchEvent(new Event('input', { bubbles: true }));
-    ${row(second.item_id)}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true })); })()`);
+  const pick = `${row(second.item_id)}.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`;
+  const type = (words: string) => `(() => { const editor = document.querySelector('[data-shelf-editor]'); editor.value = '${words}'; editor.dispatchEvent(new Event('input', { bubbles: true })); })()`;
+  // One that could not be kept stays where it is written, and nothing else is picked.
+  loseAnswer(`POST /api/platform/shelf/items/${first!.item_id}/edit`, { status: 500, body: { error: "no room" } });
+  await evaluate(`${type("没存上")}; ${pick}`);
+  await waitFor("document.querySelector('[data-shelf-edit-status]')?.checkVisibility()");
+  assert.deepEqual(await evaluate(`[document.querySelector('[data-shelf-editor]').value, ${row(second.item_id)}.classList.contains('is-on')]`), ["没存上", false]);
+  await evaluate(`${type("只属于第一份")}; ${pick}`);
   // The edit is kept and over: the preview shows what is picked now.
   await waitFor("!document.querySelector('[data-shelf-editor]')");
   assert.deepEqual([read(first!.item_id), read(second.item_id)], ["只属于第一份", "第二份原文"]);
   assert.ok(!requests.includes(`POST /api/platform/shelf/items/${second.item_id}/edit`));
+
+  // A file that arrives meanwhile takes the preview over: the last words are kept all the same.
+  await evaluate("document.querySelector('[data-shelf-collapse]').click()");
+  await waitFor("!document.querySelector('[data-shelf-item].is-on')");
+  await evaluate(`${row(second.item_id)}.click()`);
+  await waitFor("document.querySelector('[data-shelf-edit]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-shelf-edit]').click()");
+  await waitFor("document.activeElement?.matches('[data-shelf-editor]')");
+  await evaluate(`(() => { const event = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'dataTransfer', { value: { types: ['Files'], items: [], files: [new File(['新来的'], '新来的.txt', { type: 'text/plain' })] } });
+    document.querySelector('[data-shelf=directory]').dispatchEvent(event);
+    let count = 0; const typing = setInterval(() => { const editor = document.querySelector('[data-shelf-editor]'); if (!editor) return clearInterval(typing);
+      editor.value = window.lastWords = '第二份第' + ++count + '次'; editor.dispatchEvent(new Event('input', { bubbles: true })); }, 5); })()`);
+  await waitFor("!document.querySelector('[data-shelf-editor]') && Boolean(window.lastWords)");
+  const last = await evaluate<string>("window.lastWords");
+  for (const deadline = Date.now() + 10_000; read(second.item_id) !== last; ) { assert.ok(Date.now() < deadline, `${read(second.item_id)} instead of ${last}`); await new Promise(resolve => setTimeout(resolve, 20)); }
 });
 
 test("Shelf leaves an uneditable copy readable and explains the JSON capacity before opening the editor", { timeout: 35_000 }, async t => {

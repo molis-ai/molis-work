@@ -474,10 +474,11 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
 }
 
 export async function flushEdit(page: ShelfPage): Promise<void> {
+  const editor = page.editing ? page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]") : null;
+  // An editor that is gone leaves its last words to the save that is still due.
+  if (!editor) return;
   if (page.editTimer) { page.lifetime.clearTimeout(page.editTimer); page.editTimer = 0; }
-  if (!page.editing) return;
-  const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
-  if (editor) await saveCopy(page, page.editBase?.id, editor.value);
+  await saveCopy(page, page.editBase?.id, editor.value);
 }
 
 export async function stopEdit(page: ShelfPage): Promise<void> {

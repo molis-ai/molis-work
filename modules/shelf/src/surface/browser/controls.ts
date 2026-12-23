@@ -68,7 +68,12 @@ const anchors = new WeakMap<Element, string>();
 const idOf = (row: HTMLElement) => row.dataset.shelfItem ?? row.dataset.shelfClip!;
 const optionRows = (list: Element) => [...list.querySelectorAll<HTMLElement>("[role=option]:not([data-shelf-child])")];
 
-export function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" | "all" | "clear", start = row): void {
+/** What is being written is kept first: if that fails, nothing else is picked and the editor says why. Otherwise it happens at once. */
+export async function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" | "all" | "clear", start = row): Promise<void> {
+  if (page.editing) {
+    try { await flushEdit(page); } catch { return; }
+    if (!page.lifetime.alive || !row.isConnected) return;
+  }
   const list = row.parentElement!;
   const rows = optionRows(list);
   const id = idOf(row);
@@ -102,8 +107,7 @@ export function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" 
   }
   updateFoot(page);
   row.focus({ preventScroll: true });
-  // The preview goes on to what is picked; one that could not be saved stays in its editor, which says so.
-  if (page.editing && page.selected?.item_id !== page.editBase?.id) void stopEdit(page).catch(() => {});
+  if (page.editing && page.selected?.item_id !== page.editBase?.id) { page.editing = false; paintPreview(page); }
 }
 
 export function listKey(page: ShelfPage, event: KeyboardEvent): void {
@@ -128,14 +132,14 @@ export function listKey(page: ShelfPage, event: KeyboardEvent): void {
     event.preventDefault();
     const rows = optionRows(row.parentElement!);
     const next = rows[rows.indexOf(row) + (key === "ArrowDown" ? 1 : -1)];
-    if (next) { pick(page, next, "range", row); next.scrollIntoView({ block: "nearest" }); }
+    if (next) { void pick(page, next, "range", row); next.scrollIntoView({ block: "nearest" }); }
     return;
   }
   const how = key === " " ? "toggle" : key === "Escape" ? "clear" : (event.ctrlKey || event.metaKey) && key.toLowerCase() === "a" ? "all" : null;
   if (!how) return;
   event.preventDefault();
   event.stopPropagation();
-  if (!event.repeat) pick(page, row, how);
+  if (!event.repeat) void pick(page, row, how);
 }
 
 export function installArrange(page: ShelfPage): void {

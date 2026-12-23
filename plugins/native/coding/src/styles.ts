@@ -215,11 +215,10 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 .coding-earlier { display:block; margin:4px auto 24px; min-height:32px; padding:0 16px; border:1px solid var(--line); border-radius:var(--r-control); background:var(--paper); color:var(--muted); font:inherit; font-size:12px; cursor:pointer; }
 .coding-earlier:hover:not(:disabled) { color:var(--ink); border-color:color-mix(in srgb,var(--ink) 30%,var(--line)); }
 .coding-earlier:disabled { cursor:progress; }
-.coding-digest { margin:0 0 8px; font-size:12px; color:var(--muted); }
-.coding-digest > summary { display:inline-flex; align-items:center; gap:8px; cursor:pointer; }
-.coding-digest > summary svg { width:14px; height:14px; }
-.coding-digest > pre { max-height:18rem; overflow:auto; margin:8px 0 0; padding:12px; border-radius:8px; background:color-mix(in srgb,var(--ink) 4%,var(--paper)); white-space:pre-wrap; font:12px/1.6 inherit; }
-.coding-turn-own { white-space:pre-wrap; }
+.coding-title-reply { margin:0 0 8px; font-size:12px; color:var(--muted); }
+.coding-title-reply > summary { display:inline-flex; align-items:center; gap:8px; cursor:pointer; }
+.coding-title-reply > summary svg { width:14px; height:14px; }
+.coding-title-reply > pre { max-height:18rem; overflow:auto; margin:8px 0 0; padding:12px; border-radius:8px; background:color-mix(in srgb,var(--ink) 4%,var(--paper)); white-space:pre-wrap; font:12px/1.6 inherit; }
 .coding-start .mw-empty { padding:24px 0; }
 .coding-dialogue > [data-coding-report-reader]:not([hidden]) ~ :is(.coding-composer,.coding-status) { display:none; }
 /* The report reads like a document in the same column as the conversation, with its actions kept in reach. */

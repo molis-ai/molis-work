@@ -729,7 +729,7 @@ test("only the person's own copies count as earlier attachments, and a failed re
     const text = (title: string, extra: object = {}) => ({ material_id: title, kind: "text" as const, title, explicit: true, text: `${title} text`, ...extra });
     const file = { subject: { kind: "conversation_attachment", id: `ca_${"a".repeat(64)}` }, pin: { mode: "current" as const, read_revision: "a".repeat(64) } };
     store.addRound(work.work_id, { run_id: "one", text: "Read", context: null, started_at: "2026-12-01T00:00:00.000Z", materials: [
-      text("pasted"), text("page", { url: "https://example.test/", source: { surface: "browser" } }),
+      text("pasted", { truncated: true }), text("page", { url: "https://example.test/", source: { surface: "browser" } }),
       text("from a plugin", { url: "https://example.test/", source: { surface: "feed", plugin_id: "feed" } }), text("of an object", { object: { kind: "note", id: "n" } }),
       text("left in by the page", { explicit: false }), text("terminal", { terminal: { lines: 1 } }),
       { material_id: "file", kind: "file", title: "file", explicit: true, file_attachment: file },
@@ -737,6 +737,7 @@ test("only the person's own copies count as earlier attachments, and a failed re
     let failure: Error | undefined;
     const list = earlierAttachments(store, { holds: () => true, read: async () => { throw failure!; } }, "web-user", work.work_id, "UTC")!;
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { id: string; title: string }) => [item.id, item.title]), [["earlier-1", "pasted"], ["earlier-2", "page"], ["earlier-3", "file"]]);
+    assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { clipped?: boolean }) => item.clipped ?? false), [true, false, false], "one kept only in part is not read back as whole");
     const { signal } = new AbortController();
     assert.equal(await list.read("earlier-2", signal), "page text");
     failure = Object.assign(new Error("gone"), { code: "material.attachment.not_found" });

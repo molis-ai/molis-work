@@ -1,5 +1,5 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { t as uiText, listArg, format, renderCodingRoundMaterials, type MwCodingRoundMaterialItem, renderResumePrompt } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, listArg, renderCodingRoundMaterials, type MwCodingRoundMaterialItem, renderResumePrompt } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingIntentOptions, noticeFields } from "../../words.js";
 import { el, sessionTitle } from "../dom.js";
 import { renderDirectory, clearWorkspaceSync, followWorkspace, isWorkspaceSynced, showWorkspace } from "./workspace.js";
@@ -190,15 +190,6 @@ export function refreshState(page: Page): Promise<void> {
 }
 
 // Merged from browser/main/composer.ts
-/** What the Host said about the digest a round started from: written by the model (with its cost) or by the Host. */
-function digestNote(page: Page, started: StartedRound | null) {
-  const digest = started?.digest;
-  if (!digest) return;
-  const tokens = digest.usage ? format.number(digest.usage.input + digest.usage.output) : "";
-  const note = digest.source !== "model" ? uiText.text("coding.digest.host", { reason: digest.problem || "" }) : digest.usage ? uiText.text("coding.digest.model-usage", { tokens }) : uiText.text("coding.digest.model", { tokens });
-  status(page, digest.truncated ? `${note} ${uiText.text("coding.timeline.truncated")}` : note, digest.truncated || digest.source !== "model");
-}
-
 /**
  * One pick that could not be read, as the Host names it (`agent.material_unreadable`, `AgentUnreadableMaterial`) when a round starts or
  * when it checks picks for a queued round, a delegation, a delivery or a supplement.
@@ -307,8 +298,6 @@ function showMaterialRecovery(page: Page, id: string, failures: readonly FailedM
 export async function startRound(page: Page, id: string, input: string | MaterialText | undefined, intent: string, modelValue: string, selection: RoundSelection, extra: Record<string, unknown> = {}) {
   const { s } = page, { composerModels } = page.refs, [provider_id, model_id] = JSON.parse(modelValue) as [string, string];
   const task = typeof input === "object" ? input.text : input;
-  // A round that carries a digest waits for the model to write it first; say so rather than look stuck.
-  if (id === s.current && s.lastData?.next_history?.history === "digest") status(page, uiText.text("coding.digest.writing"));
   let started: (StartedRound & { readonly run?: { readonly ref?: { readonly run_id?: string } } }) | null;
   try {
     started = await page.refs.inputReceipts.start<typeof started>(id, {
@@ -328,7 +317,6 @@ export async function startRound(page: Page, id: string, input: string | Materia
   if (id === s.current) showMaterialRecovery(page, id, null);
   if (id === s.current && started?.run?.ref?.run_id) s.freshRuns?.add(started.run.ref.run_id);
   if (task !== undefined) page.refs.inputEditor.accepted(id, started?.cleared_input_revision, task);
-  if (id === s.current) digestNote(page, started);
 }
 
 /** The choices the session holds for its next round. */

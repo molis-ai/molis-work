@@ -316,7 +316,7 @@ export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "repl
  */
 export function roundStartInput(work: StoredWork, round: {
   maxTurns: number; actor_id: string; session: AgentSessionRef; role_id: string; task: MaterialText; text_materials: AgentTextMaterial[];
-  materials: readonly AssistantMaterial[]; reask?: true; history?: "session" | "digest";
+  materials: readonly AssistantMaterial[]; reask?: true;
   original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
   resume_answer?: AgentStartRequest["resume_answer"];
   queued?: AgentStartRequest["queued"];
@@ -341,7 +341,7 @@ export function roundStartInput(work: StoredWork, round: {
     // Pictures the person added: the Agent Host reads them from the platform's attachments and the runtime shows them to the model in this round (refused if the model cannot see).
     ...(materials.some(item => item.kind === "image") ? { image_materials: materials.filter(item => item.kind === "image" && item.image)
       .map(item => ({ material_id: item.material_id, title: item.title, attachment: structuredClone(item.image!.attachment), media_type: item.image!.media_type })) } : {}),
-    history: round.history ?? "session", queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
+    queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
     // The chosen role really carries the round: the Host pins its version (the session's earlier one for the same choice) or refuses.
     ...(work.character ? { character: work.character.ref } : {}),
   };

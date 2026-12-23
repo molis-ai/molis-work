@@ -183,7 +183,7 @@ test("the round keeps personal and project facts stable across display languages
   for (const locale of ["en", "ja", "zh"] as const) {
     const round: RoundMaterials = await runWithLocale(locale, () => service["materials"].roundMaterials(work, [], null, [], [], false));
     const situation = JSON.parse(round.materials.find(item => item.material_id === "situation")!.text);
-    assert.deepEqual(situation, { timestamp: "2026-12-10T12:34:00+00:00", zone: "UTC", work: work.title,
+    assert.deepEqual(situation, { timestamp: "2026-12-10T12:34:00+00:00", zone: "UTC", weekday: "Thursday", work: work.title,
       scope: { kind: "personal" }, page: "Notes", previous_images: [picture] });
     const objects = describeObjects((["personal", "project"] as const).map(kind => ({
       relation: "material", subject: { kind: "note", id: kind }, title: "Draft", state: "moved", moved_to: { kind, title: "Atlas" },

@@ -4,9 +4,9 @@ import { assistantWords, savedFailure, assistantErrors } from "./assistant-error
 import { isDeepStrictEqual } from "node:util";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { isTerminalOrReconcilingAgentPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionDotPathValue, actionResultSubject, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import { folderQuestion, type AssistantRoundResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -49,12 +49,22 @@ export interface AssistantAnswerExecution {
 }
 
 /**
+ * Whether a change made its object or changed one that was there, by what the action declares. Made: an `intake` for this kind of object.
+ * Changed: the input names the object and the action declares the new revision it answers with. Naming it alone proves nothing: a delete, a
+ * snapshot or a run started from it name it too and leave no new revision of it, so nothing is said for them.
+ */
+function changeOf(action: ActionView["action"], { subject, revision }: { subject: ActionSubject; revision: string | null }, input: unknown): Pick<AssistantRoundResult, "change"> {
+  if (actionDotPathValue(input, action.input_subject?.id ?? "id") === subject.id) return action.result_subject?.revision && revision !== null ? { change: "updated" } : {};
+  return action.intake?.item_kind === subject.kind ? { change: "created" } : {};
+}
+
+/**
  * What the person decides and what a round produced: answers and confirmations, results handed back or made, the undo
  * each change declares, and the names objects had. Only its ports reach the Host; the other collaborators come through
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "madeInRound" | "permissionTransitions" | "notices" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
@@ -254,8 +264,8 @@ export class AssistantOutcomes {
   }
 
   /** A command the Assistant ran for this work succeeded: keep the object it created or changed, at its new revision. */
-  recordResult(work: StoredWork, view: ActionView, input: unknown, output: unknown, showCard = true): void {
-    if (showCard) recordAssistantResultCard(this.store, work, view, output, this.now());
+  recordResult(work: StoredWork, view: ActionView, input: unknown, output: unknown, showCard = true, step?: AgentActionStep): void {
+    if (showCard) recordAssistantResultCard(this.store, work, view, output, this.now(), step?.run_id);
     void this.link.jobs.follow(work, view, output).catch(() => undefined);
     this.spendUndos(work, view, input);
     this.recordUndo(work, view, output);
@@ -265,6 +275,9 @@ export class AssistantOutcomes {
       `${view.provider.title} · ${view.action.title}`);
     const title = titleIn(output, result.subject.id);
     if (title) this.store.rememberObjectTitle(this.actorId, workPartition(work), result.subject, title);
+    // Only the runtime says which round it was. Without its word the object stays the work's, under no round.
+    if (step?.run_id) this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],
+      ...(title ? { title } : {}), ...changeOf(view.action, result, input) });
   }
 
   /**
@@ -330,11 +343,11 @@ export class AssistantOutcomes {
 }
 
 /** A directly executed command's declared entry stays usable even when the model omits it from its answer. */
-export function recordAssistantResultCard(store: Pick<AssistantStore, "addCard" | "rounds">, work: StoredWork, view: ActionView, output: unknown, now: Date): void {
+export function recordAssistantResultCard(store: Pick<AssistantStore, "addCard">, work: StoredWork, view: ActionView, output: unknown, now: Date, run_id?: string): void {
   const presentation = presentActionResult(view.action.result_view, output, workPartition(work));
   if (view.operation !== "command" || !presentation?.link) return;
   const at = now.toISOString();
-  store.addCard({ card_id: `card-${randomUUID()}`, work_id: work.work_id, run_id: store.rounds(work.work_id).at(-1)?.run_id ?? null,
+  store.addCard({ card_id: `card-${randomUUID()}`, work_id: work.work_id, run_id: run_id ?? null,
     revision: 1, status: "done", title: view.action.title, summary: presentation.summary, provider: view.provider.title,
     capability_title: view.action.title, effect: view.action.effect,
     reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id },

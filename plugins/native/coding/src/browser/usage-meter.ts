@@ -1,4 +1,4 @@
-import { HISTORY_DIGEST_RATIO, type HistoryDigestReason } from "../history-digest.js";
+import type { AgentConversationCompactStatus } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { CodingSessionUsage as UsageTotal } from "../session-window.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createElement as el } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -9,13 +9,17 @@ export interface UsageData {
   readonly run_count: number;
   readonly usage_total?: UsageTotal | null;
   readonly budget?: { readonly tokens: number } | null;
-  readonly next_history?: { readonly history: string; readonly reason?: HistoryDigestReason };
-  readonly compact_requested?: boolean;
+  /** The conversation was compacted after its latest round: that round's figure no longer says what the next one sends. */
+  readonly compacted?: true;
+  /** It is being compacted now, with no round running. */
+  readonly compacting?: true;
+  /** An ask that outlived the latest round came to nothing. */
+  readonly compact_missed?: true;
 }
 
 /** The run the meter reads the context of. */
 export interface MeterRun {
-  readonly frozen?: { readonly model_context?: { readonly window_tokens?: number } };
+  readonly frozen?: { readonly model_context?: { readonly window_tokens?: number }; readonly compaction?: { readonly above_tokens: number } };
   readonly usage?: { readonly context?: { readonly tokens?: number; readonly coverage?: string } };
 }
 
@@ -24,6 +28,8 @@ export type UsageMeterPorts = PagePorts;
 export interface UsageMeter {
   /** Draws the meter for the session read and its latest run (none: the meter hides). */
   render(data: UsageData, run: MeterRun | null | undefined): void;
+  /** Compacts the open session now; the panel's button and `/compact` are the same command. */
+  compact(): Promise<void>;
 }
 
 interface MeterView { readonly data: UsageData; readonly run: MeterRun | null | undefined }
@@ -40,7 +46,8 @@ const contextOf = (run: MeterRun | null | undefined) => {
 const spentOf = (data: UsageData) => data.usage_total ? data.usage_total.tokens.input + data.usage_total.tokens.output : 0;
 
 /** The panel's pieces, drawn from the view the meter holds. `budgetSaved` lets the meter say the budget line again. */
-interface PanelParts { readonly ports: UsageMeterPorts; readonly panel: HTMLElement; readonly budgetSaved: () => void; readonly setBudgetDirty: (dirty: boolean) => void }
+interface PanelParts { readonly ports: UsageMeterPorts; readonly panel: HTMLElement; readonly budgetSaved: () => void; readonly setBudgetDirty: (dirty: boolean) => void;
+  readonly compacting: () => boolean; readonly compact: () => Promise<void> }
 
 const section = (panel: HTMLElement, title: string) => {
   const node = el("section");
@@ -49,18 +56,19 @@ const section = (panel: HTMLElement, title: string) => {
   return node;
 };
 
-/** The context bar, what the next round will send, and the compact button. */
-function drawContext({ ports, panel }: PanelParts, { data, run }: MeterView) {
-  const { lifetime, api, current, status, refresh } = ports;
-  const context = contextOf(run);
+/** The context bar, when it is compacted by itself, and the button that does it now. */
+function drawContext({ ports, panel, compacting, compact }: PanelParts, { data, run }: MeterView) {
+  const context = contextOf(run), above = run?.frozen?.compaction?.above_tokens;
   const box = section(panel, uiText.text("coding.meter.context"));
-  if (context.used === undefined) {
+  if (data.compacted) {
+    box.append(el("p", "", uiText.text("coding.meter.compacted")));
+  } else if (context.used === undefined) {
     box.append(el("p", "coding-meter-note", uiText.text("coding.meter.no-count")));
   } else {
     const bar = el("div", "coding-meter-bar"), level = el("span");
     level.style.width = (context.share === null ? 0 : Math.min(100, context.share * 100)) + "%";
     bar.append(level);
-    bar.dataset.tone = (context.share ?? 0) >= 0.85 ? "attention" : data.next_history?.history === "digest" ? "notice" : "";
+    bar.dataset.tone = (context.share ?? 0) >= 0.85 ? "attention" : "";
     const count = n(context.used) + (context.windowTokens ? " / " + n(context.windowTokens) : "");
     const figure = uiText.text(context.coverage === "reported" ? "coding.meter.tokens" : "coding.meter.about", { amount: count })
       + (context.share === null ? "" : " · " + Math.round(context.share * 100) + "%");
@@ -69,30 +77,13 @@ function drawContext({ ports, panel }: PanelParts, { data, run }: MeterView) {
       : uiText.text("coding.meter.prompt-estimated", { number: data.run_count });
     box.append(el("p", "coding-meter-figure", figure), bar, el("p", "coding-meter-note", context.windowTokens ? source : uiText.text("coding.meter.no-window", { source })));
   }
-  const next = data.next_history || { history: "session", reason: undefined };
-  const reasonText = next.reason?.code === "requested" ? uiText.text("coding.meter.next-reason.requested")
-    : next.reason?.code === "compaction-failed" ? uiText.text("coding.meter.next-reason.compaction-failed")
-    : next.reason?.code === "context-budget-exceeded" ? uiText.text("coding.meter.next-reason.context-budget-exceeded")
-    : next.reason?.code === "context-ratio" ? uiText.text("coding.meter.next-reason.context-ratio", { percent: next.reason.percent })
-    : "";
-  box.append(el("p", "", next.history === "digest" ? uiText.text("coding.meter.next-digest", { reason: reasonText }) : uiText.text("coding.meter.next-full", { percent: HISTORY_DIGEST_RATIO * 100 })));
+  if (above) box.append(el("p", "", uiText.text("coding.meter.next", { tokens: n(above) })));
   if (!data.run_count) return;
-  const compact = el("button", "mw-btn mw-btn--ghost", data.compact_requested ? uiText.text("coding.meter.compact-cancel") : uiText.text("coding.meter.compact"));
-  compact.type = "button";
-  lifetime.listen(compact, "click", async () => {
-    compact.disabled = true;
-    try {
-      await api("/sessions/" + encodeURIComponent(current()) + "/compact", "POST", { on: !data.compact_requested });
-      await refresh();
-      status(data.compact_requested ? uiText.text("coding.meter.compact-cancelled") : uiText.text("coding.meter.compact-set"));
-    } catch (error) {
-      if (!lifetime.alive) return;
-      status({ error });
-    } finally {
-      compact.disabled = false;
-    }
-  });
-  box.append(compact);
+  const button = el("button", "mw-btn mw-btn--ghost", uiText.text(compacting() ? "coding.meter.compact-doing" : "coding.meter.compact"));
+  button.type = "button";
+  button.disabled = compacting();
+  ports.lifetime.listen(button, "click", () => void compact());
+  box.append(button);
 }
 
 const QUALIFIERS = { partial: "coding.usage-line.partial", estimated: "coding.usage-line.estimated", "partial-estimated": "coding.usage-line.partial-estimated" } as const;
@@ -119,11 +110,11 @@ function drawUsage({ panel }: PanelParts, total: UsageTotal) {
       : n(value) + " tokens" + (source === "reported" ? "" : uiText.text(QUALIFIERS[source]));
     row(uiText.text(labels[key]), amount);
   }
-  if (total.digests) row(uiText.text("coding.meter.digests"), uiText.text("coding.meter.digests-value", { calls: total.digests.calls, tokens: n(total.digests.tokens.input + total.digests.tokens.output) }));
+  if (total.compactions) row(uiText.text("coding.meter.compactions"), uiText.text("coding.meter.compactions-value", { calls: total.compactions.calls, tokens: n(total.compactions.tokens.input + total.compactions.tokens.output) }));
   row(uiText.text("coding.usage-line.cost_usd"), total.cost_usd !== undefined ? "$" + total.cost_usd.toFixed(4) : uiText.text("coding.meter.cost-unknown"));
   usage.append(list);
   if (total.uncertain_rounds) usage.append(el("p", "coding-meter-note", uiText.text("coding.meter.uncertain", { count: total.uncertain_rounds })));
-  if (total.digests && total.cost_usd !== undefined) usage.append(el("p", "coding-meter-note", uiText.text("coding.meter.digest-cost")));
+  if (total.compactions && total.cost_usd !== undefined) usage.append(el("p", "coding-meter-note", uiText.text("coding.meter.compaction-cost")));
 }
 
 /** The line the person sets for the session, and how much of it is spent. */
@@ -173,17 +164,60 @@ function drawBudget({ ports, panel, budgetSaved, setBudgetDirty }: PanelParts, d
  * The budget is the person's own line; reaching it is reported and never stops a round.
  */
 export function usageMeter(ports: UsageMeterPorts): UsageMeter {
-  const { lifetime, q, current, status } = ports;
+  const { lifetime, q, api, current, status, refresh } = ports;
   const root = q("[data-coding-meter]"), toggle = q("[data-coding-meter-toggle]"), panel = q("[data-coding-meter-panel]"), fill = q<SVGElement>("[data-coding-meter-fill]"), label = q("[data-coding-meter-label]");
   const summaryBox = el("div"), budgetBox = el("div");
   let view: MeterView | null = null, owner = "", warned = "", quiet = true;
-  let drawnKey = "", budgetDirty = false;
+  let drawnKey = "", budgetDirty = false, rereading = false;
   // The meter stays out of the way until the context or the budget is close to its limit, or the person opens it
   // (the palette's 「上下文与用量」); screen-polish §6.3.
   const show = () => { root.hidden = !view?.run || (quiet && panel.hidden); root.dataset.available = String(Boolean(view?.run)); };
+  const asked = new Set<string>();
+  /** Sessions with an ask nobody here waits for, by how many rounds they have; undefined until they are next read. */
+  const outliving = new Map<string, number | undefined>();
+  const compacting = () => asked.has(current()) || Boolean(view?.data.compacting);
+  /** An ask that outlives its round has nobody waiting for the answer: what came of it is said here, once. */
+  const tell = () => {
+    if (!view || !view.data.compacting && !outliving.has(owner)) return;
+    const { data } = view, same = (outliving.get(owner) ?? data.run_count) === data.run_count;
+    if (data.compacting || same && !data.compacted && !data.compact_missed) { outliving.set(owner, data.run_count); return; }
+    outliving.delete(owner);
+    if (same) status(uiText.text(data.compacted ? "coding.meter.compact-done" : "coding.meter.compact-missed"));
+  };
+  /** An idle session's compaction waits for the model, so the page says so meanwhile; a session left since hears nothing. */
+  const compact = async () => {
+    const id = current();
+    if (!id || compacting()) return;
+    const say = (...said: Parameters<typeof status>) => { if (lifetime.alive && current() === id) status(...said); };
+    // The part about the context only: a budget being typed below keeps its number and its focus.
+    const redraw = () => { if (lifetime.alive && current() === id && !panel.hidden) { drawnKey = ""; draw(); } };
+    asked.add(id);
+    redraw();
+    say(uiText.text("coding.meter.compact-doing"));
+    try {
+      const done = await api<{ status: AgentConversationCompactStatus }>("/sessions/" + encodeURIComponent(id) + "/compact", "POST", {});
+      if (done.status === "requested") {
+        // Said before the session is read again: that read may already have what came of it.
+        say(uiText.text("coding.meter.compact-requested"));
+        outliving.set(id, undefined);
+        asked.delete(id);
+        if (current() === id) await refresh();
+        return;
+      }
+      if (current() === id) await refresh();
+      say(uiText.text(done.status === "compacted" ? "coding.meter.compact-done" : "coding.meter.compact-nothing"));
+    } catch (error) {
+      say({ error });
+    } finally {
+      asked.delete(id);
+      redraw();
+    }
+  };
   const parts: PanelParts = {
     ports,
     panel,
+    compacting,
+    compact,
     budgetSaved: () => {
       warned = "";
       budgetDirty = false;
@@ -193,7 +227,7 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
       budgetDirty = dirty;
     },
   };
-  const panelKey = (next: MeterView) => JSON.stringify([owner, next.data.run_count, next.data.usage_total, next.data.budget, next.data.next_history, next.data.compact_requested, next.run?.frozen?.model_context, next.run?.usage?.context]);
+  const panelKey = (next: MeterView) => JSON.stringify([owner, next.data.run_count, next.data.usage_total, next.data.budget, next.data.compacted, next.data.compacting, next.run?.frozen?.model_context, next.run?.frozen?.compaction, next.run?.usage?.context]);
   const draw = (force = false) => {
     if (!view) return;
     const nextKey = panelKey(view);
@@ -252,19 +286,22 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
         open(false);
       }
       view = { data, run };
+      if (!asked.has(owner)) tell();
+      // Nothing streams while no round runs: a conversation being compacted is read again until it is done.
+      if (data.compacting && !rereading && !asked.has(owner)) {
+        rereading = true;
+        void lifetime.delay(1_500).then(() => { rereading = false; return refresh(); }).catch(() => { rereading = false; });
+      }
       if (!run) { show(); return; }
       const context = contextOf(run), budget = data.budget, spent = spentOf(data), over = budget && spent >= budget.tokens, near = budget && spent >= budget.tokens * 0.8;
-      const share = context.share === null ? null : Math.min(1, context.share);
+      const share = context.share === null || data.compacted ? null : Math.min(1, context.share);
       fill.style.strokeDasharray = (share === null ? 0 : share * RING) + " " + RING;
-      root.dataset.tone = over ? "attention" : data.next_history?.history === "digest" ? "notice" : (share ?? 0) >= 0.85 ? "attention" : "";
+      root.dataset.tone = over || (share ?? 0) >= 0.85 ? "attention" : "";
       quiet = !root.dataset.tone && !near;
       show();
-      label.textContent = over ? uiText.text("coding.meter.over") : share === null ? uiText.text("coding.meter.context") : Math.round(share * 100) + "%";
-      const state = share === null ? uiText.text("coding.meter.share-unknown") : uiText.text("coding.meter.share", { percent: Math.round(share * 100) });
-      const digest = data.next_history?.history === "digest";
-      toggle.setAttribute("aria-label", digest
-        ? over ? uiText.text("coding.meter.toggle-digest-over", { state }) : uiText.text("coding.meter.toggle-digest", { state })
-        : over ? uiText.text("coding.meter.toggle-over", { state }) : uiText.text("coding.meter.toggle", { state }));
+      label.textContent = over ? uiText.text("coding.meter.over") : data.compacted ? uiText.text("coding.meter.compacted-label") : share === null ? uiText.text("coding.meter.context") : Math.round(share * 100) + "%";
+      const state = data.compacted ? uiText.text("coding.meter.compacted-state") : share === null ? uiText.text("coding.meter.share-unknown") : uiText.text("coding.meter.share", { percent: Math.round(share * 100) });
+      toggle.setAttribute("aria-label", over ? uiText.text("coding.meter.toggle-over", { state }) : uiText.text("coding.meter.toggle", { state }));
       // Crossing the budget is said once, where the person is looking; the round carries on.
       const mark = over ? "over" : near ? "near" : "";
       if (mark && warned !== mark) {
@@ -274,5 +311,6 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
       }
       if (!panel.hidden) draw();
     },
+    compact,
   };
 }

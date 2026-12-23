@@ -1,5 +1,5 @@
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import { putAgain, type CarryDetail, type DroppedFiles } from "./carry-source.js";
+import { CARRY_EDGE_EVENT, putAgain, type CarryDetail, type DroppedFiles } from "./carry-source.js";
 import { createContextApi, deliver, type PaneHost, type SelectionOnly } from "./api.js";
 import { anchorFor, coarse, listenToSelection, observeObjects, type MakeToolbar, type ToolbarView } from "./view.js";
 
@@ -7,7 +7,8 @@ export type ToPane =
   | { type: "workbench-context-view"; op: "idle" }
   | { type: "workbench-context-view"; op: "render"; view: ToolbarView; summon?: boolean }
   | { type: "workbench-context-action-chosen"; context_id: string; candidate: ContextualCandidate }
-  | { type: "workbench-context-made"; id: number };
+  | { type: "workbench-context-made"; id: number }
+  | { type: "workbench-context-edge" };
 
 /** A side tool draws its own toolbar. Its parent owns the plan and checks the frame before taking a choice. */
 export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) {
@@ -59,6 +60,7 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
       asked.delete(data.id);
       return;
     }
+    if (data.type === "workbench-context-edge") { from?.dispatchEvent(new CustomEvent(CARRY_EDGE_EVENT)); return; }
     if (data.type === "workbench-context-view") {
       if (data.op === "idle") toolbar.hide();
       else if (shown && data.view && data.view.context_id === shown.context_id) {
@@ -76,15 +78,19 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
   });
   // What is dragged here is in a plugin's page inside this one, whose adapter has checked the press and says where the pointer is in this
   // window. How it goes on and ends is said also when what was in hand has changed since.
-  let carried: string | null = null;
+  let carried: string | null = null, from: EventTarget | null = null;
   const carry = (step: CarryDetail) => {
     if (step.phase === "put") { parent.postMessage({ type: "workbench-context-put", plugin: step.item.plugin, put: putAgain(step) }, location.origin); return; }
     if (step.phase === "start") carried = shown?.context_id ?? "";
     if (carried === null) return;
     parent.postMessage({ type: "workbench-context-carry", context_id: carried, step }, location.origin);
-    if (step.phase !== "start" && step.phase !== "move") carried = null;
+    if (step.phase !== "start" && step.phase !== "move") carried = from = null;
   };
-  document.addEventListener("molis:context-carry", event => carry((event as CustomEvent<CarryDetail>).detail));
+  document.addEventListener("molis:context-carry", event => {
+    const step = (event as CustomEvent<CarryDetail>).detail;
+    if (step.phase === "start") from = event.target;
+    carry(step);
+  });
   window.addEventListener("pagehide", () => carry({ phase: "cancel" }));
   // And files from another app that are over the page in here, or were let go where it has no use for them.
   document.addEventListener("molis:files", event => parent.postMessage({ type: "workbench-context-files", dropped: (event as CustomEvent<DroppedFiles | null>).detail }, location.origin));

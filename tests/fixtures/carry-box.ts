@@ -59,7 +59,7 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
       const [, id, part] = /\/api\/platform\/shelf\/(?:items\/([^/]+)\/(.+))?$/u.exec(url) ?? [], entry = options.shelf?.find(one => one.item_id === id);
       if (url.endsWith("/api/platform/shelf/")) return { materials: (options.shelf ?? []).map(one => ({ mime: "", created_at: "2026-12-23T08:00:00.000Z", relative_path: "a/" + one.name, status: "done", words: ["text", "markdown"].includes(one.kind) || one.mime === "text/csv", ...one })), results: [] };
       if (part === "file") return new Response(entry!.holds ?? "", { headers: { "content-type": entry!.mime ?? "application/octet-stream" } });
-      if (part === "project-material") { if (typeof entry!.holds !== "string") throw { code: "shelf.not_text", shown: "不对" }; return init.body ? { reference: { version_uuid: "v-" + id } } : { fingerprint: "f-" + id }; }
+      if (part === "project-material") { if (typeof entry!.holds !== "string") throw { code: "shelf.not_text", shown: "先在置物架提取文字" }; return init.body ? { reference: { version_uuid: "v-" + id } } : { fingerprint: "f-" + id }; }
       return (options.read ?? (() => ({ revision: "9", title: "嘉宾名单" })))(init.body); },
       { text: (error: unknown, fallback: string) => (error as { shown?: string }).shown ?? fallback }),
   });

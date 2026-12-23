@@ -177,7 +177,8 @@ test("what can be fixed is offered on one's own pull request where it can be don
   assert.deepEqual(ships({ waits: "f1" }), [[["fix-card", true]], null, false], "its own card was put away and still waits");
   assert.deepEqual(ships({ waits: "f1", card: { place: "ship:f1", stage: "shown" } }), [[], null, true]);
   assert.deepEqual(ships({}, { left: [], commit: { id: "c".repeat(40), pushed: true } }), [[], null, false]);
-  for (const [one, said] of [[{ left: [], commit: { id: "c".repeat(40), pushed: false } }, /已经提交（cccccccc），还没推上去/u], [{ left: [], commit: { id: "c".repeat(40), pushed: true } }, /已经提交并推上去了（cccccccc）/u], [{ left: [] }, /已经不在文件夹里了/u]] as const) {
+  const later: [{ left: string[]; commit?: { id: string; pushed: boolean } }, RegExp][] = [[{ left: [], commit: { id: "c".repeat(40), pushed: false } }, /已经提交（cccccccc），还没推上去/u], [{ left: [], commit: { id: "c".repeat(40), pushed: true } }, /已经提交并推上去了（cccccccc）/u], [{ left: [] }, /已经不在文件夹里了/u]];
+  for (const [one, said] of later) {
     assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, ...one }] }) })), said);
   }
   // A check is one of a commit: after a push, what was done about the last one is not told of this one.

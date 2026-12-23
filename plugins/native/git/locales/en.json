@@ -973,7 +973,6 @@
     "git.fix.open": "Open the conversation",
     "git.fix.answer": "Answer in the conversation",
     "git.fix.switch": "Switch to this branch",
-    "git.fix.not-started": "It was not started.",
     "git.fix.block.rules": "This pull request changes the project's rules for AI, so AI cannot fix it from here.",
     "git.fix.block.fork": "This pull request comes from a fork and cannot be fixed from here yet.",
     "git.fix.block.taker": "{executor} cannot take it now: {problem}",

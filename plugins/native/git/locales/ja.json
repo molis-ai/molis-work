@@ -780,7 +780,6 @@
     "git.fix.open": "会話を開く",
     "git.fix.answer": "会話で答える",
     "git.fix.switch": "このブランチに切り替える",
-    "git.fix.not-started": "修正を開始できませんでした。",
     "git.fix.block.rules": "この PR は AI 向けのプロジェクトルールを変更しているため、ここから AI に修正させることはできません。",
     "git.fix.block.fork": "この PR はフォークからのもので、まだここから修正できません。",
     "git.fix.block.taker": "{executor} はいま対応できません：{problem}",

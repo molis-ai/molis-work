@@ -760,7 +760,6 @@
     "git.fix.open": "去对话里看",
     "git.fix.answer": "去对话里回答",
     "git.fix.switch": "切到这个分支",
-    "git.fix.not-started": "没有开始修。",
     "git.fix.block.rules": "这个 PR 改了项目规则，AI 会照改过的规则做事，所以不能在这里让它修。",
     "git.fix.block.fork": "这个 PR 来自 fork，还不能从这里修。",
     "git.fix.block.taker": "{executor} 现在接不了：{problem}",

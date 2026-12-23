@@ -9,7 +9,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bindOwnerPluginAction, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitActions, type GitIndexInput, type GitOperation, type GitOperationInput, type GitOperationRecord, type GitOperationsInput, type GitResultsInput, type GitReviewedResult, type GitSelected, type WorkspaceGitQuery, type WorkspaceGitResult, type WorkspaceGitSummary } from "./action-definitions.js";
-import { gitErrors, gitFailureText, gitRefusal, gitSays, gitText, indexResultKey, vcsUnavailable } from "./errors.js";
+import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, ownFailure, vcsUnavailable } from "./errors.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary } from "./operations.js";
 import { gitPulls } from "./pulls.js";
@@ -83,8 +83,8 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
   const kind = prepared.kind ?? (prepared.document ? "git-index" : "git-operation");
   const metaKey = operationMetaKey(kind, input.operation_id);
   const kept = (error: unknown): never => {
-    const { text_key, text_args } = gitFailureText(error, "");
-    try { if (text_key) platform.remember(REASONS, metaKey, gitText(text_key, text_args)); } catch { /* the refusal itself is what counts */ }
+    const reason = ownFailure(error);
+    try { if (reason) platform.remember(REASONS, metaKey, reason); } catch { /* the refusal itself is what counts */ }
     throw error;
   };
   const document = prepared.document ?? {

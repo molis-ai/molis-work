@@ -144,7 +144,7 @@ test("115-9 commit-push commits only the named files as the card shows them, lea
   await write("mine.txt", "mine\n"); await git("add", "mine.txt"); await write("other.txt", "other\n");
   await write("fix.txt", "two\n"); await write("new.txt", "new\n"); await rm(path.join(root, "gone.txt"));
   await assert.rejects(ask(paths, "  "), refused("git.error.commit-message-missing"));
-  await assert.rejects(ask(["fix.txt", "../out"]), "a path out of the repository");
+  await assert.rejects(ask(["fix.txt", "../out"]), /Invalid path segment/u, "a path out of the repository");
   await git("add", "fix.txt"); await write("fix.txt", "three\n");
   await assert.rejects(ask(), refused("git.error.commit-files.partial"));
   await git("add", "fix.txt");

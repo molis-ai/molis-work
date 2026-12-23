@@ -102,15 +102,16 @@ const MANAGED_WEB_FAILURES_BEFORE_FALLBACK: u8 = 10;
 const HEALTH_POLL_BASE_SECS: u64 = 2;
 const HEALTH_RECOVERY_BACKOFF_MAX_SECS: u64 = 60;
 
-/// The menu-bar icon, a template image so it follows the menu bar's light or dark.
+/// The menu-bar icon, a template image so it follows the menu bar's light or dark. The menu bar draws an image taller than
+/// 22 pt at 22 pt, so 44 rows are two pixels a point and the 36 pixel wide drawing keeps its 18 pt.
 fn menu_bar_icon() -> Image<'static> {
-    const SIZE: u32 = 36;
-    let center = (SIZE as f32 - 1.0) / 2.0;
-    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let dx = x as f32 - center;
-            let dy = y as f32 - center;
+    const WIDTH: u32 = 36;
+    const HEIGHT: u32 = 44;
+    let mut rgba = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let dx = x as f32 - (WIDTH as f32 - 1.0) / 2.0;
+            let dy = y as f32 - (HEIGHT as f32 - 1.0) / 2.0;
             let distance = (dx * dx + dy * dy).sqrt();
             let ring_distance = (distance - 10.5).abs();
             let ring_alpha = ((1.75 - ring_distance) / 0.85).clamp(0.0, 1.0);
@@ -119,7 +120,7 @@ fn menu_bar_icon() -> Image<'static> {
             rgba.extend_from_slice(&[0, 0, 0, alpha]);
         }
     }
-    Image::new_owned(rgba, SIZE, SIZE)
+    Image::new_owned(rgba, WIDTH, HEIGHT)
 }
 
 fn current_tray_locale(state: &TrayState) -> Result<NativeLanguage, String> {
@@ -1353,8 +1354,7 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
     )?;
     let (title, tooltip) = locale.default_status();
     TrayIconBuilder::with_id("molis-work-status")
-        .icon(menu_bar_icon())
-        .icon_as_template(true)
+        .icon_templated(menu_bar_icon())
         .title(title)
         .tooltip(tooltip)
         .menu(&menu)
@@ -1846,11 +1846,11 @@ mod tests {
     #[test]
     fn menu_bar_icon_is_a_transparent_retina_template() {
         let icon = menu_bar_icon();
-        assert_eq!((icon.width(), icon.height()), (36, 36));
+        assert_eq!((icon.width(), icon.height()), (36, 44));
         let alpha = |x: usize, y: usize| icon.rgba()[(y * 36 + x) * 4 + 3];
         assert_eq!(alpha(0, 0), 0);
-        assert!(alpha(18, 18) > 220);
-        assert!(alpha(28, 18) > 150);
+        assert!(alpha(18, 22) > 220);
+        assert!(alpha(28, 22) > 150);
         let transparent = icon
             .rgba()
             .as_chunks::<4>()

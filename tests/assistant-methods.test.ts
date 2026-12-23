@@ -188,7 +188,7 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   const counts = { bind: 0, bound: 0, skills: 0, readSkills: 0, refs: 0 };
   const skills = Array.from({ length: 20 }, (_, index) => entry(index));
   const roles = Array.from({ length: 20 }, (_, index) => ({ install_id: `r${index}`, owner_id: `o${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, title: "包" },
-    role_id: `role-${index}`, name: `角色 ${index}`, purpose: "p" }));
+    role_id: `role-${index}`, name: `角色 ${index}`, purpose: "p", offered: true }));
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { personalSpace, pages: async () => [], host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
     methods: {

@@ -101,5 +101,5 @@
 | <a id="g-07"></a>G-07 | Brave Search、DeepSeek Search、Tavily 按用户确认使用假服务。DeepSeek 的地址及 128 Unicode 字符上限已对上[官方 API](https://api-docs.deepseek.com/zh-cn/api/search/)，Host 在派出前检查长度 | 外部资格：真实密钥与服务计费 | 在隔离 Home 实查账号资格、响应、出处和费用提示 |
 | <a id="g-08"></a>G-08 | 没有官方连接器的工具的接入路径（ASC-41～44）。设置 › 外部连接的框里已写明两级：填它的 MCP 地址（登录头、两个等待时间都能填），或先从它导出文件放进项目材料 | 受管连接与「盯着一个文件夹」平台都还没有落点 | 两者的做法定下后补成四级 |
 | <a id="g-09"></a>G-09 | 项目自动化建议里 Hooks、命令两组只有缺口说明 | SDK：没有可装的 Hook／命令来源声明 | 在 [`65-3`](../../specs/post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-3) 随 Coding 用户 Hooks 落地一并定声明，建议器按声明出建议并进 `automation.adoption.adopt@1` 采用卡 |
-| <a id="g-10"></a>G-10 | 角色不能从助理的采用卡里开 | 平台：插件带来的角色没有项目级开／关状态，默认开还是关要由用户定 | 定下后并进 `automation.adoption.adopt@1` |
+| <a id="g-10"></a>G-10 | 已收（`124-2`）：插件带来的角色启用插件后就能选用，可在项目的角色页逐个关掉（`characters.plugin_roles.state`，只有本人能改）。采用卡不加角色这一步：没关的已经能用，关掉的是本人不要的，不再建议 | — | — |
 | <a id="g-11"></a>G-11 | 已收（`124-2`）：动作输入字段可写 `title_text`，按声明它的插件自己的词典读；服务常用的字段名在 `COMMON_ACTION_FIELD_KEYS` 里有三语 | — | — |

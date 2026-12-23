@@ -4,7 +4,9 @@ Characters owns personal roles, their membership in each project and the native 
 
 The editor saves directly. It can restore the preceding field values through the same save action from the workbench undo toast. For a member, changing the original and which sections follow it is one transaction. Settings, Assistant and Coding read the same catalog. A new turn resolves the current role. A running turn uses the instructions and tools admitted at its start. The Host checks the actor, project and original when resolving a member and checks live authority before effects.
 
-An imported role retains the selected local source files. Native launches resolve `character_id`, capture the selected content for the run, and reuse the run for a repeated request. Deleting a project clears its memberships, defaults, adoption receipts and native run records. The personal originals stay in the Home library.
+An imported role retains the selected local source files. Native launches resolve `character_id`, capture the selected content for the run, and reuse the run for a repeated request. A role a plugin brings is not copied here. The Host hands in a `PluginRoleSource` that reads it from the plugin, and Characters keeps only which ones the person turned off in which project.
+
+Deleting a project clears its memberships, the plugins' roles turned off in it, defaults, adoption receipts and native run records. The personal originals stay in the Home library.
 
 ## Development requirements
 

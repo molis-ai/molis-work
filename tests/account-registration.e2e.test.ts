@@ -134,8 +134,33 @@ test('ASR-04 first installation page stays inert until registration, while its r
       await child.waitFor('!document.body.inert');
       assert.equal((await loadSheet(sheet)).status, 200, "cancelling the switch restores this same page");
     });
+    await browser.command('Page.removeScriptToEvaluateOnNewDocument', holdRegistration, browser.sessionId);
+    await t.test('a first status check a busy Host leaves unanswered is asked again before the page says so', async () => {
+      const openUnanswered = async (failures:number) => {
+        const script = await browser.command('Page.addScriptToEvaluateOnNewDocument',{source:`{
+          const original=window.fetch.bind(window),probe=window.busyProbe={failures:${failures},asked:0,dialogs:0};
+          const showModal=HTMLDialogElement.prototype.showModal;
+          HTMLDialogElement.prototype.showModal=function(){if(this.querySelector('[data-account-registration-retry]'))probe.dialogs++;return showModal.call(this);};
+          window.fetch=(input,init)=>{
+            const url=new URL(String(input),location.href);
+            if(url.pathname==='/api/personal/status'&&url.searchParams.has('page')&&probe.asked++<probe.failures)return Promise.reject(new TypeError('no answer'));
+            return original(input,init);
+          };
+        }`},browser.sessionId) as {identifier:string};
+        await browser.navigate(()=>browser.command('Page.navigate',{url:f.origin+cogniaPage},browser.sessionId));
+        await browser.command('Page.removeScriptToEvaluateOnNewDocument',script,browser.sessionId);
+      };
+      const registered = "!document.body.inert && !document.body.hasAttribute('data-account-registering')";
+      await openUnanswered(2);
+      await browser.waitFor(`window.busyProbe?.asked >= 3 && ${registered}`);
+      assert.equal(await browser.evaluate('window.busyProbe.dialogs'),0,'a check answered on a later try never interrupts the person');
+      await openUnanswered(4);
+      await browser.waitFor("window.busyProbe?.dialogs === 1 && Boolean(document.querySelector('dialog[open] [data-account-registration-retry]'))");
+      assert.equal(await browser.evaluate('document.body.inert'),true,'the page stays inert while its account is unknown');
+      await browser.evaluate("document.querySelector('[data-account-registration-retry]').click()");
+      await browser.waitFor(`${registered} && !document.querySelector('[data-account-registration-retry]')`);
+    });
     await t.test('ASR-04 a browser leaving while its first status reply is pending does not block logout', async () => {
-      await browser.command('Page.removeScriptToEvaluateOnNewDocument', holdRegistration, browser.sessionId);
       await browser.command('Page.addScriptToEvaluateOnNewDocument', {source:`{
         const original = window.fetch.bind(window);
         const probe = window.leavingProbe = {};

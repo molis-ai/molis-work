@@ -67,7 +67,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
   };
   let place: Place | null = null, answer: Answer | null = null, asked = 0, answered = 0, frame = 0, spoken = "";
-  let dropped: ((answer: Answer | null) => void) | null = null;
+  let dropped: ((answer: Answer | null) => void) | null = null, letGo = false;
 
   const ask = (element: Element, point: SurfaceLandingAt["point"], reply: SurfaceLandingAt["answer"]) =>
     element.dispatchEvent(new CustomEvent<SurfaceLandingAt>(SURFACE_LANDING_AT_EVENT, { bubbles: true, cancelable: true, detail: { point, answer: reply } }));
@@ -101,7 +101,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       answered = mine;
       say();
       if (dropped) dropped(answer);
-      else if (!shown && row.shown()) over(x, y);
+      // Not as it is let go: nothing goes to a place that nobody saw.
+      else if (!letGo && !shown && row.shown()) over(x, y);
     };
     // A whole object goes into a page as a reference, which no page takes yet: its title alone would pass for its words.
     if (focus.granularity === "object") { settle({ refused: globalThis.t.text("workbench.carry.nowhere") }); return; }
@@ -132,6 +133,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
 
   const drop = async (x: number, y: number) => {
     cancelAnimationFrame(frame);
+    letGo = true;
     over(x, y);
     const at = place;
     if (!at) { end(); return; }

@@ -393,6 +393,24 @@ test("S-30 a page cannot make up a drag: without a press of the person's in it n
   assert.deepEqual(steps.slice(2), [["start", 101, 51], ["cancel"]]);
 });
 
+test("S-30 a page puts something somewhere by its own button only as the person presses it, and only what is its own plugin's", async () => {
+  const { frameContext } = bridge("navigation", { window: new EventTarget(), document: new EventTarget() });
+  const root = new EventTarget(), good = new Set(["pressed", "again"]), put: unknown[] = [], scope = { visible: true, alive: true, assertCurrent() {}, own() {}, listen() {} };
+  root.addEventListener("molis:context-carry", event => { put.push(JSON.parse(JSON.stringify((event as CustomEvent).detail))); });
+  const receive = frameContext({ postMessage() {} }, scope, root, { getBoundingClientRect: () => ({ left: 100, top: 50 }) }, "owner", "page",
+    { consumeGesture: (credential: string, options?: { requirePress?: boolean }) => options?.requirePress === true && good.delete(credential) });
+  const ask = { type: "context-put", items: [{ id: "a", title: "甲", plugin: "goals", kind: "goal" }], to: "assistant", x: 1, y: 2, item: { plugin: "goals", id: "g", title: "x" } };
+  for (const credential of [undefined, "forged", ""]) await receive({ ...ask, ...(credential === undefined ? {} : { credential }) });
+  await receive({ ...ask, items: [], credential: "pressed" });
+  assert.deepEqual(put, []);
+  await receive({ ...ask, credential: "pressed" });
+  await receive({ ...ask, credential: "pressed" });
+  assert.deepEqual(put, [{ phase: "put", item: { plugin: "owner", id: "a", title: "甲" }, to: "assistant", at: { x: 101, y: 52 } }], "one press, once");
+  scope.visible = false;
+  await receive({ ...ask, credential: "again" });
+  assert.equal(put.length, 1, "nor while it is out of sight");
+});
+
 test("S-30 where a pointer is stays what the browser says, whatever a plugin's scripts put in its place afterwards", () => {
   const names = ["clientX", "clientY", "buttons"] as const, held = new WeakMap<object, Record<typeof names[number], number>>();
   class Mouse { constructor(at: Record<typeof names[number], number>) { held.set(this, at); } }

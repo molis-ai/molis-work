@@ -92,8 +92,8 @@ export type McpClientFailure =
 
 /** Says what happened, never in the server's own words. */
 export class McpClientError extends Error {
-  constructor(readonly failure: McpClientFailure, readonly jsonrpc_code?: number, readonly http_status?: number) {
-    super(`MCP request failed: ${failure}`);
+  constructor(readonly failure: McpClientFailure, readonly jsonrpc_code?: number, readonly http_status?: number, options?: ErrorOptions) {
+    super(`MCP request failed: ${failure}`, options);
     this.name = "McpClientError";
   }
 }

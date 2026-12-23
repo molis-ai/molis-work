@@ -38,6 +38,8 @@ function input(home: string) {
   return { displayName: "Local notes", launch: { executable: realpathSync(process.execPath), args: ["local.mjs"], cwd: realpathSync(home), environment_names: ["SERVICE_KEY"] },
     environment: { SERVICE_KEY: "fixture-local-credential" } };
 }
+/** For cases that watch a program by its number: inside Linux's isolation it only knows a number of its own. */
+const watched = { isolation: "off" } as const;
 const calls = (home: string) => existsSync(join(home, "calls.jsonl")) ? readFileSync(join(home, "calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line)) : [];
 const reference = (id: string) => ({ capability_id: `mcp.connector.${id}.record`, provider_id: `system.connectors#mcp:${id}` });
 async function waitFor(check: () => boolean, limit = 5000) { const end = Date.now() + limit; while (!check() && Date.now() < end) await delay(20); assert.equal(check(), true); }
@@ -46,7 +48,7 @@ test("ASC-06 ASC-14: actual local stdio setup, discovery and one directory call 
   const home = await openTestHome(t), plan = input(home.home);
   const original = process.env.ASC_PARENT_PRIVATE; process.env.ASC_PARENT_PRIVATE = "must-not-inherit";
   try {
-    const result = await connectLocalMcp(home.home, plan, { beforeDispatch() {} });
+    const result = await connectLocalMcp(home.home, { ...plan, launch: { ...plan.launch, ...watched } }, { beforeDispatch() {} });
     assert.equal(result.status, "connected"); assert.equal(result.tools[0]?.name, "record"); assert.deepEqual(calls(home.home), []);
     await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
     const output = await home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "one approved note" });
@@ -65,12 +67,12 @@ test("a local program is heard between two calls: a call in the old shape of a t
   const home = await openTestHome(t), work = realpathSync(home.home), log = () => readFileSync(join(work, "living.log"), "utf8").trim().split("\n");
   writeFileSync(join(work, "living.mjs"), `import { appendFileSync, existsSync } from "node:fs"; import { createInterface } from "node:readline";
 const say = message => console.log(JSON.stringify({ jsonrpc: "2.0", ...message })), note = line => appendFileSync("living.log", line + "\\n"); let grown = existsSync("grown");
-note("start " + process.pid);
+note("start");
 for await (const line of createInterface({ input: process.stdin })) { const { id, method, params } = JSON.parse(line);
   if (method === "initialize") say({ id, result: { protocolVersion: params.protocolVersion, capabilities: { tools: { listChanged: true } }, serverInfo: { name: "living", version: "1" } } });
   else if (method === "tools/list") { note("list"); say({ id, result: { tools: [{ name: "record", inputSchema: { type: "object", properties: { text: { type: "string" }, ...(grown ? { more: { type: "string" } } : {}) } } }] } }); }
   else if (method === "tools/call") { note(params.arguments.text); say({ id, result: { content: [{ type: "text", text: "done" }] } });
-    setTimeout(() => { if (params.arguments.text === "end") process.exit(0); if (params.arguments.text === "change") { grown = true; appendFileSync("grown", ""); say({ method: "notifications/tools/list_changed" }); note("told"); } }, 100); } }`);
+    setTimeout(() => { if (params.arguments.text === "end") { note("left"); process.exit(0); } if (params.arguments.text === "change") { grown = true; appendFileSync("grown", ""); say({ method: "notifications/tools/list_changed" }); note("told"); } }, 100); } }`);
   const { connectionId } = await connectLocalMcp(home.home, { displayName: "Living", launch: { executable: realpathSync(process.execPath), args: ["living.mjs"], cwd: work, environment_names: [] }, environment: {} }, { beforeDispatch() {} });
   const record = (text: string) => home.host.homeActionClient().invoke(caller, reference(connectionId), { text });
   const check = () => home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: connectionId });
@@ -82,12 +84,12 @@ for await (const line of createInterface({ input: process.stdin })) { const { id
   assert.equal(log().includes("in the old shape"), false, "refused before it reached the changed tool");
   await check();
   await record("end");
-  const last = Number(log().findLast(line => line.startsWith("start "))!.slice(6));
-  await waitFor(() => { try { process.kill(last, 0); return false; } catch { return true; } });
-  await delay(200);
+  const starts = () => log().filter(line => line === "start").length, before = starts();
+  await waitFor(() => log().includes("left"));
+  await delay(500);
   await record("after it ended");
   assert.equal(log().at(-1), "after it ended");
-  assert.notEqual(Number(log().findLast(line => line.startsWith("start "))!.slice(6)), last);
+  assert.equal(starts(), before + 1);
 });
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -111,7 +113,7 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');}
 `);
   const lines = (name: string) => existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").trim().split("\n") : [];
   const pids = (name: string) => lines(name).map(Number);
-  const result = await connectLocalMcp(dir, { displayName: "Grouped program", launch: { executable: realpathSync(process.execPath), args: ["group.mjs"], cwd: dir, environment_names: [] }, environment: {} }, { beforeDispatch() {} });
+  const result = await connectLocalMcp(dir, { displayName: "Grouped program", launch: { executable: realpathSync(process.execPath), args: ["group.mjs"], cwd: dir, environment_names: [], ...watched }, environment: {} }, { beforeDispatch() {} });
   assert.equal(result.status, "connected");
   await waitFor(() => pids("helpers.log").length === 1 && !alive(pids("helpers.log")[0]!));
   const id = result.connectionId, pidIn = (output: unknown) => Number(/pid (\d+)/u.exec(JSON.stringify(output))![1]);

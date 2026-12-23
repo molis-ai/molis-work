@@ -23,7 +23,7 @@ function failureOf(error: unknown, ended: boolean): unknown {
   if (!isPrologueError(error)) return error;
   const failure = error.reason === "message-too-large" ? "too_large" : ended || error.code === "MCP_NOT_CONNECTED" ? "ended"
     : error.rpcCode !== undefined || error.status !== undefined ? "refused" : "unanswered";
-  return new McpClientError(failure, error.rpcCode, error.status);
+  return new McpClientError(failure, error.rpcCode, error.status, { cause: error });
 }
 
 /** What the caller's own checks or sign-in threw during the request under way: it reaches the caller as it was. */
@@ -187,7 +187,7 @@ async function openProgram(programs: ReturnType<typeof programsOf>, program: Mcp
     program.signal?.throwIfAborted();
     if (raised.error !== undefined) throw raised.error;
     throw isPrologueError(error) && !["MCP_CALL_FAILED", "MCP_PROTOCOL_UNSUPPORTED", "EFFECT_RECONCILE_REQUIRED"].includes(error.code)
-      ? new McpClientError("not_started") : failureOf(error, ended);
+      ? new McpClientError("not_started", undefined, undefined, { cause: error }) : failureOf(error, ended);
   } finally { for (const ref of credentials) await host.deleteCredential({ ref }).catch(() => {}); }
   return sessionOf(live, () => ended, raised, async () => { ended = true; await live.close(); });
 }

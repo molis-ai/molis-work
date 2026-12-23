@@ -5,6 +5,7 @@
     "workbench.assistant-review.child-stopped": "親タスクがこのサブタスクを停止しました。",
     "workbench.assistant-review.parent-stopped": "親タスクが停止しました。",
     "workbench.assistant-review.child-taken-back": "このサブタスクを引き取りました。",
+    "workbench.assistant-send.draft-unread": "アシスタントへの未送信の下書きを読み込めなかったため、追加していません。少し待ってからもう一度お試しください。",
     "workbench.assistant-send.keep-draft": "今の下書きを残しました。入力欄と添付欄が空になると、前のメッセージを取り出せます。",
     "workbench.assistant-send.draft-unconfirmed": "下書きの保存を確認できず、メッセージは送信していません。再試行すると、先に下書きを保存します。",
     "workbench.assistant-send.draft-closed": "質問は終了しました。ここでの変更は保存されていません。保存済みの回答を確認してください。",

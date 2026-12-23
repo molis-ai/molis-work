@@ -1053,6 +1053,11 @@ test("IM-09 the bottom sends objects without words and in order, keeps a refused
     return ['dragover', 'drop'].map(type => box.dispatchEvent(new DragEvent(type, {bubbles:true,cancelable:true,dataTransfer:data})));
   })()`), [false, false]);
   await page.wait("document.body.textContent.includes(t.text('workbench.discussion.no-files'))");
+  // A copied file comes with its name as text and is refused the same way. Words that come with a picture of themselves are words.
+  assert.deepEqual(await page.evaluate(`[false, true].map(rich => {
+    const data = new DataTransfer(); data.items.add(new File(['x'], 'pasted.png', {type:'image/png'})); data.setData('text/plain', 'pasted'); if (rich) data.setData('text/html', '<b>pasted</b>');
+    return document.querySelector('${bottomInput}').dispatchEvent(new ClipboardEvent('paste', {bubbles:true,cancelable:true,clipboardData:data}));
+  })`), [false, true]);
 
   // What is given to the assistant from elsewhere goes to the assistant's box, never along with the discussion's next message.
   const strip = "document.querySelector('[data-assistant-context-strip]')", receiver = "document.querySelector('[data-assistant-island]').dataset.receiver";
@@ -1097,7 +1102,7 @@ test("IM-09 what is given to the assistant while the discussion has the box join
   })`);
   assert.equal(await page.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', {cancelable:true,detail:{files:[new File(['words'], 'for-assistant.txt', {type:'text/plain'})]}}))"), false);
   await page.wait("document.querySelector('[data-assistant-composer]').textContent.includes('for-assistant.txt')");
-  assert.ok(await page.evaluate(`${receiver} !== 'discussion' && ${receiver} !== 'page'`));
+  assert.ok(await page.evaluate(`${receiver} !== 'discussion' && ${receiver} !== 'page' && frontAsked === 0`), "its input was never put up");
 });
 
 test("IM-09 opening an object from the discussion and folding the discussion meanwhile keep the line being read and the reply being written", { timeout: 120_000 }, async t => {

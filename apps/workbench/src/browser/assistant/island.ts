@@ -323,7 +323,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   /** Asks the same again in the assistant's box, unless the person has something of their own waiting there. */
   const askAgain = async (last: Round, moved: boolean) => {
     const written = moved ? await composer.unsent() : input.value;
-    if (written || composer.hasMaterials()) host.showToast?.(readText("workbench.assistant-send.keep-draft"));
+    if (written === null) host.showToast?.(readText("workbench.assistant-send.draft-unread"), true);
+    else if (written || composer.hasMaterials()) host.showToast?.(readText("workbench.assistant-send.keep-draft"));
     else { starters.setWords(last.text); messages.bringRound(last); }
     input.focus({ preventScroll: true });
   };
@@ -379,7 +380,7 @@ export function createAssistant(host: Host) {
     /** Words put in the input for the person. What they had written there and not sent stays instead. */
     offer: async (text: string) => {
       mounted.composer.toAssistant();
-      if (!(await mounted.composer.unsent()).trim()) mounted.starters.setWords(text);
+      if ((await mounted.composer.unsent())?.trim() === "") mounted.starters.setWords(text);
       nodes.input.focus();
     },
     ask: (text: string) => mounted.composer.say(text, {}),

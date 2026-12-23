@@ -5,6 +5,7 @@
     "workbench.assistant-review.child-stopped": "主任务已停止这个子任务。",
     "workbench.assistant-review.parent-stopped": "主任务已停止。",
     "workbench.assistant-review.child-taken-back": "你已收回这个子任务。",
+    "workbench.assistant-send.draft-unread": "没能读取你在助理里没发出的草稿，新内容先没有放进去。请稍后再试。",
     "workbench.assistant-send.keep-draft": "已保留当前草稿。输入框和附件都为空时，可以取回上一轮内容。",
     "workbench.assistant-send.draft-unconfirmed": "还没确认草稿是否保存，消息未发出。再试时会先保存草稿。",
     "workbench.assistant-send.draft-closed": "问题已结束。此处的改动没有保存，请先核对已保存的回答。",

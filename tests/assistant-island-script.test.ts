@@ -305,7 +305,7 @@ test("the recipient uses a clone of the named page glyph from its own sprite", (
 test("files from the side pane explain why a page receiver cannot accept them", () => {
   const notes: string[] = [];
   const composer = assistantModule("composer", { document: listener, navigator: { platform: "Mac" } }).createComposer({
-    session: { signal: new AbortController().signal }, readText: t.text, island: listener, input: listener, compose: listener, sender: { checkingReceipt: () => false }, display: {}, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
+    session: { signal: new AbortController().signal }, readText: t.text, island: { ...listener, dataset: {} }, input: listener, compose: listener, sender: { checkingReceipt: () => false }, display: {}, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
   });
   composer.addFiles([new File(["draft"], "draft.txt")]);
   assert.deepEqual(notes, [t.text("workbench.side-panel-browser.files-were-not-given-page")]);

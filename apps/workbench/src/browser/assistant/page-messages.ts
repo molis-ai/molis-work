@@ -94,8 +94,11 @@ export function createPageMessages(options: Options) {
   const take = async (message: PageMessage, fill: (text: string) => void) => {
     if (message.work_id && !listed(message.work_id) && !await findWork(message.work_id)) return;
     const moved = composer.toAssistant();
+    // What was sent before the discussion took the box may still be settling, its words with it.
+    if (moved && (editorState.sending || composer.checkingReceipt())) { host.showToast?.(readText("workbench.assistant-send.pending-request")); showOffer(message, false); return; }
     if (message.work_id) { composer.askAssistant(); const opened = switchTo(message.work_id), current = samePlace(); await opened; if (!current()) return; }
     const current = samePlace(), written = moved || message.work_id ? await composer.unsent() : input.value; if (!current()) return;
+    if (written === null) { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); showOffer(message, false); return; }
     bring(message); if (message.text) fill(written ? written + "\n" + message.text : message.text); setPanel(true); typeableOrCap(input, session.signal);
   };
   const delegate = async (message: PageMessage) => {

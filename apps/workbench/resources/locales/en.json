@@ -5,6 +5,7 @@
     "workbench.assistant-review.child-stopped": "The parent task stopped this delegated task.",
     "workbench.assistant-review.parent-stopped": "The parent task stopped.",
     "workbench.assistant-review.child-taken-back": "You took this delegated task back.",
+    "workbench.assistant-send.draft-unread": "We couldn’t read your unsent draft to the assistant, so nothing was added. Try again in a moment.",
     "workbench.assistant-send.keep-draft": "Your draft is safe. You can bring back the previous message when the box and attachment list are empty.",
     "workbench.assistant-send.draft-unconfirmed": "Draft save unconfirmed. Your message wasn’t sent. Retrying saves the draft first.",
     "workbench.assistant-send.draft-closed": "This question has closed. Your changes here were not saved. Check the saved answer.",

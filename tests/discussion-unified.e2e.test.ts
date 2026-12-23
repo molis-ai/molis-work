@@ -2110,6 +2110,7 @@ test("IM-08 at the bottom Escape goes back one step too, what is open over a mes
   const page = await discussion(t);
   await page.viewport(1440, 900);
   const planned = await page.evaluate<string>("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'the plan'}}).then(r => r.message.id)");
+  await page.evaluate("(async () => { for (let at = 1; at <= 40; at++) await imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'later ' + at}}); })()");
   await page.evaluate("molisWorkDiscussion.openInSide()");
   await returnToBottom(page);
   const quoted = "[data-discussion-quote-copy]", back = backTo(below), open = `document.querySelector('${bottom}').checkVisibility()`;
@@ -2134,10 +2135,14 @@ test("IM-08 at the bottom Escape goes back one step too, what is open over a mes
   assert.ok(await page.evaluate(`${back}.checkVisibility() && ${open}`), "only what was over the message is gone");
 
   // Folded away, the quote is still there to press: the messages open at the one it names.
+  await page.click(back.slice("document.querySelector('".length, -2));
+  await page.wait(`!${back}.checkVisibility() && !${highlighted(bottom)}`);
+  const seen = `(() => { const box = document.querySelector('${bottom}').getBoundingClientRect(), row = document.querySelector('${bottom} > [data-message="${planned}"]')?.getBoundingClientRect(); return Boolean(row) && row.top >= box.top - 1 && row.bottom <= box.bottom + 1; })()`;
+  assert.equal(await page.evaluate(seen), false, "the message it names is out of view");
   await page.click("[data-assistant-panel-close]");
   await page.wait(`!${open}`);
   await page.click(quoted);
-  await page.wait(`${open} && ${highlighted(bottom)} === '${planned}' && ${back}.checkVisibility()`);
+  await page.wait(`${open} && ${highlighted(bottom)} === '${planned}' && ${back}.checkVisibility() && ${seen}`);
   await page.click("[data-discussion-quote-clear]");
   assert.ok(await page.evaluate(`document.activeElement.matches('${bottomInput}')`), "the button left with the quote; the box has the keyboard");
 });

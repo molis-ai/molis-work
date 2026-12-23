@@ -8,7 +8,7 @@ import type { GitFileMode, GitIndexInput, GitOperation, WorkspaceGitResult, Work
 import { conflictBlocks, hasConflictBlock } from "./conflict-blocks.js";
 import { gitChanged, gitErrors, gitRefusal, gitSays, gitText, type GitReadText } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
-import type { Authorship } from "./signing.js";
+import { NO_AUTHORSHIP, type Authorship } from "./signing.js";
 import { coreAutocrlf, currentBranch, folder, gitRunFailed, headCommit, inBatches, indexRecords, optionalGit, readDiffs, readRepository, repoTopLevel, runFailure, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, wasUncertainRun, type GitDiffRead, type GitReadContext, type GitReadFailure } from "./vcs.js";
 
 /**
@@ -415,10 +415,9 @@ interface OperationEnv {
   where: PluginReviewField[];
   check: (client?: PluginVcsClient) => Promise<void>;
   clean: (client?: PluginVcsClient) => Promise<void>;
-  /** For what makes a commit: what the review says of it, and what makes it so. Nothing said and nothing set when the caller gives none. */
+  /** For what makes a commit: what the review says of it, and what makes it so. */
   authorship: Pick<Authorship, "fields" | "presets">;
 }
-const NO_AUTHORSHIP: Authorship = { fields: [], presets: [], check: async () => {} };
 
 /** Checks the operation against the repository as reviewed and returns what the review shows and runs. */
 export async function prepareGitOperation(context: GitReadContext, workspaceId: string, revision: string, operation: GitOperation, authorship: Authorship = NO_AUTHORSHIP): Promise<PreparedGitOperation> {
@@ -436,7 +435,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     const now = await readGitSummary({ ...context, vcs: client }, workspaceId);
     if (now.revision !== revision) throw gitChanged("Repository revision changed during review", { key: "git.error.changed-during-review" });
     if (operation.action === "merge" || operation.action === "pull") await clean(client);
-    if (operation.action === "commit" || operation.action === "merge" || operation.action === "pull") await authorship.check(client);
+    await authorship.check(client);
   };
   const where: PluginReviewField[] = [
     { label_text: gitText("git.review.repository"), value: root },

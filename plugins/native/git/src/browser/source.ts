@@ -1,4 +1,4 @@
-import { canResign } from "./signing.js";
+import { paintResigning } from "./signing.js";
 import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -201,7 +201,7 @@ export function paintSource(page: GitPage): void {
   paintBranches(page);
   paintPullRequest(page);
   paintResolve(page);
-  page.q("[data-git-signing-change]").hidden = !canResign(page);
+  paintResigning(page);
 }
 
 export function paintFoot(page: GitPage): void {

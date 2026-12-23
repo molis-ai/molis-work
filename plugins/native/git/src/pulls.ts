@@ -134,7 +134,7 @@ export function gitPulls(platform: GitPlatform) {
     /** Whether the connected account lists this key for signing. Not being able to ask is not the same as no. */
     async knowsKey(public_key: string): Promise<{ known: boolean | null }> {
       try { return { known: (await github<{ keys: string[] }>("github.signing-key.list", {})).keys.includes(public_key) }; }
-      catch (error) { if (codeOf(error).startsWith("service.")) return { known: null }; throw error; }
+      catch (error) { const code = codeOf(error); if (code === "git.account_required" || code.startsWith("service.")) return { known: null }; throw error; }
     },
     check: (id: string): Promise<PullCheck> => github<PullCheck>("github.check.read", { id }),
   };

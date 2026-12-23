@@ -24,4 +24,4 @@ export const keyKnownInput = objectSchema({ public_key: { type: "string", minLen
 /** `null` when GitHub could not be asked: no account chosen, or it cannot be reached. */
 export const keyKnownOutput = objectSchema({ known: nullableSchema(flag) });
 export type KeyKnown = InferActionInput<typeof keyKnownOutput>;
-export const withdrawInput = objectSchema({ workspace_id, review_id: { type: "string", minLength: 1 } });
+export const withdrawInput = objectSchema({ review_id: { type: "string", minLength: 1 } });

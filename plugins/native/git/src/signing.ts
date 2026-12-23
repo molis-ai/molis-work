@@ -25,6 +25,11 @@ export function configuredKeyName({ format, key }: Pick<Configured, "format" | "
   return `${kind} ${literal ? literal[1]! : /[\\/]/u.test(key) ? key.split(/[\\/]/u).at(-1)! : key}`;
 }
 
+/** The operations that make a commit. */
+const COMMITS: ReadonlySet<string> = new Set(["commit", "merge", "pull"]);
+/** For what makes no commit: nothing to say and nothing to set. */
+export const NO_AUTHORSHIP: Authorship = { fields: [], presets: [], check: async () => {} };
+
 /** The commits one operation makes: what its review says about who they are by and how they are signed, and the presets that make it so. */
 export interface Authorship {
   readonly fields: readonly PluginReviewField[];
@@ -58,7 +63,8 @@ export function gitSigning(platform: GitPlatform) {
       if (!key) throw gitRefusal("The chosen signing key is not in ssh-agent", { key: "git.error.signing.key-missing" });
       platform.services.storage!.set(SIGNING_KEY, JSON.stringify({ how: "ssh", key: { public_key: key.public_key, name: key.name }, identity } satisfies SigningChoice));
     },
-    async authorship(vcs: PluginVcsClient, workspaceId: string): Promise<Authorship> {
+    async authorship(vcs: PluginVcsClient, workspaceId: string, action: string): Promise<Authorship> {
+      if (!COMMITS.has(action)) return NO_AUTHORSHIP;
       const choice = saved(), configured = await configuredAuthorship(vcs, workspaceId), identity = identityOf(choice, configured), label = (key: string) => gitText(key);
       const signature: PluginReviewField = { label_text: label("git.review.field.signature"), value_text: choice.how === "ssh" ? gitText("git.review.value.signed-ssh", { key: choice.key.name || choice.key.public_key.split(" ")[0]! })
         : choice.how === "git" && configured.signs ? gitText("git.review.value.signed-git", { key: configuredKeyName(configured) }) : gitText("git.review.value.unsigned") };

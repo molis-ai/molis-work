@@ -336,13 +336,14 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-signing > header > small { flex: 1; font-size: 12px; color: var(--muted); }
 .git-signing > header > .mw-btn { width: 28px; min-height: 28px; margin-right: -6px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
 .git-signing .mw-setting-row:last-of-type { border-bottom: 0; }
-.git-signing .mw-setting-row__control { flex-wrap: wrap; gap: 4px; }
-.git-signing select { max-width: 220px; }
+.git-signing .mw-setting-row__copy { flex-basis: 160px; }
+.git-signing .mw-select-picker { max-width: 200px; }
 .git-seal { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--ink-soft); }
 .git-seal > svg { flex: none; width: 14px; height: 14px; color: var(--green); }
 .git-seal[data-no] > svg { color: var(--amber); }
 .git-identity { display: grid; gap: 4px; width: 200px; }
-[data-git-signing-change] { margin: 0 0 8px -12px; border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+.git-signing[data-inline] { position: static; width: auto; margin: 0 0 12px; padding: 12px 16px 0; border: 1px solid var(--line); box-shadow: none; animation: none; }
+[data-git-signing-place] > .mw-btn { margin: 0 0 8px; }
 
 /* Narrow. */
 @container plugin-stage (max-width: 639px) {

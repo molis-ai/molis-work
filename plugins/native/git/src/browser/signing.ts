@@ -11,7 +11,7 @@ interface Shown { readonly view: SigningView; known: boolean | null | undefined 
 const shown = new WeakMap<GitPage, Shown>();
 const COMMITS = new Set(["commit", "merge", "pull"]);
 /** Whether what waits makes a commit, and can be asked again with another signature. */
-export const canResign = (page: GitPage): boolean => page.waiting?.outcome === "pending" && page.asked?.reviewId === page.waiting.reviewId && COMMITS.has(page.asked.operation.action);
+const canResign = (page: GitPage): boolean => page.waiting?.outcome === "pending" && page.asked?.reviewId === page.waiting.reviewId && COMMITS.has(page.asked.operation.action);
 
 const seal = (good: boolean, words: string) => `<span class="git-seal"${good ? "" : " data-no"}>${icon(good ? "check" : "alert")}${words}</span>`;
 
@@ -38,6 +38,12 @@ export function signingHtml(state: Shown): string {
 }
 
 const box = (page: GitPage) => page.q("[data-git-signing]");
+/** Offered beside a review that still waits; once it is decided, the choice opened there goes with the offer. */
+export function paintResigning(page: GitPage): void {
+  const offered = canResign(page), element = box(page);
+  page.q("[data-git-signing-change]").hidden = !offered;
+  if (!offered && element.hasAttribute("data-inline")) element.hidden = true;
+}
 function draw(page: GitPage): void {
   const state = shown.get(page), element = box(page);
   if (!state || element.hidden) return;
@@ -55,12 +61,16 @@ async function askGithub(page: GitPage): Promise<void> {
   if (shown.get(page) === state) draw(page);
 }
 
+/** Over the page under what opened it; or, at a review, in the page's flow above it: the review card is the platform's and covers whatever lies over its place. */
 async function open(page: GitPage, by: HTMLElement): Promise<void> {
-  const element = box(page), frame = page.host.root.getBoundingClientRect(), at = by.getBoundingClientRect();
+  const element = box(page), inFlow = by.closest("[data-git-signing-place]");
+  (inFlow ?? page.host.root).append(element);
+  element.toggleAttribute("data-inline", inFlow !== null);
   element.hidden = false;
   element.innerHTML = `<p class="git-say" role="status">${uiText("git.signing.reading")}</p>`;
-  element.style.top = Math.max(8, at.bottom - frame.top + 4) + "px";
-  element.style.left = Math.max(8, Math.min(at.left - frame.left, frame.width - element.offsetWidth - 8)) + "px";
+  const frame = page.host.root.getBoundingClientRect(), at = by.getBoundingClientRect();
+  element.style.top = inFlow ? "" : Math.max(8, at.bottom - frame.top + 4) + "px";
+  element.style.left = inFlow ? "" : Math.max(8, Math.min(at.left - frame.left, frame.width - element.offsetWidth - 8)) + "px";
   try {
     shown.set(page, { view: await request<SigningView>(page, inFolder("/signing", page.workspace)), known: undefined });
     draw(page);
@@ -88,21 +98,24 @@ async function save(page: GitPage, change: { how?: string; public_key?: string; 
 async function askAgain(page: GitPage): Promise<void> {
   const { asked } = page;
   if (!asked) return;
-  const { withdrawn } = await request<{ withdrawn: boolean }>(page, "/operations/withdraw", "POST", { workspace_id: page.workspace, review_id: asked.reviewId });
+  const { withdrawn } = await request<{ withdrawn: boolean }>(page, "/operations/withdraw", "POST", { review_id: asked.reviewId });
   // Decided a moment before: that decision stands, and the page goes on from it.
   if (!withdrawn) { await refreshPrepared(page); return; }
   page.waiting = null; page.lastPrepared = null; page.asked = null;
   await prepare(page, asked.operation, asked.title);
+  // The new card says it: the choice made way for it (`paintResigning`), and the focus goes back to what opened it.
+  if (box(page).hasAttribute("data-inline")) page.q("[data-git-signing-change]").focus({ preventScroll: true });
   page.heard.textContent = uiText.text("git.signing.asked-again");
 }
 
 export function installSigning(page: GitPage): void {
-  const { lifetime, host, q } = page, element = box(page), more = host.root.querySelector<HTMLElement>(".git-more > summary")!;
-  const close = (focus = true) => { if (element.hidden) return; element.hidden = true; if (focus) more.focus({ preventScroll: true }); };
+  const { lifetime, host, q } = page, element = box(page), more = host.root.querySelector<HTMLElement>(".git-more > summary")!, change = q("[data-git-signing-change]");
+  const inline = () => element.hasAttribute("data-inline");
+  const close = (focus = true) => { if (element.hidden) return; element.hidden = true; if (focus) (inline() ? change : more).focus({ preventScroll: true }); };
   const ime = createImeGuard();
   ime.bind(element, lifetime.signal);
   lifetime.listen(q("[data-git-signing-open]"), "click", () => void open(page, more));
-  lifetime.listen(q("[data-git-signing-change]"), "click", event => void open(page, event.currentTarget as HTMLElement));
+  lifetime.listen(change, "click", () => { if (inline() && !element.hidden) close(); else void open(page, change); });
   lifetime.listen(element, "keydown", event => {
     const key = event as KeyboardEvent;
     if (ime.isActive(key)) return;
@@ -125,5 +138,5 @@ export function installSigning(page: GitPage): void {
     // Both or neither: half an identity waits for the other half.
     if (name && email) void save(page, { identity: { name, email } }); else if (!name && !email) void save(page, { identity: null });
   });
-  lifetime.listen(host.root, "pointerdown", event => { const target = event.target as Element; if (!element.hidden && !element.contains(target) && !target.closest("[data-git-signing-open], [data-git-signing-change]")) close(false); });
+  lifetime.listen(host.root, "pointerdown", event => { const target = event.target as Element; if (!element.hidden && !inline() && !element.contains(target) && !target.closest("[data-git-signing-open], [data-git-signing-change]")) close(false); });
 }

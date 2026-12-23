@@ -75,7 +75,7 @@ async function prepareIndexReview(platform: GitPlatform, input: GitIndexInput, b
 /** Commit, branch, push, PR, merge, pull, resolve and abort: prepared against the reviewed repository state, run only after approval. */
 async function prepareOperationReview(platform: GitPlatform, input: GitOperationInput, beforeWrite: () => Promise<void>) {
   const { client } = await platform.writableFolder(input.workspace_id);
-  const authorship = await gitSigning(platform).authorship(client, input.workspace_id);
+  const authorship = await gitSigning(platform).authorship(client, input.workspace_id, input.operation.action);
   const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation, authorship);
   await beforeWrite();
   const kind = prepared.document ? "git-index" : "git-operation";

@@ -8,7 +8,12 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
 import { createVcsInstall, createVcsReadClient, createVcsWriteClient, spawnVcsProcess, type VcsProcessRequest } from "@molis-ai/molis-work-app-local-host";
+import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsPreset } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { gitHomeHost } from "./fixtures/git-home-host.js";
+import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 
 const exec = promisify(execFile);
 const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_") && key !== "SSH_AUTH_SOCK"));
@@ -56,7 +61,7 @@ test("the agent's keys are listed by their public half, and what is missing is s
   assert.deepEqual(await f.reader().signingKeys(), { keys: [], missing: "no-agent" });
 });
 
-test("a commit carries the reviewed key's signature and identity, whatever the repository configures", async t => {
+test("S-53 S-git-plugin-command-scope ⑧ a commit carries the reviewed key's signature and identity, whatever the repository configures", async t => {
   const f = await setup(t);
   const identity = { name: "Molis Bot", email: "bot@example.test" };
   assert.equal((await f.commit([{ ssh_signature: f.held }, { identity }])).exit_code, 0);
@@ -73,7 +78,7 @@ test("a commit carries the reviewed key's signature and identity, whatever the r
   assert.equal(await f.ran(), false);
 });
 
-test("a key the agent does not hold, a preset out of place or one that is not plain is refused before anything runs", async t => {
+test("S-53 S-git-plugin-command-scope ⑧ a key the agent does not hold, a preset out of place or one that is not plain is refused before anything runs", async t => {
   const f = await setup(t), head = await f.git("rev-parse", "HEAD");
   await assert.rejects(f.commit([{ ssh_signature: f.other }]), { code: "vcs.signing_key_missing", text_key: "workbench.plugin-vcs.error.signing-key-missing" });
   for (const preset of [{ ssh_signature: f.held + " a comment" }, { ssh_signature: "/Users/x/.ssh/id_ed25519" }, { ssh_signature: "ssh-ed25519 AAAA\n[core]" }, { ssh_signature: f.held, program: "x" }, { identity: { name: "A <b>", email: "a@b.c" } }, { identity: { name: "A\nB", email: "a@b.c" } },
@@ -89,4 +94,52 @@ test("a key the agent does not hold, a preset out of place or one that is not pl
   const read = (key: string) => f.reader().run({ program: "git", args: ["config", "--get-all", key], directory: { workspace_id: "out" } });
   assert.equal((await read("user.email")).stdout.trim(), "configured@example.test");
   for (const key of ["credential.helper", "user.password", "gpg.ssh.program", "http.extraheader"]) await assert.rejects(read(key), { code: "vcs.config_refused" }, key);
+});
+
+test("a project's choice is what the review says and what the approved commit carries, and what waits can be taken back", { timeout: 90_000 }, async t => {
+  const agent = await setup(t), before = { ...process.env };
+  t.after(() => { for (const key of ["GIT_CONFIG_GLOBAL", "SSH_AUTH_SOCK"]) if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key]; });
+  await writeFile(path.join(agent.root, "gitconfig"), "[user]\n\tname = Lin Wan\n\temail = lin@example.test\n");
+  Object.assign(process.env, { GIT_CONFIG_GLOBAL: path.join(agent.root, "gitconfig"), SSH_AUTH_SOCK: path.join(agent.root, "agent") });
+  const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git")] }), reviews = f.agent.agentHost.reviews;
+  const caller: ActionCallContext = await f.host.localPersonContext(f.reference), git = bindActionClient(f.host.actionClient(f.reference), () => caller);
+  await startProjectPlugins(f.host, f.reference);
+  const configured = { name: "Lin Wan", email: "lin@example.test", signs_with: null };
+  assert.deepEqual(await git.invoke(gitActions.signingRead, {}), { how: "git", identity: null, key: null, configured, keys: [{ public_key: agent.held, name: "work laptop" }], missing: null });
+
+  const ask = async (operation_id: string) => {
+    await writeFile(path.join(f.repo, "README.md"), operation_id + "\n"); f.git("add", ".");
+    const read = await git.invoke(gitActions.inspect, { workspace_id: f.workspaceId, kind: "summary" });
+    assert.ok(read.outcome === "summary");
+    const { review_id } = await git.invoke(gitActions.prepareOperation, { workspace_id: f.workspaceId, operation_id, revision: read.revision, operation: { action: "commit", message: "work" } });
+    const document = reviews.get(review_id)!.document;
+    assert.ok(document.kind === "operation");
+    return { review_id, said: document.fields.slice(-2).map(field => field.value ?? (field.value_text && "key" in field.value_text ? field.value_text.key : null)) };
+  };
+  const approve = (review_id: string) => reviews.respond({ review_id, version: reviews.get(review_id)!.reference.version, decision: "approve", actor_id: "web-user" });
+  const first = await ask("operation-first");
+  assert.deepEqual(first.said, ["Lin Wan <lin@example.test>", "git.review.value.unsigned"], "as the person's Git is set up");
+
+  // Changed while the first waits: it cannot be edited, so it is taken back and asked again.
+  await assert.rejects(git.invoke(gitActions.signingSet, { how: "ssh", public_key: agent.other, identity: null }), { code: "git.invalid", text_key: "git.error.signing.key-missing" });
+  await assert.rejects(git.invoke(gitActions.signingSet, { how: "git", identity: { name: "Molis", email: "nowhere" } }), { code: "git.invalid", text_key: "git.error.signing.identity" });
+  const chosen = await git.invoke(gitActions.signingSet, { how: "ssh", public_key: agent.held, identity: { name: "Molis Bot", email: "bot@example.test" } });
+  assert.deepEqual([chosen.how, chosen.key, chosen.identity], ["ssh", { public_key: agent.held, name: "work laptop", held: true }, { name: "Molis Bot", email: "bot@example.test" }]);
+  assert.deepEqual(await git.invoke(gitActions.withdrawOperation, { review_id: first.review_id }), { withdrawn: true });
+  assert.equal(reviews.receipt(first.review_id)?.status, "cancelled");
+  assert.deepEqual(await git.invoke(gitActions.withdrawOperation, { review_id: first.review_id }), { withdrawn: false });
+  const second = await ask("operation-second");
+  assert.deepEqual(second.said, ["Molis Bot <bot@example.test>", "git.review.value.signed-ssh"]);
+  assert.equal((await approve(second.review_id)).effect_error, null);
+  assert.equal(f.git("log", "-1", "--format=%an <%ae>").trim(), "Molis Bot <bot@example.test>");
+  assert.match(f.git("cat-file", "commit", "HEAD"), /^gpgsig -----BEGIN SSH SIGNATURE-----/mu);
+  assert.deepEqual(await git.invoke(gitActions.withdrawOperation, { review_id: second.review_id }), { withdrawn: false }, "what was approved stands");
+
+  // What the review says of Git's own settings must still hold when it runs.
+  await git.invoke(gitActions.signingSet, { how: "git", identity: null });
+  const third = await ask("operation-third"), head = f.git("rev-parse", "HEAD");
+  f.git("config", "--local", "commit.gpgsign", "true");
+  const refused = await approve(third.review_id).then(receipt => receipt.effect_error, error => error);
+  assert.match(JSON.stringify(refused) + String(refused?.code), /git\.(?:changed|error\.signing\.changed)/u);
+  assert.equal(f.git("rev-parse", "HEAD"), head);
 });

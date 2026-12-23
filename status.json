@@ -1,6 +1,6 @@
 {
   "revision": "9ea8ba087f9484723b8e758de26dea72853f2ee2",
-  "generatedAt": "2026-12-23T09:40:33Z",
+  "generatedAt": "2026-12-23T09:43:16Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10089,6 +10089,10 @@
     {
       "number": 3798,
       "title": "115-9 · Git 的 PR 定样与方案（决定 116）"
+    },
+    {
+      "number": 3799,
+      "title": "助理更懂 Molis Work：知道自己在哪里工作，每轮带上这个空间有什么"
     }
   ]
 }

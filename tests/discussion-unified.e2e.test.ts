@@ -401,6 +401,8 @@ test("IM-06 IM-12 a refused topic keeps its words and says why, and a late answe
 
 test("IM-06 IM-12 an answer never takes the box, the caret or the project from someone who has gone on, and the bottom still says what its next message answers", { timeout: 90_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
+  // Tall enough for the box to stay beside a step: a low window gives its room to the step.
+  await page.viewport(1440, 900);
   const [asked] = kim.say(["Do we ship mobile too?", "And the poster?"]);
   await page.evaluate("molisWorkDiscussion.openInSide()");
   await returnToBottom(page);

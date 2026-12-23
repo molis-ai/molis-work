@@ -2,7 +2,7 @@ import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi, type ContextApi, type ContextHost, type InHand, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
 import { createBar, createBus, createLanding, tell, type Bar, type Bus, type Landing } from "./bus.js";
-import { isCarryStep, reportCarry, stepIn, type CarryDetail, type CarryStep } from "./carry-source.js";
+import { filesFromOutside, isCarryStep, reportCarry, stepIn, type CarryDetail, type CarryStep } from "./carry-source.js";
 import { createCarrying, loadCarry, type CarryClient, type CarryPorts, type Carrying } from "./carry-loader.js";
 import { createCards, createChoices, focusFor, listenToIntake, listenToNew, listenToStarters, type Cards, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
@@ -66,7 +66,8 @@ function listenToCarry(bus: Bus, bar: Bar, carrying: Carrying, known: KnownSurfa
 /** Files from another app: over this page, or over a plugin's, which says so and hands on what its own page has no use for. */
 function listenToFiles(ports: CarryPorts) {
   const bring = (dropped?: Parameters<CarryClient["files"]>[1]) => void loadCarry().then(client => client.files(ports, dropped)).catch(ports.failed);
-  window.addEventListener("dragover", event => { if (event.dataTransfer?.types.includes("Files")) bring(); }, true);
+  const outside = filesFromOutside();
+  window.addEventListener("dragover", event => { if (outside(event)) bring(); }, true);
   document.addEventListener("molis:files", event => bring((event as CustomEvent).detail ?? undefined));
 }
 

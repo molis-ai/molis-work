@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
 import { SURFACE_LANDING_AT_EVENT } from "@molis-ai/molis-work-contracts/services/contextual";
-import { filesOf, FOLDER, isCarryStep, type CarryStep } from "../apps/workbench/src/browser/contextual/carry-source.js";
+import { filesFromOutside, filesOf, FOLDER, isCarryStep, type CarryStep } from "../apps/workbench/src/browser/contextual/carry-source.js";
 import { createCarrying, type CarryPorts } from "../apps/workbench/src/browser/contextual/carry-loader.js";
 import { frameContext, type ContextDown, type ContextUp } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
 import type { FrameScope } from "../apps/workbench/src/browser/plugin-frame/types.js";
@@ -86,6 +86,24 @@ test("a frame says that files are over it, and hands on only files: anything els
   scope.visible = false;
   await receive({ type: "context-files", files: [file], x: 10, y: 20 });
   assert.deepEqual(heard, [null, { files: [file], x: 110, y: 70 }]);
+});
+
+test("a picture dragged within a page is the page's own, though the browser offers it as a file", t => {
+  const kept = globalThis.window, page = new EventTarget();
+  Object.assign(globalThis, { window: page });
+  t.after(() => { Object.assign(globalThis, { window: kept }); });
+  const outside = filesFromOutside(), over = { dataTransfer: { types: ["text/html", "Files"] } } as unknown as DragEvent;
+  assert.equal(outside(over), true);
+  page.dispatchEvent(new Event("dragstart"));
+  assert.equal(outside(over), false);
+  page.dispatchEvent(new Event("dragend"));
+  assert.deepEqual([outside(over), outside({ dataTransfer: { types: ["text/plain"] } } as unknown as DragEvent)], [true, false]);
+  page.dispatchEvent(new Event("dragstart"));
+  page.dispatchEvent(new Event("pointerdown"));
+  assert.equal(outside(over), true, "an end that never came does not keep files out");
+  page.addEventListener("dragstart", event => event.preventDefault());
+  page.dispatchEvent(new Event("dragstart", { cancelable: true }));
+  assert.equal(outside(over), true, "nor does a drag the page refused to begin");
 });
 
 test("a folder is handed on as one: an empty file of its own kind, in its place among the others", () => {

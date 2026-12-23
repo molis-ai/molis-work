@@ -1,5 +1,5 @@
 import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
-import { filesOf, isCarryStep, reportCarry, stepIn, type CarryStep } from "../contextual/carry-source.js";
+import { filesFromOutside, filesOf, isCarryStep, reportCarry, stepIn, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
@@ -404,18 +404,19 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
   });
   reportCarry(step => send({ type: "context-carry", step }), scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null);
   // Files from another app: a page that wants them takes them. Of the rest the workbench is told, a few times a second while they are over it.
+  const outside = filesFromOutside(scope.signal);
   let told = 0;
   scope.listen(window, "dragover", event => {
     const { dataTransfer, clientX: x, clientY: y } = event as DragEvent;
-    if (!dataTransfer?.types.includes("Files")) return;
-    if (!event.defaultPrevented) { event.preventDefault(); dataTransfer.dropEffect = "copy"; }
+    if (!outside(event as DragEvent)) return;
+    if (!event.defaultPrevented) { event.preventDefault(); dataTransfer!.dropEffect = "copy"; }
     if (event.timeStamp - told < 200) return;
     told = event.timeStamp;
     send({ type: "context-files", x, y });
   });
   scope.listen(window, "drop", event => {
     const { dataTransfer, clientX: x, clientY: y } = event as DragEvent, files = filesOf(dataTransfer);
-    if (event.defaultPrevented || !files.length) return;
+    if (event.defaultPrevented || !files.length || !outside(event as DragEvent)) return;
     event.preventDefault();
     send({ type: "context-files", files, x, y });
   });

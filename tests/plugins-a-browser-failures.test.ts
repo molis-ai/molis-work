@@ -19,19 +19,27 @@ type ListenerEntry = {
 
 class FakeClassList {
   private readonly items = new Set<string>();
-  constructor() {}
+  constructor(private readonly attrs: Map<string, string>) {}
+  // Work Brief uses the first class as part of a control's identity.
+  get 0() { return this.items.values().next().value; }
   setFrom(value: string) {
     this.items.clear();
     for (const part of value.split(/\s+/u)) if (part) this.items.add(part);
   }
   toString() { return [...this.items].join(" "); }
-  add(...names: string[]) { for (const name of names) if (name) this.items.add(name); }
-  remove(...names: string[]) { for (const name of names) this.items.delete(name); }
+  add(...names: string[]) {
+    for (const name of names) if (name) this.items.add(name);
+    this.attrs.set("class", this.toString());
+  }
+  remove(...names: string[]) {
+    for (const name of names) this.items.delete(name);
+    if (this.attrs.has("class")) this.attrs.set("class", this.toString());
+  }
   contains(name: string) { return this.items.has(name); }
   toggle(name: string, force?: boolean) {
     const on = force === undefined ? !this.items.has(name) : force;
-    if (on) this.items.add(name);
-    else this.items.delete(name);
+    if (on) this.add(name);
+    else this.remove(name);
     return on;
   }
 }
@@ -45,7 +53,53 @@ function toKebab(name: string): string {
   return name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
 }
 
-class FakeElement {
+type FakeChild = FakeElement | FakeText;
+
+class FakeText {
+  readonly nodeName = "#text";
+  parentNode: FakeParentNode | null = null;
+  get parentElement(): FakeElement | null { return this.parentNode instanceof FakeElement ? this.parentNode : null; }
+  constructor(public textContent: string) {}
+  isEqualNode(other: FakeChild | null) { return other instanceof FakeText && this.textContent === other.textContent; }
+  remove() { this.parentNode?.removeChild(this); }
+}
+
+// Each element or template fragment keeps text and elements in DOM order, even when nodes move between parents.
+class FakeParentNode {
+  readonly childNodes: FakeChild[] = [];
+  get children(): FakeElement[] { return this.childNodes.filter(node => node instanceof FakeElement); }
+  get textContent(): string { return this.childNodes.map(node => node.textContent).join(""); }
+  set textContent(value: string) {
+    this.replaceChildren();
+    if (value) this.append(value);
+  }
+  insertBefore(node: FakeChild, before: FakeChild | null) {
+    if (before && before.parentNode !== this) throw new DOMException("Not a child", "NotFoundError");
+    if (node instanceof FakeElement && node.contains(this)) throw new DOMException("Cycle", "HierarchyRequestError");
+    if (node === before) return node;
+    node.remove();
+    this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, node);
+    node.parentNode = this;
+    return node;
+  }
+  removeChild(node: FakeChild) {
+    if (node.parentNode !== this) throw new DOMException("Not a child", "NotFoundError");
+    this.childNodes.splice(this.childNodes.indexOf(node), 1);
+    node.parentNode = null;
+    return node;
+  }
+  append(...items: Array<FakeChild | string>) {
+    for (const item of items) this.insertBefore(typeof item === "string" ? new FakeText(item) : item, null);
+  }
+  appendChild(item: FakeChild) { return this.insertBefore(item, null); }
+  replaceChildren(...items: Array<FakeChild | string>) {
+    for (const node of this.childNodes) node.parentNode = null;
+    this.childNodes.length = 0;
+    this.append(...items);
+  }
+}
+
+class FakeElement extends FakeParentNode {
   /** A <dialog>'s two methods; only the fill page's element is asked for them. */
   open = false;
   showModal() { this.open = true; }
@@ -55,11 +109,12 @@ class FakeElement {
   readonly classList: FakeClassList;
   readonly dataset: Record<string, string>;
   readonly style: Record<string, string> = {};
-  readonly children: FakeElement[] = [];
-  readonly nodes: Array<FakeElement | string> = [];
+  readonly content?: FakeParentNode;
   readonly listeners: ListenerEntry[] = [];
-  parentElement: FakeElement | null = null;
-  disabled = false;
+  parentNode: FakeParentNode | null = null;
+  get parentElement(): FakeElement | null { return this.parentNode instanceof FakeElement ? this.parentNode : null; }
+  get disabled(): boolean { return this.hasAttribute("disabled"); }
+  set disabled(value: boolean) { if (value) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
   inert = false;
   scrollTop = 0;
   value = "";
@@ -67,13 +122,14 @@ class FakeElement {
   ariaBusy: string | null = null;
   onclick: ((event?: unknown) => unknown) | null = null;
   onsubmit: ((event: unknown) => unknown) | null = null;
-  private _text = "";
   private _ownerDoc: FakeDocument;
 
   constructor(tag: string, ownerDoc: FakeDocument) {
+    super();
     this.tagName = tag.toUpperCase();
+    if (this.tagName === "TEMPLATE") this.content = new FakeParentNode();
     this._ownerDoc = ownerDoc;
-    this.classList = new FakeClassList();
+    this.classList = new FakeClassList(this.attrs);
     this.dataset = new Proxy({} as Record<string, string>, {
       get: (_target, prop) => typeof prop === "string" ? this.attrs.get("data-" + toKebab(prop)) : undefined,
       set: (_target, prop, value) => {
@@ -101,30 +157,26 @@ class FakeElement {
     }
     return false;
   }
-  get className(): string { return this.classList.toString(); }
-  set className(value: string) { this.classList.setFrom(value); }
+  get className(): string { return this.attrs.get("class") ?? ""; }
+  set className(value: string) { this.setAttribute("class", value); }
   get hidden(): boolean { return this.attrs.has("hidden"); }
   set hidden(value: boolean) { if (value) this.attrs.set("hidden", ""); else this.attrs.delete("hidden"); }
   get firstElementChild(): FakeElement | null { return this.children[0] ?? null; }
-  get textContent(): string {
-    return this._text + this.nodes.map(n => typeof n === "string" ? n : n.textContent).join("");
-  }
-  set textContent(value: string) {
-    this.clearChildren();
-    this._text = String(value ?? "");
-  }
   get innerHTML(): string {
-    return this.nodes.map(n => typeof n === "string" ? n : `<${n.tagName.toLowerCase()}>${n.innerHTML}</${n.tagName.toLowerCase()}>`).join("");
+    return (this.content ?? this).childNodes.map(n => n instanceof FakeText ? n.textContent : `<${n.tagName.toLowerCase()}>${n.innerHTML}</${n.tagName.toLowerCase()}>`).join("");
   }
   set innerHTML(markup: string) {
-    this.clearChildren();
-    this._text = "";
-    parseHtmlInto(markup, this, this._ownerDoc);
+    const target = this.content ?? this;
+    target.replaceChildren();
+    parseHtmlInto(markup, target, this._ownerDoc);
   }
-  private clearChildren() {
-    for (const child of this.children) child.parentElement = null;
-    this.children.length = 0;
-    this.nodes.length = 0;
+  get attributes() { return Array.from(this.attrs, ([name, value]) => ({ name, value })); }
+  getAttributeNames() { return [...this.attrs.keys()]; }
+  hasAttribute(name: string) { return this.attrs.has(name.toLowerCase()); }
+  isEqualNode(other: FakeChild | null): boolean {
+    return other instanceof FakeElement && this.tagName === other.tagName
+      && this.attrs.size === other.attrs.size && this.attributes.every(({ name, value }) => other.attrs.get(name) === value)
+      && this.childNodes.length === other.childNodes.length && this.childNodes.every((node, i) => node.isEqualNode(other.childNodes[i]!));
   }
   setAttribute(name: string, value: string) {
     const key = name.toLowerCase();
@@ -133,60 +185,17 @@ class FakeElement {
     this.attrs.set(key, String(value));
   }
   getAttribute(name: string): string | null {
-    const key = name.toLowerCase();
-    if (key === "class") return this.className || null;
-    return this.attrs.has(key) ? this.attrs.get(key)! : null;
+    return this.attrs.get(name.toLowerCase()) ?? null;
   }
   removeAttribute(name: string) {
     const key = name.toLowerCase();
     if (key === "class") this.classList.setFrom("");
     this.attrs.delete(key);
   }
-  append(...items: Array<FakeElement | string>) {
-    for (const item of items) {
-      if (typeof item === "string") {
-        this.nodes.push(item);
-      } else {
-        if (item.parentElement) item.remove();
-        item.parentElement = this;
-        this.children.push(item);
-        this.nodes.push(item);
-      }
-    }
-  }
-  appendChild(item: FakeElement) { this.append(item); return item; }
-  /** What Work Brief's in-place repaint reads and moves. Text here is a string, not a node, so only elements are listed. */
-  get childNodes(): FakeElement[] { return this.children; }
-  get content(): FakeElement { return this; }
-  get attributes() { return this.getAttributeNames().map(name => ({ name, value: this.getAttribute(name) ?? "" })); }
-  getAttributeNames(): string[] { return [...this.attrs.keys()]; }
-  hasAttribute(name: string): boolean { return this.attrs.has(name.toLowerCase()); }
-  isEqualNode(other: FakeElement): boolean { return this === other; }
-  insertBefore(item: FakeElement, before: FakeElement | null) {
-    item.remove();
-    if (!before) { this.append(item); return item; }
-    item.parentElement = this;
-    this.children.splice(this.children.indexOf(before), 0, item);
-    this.nodes.splice(this.nodes.indexOf(before), 0, item);
-    return item;
-  }
-  replaceChildren(...items: Array<FakeElement | string>) {
-    this.clearChildren();
-    this._text = "";
-    this.append(...items);
-  }
-  remove() {
-    const parent = this.parentElement;
-    if (!parent) return;
-    const ci = parent.children.indexOf(this);
-    if (ci >= 0) parent.children.splice(ci, 1);
-    const ni = parent.nodes.indexOf(this);
-    if (ni >= 0) parent.nodes.splice(ni, 1);
-    this.parentElement = null;
-  }
+  remove() { this.parentNode?.removeChild(this); }
   contains(node: unknown): boolean {
     if (node === this) return true;
-    for (const child of this.children) if (child.contains(node)) return true;
+    for (const child of this.childNodes) if (child === node || (child instanceof FakeElement && child.contains(node))) return true;
     return false;
   }
   matches(selector: string): boolean {
@@ -297,20 +306,20 @@ function matchesSelectorChain(el: FakeElement, selector: string, boundary: FakeE
   return true;
 }
 
-function parseHtmlInto(html: string, root: FakeElement, doc: FakeDocument) {
-  const stack: FakeElement[] = [root];
+function parseHtmlInto(html: string, root: FakeParentNode, doc: FakeDocument) {
+  const stack: FakeElement[] = [];
   const tokenRe = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^<>]*?)?)(\/?)>|([^<]+)/gu;
   let match: RegExpExecArray | null;
   while ((match = tokenRe.exec(html)) !== null) {
     const [, closing, tag, attrText, selfClosing, text] = match;
-    const parent = stack[stack.length - 1]!;
+    const parent = stack.at(-1) ?? root;
     if (text !== undefined) {
       if (text) parent.append(text);
       continue;
     }
     const lower = tag!.toLowerCase();
     if (closing) {
-      for (let i = stack.length - 1; i >= 1; i -= 1) {
+      for (let i = stack.length - 1; i >= 0; i -= 1) {
         if (stack[i]!.tagName === lower.toUpperCase()) { stack.length = i; break; }
       }
       continue;
@@ -343,7 +352,7 @@ class FakeDocument {
     this.documentElement.append(this.body);
   }
   createElement(tag: string) { return new FakeElement(tag, this); }
-  createTextNode(text: string) { return text; }
+  createTextNode(text: string) { return new FakeText(text); }
   addEventListener(type: string, callback: (event: unknown) => void, options?: boolean | { capture?: boolean; signal?: AbortSignal }) {
     const capture = typeof options === "boolean" ? options : Boolean(options?.capture);
     const signal = typeof options === "object" ? options?.signal : undefined;
@@ -498,7 +507,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   const root = doc.createElement("div");
   doc.body.append(root);
   const scope = makeScope();
-  let reads = 0;
+  let reads = 0, refreshes = 0;
   const structuredReadError = Object.assign(new Error("Service unavailable"), {
     code: "actions.unavailable", status: 503, callId: "wb-call-12345678", recovery: "retry",
   });
@@ -525,6 +534,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
         return { brief: null, version: null, proposal: null, marks: [] };
       }
       if (capability_id === "work-brief.briefs.refresh") {
+        refreshes += 1;
         if (mode === "fail-refresh-unknown") throw outcomeUnknown;
       }
       throw new Error(`unexpected ${capability_id}`);
@@ -538,6 +548,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   assert.equal(showCalls.length, 1, "initial read failure renders through molisWorkRequest.show");
   assert.equal(showCalls[0]!.error, structuredReadError, "exact structured error object with callId/recovery is preserved");
   assert.equal(typeof showCalls[0]!.steps?.retry, "function", "retry step is passed to molisWorkRequest.show");
+  assert.ok(root.querySelector("[data-wb-failure]")?.contains(showCalls[0]!.target), "the read failure is on the page before retry");
 
   // Retry succeeds and clears the failure alert.
   mode = "ok-read";
@@ -554,6 +565,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   await flush();
 
   assert.equal(toastCalls.length, 1, "failed write routes through SDK createFailureToast -> molisWorkRequest.toast");
+  assert.ok(refreshBtn.isConnected && !refreshBtn.disabled, "the same refresh button is available again after the failure");
   assert.equal(toastCalls[0]!.error, outcomeUnknown);
   assert.equal((toastCalls[0]!.error as Error).message, "Outcome not confirmed", "ui_host.outcome_unknown message must not be clobbered with work-brief.error.no-answer");
   assert.equal((toastCalls[0]!.error as { recovery?: string }).recovery, "check_result");
@@ -563,6 +575,8 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   mode = "fail-read-unreachable";
   toastCalls[0]!.options!.steps!.check_result!();
   await flush();
+  assert.equal(reads, 3, "check_result reads the brief again");
+  assert.equal(refreshes, 1, "check_result must not repeat the write");
   assert.equal(showCalls.length, 2);
   assert.equal((showCalls[1]!.error as Error).message, "No response came back. Check your connection and try again.");
   scope.dispose();

@@ -1,5 +1,6 @@
 import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
 import { isCarryStep, reportCarry, stepIn, type CarryStep } from "../contextual/carry-source.js";
+import { playToEditor } from "./editor-playback.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 
@@ -357,7 +358,7 @@ export function frameContext(
 
 /** Surface events stay in the child; only their data and callbacks for a choice the shell actually offered cross the port. */
 export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement): void {
-  let returnFocus: HTMLElement | null = null;
+  let returnFocus: HTMLElement | null = null, inHand = false;
   let landing: Element | null = null, tools: Element | null = null;
   const send = (message: ContextUp) => port.postMessage(message);
   const rpc = createPortRpc<unknown>(port, scope, raw => {
@@ -379,6 +380,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
   scope.listen(document, "molis-work:item-unreadable", event => send({ type: "context-unreadable", itemId: (event as CustomEvent<{ itemId?: unknown }>).detail?.itemId }));
   scope.listen(document, "molis:surface-focus", event => {
     let value: unknown = (event as CustomEvent).detail;
+    inHand = Boolean(value);
     if (value && typeof value === "object" && !("screen" in value)) {
       const selection = getSelection();
       if (selection?.rangeCount && !selection.isCollapsed) value = { ...value, screen: { rect: selection.getRangeAt(0).getBoundingClientRect().toJSON() } };
@@ -393,7 +395,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     tools = event.target instanceof Element ? event.target : null;
     send({ type: "context-report", report: "tools", value: (event as CustomEvent).detail });
   });
-  reportCarry(step => send({ type: "context-carry", step }), scope.signal);
+  reportCarry(step => send({ type: "context-carry", step }), scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null);
   const invoke = (choice: string, operation: "prepare" | "run") => rpc(id => send({ type: "context-call", id, choice, operation }));
   scope.listen(port, "message", event => {
     const message = (event as MessageEvent<ContextDown>).data;
@@ -412,7 +414,7 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
       const answer: SurfaceLandingAt["answer"] = (value, refused) => {
         if (said || !point) return;
         said = true;
-        send({ type: "context-landing-answer", id, value, ...(refused ? { refused } : {}) });
+        send({ type: "context-landing-answer", id, value, ...(refused === undefined ? {} : { refused }) });
       };
       const under = (point && document.elementFromPoint(point.x, point.y)) || root;
       const asking = new CustomEvent<SurfaceLandingAt>(SURFACE_LANDING_AT_EVENT, { bubbles: true, cancelable: true, detail: { point, answer } });

@@ -24,7 +24,6 @@ function style() {
 .mw-carry b{display:block;overflow:hidden;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
 .mw-carry span{display:block;color:var(--muted);font-size:12px}
 .mw-carry[data-refused] span{color:var(--danger,var(--red))}
-.is-carrying-native iframe:not([data-carry-home],[data-carry-home] *){pointer-events:none!important}
 .is-carrying,.is-carrying *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
 .is-carrying .tab-drag-ghost{visibility:hidden}
 .mw-carry-ways{position:fixed;inset:auto;margin:0}`);
@@ -43,7 +42,7 @@ const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: Carry
   (await ports.candidates(focus, landing)).plan.candidates.filter(item => item.origin === "attach" && item.available);
 const focusOn = (element: Element | null) => { if (element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }); };
 
-function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, native = false) {
+function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   style();
   const chip = document.createElement("div"), name = document.createElement("b"), hint = document.createElement("span");
   chip.className = "mw-carry";
@@ -51,9 +50,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, nat
   name.textContent = (focus.selection_text ?? focus.targets.map(target => target.text).join(" ")).replace(/\s+/g, " ").trim() || focus.object.title || "";
   chip.append(name, hint);
   document.body.append(chip);
-  const carrying = native ? "is-carrying-native" : "is-carrying", life = new AbortController();
-  document.documentElement.classList.add(carrying);
-  chip.hidden = native;
+  document.documentElement.classList.add("is-carrying");
 
   let place: Place | null = null, answer: Answer | null = null, asked = 0, frame = 0, spoken = "";
   let dropped: ((answer: Answer | null) => void) | null = null;
@@ -86,15 +83,11 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, nat
     };
     // A whole object goes into a page as a reference, which no page takes yet: its title alone would pass for its words.
     if (focus.granularity === "object") { settle({ refused: globalThis.t.text("workbench.carry.nowhere") }); return; }
-    const pending = !ask(place.under, { x, y }, (landing, refused) => settle(landing ? { landing: { ...landing, aimed: true } } : { refused: refused || globalThis.t.text("workbench.carry.nowhere") }));
+    const pending = !ask(place.under, { x, y }, (landing, refused) => settle(landing ? { landing: { ...landing, aimed: true } } : { refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }));
     // Nobody took the question: this page has nowhere to put things.
     if (!pending && mine === asked && !answer) settle({ refused: globalThis.t.text("workbench.carry.nowhere") });
   };
-  /** Back over the editor it came from, which moves its own words. */
-  const home = (x: number, y: number) => native && !!from?.contains(document.elementFromPoint(x, y));
   const over = (x: number, y: number) => {
-    chip.hidden = home(x, y);
-    if (chip.hidden) { leave(); return; }
     chip.style.transform = `translate3d(${Math.max(6, Math.min(x + 12, innerWidth - chip.offsetWidth - 6))}px,${y + 14 + chip.offsetHeight > innerHeight - 6 ? y - chip.offsetHeight - 14 : y + 14}px,0)`;
     const next = placeAt(x, y);
     if (next?.element !== place?.element) {
@@ -106,17 +99,13 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, nat
     say();
   };
   const end = () => {
-    life.abort();
     cancelAnimationFrame(frame);
     leave();
     chip.remove();
-    from?.removeAttribute("data-carry-home");
-    document.documentElement.classList.remove(carrying);
+    document.documentElement.classList.remove("is-carrying");
   };
 
-  let let_go = false;
   const drop = async (x: number, y: number) => {
-    let_go = true;
     cancelAnimationFrame(frame);
     over(x, y);
     const at = place;
@@ -128,7 +117,12 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, nat
     }
     const last = answer ?? await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => resolve(null), 1000); });
     end();
-    if (!last || "refused" in last) { ports.refused(last?.refused ?? globalThis.t.text("workbench.carry.nowhere"), ""); return; }
+    if (!last || "refused" in last) {
+      // An empty reason: the page took it by itself.
+      const why = last?.refused ?? globalThis.t.text("workbench.carry.nowhere");
+      if (why) ports.refused(why, "");
+      return;
+    }
     try {
       const ways = await waysAt(focus, last.landing, ports);
       if (!ways.length) { ports.refused(globalThis.t.text("workbench.carry.nowhere"), ""); return; }
@@ -138,26 +132,14 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, nat
     } catch (reason) { ports.failed(reason); }
   };
 
-  const step = (at: CarryAt) => {
-    // The browser ends its own drag after the drop, which may still be waiting for the page's answer.
-    if (let_go) return;
-    if (at.phase === "cancel") { end(); return; }
-    if (at.phase === "drop") { void drop(at.x, at.y); return; }
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => over(at.x, at.y));
+  return {
+    step(at: CarryAt) {
+      if (at.phase === "cancel") { end(); return; }
+      if (at.phase === "drop") { void drop(at.x, at.y); return; }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => over(at.x, at.y));
+    },
   };
-  if (native) {
-    // Other pages would take the browser's drag as plain words: it stays with the workbench until it is back where it came from.
-    from?.setAttribute("data-carry-home", "");
-    for (const [type, phase] of [["dragover", "move"], ["drop", "drop"]] as const) window.addEventListener(type, event => {
-      const { clientX: x, clientY: y } = event;
-      if (home(x, y)) return;
-      event.preventDefault(); event.stopImmediatePropagation();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-      step({ phase, x, y });
-    }, { capture: true, signal: life.signal });
-  }
-  return { step };
 }
 
 /** What can be done with it where it was let go, or where it can go at all: a menu at the point. */

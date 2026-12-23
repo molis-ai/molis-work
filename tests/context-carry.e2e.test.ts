@@ -62,7 +62,7 @@ async function sideBySide(t: TestContext) {
   return { ...browser, left, right, goals, pages, id, frameAt, mouse, carry, chip, undo, box };
 }
 
-const clean = "!document.querySelector('.mw-carry, [data-dropping], [data-carry-home], html.is-carrying, html.is-carrying-native')";
+const clean = "!document.querySelector('.mw-carry, [data-dropping], html.is-carrying')";
 const taken = "[...document.querySelectorAll('[data-strip-key^=\"file:\"]')].length";
 const handy = "document.querySelector('.mw-ctx:not([hidden]) button[data-key]')";
 
@@ -125,35 +125,43 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   await right.waitFor(`document.querySelectorAll('.ProseMirror p')[1].textContent === ${JSON.stringify(part + "雨天改走西门。")}`);
 });
 
-test("words out of the document being edited go into the message box, and the document keeps them", { timeout: 180_000 }, async t => {
+test("words of the document being edited go into the message box as a copy, and inside the document they are moved by its editor", { timeout: 180_000 }, async t => {
   const b = await sideBySide(t);
   if (!b) return;
-  const { right, pages, command, sessionId, waitFor, frameAt, mouse, chip, undo, box } = b;
-  const words = await right.evaluate<{ x: number; y: number }>(`(() => {
-    const editor = document.querySelector('.ProseMirror'), range = document.createRange(), selection = getSelection();
-    editor.focus();
-    range.selectNodeContents(editor.querySelector('p')); selection.removeAllRanges(); selection.addRange(range);
-    const box = range.getBoundingClientRect();
-    return { x: box.left + 20, y: box.top + box.height / 2 };
-  })()`, undefined, "person");
-  await waitFor(handy);
-  const frame = await frameAt(pages), from = { x: frame.left + words.x, y: frame.top + words.y };
+  const { right, pages, waitFor, frameAt, mouse, carry, chip, undo, box } = b;
+  const text = () => right.evaluate<string[]>("[...document.querySelectorAll('.ProseMirror p')].map(p => p.textContent)");
+  /** Selects the first two characters of a paragraph, waits until the page has said so, and presses on them. */
+  const take = async (paragraph: number) => {
+    const at = await right.evaluate<{ x: number; y: number }>(`(() => {
+      const editor = document.querySelector('.ProseMirror'), selection = getSelection();
+      const words = document.createTreeWalker(editor.querySelectorAll('p')[${paragraph}], NodeFilter.SHOW_TEXT).nextNode();
+      editor.focus();
+      selection.setBaseAndExtent(words, 0, words, 2);
+      const box = selection.getRangeAt(0).getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    })()`, undefined, "person");
+    await waitFor(handy);
+    const frame = await frameAt(pages), from = { x: frame.left + at.x, y: frame.top + at.y };
+    await mouse("mousePressed", from.x, from.y);
+    return from;
+  };
 
-  // The browser carries an editor's words. DevTools hands over what is lifted, and is then told where it goes.
-  await command("Input.setInterceptDrags", { enabled: true }, sessionId);
-  const lifted = new Promise<unknown>(resolve => { const stop = b.on("Input.dragIntercepted", ({ data }) => { stop(); resolve(data); }); });
-  await mouse("mousePressed", from.x, from.y);
-  const [data] = await Promise.all([lifted, mouse("mouseMoved", from.x + 40, from.y + 10)]);
-  const drag = (type: string) => command("Input.dispatchDragEvent", { type, ...box, data }, sessionId);
-  await drag("dragEnter");
-  await waitFor("document.querySelector('.mw-carry')");
-  await drag("dragOver");
+  await carry(await take(1), box);
   await chip("放进输入框，先不发出");
-  await drag("drop");
-  await waitFor(`${taken} === 1 && ${clean}`);
   await mouse("mouseReleased", box.x, box.y);
-  assert.deepEqual(await right.evaluate("[...document.querySelectorAll('.ProseMirror p')].map(p => p.textContent)"), ["东门开放。", "雨天改走西门。"], "the document keeps its words");
+  await waitFor(`${taken} === 1 && ${clean}`);
+  assert.deepEqual(await text(), ["东门开放。", "雨天改走西门。"], "the document keeps its words");
   await undo();
+
+  // The editor shows where they would land and moves them itself: no preview, no second copy.
+  const end = await right.evaluate<{ x: number; y: number }>("(() => { const range = document.createRange(); range.selectNodeContents(document.querySelectorAll('.ProseMirror p')[1]); const box = range.getBoundingClientRect(); return { x: box.right - 1, y: box.top + box.height / 2 }; })()");
+  const frame = await frameAt(pages), to = { x: frame.left + end.x, y: frame.top + end.y };
+  await carry(await take(0), to);
+  await right.waitFor("document.querySelector('.pages-native-drop') && !document.querySelector('.pages-landing-aim')");
+  await mouse("mouseReleased", to.x, to.y);
+  await right.waitFor("document.querySelectorAll('.ProseMirror p')[1].textContent === '雨天改走西门。东门' && !document.querySelector('.pages-native-drop')");
+  assert.deepEqual(await text(), ["开放。", "雨天改走西门。东门"]);
+  await waitFor(`${clean} && !document.querySelector('.mw-carry-ways, .placement-toast')`);
 });
 
 test("a whole document goes into the message box by its tab, or by its tab's menu", { timeout: 180_000 }, async t => {

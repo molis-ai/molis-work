@@ -23,8 +23,7 @@ export interface CarryClient {
   places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, bar: Element, still: () => boolean, left: () => void): Promise<void>;
   /** Into the message box, unsent. */
   toAssistant(focus: SurfaceFocus, ports: CarryPorts): void;
-  /** `native`: the browser carries it, out of an editor that keeps moving its own words at `from`. */
-  begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, native?: boolean): { step(at: CarryAt): void };
+  begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts): { step(at: CarryAt): void };
 }
 declare global { var molisWorkCarry: CarryClient | undefined }
 
@@ -59,7 +58,7 @@ export function createCarrying(ports: CarryPorts) {
         if (waiting !== mine) return;
         waiting = null;
         if (!held || mine.last.phase === "cancel") return;
-        const run = client.begin(held, from, ports, at.phase === "start" && at.native);
+        const run = client.begin(held, from, ports);
         run.step(mine.last);
         current = over(mine.last) ? null : run;
       }, reason => { if (waiting === mine) { waiting = null; ports.failed(reason); } });

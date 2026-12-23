@@ -157,7 +157,7 @@ export const SURFACE_LANDING_AT_EVENT = "molis:landing-at";
 export interface SurfaceLandingAt {
   /** In the viewport of the document it is raised in. */
   readonly point: { readonly x: number; readonly y: number } | null;
-  /** `refused`: why nothing can be put there, in the person's language. */
+  /** `refused`: why nothing can be put there, in the person's language; empty when the page takes it by itself (an editor moving its own words). */
   answer(landing: SurfaceLanding | null, refused?: string): void;
 }
 

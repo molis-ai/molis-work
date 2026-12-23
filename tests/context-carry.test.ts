@@ -50,19 +50,21 @@ test("only the last question gets an answer, a refusal keeps its reason, and mov
   assert.deepEqual(first.heard, []);
   await receive({ type: "context-landing-answer", id: 2, value: null, refused: "still saving" });
   assert.deepEqual(second.heard, [[null, "still saving"]]);
+  const own = ask({ x: 195, y: 90 });
+  await receive({ type: "context-landing-answer", id: 3, value: null, refused: "" });
+  assert.deepEqual(own.heard, [[null, ""]], "an editor that moves its own words gives no reason, which is not the same as no answer");
   const third = ask({ x: 200, y: 90 }), left = ask(null);
   assert.equal(left.later, false);
-  assert.deepEqual(sent.at(-1), { type: "context-landing-at", id: 4, point: null });
-  await receive({ type: "context-landing-answer", id: 3, value: landing() });
+  assert.deepEqual(sent.at(-1), { type: "context-landing-at", id: 5, point: null });
   await receive({ type: "context-landing-answer", id: 4, value: landing() });
+  await receive({ type: "context-landing-answer", id: 5, value: landing() });
   assert.deepEqual([third.heard, left.heard], [[], []]);
 });
 
 test("a frame reports only where the pointer is: hidden frames and anything that is not a step are dropped", async t => {
   const { scope, root, receive } = openFrame(t), steps: CarryStep[] = [];
   root.addEventListener("molis:context-carry", event => { steps.push((event as CustomEvent<CarryStep>).detail); });
-  await receive({ type: "context-carry", step: { phase: "start", x: 10, y: 20, focus: "forged", item: { plugin: "forged", id: "x", title: "x" }, native: "forged" } as unknown as CarryStep });
-  await receive({ type: "context-carry", step: { phase: "start", x: 10, y: 20, native: true } });
+  await receive({ type: "context-carry", step: { phase: "start", x: 10, y: 20, focus: "forged", item: { plugin: "forged", id: "x", title: "x" } } as unknown as CarryStep });
   await receive({ type: "context-carry", step: { phase: "cancel" } });
   for (const bad of [{ phase: "start", x: "10", y: 20 }, { phase: "write", x: 1, y: 1 }, { phase: "move", x: Number.NaN, y: 1 }, null]) {
     assert.equal(isCarryStep(bad), false);
@@ -70,7 +72,7 @@ test("a frame reports only where the pointer is: hidden frames and anything that
   }
   scope.visible = false;
   await receive({ type: "context-carry", step: { phase: "start", x: 10, y: 20 } });
-  assert.deepEqual(steps, [{ phase: "start", x: 110, y: 70 }, { phase: "start", x: 110, y: 70, native: true }, { phase: "cancel" }]);
+  assert.deepEqual(steps, [{ phase: "start", x: 110, y: 70 }, { phase: "cancel" }]);
 });
 
 test("a drag that ends while its program is being fetched is let go where it ended, and one that was cancelled never shows", async t => {

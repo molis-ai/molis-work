@@ -1,6 +1,6 @@
 {
   "revision": "58f062f6bc004a0e051a6aa3d270f9c9526e7412",
-  "generatedAt": "2026-12-23T18:54:58Z",
+  "generatedAt": "2026-12-23T18:57:06Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10101,6 +10101,14 @@
     {
       "number": 3840,
       "title": "外部工具会话的驱动搬到 horizontal/sessions"
+    },
+    {
+      "number": 3841,
+      "title": "审批卡内容读不出来时，由审批队列统一拒绝批准"
+    },
+    {
+      "number": 3842,
+      "title": "132-4 复审 ② · 没发出去的在哪儿都看得到，两个窗口说法一致"
     }
   ]
 }

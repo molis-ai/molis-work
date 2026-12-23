@@ -100,8 +100,9 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
     },
 
     /**
-     * What a slot's rule is called and whether it can answer. A page may show its owner's slot to someone who cannot list the rules, so a
-     * rule of the library is read from there, and only one that serves this use is named; running it asks the caller's authority as always.
+     * What a slot's rule is called and whether it can answer. A page asks for the person with only what that page needs, so for a person a
+     * rule is read from their own library; an Agent, an outside client or a workflow is told only about one it may use itself (C-09). Only
+     * a rule that serves this use is named, and running it asks the caller's authority as always.
      */
     async describe(caller: ActionCallContext, declared: DeclaredJudgmentUse, rule: ActionReference): Promise<{ title: string; availability: ActionAvailability } | null> {
       const key = ruleFunctionKey(rule);
@@ -116,6 +117,7 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
         return stored && service.asAsked(stored);
       });
       if (!record) return { title: "", availability: judgmentMismatchUnavailable("actions.judgment_deleted", { code: "judgment_deleted" }) };
+      if (caller.audience !== "user" && !await actions.discoverOne(caller, rule)) return { title: "", availability: judgmentMismatchUnavailable("actions.binding_invalid", { code: "judgment_missing" }) };
       const action = ruleFunctionAction(record), directory = declared.use.option_source ? await actions.discover(caller) : [];
       const mismatch = isReadyToEvaluate(record) ? judgmentMismatch(declared, action, directory) : { code: "judgment_missing" } as const;
       if (mismatch) return { title: "", availability: judgmentMismatchUnavailable("actions.binding_invalid", mismatch) };

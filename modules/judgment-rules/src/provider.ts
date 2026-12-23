@@ -68,6 +68,8 @@ export function createJudgmentProvider(ports: {
         throw functionsErrors.provider_failed("Judgment request failed", { key: "common.error.upstream" });
       }
       signal?.throwIfAborted();
+      // The declaration withdrawn or changed while the model answered: the answer is to a question nobody asks any more.
+      declared?.assertCurrent?.();
       const result = readAnswer(answered.answers[record.function_key], record, answered.model);
       const check = declared?.assertCurrent;
       if (!check) return result;

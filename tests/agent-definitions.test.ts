@@ -245,7 +245,7 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
       body: JSON.stringify({ pane_id: "main", focus: selection() }) });
     return { status: response.status, body: await response.json() as { plan: { basis: string }; receipt: unknown } };
   };
-  const definitions = agentDefinitionsFor(home, builtinRegistrations);
+  let definitions = agentDefinitionsFor(home, builtinRegistrations);
 
   const first = await judge();
   assert.equal(first.status, 200);
@@ -267,6 +267,7 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
 
   assert.deepEqual(credentials, ["typesafe-fixture-key"]);
   await connectTypeSafe(home, undefined, "fixture-ui-key");
+  definitions = agentDefinitionsFor(home, builtinRegistrations);
   const revisedNext = "只看这段话。\n\n选一个。";
   const saved = definitions.prompts.save(NEXT_KEY, revisedNext, allowedEditor("web-user"));
   definitions.prompts.save(SURFACE_KEY, "要不要出面？", allowedEditor("web-user"));

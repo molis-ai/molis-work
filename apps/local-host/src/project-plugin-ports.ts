@@ -202,7 +202,13 @@ export async function prepareProjectActionDirectory(source: ProjectPluginHost, r
 
 // Directory lookups already run inside the project. Consult the currently installed release without reopening a runtime.
 function projectReaders(runtime: MolisWorkProjectRuntime): import("./action-words.js").ActionLocaleReaders {
-  return { get: id => currentInstalledPluginHost(runtime.store, runtime.project_id)?.releaseFor(id)?.packaged.localePacks };
+  const installed = () => currentInstalledPluginHost(runtime.store, runtime.project_id);
+  return { get: id => installed()?.releaseFor(id)?.packaged.localePacks,
+    // The running releases that ship a rule: whose words name it here.
+    get manifests() {
+      const host = installed();
+      return (host?.records() ?? []).flatMap(record => { const manifest = host!.releaseFor(record.plugin_id)?.packaged.manifest; return manifest?.judgment_uses?.length ? [manifest] : []; });
+    } };
 }
 
 /** Asked through the running project's own client: preparing its plugins again from inside one of them would wait on itself. */

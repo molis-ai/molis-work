@@ -168,7 +168,7 @@ test("Feed uses unknown judgments and rejects stale rule, item, provider and aut
     await race(() => stop(), "actions.binding_invalid");
     assert.equal((await actions.invoke(feedRuleActions.judgments, {})).uses.find(use => use.rule_id === rule.rule_id)!.available, false);
     await actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { name: "失效后仍能编辑", enabled: false } });
-    await assert.rejects(actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { enabled: true } }), { code: "actions.binding_invalid" });
+    await assert.rejects(actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { enabled: true } }), { code: "actions.judgment_incompatible" });
     assert.equal((await actions.invoke(feedRuleActions.list, {})).items.find(value => value.rule_id === rule.rule_id)!.enabled, false);
     assert.equal(calls, 6);
   } finally { await f.close(); }

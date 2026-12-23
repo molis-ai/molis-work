@@ -434,3 +434,66 @@ test("a list whose page names itself as the next one was not read to its end", a
   const s = world({ stuck: true }); s.people(who("1"), who("2"), who("3"));
   assert.deepEqual([main((await begin(s, flow({ all: true }))).run), s.added], [["held", ["failed", "queued", "queued"]], []]);
 });
+
+/** One thing after another put on the list, then what `after` says; `slow` holds back what is put there until it is let go. */
+const lines = (...after: object[]) => [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [add(ADD, item("name"))] }, ...after];
+
+test("a letter of the run and one thing done again do not wait for each other, whichever answers first", async () => {
+  let go: (() => void) | undefined;
+  const s = world({ send: () => new Promise<void>(done => { go = done; }) }); s.people(who("1"), who("2"));
+  const { run, id } = await begin(s, lines(letter("step-tell-1", { text: ["组长"] }), add(AFTER, { text: ["完"] }))), told = run.run.steps[2]!;
+  const sending = s.press({ id, step: told.step_id, version: told.send!.version, action: told.send!.action, input: told.send!.input });
+  await until(async () => !!go);
+  const redone = await s.answer(id, { step: EACH, item: "1", answer: "redo" });
+  assert.deepEqual([main(redone)[1], states(redone), s.added], [["done", "done", "running", "queued"], { 1: "done", 2: "done" }, ["人1", "人2", "人1"]], "the letter is still on its way, not cut off");
+  go!(); await sending; await s.settled();
+  assert.deepEqual([main(await s.now(id)), s.sent, s.added.slice(3)], [["done", ["done", "done", "done", "done"]], ["组长"], ["完"]]);
+});
+
+test("what is picked out right after a stop is done, though what was called before has not answered yet", async () => {
+  let go: (() => void) | undefined;
+  const s = world({ add: name => name === "人2" && !go ? new Promise<void>(done => { go = done; }) : undefined }); s.people(who("1"), who("2"));
+  const { workflow } = await s.call(w.create, { title: "", steps: lines() as never }), id = (await s.call(w.start, { id: workflow.workflow_id })).run.run_id;
+  await until(async () => !!go);
+  await s.call(w.stop, { id }); await s.call(w.answer, { id, step: EACH, item: "1", answer: "redo" } as never);
+  await until(async () => states(await s.now(id))[1] === "done");
+  go!(); await s.settled();
+  assert.deepEqual(states(await s.now(id)), { 1: "done", 2: "checking" });
+});
+
+test("the run's own letter goes out while one thing done again waits for the person in a conversation", async () => {
+  const s = world(), { works } = assistant(s); s.people(who("1"));
+  const steps = [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [{ step_id: WRITE, type: "ai", how: "work", instructions: "去问问", uses: [item("name")] }] }, letter("step-tell-1", { text: ["组长"] })];
+  const { workflow } = await s.call(w.create, { title: "", steps: steps as never }), id = (await s.call(w.start, { id: workflow.workflow_id })).run.run_id;
+  await until(async () => works.length === 1); works[0]!.state = "succeeded"; await s.settled();
+  const told = (await s.now(id)).run.steps[2]!;
+  await s.call(w.answer, { id, step: EACH, item: "1", answer: "redo" } as never);
+  await until(async () => works.length === 2);
+  works[1]!.state = "waiting"; await until(async () => states(await s.now(id))[1] === "waiting" || (works[1]!.state = "waiting") === undefined);
+  await s.press({ id, step: told.step_id, version: told.send!.version, action: told.send!.action, input: told.send!.input });
+  assert.deepEqual([s.sent, main(await s.now(id))], [["组长"], ["waiting", ["done", "waiting", "done"]]]);
+  works[1]!.state = "succeeded"; await s.settled();
+  assert.deepEqual(main(await s.now(id)), ["done", ["done", "done", "done"]]);
+});
+
+test("the person ends the run while one thing is done again: that one is done, and then the run is over as they said", async () => {
+  let hold = false, go: (() => void) | undefined;
+  const s = world({ add: () => hold ? new Promise<void>(done => { go = done; }) : undefined }); s.people(who("1"));
+  const shown = { step_id: "step-which", type: "judge", uses: [{ step: EACH, path: "done" }], test: { operator: "at_least", than: 9 }, otherwise: "show", paths: [{ path_id: "path-many1", when: ["yes"], steps: [add("step-many1", { text: ["很多"] })] }] };
+  const { run, id } = await begin(s, lines(shown, add(AFTER, { text: ["完"] })));
+  assert.deepEqual(main(run), ["waiting", ["done", "done", "waiting", "queued", "queued"]]);
+  hold = true; await s.call(w.answer, { id, step: EACH, item: "1", answer: "redo" } as never); await until(async () => !!go);
+  await s.call(w.answer, { id, step: "step-which", answer: "read" } as never);
+  go!(); await s.settled();
+  const over = await s.now(id);
+  assert.deepEqual([main(over), states(over), s.added], [["ended", ["done", "done", "done", "skipped", "skipped"]], { 1: "done" }, ["人1", "人1"]]);
+});
+
+test("stopped with only one thing left that is done again, the run is done all the same", async () => {
+  const s = world(); s.people(who("1"));
+  const steps = [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [{ step_id: "step-look-1", type: "review", uses: [item("name")] }] }, letter("step-tell-1", { text: ["组长"] })];
+  const { id } = await begin(s, steps), told = (await s.answer(id, { step: "step-look-1", item: "1", answer: "read" })).run.steps[2]!;
+  await s.answer(id, { step: EACH, item: "1", answer: "redo" });
+  await s.press({ id, step: told.step_id, version: told.send!.version, action: told.send!.action, input: told.send!.input }); await s.settled();
+  assert.deepEqual([main(await s.now(id))[0], main(await s.call(w.stop, { id }))], ["waiting", ["done", ["done", "done", "done"]]]);
+});

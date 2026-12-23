@@ -41,8 +41,8 @@ export interface ExecutionPorts extends WorkflowsStores {
   release(workId: string): Promise<unknown>;
   /** Reports what a step did to the work records; a report that is refused or lost never changes the step. */
   report(run: WorkflowRun, index: number, outcome: "succeeded" | "failed" | "refused"): Promise<void>;
-  /** Whether something of this thing is being sent on the person's own press just now: the run leaves it alone. */
-  sending?(runId: string, stepId: string, itemId: string): boolean;
+  /** Whether this step of the run, or something of this thing, is being sent on the person's own press just now: the run leaves it alone. */
+  sending?(runId: string, stepId: string, itemId?: string): boolean;
 }
 
 const OWN_WORDS = pluginTextOwner({ plugin_uuid: WORKFLOWS_PLUGIN_ID, ui: { locales: { text_prefix: "workflows" } } });
@@ -78,6 +78,8 @@ const mayHaveHappened = (error: unknown): boolean => {
   return code === "actions.outcome_unknown" || code === "actions.timeout" || recovery === "check_result";
 };
 
+/** The run, or one thing in it, as it is stored. */
+type Stored = (store: WorkflowsStore) => WorkflowRun;
 /** What a step did to its run. `go` on with the next one, or `stop` here. */
 type Moved = { readonly run: WorkflowRun; readonly go: boolean };
 
@@ -149,6 +151,12 @@ export function createExecutor(ports: ExecutionPorts) {
   /** One saved change of a run. A stop that came first is kept, and so is what was done meanwhile to a step this change leaves alone (one taken back). */
   const save = async (control: PluginExecutionControl, run: WorkflowRun, next: WorkflowRun, check?: () => void): Promise<WorkflowRun> => {
     const saved = await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); check?.(); return store.mergeRun(run, next); });
+    ports.moved(saved);
+    return saved;
+  };
+  /** One change worked out from what is stored at that very moment, for what only the one who carries the run on changes. */
+  const update = async (control: PluginExecutionControl, stored: Stored, change: (run: WorkflowRun) => WorkflowRun): Promise<WorkflowRun> => {
+    const saved = await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); const run = stored(store); return store.mergeRun(run, change(run)); });
     ports.moved(saved);
     return saved;
   };
@@ -330,20 +338,22 @@ export function createExecutor(ports: ExecutionPorts) {
   const each = async (control: PluginExecutionControl, reach: ActionReach, given: WorkflowRun, index: number, step: EachStep): Promise<Moved> => {
     let run = given;
     if (!run.steps[index]!.found || run.steps[index]!.asks !== undefined) { const begun = await gather(control, run, index, step); if (!begun.go) return begun; run = begun.run; }
-    const at = (id: string) => ports.read((store: WorkflowsStore) => runOf(store.run(run.run_id), step, store.item(run.run_id, step.step_id, id))), standings = () => ports.read((store: WorkflowsStore) => store.standings(run.run_id, step.step_id));
+    const { run_id } = run, standings = () => ports.read((store: WorkflowsStore) => store.standings(run_id, step.step_id));
+    // Only this changes the step, but the person may end the run, or have one more thing done again, at any moment.
+    const change = (next: (run: WorkflowRun) => WorkflowRun) => update(control, store => store.run(run_id), next);
     for (;;) {
       control.signal?.throwIfAborted();
-      const next = standings().find(item => (item.state === "queued" || item.state === "running") && !ports.sending?.(run.run_id, step.step_id, item.id));
+      const next = standings().find(item => (item.state === "queued" || item.state === "running") && !ports.sending?.(run_id, step.step_id, item.id));
       if (!next) break;
-      if (run.steps[index]!.state !== "running") run = await save(control, run, withStep(run, index, { state: "running" }, ["problem"]));
-      await follow(control, reach, () => at(next.id));
+      if (run.steps[index]!.state !== "running") run = await change(now => withStep(now, index, { state: "running" }, ["problem"]));
+      await follow(control, reach, store => runOf(store.run(run_id), step, store.item(run_id, step.step_id, next.id)));
     }
-    const ended = standings();
-    if (ended.some(item => !isSettled(item) && item.state !== "stopped")) return { run: await save(control, run, withStep(run, index, { state: "waiting" }, ["problem"])), go: false };
-    if (run.steps[index]!.back) return { run: await save(control, run, doneAgain(run, index, counts(ended))), go: false };
+    const ended = standings(), ended_at = now();
+    if (ended.some(item => !isSettled(item) && item.state !== "stopped")) return { run: await change(now => withStep(now, index, { state: "waiting" }, ["problem"])), go: false };
+    if (run.steps[index]!.back) return { run: await change(now => doneAgain(now, index, counts(ended))), go: false };
     // It was stopped before, and only what the person picked out went on: the rest is for the next run, and so is what comes after.
-    if (ended.some(item => item.state === "stopped")) return { run: await save(control, run, endsAs(run, "stopped", run.steps.map((one, place) => place === index ? { ...one, state: "skipped", ended_at: now() } : place > index && one.state === "queued" ? { ...one, state: "skipped" } : one))), go: false };
-    return { run: await save(control, run, finish(run, index, { output: counts(ended) })), go: true };
+    if (ended.some(item => item.state === "stopped")) return { run: await change(now => endsAs(now, "stopped", now.steps.map((one, place) => place === index ? { ...one, state: "skipped", ended_at } : place > index && one.state === "queued" ? { ...one, state: "skipped" } : one))), go: false };
+    return { run: await change(now => finish(now, index, { output: counts(ended) })), go: true };
   };
 
   const step = (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number): Promise<Moved> => {
@@ -355,35 +365,42 @@ export function createExecutor(ports: ExecutionPorts) {
   };
 
   /** Goes on from where a run, or one thing in it, stands. Returns with it waiting, over, or held with the reason on its step. */
-  async function follow(control: PluginExecutionControl, reach: ActionReach, load: () => WorkflowRun): Promise<WorkflowRun> {
+  async function follow(control: PluginExecutionControl, reach: ActionReach, stored: Stored): Promise<WorkflowRun> {
     for (;;) {
       control.signal?.throwIfAborted();
-      let run = load();
-      if (run.state !== "running") return run;
-      const index = stepToGoOn(run);
-      // A path with no steps on it, or a thing whose every step is behind it.
-      if (index < 0) return save(control, run, { ...run, state: "done" });
+      const found = ports.read(stored);
+      if (found.state !== "running") return found;
+      const index = goesTo(found), stands = found.steps[index];
+      if (!stands) {
+        // What the person sends just now is seen to by their press, which goes on from there.
+        if (openSteps(found).length) return found;
+        // A path with no steps on it, or a thing whose every step is behind it.
+        return update(control, stored, run => ({ ...run, state: "done" }));
+      }
       // Nothing carried it on any more, and it had called something that changes things: the person looks first.
-      if (run.steps[index]!.attempted_at) { await save(control, run, withStep(run, index, { state: "checking" })); continue; }
-      if (run.steps[index]!.state === "queued") run = await save(control, run, withStep(run, index, { state: "running", started_at: now() }));
+      if (stands.attempted_at) { await update(control, stored, run => withStep(run, index, { state: "checking" })); continue; }
+      const run = stands.state === "queued" ? await update(control, stored, run => withStep(run, index, { state: "running", started_at: now() })) : found;
       try {
         const moved = await step(control, reach, run, index);
         await ports.report(moved.run, index, moved.run.state === "ended" ? "refused" : "succeeded");
         if (!moved.go && moved.run.state !== "running") return moved.run;
       } catch (error) {
         if (control.signal?.aborted) throw error;
-        const stored = load();
-        if (stored.state !== "running") return stored;
-        const held = await save(control, stored, withStep(stored, index, { state: "failed", problem: problemOf(error) }, ["attempted_at"]));
-        await ports.report(held, index, "failed");
-        if (held.state !== "running") return held;
+        const failed = await update(control, stored, run => OPEN_RUN_STATES.includes(run.state) ? withStep(run, index, { state: "failed", problem: problemOf(error) }, ["attempted_at"]) : run);
+        await ports.report(failed, index, "failed");
+        if (failed.state !== "running") return failed;
       }
     }
   }
+  /** The step a run can go on at by itself. */
+  const goesTo = (run: WorkflowRun): number => stepToGoOn(run, stepId => !run.outer && !!ports.sending?.(run.run_id, stepId));
 
   /** Waits, unless something of this run is answered meanwhile. */
   const waits = new Map<string, () => void>();
-  const pauseFor = (runId: string, milliseconds: number, signal?: AbortSignal) => pause(milliseconds, signal, done => waits.set(runId, done)).finally(() => waits.delete(runId));
+  const pauseFor = (runId: string, milliseconds: number, signal?: AbortSignal) => {
+    let own: (() => void) | undefined;
+    return pause(milliseconds, signal, done => { own = done; waits.set(runId, done); }).finally(() => { if (waits.get(runId) === own) waits.delete(runId); });
+  };
 
   /** A step done for each thing that can go on though the run does not say so: one in it was answered, or it only waited for things that are all settled now. */
   const ready = (store: WorkflowsStore, runId: string): string | undefined => {
@@ -407,7 +424,7 @@ export function createExecutor(ports: ExecutionPorts) {
   const advance = async (control: PluginExecutionControl, runId: string): Promise<WorkflowRun> => {
     const reach = ports.reach(control);
     for (let wait = 1_000; ;) {
-      const run = await follow(control, reach, () => ports.read((store: WorkflowsStore) => store.run(runId)));
+      const run = await follow(control, reach, store => store.run(runId));
       if (ports.read((store: WorkflowsStore) => ready(store, runId))) {
         await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); const at = ready(store, runId), stored = store.run(runId); return at === undefined ? stored : store.saveRun(stored, goesOn(stored, at)); });
         wait = 1_000;
@@ -417,19 +434,21 @@ export function createExecutor(ports: ExecutionPorts) {
       if (!waiting.length) return run;
       await pauseFor(runId, wait, control.signal); wait = Math.min(wait * 2, 15_000);
       for (const { outer, steps } of waiting) {
-        const load = () => ports.read((store: WorkflowsStore) => { const now = store.run(runId); return outer ? runOf(now, outer.step, store.item(runId, outer.step.step_id, outer.item.id)) : now; });
+        const stored: Stored = store => { const now = store.run(runId); return outer ? runOf(now, outer.step, store.item(runId, outer.step.step_id, outer.item.id)) : now; };
         const { conversation } = steps[currentStep({ steps })]!;
         // What cannot be read here is asked for once more by its own step, which then says what is wrong with it.
         const state = await reach.invoke(assistantHandedActions.read, { work_id: conversation }).then(work => (work as AssistantHandedWork).state, () => undefined);
-        const place = load(), at = currentStep(place), stands = place.steps[at];
-        if (state !== "waiting" && stands?.state === "waiting" && stands.conversation === conversation) { await save(control, place, withStep(place, at, { state: "running" })); wait = 1_000; }
+        if (state === "waiting") continue;
+        // Unless they left it out here meanwhile.
+        await update(control, stored, place => { const at = currentStep(place), stands = place.steps[at]; return stands?.state === "waiting" && stands.conversation === conversation ? withStep(place, at, { state: "running" }) : place; });
+        wait = 1_000;
       }
     }
   };
 
   return { save, perform, finish, advance, answered: (runId: string) => waits.get(runId)?.(),
-    /** Whether something can go on by itself: answered after the last look `advance` took. */
-    more: (runId: string): boolean => ports.read((store: WorkflowsStore) => store.run(runId).state === "running" || ready(store, runId) !== undefined) };
+    /** Whether something can go on by itself: answered after the last look `advance` took, or while nothing carried the run on. */
+    more: (runId: string): boolean => ports.read((store: WorkflowsStore) => { const run = store.run(runId); return run.state === "running" && goesTo(run) >= 0 || ready(store, runId) !== undefined; }) };
 }
 export type Executor = ReturnType<typeof createExecutor>;
 

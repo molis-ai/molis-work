@@ -372,8 +372,11 @@ const answer = (page: WorkflowsPage, body: Record<string, unknown>) => act(page,
  * page then reads what came of it, or stops the run when they do not want it sent.
  */
 function openSend(page: WorkflowsPage): void {
-  const place = page.view.querySelector<HTMLElement>("[data-wf-send]");
+  const [place, ...later] = page.view.querySelectorAll<HTMLElement>("[data-wf-send]");
+  // The platform shows one at a time: any other says that it comes next.
+  for (const other of later) other.innerHTML = `<div class="wf-note">${t("workflows.page.send-next")}</div>`;
   if (!place || place === page.sending) return;
+  place.textContent = "";
   page.sending = place;
   void page.host.sendCard(place, { action: "workflows.runs.send", request_id: place.dataset.wfSend! }).then(({ status }) => {
     const id = page.ui.run?.run.run_id, { step, item } = place.dataset;

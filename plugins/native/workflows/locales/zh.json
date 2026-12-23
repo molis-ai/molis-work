@@ -166,6 +166,7 @@
     "workflows.page.past": "跑过的",
     "workflows.page.pick": "选择",
     "workflows.page.removed-step": "拿掉了这一步",
+    "workflows.page.send-next": "先处理上面那封，这封接着出现在这里。",
     "workflows.page.start": "开始",
     "workflows.page.step-menu": "第 {step} 步的更多操作",
     "workflows.page.stop": "停下",

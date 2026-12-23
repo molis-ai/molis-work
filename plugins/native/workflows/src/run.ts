@@ -107,8 +107,9 @@ export function openSteps(run: Pick<WorkflowRun, "steps">): number[] {
   const at = stoodAt(run) ? -1 : currentStep(run);
   return [...run.steps.flatMap((step, index) => step.back && !PASSED.includes(step.state) ? [index] : []), ...(at < 0 ? [] : [at])];
 }
-/** Of those, the one to go on with now. */
-export const stepToGoOn = (run: Pick<WorkflowRun, "steps">): number => openSteps(run).find(at => standsAs(run.steps[at]!) === "running") ?? -1;
+/** Of those, the one to go on with now, leaving alone what `aside` says is seen to elsewhere. */
+export const stepToGoOn = (run: Pick<WorkflowRun, "steps">, aside: (stepId: string) => boolean = () => false): number => openSteps(run).find(at => standsAs(run.steps[at]!) === "running" && !aside(run.steps[at]!.step_id)) ?? -1;
+
 export const resultsOf = (run: Pick<WorkflowRun, "steps" | "outer">): StepResults => id => run.steps.find(step => step.step_id === id)?.output
   ?? (run.outer && (id === run.outer.step.step_id ? { item: run.outer.item.value } : resultsOf(run.outer.run)(id)));
 /** All the steps of the workflow, for a run or for one thing in it. */
@@ -211,7 +212,8 @@ export function onPath(run: WorkflowRun, index: number, verdict: Verdict, at: st
  */
 export function stoppedRun(run: WorkflowRun, at: string): WorkflowRun {
   if (isOver(run.state)) return run;
-  return { ...run, state: stoodAt(run) ?? "stopped", steps: run.steps.map(({ back, ...step }): RunStep => back ? { ...step, state: "done" } : PASSED.includes(step.state) ? step
+  // Only the one thing was left to do: the run itself had come to its end.
+  return { ...run, state: stoodAt(run) ?? (currentStep(run) < 0 ? "done" : "stopped"), steps: run.steps.map(({ back, ...step }): RunStep => back ? { ...step, state: "done" } : PASSED.includes(step.state) ? step
     : step.attempted_at ? { ...step, state: "checking" } : { ...step, state: "skipped", ended_at: at }) };
 }
 
@@ -225,11 +227,13 @@ export function interruptedRun(run: WorkflowRun): WorkflowRun {
 
 
 const sameStep = (left: RunStep, right: RunStep) => JSON.stringify(left) === JSON.stringify(right);
-/** `next` over what is stored now, both computed from `previous`: each keeps the steps it changed. None when the run went another way, or both changed one step. */
+/** `next` over what is stored now, both computed from `previous`: each keeps the steps it changed. None when the run was over meanwhile, or both changed one step. */
 export function mergedRun(previous: WorkflowRun, next: WorkflowRun, stored: WorkflowRun): WorkflowRun | undefined {
-  if (stored.state !== previous.state) return undefined;
+  if (stored.state !== previous.state && (isOver(stored.state) || isOver(previous.state))) return undefined;
   const steps = next.steps.map((step, index) => { const was = previous.steps[index]!, now = stored.steps[index]!; return sameStep(now, was) ? step : sameStep(step, was) ? now : undefined; });
-  return steps.every(step => step !== undefined) ? { ...stored, state: isOver(next.state) ? next.state : stateFrom(steps), steps } : undefined;
+  if (!steps.every(step => step !== undefined)) return undefined;
+  // That it is done, or stands at something, is read from the steps as they are now; that it ended or was stopped is not.
+  return next.state === "ended" || next.state === "stopped" ? endsAs(stored, next.state, steps) : { ...stored, state: stateFrom(steps), steps };
 }
 
 /** The step a person's answer is for, refused when the run moved on meanwhile. */

@@ -143,10 +143,12 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   const keyOf = (runId: string, stepId?: string, itemId?: string) => [runId, stepId, itemId].filter(part => part !== undefined).join("\n");
   const executor = createExecutor({ ...ports, titleOf: stepTitle, sending: (...one) => active.has(keyOf(...one)) });
 
+  /** Whether the step the run itself stands at is on its way out on the person's own press. */
+  const beingSent = (run: WorkflowRun): boolean => run.steps.some(step => active.has(keyOf(run.run_id, step.step_id)));
   /** The run as it really stands: one that says it runs, with nothing carrying it on here, was interrupted. */
   const standing = (store: WorkflowsStore, runId: string): WorkflowRun => {
     const stored = store.run(runId);
-    return active.has(runId) || store.isImported(runId) ? stored : interruptedRun(stored);
+    return active.has(runId) || beingSent(stored) || store.isImported(runId) ? stored : interruptedRun(stored);
   };
   /** The step done for each thing that this step is, or stands in. */
   const eachOf = (stored: WorkflowRun, stepId: string): EachStep => {
@@ -364,8 +366,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       // The input is what the person read last, their own edits included; it is what goes out and what the run keeps.
       const agreed = { ...stored, steps: stored.steps.map((step, at) => at === index ? { ...step, send: { ...send, input: input.input } } : step) };
       // While it is on its way nobody is asked what became of it, and another window cannot send it again.
-      // One thing is sent while the others go on: only that thing is taken.
-      const key = keyOf(stored.run_id, stored.outer?.step.step_id, stored.outer?.item.id);
+      // The rest goes on meanwhile: only this step, or this one thing, is taken.
+      const key = keyOf(stored.run_id, stored.outer?.step.step_id ?? input.step, stored.outer?.item.id);
       if (active.has(key)) throw workflowsErrors.conflict("The run is under way", { key: "workflows.error.run-changed" });
       const sending = new AbortController(), control = controlOf(caller);
       active.set(key, sending);
@@ -376,16 +378,16 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       }
       // Whoever asks from here on finds the run over, standing, or already carried on below: never as cut off.
       finally { active.delete(key); ports.moved(stored); }
+      executor.answered(input.id);
       if (sent.outer) {
         const { step } = sent.outer;
-        executor.answered(input.id);
         // Stopped while this was on its way: it stays so (C-09).
         const on = await ports.write(store => { const run = store.run(input.id); return active.has(input.id) || !OPEN_RUN_STATES.includes(run.state) ? undefined : store.saveRun(run, goesOn(standing(store, input.id), step.step_id)); });
         if (on) await carryOn(on);
-        return view(ports.read(store => store.run(input.id)));
       }
-      if (sent.state === "running") await carryOn(sent);
-      return view(sent);
+      // What comes after this step goes on, and so does what was answered while it was on its way.
+      if (executor.more(input.id)) await carryOn(ports.read(store => store.run(input.id)));
+      return view(ports.read(store => store.run(input.id)));
     }),
     bind(workflowsActions.stop, async input => {
       const { working, stopped } = await ports.write(store => {
@@ -394,6 +396,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         return { working: OPEN_RUN_STATES.includes(before.state) ? places.filter(place => OPEN_RUN_STATES.includes(place.state)).flatMap(place => place.steps[currentStep(place)]?.conversation ?? []) : [], stopped: store.stopRun(input.id) };
       });
       for (const [key, going] of active) if (key === input.id || key.startsWith(input.id + "\n")) going.abort(new ActionError("actions.cancelled", "Workflow run stopped", { text_key: "workflows.error.run-cancelled" }));
+      // It writes nothing more, however long what it called takes to answer: what is picked out from here on is carried on anew.
+      active.delete(input.id);
       // The role doing a step stops with the run. Its conversation stays, and a stop that does not reach it leaves the run stopped all the same.
       for (const work of working) await ports.release(work).catch(() => undefined);
       return view(stopped);

@@ -255,7 +255,7 @@ export class WorkflowsStore {
     const stored = this.item(run.run_id, step.step_id, item.id), now = runOf(run, step, stored);
     const merged = stored.updated_at === previous.updated_at ? next : mergedRun(previous, next, now);
     if (!merged) throw workflowsErrors.conflict("Workflow run changed before save", { key: "workflows.error.run-changed" });
-    return runOf(run, step, this.saveItem(run, step, stored, { ...stored, state: merged.state, steps: merged.steps }));
+    return runOf(run, step, this.saveItem(run, step, stored, { ...stored, state: stored.state === "skipped" && merged.state === "stopped" ? "skipped" : merged.state, steps: merged.steps }));
   }
 
   /** Which things a step has met in any run: done, or still to be done. What it never met is not here. */

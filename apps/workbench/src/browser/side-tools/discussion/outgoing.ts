@@ -135,6 +135,7 @@ export function createOutgoing(state: DiscussionState) {
 export type OutgoingStore = ReturnType<typeof createOutgoing>;
 
 const SLOW_MS = 400,
+  ELSEWHERE_MS = 1_000,
   CONFIRMED_MS = 4_000;
 
 /** What the one who asked does with the answer. True means nothing more needs saying about it. */
@@ -406,10 +407,18 @@ export function createSender(
       view.paintNotices();
     },
   };
-  window.addEventListener("storage", ({ key }) => {
+  let heard: ReturnType<typeof setTimeout> | undefined;
+  window.addEventListener("storage", ({ key, newValue }) => {
     if (key && !key.includes(":sent:")) return;
-    if (state.waiting && !kinds().some((kind) => outgoing.get(keyOf(kind)))) stopWaiting();
-    view.paintNotices();
+    clearTimeout(heard);
+    // One that another window sends just now is mostly settled there in a moment, and then there is nothing to say here.
+    heard = setTimeout(
+      () => {
+        if (state.waiting && !kinds().some((kind) => outgoing.get(keyOf(kind)))) stopWaiting();
+        view.paintNotices();
+      },
+      newValue ? ELSEWHERE_MS : 0,
+    );
   });
   return { sendMessage, submit, takeBack, settle };
 }

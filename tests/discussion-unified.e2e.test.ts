@@ -3178,10 +3178,13 @@ test("IM-05 what is settled in one window is settled in the other, which neither
   await other.wait(`${railNotice}.textContent.includes('said after it') && !${railNotice}.textContent.includes('said once')`);
   await other.click(`${rail} [data-discussion-notices] button:last-child`);
   await page.wait(`${railNotice}.hidden`);
+  await page.evaluate(`globalThis.molisWorkRequest = imRequest; globalThis.lines = []; new MutationObserver(() => { const said = ${railNotice}.textContent; if (said) lines.push(said); }).observe(${railNotice}, { childList: true, subtree: true })`);
   await other.fill(railInput, "and from here");
   await other.click("[data-discussion-dock-send]");
   await other.wait(`document.querySelector('${side} > [data-message]:last-child')?.textContent.includes('and from here')`);
   assert.deepEqual(await other.evaluate("readMessages()"), ["said once", "said after it", "and from here"]);
+  await pause(page, 1_200);
+  assert.deepEqual(await page.evaluate("lines"), [], "what goes out over there without trouble is not mentioned here");
 });
 
 test("IM-06 IM-12 a message that did not go out after the person went to another topic is said there, and leads back to it, also after a restart", { timeout: 120_000 }, async t => {

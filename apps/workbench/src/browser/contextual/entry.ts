@@ -1,8 +1,8 @@
 import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import { createContextApi, type ContextApi, type ContextHost, type InHand, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
+import { createContextApi, visible, type ContextApi, type ContextHost, type InHand, type KnownSurface, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
 import { createBar, createBus, createLanding, tell, type Bar, type Bus, type Landing } from "./bus.js";
-import { filesFromOutside, isCarryStep, reportCarry, stepIn, type CarryDetail, type CarryStep } from "./carry-source.js";
+import { filesFromOutside, isCarryStep, reportCarry, stepIn, type CarriedItem, type CarryDetail, type CarryStep } from "./carry-source.js";
 import { createCarrying, loadCarry, type CarryClient, type CarryPorts, type Carrying } from "./carry-loader.js";
 import { createCards, createChoices, focusFor, listenToIntake, listenToNew, listenToStarters, type Cards, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
@@ -35,29 +35,42 @@ function listenToCarryKey(bus: Bus, bar: Bar, landing: Landing, ports: CarryPort
   });
 }
 
+/** What a tab or a row stands for: of a surface that opens several kinds, its owner is asked which this one is. Null for what is no object. */
+const objectOf = (route: ContextHost["route"], known: KnownSurfaces, { plugin, id, title }: CarriedItem) => known().then(async all => {
+  const found = all[plugin] ?? (await molisWorkRequest<{ object: KnownSurface | null }>(route("/api/contextual/object"), { body: { surface: plugin, id } })).object;
+  return found && focusFor({ plugin_id: found.plugin_id, object: { kind: found.kind, id, title } });
+});
+
 /** What is dragged is what its own document last said is in hand; a step from anywhere else is not this drag. */
-function listenToCarry(bus: Bus, bar: Bar, carrying: Carrying, known: KnownSurfaces, ports: CarryPorts) {
-  let aside = false;
+function listenToCarry(route: ContextHost["route"], bus: Bus, bar: Bar, carrying: Carrying, known: KnownSurfaces, ports: CarryPorts) {
+  let aside = false, watch = 0;
+  const go = (step: CarryStep) => {
+    if (step.phase === "drop" || step.phase === "cancel") clearInterval(watch);
+    carrying.step(step);
+    // Put back, it is in hand as before, and so is the bar beside it.
+    if (aside && step.phase !== "move") { aside = false; bar.stepBack(step.phase === "cancel"); }
+  };
+  /** A page that is put away, or taken down, while something is dragged from it says no more: the drag ends with it. */
+  const from = (source: EventTarget | null) => {
+    clearInterval(watch);
+    if (source instanceof Element) watch = window.setInterval(() => { if (!visible(source)) go({ phase: "cancel" }); }, 250);
+  };
   document.addEventListener("molis:context-carry", event => {
     const step = (event as CustomEvent<CarryDetail>).detail, current = bus.current();
     if ("item" in step && step.item) {
-      const { plugin, id, title } = step.item;
-      const object = known().then(all => all[plugin] ? focusFor({ plugin_id: all[plugin].plugin_id, object: { kind: all[plugin].kind, id, title } }) : null);
-      if (step.phase !== "put") carrying.start(object, null, step);
-      else void Promise.all([loadCarry(), object]).then(([client, focus]) => focus && client.places(focus, null, ports, document.querySelector(`.tab-item[data-item-id="${CSS.escape(id)}"]`) ?? document.body)).catch(ports.failed);
+      const object = objectOf(route, known, step.item), { id } = step.item;
+      if (step.phase !== "put") { from(event.target); carrying.start(object, null, step); }
+      else void Promise.all([loadCarry(), object]).then(([client, focus]) => focus ? client.places(focus, null, ports, document.querySelector(`.tab-item[data-item-id="${CSS.escape(id)}"]`) ?? document.body)
+        : ports.refused(globalThis.t.text("workbench.carry.no-object"), "")).catch(ports.failed);
       return;
     }
     if (step.phase === "put") return;
-    if (step.phase !== "start") {
-      carrying.step(step);
-      // Put back, it is in hand as before, and so is the bar beside it.
-      if (aside && step.phase !== "move") { aside = false; bar.stepBack(step.phase === "cancel"); }
-      return;
-    }
+    if (step.phase !== "start") { go(step); return; }
     if (!current || !(event.target instanceof Node) || !current.source.element?.contains(event.target)) return;
     const { screen, ...focus } = current.focus;
     aside = true;
     bar.stepAside();
+    from(current.source.element);
     carrying.start(focus, current.source.element, step);
   });
   reportCarry((step, from) => (from ?? document).dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: step })));
@@ -72,6 +85,7 @@ function listenToFiles(ports: CarryPorts) {
 }
 
 function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Choices) {
+  let dragging: HTMLIFrameElement | null = null;
   window.addEventListener("message", (event: MessageEvent<FromPane>) => {
     // S-30 uses the side panel's one check of both origin and actual sender.
     const frame = sideFrame(event), data = event.data;
@@ -87,13 +101,16 @@ function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Ch
         made: () => tell(frame, { type: "workbench-context-made", id }) } }));
       return;
     }
-    const current = bus.current();
-    if (current?.source.frame !== frame || data.context_id !== current.focus.context_id) return;
+    const current = bus.current(), stale = current?.source.frame !== frame || data.context_id !== current.focus.context_id;
     if (data.type === "workbench-context-carry") {
-      if (!isCarryStep(data.step)) return;
+      // It begins with what is in hand; how it goes on and ends is heard whatever is in hand by then.
+      if (!isCarryStep(data.step) || (data.step.phase === "start" ? stale : dragging !== frame)) return;
+      dragging = data.step.phase === "start" || data.step.phase === "move" ? frame : null;
       frame.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: stepIn(data.step, frame.getBoundingClientRect()) }));
+      return;
     }
-    else if (data.type === "workbench-context-action-unhandled" && data.detail) choices.unhandled(data.context_id, data.key, data.detail);
+    if (stale) return;
+    if (data.type === "workbench-context-action-unhandled" && data.detail) choices.unhandled(data.context_id, data.key, data.detail);
     else if (data.type === "workbench-context-action-choose") choices.chooseFrom(data.context_id, data.key);
     else if (data.type === "workbench-context-assistant") choices.bringToAssistant();
     else if (data.type === "workbench-context-dismiss") bus.dismiss();
@@ -124,7 +141,7 @@ export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolba
   listenToNew(api, cards, error);
   listenToStarters(host.records, api, bus, bar, choices, error);
   const ports = carryPorts(host.route, api, landing, cards, error);
-  listenToCarry(bus, bar, createCarrying(ports), known, ports);
+  listenToCarry(host.route, bus, bar, createCarrying(ports), known, ports);
   listenToCarryKey(bus, bar, landing, ports);
   listenToFiles(ports);
   listenToSideViews(sideFrame, bus, bar, choices);

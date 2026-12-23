@@ -1,5 +1,6 @@
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import { readBase64 } from "../browser-utils.js";
 import { newRequestId, type Destination } from "./api.js";
@@ -52,6 +53,16 @@ function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlac
   const text = globalThis.t.text, subject = { kind: focus.object.kind, id: focus.object.id };
   const post = <T>(path: string, body: object) => molisWorkRequest<T>(ports.route(path), { body });
   const changed = () => document.dispatchEvent(new CustomEvent("molis-work:work-item-holds-changed"));
+  /** Every open one, a page after another: one that is left out could not be chosen, and would be said to hold it already. */
+  const candidates = async () => {
+    const all: { readonly subject: { readonly id: string }; readonly current: boolean }[] = [];
+    for (let cursor: string | null | undefined; cursor !== null;) {
+      const page: Page<(typeof all)[number]> = await post("/api/mainline/holds/candidates", { subject, ...(cursor ? { cursor } : {}) });
+      all.push(...page.items);
+      cursor = page.next_cursor;
+    }
+    return all;
+  };
   const hold = async (id: string) => {
     const body = { subject, target: { kind: "work_item", id } };
     await post("/api/mainline/holds/bind", body);
@@ -60,7 +71,7 @@ function workItem(focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlac
     ports.said(text("workbench.mainline.put-in-toast"), () => void post("/api/mainline/holds/release", body).then(changed, ports.failed), "[data-assistant-island]");
   };
   return { id: "work-item", title: text("workbench.mainline.hold-dialog-title"), face: glyph("flag"), async put(at) {
-    const [{ items }, view] = await Promise.all([post<{ items: { subject: { id: string }; current: boolean }[] }>("/api/mainline/holds/candidates", { subject }), post<Mainline>("/api/mainline/items/view", {})]);
+    const [items, view] = await Promise.all([candidates(), post<Mainline>("/api/mainline/items/view", {})]);
     // One it is already in is not offered: putting it back out again would undo what the person did before.
     const open = items.filter(item => !item.current).map(item => item.subject.id);
     if (!open.length) { ports.refused(text(items.length ? "workbench.carry.already-in" : "workbench.mainline.empty-title"), ""); return; }

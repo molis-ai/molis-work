@@ -77,6 +77,24 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
   for (let turn = 0; turn < 50 && await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
   assert.equal(await held(), 0, "taken back out");
+
+  // More open items than one answer holds (50): each can still be chosen, down to the last.
+  await evaluate(`(async () => { for (let n = 1; n <= 51; n++) await molisWorkRequest('${api}/items/create', { body: { name: '第' + n + '件' } }); return true; })()`);
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await waitFor("document.querySelector('[data-carry-place=\"work-item\"]').hasAttribute('data-dropping')");
+  await mouse("mouseReleased", to.x, to.y);
+  await waitFor("document.querySelectorAll('.mw-carry-ways button').length === 52");
+  const last = await evaluate<{ inside: boolean; name: string }>(`(() => {
+    const menu = document.querySelector('.mw-carry-ways'), button = [...menu.querySelectorAll('button')].at(-1);
+    button.scrollIntoView({ block: 'nearest' });
+    const { top, bottom } = button.getBoundingClientRect(), name = button.textContent;
+    button.click();
+    return { inside: top >= 0 && bottom <= innerHeight, name };
+  })()`);
+  assert.equal(last.inside, true, "a long list scrolls inside the window");
+  for (let turn = 0; turn < 50 && !await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(await held(), 1, last.name);
 });
 
 test("files from another app go where the bar says, each for itself, and a page with no use for them asks where", { timeout: 180_000 }, async t => {

@@ -463,19 +463,38 @@ test("AUT-08 undo leaves on a skill that a scene adopted since still uses", { ti
   const caller = await fixture.host.localPersonContext(project.reference), user = bindActionClient(fixture.host.actionClient(project.reference), () => caller);
   const named = async () => (await user.invoke(skillCatalogActions.list, {})).skills.find(row => row.name === sample.on.label)!;
   assert.equal((await sample.run({ adopt: [sample.on.value], never: [], skill_state: "auto" })).status, "done");
-  const { pack, ref } = await named();
+  const { pack, ref, settings_revision: revision } = await named();
   // The scene finds the skill on and writes nothing, so the skill's own revision says nothing of it.
   const adopted = await adopt(user, scene({ method: { kind: "skill", skill: { pack: pack.plugin_id, skill_id: ref.skill_id }, state: "auto" }, inbox: plugin(builtinPluginUuid("inbox")) }), "shared-skill");
   assert.equal(states(adopted.applied.steps).method, "reused");
   const subject = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id };
-  assert.deepEqual([sceneUsesSkill(fixture.home, subject, ref), sceneUsesSkill(fixture.home, { ...subject, project_id: "another-project" }, ref)], [true, false]);
+  const uses = (where = subject, seen = revision) => sceneUsesSkill(fixture.home, where, { ...ref, revision: seen });
+  assert.deepEqual([uses(), uses({ ...subject, project_id: "another-project" }), uses(subject, revision + 1)], [true, false, false]);
   const undo = (await sample.read()).undoable?.find(row => row.state === "available");
   assert.ok(undo);
   const after = await fixture.web.post<AssistantWorkView>(sample.path + "/undo/" + undo.undo_id, {});
   assert.match(after.undoable?.find(row => row.undo_id === undo.undo_id)?.detail ?? "", /场景包|scene pack/u);
   assert.equal((await named()).state, "auto");
   await user.invoke(blueprintActions.revert, { adoption_id: adopted.applied.adoption_id, request_id: "let-go" });
-  assert.equal(sceneUsesSkill(fixture.home, subject, ref), false);
+  assert.equal(uses(), false);
+});
+
+test("AUT-08 undo turns off a skill the person had turned off since the scene, which the suggestion turned on again", { timeout: 60_000 }, async t => {
+  const fixture = await openTestHome(t), project = await fixture.createProject("Skill turned off after a scene");
+  await automationFitModel(t, fixture);
+  const sample = await adoptionSample(fixture, project);
+  const caller = await fixture.host.localPersonContext(project.reference), user = bindActionClient(fixture.host.actionClient(project.reference), () => caller);
+  const named = async () => (await user.invoke(skillCatalogActions.list, {})).skills.find(row => row.name === sample.on.label)!;
+  const { pack, ref } = await named();
+  const adopted = await adopt(user, scene({ method: { kind: "skill", skill: { pack: pack.plugin_id, skill_id: ref.skill_id }, state: "auto" }, inbox: plugin(builtinPluginUuid("inbox")) }), "scene-first");
+  assert.equal(states(adopted.applied.steps).method, "modified");
+  await user.invoke(skillCatalogActions.setState, { scope: "project", install_id: ref.install_id, skill_id: ref.skill_id, state: "off" });
+  assert.equal((await sample.run({ adopt: [sample.on.value], never: [], skill_state: "auto" })).status, "done");
+  assert.equal((await named()).state, "auto");
+  const undo = (await sample.read()).undoable?.find(row => row.state === "available");
+  assert.ok(undo);
+  await fixture.web.post(sample.path + "/undo/" + undo.undo_id, {});
+  assert.equal((await named()).state, "off");
 });
 
 /** One publisher for the sample pack: the Home's one install table holds one installation of a plugin id, shared by the projects that enable it (batch 109-3). */

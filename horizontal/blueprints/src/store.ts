@@ -321,12 +321,16 @@ export class AdoptionStore {
       .some(row => same(JSON.parse(String(row.plan_json)) as StepPlan, plan)));
   }
 
-  /** Whether a scene adopted here still uses this Skill as it is set in this space, whoever turned it on first. */
-  holdsSkill({ actor_id, project_id }: Scope, skill: { readonly install_id: string; readonly skill_id: string }): boolean {
+  /**
+   * Whether a scene adopted here still uses this Skill as `skill.revision` left it. A scene that used an earlier setting does not: the
+   * person changed the Skill after it.
+   */
+  holdsSkill({ actor_id, project_id }: Scope, skill: { readonly install_id: string; readonly skill_id: string; readonly revision: number }): boolean {
     return this.access(db => db.prepare(`SELECT 1 FROM adoption_steps s JOIN adoptions a USING (preview_id)
       WHERE a.actor_id=? AND a.project_id IS ? AND a.adoption_id IS NOT NULL AND json_extract(s.plan_json,'$.kind')='skill' AND json_extract(s.plan_json,'$.layer')='project'
-      AND json_extract(s.plan_json,'$.install_id')=? AND json_extract(s.plan_json,'$.skill_id')=? AND ${STILL_HELD} LIMIT 1`)
-      .get(actor_id, project_id, skill.install_id, skill.skill_id) !== undefined);
+      AND json_extract(s.plan_json,'$.install_id')=? AND json_extract(s.plan_json,'$.skill_id')=?
+      AND CAST(COALESCE(json_extract(s.apply_json,'$.receipt.revision'),json_extract(s.plan_json,'$.found_revision')) AS TEXT)=? AND ${STILL_HELD} LIMIT 1`)
+      .get(actor_id, project_id, skill.install_id, skill.skill_id, String(skill.revision)) !== undefined);
   }
 
   /** The packages whose scenes this space still holds something of. Outside every project there is no space to hold anything. */

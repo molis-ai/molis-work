@@ -133,8 +133,8 @@ const materialsOf = (run: WorkflowRun, uses: readonly StepValue[], titleOf: Exec
 
 /** What a request made for one step is known by to whoever answers it: the same again after a cut-off, another for each thing. */
 const requestOf = (run: WorkflowRun, stepId: string) => [run.run_id, ...(run.outer ? [run.outer.step.step_id, run.outer.item.id] : []), stepId].map(encodeURIComponent).join(":");
-/** Whether a step of this run is done for each thing in the list at this place of what `stepId` hands on. */
-const goesThrough = (run: WorkflowRun, stepId: string, list: string | undefined) => list !== undefined && run.definition.some(step => step.type === "each" && step.uses[0]?.step === stepId && step.uses[0].path === list);
+/** Where in what `stepId` hands on the list is that a step of this run goes through thing by thing. */
+const listGoneThrough = (run: WorkflowRun, stepId: string) => run.definition.find((step): step is EachStep => step.type === "each" && step.uses[0]?.step === stepId)?.uses[0]?.path;
 
 const pathFor = (step: JudgeStep, answer: string) => step.paths?.find(path => path.when.includes(answer))?.path_id;
 
@@ -195,8 +195,8 @@ export function createExecutor(ports: ExecutionPorts) {
     if (!asksPerson(view)) await reach.check(action, input);
     const marked = view.action.effect === "read" ? run : await save(control, run, withStep(run, index, { state: "running", attempted_at: now(), changed: true }, ["problem"]));
     let output: unknown, answered = false;
-    const by = view.action.effect === "read" && !run.outer && goesThrough(run, run.steps[index]!.step_id, view.action.result_items?.list) ? view.action.result_items : undefined;
-    try { const answer = await reach.invoke(action, input); answered = true; output = await (by ? wholeList(control, reach, view, input, answer, by.list) : followed(control, reach, view, answer)); }
+    const list = view.action.effect === "read" && !run.outer ? listGoneThrough(run, run.steps[index]!.step_id) : undefined, by = list !== undefined && view.action.result_items?.list === list ? view.action.result_items : undefined;
+    try { const answer = await reach.invoke(action, input); answered = true; output = await (list ? wholeList(control, reach, view, input, answer, list) : followed(control, reach, view, answer)); }
     catch (error) {
       if (control.signal?.aborted) throw error;
       // What was accepted, or may have been, is not started a second time by trying again: the person looks first.
@@ -319,7 +319,7 @@ export function createExecutor(ports: ExecutionPorts) {
     const ended = items();
     if (ended.some(item => !isSettled(item) && item.state !== "stopped")) return { run: await save(control, run, withStep(run, index, { state: "waiting" }, ["problem"])), go: false };
     // It was stopped before, and only what the person picked out went on: the rest is for the next run, and so is what comes after.
-    if (ended.some(item => item.state === "stopped")) return { run: await save(control, run, { ...run, state: "stopped", steps: run.steps.map((one, at) => at === index ? { ...one, state: "skipped", ended_at: now() } : one) }), go: false };
+    if (ended.some(item => item.state === "stopped")) return { run: await save(control, run, { ...run, state: "stopped", steps: run.steps.map((one, at) => at === index ? { ...one, state: "skipped", ended_at: now() } : at > index && one.state === "queued" ? { ...one, state: "skipped" } : one) }), go: false };
     const skipped = ended.filter(item => item.state === "skipped").length;
     return { run: await save(control, run, finish(run, index, { output: { done: ended.length - skipped, skipped } })), go: true };
   };

@@ -151,6 +151,16 @@ export function endedAt(run: WorkflowRun, index: number, verdict: Verdict, at: s
     : i > index ? { ...step, state: "skipped" } : step) };
 }
 
+/**
+ * The run after one thing in it was answered: it goes on at the step done for each. Stopped before, the steps below are to be done once more when
+ * all is settled; over already, they stay as they are.
+ */
+export function goesOn(run: WorkflowRun): WorkflowRun {
+  const index = laneSteps(run.definition).findIndex((step, at) => step.type === "each" && !!run.steps[at]!.found), stopped = run.state === "stopped";
+  if (index < 0) return run;
+  return { ...run, state: "running", steps: run.steps.map((step, at) => at === index ? { ...step, state: "running" } : stopped && at > index && step.state === "skipped" ? { step_id: step.step_id, state: "queued" } : step) };
+}
+
 /** There was nothing to do: what comes after a step done for each thing is not done either. */
 export const nothingToDo = (run: WorkflowRun, index: number, found: NonNullable<RunStep["found"]>, at: string): WorkflowRun => ({ ...run, state: "ended", steps: run.steps.map((step, i) => i === index
   ? { step_id: step.step_id, state: "done", ...(step.started_at ? { started_at: step.started_at } : {}), ended_at: at, found, output: { done: 0, skipped: 0 } } : i > index ? { ...step, state: "skipped" } : step) });

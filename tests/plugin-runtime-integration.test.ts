@@ -933,6 +933,7 @@ test("ensureStarted that finishes after revoke cannot register an active instanc
   assert.equal(await pending, undefined);
   assert.equal(supervisor.generation(pluginId), undefined);
   assert.equal(supervisor.enabledPluginIds().includes(pluginId), false);
+  assert.deepEqual(supervisor.enabledPluginIds(pluginId), [], "asked about the one plugin, the revoke is seen as well");
   const installId = supervisor.state(pluginId)?.install_id;
   assert.ok(installId);
   assert.notEqual(runtime.get(installId).state, "running");
@@ -940,6 +941,8 @@ test("ensureStarted that finishes after revoke cannot register an active instanc
   assert.equal(enabled.status, "running");
   assert.equal((await supervisor.ensureStarted(pluginId))?.active(), true);
   assert.equal(supervisor.enabledPluginIds().includes(pluginId), true);
+  assert.deepEqual(supervisor.enabledPluginIds(pluginId), [pluginId]);
+  assert.deepEqual(supervisor.enabledPluginIds("unknown"), []);
   assert.equal(starts, 3);
 });
 

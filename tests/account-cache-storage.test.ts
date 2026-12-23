@@ -2,6 +2,8 @@
 // assistant draft detection, SSE cursor partitioning, and IndexedDB upload partitioning/cleanup.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { composerDraftKey } from "@molis-ai/molis-work-design-system";
+import { keepFirstTask, readFirstTask } from "../apps/workbench/src/browser/first-task.js";
 import { installAccountCache, isAccountDraftKey, isAccountStorageOwned, ONBOARDING_UPLOADS_DB } from "../apps/workbench/src/browser/account-transition.js";
 
 function installFakeBrowserStorage(t: test.TestContext) {
@@ -123,6 +125,29 @@ test("ui-01 single draft/state table detects assistant composer drafts in hasDra
 
   await owner.clear();
   assert.equal(local.getItem("molis.assistant.current:proj-1"), null);
+});
+
+test("C-11 an unsent reply, the page's own or a framed plugin's, is asked about before the account leaves and is gone after it", async t => {
+  const { local, session } = installFakeBrowserStorage(t);
+  const place = { project: "proj-1", install: "platform", entry: "external-session", conversation: "codex:session-9" };
+  const reply = composerDraftKey(place), framed = "molis-plugin-page:home:install-2:proj-1:" + composerDraftKey({ ...place, install: "install-2", entry: "coding" });
+  const first = installAccountCache("acct-first");
+  for (const key of [reply, framed]) {
+    assert.equal(isAccountDraftKey(key), true, key);
+    local.setItem(key, JSON.stringify({ text: "please check the last step", at: 1 }));
+    assert.equal(await first.hasDrafts(), true, key);
+    local.removeItem(key);
+    assert.equal(await first.hasDrafts(), false, key);
+    local.setItem(key, JSON.stringify({ text: "please check the last step", at: 1 }));
+  }
+  keepFirstTask("proj-1", "write the report");
+  assert.equal(readFirstTask("proj-1"), "write the report");
+  assert.equal(isAccountDraftKey("molis-plugin-page:home:install-2:proj-1:view"), false, "what else a plugin keeps is its state");
+  await first.clear();
+  for (const area of [local, session]) assert.deepEqual(Object.keys(area).filter(key => /composer|first-task/u.test(key)), []);
+  installAccountCache("acct-second");
+  assert.equal(local.getItem(reply), null);
+  assert.equal(readFirstTask("proj-1"), null);
 });
 
 test("ui-02 C-11 installAccountCache partitions and clears SSE cursor keys and onboarding IndexedDB uploads on account leave", async t => {

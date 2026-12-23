@@ -1,7 +1,8 @@
 import { accountCachePrefix, pageSessionScope } from "../account-cache-key.js";
 import { accountCacheOwner, missingAccountCacheScope } from "../account-cache-key.js";
-import { declaredUnsaved } from "@molis-ai/molis-work-design-system/unsaved-inputs";
+import { composerDraftInner, declaredUnsaved } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { flushTypedDrafts } from "./browser-utils.js";
+import { FIRST_TASK_KEY, ONBOARDING_ADOPTING_PREFIX } from "./first-task.js";
 
 const PLUGIN_PAGE_PREFIX = "molis-plugin-page:";
 export const ONBOARDING_UPLOADS_DB = "molis-onboarding-uploads";
@@ -23,7 +24,7 @@ const scopedNameEntry = (kind: "draft" | "state", base: string): AccountStorageE
 const exactStateKeys = /* @__PURE__ */ new Set([
   "molis-work:return-trips", "molis-work:return-window", "molis-work:return-window-handoff",
   "molis-work-decision-receipt", "molis-work:search-scope", "molis-work:search-landing",
-  "molis-work:onboarding-intro", "molis-work:arrived", "molis-work:kit-package",
+  "molis-work:onboarding-intro", "molis-work:arrived", "molis-work:kit-package", FIRST_TASK_KEY,
 ]);
 
 /**
@@ -44,6 +45,8 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   prefixEntry("draft", "molis.assistant.talk-draft:"),
   prefixEntry("draft", "molis.assistant.unsent:"),
   scopedNameEntry("draft", "molis.jot-draft"),
+  // What is typed into any shared input and not sent yet, the page's own or a framed plugin's.
+  { kind: "draft", match: key => composerDraftInner(key) !== null },
   // Account state keys: partitioned and cleared on account leave (not unsaved user drafts).
   prefixEntry("state", "molis.assistant."),
   prefixEntry("state", "molis.discussion.place:"),
@@ -56,6 +59,7 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   prefixEntry("state", "molis.surface-unsettled:"),
   prefixEntry("state", "molis-work:plugin-retained:"),
   prefixEntry("state", "molis-work:brief:"),
+  prefixEntry("state", ONBOARDING_ADOPTING_PREFIX),
   prefixEntry("state", "molis-review-submission:"),
   // Shell SSE leader/follower cursor keys written by shell-event-stream.ts (ui-02, C-11).
   prefixEntry("state", '["molis-work-events",'),

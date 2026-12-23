@@ -60,7 +60,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   const row = placesRow([assistant, ...placesAtOnce(focus, ports, choose)], focus.granularity === "object" ? null : pluginPlaces(focus, ports), ports, choose);
   const placeAt = (x: number, y: number): Place | null => {
     const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]");
-    if (light) return { kind: "light", ...light };
+    // Let go in the panel it was dragged out of, it stays where it was.
+    if (light) return from && light.element.contains(from) ? null : { kind: "light", ...light };
     if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: assistant };
     const surface = hit?.closest<HTMLElement>("[data-work-surface]");
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;

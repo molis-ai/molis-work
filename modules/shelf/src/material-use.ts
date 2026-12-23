@@ -40,10 +40,9 @@ const ABOUT_THE_FILE: Readonly<Record<string, string>> = {
 
 /** Why this failure leaves one material out, or null when it is the run's and has to stop it (a cancel, a withdrawal, a missing copy). */
 export function unusableReason(error: unknown): ShelfUseReason | null {
-  const { code, text_key, text_args } = (error ?? {}) as { code?: unknown; text_key?: unknown; text_args?: ShelfUseReason["text_args"] };
-  if (isUseKey(text_key)) return { text_key, ...(text_args ? { text_args } : {}) };
-  const key = typeof code === "string" && Object.hasOwn(ABOUT_THE_FILE, code) ? ABOUT_THE_FILE[code] : undefined;
-  return key ? { text_key: key } : null;
+  const failure = (error ?? {}) as { code?: unknown; text_key?: unknown; text_args?: ShelfUseReason["text_args"] }, { code } = failure;
+  if (isUseKey(failure.text_key)) return { text_key: failure.text_key, ...(failure.text_args ? { text_args: failure.text_args } : {}) };
+  return typeof code === "string" && Object.hasOwn(ABOUT_THE_FILE, code) ? { text_key: ABOUT_THE_FILE[code]! } : null;
 }
 
 /** What to say of a material that was read, but not whole. */
@@ -69,9 +68,12 @@ export function assertEnoughUsed(lines: readonly StoredMaterialUse[], needed: nu
   throw shelfErrors.materials_unusable(`Only ${used} of the ${needed} materials this action needs can be used`, { key: "shelf.use.not-enough", args: { used, needed } });
 }
 
+/** A reason this version has no words for (a newer device wrote it) still says that something was missing. */
+const plainReason = (used: boolean) => used ? tryUiText("shelf.use.partial") ?? "Only part of it was read" : tryUiText("shelf.use.unreadable") ?? "Its content could not be read";
+
 /** The lines as a page, an Agent or an MCP client reads them, in that request's language. */
 export function wordedUse(lines: readonly StoredMaterialUse[]): ShelfMaterialUse[] {
-  return lines.map(({ reason, ...line }) => ({ ...line, reason: reason ? tryUiText(reason.text_key, reason.text_args) ?? tryUiText("shelf.use.unreadable") ?? null : null }));
+  return lines.map(({ reason, ...line }) => ({ ...line, reason: reason ? tryUiText(reason.text_key, reason.text_args) ?? plainReason(line.used) : null }));
 }
 
 /** From the catalog on disk or another device: the shape only, so one bad line refuses its row and not what a newer version says. */

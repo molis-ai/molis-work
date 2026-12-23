@@ -184,7 +184,7 @@ export const SHELF_STYLES = `
     font-size: 11px; color: var(--da-faint); font-variant-numeric: tabular-nums;
     transition: opacity var(--da-t) var(--da-ease);
   }
-  /* Why the result on show did without this material, or read only part of it. */
+  /* Why the result last opened did without this material, or read only part of it. */
   [data-shelf] .shelf-row .shelf-use-note {
     flex: 1 1 0; min-width: 64px; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--da-muted);
   }

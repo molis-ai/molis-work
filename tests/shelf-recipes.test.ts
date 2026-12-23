@@ -179,7 +179,7 @@ test("what concerns the run and not one file still stops it", async () => fixtur
 
 test("whoever started a run from the page is told which material it is on, then that the model has them", async () => fixture(async home => {
   const { client } = askedModel(), store = openTestShelfStore(home, materials, shelfAiPorts(client, materials));
-  const ids = [];
+  const ids: string[] = [];
   for (const name of ["one.md", "two.md", "three.md"]) ids.push((await store.admit({ filename: name, bytes: Buffer.from(name) })).item_id);
   const seen: unknown[] = [];
   const settled = Promise.withResolvers<void>();

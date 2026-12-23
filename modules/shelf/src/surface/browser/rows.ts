@@ -94,6 +94,7 @@ function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", ent
 
 export function paintLists(page: ShelfPage): void {
   const { directory, snapshot } = page;
+  if (page.selected?.group === "result") page.shownResult = page.selected.item_id;
   const clips = snapshot.clipboard || [];
   const shown = page.search?.value.trim() || page.clipExpanded || clips.length <= CLIP_PREVIEW ? clips : clips.slice(0, CLIP_PREVIEW);
   fill(page, "materials", snapshot.materials || [], (snapshot.materials || []).length);

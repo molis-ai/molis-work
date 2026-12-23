@@ -81,6 +81,8 @@ export interface ShelfPage {
   readonly reading: Reading;
   snapshot: Snapshot;
   selected: Item | null;
+  /** The result last opened on this page. */
+  shownResult: string | null;
   selection: Set<string>;
   pending: Pending | null;
   choices: Record<string, string>;
@@ -193,9 +195,9 @@ export const fileUrl = (page: ShelfPage, id: string): string => page.api + "/ite
 export const childUrl = (page: ShelfPage, itemId: string, relative: string): string => fileUrl(page, itemId) + "?child=" + encodeURIComponent(relative);
 export const childOf = (item: Item, relative: string): Child | undefined => (item.children || []).find((entry) => entry.relative === relative);
 
-/** What the result on show says of one material: the reason goes on that material's own row. */
+/** What the result last opened here says of one material, for that material's row: opening a result covers the list, so the rows speak once the person is back. */
 export const useOf = (page: ShelfPage, item: Item): ShelfMaterialUse | undefined =>
-  page.selected?.group === "result" ? page.selected.material_use?.find((line) => !line.inside && line.item_id === item.item_id) : undefined;
+  itemById(page, page.shownResult)?.material_use?.find((line) => !line.inside && line.item_id === item.item_id);
 /** Why it was left out, or why only part of it was read; nothing for a material used whole. */
 export const useNote = (line: ShelfMaterialUse): string => line.used ? line.reason ?? "" : uiText.text("shelf.use.left-out", { reason: line.reason ?? "" });
 

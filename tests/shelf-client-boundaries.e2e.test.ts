@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import { fileURLToPath } from "node:url";
 import { STYLES as BASE_STYLES } from "@molis-ai/molis-work-app-workbench";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -11,12 +12,15 @@ import { join } from "node:path";
 import test, { after, type TestContext } from "node:test";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ChromeHarness, locateTestChrome, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
-import { hashBytes, openShelfService } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, hashBytes, openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
-import { createShelfRouteHandlers, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
+import { createShelfRouteHandlers, shelfAiPorts, ShelfRouteJobRegistry, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
+import type { ShelfAiPorts, ShelfMaterialPorts } from "@molis-ai/molis-work-module-shelf/contract";
+import { extractMaterial } from "@molis-ai/molis-work-service-materials";
 import { SHELF_STYLES } from "@molis-ai/molis-work-module-shelf/surface";
 import { renderShelfWorkbench } from "@molis-ai/molis-work-module-shelf/surface";
-import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pagePack, pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles } from "./shelf-direct-actions.js";
 
 // Storage and HTTP handlers are real.
@@ -36,13 +40,20 @@ after(async () => {
   try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true }); }
 });
 
-async function openShelfBrowser(t: TestContext) {
+interface PageOptions { readonly ports?: { readonly materials: ShelfMaterialPorts; readonly ai?: ShelfAiPorts }; readonly empty?: boolean; readonly locale?: "zh" | "en" | "ja"; readonly native?: boolean }
+async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Shelf boundary E2E"); return null; }
   const home = await mkdtemp(join(tmpdir(), "shelf-client-boundaries-"));
-  const shelf = openShelfService(join(home, "plugin-files", "system.shelf"), openTestShelfFiles(home));
-  await shelf.admit({ filename: "目录材料.md", bytes: Buffer.from("# Shelf 专用测试页\n"), mime: "text/markdown" });
-  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.model_required", reason: "No usable test model", text_key: "common.error.model-required" }))) }));
+  const shelf = openShelfService(join(home, "plugin-files", "system.shelf"), openTestShelfFiles(home), options.ports?.materials, options.ports?.ai);
+  if (!options.empty) await shelf.admit({ filename: "目录材料.md", bytes: Buffer.from("# Shelf 专用测试页\n"), mime: "text/markdown" });
+  const unavailable = { available: false, code: "actions.model_required", reason: "No usable test model", text_key: "common.error.model-required" } as const;
+  // The Host pushes a refresh for each step of a run; here the test's page is told the same way.
+  const jobs = new ShelfRouteJobRegistry(() => { void refresh().catch(() => undefined); });
+  t.after(() => jobs.close());
+  let refresh: () => Promise<unknown> = async () => undefined;
+  const actions = directShelfActions(shelfStorePorts(() => shelf, () => options.ports?.ai ? { available: true } : unavailable));
+  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions, jobs, invokeBackground: (definition, input) => actions.invoke(definition, input) }));
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
   let delayNextFile: (() => Promise<void>) | undefined;
@@ -58,21 +69,23 @@ async function openShelfBrowser(t: TestContext) {
     delayNextFile = () => { entered.resolve(); return release.promise; };
     return { started: entered.promise, release: () => release.resolve() };
   };
-  const zh = pageText("zh", "shelf");
+  const locale = options.locale ?? "zh", text = pageText(locale, "shelf");
   const escape = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const snapshot = await shelf.snapshot();
   const html = `<!doctype html><html data-resolved-theme="light"><head><meta charset="utf-8"><style>
     ${BASE_STYLES}${MEDIA_ZOOM_STYLES}
     :root{--content-side:#f5f5f4;--content-paper:#fff;--content-ink:#242424;--content-muted:#777;--content-line:#ddd}
     ${SHELF_STYLES}</style></head><body data-desktop-surface="${SHELF_PLUGIN_ID}">
-    ${withPageText("zh", ["shelf"], () => renderShelfWorkbench({ ...snapshot, selected_id: null, primitives: { escape, text: zh } }))}
+    ${withPageText(locale, ["shelf"], () => renderShelfWorkbench({ ...snapshot, selected_id: null, primitives: { escape, text } }))}
     <script src="/fixture.js"></script></body></html>`;
+  // What the routes answer is worded for this page, as the Host words it for the request.
+  t.after(installTextForTest({ locale, packs: [pagePack("workbench", locale), pagePack("shelf", locale)] }));
   const script = `document.querySelector('[data-shelf=workbench]').hidden=false;
-    ${pageTextScript("zh", "shelf")}
+    ${pageTextScript(locale, "shelf")}
     ${UI_REQUEST_CLIENT_SCRIPT}
     ${COPY_FEEDBACK_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}
     window.mountShelf=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
-    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async(node,url)=>{node.src=url},translate:globalThis.t.text});bootShelf();`;
+    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async(node,url)=>{node.src=url},translate:globalThis.t.text${options.native ? ",nativeFiles:{}" : ""}});bootShelf();`;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url || "/", "http://localhost");
     requests.push(`${request.method} ${url.pathname}`);
@@ -120,7 +133,8 @@ async function openShelfBrowser(t: TestContext) {
   const waitFor = (expression: string) => evaluate(`new Promise((resolve,reject)=>{const end=Date.now()+12000;
     const check=()=>{if(${expression})resolve(true);else if(Date.now()>end)reject(new Error('Condition timed out: '+${JSON.stringify(expression)}));else setTimeout(check,25)};check()})`);
   await command("Page.navigate", { url: origin }, sessionId);
-  await waitFor("document.querySelector('[data-shelf-list=materials] [data-shelf-item]') && document.querySelector('[data-shelf-bar]')?.textContent.length > 0");
+  await waitFor(`document.querySelector('[data-shelf-list=materials] ${options.empty ? ".shelf-ways" : "[data-shelf-item]"}') && document.querySelector('[data-shelf-bar]')?.textContent.length > 0`);
+  refresh = () => evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile };
 }
 
@@ -412,4 +426,58 @@ test("VUX-19: a clip's copy is said on its button, a refused clipboard included,
   assert.deepEqual(await evaluate("window.copied"), ["复制到剪贴板的一段话 4471"]);
   await waitFor(`${row}.querySelector('[data-shelf-current]') && ${row}.querySelector('[data-shelf-row-action=copy]').dataset.copy === 'done'`);
   assert.equal(promoted(), before + 1, "a copy the clipboard took makes the clip current once");
+});
+
+test("a run says where it is, then which materials went in: the one left out says why on its own row", { timeout: 60_000 }, async t => {
+  const reading = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>();
+  let extracted = 0, answer: () => string = () => "# 要点\n\n东门进，18:30 开门。";
+  const materials: ShelfMaterialPorts = { extract: async (source, options) => { if (++extracted === 2) await reading.promise; return extractMaterial(source, options); } };
+  const ai = shelfAiPorts({
+    choices: () => [{ provider_id: "test", model_id: "m", label: "Test", vision: true, reasoning_effort: false }], availability: () => ({ available: true }),
+    complete: async () => { await writing.promise; return { text: answer(), validateResult: () => {} }; },
+  }, materials);
+  const page = await openShelfBrowser(t, { ports: { materials, ai }, empty: true }); if (!page) return;
+  const { shelf, evaluate, waitFor } = page;
+  for (const [filename, bytes] of [["说明.md", Buffer.from("Doors open at 18:30.")], ["通知.pdf", createExtractablePdf("East gate only.")], ["空白.pdf", createExtractablePdf(" ")]] as const) await shelf.admit({ filename, bytes });
+  // Admitting a PDF reads it once for its preview; the run's own count starts here.
+  extracted = 0;
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  const row = (name: string) => `[...document.querySelectorAll('[data-shelf-list=materials] [data-shelf-item]')].find(node => node.dataset.shelfName === '${name}')`;
+  await waitFor(row("空白.pdf"));
+  // ⌘-click adds to the choice; a plain click on one of them opens all of them.
+  for (const name of ["说明.md", "通知.pdf", "空白.pdf"]) await evaluate(`${row(name)}.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,metaKey:true}))`);
+  await evaluate(`${row("说明.md")}.click()`);
+  await waitFor("document.querySelector('[data-shelf-act=combine]:not(:disabled)')");
+  await evaluate("document.querySelector('[data-shelf-act=combine]').click()");
+  await evaluate("document.querySelector('[data-shelf-run]').click()");
+  const line = "document.querySelector('[data-shelf-run-line]').textContent";
+  await waitFor(`${line} === '在读第 2 份，共 3 份'`);
+  reading.resolve();
+  await waitFor(`${line}.includes('整合')`);
+  answer = () => { throw Object.assign(new Error("busy"), { code: "model.busy" }); };
+  writing.resolve();
+  await waitFor("document.querySelector('[data-shelf-stage]').classList.contains('can-retry')");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-shelf-kept]')).display"), "block", "it says the materials are still there");
+  answer = () => "# 要点\n\n东门进，18:30 开门。";
+  await evaluate("document.querySelector('[data-shelf-run]').click()");
+  await waitFor("document.querySelector('[data-shelf-use]')?.textContent.includes('用上 2 份，1 份没用上')");
+  assert.match(await evaluate<string>("document.querySelector('[data-shelf-use]').textContent"), /空白\.pdf 没用上：里面没有可读的文字/u);
+  // The result covers the list: back in the list, the row says it.
+  await evaluate("document.querySelector('[data-shelf-collapse]').click()");
+  await waitFor(`${row("空白.pdf")}?.querySelector('[data-shelf-use-note]')?.getClientRects().length > 0`);
+  assert.equal(await evaluate(`${row("空白.pdf")}.querySelector('[data-shelf-use-note]').textContent`), "没用上：里面没有可读的文字");
+  assert.equal(await evaluate(`Boolean(${row("说明.md")}.querySelector('[data-shelf-use-note]'))`), false);
+});
+
+test("with no model only what this machine does alone is offered, with a way to choose one; an empty shelf lists the ways in", { timeout: 60_000 }, async t => {
+  const page = await openShelfBrowser(t, { ports: { materials: { extract: extractMaterial } }, empty: true, native: true }); if (!page) return;
+  const { shelf, evaluate, waitFor } = page;
+  assert.equal(await evaluate("document.querySelectorAll('.shelf-ways dt').length"), 4);
+  assert.match(await evaluate<string>("document.querySelector('.shelf-ways').textContent"), /⌃⌥D/u);
+  const pdf = await shelf.admit({ filename: "通知.pdf", bytes: createExtractablePdf("East gate only.") });
+  await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-refresh',{detail:{item_ids:[${JSON.stringify(pdf.item_id)}]}}))`);
+  await waitFor("document.querySelector('[data-shelf-act=extract]')");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.shelf-bar-scroll [data-shelf-act]')].map(node => node.dataset.shelfAct)"), ["extract"]);
+  assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint]').hidden"), false);
+  assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint] a').getAttribute('href')"), "/settings/models");
 });

@@ -1,11 +1,11 @@
 {
   "revision": "14bdb05528bd72b92c9e114667fffa687a6e872d",
-  "generatedAt": "2026-12-23T06:31:48Z",
+  "generatedAt": "2026-12-23T06:37:40Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 2,
-    "ready": 6,
+    "active": 5,
+    "next": 3,
+    "ready": 5,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -14,10 +14,12 @@
     "active": [
       "118-3",
       "119-4",
+      "119-5",
       "124-3",
       "132-4"
     ],
     "next": [
+      "124-5",
       "124-8",
       "132-5"
     ],
@@ -26,7 +28,6 @@
       "115-9",
       "116-2",
       "118-4",
-      "119-5",
       "123-5"
     ],
     "design": [
@@ -6877,15 +6878,19 @@
       "batch": "119",
       "title": "置物架暂存、材料提取和输入框接入",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3781"
+      ],
+      "openPrs": [
+        "3781"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3781 lane/119-5-shelf",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8079,7 +8084,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 119-5",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

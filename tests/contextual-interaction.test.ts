@@ -182,6 +182,20 @@ test("DOM selection waits 120 + 350 ms, a late candidate response cannot replace
   assert.equal(page.requests.length, 2);
 });
 
+test("119-4: a press on words just selected says them first, so a drag begun at once carries them and leaves them in hand", async t => {
+  const page = selectionPage(t);
+  page.document.dispatchEvent(new Event("pointerdown"));
+  page.select("first");
+  await page.tick(200);
+  page.select("second");
+  await page.tick(20);
+  assert.equal(page.requests.length, 1);
+  page.document.dispatchEvent(new Event("pointerdown"));
+  assert.deepEqual(page.requests.map(request => request.body.focus.selection_text), ["first", "second"]);
+  await page.tick(200);
+  assert.equal(page.requests.length, 2, "and they are not read again while the drag goes on");
+});
+
 test("119-2: a creation entry only the row before held is not listed under 全部操作; a proposal waiting for its card is", async t => {
   const page = selectionPage(t);
   page.report("a");

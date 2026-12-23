@@ -259,6 +259,7 @@ export function listenToSelection() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seen: Element | null = null;
   function flush() {
+    timer = undefined;
     const next = readSelection();
     const root = next?.root ?? seen;
     seen = next?.root ?? null;
@@ -270,7 +271,9 @@ export function listenToSelection() {
     clearTimeout(timer);
     timer = setTimeout(flush, 120);
   });
-  const cancel = () => { clearTimeout(timer); seen = null; };
+  // A press may begin a drag of the words just selected: they are said before it, and while a drag is followed Chrome reads none.
+  document.addEventListener("pointerdown", () => { if (timer === undefined) return; clearTimeout(timer); flush(); }, true);
+  const cancel = () => { clearTimeout(timer); timer = undefined; seen = null; };
   window.addEventListener("pagehide", cancel);
   document.addEventListener("molis-work:place-changed", cancel);
 }

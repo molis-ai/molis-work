@@ -6,23 +6,19 @@ import { callerSees, captureActionRegistration } from "./action-execution-contex
 import { outsideDirectoryPass } from "./action-resolution.js";
 import { assertCurrentAuthority } from "./action-settlement.js";
 import { CapabilityRegistry, type ActionSelection, type ObserveActionRegistration } from "./capability-registry.js";
-import { sceneKey, SYSTEM_SCENE_REASON, type ActionServiceEffects, type ActionServiceState } from "./action-service-access.js";
+import { createActionServiceState, type ActionServiceEffects, type ActionServiceState, type RegisteredJudgmentUses } from "./action-service-access.js";
 import {
   discoverActionForProviderCheck, discoverActionForProviderCheckAsync, discoverDirectory, discoverDirectoryAsync,
   discoverOneAction, invokeAction, invokeActionSync, lookupOneActionAsync, prepareActionReview,
 } from "./action-service-execution.js";
 import { registerActionProvider } from "./action-service-registry.js";
-import { ActionSceneService, actionSceneMismatch, type ActionSceneHost } from "./action-service-scenes.js";
-
-export { SYSTEM_SCENE_REASON, actionSceneMismatch };
-export type { ActionSceneView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * Whether a `workflow`-audience call is a direct person-initiated plugin delegation (`actions:delegate`, `delegated_audience === "user"`,
- * proven person entry, no scene binding): the Host's `pluginPermits` port (`apps/local-host/src/permission-host.ts`) runs first
+ * proven person entry, no judgment call): the Host's `pluginPermits` port (`apps/local-host/src/permission-host.ts`) runs first
  * and enforces `setOffByPluginPage` through `UnifiedPermissionService.check()` under `plugin:<P>` (`C-08`), so an untrusted plugin iframe
  * cannot silently invoke `destructive` / `external_send` actions on page load, while a direct trusted person action (`action_as_grant`) passes.
- * All non-human or bare `workflow` callers (`workflow`, `mcp_client`, `assistant`, `scheduled_task`, `plugin`, `system`, scene bindings,
+ * All non-human or bare `workflow` callers (`workflow`, `mcp_client`, `assistant`, `scheduled_task`, `plugin`, `system`, judgment calls,
  * bare `audience: "workflow"` without `delegated_by`, or non-user `delegated_audience`) remain blocked here (`C-08`, `S-irreversible-callers`).
  */
 function humanInitiatedDelegatedCall(context: ActionCallContext): boolean {
@@ -30,7 +26,7 @@ function humanInitiatedDelegatedCall(context: ActionCallContext): boolean {
     && context.delegated_by !== undefined
     && context.delegated_audience === "user"
     && context.delegated_from_person === true
-    && context.scene_binding === undefined;
+    && context.judgment_use === undefined;
 }
 
 /**
@@ -57,26 +53,31 @@ function registrationReviewControl(state: ActionServiceState, context: ActionCal
 }
 
 /** One execution registry, shared by UI, workflows, SDK and protocol adapters. */
-export class ActionService extends ActionSceneService implements ActionClient, ActionRegistryPort {
-  protected readonly actionHost: ActionSceneHost = this;
+export class ActionService implements ActionClient, ActionRegistryPort {
+  readonly registry: CapabilityRegistry<ActionCallContext>;
+  private readonly state: ActionServiceState;
 
   constructor(registry = new CapabilityRegistry<ActionCallContext>(), effects: ActionServiceEffects = {}) {
-    super(registry, effects);
+    this.registry = registry;
+    this.state = createActionServiceState(registry, effects);
   }
 
   /**
-   * Scene identities the platform's own providers will register later, held as theirs from now (batch 113 W1-f (B)), as
-   * `CapabilityRegistry.reserve` holds their actions: a plugin registering one is refused. The Host reserves them before any provider
-   * registers, so a platform scene never finds a plugin's scene of its identity; if one is there, the platform's scene was not reserved
-   * and its registration is refused (nothing is withdrawn from a plugin, no path rewrites what a plugin already holds).
+   * The use ids the platform's own providers will declare, held as theirs from now, as `CapabilityRegistry.reserve` holds their actions: a
+   * plugin declaring one is refused (user decision 94). Plugins may declare the same id as each other, each its own.
    */
-  reserveScenes(identities: Iterable<{ readonly scene_id: string; readonly version: number }>): void {
-    for (const identity of identities) this.state.systemScenes.add(sceneKey(identity));
+  reserveJudgmentUses(useIds: Iterable<string>): void {
+    for (const useId of useIds) this.state.systemJudgmentUses.add(useId);
   }
 
-  /** Monotonic stamp covering capability registrations, scene registrations, and scene binding writes. */
+  /** The judgment uses declared in a project and the Home, with whose they are; the Home's own alone without a project. */
+  judgmentUses(projectId: string | null): RegisteredJudgmentUses[] {
+    return [...this.state.judgmentUses].filter(({ provider }) => !provider.project_id || provider.project_id === projectId);
+  }
+
+  /** Monotonic stamp covering capability registrations. */
   directoryGeneration(): number {
-    return this.registry.generation() + this.state.sceneGeneration;
+    return this.registry.generation();
   }
 
   registerProvider(registration: ActionProviderRegistration): () => void {

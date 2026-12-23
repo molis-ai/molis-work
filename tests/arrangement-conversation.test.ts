@@ -1,3 +1,4 @@
+import { roundMaterialText } from "./fixtures/round-parts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -46,11 +47,12 @@ test("118-2 a folder and one sentence become a project the person adopted: read 
   assert.equal(said.pick, undefined, "their own words take the place of the scene picked before");
   const proposed = await h.until(id, journey => !!journey.arrangement?.proposal);
   const { proposal } = proposed.arrangement!;
-  assert.deepEqual([proposal!.title, proposal!.unknown_plugins], ["河岸放映会", []]);
+  assert.deepEqual([proposal!.title, proposal!.plugins, proposal!.unknown_plugins], ["河岸放映会", [pages, todo], []]);
   for (let tries = 0; tries < 200 && h.model.bodies.length < 4; tries++) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(h.model.bodies.length, 4, "three calls and one reply, with nothing summarized beforehand");
   const [first, , third] = h.model.bodies as [string, string, string];
   assert.ok(first.includes(JSON.stringify(wish.trim()).slice(1, -1)), "the person's sentence reaches the model as written");
+  assert.equal(roundMaterialText(first, "space"), undefined, "it runs in the personal space, whose plugins are not the ones being arranged");
   const offered = (JSON.parse(first) as { tools: { function: { name: string } }[] }).tools.map(tool => tool.function.name);
   assert.ok(offered.includes("ask-user") && offered.includes("change-reversible"), offered.join(", "));
   for (const other of ["dispatch-subagent", "delegate-work", "remember", "write", "board-plan"]) assert.ok(!offered.includes(other), `${other} is not for arranging`);

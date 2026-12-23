@@ -82,7 +82,7 @@ function permissionTable(): { readonly exact: Readonly<Record<string, Permission
       "attention:write": entry("bell", "plain", "workbench.permission-words.add-attention-items"),
       "context-ledger:write": entry("book", "plain", "workbench.permission-words.record-context-notes"),
       "memory:read": entry("book", "blue", "workbench.permission-words.read-saved-memories"),
-      "scenes:use": entry("sparkles", "plain", "workbench.permission-words.use-judgment-scenes"),
+      "judgments:use": entry("sparkles", "plain", "workbench.permission-words.use-judgment-rules"),
       "projects:exist": entry("folder", "plain", "workbench.permission-words.see-project-info"),
     },
     kinds: {

@@ -7,7 +7,7 @@ import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-w
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { admitInput } from "./action-schema.js";
 import type { StoredMaterialUse } from "./material-use.js";
-export type { ShelfAdmitActionInput, ShelfRunJobInput } from "./action-schema.js";
+export type { ShelfAdmitActionInput, ShelfRunJobInput, ShelfTryRecipeInput } from "./action-schema.js";
 
 export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
 
@@ -28,6 +28,8 @@ export interface ShelfMaterialPorts {
   /** No page is returned when a direct capture should keep only the link. */
   readWebsite?(...args: Parameters<MaterialWebsiteReader>): Promise<Awaited<ReturnType<MaterialWebsiteReader>> | undefined>;
   extract?: MaterialExtractor; imageTextAvailable?(): boolean;
+  /** Whether `extract` reads a file of this name. */
+  reads?(file_name: string): boolean;
   claimOriginal?(item_id: string): Promise<void>;
   readOriginal?(item_id: string, request?: { signal?: AbortSignal }): Promise<{ bytes: Uint8Array }>;
   releaseOriginal?(item_id: string): Promise<void>;
@@ -43,7 +45,9 @@ export type ShelfAiStatus = ({ readonly available: true; readonly reason: null }
 export interface ShelfAiPorts {
   status(selection?: ShelfModelSelection | null): ShelfAiStatus;
   generate(input: {
-    recipe: Exclude<ShelfRecipeId, "extract_text">; option_id: string | null; shortcut_prompt?: string;
+    recipe: Exclude<ShelfRecipeId, "extract_text">; option_id: string | null;
+    /** The person's own words for this run, and the built-in action they stand in for, if any. */
+    shortcut?: Pick<ShelfShortcutAction, "prompt" | "replaces">;
     selection: ShelfModelSelection; files: PluginOwnerFilesReader;
     sources: readonly { item_id: string; relative_path: string; name: string; kind: ShelfItemKind; mime: string }[];
     /** Fewer usable materials than this and the model is not asked. */
@@ -124,6 +128,8 @@ export type ShelfRecipeId =
   | "combine"
   /** A user's own action: one sentence, run on the copy. */
   | "shortcut";
+/** The built-in actions that follow a method, which the person may put their own words in place of. */
+export type ShelfMethodRecipe = Exclude<ShelfRecipeId, "extract_text" | "shortcut">;
 
 /** A result row is `failed` when the run broke; it may then carry no file at all. */
 export type ShelfItemStatus = "done" | "failed";
@@ -152,6 +158,13 @@ export interface ShelfMaterialUse {
   /** Why it was left out, or why only part of it was read. */
   readonly reason: string | null;
 }
+
+/** Whether something can read an item, or what stands in the way. */
+export type ShelfReadable = "yes" | "sensitive" | "reference_only" | "no_ocr" | "format";
+/** Who can read an item: this device on its own, and a model through a request. */
+export interface ShelfItemReadable { readonly device: ShelfReadable; readonly model: ShelfReadable }
+/** An item on a snapshot, marked with who can read it now. Never stored: the readers are this device's. */
+export interface ShelfSnapshotItem extends ShelfItemRecord { readonly readable: ShelfItemReadable }
 
 export interface ShelfItemRecord {
   readonly material_use?: readonly ShelfMaterialUse[];
@@ -244,8 +257,8 @@ export interface ShelfRecipeAvailability<Words = TextRef> {
 
 export interface ShelfSnapshot {
   readonly ai?: ShelfAiStatus;
-  readonly materials: readonly ShelfItemRecord[];
-  readonly results: readonly ShelfItemRecord[];
+  readonly materials: readonly ShelfSnapshotItem[];
+  readonly results: readonly ShelfSnapshotItem[];
   readonly clipboard: readonly ShelfClipboardRecord[];
   readonly recipes: readonly ShelfRecipeAvailability[];
   readonly current_clip_id: string | null;
@@ -277,13 +290,27 @@ export interface ShelfHotKeys {
 
 /** One line of instruction the user keeps; it runs on the copy like a recipe. */
 // R8 Shelf shortcut catalog defaults (A4 #29), shared by both editors and the owner.
-export const DEFAULT_SHORTCUT_KINDS: readonly ShelfItemKind[] = ["pdf", "markdown", "text", "website"];
+export const DEFAULT_SHORTCUT_KINDS: readonly ShelfItemKind[] = ["pdf", "markdown", "text", "website", "file"];
 
 export interface ShelfShortcutAction {
   readonly id: string;
+  /** Empty only with `replaces`: the built-in action then keeps its own name, in each reader's language. */
   readonly name: string;
+  /** Empty with `replaces`: the built-in action's own kinds hold. */
   readonly kinds: readonly ShelfItemKind[];
   readonly prompt: string;
+  /**
+   * The built-in action these words stand in for when the person runs it from the Shelf. It keeps that action's place on the bar, its
+   * choices, its minimum and its output file. An Agent, a Workflow or an MCP client asking for that action still gets the built-in method.
+   */
+  readonly replaces?: ShelfMethodRecipe;
+}
+
+/** One run of an action's words on real materials that files nothing: no item, no job row. */
+export interface ShelfRecipeTrial {
+  readonly text: string;
+  readonly material_use: readonly ShelfMaterialUse[];
+  readonly output_truncated?: true;
 }
 
 /** In-panel keys. Unlike the global chords these may be bare keys. */

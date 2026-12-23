@@ -348,6 +348,9 @@ function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; 
   return { config: { base_url: validateTextModelUrl(base_url), api_format, model_id }, key };
 }
 
+/** The model an environment key names, for a page that says which model answers; none in a packaged product. */
+export const environmentTextModelId = (env: NodeJS.ProcessEnv = process.env): string | undefined => environmentModel(env)?.config.model_id;
+
 /** One rule with an Agent round's (decision 51 ③): only a model marked as not seeing images is refused; an unmarked one is sent the pictures. */
 function assertVisionInput(request: HostTextRequestOptions | undefined, vision: boolean | undefined): void {
   if (request?.images?.length && vision === false) {

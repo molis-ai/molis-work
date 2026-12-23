@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOCALE_COOKIE, workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources } from "./fixtures/memory-service-home.js";
 import { appStore } from "./fixtures/sdk-app-store.js";
+import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 
 const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true,
   current_scene: "common", purpose: "management", operation_id });
@@ -97,18 +96,13 @@ test("Session clear preserves accepted long-term candidate and candidate-only pl
   const fail = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("known not accepted"); });
   assert.equal((await service.sessionClear.clear(next)).complete, false); fail.mock.restore();
   assert.equal(service.listOperations(who, {}).items[0]!.kind, "session-clear");
-  const sync = fs.fsyncSync, homeIdentity = fs.lstatSync(f.home); let reached = false;
-  const fault = t.mock.method(fs, "fsyncSync", (fd: number) => {
-    const identity = fs.fstatSync(fd);
-    if (!reached && identity.isDirectory() && identity.ino === homeIdentity.ino) {
-      reached = true; sync(fd); throw Object.assign(new Error("independent fact directory sync acknowledgement lost"), { code: "EIO" });
-    }
-    return sync(fd);
+  const accept = f.ledger().forgetting.accept; let reached = false;
+  const fault = t.mock.method(f.ledger().forgetting, "accept", (selection: Parameters<typeof accept>[0]) => {
+    accept(selection); reached = true; throw Object.assign(new Error("the decision is on the disk and its answer is lost"), { code: "EIO" });
   });
-  syncBuiltinESMExports();
   try { await assert.rejects(service.sessionClear.clear(next), error => {
     assert.equal((error as { details?: { forgetting?: string } }).details?.forgetting, "unknown"); return true;
-  }); } finally { fault.mock.restore(); syncBuiltinESMExports(); }
+  }); } finally { fault.mock.restore(); }
   assert.equal(reached, true);
   assert.equal((await f.raw(who).previewSessionPurge!({ selection: {
     session_ref: { kind: "session", id: who.session_id!, revision: 1 }, operation_id: next.operation_id } })).items.some(one => one.id === only.candidate_id), true);
@@ -121,10 +115,10 @@ test("Session clear keeps a known accepted-plan tuple conflict as needs-reconcil
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open(), who = await binding(f);
   await service.write({ ...who, operation_id: "mismatch-seed" }, { scope: "personal", text: "Original accepted fixed identity", kind: "preference", classification: sessionClass });
   assert.equal((await service.sessionClear.clear(who)).complete, true);
-  const key = "memory-session-clear:" + who.operation_id!, marker = f.ledger().marker(who.actor_id, key)!;
+  const marker = f.ledger().task("session-clear", who.actor_id, who.operation_id!)!;
   const plan = structuredClone(marker.body) as { targets: Array<{ version: number }>; groups: Array<{ memories: Array<{ version: number }> }> };
   plan.targets[0]!.version++; plan.groups[0]!.memories[0]!.version++;
-  const facts = f.ledger().forgetting.read(); f.ledger().setMarker(who.actor_id, key, plan, marker.at);
+  const facts = f.ledger().forgetting.read(); f.ledger().saveTask("session-clear", who.actor_id, who.operation_id!, plan, marker.at);
   await assert.rejects(service.sessionClear.clear(who), error => {
     assert.equal((error as { code?: string }).code, "memory.conflict");
     assert.equal((error as { details?: { cleanup?: string } }).details?.cleanup, "needs-reconcile"); return true;
@@ -160,7 +154,6 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
   const { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop"), { LocalHostHttpClient } = await import("@molis-ai/molis-work-test-kit/local-host-http");
   const { createSingleHomeTestWebServer } = await import("./fixtures/local-web-core.js");
-  const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-service-memory");
   const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "Retained owner purge continuation" });
   const business = created.body.session.session_id, base = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${business}`;

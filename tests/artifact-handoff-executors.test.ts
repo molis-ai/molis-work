@@ -663,7 +663,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
       startNew: async () => { session.curId = null; startNewCalls++; existingWork = null; },
     },
     setPanel: (open: boolean) => { panelOpened = open; }, input: { focus: noop }, threadReply: { tidyThread: () => null },
-    materials: { paintMats: noop }, composer: { say: async () => {} },
+    materials: { paintMats: noop }, composer: { toAssistant: noop, say: async () => {} },
   });
   const showHandoff = new Function("document", "window", "globalThis", "crypto", "CustomEvent", "detail", "host",
     `return ${ARTIFACT_HANDOFF_CLIENT_SCRIPT}(detail, host);`)(documentMock, windowMock, globals, globals.crypto, CustomEvent, fakeDetail, host);

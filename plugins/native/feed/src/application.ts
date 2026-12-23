@@ -1,7 +1,5 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import type { AttentionEntryRecord, AttentionReason as ModuleAttentionReason, AttentionStatus as ModuleAttentionStatus, AttentionSubjectType as ModuleAttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { ActionError, platformErrorKind, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { FEED_PAGE_SIZE, FEED_PLUGIN_ID, FEED_SOURCE_RUN_PAGE_SIZE } from "./constants.js";
 import { feedErrors, type FeedAttentionReason, type FeedItemPage } from "./contract/feed.js";
@@ -28,127 +26,7 @@ import {
   type FeedSql,
 } from "./store/index.js";
 import { historyReads } from "./store/history-reads.js";
-
-interface QueuedEntry { project_id: string; owner_plugin_uuid: string; entry_id: string }
-interface JudgmentReads {
-  feedItem(projectId: string, itemId: string): FeedItemRecord;
-  inboxEntry(projectId: string, entryId: string): InboxEntryRecord;
-  judgedRuleIds(item: FeedItemRecord): string[];
-}
-interface JudgmentCommitWaiter {
-  readonly promise: Promise<void>;
-  commit(): void;
-  rollback(): void;
-}
-const activeJudgmentCommit = new AsyncLocalStorage<JudgmentCommitWaiter>();
-
-/**
- * Defers queued judgments scheduled inside `body` until the enclosing transaction commits.
- * If the transaction rolls back (or fails before commit), the gate rejects and queued judgments never run.
- */
-export function runWithJudgmentCommitGate<T>(body: (gate: { commit(): void; rollback(): void }) => T): T {
-  let settled = false;
-  let resolve!: () => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<void>((res, rej) => { resolve = res; reject = rej; });
-  promise.catch(() => {});
-  const waiter: JudgmentCommitWaiter = {
-    promise,
-    commit: () => { if (!settled) { settled = true; resolve(); } },
-    rollback: () => { if (!settled) { settled = true; reject(new ActionError("actions.cancelled", "Transaction rolled back", { text_key: "common.error.cancelled" })); } },
-  };
-  return activeJudgmentCommit.run(waiter, () => body(waiter));
-}
-
-const afterTheStep = (): Promise<void> => activeJudgmentCommit.getStore()?.promise ?? Promise.resolve();
-const isCancelled = (error: unknown): boolean => error instanceof ActionError && (error.kind ?? platformErrorKind(error.code)) === "cancelled";
-
-async function judgeEach<T>(subjects: readonly T[], judge: (subject: T) => unknown, untried?: (rest: T[]) => void): Promise<void> {
-  let failed: { error: unknown } | undefined;
-  for (const [index, subject] of subjects.entries()) {
-    try { await judge(subject); }
-    catch (error) {
-      if (isCancelled(error)) { untried?.(subjects.slice(index + 1)); throw error; }
-      failed ??= { error };
-    }
-  }
-  if (failed) throw failed.error;
-}
-
-function createJudgmentQueue(ports: Pick<FeedApplicationPorts, "captureJudgment" | "homeJudgment" | "inboxJudgment">, reads: JudgmentReads) {
-  const items: FeedItemRecord[] = [];
-  const entries = new Map<string, QueuedEntry>();
-  const queueEntry = (entry: QueuedEntry): void => { entries.set(JSON.stringify([entry.project_id, entry.entry_id]), entry); };
-  const requeueEntries = (rest: readonly QueuedEntry[]): void => { for (const entry of rest) queueEntry(entry); };
-  const takeEntries = (entryIds?: readonly string[]): QueuedEntry[] => {
-    const selected = entryIds ? new Set(entryIds) : null;
-    const taken = [...entries.values()].filter(entry => !selected || selected.has(entry.entry_id));
-    for (const entry of taken) entries.delete(JSON.stringify([entry.project_id, entry.entry_id]));
-    return taken;
-  };
-  const takeEntriesOfItems = (itemIds: ReadonlySet<string>, alreadyQueued: ReadonlySet<string>): QueuedEntry[] => {
-    const own = [...entries].filter(([key]) => !alreadyQueued.has(key)).flatMap(([, queued]) => {
-      try {
-        const entry = reads.inboxEntry(queued.project_id, queued.entry_id);
-        return entry.subject_type === "feed_item" && itemIds.has(entry.subject_id) ? [queued.entry_id] : [];
-      } catch (error) { if (error instanceof ActionError && error.code === "feed.entry_not_found") return []; throw error; }
-    });
-    return takeEntries(own);
-  };
-  const judgeItems = (queued: readonly FeedItemRecord[], caller?: ActionCallContext, untried?: (rest: FeedItemRecord[]) => void): Promise<void> =>
-    judgeEach(queued, async ({ project_id, item_id }) => {
-      let item: FeedItemRecord;
-      try { item = reads.feedItem(project_id, item_id); }
-      catch (error) { if (error instanceof ActionError && error.code === "feed.item_not_found") return; throw error; }
-      await judgeEach([
-        () => ports.captureJudgment?.({ project_id: item.project_id, item_id: item.item_id, rule_ids: reads.judgedRuleIds(item) }, caller),
-        () => ports.homeJudgment?.({ kind: "feed_item", id: item.item_id, project_id: item.project_id }, caller),
-      ], run => run());
-    }, untried);
-  const judgeEntries = (queued: readonly QueuedEntry[], caller?: ActionCallContext, untried?: (rest: QueuedEntry[]) => void): Promise<void> =>
-    judgeEach(queued, async event => {
-      let entry: InboxEntryRecord;
-      try { entry = reads.inboxEntry(event.project_id, event.entry_id); }
-      catch (error) { if (error instanceof ActionError && error.code === "feed.entry_not_found") return; throw error; }
-      if (entry.status !== "open" && entry.status !== "in_progress") return;
-      await judgeEach([
-        () => ports.inboxJudgment?.(entry, caller),
-        () => ports.homeJudgment?.({ kind: "inbox_entry", id: attentionEntryKey(entry), project_id: entry.project_id }, caller),
-      ], run => run());
-    }, untried);
-  return {
-    queueItem: (item: FeedItemRecord): void => { if (ports.captureJudgment || ports.homeJudgment) items.push(item); },
-    queueEntry,
-    flush: async (caller?: ActionCallContext): Promise<void> => {
-      const taken = items.splice(0);
-      await afterTheStep();
-      await judgeEach([() => judgeItems(taken, caller, rest => items.unshift(...rest)), () => judgeEntries(takeEntries(), caller, requeueEntries)], run => run());
-    },
-    flushEntries: async (caller?: ActionCallContext, entryIds?: readonly string[]): Promise<void> => {
-      const taken = takeEntries(entryIds);
-      await afterTheStep();
-      await judgeEntries(taken, caller, requeueEntries);
-    },
-    judgeOwn: <T>(step: () => T, caller?: ActionCallContext, also: readonly FeedItemRecord[] = []): Promise<T> => {
-      const queuedItems = items.length, alreadyQueued = new Set(entries.keys());
-      let result: T;
-      try { result = step(); }
-      catch (error) {
-        items.length = queuedItems;
-        for (const key of [...entries.keys()]) if (!alreadyQueued.has(key)) entries.delete(key);
-        throw error;
-      }
-      const ownItems = items.splice(queuedItems);
-      const ownEntries = takeEntries([...entries].filter(([key]) => !alreadyQueued.has(key)).map(([, entry]) => entry.entry_id));
-      const judged = new Set([...ownItems, ...also].map(item => item.item_id));
-      return afterTheStep().then(() => judgeEach([
-        () => judgeItems([...ownItems, ...also], caller),
-        () => judgeEntries(ownEntries, caller),
-        () => judgeEntries(takeEntriesOfItems(judged, alreadyQueued), caller),
-      ], run => run())).then(() => result);
-    },
-  };
-}
+import { WaitingJudgments } from "./waiting-judgments.js";
 
 /** Product operations over module facts; connection and lifecycle are supplied by the host. */
 export class FeedApplication {
@@ -156,7 +34,7 @@ export class FeedApplication {
   readonly sources: ReturnType<typeof createFeedSources>;
   readonly outRules: ReturnType<typeof createFeedOutRules>;
   readonly capture: ReturnType<typeof createFeedCapture>;
-  private readonly judgments: ReturnType<typeof createJudgmentQueue>;
+  private readonly judgments: WaitingJudgments;
 
   constructor(private readonly ports: FeedApplicationPorts) {
     this.reads = createFeedReads(ports);
@@ -167,9 +45,9 @@ export class FeedApplication {
       ensureInboxEntryForFeedItem: (projectId, itemId, reason, detail) => this.ensureInboxEntryForFeedItem(projectId, itemId, reason, detail),
       setInboxEntryStatus: (projectId, entryId, status) => this.setInboxEntryStatus(projectId, entryId, status),
     });
-    this.judgments = createJudgmentQueue(ports, {
-      feedItem: (projectId, itemId) => this.getFeedItem(projectId, itemId),
-      inboxEntry: (projectId, entryId) => this.getInboxEntry(projectId, entryId),
+    this.judgments = new WaitingJudgments(ports.sql, ports, {
+      item: itemId => feedItemRecord(ports.feed.query.get(ports.projectId, itemId)),
+      entry: entryId => this.getInboxEntry(ports.projectId, entryId),
       judgedRuleIds: item => this.outRules.list(item.project_id).filter(rule => rule.judgment && feedOutRuleMatches(rule, item)).map(rule => rule.rule_id),
     });
     ports.subscribeInboxCreated(entry => this.judgments.queueEntry(entry));
@@ -309,7 +187,7 @@ export class FeedApplication {
     caller?: ActionCallContext,
     afterWrite?: (result: { item: FeedItemRecord; created: boolean; updated: boolean }) => void,
   ): Promise<{ item: FeedItemRecord; created: boolean; updated: boolean }> {
-    return this.judgments.judgeOwn(() => {
+    return this.judgments.own(() => {
       const result = this.ingestItem(input);
       afterWrite?.(result);
       return result;
@@ -318,15 +196,16 @@ export class FeedApplication {
 
   evaluateItems(projectId: string, itemIds: readonly string[], caller?: ActionCallContext): Promise<{ evaluated: number }> {
     const items = [...new Set(itemIds)].map((id) => this.getFeedItem(projectId, id));
-    return this.judgments.judgeOwn(() => { for (const item of items) this.capture.afterIngest(item); }, caller, items).then(() => ({ evaluated: items.length }));
+    return this.judgments.own(() => { for (const item of items) this.capture.afterIngest(item); }, caller, items).then(() => ({ evaluated: items.length }));
   }
 
+  /** Judges everything still waiting (`waiting-judgments.ts`). */
   flushPendingJudgments(caller?: ActionCallContext): Promise<void> {
-    return this.judgments.flush(caller);
+    return this.judgments.all(caller);
   }
 
-  flushPendingInboxJudgments(caller?: ActionCallContext, entryIds?: readonly string[]): Promise<void> {
-    return this.judgments.flushEntries(caller, entryIds);
+  flushPendingInboxJudgments(entryIds: readonly string[], caller?: ActionCallContext): Promise<void> {
+    return this.judgments.entries(entryIds, caller);
   }
 
   setDisposition(projectId: string, itemId: string, disposition: FeedItemDisposition): FeedItemRecord {
@@ -379,7 +258,7 @@ export interface FeedSubjects {
 }
 
 export interface FeedAssemblyPorts extends Pick<FeedApplicationPorts,
-  "outRules" | "deferCapture" | "history" | "captureJudgment" | "homeJudgment" | "inboxJudgment" | "subscribeInboxCreated" | "appendEvent"> {
+  "outRules" | "deferCapture" | "history" | "captureJudgment" | "homeJudgment" | "inboxJudgment" | "commitJudged" | "projectId" | "subscribeInboxCreated" | "appendEvent"> {
   readonly sql: FeedSql;
   readonly ledger: FeedModuleOptions["ledger"];
   attention(subjects: FeedSubjects): FeedAttentionPort;
@@ -408,6 +287,7 @@ export function assembleFeedApplication(ports: FeedAssemblyPorts): FeedApplicati
     outRules: ports.outRules,
     deferCapture: ports.deferCapture,
     history: ports.history,
+    sql, projectId: ports.projectId, commitJudged: ports.commitJudged,
     captureJudgment: ports.captureJudgment,
     inboxJudgment: ports.inboxJudgment,
     homeJudgment: ports.homeJudgment,

@@ -99,7 +99,8 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "observation-ui", handle: ({ request, response, url, localHost }) => handleObservationShellHttp(request, response, url, localHost) },
   { id: "observation-api", handle: ({ request, response, url, localHost }) => handleObservationHttp(request, response, url, localHost) },
   { id: "evaluation-api", handle: ({ request, response, url, localHost }) => handleEvaluationHttp(request, response, url, localHost) },
-  { id: "functions", handle: async ({ request, response, url, serverOptions, localHost }) => Boolean(serverOptions.homeDirectory && await handleFunctionsHttp(request, response, url, serverOptions.homeDirectory, {
+  { id: "functions", handle: async ({ request, response, url, serverOptions, localHost }) => Boolean(serverOptions.homeDirectory && await handleFunctionsHttp(request, response, url, {
+    homeDirectory: serverOptions.homeDirectory,
     actions: bindLocalWebActions(localHost, undefined, ["functions:invoke", "functions:manage"]),
   })) },
   { id: "blueprints", handle: ({ request, response, url, serverOptions, localHost, controlToken, composition }) =>

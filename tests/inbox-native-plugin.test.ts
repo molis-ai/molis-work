@@ -214,7 +214,7 @@ test("Inbox separates preparation, verification and uncertain judgment without c
   const render = (outcome: "ok" | "needs_review") => renderInboxWorkbench(model({
     entries: [entry({ suggested_behavior_ids: outcome === "ok" ? ["inbox.verify"] : [], next_judgment: {
       judgment_id: "j1", function_key: "next", function_config_hash: null, outcome, suggested_behavior_ids: outcome === "ok" ? ["inbox.verify"] : [],
-      subject: { kind: "inbox_entry", id: "entry-open", project_id: "p" }, scene_id: "inbox.next", error_code: null, created_at: "2026-09-22T08:00:00Z",
+      subject: { kind: "inbox_entry", id: "entry-open", project_id: "p" }, use_id: "inbox.next", error_code: null, created_at: "2026-09-22T08:00:00Z",
     } })],
   }));
   const html = render("ok");
@@ -414,7 +414,7 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
 
 test("113-6 current suggestions page across tied times after the prior anchor is withdrawn", async t => {
   const latest = "2026-11-02T00:00:00Z", earlier = "2026-11-01T00:00:00Z";
-  const record = (id: string, created_at: string): JudgmentRecord => ({ judgment_id: id, created_at, scene_id: "inbox.next",
+  const record = (id: string, created_at: string): JudgmentRecord => ({ judgment_id: id, created_at, use_id: "inbox.next",
     subject: { kind: "inbox_entry", id, project_id: "paging" }, outcome: "ok", suggested_behavior_ids: ["inbox.done"],
     function_key: "rule", function_config_hash: null, error_code: null });
   let judgments = [record("b", earlier), record("z", latest), record("a", earlier), record("x", latest), record("y", latest)];

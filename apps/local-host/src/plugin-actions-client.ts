@@ -193,14 +193,14 @@ function buildOwnActionCaller(
   return {
     actor_id: outer?.caller.actor_id ?? options.actor_id, project_id: projectId,
     ...(outer ? { audit_actor_id: outer.caller.audit_actor_id, runtime_session_id: outer.caller.runtime_session_id, runtime_memory: outer.caller.runtime_memory, context_reader: outer.caller.context_reader } : {}),
-    // How the outer call came stays with it (C-05): a delegated or scene call that passes through the plugin's own action is still
-    // delegated or a scene call, never the person acting directly (`isDirectHuman`).
+    // How the outer call came stays with it (C-05): a delegated or judgment call that passes through the plugin's own action is still
+    // delegated or a judgment call, never the person acting directly (`isDirectHuman`).
     ...(outer?.caller.delegated_by !== undefined ? { delegated_by: outer.caller.delegated_by } : {}),
     ...(outer?.caller.delegated_audience !== undefined ? { delegated_audience: outer.caller.delegated_audience } : {}),
     // So do the plugins it came through (C-11, 统筹 12-05 security review): the plugin's own action, run as this plugin inside another
     // plugin's call, still answers to that plugin and to those before it.
     ...enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id),
-    ...(outer?.caller.scene_binding !== undefined ? { scene_binding: outer.caller.scene_binding } : {}),
+    ...(outer?.caller.judgment_use !== undefined ? { judgment_use: outer.caller.judgment_use } : {}),
     // The principal follows the outer call like its audience (113 W1-e); with none, the plugin's own code made the call.
     audience: outer?.caller.audience ?? "user", principal: outer?.caller.principal ?? { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
     allowed_actions: [...(manifest.actions ?? []).map(action => ({ ...action, provider_id: context.provider_id })), ...required],

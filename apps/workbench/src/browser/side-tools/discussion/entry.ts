@@ -1,5 +1,7 @@
-import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composerKey, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { markNoFiles, refuseFiles } from "../../no-files.js";
 import { createReading, type Reading } from "./reading.js";
+import { createObjectPicker, type ObjectPicker } from "./objects.js";
 import { createDrafts, type Drafts } from "./drafts.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import {
@@ -10,11 +12,10 @@ import {
   type DiscussionState,
   type Room,
 } from "./room.js";
-import { createSteps, type Steps } from "./steps.js";
+import { createSteps, focusBox, setDrawer, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import { createTrail, type Trail } from "./trail.js";
 import {
-  bindObjectDialog,
   createView,
   type DiscussionObjects,
   type DiscussionView,
@@ -41,11 +42,13 @@ function bindDockComposer(
   dockInput.addEventListener("input", () => writeText(dockInput.value));
   dockInput.addEventListener("keydown", (event) => {
     if (ime.isActive(event)) return;
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      dockForm.requestSubmit();
-    }
+    if (composerKey(event) !== "send") return;
+    event.preventDefault();
+    dockForm.requestSubmit();
   });
+  const noFiles = globalThis.t.text("workbench.discussion.no-files");
+  refuseFiles(dockForm, () => true, () => window.molisToast?.(noFiles, { tone: "error" }));
+  markNoFiles(dockForm, noFiles);
   dockForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const text = dockInput.value,
@@ -74,6 +77,7 @@ function createBindings(
   { sendMessage }: Sender,
   steps: Steps,
   trail: Trail,
+  objects: ObjectPicker,
 ) {
   const { paintAll, setError, emitState } = view;
   const { ensureReady } = room;
@@ -113,6 +117,7 @@ function createBindings(
         state.quote = null;
         drafts.saveAttached();
         paintAll();
+        focusBox(state);
       });
     }
     for (const btn of document.querySelectorAll<HTMLElement>(
@@ -143,10 +148,7 @@ function createBindings(
       dockDrawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
     if (dockToggle && dockDrawer && !dockToggle.dataset.bound) {
       dockToggle.dataset.bound = "1";
-      dockToggle.addEventListener("click", () => {
-        dockDrawer.hidden = !dockDrawer.hidden;
-        dockToggle.setAttribute("aria-expanded", String(!dockDrawer.hidden));
-      });
+      dockToggle.addEventListener("click", () => setDrawer(dockDrawer.hidden));
     }
     const returnBtn = document.querySelector<HTMLElement>("[data-discussion-return-bottom]");
     if (returnBtn && !returnBtn.dataset.bound) {
@@ -160,7 +162,7 @@ function createBindings(
       });
     }
     bindDockComposer(state, drafts, setError, sendMessage);
-    bindObjectDialog(state, drafts.saveAttached, view, ensureReady);
+    objects.bind();
   };
 }
 
@@ -197,12 +199,14 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   const trail = createTrail(state, reading, room, () => steps);
   const steps = createSteps(state, drafts, {
     submit: sender.submit,
+    takeBack: sender.takeBack,
     ensureReady: room.ensureReady,
     selectTarget: room.selectTarget,
     setError: view.setError,
     paintNotices: () => view.paintNotices(),
   });
-  const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail);
+  const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
+  const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
   const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
   const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount } = view;
@@ -256,6 +260,9 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
         steps.leave();
         taken?.();
       }),
+    addObject: objects.open,
+    /** Something is attached that goes with the next message, with or without words. */
+    carrying: () => state.subjects.length > 0,
     activeTitle,
     memberCount: () => state.members.length,
     topics: () => sortTopics(state.threads, state.unread),

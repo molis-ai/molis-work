@@ -1,4 +1,4 @@
-import { imApi, projectId, type DiscussionState, type Quote } from "./room.js";
+import { imApi, projectId, wordsOf, type DiscussionState, type Quote } from "./room.js";
 import type { ImMessagePage } from "@molis-ai/molis-work-contracts/services/im";
 
 type Range = [start: number, end: number, direction: "forward" | "backward" | "none"];
@@ -108,10 +108,12 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
       next = { ...before, ...change };
     const content = (draft: Draft) => JSON.stringify([draft.text, draft.quote?.id, draft.subjects.map((s) => [s.kind, s.id])]);
     if (change.sent === undefined && content(before) !== content(next)) next.sent = "";
-    const was = store.onlyHere(key);
+    const was = store.onlyHere(key),
+      worded = Boolean(before.text) !== Boolean(next.text);
     store.write(key, next.text || next.quote || next.subjects.length ? JSON.stringify(next) : "");
     showKept(key);
-    if (was !== store.onlyHere(key) || before.sent !== next.sent) changed();
+    // What is only in this window can be copied away once there are words to copy.
+    if (was !== store.onlyHere(key) || before.sent !== next.sent || (was && worded)) changed();
   };
   // The bottom writes its words a little later, when the person may already be in another conversation.
   let caret: { key: string; text: string; range: Range } | null = null;
@@ -251,8 +253,6 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
       save(draftKey(), {});
       changed();
     },
-    /** The bottom's box is the one in use. */
-    atBottom: () => Boolean(bottomField()),
     text: () => fieldFor(draftKey())?.value || readDraft().text,
   };
 }
@@ -286,7 +286,7 @@ export function createAttachedCheck(state: DiscussionState, roomPath: () => stri
       ).messages.find((message) => message.id === quote.id);
     if (state.quote !== quote) return;
     state.quote = found
-      ? { ...quote, state: "read", author: found.author?.display_name || "", body: found.body || "" }
+      ? { ...quote, state: "read", author: found.author?.display_name || "", body: wordsOf(found) }
       : { ...quote, state: "gone" };
   };
   return () => {

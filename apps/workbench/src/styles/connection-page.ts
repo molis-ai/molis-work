@@ -30,11 +30,13 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-more__answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .connection-more__answers > :first-child { margin-right: auto; }
 
-  .connection-says, .connection-says > [data-web-search-settings] { display: grid; gap: 8px; }
+  .connection-says, .connection-says > :is([data-web-search-settings], [data-judgment-settings]) { display: grid; gap: 8px; }
   .connection-says { margin: 26px 0; }
   .connection-say { margin: 0; font-size: 15px; line-height: 1.9; text-wrap: pretty; }
   .connection-say--quiet { color: var(--muted); font-size: 13px; }
   .connection-say.is-needed { display: flex; align-items: baseline; gap: 8px; }
+  .connection-say.is-needed > span { min-width: 0; }
+  .connection-say__answers { display: flex; flex: none; gap: 6px; margin-left: auto; }
   .connection-say__link { position: relative; min-height: 24px; margin: 0 0 0 10px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; }
   .connection-say__link:hover { text-decoration: underline; }
   .connection-say__link:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 2px; border-radius: 4px; }

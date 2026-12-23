@@ -1,17 +1,18 @@
 import { inPluginChangeRound } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
-import { MATERIALS_NOTICE, sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE, judgmentRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { hashChoiceConfig, HOME_DOCK_INSTRUCTIONS, ruleFunctionReference, functionsActionProvider, functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
-import { inboxManifest, inboxNextScene } from "@molis-ai/molis-work-plugin-inbox";
+import { inboxManifest, inboxNextUse } from "@molis-ai/molis-work-plugin-inbox";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { SystemFunctionsActions } from "../apps/local-host/dist/judgment-rules-actions.js";
-import { openFunctionsService, seedSceneRules } from "../apps/local-host/dist/judgment-rules-host.js";
+import { openFunctionsService, seedUseRules } from "../apps/local-host/dist/judgment-rules-host.js";
 import { watchPluginManifests } from "../apps/local-host/dist/effective-plugin-manifests.js";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { declaredRule, declaredScene, declaredRegistration } from "./fixtures/declared-rules.js";
+import { declaredRule, declaredUse, declaredRegistration } from "./fixtures/declared-rules.js";
+import { connectTypeSafe } from "./fixtures/judgment-provider.js";
 import { declarationManifest, DECLARATION_PLUGIN_ID } from "./fixtures/declaration-manifest.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
@@ -43,13 +44,12 @@ import { shippedQuestions } from "./fixtures/contextual-prompts.js";
 import { fragmentCandidates } from "../apps/local-host/dist/contextual/ranking.js";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
-import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
 import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
+import { bindAgentDisplayWords } from "../apps/local-host/dist/agent-definitions/display-words.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { bindPrologueInference, HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host";
-import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -96,8 +96,9 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   assert.equal(delegated[0]!.subagent, true);
   assert.deepEqual(delegated[0]!.prompt_keys, [
     `${ASSISTANT_PLUGIN_ID}/assistant-base`, `${ASSISTANT_PLUGIN_ID}/assistant-delegated`,
-    ...WORK_POLICIES.map(policy => `${policy.owner_id}/${policy.prompt_id}`),
   ]);
+  const codingRole = roles.find(role => role.owner_id === codingManifest.plugin_uuid && !role.subagent)!;
+  for (const policy of WORK_POLICIES) assert.ok(codingRole.prompt_keys.includes(`${policy.owner_id}/${policy.prompt_id}`), "Coding works by the shared policies");
   assert.ok(roles.some(role => role.owner_id === codingManifest.plugin_uuid && role.subagent), "child roles are listed");
   // Every role's prompts are registered, so nothing a role runs with escapes the settings.
   const keys = new Set(prompts.map(prompt => prompt.key));
@@ -112,7 +113,7 @@ const NEXT_KEY = "system:contextual/contextual.next", SURFACE_KEY = "system:cont
 
 test("ADH-12 ADH-13 the base decides where 「记一下」 goes by one judgment, and each judgment the round's materials no longer carry is said once, in one layer", () => {
   const body = (id: string) => ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body;
-  const layers = { base: body("assistant-base"), work: body("assistant-work"), delegated: body("assistant-delegated") };
+  const layers = { base: body("assistant-base"), round: body("assistant-round"), work: body("assistant-work"), delegated: body("assistant-delegated") };
   assert.deepEqual(layers.base.split("\n").filter(line => line.includes("note this")),
     ["- For “note this,” “record this,” or “don't forget,” pick the directory capability suited to the item; use the named destination or ask-user if unclear. Keep project work in the current project and personal or private items in personal space."]);
   assert.doesNotMatch(layers.base, /\b(?:calendar|diary|notebook|inspiration|to-do item)\b/i, "no table of kinds: the directory says what each capability is for");
@@ -122,7 +123,8 @@ test("ADH-12 ADH-13 the base decides where 「记一下」 goes by one judgment,
   once("Do not redo a change the person undid unless requested again.", "base");
   // CUI-16: the real skill is named by the process (assistant-skill-invocations).
   // The answer explains it only when it matters or the person asks.
-  once("If an available method fits, read its steps before applying it. The process names skills automatically. Explain a method in the answer only when it affects the conclusion or the person asks.", "base");
+  once("look for a fitting method and read its steps before starting", "base");
+  once("Explain a method only when it affects the conclusion or the person asks.", "base");
   once("If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked.", "base");
   // "Do not hand it out again" is said once for every round on the board, in the task-board prompt (horizontal/agent-host/prompts/taskboard.md).
   once("Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions.", "work");
@@ -220,8 +222,7 @@ test("119-2 over HTTP: with no judgment service connected the person's default t
 
 test("over HTTP: what the person saved in 设置 › 提示词 for the selection bar is what Jev is asked, the default is asked before, and a restored default again", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "contextual-wording-"));
-  const previousKey = process.env.TYPESAFE_API_KEY;
-  process.env.TYPESAFE_API_KEY = "fixture-typesafe-key";
+  await connectTypeSafe(home);
   const views = [pagesView("pages.fragment.offers", { ...pagesActions.fragmentOffers.action }), pagesView("pages.ai")];
   const candidates: readonly ContextualCandidate[] = fragmentCandidates(views, selection());
   const counter = candidates.find(item => item.offer_id === "counter")!;
@@ -239,7 +240,6 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
     server.close(); unbind();
-    if (previousKey === undefined) delete process.env.TYPESAFE_API_KEY; else process.env.TYPESAFE_API_KEY = previousKey;
     await rm(home, { recursive: true, force: true });
   });
   const judge = async () => {
@@ -247,7 +247,7 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
       body: JSON.stringify({ pane_id: "main", focus: selection() }) });
     return { status: response.status, body: await response.json() as { plan: { basis: string }; receipt: unknown } };
   };
-  const definitions = agentDefinitionsFor(home, builtinRegistrations);
+  let definitions = agentDefinitionsFor(home, builtinRegistrations);
 
   const first = await judge();
   assert.equal(first.status, 200);
@@ -267,11 +267,9 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.equal(asked.length, 1, "the same context is not asked again");
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "and a cached judgment records no use");
 
-  assert.deepEqual(credentials, ["fixture-typesafe-key"]);
-  withConnectorConnections(home, store => {
-    const account = store.createToken({ serviceId: "model-api", displayName: "My contextual judgments", token: "fixture-ui-key" });
-    store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: account.connection_id });
-  });
+  assert.deepEqual(credentials, ["typesafe-fixture-key"]);
+  await connectTypeSafe(home, undefined, "fixture-ui-key");
+  definitions = agentDefinitionsFor(home, builtinRegistrations);
   const revisedNext = "只看这段话。\n\n选一个。";
   const saved = definitions.prompts.save(NEXT_KEY, revisedNext, allowedEditor("web-user"));
   definitions.prompts.save(SURFACE_KEY, "要不要出面？", allowedEditor("web-user"));
@@ -575,41 +573,37 @@ test("an internal role prompt refuses edits, and English display words cover all
   }
 });
 
-test("CPK-13: the Shelf shows each recipe's usage place in the reader's language and retains it without a bound reader", async t => {
+test("CPK-13: a usage place that names one of its owner's words is shown in the reader's language and retained without a bound reader", async t => {
   const reader = pluginPackageText(shelfManifest);
   assert.ok(reader, "Shelf built-in locale packs are registered");
-  const registration = pluginAgentRegistration(createShelfPart());
-  assert.ok(registration);
+  // Shelf shows none of its own instructions in settings (119-5 ②); here two are opened with a place in its words.
+  const labels = { "shelf.translate": "shelf.recipe.translate.choice-label", "shelf.summarize": "shelf.recipe.summarize.choice-label" } as const;
+  const shipped = pluginAgentRegistration(createShelfPart());
+  assert.ok(shipped);
+  const registration = bindAgentDisplayWords({ ...shipped, prompts: shipped.prompts.map(prompt => Object.hasOwn(labels, prompt.prompt_id)
+    ? { ...prompt, class: "editable" as const, used_by: [{ key: "shelf.recipes.choice-note", args: [{ name: "label", kind: "ref" as const, ref: { key: labels[prompt.prompt_id as keyof typeof labels] } }] }] } : prompt) }, reader);
   const home = await serveHomeRuntime(t);
   const definitions = homeAgentDefinitions(resolveConfiguredHome(home.home));
   definitions.register(registration);
-  const recipes = [...SHELF_BUTTONS.filter(button => button.requires_agent),
-    { label: { key: "shelf.recipe.shortcut.title" }, instructions: [{ prompt_id: "shelf.shortcut" }] }];
   for (const lang of ["zh", "en", "ja"]) {
     const pack: ReturnType<NonNullable<typeof reader>["pack"]> = reader.pack(lang);
     assert.ok(pack);
-    const template: unknown = pack.messages["shelf.agent-prompt.used-by-recipe"];
+    const template: unknown = pack.messages["shelf.recipes.choice-note"];
     assert.ok(typeof template === "string");
     const response = await home.request("/api/agent-definitions/prompts", { headers: { "accept-language": lang } });
     assert.equal(response.status, 200);
     const { prompts } = await response.json() as { prompts: PromptView[] };
     const displayed = new Map(prompts.map(prompt => [prompt.key, prompt.used_by]));
-    for (const recipe of recipes) {
-      const label = pack.messages[recipe.label.key];
+    for (const [id, labelKey] of Object.entries(labels)) {
+      const label = pack.messages[labelKey], key = `${SHELF_PLUGIN_ID}/${id}`;
       assert.ok(typeof label === "string");
-      const expected: string[] = [template.replace("{recipe}", label)];
-      for (const { prompt_id: id } of recipe.instructions) {
-        const key = `${SHELF_PLUGIN_ID}/${id}`;
-        assert.deepEqual(definitions.prompts.view(key, lang).used_by, expected, key);
-        assert.deepEqual(displayed.get(key), expected, key);
-      }
+      const expected: string[] = [template.replace("{label}", label)];
+      assert.deepEqual(definitions.prompts.view(key, lang).used_by, expected, key);
+      assert.deepEqual(displayed.get(key), expected, key);
     }
   }
   // Remembered declarations do not carry a live reader. The default-language words they took along are still shown.
-  const defaults = recipes.flatMap(recipe => recipe.instructions.map(({ prompt_id }) => {
-    const key = `${SHELF_PLUGIN_ID}/${prompt_id}`;
-    return { key, places: definitions.prompts.view(key, "zh").used_by };
-  }));
+  const defaults = Object.keys(labels).map(id => ({ key: `${SHELF_PLUGIN_ID}/${id}`, places: definitions.prompts.view(`${SHELF_PLUGIN_ID}/${id}`, "zh").used_by }));
   definitions.register(structuredClone(registration));
   for (const { key, places } of defaults) assert.deepEqual(definitions.prompts.view(key, "ja").used_by, places);
 });
@@ -621,6 +615,7 @@ test("Declared TypeSafe rules use the registered owner in all three locales. Per
   const noticeKey = `${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`;
   t.after(() => h.close());
   let failAfterDispatch = false;
+  await connectTypeSafe(h.home, h.host);
   const inference = await resolvePrologueInference(h.home);
   t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
     await input.resolveCredential(input.credential_ref);
@@ -633,14 +628,14 @@ test("Declared TypeSafe rules use the registered owner in all three locales. Per
     const choice = Object.keys(question.criteria)[0]!;
     return { answers: { [key]: { choice, probabilities: { [choice]: 1 }, confidence: 1 } } };
   });
-  const resource = openFunctionsService(h.home, { credential: () => "test-credential" });
+  const resource = openFunctionsService(h.home);
   const { service } = resource;
   try {
     await h.client.discover(h.person);
     const definitions = agentDefinitionsFor(h.home, builtinRegistrations);
-    const rule = inboxNextScene.default_rule!;
+    const rule = inboxNextUse.default_rule!;
     const owner = inboxManifest.plugin_uuid;
-    const { prompt_id } = sceneRulePrompt(rule.function_key, rule.instructions);
+    const { prompt_id } = judgmentRulePrompt(rule.function_key, rule.instructions);
     const key = `${owner}/${prompt_id}`;
     const homeKey = `${HOME_DOCK_INSTRUCTIONS.owner_id}/${HOME_DOCK_INSTRUCTIONS.prompt_id}`;
     const registered = service.getByKey(rule.function_key)!;
@@ -683,11 +678,12 @@ test("Declared TypeSafe rules use the registered owner in all three locales. Per
   } finally { resource.close(); }
 });
 
-test("a scene keeps its library row but sends the calling installation's own registered judgment and choices", { timeout: 90_000 }, async t => {
+test("a judgment use keeps its library row but sends the calling installation's own registered judgment and choices", { timeout: 90_000 }, async t => {
   const h = await installedPackageHost();
   t.after(() => h.close());
+  await connectTypeSafe(h.home, h.host);
   const inference = await resolvePrologueInference(h.home);
-  const owner = DECLARATION_PLUGIN_ID, key = "example_classify", sceneId = "example.classify";
+  const owner = DECLARATION_PLUGIN_ID, key = "example_classify", useId = "example.classify";
   const asked: Array<{ instructions: string; criteria: Record<string, string> }> = [];
   let onReady: (() => void) | undefined, onSent: (() => void) | undefined;
   t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
@@ -706,28 +702,26 @@ test("a scene keeps its library row but sends the calling installation's own reg
       instructions: "Pick the matching action for " + version + (project === "project-b" ? "\n" : ""),
       subject_kinds: [project === "project-b" ? "other_item" : "fixture_item"],
       options: [{ key: "fixture.first", description: version + " option one" }, { key: second, description: version + " option two" }] });
-    const scene = { ...declaredScene(sceneId, rule), subject_kinds: rule.subject_kinds };
-    assert.ok(scene.configuration_permissions);
-    const manifest = parsePluginManifest(declarationManifest({ action_scenes: [scene],
-      permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "Choose an action" })) }));
+    const use = { ...declaredUse(useId, rule), subject_kinds: rule.subject_kinds, options: rule.options.map(({ key: option }) => ({ key: option, title: option })) };
+    const manifest = parsePluginManifest(declarationManifest({ judgment_uses: [use] }));
     const registration = pluginAgentRegistration({ manifest, async start() { throw new Error("declarations only"); } })!;
     definitions.register(registration, project);
     const unwatch = watchPluginManifests({ alive: () => true, knownPluginIds: () => [owner], effectiveManifests: () => [manifest] }, project, h.home);
-    seedSceneRules(h.home, declaredRegistration(owner, [scene]).provider, [scene]);
+    seedUseRules(h.home, declaredRegistration(owner, [use]).provider, [use]);
     t.after(unwatch);
     return { rule, unwatch };
   };
   const a = install("project-a", "alpha"), b = install("project-b", "beta");
-  const resource = openFunctionsService(h.home, { credential: () => "fixture" });
+  const resource = openFunctionsService(h.home);
   t.after(() => resource.close());
   const { service } = resource;
   const saved = service.getByKey(key)!;
-  const id = sceneRulePrompt(key, a.rule.instructions).prompt_id, prompt = `${owner}/${id}`;
-  const actions = new SystemFunctionsActions(new ActionService(), h.home, { credential: () => "fixture" },
-    () => { throw new Error("no unrelated scene or action lookup"); }, undefined);
+  const id = judgmentRulePrompt(key, a.rule.instructions).prompt_id, prompt = `${owner}/${id}`;
+  const actions = new SystemFunctionsActions(new ActionService(), h.home, {},
+    () => { throw new Error("no unrelated action lookup"); }, undefined);
   t.after(() => actions.dispose());
   const reference = ruleFunctionReference(saved);
-  const expected = (rule: typeof a.rule) => hashChoiceConfig({ instructions: rule.instructions, criteria: rule.options, model: saved.model });
+  const expected = (rule: typeof a.rule) => hashChoiceConfig({ instructions: rule.instructions, criteria: rule.options });
   const invoke = (project_id: string, config_hash?: string) => service.invoke(key, "保留原文", { project_id, config_hash });
   for (const [project, rule] of [["project-a", a.rule], ["project-b", b.rule]] as const) {
     const viewed = service.describe(key, project);
@@ -764,7 +758,7 @@ test("a scene keeps its library row but sends the calling installation's own reg
   assert.equal(service.getByKey(key, "project-a")?.last_preview, null, "a trial with B's wording is not a trial of A");
   assert.equal(service.getByKey(key)?.config_hash, saved.config_hash, "trials do not replace the original declaration");
   const samples = new ActionService();
-  samples.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true,
+  samples.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), modelAvailable: () => true,
     holdEdit: hostJudgmentRuleEditPermission(testPermissionService()) }));
   const edit = (project_id: string) => bindActionClient(samples, () => ({ actor_id: "owner", project_id, audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage"] }));
@@ -796,7 +790,7 @@ test("a scene keeps its library row but sends the calling installation's own reg
   install("project-c", "different keys", "fixture.replaced");
   await assert.rejects(invoke("project-c"), { code: "functions.provider_failed" });
   definitions.unregister(owner, "project-b");
-  await assert.rejects(invoke("project-b"), { code: "functions.provider_failed" });
+  await assert.rejects(invoke("project-b"), { code: "prompts.not_found" });
   assert.equal(asked.length, 3, "no cross-project fallback, unregistered body or incompatible choice may be sent");
   assert.equal(definitions.prompts.uses(prompt).length, 3);
   const d = install("project-d", "withdraw before dispatch");

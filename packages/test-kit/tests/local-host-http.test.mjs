@@ -35,9 +35,9 @@ async function fakeHost(reply) {
   return { seen, origin, client, stop };
 }
 
-const view = (id, { scope = "project", needs = [], scene, provider = "provider-a", version = 1 } = {}) => ({
+const view = (id, { scope = "project", needs = [], provider = "provider-a", version = 1 } = {}) => ({
   capability_id: id, operation: "command", provider: { provider_id: provider, title: provider, kind: "plugin" }, availability: { available: true },
-  action: { scope, ...(needs.length ? { required_actions: needs } : {}), ...(scene ? { required_scene: scene } : {}) },
+  action: { scope, ...(needs.length ? { required_actions: needs } : {}), },
 });
 const ids = views => views.map(row => row.capability_id);
 
@@ -118,15 +118,6 @@ test("orderGrantViews puts a dependency before its dependent, matching on the pr
   assert.deepEqual(labels(orderGrantViews([pinned, wanted, other])), ["x.dep@provider-z", "p.use@provider-a", "x.dep@provider-y"], "the other provider's x.dep is not what p.use waits for");
 });
 
-test("orderGrantViews puts a view that needs a scene binding after the views that do not, and still obeys the dependencies among them", () => {
-  const scene = { scene_id: "home.judgment", version: 1 };
-  const evaluate = view("home.judgment.evaluate", { scene }), pick = view("functions.pick"), other = view("other.read");
-  assert.deepEqual(ids(orderGrantViews([evaluate, pick, other])), ["functions.pick", "other.read", "home.judgment.evaluate"]);
-  // The scene view is not held back past a dependent of its own: a dependency wins over the preference.
-  const user = view("scene.user", { needs: [{ capability_id: "home.judgment.evaluate" }] });
-  assert.deepEqual(ids(orderGrantViews([user, evaluate, pick])), ["functions.pick", "home.judgment.evaluate", "scene.user"]);
-});
-
 test("orderGrantViews takes a view that appears twice once: a repeat is not a cycle", () => {
   const b = view("b.read"), a = view("a.write", { needs: [{ capability_id: "b.read" }] });
   assert.deepEqual(ids(orderGrantViews([a, a])), ["a.write"]);
@@ -178,17 +169,16 @@ test("setMcpClientSwitch posts the client's switch for one space", async () => {
 test("grantMcpActions turns the switch on, then grants in dependency order, one request per view, home-scope views with no project", async () => {
   const { seen, client, stop } = await fakeHost(request => ({ body: request.body }));
   try {
-    const scene = { scene_id: "home.judgment", version: 1 };
-    const views = [view("home.judgment.evaluate", { scene, scope: "home" }), view("project.use", { needs: [{ capability_id: "home.dep" }] }),
+    const views = [view("home.judgment.evaluate", { scope: "home" }), view("project.use", { needs: [{ capability_id: "home.dep" }] }),
       view("home.dep", { scope: "home" })];
     const saved = await grantMcpActions(client, { clientId: "runtime:codex", projectId: "p1", actions: views });
     assert.equal(seen.filter(request => request.method === "GET").length, 0, "nothing is read first");
     const [switched, ...posts] = seen;
     assert.deepEqual(switched.body, { client_id: "runtime:codex", project_id: "p1", client_switch: true });
-    assert.deepEqual(posts.map(request => request.body.capability_id), ["home.dep", "project.use", "home.judgment.evaluate"]);
-    assert.deepEqual(posts.map(request => request.body.project_id), [null, "p1", null], "a home action is sent for the Home");
+    assert.deepEqual(posts.map(request => request.body.capability_id), ["home.judgment.evaluate", "home.dep", "project.use"]);
+    assert.deepEqual(posts.map(request => request.body.project_id), [null, null, "p1"], "a home action is sent for the Home");
     assert.ok(posts.every(request => request.body.enabled === true && request.body.with === undefined && request.body.expected === undefined), "ordering carries the dependencies; no version token");
-    assert.deepEqual(saved.map(row => row.capability_id), ["home.dep", "project.use", "home.judgment.evaluate"]);
+    assert.deepEqual(saved.map(row => row.capability_id), ["home.judgment.evaluate", "home.dep", "project.use"]);
   } finally { await stop(); }
 });
 

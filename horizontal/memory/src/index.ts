@@ -24,9 +24,5 @@ export {
 } from "./upkeep.js";
 export type { MemoryPageLimits } from "./scope-commands.js";
 export {
-  parseMemoryForgetting, serializeMemoryForgetting, mergeMemoryForgetting, inspectMemoryForgetting,
-  initializeMemoryForgetting, openMemoryForgetting, MEMORY_FORGETTING_HOME_STORE,
-} from "./storage/memory-forgetting.js";
-export {
   openMemoryLedger, hasMemoryLedger, MEMORY_LEDGER_STORE, MEMORY_LEDGER_BASELINE, MEMORY_LEDGER_HOME_TABLES,
 } from "./storage/memory-ledger.js";

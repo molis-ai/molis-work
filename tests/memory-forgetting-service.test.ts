@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources, purgeCandidate, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
+import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true,
   current_scene: "common", purpose: "management", operation_id });
@@ -67,7 +66,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     try {
       assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_log WHERE entry='version' AND memory_id=?").get(formal.memory_id)!.n, 0);
       assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_log WHERE entry='use' AND memory_id=?").get(formal.memory_id)!.n, 0);
-      assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_pairs WHERE pair_id=?").get(pair.pair_id)!.n, 0);
+      assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_tasks WHERE kind='pair' AND id=?").get(pair.pair_id)!.n, 0);
       for (const row of persisted.prepare("SELECT body FROM memory_log WHERE entry='change' AND memory_id=?").all(formal.memory_id)) {
         const body = JSON.parse(String(row.body)); assert.equal(body.content, undefined, "nothing left to read back"); assert.equal(body.reason, null); assert.equal(body.undoable, false);
       }
@@ -79,7 +78,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     assert.equal((await service.candidates(caller("management-after-exact"))).some(one => one.candidate_id === candidate.candidate_id), false,
       "accepted candidate history stays retained without becoming a pending suggestion again");
     f.ledger().saveCandidate(note); // Existing accepted history is preserved, not newly manufactured.
-    assert.throws(() => f.ledger().saveCandidate({ ...note, why: "late changed management body" }), { code: "memory.conflict" });
+    assert.throws(() => f.ledger().saveCandidate({ ...note, hold_reason: "late changed management note" }), { code: "memory.conflict" });
     const beforeRows = f.ledger().candidates(LOCAL_PERSON_ACTOR_ID);
     // Public Storage Port checks, not a claim that the full Service interleaving has been reproduced.
     for (const stale of [pending, { ...note, memory_id: null }, { ...note, memory_id: survivor.memory!.memory_id }]) {
@@ -160,7 +159,6 @@ test("MEM-40: a v4 delete waiting at beforeEffect refuses v5 without a decision 
   assert.equal(newer.version, 5);
   assert.deepEqual(f.ledger().forgetting.read().decisions, []);
   assert.equal(service.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "personal", LOCAL_PERSON_ACTOR_ID, [{ event_id: source.event_id, version: "later" }]), true);
-  assert.equal(f.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-forgotten:${JSON.stringify(["personal", LOCAL_PERSON_ACTOR_ID, source.event_id])}`), null);
   assert.equal((await service.list(caller("read"), {})).items[0]?.text, "第五版必须保留");
 });
 
@@ -191,7 +189,7 @@ test("MEM-40: accepted pending cleanup hides formal and candidate bodies from pu
   assert.equal((await f.raw().list(where.scope, where.owner)).some(one => one.memory_id === saved.memory!.memory_id), true,
     "physical body still exists under the original management-only cleanup authority");
   assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), true);
-  const accepted = fs.readFileSync(join(f.home, "memory-forgetting.json"), "utf8");
+  const accepted = JSON.stringify(inspectMemoryForgetting(f.home));
   assert.equal(accepted.includes("独有"), false);
   assert.deepEqual(f.ledger().forgetting.read().decisions[0]?.memories, [{ memory_id: saved.memory!.memory_id, version: saved.memory!.version }]);
   await f.close(); service = await f.open();
@@ -212,14 +210,14 @@ test("MEM-40: accepted pending cleanup hides formal and candidate bodies from pu
   // carrying another one still finishes the original cleanup.
   await assert.rejects(service.change(caller("forget"), { ...request, action: "disable" }), { code: "memory.conflict" });
   await assert.rejects(service.change(caller("forget"), { ...request, memory_id: survivor.memory!.memory_id }), { code: "memory.conflict" });
-  assert.equal(fs.readFileSync(join(f.home, "memory-forgetting.json"), "utf8"), accepted);
+  assert.equal(JSON.stringify(inspectMemoryForgetting(f.home)), accepted);
   const completed = await service.change(caller("forget"), { ...request, expected_version: request.expected_version + 1 });
   assert.equal(completed.memory, null);
   assert.deepEqual(await service.change(caller("forget"), request), completed);
   assert.equal((await f.raw().list(where.scope, where.owner)).some(one => one.memory_id === request.memory_id), false);
   assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
   assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === candidate.candidate_id), false);
-  assert.equal(fs.readFileSync(join(f.home, "memory-forgetting.json"), "utf8"), accepted);
+  assert.equal(JSON.stringify(inspectMemoryForgetting(f.home)), accepted);
 });
 
 test("MEM-40: a linked candidate changing while the final formal read waits must refuse before accepting a stale fixed selection", async t => {
@@ -308,36 +306,26 @@ test(`MEM-40: ${stage} keeps the truthful acceptance boundary and the original r
   const saved = await service.write(caller("write"), { scope: "personal", text: source.text, kind: "preference" }, {
     originals: [source.text], sources: [{ event_id: source.event_id, version: source.version }] });
   const request = { action: "remove" as const, memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version };
-  const abort = new AbortController(), sync = fs.fsyncSync, homeIdentity = fs.lstatSync(f.home), accept = f.ledger().forgetting.accept;
+  const abort = new AbortController(), accept = f.ledger().forgetting.accept, failure = Object.assign(new Error("injected acceptance persistence boundary"), { code: "EIO" });
   let reached = false;
-  const restore = stage === "cancel-after-decision" ? (() => {
-    const fault = t.mock.method(f.ledger().forgetting, "accept", (selection: Parameters<typeof accept>[0]) => {
-      const result = accept(selection); reached = true; abort.abort(new Error("cancelled after durable acceptance")); return result;
-    });
-    return () => fault.mock.restore();
-  })() : (() => {
-    const fault = t.mock.method(fs, "fsyncSync", (fd: number) => {
-      const identity = fs.fstatSync(fd);
-      if (!reached && (stage === "before-decision" ? identity.isFile() : identity.isDirectory() && identity.ino === homeIdentity.ino)) {
-        reached = true;
-        if (stage === "unknown-durability") sync(fd);
-        throw Object.assign(new Error("injected acceptance persistence boundary"), { code: "EIO" });
-      }
-      return sync(fd);
-    });
-    syncBuiltinESMExports(); return () => { fault.mock.restore(); syncBuiltinESMExports(); };
-  })();
+  const fault = t.mock.method(f.ledger().forgetting, "accept", (selection: Parameters<typeof accept>[0]) => {
+    reached = true;
+    if (stage === "before-decision") throw failure;
+    const result = accept(selection);
+    // The commit is on the disk and only its answer is lost.
+    if (stage === "unknown-durability") throw failure;
+    abort.abort(new Error("cancelled after durable acceptance")); return result;
+  });
   try { await assert.rejects(service.change({ ...caller("forget"), signal: abort.signal }, request), error => {
     assert.equal((error as { details?: { forgetting?: string } }).details?.forgetting,
       stage === "before-decision" ? "not-accepted" : stage === "unknown-durability" ? "unknown" : "accepted"); return true;
-  }); } finally { restore(); }
+  }); } finally { fault.mock.restore(); }
   assert.equal(reached, true);
   assert.equal((await f.raw().list(where.scope, where.owner)).some(one => one.memory_id === saved.memory!.memory_id), true,
     "no SDK physical purge runs after a failed/unknown acceptance or post-acceptance cancellation");
   assert.equal(f.ledger().forgetting.read().decisions.length, stage === "before-decision" ? 0 : 1);
   assert.equal(service.sourceAllowed(LOCAL_PERSON_ACTOR_ID, where.scope, where.owner, [{ event_id: source.event_id, version: "newer" }]), stage === "before-decision");
-  assert.equal(f.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-forgotten:${JSON.stringify([where.scope, where.owner, source.event_id])}`), null,
-    "no cleanup projection is written after the stopped acceptance boundary");
+  assert.equal(f.ledger().removed(saved.memory!.memory_id), false, "no cleanup is recorded after the stopped acceptance boundary");
   await f.close();
   const reopened = await f.open();
   assert.equal((await reopened.list(caller("read"), {})).items.some(one => one.memory_id === saved.memory!.memory_id), stage === "before-decision");
@@ -409,7 +397,7 @@ test(`MEM-40: a ${delivery} duplicate waiting at its final gate cannot write or 
     originals: [first.text], sources: [{ event_id: first.event_id, version: first.version }] });
   if (delivery === "committed-retry") assert.equal((await service.write(caller("duplicate"), { scope: "personal", text, kind: "preference" }, {
     originals: [later.text], sources: [{ event_id: later.event_id, version: later.version }] })).outcome, "duplicate");
-  const beforeLinks = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${saved.memory!.memory_id}`)!.body;
+  const beforeLinks = f.ledger().sources(LOCAL_PERSON_ACTOR_ID, saved.memory!.memory_id);
   let enter!: () => void, release!: () => void, waits = 0;
   const entered = new Promise<void>(resolve => { enter = resolve; }), barrier = new Promise<void>(resolve => { release = resolve; });
   const duplicating = new MemoryService({ ledger: f.ledger(), backend: f.raw(), beforeEffect: async () => { if (++waits === 2) { enter(); await barrier; } } });
@@ -423,11 +411,11 @@ test(`MEM-40: a ${delivery} duplicate waiting at its final gate cannot write or 
   await assert.rejects(deleting.change(caller("forget"), { action: "remove", memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version }), { code: "memory.unavailable" });
   release();
   const result = await pending;
-  const linked = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-source-links:${saved.memory!.memory_id}`)!.body as { sources: { event_id: string }[] };
-  t.diagnostic(JSON.stringify({ result, lateSourceLinked: linked.sources.some(one => one.event_id === later.event_id) }));
+  const linked = f.ledger().sources(LOCAL_PERSON_ACTOR_ID, saved.memory!.memory_id);
+  t.diagnostic(JSON.stringify({ result, lateSourceLinked: linked.some(one => one.event_id === later.event_id) }));
   assert.equal(result.outcome, "rejected");
   assert.deepEqual(linked, beforeLinks, "neither first delivery nor a committed retry may add a late source link");
-  assert.equal(linked.sources.some(one => one.event_id === later.event_id), delivery === "committed-retry");
+  assert.equal(linked.some(one => one.event_id === later.event_id), delivery === "committed-retry");
   assert.equal((await service.change(caller("forget"), { action: "remove", memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version })).memory, null);
   assert.equal(service.sourceAllowed(LOCAL_PERSON_ACTOR_ID, where.scope, where.owner, [{ event_id: first.event_id, version: "later" }]), false);
 });
@@ -441,7 +429,7 @@ test("MEM-40: first selection includes a real cleared SDK candidate whose source
     basis: "inferred", why: "来源投影等待补清理", from: "gate" }, { sources: refs });
   await purgeCandidate(f.raw(), { ...where, candidate_id: candidate.candidate_id, expected_version: candidate.version, operation_id: "sdk-cleared" });
   assert.equal((await f.raw().candidates.list(where.scope, where.owner)).some(one => one.candidate_id === candidate.candidate_id), false);
-  assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id)?.text, "仅有来源关联的旧候选正文");
+  assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id)?.source_refs, refs, "the note names its sources and holds none of its words");
   assert.equal((await service.change(caller("forget"), { action: "remove", memory_id: saved.memory!.memory_id, expected_version: saved.memory!.version })).memory, null);
   assert.deepEqual(f.ledger().forgetting.read().decisions[0]?.candidates, [{ candidate_id: candidate.candidate_id, version: candidate.version }]);
   assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).some(one => one.candidate_id === candidate.candidate_id), false);

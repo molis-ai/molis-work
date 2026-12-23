@@ -124,9 +124,9 @@ export function definePlatformPrompt(prompt: OwnedPrompt): OwnedPrompt {
   return Object.freeze({ ...prompt, ...(prompt.used_by ? { used_by: Object.freeze([...prompt.used_by]) } : {}) });
 }
 
-/** A plugin's declared scene rule is itself an instruction declaration. Its lowercase key allows
+/** A plugin's declared default rule is itself an instruction declaration. Its lowercase key allows
  * underscores but no dashes. This identity never needs a second copy of the rule in prompts/. */
-export function sceneRulePrompt(functionKey: string, instructions: string): PromptDefinition {
+export function judgmentRulePrompt(functionKey: string, instructions: string): PromptDefinition {
   const prompt_id = `judgment.${functionKey.replaceAll("_", "-")}`;
   const label = { literal: prompt_id };
   return { prompt_id, kind: "instruction", class: "internal", reply_language: "none", title: label, purpose: label, body: instructions };

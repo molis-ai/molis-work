@@ -12,16 +12,17 @@ import {
   hideCopy, publicItem, readChildCopy, readCopyFile, shelfPreferenceSnapshot, writeShelfCopy,
   type CatalogAccess,
 } from "./catalog.js";
-import { isStaleJob, noAi, type CatalogFile, type StoredItem } from "./catalog-shape.js";
+import { isStaleJob, itemInUse, noAi, type CatalogFile, type StoredItem } from "./catalog-shape.js";
 import type {
   ShelfAdmitFolderInput, ShelfAdmitInput, ShelfAiPorts, ShelfAiStatus, ShelfClipboardRecord,
   ShelfDeviceSettings, ShelfExecutionControl, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord,
-  ShelfMaterialPorts, ShelfRecipeAvailability, ShelfRunJobInput, ShelfSnapshot, ShelfWebsiteReceipt,
+  ShelfMaterialPorts, ShelfRecipeAvailability, ShelfRecipeTrial, ShelfRunJobInput, ShelfSnapshot, ShelfTryRecipeInput, ShelfWebsiteReceipt,
 } from "./contract.js";
 import { sha256 } from "./copy-tree.js";
 import { shelfErrors } from "./errors.js";
 import { clearFormerJobFolders, type ShelfGarbageCollectionResult } from "./file-gc.js";
-import { cancelShelfJob, runShelfJob } from "./jobs.js";
+import { cancelShelfJob, runShelfJob, tryShelfRecipe } from "./jobs.js";
+import { itemReadable } from "./readable.js";
 import { normalizeShelfSettings } from "./settings.js";
 import { createShelfCatalog, shelfHomeReplica, type ShelfSyncOptions } from "./sync.js";
 import { shelfSyncKey } from "./sync-data.js";
@@ -30,11 +31,11 @@ export { CLIPBOARD_LIMIT, initializeShelfFiles } from "./admissions.js";
 export { isEditableShelfItem } from "./item-names.js";
 
 function recipeTable(ai: ShelfAiStatus): readonly ShelfRecipeAvailability[] {
-  return SHELF_BUTTONS.map(({ skill: _skill, instructions: _instructions, ...button }) => ({
-    ...button,
-    available: !button.requires_agent || ai.available,
-    reason: button.requires_agent && !ai.available ? ai.reason : null,
-  }));
+  return SHELF_BUTTONS.map(button => {
+    // What the model is told is not the page's business.
+    const { skill: _skill, instructions: _instructions, method: _method, choice_meanings: _meanings, ...shown } = { method: null, choice_meanings: null, ...button };
+    return { ...shown, available: !shown.requires_agent || ai.available, reason: shown.requires_agent && !ai.available ? ai.reason : null };
+  });
 }
 
 /** The shelf as the Host and the pages see it, backed by a single catalog access and module functions. */
@@ -61,7 +62,8 @@ export class ShelfService {
   /** The catalog as it stands, read in one pass: nothing here probes the machine or asks another service. */
   snapshot(): ShelfSnapshot {
     const catalog = this.access.read();
-    const visible = (group: StoredItem["group"]) => catalog.items.filter((item) => item.group === group && !item.hidden).map(publicItem);
+    const visible = (group: StoredItem["group"]) => catalog.items.filter((item) => item.group === group && !item.hidden)
+      .map((item) => ({ ...publicItem(item), readable: itemReadable(item, this.materials) }));
     const settings = normalizeShelfSettings(catalog.settings);
     const state = this.ai?.status(settings.model_selection) ?? noAi;
     const ai = state.available ? state : { ...state, reason: tryUiText(state.text_key ?? "common.error.unavailable", state.text_args) ?? "" };
@@ -115,6 +117,7 @@ export class ShelfService {
   writeCopy(itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> { return writeShelfCopy(this.access, itemId, text, expectedContentHash); }
 
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome> { return runShelfJob(this.access, this.materials, this.ai, input, control); }
+  tryRecipe(input: ShelfTryRecipeInput, control?: ShelfExecutionControl): Promise<ShelfRecipeTrial> { return tryShelfRecipe(this.access, this.materials, this.ai, input, control); }
   cancelJob(jobId: string, control?: ShelfExecutionControl): Promise<ShelfJobRecord> { return cancelShelfJob(this.access, jobId, control); }
 
   addClipboard(body: string, options: ShelfClipboardOptions = {}): Promise<ShelfClipboardRecord | null> { return addClipboardEntry(this.access, body, options); }
@@ -133,7 +136,7 @@ export function hashBytes(bytes: Uint8Array): string {
 
 function assertSyncIdle(catalog: CatalogFile, key: string, root: string): void {
   const identity = shelfSyncKey(key);
-  if (catalog.jobs.some(job => job.status === "running" && !isStaleJob(job, root) && (identity.kind === "job" ? job.job_id === identity.id : job.item_ids.includes(identity.id) || job.item_id === identity.id || job.result_item_id === identity.id))) {
+  if ((identity.kind !== "job" && itemInUse(identity.id, root)) || catalog.jobs.some(job => job.status === "running" && !isStaleJob(job, root) && (identity.kind === "job" ? job.job_id === identity.id : job.item_ids.includes(identity.id) || job.item_id === identity.id || job.result_item_id === identity.id))) {
     throw shelfErrors.conflict("Running job blocks Shelf sync", { key: "workbench.shelf.error.sync-busy" }, { sync_waiting: true });
   }
 }

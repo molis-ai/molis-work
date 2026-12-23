@@ -68,8 +68,8 @@ export async function projectActionLocaleReaders(
   host: Partial<Pick<HostProjects, "withProject">>,
   reference?: LocalHostProjectReference,
 ): Promise<ReadonlyMap<string, PluginTextReader | null> & ActionLocaleReaders> {
-  const scenes: PluginManifest[] = [];
-  const readers = Object.assign(new Map<string, PluginTextReader | null>(), { scenes });
+  const manifests: PluginManifest[] = [];
+  const readers = Object.assign(new Map<string, PluginTextReader | null>(), { manifests });
   if (!reference || !host.withProject) return readers;
   await host.withProject(reference, runtime => {
     const installedHost = currentInstalledPluginHost(runtime.store, runtime.project_id);
@@ -77,7 +77,7 @@ export async function projectActionLocaleReaders(
     for (const record of installedHost.records()) {
       const packaged = installedHost.releaseFor(record.plugin_id)?.packaged;
       readers.set(record.plugin_id, packaged?.localePacks ?? null);
-      if (packaged?.manifest.action_scenes?.length) scenes.push(packaged.manifest);
+      if (packaged?.manifest.judgment_uses?.length) manifests.push(packaged.manifest);
     }
   }).catch(() => undefined);
   return readers;
@@ -106,7 +106,6 @@ export async function capabilitiesView(options: {
     const selectedId = url.searchParams.get("action"), provider = url.searchParams.get("provider");
     const candidates = actions.filter(item => item.capability_id === selectedId && (provider === null || item.provider.provider_id === provider));
     const selected = candidates.length === 1 ? candidates[0] : undefined;
-    const scenes = host.sceneClient(reference);
     const client = reference ? host.actionClient(reference) : host.homeActionClient();
     const reported = selected ? await client.invoke(caller, actionUsageActions.read, { action: { capability_id: selected.capability_id, provider_id: selected.provider.provider_id } })
       .catch((error: unknown) => ({ usages: [], issues: [localizeWebErrorMessage(error, "common.error.unavailable")] })) as ActionUsagesResult : undefined;
@@ -119,7 +118,7 @@ export async function capabilitiesView(options: {
       ...model, actions, selected, library_names: otherNames, library_titles: words.titles, library_descriptions: words.descriptions, library_providers: words.providers,
       ...(selectedId && !selected ? { selection_error: readWorkbenchText("workbench.capabilities.capability-selection-unavailable") } : {}),
       ...(selected ? { offered_in: offeredIn(actions, selected, words.providers), reported_usages: reported!.usages, usage_issues: reported!.issues } : {}),
-      ...(selected?.action.kind === "judgment" ? { scenes: await scenes.discoverScenes(caller, selected), usages: await scenes.usages(caller, selected) } : {}),
+      ...(selected?.action.kind === "judgment" ? { places: await host.judgments(reference).places(caller, host.judgmentUses(reference), { capability_id: selected.capability_id, provider_id: selected.provider.provider_id }) } : {}),
     };
   }
   if (section === "history") {

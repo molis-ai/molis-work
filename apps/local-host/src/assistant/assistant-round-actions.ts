@@ -283,7 +283,7 @@ function createRoundActionCatalog(
     if (allowed.length !== 1) {
       return { caller: { ...assistantActionScope(caller, []), validate_authority: validateAuthority(caller, validate) }, metadata: undefined };
     }
-    if (found.action.required_actions?.length || found.action.required_roles?.length || found.action.required_scene) {
+    if (found.action.required_actions?.length || found.action.required_roles?.length) {
       return { caller: await context(validate, signal, sessionId), metadata: found };
     }
     return { caller: { ...assistantActionScope(caller, allowed), validate_authority: validateAuthority(caller, validate) }, metadata: found };

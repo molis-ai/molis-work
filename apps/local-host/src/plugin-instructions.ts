@@ -1,7 +1,7 @@
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { sceneRulePrompt, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { judgmentRulePrompt, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
@@ -175,8 +175,8 @@ export function pluginPrompts(definition: Pick<PluginDefinition, "manifest" | "p
 export function pluginAgentRegistration(definition: PluginDefinition, source: AgentDefinitionSource = pluginDefinitionSource(definition)): AgentDefinitionRegistration | null {
   const { plugin_uuid: owner, agent } = definition.manifest;
   const bodies = definition.methods ?? [], prompts = pluginPrompts(definition);
-  for (const { default_rule: rule } of definition.manifest.action_scenes ?? []) {
-    if (rule) prompts.push(sceneRulePrompt(rule.function_key, rule.instructions));
+  for (const { default_rule: rule } of definition.manifest.judgment_uses ?? []) {
+    if (rule) prompts.push(judgmentRulePrompt(rule.function_key, rule.instructions));
   }
   if (!agent && !prompts.length && !bodies.length) return null;
   const { methods, notes } = declaredMethods(definition.manifest.methods ?? [], bodies);

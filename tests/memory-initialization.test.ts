@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -7,9 +7,10 @@ import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, openHomeSqliteDatabase, homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { MemoryService, isCompletePrefs, type MemoryCaller, initializeMemoryForgetting, openMemoryLedger, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, isCompletePrefs, type MemoryCaller, openMemoryLedger, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { MolisWorkLocalHost, ensureSystemAgentService, prologueMemoryBackend, hostTextGeneration, ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore, MolisWorkServer, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { prepareMemoryForInstall } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { homeBusinessTree, homeStorageTree } from "./fixtures/home-storage-files.js";
 
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -31,24 +32,15 @@ function scratch(t: TestContext) {
   return home;
 }
 
-function initializeFreshForgetting(home: string) {
-  const owner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: owner, assertCurrent() {} }); }
-  finally { owner.release(); }
-}
-
-test("an installer cannot admit existing decisions, ledger files or links as program directories", t => {
-  for (const name of ["memory-forgetting.json", "home", "security", "storage-space.json", "run"]) {
+test("an installer cannot admit stores, files or links as its program directories", t => {
+  for (const name of ["home", "observation", "security", "notes.json", "run"]) {
     const home = scratch(t);
-    const owner = acquireStorageOwner(join(home, "agent-runtime"));
-    try {
-      if (name === "run") symlinkSync(join(home, "agent-runtime"), join(home, name));
-      else if (name === "home" || name === "security") mkdirSync(join(home, name));
-      else writeFileSync(join(home, name), "preserve");
-      assert.throws(() => initializeMemoryForgetting({ homeDirectory: home, storageOwner: owner, assertCurrent() {} },
-        () => true), { code: "memory.forgetting_invalid" });
-      if (name !== "memory-forgetting.json") assert.equal(existsSync(join(home, "memory-forgetting.json")), false);
-    } finally { owner.release(); }
+    acquireStorageOwner(join(home, "agent-runtime")).release();
+    if (name === "run") symlinkSync(join(home, "agent-runtime"), join(home, name));
+    else if (name === "notes.json") writeFileSync(join(home, name), "preserve");
+    else mkdirSync(join(home, name));
+    assert.throws(() => prepareMemoryForInstall(home, () => true), { code: "memory.unavailable" }, name);
+    assert.equal(existsSync(homeSqlitePath(home, MEMORY_LEDGER_STORE)), false, name);
   }
 });
 
@@ -129,7 +121,7 @@ test("a new Home is reviewed; manual saving and reading work, and a later saved 
 
 // RAC-2372 MEM-24: current complete saved choices survive restart; no adoption or missing-field conversion.
 test("current complete saved preferences retain automatic writing, project overrides and plugin restrictions after restart", async t => {
-  const home = scratch(t); initializeFreshForgetting(home);
+  const home = scratch(t);
   const saved = openMemoryLedger({ homeDirectory: home });
   saved.transaction(() => {
     saved.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { ...originalPrefs, auto: false, consumers: { ...originalPrefs.consumers, assistant: false } });
@@ -205,7 +197,6 @@ test("a nonempty Home without a ledger is refused before creating its owner dire
 for (const shape of ["missing-ledger", "wrong-version", "missing-prefs", "partial-prefs", "six-field-prefs"] as const) {
   test(`an existing Home with ${shape} is refused without interpreting it as a new user`, async t => {
     const home = scratch(t);
-    if (shape !== "missing-ledger") initializeFreshForgetting(home);
     mkdirSync(join(home, "agent-runtime"), { recursive: true }); writeFileSync(join(home, "agent-runtime", "existing"), "keep SDK bytes");
     if (shape !== "missing-ledger") {
       const ledger = openMemoryLedger({ homeDirectory: home });
@@ -332,17 +323,5 @@ for (const entrance of ["Web Catalog", "personal Catalog", "system Agent"] as co
       const service = ensureSystemAgentService(host, alias);
       assert.equal(ensureSystemAgentService(host, home), service); await service.ready;
     }
-  });
-}
-
-for (const link of ["symbolic", "hard"] as const) {
-  test(`a valid Home alias does not admit an internal ${link} link for forgetting facts`, async t => {
-    const { directory, home, alias } = aliasedHome();
-    t.after(() => rmSync(directory, { recursive: true, force: true }));
-    const initialized = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }); await initialized.close();
-    const original = join(home, "memory-forgetting.json"), outside = join(realpathSync(directory), "outside-forgetting.json");
-    copyFileSync(original, outside); unlinkSync(original);
-    if (link === "symbolic") symlinkSync(outside, original); else linkSync(outside, original);
-    assert.throws(() => new MolisWorkLocalHost({ homeDirectory: alias, completeText: null }), { code: "memory.forgetting_invalid" });
   });
 }

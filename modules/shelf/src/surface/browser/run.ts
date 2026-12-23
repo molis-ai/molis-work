@@ -1,6 +1,6 @@
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { failureCode, failureSnapshot, post, read, setText } from "./dom.js";
-import { aiLabel, batch, confirmRecipe, isLocalRecipe, renderBar, type ConfirmRecipe, type ShelfFailure, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { aiLabel, batch, confirmRecipe, isLocalRecipe, renderBar, type ConfirmRecipe, type ShelfFailure, type ShelfPage, type Snapshot, type SnapshotAnswer } from "./model.js";
 import type { ShelfRunProgress } from "../../contract.js";
 import { paintPreview } from "./preview.js";
 import { applySnapshot, paintLists } from "./rows.js";
@@ -223,8 +223,14 @@ export async function runJob(page: ShelfPage, tracking?: string): Promise<void> 
     applySnapshot(page, settled.snapshot, stayed ? settled.result?.item_id : undefined);
   } catch (error) {
     if (!page.lifetime.alive) return;
-    // The Host no longer knows this run: it ended with an earlier Host, and there is nothing left to look up.
-    showRunFailure(page, error, line, failureCode(error) === "shelf.item_not_found" ? undefined : tracking);
+    // The Host no longer knows this run: it ended with an earlier Host. What it may have filed is shown before anyone starts it again.
+    const forgotten = Boolean(tracking) && failureCode(error) === "shelf.item_not_found";
+    if (forgotten) {
+      const shelf = await read<Snapshot>(page, "/", uiText.text("shelf.directory.could-not-read-the-shelf")).catch(() => null);
+      if (!page.lifetime.alive) return;
+      if (shelf) page.snapshot = shelf;
+    }
+    showRunFailure(page, error, line, forgotten ? undefined : tracking);
   } finally {
     page.runningJob = null;
     if (cancel) cancel.hidden = true;

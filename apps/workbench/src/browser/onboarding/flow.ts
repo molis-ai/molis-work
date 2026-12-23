@@ -57,9 +57,15 @@ export function createFlow(host: FlowHost) {
   const personal = () => !selection.existing() && (choices.personal ?? scene()?.place === "personal");
   /** The person took this plugin out of the plan. */
   const leftOut = (plugin: string) => Boolean(preview?.parts.some(part => choices.left.has(part.part_id) && part.proposal.kind === "plugin" && part.proposal.plugin_uuid === plugin));
-  /** The scene opens a plugin that works in a code folder, and there is none yet. A project the person has keeps the folders it has. */
-  const noFolder = () => !selection.existing() && Boolean(scene()?.plugins.some(id => !leftOut(id) && selection.config.folder_takers?.some(taker => taker.plugin_id === id))) && !selection.picked().some(one => directory(one) || one.kind === "directory");
-  /** Whoever chooses a folder now does it for a scene that goes on with it: the one they picked, or the one whose plan they were looking at. */
+  /** What the plan opens: the plugins of the scene the person picked, or those the Assistant proposed, as a ready-made scene or of its own choice. */
+  const opens = () => (journeyOf().pick ? pack() : proposal())?.plugins ?? [];
+  /** The plan opens a plugin that works in a code folder. A project the person has keeps the folders it has. */
+  const usesFolder = () => !selection.existing() && opens().some(id => !leftOut(id) && selection.config.folder_takers?.some(taker => taker.plugin_id === id));
+  /** It does, and there is none yet. */
+  const noFolder = () => usesFolder() && !selection.picked().some(one => directory(one) || one.kind === "directory");
+  /** A ready-made scene's first task works on what is in the folder, so it waits for one. What the Assistant wrote for this person can start in the project's own folder. */
+  const waitsForFolder = () => noFolder() && Boolean(scene());
+  /** Whoever chooses a folder now does it for a plan that goes on with it: that of the scene they picked, or the one whose plan they were looking at. */
   const planAhead = () => Boolean(journeyOf().pick) || choosing;
   /** What the picked scene asks before its plan. */
   const packAsks = (): Asking | undefined => {
@@ -174,6 +180,7 @@ export function createFlow(host: FlowHost) {
       return tell(journey.wish?.trim() || say("workbench.arrange.from-materials"));
     }
     delete journey.pick;
+    if (same) journey.previewed = true;
     await saves.save();
     if (!selection.picked().length) return same ? openPlan() : onward();
     await toMaterials();
@@ -242,6 +249,8 @@ export function createFlow(host: FlowHost) {
     const { wish, project_title, sources: read } = journeyOf();
     selection.journey = { ...await api<Journey>(requests.endpoint("reopen"), {}), project_title };
     if (wish) journeyOf().wish = wish;
+    // Kept with the round, so that a reload knows the plan is what it was opened again for.
+    if (choosing) journeyOf().previewed = true;
     for (const kind of sources.kinds) if (!selection.source(kind)) journeyOf().sources.push(read.find(one => one.kind === kind) ?? { kind, selected: false, days: 30 });
     return true;
   }
@@ -253,7 +262,7 @@ export function createFlow(host: FlowHost) {
   const packSays = (field: "title" | "first_task") => { const picked = pack(); return picked ? packWords(picked, field, packAnswer(picked, journeyOf().pick!.answer, wordsOf), wordsOf) : ""; };
   const title = () => choices.title?.trim() || page.title || (journeyOf().pick ? packSays("title") : proposal()?.title) || say("workbench.context-onboarding.new-project");
   const wordsOf = (ref: Pack["title"]) => "literal" in ref ? ref.literal : globalThis.say.text({ owner: "workbench", ...ref });
-  const firstTask = () => noFolder() ? "" : choices.firstTask ?? (journeyOf().pick ? packSays("first_task") : proposal()?.first_task ?? "");
+  const firstTask = () => waitsForFolder() ? "" : choices.firstTask ?? (journeyOf().pick ? packSays("first_task") : proposal()?.first_task ?? "");
   async function readPreview() {
     const picked = scene(), at = journeyOf().pick ? null : proposal();
     if (!picked && at?.source.kind !== "draft") throw new Error(say("workbench.arrange.plan.gone"));
@@ -327,7 +336,7 @@ export function createFlow(host: FlowHost) {
       putFirstTask();
     }
     setting("materials", new Map(adopted.steps.map(step => [step.part_id, step]))); render();
-    const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title, noFolder, planAhead, personal } satisfies PlanHost, take = preview ? folderTaker(planHost) : "", keeper = documentsKeeper(planHost);
+    const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title, noFolder, waitsForFolder, planAhead, personal } satisfies PlanHost, take = preview ? folderTaker(planHost) : "", keeper = documentsKeeper(planHost);
     if (leaving) void goOnceTaken();
     const done = await api<Journey>(requests.endpoint("adopt"), { adoption_id: adopted.adoption_id, keep: keptDrafts(planHost), ...(personal() ? { space: PERSONAL_SPACE_PROJECT_ID } : {}),
       ...(keeper ? { documents_taker: keeper.plugin_id } : {}), ...(take ? { take } : {}) }).catch(error => { page.error = keepFailure(error); return null; });
@@ -426,6 +435,12 @@ export function createFlow(host: FlowHost) {
       if (asking()) { page.at = "talk"; return; }
       if (!selection.picked().length) return openPlan();
     }
+    // A proposed plan whose folder was being chosen, or was left for later: it is still what this is for.
+    if (journey.phase === "selecting" && journey.previewed && !journey.pick && journey.arrangement?.work_id && usesFolder() && !page.error) {
+      talk = await api<Talk>(works());
+      choosing = saidWish();
+      if (choosing && !selection.picked().length) return openPlan();
+    }
     if (journey.phase === "selecting") { page.at = journey.previewed && selection.picked().length && !page.error ? "materials" : "ask"; return; }
     if (journey.adoption) { page.at = "plan"; adopting = { state: journey.phase === "adopting" ? "materials" : "failed", steps: new Map() }; adopted = { adoption_id: "", steps: [] } as unknown as BlueprintAdoptionApplyResult; return; }
     if (journey.arrangement?.work_id) talk = await api<Talk>(works());
@@ -483,7 +498,8 @@ export function createFlow(host: FlowHost) {
     if (from === "model" && selection.picked().length && selecting) { page.at = "materials"; return; }
     page.at = "ask"; choosing = false;
     if (!selecting) return;
-    if (from === "materials") { journey.previewed = false; for (const kind of page.unticked) selection.source(kind)!.selected = true; page.unticked.clear(); }
+    journey.previewed = false;
+    if (from === "materials") { for (const kind of page.unticked) selection.source(kind)!.selected = true; page.unticked.clear(); }
     // Back among the scenes none is picked; the one pressed next asks again.
     delete journey.pick;
     await saves.save();
@@ -497,7 +513,7 @@ export function createFlow(host: FlowHost) {
     decide: async () => { page.decide = true; await settle(journeyOf().phase); },
     where: async () => { choices.personal = !personal(); await showPlan(); },
     waiting: () => sending || awaited() || running(),
-    asking, noFolder, planAhead, personal, packAsks: () => Boolean(packAsks()),
+    asking, noFolder, waitsForFolder, planAhead, personal, packAsks: () => Boolean(packAsks()),
     // One this space already holds is not offered again.
     packs: () => packs.filter(one => !one.in_use), space: () => space, talk: () => talk, preview: () => preview, adopting: () => adopting, replies, firstTask, title, words: wordsOf,
   };

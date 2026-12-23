@@ -1,7 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { isForbiddenDeclaredEnvKey } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { PluginMcpStdioDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 
@@ -11,10 +8,6 @@ export interface StdioMcpLaunch {
   command: string;
   args: string[];
   env: Record<string, string>;
-  /** A fresh, empty directory made for this launch alone. */
-  cwd: string;
-  /** Removes `cwd`; call it once the child has been closed. Calling it again does nothing. */
-  cleanup(): void;
 }
 
 /**
@@ -53,6 +46,5 @@ export function stdioMcpLaunch(declaration: PluginMcpStdioDeclaration, input: Lo
     if (!input.access_token && value.includes("{access_token}")) continue;
     env[name] = value.replace(/\{(\w+)\}/gu, (_, field: keyof LocalMcpLaunchInput) => input[field] ?? "");
   }
-  const cwd = mkdtempSync(join(tmpdir(), "molis-stdio-mcp-"));
-  return { command: process.execPath, args: [entry, ...declaration.args], env, cwd, cleanup: () => rmSync(cwd, { recursive: true, force: true }) };
+  return { command: process.execPath, args: [entry, ...declaration.args], env };
 }

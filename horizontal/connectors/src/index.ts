@@ -20,6 +20,7 @@ export {
   checkCli, cliAvailability, cliCall, cliLoginJob, connectCli, connectorCli, ConnectorCliError, connectPreparedCli, inspectCliConnection,
   preparedCliRequest, readCliIdentity, startCliLogin, submitLocalMcpSetup,
 } from "./cli.js";
+export { setLocalMcpIsolation } from "./mcp-local.js";
 export {
   type ConnectorIntegrations, declaredRequestService, type McpServiceOwner, type OAuthReturn, type OAuthServiceOwner, provideConnectorHost,
   type RegisteredWebSearch, type SourceAccountScope,
@@ -38,7 +39,6 @@ export {
 } from "./integration-declarations.js";
 export { mcpServerEnabled } from "./mcp-enabled.js";
 export { captureMcpOperationSource, mcpSourcePin, type StoredMcpConfiguration } from "./mcp-pool.js";
-export { endLeftoverMcpProcessGroups } from "./mcp-process-groups.js";
 export {
   closeInstallationMcpSessions, completeMcpAuthorization, inspectMcpConnection, startMcpConnection, type StartMcpConnectionInput,
 } from "./mcp-transport.js";
@@ -61,7 +61,7 @@ export {
 } from "./service-records.js";
 export { ConnectorConnectionStore, type ConnectorProtocolConfiguration, normalizeConnectorTokenInput } from "./store-connections.js";
 export {
-  closeConnectorResources, connectorBindingUseId, connectorChangeMark, CONNECTORS_HOME_TABLES,
+  closeConnectorResources, connectorBindingUseId, connectorChangeMark, CONNECTORS_HOME_TABLES, onConnectorResourcesClose,
   forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, lastConnectorCheck, withConnectorConnections,
   withConnectorObservations, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";

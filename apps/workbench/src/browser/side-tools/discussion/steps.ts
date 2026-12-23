@@ -3,7 +3,16 @@ import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts } from "./drafts.js";
 import type { Sender } from "./outgoing.js";
-import { conversationKey, el, errorText, formatTime, projectId, type DiscussionState, type Room } from "./room.js";
+import {
+  conversationKey,
+  el,
+  errorText,
+  formatTime,
+  projectId,
+  wordsOf,
+  type DiscussionState,
+  type Room,
+} from "./room.js";
 
 /** A page of its own inside the discussion: name a topic, or look at a reply before it goes to the main discussion. */
 type Step = { kind: "topic"; source: ImMessage | null } | { kind: "share"; reply: ImMessage };
@@ -54,12 +63,6 @@ function field<K extends "input" | "textarea">(tag: K, label: string, value: str
   input.value = value;
   row.append(el("span", "", label), input);
   return { row, input };
-}
-/** What a message says: its own words, the reply it shares, or that it only carries objects. */
-export function wordsOf({ body, shared_reply: shared }: ImMessage): string {
-  if (body) return body;
-  if (shared?.body) return shared.thread_title + " · " + (shared.author?.display_name || "") + ": " + shared.body;
-  return globalThis.t.text("workbench.discussion.objects-only");
 }
 function preview(message: ImMessage): HTMLElement {
   const box = el("div", "mw-disc-msg-quote mw-disc-step-preview");

@@ -1,7 +1,6 @@
 import type { Drafts } from "./drafts.js";
 import type { Outgoing, Sender } from "./outgoing.js";
-import { el, errorText, type DiscussionState } from "./room.js";
-import { wordsOf } from "./steps.js";
+import { el, errorText, wordsOf, type DiscussionState } from "./room.js";
 
 type Action = [label: string, run: (button: HTMLButtonElement) => void];
 

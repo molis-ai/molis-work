@@ -256,7 +256,7 @@ export function createMemoryUpkeep(ports: {
           text: entry.text, by, rule: null, reason: null, applied_version: version, undo: undoing ? null : editUndo(decided!) });
         const undone = undoing ? ports.ledger.change(undoing) : null;
         if (undone) ports.ledger.saveChange({ ...undone, state: "undone", undone_by: by, undoable: false });
-        else if (kind === "edited" || kind === "restored") disableEarlierContentUndo(ports.ledger, memory_id, version);
+        else if (kind === "edited" || kind === "restored" || change === "replaced" && by !== "policy") disableEarlierContentUndo(ports.ledger, memory_id, version);
       }
     });
   };

@@ -63,6 +63,8 @@ export function createFlow(host: FlowHost) {
   const usesFolder = () => !selection.existing() && opens().some(id => !leftOut(id) && selection.config.folder_takers?.some(taker => taker.plugin_id === id));
   /** It does, and there is none yet. */
   const noFolder = () => usesFolder() && !selection.picked().some(one => directory(one) || one.kind === "directory");
+  /** A ready-made scene's first task works on what is in the folder, so it waits for one. What the Assistant wrote for this person can start in the project's own folder. */
+  const waitsForFolder = () => noFolder() && Boolean(scene());
   /** Whoever chooses a folder now does it for a plan that goes on with it: that of the scene they picked, or the one whose plan they were looking at. */
   const planAhead = () => Boolean(journeyOf().pick) || choosing;
   /** What the picked scene asks before its plan. */
@@ -260,7 +262,7 @@ export function createFlow(host: FlowHost) {
   const packSays = (field: "title" | "first_task") => { const picked = pack(); return picked ? packWords(picked, field, packAnswer(picked, journeyOf().pick!.answer, wordsOf), wordsOf) : ""; };
   const title = () => choices.title?.trim() || page.title || (journeyOf().pick ? packSays("title") : proposal()?.title) || say("workbench.context-onboarding.new-project");
   const wordsOf = (ref: Pack["title"]) => "literal" in ref ? ref.literal : globalThis.say.text({ owner: "workbench", ...ref });
-  const firstTask = () => noFolder() ? "" : choices.firstTask ?? (journeyOf().pick ? packSays("first_task") : proposal()?.first_task ?? "");
+  const firstTask = () => waitsForFolder() ? "" : choices.firstTask ?? (journeyOf().pick ? packSays("first_task") : proposal()?.first_task ?? "");
   async function readPreview() {
     const picked = scene(), at = journeyOf().pick ? null : proposal();
     if (!picked && at?.source.kind !== "draft") throw new Error(say("workbench.arrange.plan.gone"));
@@ -334,7 +336,7 @@ export function createFlow(host: FlowHost) {
       putFirstTask();
     }
     setting("materials", new Map(adopted.steps.map(step => [step.part_id, step]))); render();
-    const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title, noFolder, planAhead, personal } satisfies PlanHost, take = preview ? folderTaker(planHost) : "", keeper = documentsKeeper(planHost);
+    const planHost = { ...host, choices, preview: () => preview, packs: () => packs, space: () => space, words: wordsOf, adopting: () => adopting, firstTask, title, noFolder, waitsForFolder, planAhead, personal } satisfies PlanHost, take = preview ? folderTaker(planHost) : "", keeper = documentsKeeper(planHost);
     if (leaving) void goOnceTaken();
     const done = await api<Journey>(requests.endpoint("adopt"), { adoption_id: adopted.adoption_id, keep: keptDrafts(planHost), ...(personal() ? { space: PERSONAL_SPACE_PROJECT_ID } : {}),
       ...(keeper ? { documents_taker: keeper.plugin_id } : {}), ...(take ? { take } : {}) }).catch(error => { page.error = keepFailure(error); return null; });
@@ -511,7 +513,7 @@ export function createFlow(host: FlowHost) {
     decide: async () => { page.decide = true; await settle(journeyOf().phase); },
     where: async () => { choices.personal = !personal(); await showPlan(); },
     waiting: () => sending || awaited() || running(),
-    asking, noFolder, planAhead, personal, packAsks: () => Boolean(packAsks()),
+    asking, noFolder, waitsForFolder, planAhead, personal, packAsks: () => Boolean(packAsks()),
     // One this space already holds is not offered again.
     packs: () => packs.filter(one => !one.in_use), space: () => space, talk: () => talk, preview: () => preview, adopting: () => adopting, replies, firstTask, title, words: wordsOf,
   };

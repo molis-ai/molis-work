@@ -174,14 +174,14 @@ test("118-3 a folder chosen from the plan of a proposed scene comes back to that
   assert.deepEqual([page.at, flow.title(), flow.personal(), flow.firstTask(), round.said], ["plan", "我的站点", true, "它说的第一件事", ["写代码"]]);
 });
 
-test("118-3 a plan of the Assistant's own choice asks for the code folder as a ready-made one does, a reload included, and not once that plugin is left out", async t => {
+test("118-3 a plan of the Assistant's own choice asks for the code folder too, a reload included, keeps its first task meanwhile, and does not ask once that plugin is left out", async t => {
   const round = openRound(t), { flow, page, selection, choices } = round, TODO = "55555555-5555-4555-8555-555555555555";
   await flow.load();
   selection.journey!.wish = "写个小工具，别放 Git"; await flow.begin();
   await round.proposes(draft("tool"), { opens: [TODO] });
   assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", false, "它说的第一件事"], "nothing in it works in a folder");
   await round.proposes(draft("tool"), { opens: [CODING, TODO] }); await flow.openPlan();
-  assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", true, ""]);
+  assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", true, "它说的第一件事"], "whoever has no code yet starts all the same");
   choices.left.add(CODING);
   assert.deepEqual([flow.noFolder(), flow.firstTask()], [false, "它说的第一件事"]);
   choices.left.delete(CODING);
@@ -262,7 +262,7 @@ test("118-3 an account still to be connected is said as that: never set up, neve
       { part_id: "source-control", decision, proposal: { kind: "connection", category: "source-control", purpose: words(name) } }] };
     const { left } = planView({ selection, page, choices, words: (ref: { literal: string }) => ref.literal, packs: () => [], space: () => null, talk: () => null, replies: new Map(), asking: () => undefined, waiting: () => false,
       preview: () => preview, adopting: () => ({ state, steps: new Map(state === "done" ? [["todo", { state: "applied" }], ["source-control", { state: step }]] : []) }),
-      firstTask: () => "", title: () => "", noFolder: () => false, personal: () => false, planAhead: () => false } as unknown as PlanHost);
+      firstTask: () => "", title: () => "", noFolder: () => false, waitsForFolder: () => false, personal: () => false, planAhead: () => false } as unknown as PlanHost);
     return ["workbench.arrange.plan.connection", "source-control", "workbench.arrange.adopt.accounts", "workbench.arrange.adopt.mostly", "workbench.arrange.adopt.tidied-mostly"].filter(word => left.includes(word));
   };
   for (const tidy of [false, true]) for (const state of ["idle", "done"] as const) assert.deepEqual(drawn(tidy, state), ["workbench.arrange.plan.connection"], `${tidy} ${state}`);

@@ -876,7 +876,7 @@ test("PR-25 / P0-24: every onboarding step escapes what others wrote: accounts, 
     const host = { selection, page: view, progress: new Progress(), sources: createSelection(selection, false), choices: new Choices(), packs: () => [{ source: { kind: "package", plugin_id: payload }, title: literal, work: literal, first_task: literal, part_ids: [] }],
       space: () => ({ title: payload, plugins: [{ plugin_uuid: "two", name: payload }], roles: [payload] }), words: (ref: { literal: string }) => ref.literal, talk: () => talk, replies: new Map([[1, { indexes: new Set<number>(), words: payload, own: true }]]), waiting: () => false,
       preview: () => ({ preview_id: "v", parts }), adopting: () => ({ state: "idle", steps: new Map() }), firstTask: () => payload, title: () => payload,
-      asking: () => ({ prompt: payload, questions: [question] }), noFolder: () => false, personal: () => false, planAhead: () => false } as never;
+      asking: () => ({ prompt: payload, questions: [question] }), noFolder: () => false, waitsForFolder: () => false, personal: () => false, planAhead: () => false } as never;
     view.listing = true;
     const drawn: [string, { left: string; right?: string; actions?: string }][] = [["ask", askView(host, null)], ["materials", materialsView(host, "")]];
     view.adding = "browser"; drawn.push(["page text", askView(host, null)]);

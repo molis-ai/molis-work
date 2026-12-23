@@ -31,10 +31,12 @@ import { shelfUiContribution } from "./ui.js";
 
 const originalImageTypes: readonly string[] = CONVERSATION_ATTACHMENT_IMAGE_TYPES;
 const MAX_IMAGES = 50;
+/** Past this many, a folder's files left out for one reason are told as a count: each has its own line on the item (`material_use`). */
+const NAMED_LEFT_OUT = 5;
 
 type SourceText = { source: string; text: string } | { source: string; empty_directory: true };
 /** What the model is told of a source it gets only part of, or none of. */
-type SourceCoverage = { source: string } & (MaterialExtraction["coverage"] | { not_used: string });
+type SourceCoverage = { source: string } & (MaterialExtraction["coverage"] | { not_used: string; files?: number });
 type Source = Parameters<ShelfAiPorts["generate"]>[0]["sources"][number];
 
 /** An extracted object is filed alone: what was left out of it is on the item (`material_use`), not in the file. */
@@ -86,7 +88,7 @@ async function prepareSources(
         { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
       content = extracted.text;
       if (!content.trim()) throw noText("No text extracted from material");
-      partial = partialReason(extracted.coverage);
+      partial = partialReason(extracted);
       if (partial) {
         const { status, processed_pages: processed, total_pages: total, issues } = extracted.coverage;
         coverage.push({ ...extracted.coverage, source: display });
@@ -107,6 +109,16 @@ async function prepareSources(
     coverage.push({ source: display, not_used: reason.text_key.slice("shelf.use.".length) });
     notes.push(tryUiText("shelf.ai.left-out-note", { source: display, reason: tryUiText(reason.text_key, reason.text_args) ?? "" }) ?? `${display}: not used`);
   };
+  const leftOutOfFolder = (folder: string, files: readonly { display: string; reason: ShelfUseReason }[]) => {
+    const alike = new Map<string, typeof files[number][]>();
+    for (const file of files) alike.set(file.reason.text_key, [...alike.get(file.reason.text_key) ?? [], file]);
+    for (const [text_key, group] of alike) {
+      if (group.length <= NAMED_LEFT_OUT) { for (const { display, reason } of group) leftOut(display, reason); continue; }
+      const [{ reason }] = group as [typeof group[number]];
+      coverage.push({ source: folder, not_used: text_key.slice("shelf.use.".length), files: group.length });
+      notes.push(tryUiText("shelf.ai.left-out-many-note", { source: folder, count: group.length, reason: tryUiText(reason.text_key, reason.text_args) ?? "" }) ?? `${folder}: ${group.length} files not used`);
+    }
+  };
   /** Reads a file, or says why it is left out. */
   const take = async (relative: string, byteLength: number, display: string, kind?: string, mime?: string): Promise<{ used: boolean; reason?: ShelfUseReason }> => {
     try {
@@ -117,11 +129,10 @@ async function prepareSources(
       await check();
       const reason = unusableReason(error);
       if (!reason) throw error;
-      leftOut(display, reason);
       return { used: false, reason };
     }
   };
-  const visit = async (relative: string, display: string, item_id: string, counts: { used: number; left: number }): Promise<void> => {
+  const visit = async (relative: string, display: string, item_id: string, counts: { used: number; left: { display: string; reason: ShelfUseReason }[] }): Promise<void> => {
     await check();
     const stat = files.stat(relative);
     if (!stat) throw shelfErrors.path_invalid("Shelf copy is missing", { key: "common.error.invalid" });
@@ -132,18 +143,25 @@ async function prepareSources(
       return;
     }
     const got = await take(relative, stat.byte_length, display);
-    counts[got.used ? "used" : "left"] += 1;
+    if (got.used) counts.used += 1; else counts.left.push({ display, reason: got.reason! });
     if (got.reason) use.push({ item_id, source: display, inside: true, ...got });
   };
   const pick = async ({ item_id, relative_path, name, kind, mime }: Source): Promise<void> => {
     await check();
     const stat = files.stat(relative_path);
     if (!stat) throw shelfErrors.path_invalid("Shelf copy is missing", { key: "common.error.invalid" });
-    if (stat.kind !== "directory") { use.push({ item_id, source: name, ...await take(relative_path, stat.byte_length, name, kind, mime) }); return; }
-    const counts = { used: 0, left: 0 }, at = use.length;
+    if (stat.kind !== "directory") {
+      const got = await take(relative_path, stat.byte_length, name, kind, mime);
+      if (!got.used) leftOut(name, got.reason!);
+      use.push({ item_id, source: name, ...got });
+      return;
+    }
+    const counts: Parameters<typeof visit>[3] = { used: 0, left: [] }, at = use.length;
     await visit(relative_path, name, item_id, counts);
-    const reason = !counts.left ? undefined : counts.used ? { text_key: "shelf.use.folder-some-left-out", text_args: { count: counts.left } } : { text_key: "shelf.use.folder-nothing-usable" };
-    use.splice(at, 0, { item_id, source: name, used: counts.used > 0 || !counts.left, ...(reason ? { reason } : {}) });
+    leftOutOfFolder(name, counts.left);
+    const left = counts.left.length;
+    const reason = !left ? undefined : counts.used ? { text_key: "shelf.use.folder-some-left-out", text_args: { count: left } } : { text_key: "shelf.use.folder-nothing-usable" };
+    use.splice(at, 0, { item_id, source: name, used: counts.used > 0 || !left, ...(reason ? { reason } : {}) });
   };
   for (const [index, source] of input.sources.entries()) {
     tellRunProgress({ phase: "reading", at: index + 1, total: input.sources.length });

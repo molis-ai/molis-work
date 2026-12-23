@@ -473,6 +473,8 @@
     "shelf.use.not-enough": "使える資料は {used} 件だけです。この操作には {needed} 件以上必要です",
     "shelf.use.left-out": "未使用：{reason}",
     "shelf.use.summary": "{used} 件使用、{left} 件は未使用",
-    "shelf.use.summary-all": "{used} 件使用"
+    "shelf.use.summary-all": "{used} 件使用",
+    "shelf.ai.left-out-many-note": "{source}：{count} 個のファイルは未使用（{reason}）",
+    "shelf.use.more": "ほか {count} 件"
   }
 }

@@ -221,6 +221,8 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-ways dd { margin: 0; color: var(--da-faint); }
   [data-shelf] .shelf-use { margin: 0 0 16px; padding: 8px 12px; border-radius: 8px; background: var(--da-side); font-size: 12px; line-height: 1.6; color: var(--da-muted); }
   [data-shelf] .shelf-use :is(p, ul) { margin: 0; padding: 0; list-style: none; }
+  [data-shelf] .shelf-use details > ul { max-height: 240px; overflow: auto; }
+  [data-shelf] .shelf-use summary { cursor: pointer; }
   [data-shelf] .shelf-use b { font-weight: 500; color: var(--da-text); }
   [data-shelf] .shelf-now {
     flex: none; max-width: 8rem; overflow: hidden; opacity: 1;

@@ -473,6 +473,8 @@
     "shelf.use.not-enough": "能用上的只有 {used} 份，这个动作至少要 {needed} 份",
     "shelf.use.left-out": "没用上：{reason}",
     "shelf.use.summary": "用上 {used} 份，{left} 份没用上",
-    "shelf.use.summary-all": "用上 {used} 份"
+    "shelf.use.summary-all": "用上 {used} 份",
+    "shelf.ai.left-out-many-note": "{source}：有 {count} 个文件没用上，{reason}",
+    "shelf.use.more": "另外 {count} 个"
   }
 }

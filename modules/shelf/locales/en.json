@@ -503,6 +503,20 @@
     "shelf.use.not-enough": "Only {used} can be used, and this action needs at least {needed}",
     "shelf.use.left-out": "Not used: {reason}",
     "shelf.use.summary": "{used} used, {left} not used",
-    "shelf.use.summary-all": "{used} used"
+    "shelf.use.summary-all": "{used} used",
+    "shelf.ai.left-out-many-note": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{source}: {count} file not used. {reason}",
+        "other": "{source}: {count} files not used. {reason}"
+      }
+    },
+    "shelf.use.more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more",
+        "other": "{count} more"
+      }
+    }
   }
 }

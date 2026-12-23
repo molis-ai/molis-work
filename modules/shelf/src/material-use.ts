@@ -10,7 +10,7 @@ import { shelfErrors } from "./errors.js";
 export type StoredMaterialUse = Omit<ShelfMaterialUse, "reason"> & { readonly reason?: ShelfUseReason };
 
 /** Whether a dictionary key says why a material was not used, or not whole. A newer version may add one this version has no words for. */
-const isUseKey = (value: unknown): value is string => typeof value === "string" && /^shelf\.use\.[a-z-]{1,60}$/u.test(value);
+const isUseKey = (value: unknown): value is string => typeof value === "string" && /^shelf\.use\.[a-z0-9-]{1,60}$/u.test(value);
 
 /**
  * The extractor's refusals that are about the one file it was given. Every other one (no extractor on this machine, a call made wrong) is
@@ -46,8 +46,9 @@ export function unusableReason(error: unknown): ShelfUseReason | null {
 }
 
 /** What to say of a material that was read, but not whole. */
-export function partialReason({ status, truncated, processed_pages, total_pages }: MaterialExtraction["coverage"]): ShelfUseReason | undefined {
-  if (status === "sufficient" && !truncated) return undefined;
+export function partialReason({ extractor, coverage: { status, truncated, processed_pages, total_pages } }: Pick<MaterialExtraction, "extractor" | "coverage">): ShelfUseReason | undefined {
+  // A page's file is always "partial" to the reader, which takes its visible text and leaves the markup: that is all there is to read.
+  if (!truncated && (status === "sufficient" || (status === "partial" && extractor.startsWith("html-")))) return undefined;
   return processed_pages < total_pages ? { text_key: "shelf.use.partial-pages", text_args: { processed: processed_pages, total: total_pages } }
     : { text_key: "shelf.use.partial" };
 }
@@ -59,7 +60,7 @@ export function assertEnoughUsed(lines: readonly StoredMaterialUse[], needed: nu
   const picks = lines.filter(line => !line.inside), used = picks.filter(line => line.used).length;
   if (used >= needed) return;
   // Another model could read them, so the refusal is the platform's own, which leads to the model settings.
-  if (!used && picks.some(line => line.reason?.text_key === "shelf.use.no-vision")) {
+  if (!used && lines.some(line => line.reason?.text_key === "shelf.use.no-vision")) {
     throw new ActionError("actions.model_required", "The selected model does not read pictures", { text_key: "workbench.host-complete-text.model-cannot-read-images" });
   }
   const [only] = picks;
@@ -80,7 +81,7 @@ export function wordedUse(lines: readonly StoredMaterialUse[]): ShelfMaterialUse
 export function validMaterialUse(value: unknown): value is StoredMaterialUse[] | undefined {
   return value === undefined || (Array.isArray(value) && value.length <= 10000 && value.every(line => isRecord(line)
     && typeof line.item_id === "string" && /^[A-Za-z0-9_-]{1,120}$/u.test(line.item_id)
-    && typeof line.source === "string" && line.source.length <= 2000 && typeof line.used === "boolean"
+    && typeof line.source === "string" && typeof line.used === "boolean"
     && (line.inside === undefined || line.inside === true)
     && (line.reason === undefined || (isRecord(line.reason) && isUseKey(line.reason.text_key)
       && (line.reason.text_args === undefined || (isRecord(line.reason.text_args)

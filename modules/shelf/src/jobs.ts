@@ -153,7 +153,7 @@ async function extractLocally(run: RunContext): Promise<string> {
     if (!extracted.text.trim() && !(item.kind === "image" && lines.length)) throw noText("Material has no extractable text");
     const body = item.kind === "image" ? ocrMarkdown([{ name: item.name, lines }]) + extractionNote(extracted) : extractionText(extracted);
     parts.push(plan.items.length > 1 ? `## ${item.name}\n\n${body}` : item.kind === "image" ? body : markdownFromExtract(item.name, body));
-    return partialReason(extracted.coverage);
+    return partialReason(extracted);
   };
   for (const [index, item] of started.sources.entries()) {
     tellRunProgress({ phase: "reading", at: index + 1, total: started.sources.length });

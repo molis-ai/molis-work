@@ -49,6 +49,9 @@ export const codingWriteDraft = createActionDefinition<InferActionInput<typeof D
     usage: { anyOf: [{ type: "null" }, closed({ input: { type: "integer", minimum: 0 }, output: { type: "integer", minimum: 0 } })] } } },
 });
 
+/** A passage kept for a session (excerpts.ts), read back by whoever its reference was given to: the round's Host, as Coding. It is listed nowhere. */
+export const CODING_EXCERPT_KIND = "coding_text_excerpt";
+
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const session = { session_id: id } as const;
 const versionUuid = ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid;
@@ -87,6 +90,7 @@ const ACTION_TEXT = {
   "runs.list": ["coding.action.runs-list.title", "coding.action.runs-list.description"],
   "runs.start": ["coding.action.runs-start.title", "coding.action.runs-start.description"],
   "images.keep": ["coding.action.images-keep.title", "coding.action.images-keep.description"],
+  "excerpts.keep": ["coding.action.excerpts-keep.title", "coding.action.excerpts-keep.description"],
   "images.read": ["coding.action.images-read.title", "coding.action.images-read.description"],
   "sources.read": ["coding.action.sources-read.title", "coding.action.sources-read.description"],
   "runs.control": ["coding.action.runs-control.title", "coding.action.runs-control.description"],
@@ -166,6 +170,9 @@ const childSession = closed(childIdentity);
 const childParams = (input: InferActionInput<typeof childSession>) => ({ ...params(input), childId: input.child_id });
 const childInput = (request: PluginRouteRequest, keys: readonly string[] = []) => ({ ...fromRequest(request, keys), child_id: request.params.childId });
 
+const excerptReader = withActionText(defineSubjectContextAction("coding.excerpts.read", CODING_EXCERPT_KIND, "coding text excerpt", ["artifact:read"]),
+  "Read a passage the person brought into a coding session from elsewhere, as it was when they chose it.", "coding.action.excerpts-read.title", "coding.action.excerpts-read.description");
+
 /** Coding's business surface: the Runtime instance redeems these, and the matching routes only forward to them. */
 export const codingRouteActions: Readonly<Record<string, { definition: ActionDefinition<Record<string, unknown>, unknown> } & Translate<Record<string, unknown>>>> = {
   "coding.remove-writer-directory": entry(define<unknown>()("writers.remove", "移除独立工作树", "Request review before removing an independent worktree. Removal discards uncommitted changes and preserves the branch and its commits.",
@@ -240,6 +247,16 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       "local_write",
       closed({ ...session, name: { type: "string", minLength: 1 }, data: { type: "string", minLength: 1, maxLength: 7_000_000 } }), ["materials:read"], LOCAL, undefined, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+  "coding.excerpts": entry(define<unknown>()("excerpts.keep", "存下一段摘录", "Keep a passage the person chose elsewhere, with where it came from, as a material for the session's next turn. Nothing is sent and no turn starts.",
+      "local_write",
+      closed({ ...session, text: { type: "string", minLength: 1, pattern: "\\S" },
+        source: closed({ kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 }, title: { type: "string" }, plugin_id: { type: "string" } }, ["kind", "id"]) }),
+      ["artifact:read", "artifact:write"], LOCAL, undefined, "concurrent"), {
+    toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
+  // Read by the round that carries it; no outside client and no workflow is offered what the person chose elsewhere.
+  "coding.excerpt": entry({ ...excerptReader, action: { ...excerptReader.action, audiences: ["user", "agent", "plugin"] } }, {
+    toInput: request => ({ subject_id: request.params.excerptId, ...subjectRange(request) }),
+    toRequest: input => ({ method: "GET", params: { excerptId: input.subject_id }, query: query(input, ["cursor", "page_size"]), body: {} }) }),
   "coding.round-images": entry(define<unknown>()("images.read", "读取一轮带的图片", "Read back the images sent to the model in a specific turn. Read-only.",
       "query",
       roundInput, ["materials:read"], LOCAL, undefined, "concurrent"), {

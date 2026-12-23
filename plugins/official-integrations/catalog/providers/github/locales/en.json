@@ -65,6 +65,9 @@
     "github.research.package-label": "Package: {package}",
     "github.research.revision-of": "Revision of: {revision}",
     "github.research.none": "None",
-    "github.research.open-report": "Open package report"
+    "github.research.open-report": "Open package report",
+    "github.does.things": "issues, PRs and repository files",
+    "github.does.writes": "opening, commenting, closing or reopening",
+    "github.does.watches": "notifications"
   }
 }

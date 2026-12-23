@@ -2,6 +2,7 @@ import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contrac
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfJobFailure } from "./contract.js";
 
@@ -44,6 +45,10 @@ export const shelfErrors = defineErrorCodes("shelf", {
   too_large: "invalid",
   unavailable: "invalid",
 });
+
+/** A file over the size the platform takes whole. */
+export const shelfFileTooLarge = () => shelfErrors.too_large("File exceeds the size limit",
+  { key: "workbench.shelf.error.file-too-large", args: { limit: MATERIAL_FILE_MAX_BYTES / 1024 / 1024 } });
 
 /** A Shelf failure may carry the receipt of the model run behind it; the job record keeps it. */
 export type ShelfFailure = ActionError & { execution?: BoundedInferenceReceipt };

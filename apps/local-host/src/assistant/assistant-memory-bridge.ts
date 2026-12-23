@@ -81,7 +81,7 @@ export class AssistantMemoryBridge {
   /** The round's memory tools (see assistant-memory-tools.ts), or none when forming memories is off. */
   /** `hostStarted`: a round the Host started itself, not on the person's words; it is given nothing that rests on their asking (erase). */
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
-    const memory = this.ports.memory?.();
+    const memory = work.arrangement ? undefined : this.ports.memory?.();
     if (!memory) return undefined;
     const projectId = workPartition(work), recipe = this.chosenMemory.get(work.work_id);
     if (!recipe) return undefined;

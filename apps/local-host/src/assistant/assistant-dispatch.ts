@@ -1,4 +1,4 @@
-import { SCHEDULED_CONVERSATION, SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID } from "./assistant-agent.js";
+import { SCHEDULED_CONVERSATION, SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertSubtaskRun } from "./assistant-work-control.js";
@@ -29,9 +29,6 @@ import { activityLocale, activityTitles, type CapabilityTitles } from "./assista
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
-
-/** The directory lists at most this many; the gateway itself searches all of them. */
-const MAX_ACTION_TOOLS = 1000;
 
 /** A due request or accepted answer may only start its own turn. Neither can steer another run. */
 function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null | undefined, intent?: SendIntent) {
@@ -306,7 +303,7 @@ export class AssistantDispatch {
       beforeEffect: async () => { await authority.beforeStart?.(); },
       assertCurrent: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); },
     };
-    const role = work.reply_target ? "thread-reply" : intent?.report_only ? (intent.schedule_label ? ASSISTANT_SCHEDULED_ROLE_ID : ASSISTANT_REPORT_ROLE_ID) : work.delegated_by ? ASSISTANT_DELEGATED_ROLE_ID : ASSISTANT_ROLE_ID;
+    const role = intent?.report_only && !work.reply_target ? intent.schedule_label ? ASSISTANT_SCHEDULED_ROLE_ID : ASSISTANT_REPORT_ROLE_ID : assistantRoleOf(work);
     if (!work.session_id) {
       work = await this.openSession(host, work, authority, role, stillHeld);
       assertStartCurrent();
@@ -357,7 +354,7 @@ export class AssistantDispatch {
 
   /** Every action this scope offers to agents, by whether it can run now. The Host re-checks each one at start and at dispatch. */
   private async actionTools(authority: AgentStartAuthority): Promise<ReturnType<typeof agentActions>> {
-    return authority.actions ? agentActions(await (await authority.actions(RUNTIME)).discover(), MAX_ACTION_TOOLS) : { offered: [], unavailable: [] };
+    return authority.actions ? agentActions(await (await authority.actions(RUNTIME)).discover()) : { offered: [], unavailable: [] };
   }
 
   /**

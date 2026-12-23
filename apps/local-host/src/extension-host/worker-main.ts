@@ -23,6 +23,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { syncBuiltinESMExports } from "node:module";
 import { pathToFileURL } from "node:url";
 import threads, { parentPort, workerData } from "node:worker_threads";
+import type { PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   callbackErrorId, encode, Mailslot, markCallbackError, sendError, sendHandlesAs,
   type ExtensionHostDatabaseBridge, type ExtensionHostTransaction, type FromWorker, type ToWorker, type WorkerStart,
@@ -86,9 +87,9 @@ function adaptDatabase(bridge: ExtensionHostDatabaseBridge) {
   const { prepare, write, ...reads } = bridge;
   return Object.freeze({
     ...reads,
-    async transaction<T>(beforeEffect: () => Promise<void>, body: (transaction: unknown) => T): Promise<T> {
-      prepare();
-      await beforeEffect();
+    async transaction<T>(body: (transaction: unknown) => T, options?: PluginWriteOptions): Promise<T> {
+      await prepare();
+      await options?.before?.();
       let result!: T;
       ownErrors(call => write(transaction => call(() => {
         result = body(transactionHandle(transaction));

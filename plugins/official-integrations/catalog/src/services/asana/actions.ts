@@ -12,7 +12,7 @@ const comment = objectSchema({ gid: str, text: { type: "string" } });
 const search = serviceAction("asana.task.search", {
   title: "Asana · Search tasks", description: "Search an Asana workspace by text, newest first.",
   title_text: { key: "asana.task.search" }, description_text: { key: "asana.task.search.help" },
-  account: { ...account, scopes: ["tasks:read"] }, effect: "read",
+  account: { ...account, scopes: ["tasks:read"] }, effect: "read", finds: true,
   input: objectSchema({ workspace: segment, query: str, cursor }, ["workspace", "query"]),
   output: objectSchema({ items: arraySchema(result), next_cursor: cursor }),
 }, async ({ workspace, query }, { request, cursor }) => {

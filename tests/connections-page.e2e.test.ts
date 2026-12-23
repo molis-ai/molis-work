@@ -1,5 +1,5 @@
-// The 服务连接 page as the person uses it (spec assistant-service-connections §13.1 plan A, ASC-73～79): rows grouped by use that open
-// in place, an account's four rows, 换账号 among the service's accounts, the steps of a login or a key, and 高级's unsaved changes.
+// The 外部连接 page as the person uses it (124-1, settled 2026-12-21; ASC-73～82): two lines a connection, one box to connect another, a
+// service's own part in its dialog with an account's four rows, 换账号, the steps of a login or a key, and 高级's unsaved changes.
 // Real production settings HTML, styles and client scripts in Chrome; only the HTTP answers are the test's, so what is checked is what
 // the page asks for and what it shows, not the Host's own checks.
 import assert from "node:assert/strict";
@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { after, type TestContext } from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import type { ConnectorConnectionStatus } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ChromeHarness, locateTestChrome, type ChromeContext, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
@@ -49,8 +50,17 @@ const wechat = { connector_id: "wechat", generation: "wechat-card-1", title: "�
   card: { credential: { separator: ":", fields: [{ label: "企业 ID", type: "text", placeholder: "ww…" }, { label: "Secret", type: "password" }] } } } as const;
 const notion = { connector_id: "notion", title: "Notion", availability: "live", auth_kind: "oauth", group_id: "files", summary: "笔记与文档", capabilities: [],
   method_options: [{ kind: "oauth", support: "in_app", login_ready: true, note: "", links: [] }] } as const;
+const mcp = { connector_id: "mcp-bearer", title: "MCP", availability: "live", auth_kind: "token", group_id: "code", ui_kind: "mcp", declared_by: null, summary: "远程工具", capabilities: [],
+  method_options: [{ kind: "mcp", support: "in_app", note: "", links: [], mcp: { endpoint: "", client_registration: "dynamic" } }] } as const;
 const account = (connection_id: string, service_id: string, display_name: string, account_label: string | null, auth_method: "oauth" | "token") =>
   ({ connection_id, service_id, display_name, account_label, auth_method, source: "managed", enabled: true, state: "connected", revision: `rev-${connection_id.slice(0, 4)}` } as const);
+
+/** What the Host reports of a connection, in its full form. */
+const status = (connectivity: Partial<ConnectorConnectionStatus["connectivity"]>, tools: readonly string[] = []): ConnectorConnectionStatus => ({
+  configuration: { state: "complete", enabled: true, revision: "1", source: "managed" }, connectivity: { state: "connected", source: "check", ...connectivity },
+  authorization: { service: { state: "verified", scopes: null, scope_state: "unknown" }, work: { state: "allowed", missing_permissions: [], source: "", note: "" } },
+  capabilities: { state: tools.length ? "callable" : "none-discovered", coverage: "", note: "",
+    entries: tools.map(title => ({ capability_id: title, provider_id: "mcp", title, operation: "command", input_schema: { type: "object" }, permissions: [], available: true })) } });
 
 interface Held { method: string | undefined; url: string; body: string; response: ServerResponse }
 
@@ -62,9 +72,11 @@ async function openPage(t: TestContext) {
   const held: Held[] = [], reads: string[] = [];
   const usages = new Map<string, { usages: unknown[]; issues: string[] }>();
   const rows: Array<ReturnType<typeof account>> = [account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth")];
+  const cards: NonNullable<MolisWorkSettingsView["connectors"]>[number][] = [gitlab, notion, wechat, mcp];
+  let search: MolisWorkSettingsView["web_search"];
   let locale: "zh" | "en" = "zh", receive: ((request: Held) => void) | undefined, context: ChromeContext | undefined, stopExceptions: (() => void) | undefined;
   const view = (): MolisWorkSettingsView => ({
-    section: "connectors", runtimes: [], projects: [], connectors: [gitlab, notion, wechat], connector_connections: rows, context_project: null,
+    section: "connectors", runtimes: [], projects: [], connectors: cards, connector_connections: rows, context_project: null, ...(search ? { web_search: search } : {}),
     web_service: { provider: "macos-launchagent", state: "absent", supported: true, owned: false, running: false, label: "Web", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
     diagnostics: { home_directory: "/tmp", installation_state: "ready", version: "0.2.0", release_directory: "/tmp", project_count: 0, launchers: [] },
   });
@@ -81,7 +93,7 @@ async function openPage(t: TestContext) {
     if (read) {
       reads.push(read[1]!);
       response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify(usages.get(read[1]!) ?? { usages: [], issues: [] }));
-    } else if (url.startsWith("/api/settings/connectors/")) {
+    } else if (url.startsWith("/api/settings/connectors/") || url === "/api/settings/web-search/default") {
       const chunks: Buffer[] = [];
       request.on("data", chunk => chunks.push(Buffer.from(chunk)));
       request.on("end", () => {
@@ -91,6 +103,8 @@ async function openPage(t: TestContext) {
     } else if (url.startsWith("/settings/connectors") || url.startsWith("/settings/connections")) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(runWithLocale(locale, () => renderMolisWorkSettings(view(), "connections-page-control-0123456789")));
+    } else if (url === "/api/browser/search-engine") {
+      response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify({ engines: [{ id: "google", name: "Google" }, { id: "duckduckgo", name: "DuckDuckGo" }], selected: "duckduckgo" }));
     } else if (language) {
       response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" }); response.end(language.body);
     } else if (url === "/assets/molis-work-settings.css") {
@@ -116,11 +130,10 @@ async function openPage(t: TestContext) {
   const page = await context.page(), exceptions: unknown[] = [];
   stopExceptions = harness.on("Runtime.exceptionThrown", (event, sessionId) => { if (!sessionId || sessionId === page.sessionId) exceptions.push(event); });
   await page.command("Runtime.enable");
-  // Reduced motion, so a press lands on what a folded part shows once it has opened, as a person's press does after it settles.
   await page.viewport(1440, 960);
   const open = async (service: string) => {
     await page.command("Page.navigate", { url: `${origin}/settings/connectors?connector=${service}` });
-    await page.wait(`document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1' && document.querySelector('[data-connector-item="${service}"]')?.dataset.open === 'true'`);
+    await page.wait(`document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1' && ${shown(service)}`);
   };
   const next = () => new Promise<Held>((resolve, reject) => {
     const ready = held.shift(); if (ready) { resolve(ready); return; }
@@ -128,22 +141,24 @@ async function openPage(t: TestContext) {
     receive = request => { clearTimeout(timer); resolve(request); };
   });
   const answer = (request: Held, body: unknown, status = 200) => { request.response.writeHead(status, { "content-type": "application/json" }); request.response.end(JSON.stringify(body)); };
-  return { page, origin, open, next, answer, reads, usages, rows, exceptions, pending: () => held.length, setLocale: (value: "zh" | "en") => { locale = value; } };
+  return { page, origin, open, next, answer, reads, usages, rows, cards, exceptions, pending: () => held.length, setLocale: (value: "zh" | "en") => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
 }
 
 const text = (page: ChromePage, expression: string) => page.evaluate<string>(`((${expression})?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
 const row = (id: string) => `[data-connection-row="${id}"]`;
-const stateOf = (service: string) => `document.querySelector('[data-connector-item="${service}"] > .settings-connection-row > [data-connector-state]')`;
+/** A service's own part is on screen: its dialog, or its way to connect under the box. */
+const shown = (service: string) => `(item => Boolean(item) && (item.tagName === 'DIALOG' ? item.open : !item.hidden))(document.querySelector('[data-connector-item="${service}"]'))`;
+const line = (id: string) => `[data-connection-line="${id}"]`;
+const words = (id: string) => `document.querySelector('${line(id)} [data-line-words]')`;
 
-test("ASC-73 ASC-74 ASC-77: services are rows grouped by use; an account's four rows read who uses it once; 换账号 moves those uses and keeps the account", { timeout: 120_000 }, async t => {
+test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the page and an account's four rows read who uses it once; 换账号 moves those uses and keeps the account", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, reads, usages, exceptions } = browser;
   usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "Feed 来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }], issues: [] });
   await open("gitlab");
-  // ASC-73: one column, grouped by use; the service is a row, open in place, and the others stay closed rows.
-  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connector-subgroup]')].map(group => group.dataset.connectorSubgroup)"), ["code", "docs", "chat"]);
-  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connector-item]')].map(item => item.dataset.connectorItem + ':' + item.dataset.open)"), ["gitlab:true", "notion:false", "wechat:false"]);
-  assert.equal(await text(page, stateOf("gitlab")), "已连接 2 个账号");
+  // ASC-73: a line for each account, the service's own part in one dialog, and the services with no account waiting under the box.
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-line]')].map(item => item.dataset.connectionLine)"), [WORK, HOME]);
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connector-item]')].map(item => item.dataset.connectorItem + ':' + (item.tagName === 'DIALOG' ? 'dialog' : item.hidden))"), ["notion:true", "wechat:true", "mcp-bearer:true", "gitlab:dialog"]);
   // ASC-74: four rows in plain words; who uses it is read when the service opens, once per account.
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent.includes('等 3 处')`);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${row(WORK)} .connection-facts .mw-setting-row__copy > strong')].map(node => node.textContent)`), ["这个账号", "连得上吗", "能做什么", "谁在用"]);
@@ -156,7 +171,6 @@ test("ASC-73 ASC-74 ASC-77: services are rows grouped by use; an account's four 
   const chooser = `document.querySelector('${row(WORK)} [data-connection-switch-panel]')`;
   assert.equal(await page.evaluate(`${chooser}.hidden`), false);
   assert.deepEqual(await page.evaluate(`[...${chooser}.querySelectorAll('input[type=radio]')].map(input => input.value + ':' + input.checked)`), [`${HOME}:true`, "add:false"]);
-  assert.equal(await text(page, stateOf("gitlab")), "换账号", "the row says it waits on the person's choice");
   // A radio's mark sits on its label's first line (the 选账号 card's rule, visual-order mark-offset).
   const offsets = await page.evaluate<number[]>(`[...${chooser}.querySelectorAll('.mw-check-row')].map(label => {
     const mark = label.querySelector('input').getBoundingClientRect(), words = label.querySelector('span');
@@ -164,10 +178,8 @@ test("ASC-73 ASC-74 ASC-77: services are rows grouped by use; an account's four 
     return Math.abs((mark.top + mark.height / 2) - (line.top + line.height / 2));
   })`);
   assert.ok(offsets.length === 2 && offsets.every(offset => offset <= 1.5), `radio marks line up with their first line: ${offsets}`);
-  // 先不换 puts the row back as it was.
   await page.click(`${row(WORK)} [data-connection-switch-cancel]`);
   assert.equal(await page.evaluate(`${chooser}.hidden`), true);
-  assert.equal(await text(page, stateOf("gitlab")), "已连接 2 个账号");
   await page.click(`[data-connection-switch="${WORK}"]`);
   assert.equal(await page.evaluate(`document.querySelector('[data-connection-switch="${WORK}"]').getAttribute('aria-expanded')`), "true");
   assert.equal(await page.evaluate(`document.getElementById(document.querySelector('[data-connection-switch="${WORK}"]').getAttribute('aria-controls')) === ${chooser}`), true, "换账号 names the choice it opens");
@@ -186,7 +198,6 @@ test("ASC-73 ASC-74 ASC-77: services are rows grouped by use; an account's four 
   assert.match(await text(page, result), /换过去 2 处，1 处没换：.*Coding 仓库：请到它所在的项目里/);
   assert.ok(!(await text(page, result)).includes(word("zh", ORIGINAL_STAYS)), "with uses left over, it does not claim all is well");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(WORK)}'))`), true, "the account switched from stays");
-  assert.equal(await text(page, stateOf("gitlab")), "已连接 2 个账号");
   // After the switch every account of the service reads who uses it again, and focus is back on this account's 换账号, not in the
   // hidden chooser.
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === 'Coding 仓库' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent === 'Feed 来源 · molis、助理'`);
@@ -259,82 +270,214 @@ test("ASC-74 ASC-77: after a new login takes over the old account's uses, both a
   assert.deepEqual(exceptions, []);
 });
 
-test("ASC-74: a connection whose service left the catalog reads who uses it when its row opens", { timeout: 120_000 }, async t => {
+test("ASC-74: a connection whose service left the catalog reads who uses it when its part opens", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, rows, usages, reads, exceptions } = browser;
   rows.push(account(ORPHAN, "retired-service", "旧服务", "yijun-old", "oauth"));
   usages.set(ORPHAN, { usages: [{ usage_id: "feed:9", title: "Feed 来源 · 旧", source: { provider_id: "system.connectors" } }], issues: [] });
-  await open("gitlab");
-  const orphan = `[data-connector-orphan="${ORPHAN}"]`;
-  assert.equal(await page.evaluate(`document.querySelector('${orphan}').dataset.open`), "false");
+  await open("notion");
+  assert.equal(await text(page, words(ORPHAN)), word("zh", "workbench.connection-lines.plugin-gone"));
   assert.equal(reads.includes(ORPHAN), false, "not read while closed");
-  await page.click(`${orphan} [data-connection-toggle]`);
-  await page.wait(`document.querySelector('[data-connection-usages="${ORPHAN}"]')?.textContent === 'Feed 来源 · 旧'`);
+  await page.click(`${line(ORPHAN)} .connection-line__more`);
+  await page.wait(`document.querySelector('${line(ORPHAN)} [data-line-usages]').textContent === 'Feed 来源 · 旧'`);
+  await page.click(`${line(ORPHAN)} [data-line-act="detail"]`);
+  await page.wait(`document.querySelector('[data-connector-orphan="${ORPHAN}"]').open && document.querySelector('[data-connection-usages="${ORPHAN}"]')?.textContent === 'Feed 来源 · 旧'`);
   assert.equal(reads.filter(id => id === ORPHAN).length, 1);
   assert.deepEqual(exceptions, []);
 });
 
-test("ASC-73: a row opens in place to its natural height on the chevron's clock, not by animating its rows", { timeout: 120_000 }, async t => {
+test("124-2: a line says what happened and has the one action beside it; 「⋯」 says who uses it, and removing says what stops first", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
-  const { page, open, exceptions } = browser;
-  await open("gitlab");
-  await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] });
-  const fold = (service: string) => `document.querySelector('[data-connector-item="${service}"] > .settings-connection-item__fold')`;
-  const motion = await page.evaluate<{ interpolate: string; properties: string; durations: string; closed: number; rows: string }>(`(() => {
-    const style = getComputedStyle(${fold("notion")});
-    return { interpolate: style.interpolateSize, properties: style.transitionProperty, durations: style.transitionDuration, closed: ${fold("notion")}.getBoundingClientRect().height, rows: style.gridTemplateRows };
-  })()`);
-  assert.equal(motion.interpolate, "allow-keywords", "the fold can move to its natural height");
-  assert.match(motion.properties, /block-size/);
-  assert.doesNotMatch(motion.properties, /grid-template-rows/, "its rows are never animated");
-  assert.equal(motion.closed, 0, "a closed row shows nothing under it");
-  const opened = await page.evaluate<number[]>(`[${fold("gitlab")}.getBoundingClientRect().height, ${fold("gitlab")}.querySelector('.settings-connection-item__body').getBoundingClientRect().height]`);
-  assert.ok(opened[0]! > 0 && Math.abs(opened[0]! - opened[1]!) <= 1, `an open row is as tall as what it holds: ${opened}`);
+  const { page, open, next, answer, rows, usages, exceptions } = browser;
+  const at = new Date(Date.now() - 90 * 60_000).toISOString(), clock = new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
+  rows.splice(0, rows.length, { ...account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth") }, { ...account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), state: "reauth_required",
+    status: status({ state: "failed", observed_at: at }) } as never);
+  usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "每周收集来信" }, { usage_id: "feed:2", title: "入场指引" }], issues: [] });
+  await open("notion");
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-line]')].map(item => item.dataset.connectionLine)"), [WORK, HOME], "what needs the person comes first");
+  await page.wait(`${words(WORK)}.textContent.includes('每周收集来信')`);
+  assert.equal(await text(page, words(WORK)), `${clock} 授权过期，每周收集来信、入场指引停着；重新登录后接着跑，设置都在。`);
+  assert.equal(await page.evaluate(`document.querySelectorAll('${line(WORK)} .connection-line__side > .mw-btn--primary').length`), 1);
+  assert.equal(await page.evaluate(`document.querySelectorAll('${line(HOME)} .connection-line__mark .mw-status').length`), 0, "a working line has no mark");
 
-  // BL-1062: frame by frame. The fold's height and the chevron's turn are one clock, and on every frame the clip is as tall
-  // as the fold. Both transitions are held and stepped to the same moments, so what is read does not depend on the machine.
-  type Frame = { at: number; fold: number; clip: number; turned: number };
-  const walk = await page.evaluate<{ missing?: boolean[]; clocks: { duration: number; delay: number; easing: string }[]; move: number; end: number; frames: Frame[] }>(`(() => {
-    const item = document.querySelector('[data-connector-item="notion"]');
-    const fold = item.querySelector(':scope > .settings-connection-item__fold'), clip = fold.querySelector('.settings-connection-item__clip');
-    const mark = item.querySelector('.settings-connection-item__toggle svg');
-    // Under automation the page holds still (no transition takes any time); here it moves as it does for a person.
-    document.documentElement.removeAttribute('data-craft-still');
-    void getComputedStyle(fold).blockSize;
-    // Pressed here, so the transitions are held on their first frame, before any time has passed.
-    item.querySelector('[data-connection-toggle]').click();
-    const moving = (node, names) => node.getAnimations().find(motion => names.includes(motion.transitionProperty));
-    const height = moving(fold, ['block-size', 'height']), turn = moving(mark, ['transform']);
-    if (!height || !turn) {
-      document.documentElement.setAttribute('data-craft-still', '');
-      return { missing: [Boolean(height), Boolean(turn)], clocks: [], move: 0, end: 0, frames: [] };
-    }
-    height.pause();
-    turn.pause();
-    const clock = motion => ({ duration: Number(motion.effect.getComputedTiming().duration), delay: Number(motion.effect.getComputedTiming().delay), easing: motion.effect.getTiming().easing });
-    const clocks = [clock(height), clock(turn)];
-    const frames = [.1, .3, .5, .7, .9].map(at => {
-      height.currentTime = turn.currentTime = at * clocks[0].duration;
-      const matrix = new DOMMatrixReadOnly(getComputedStyle(mark).transform);
-      return { at, fold: fold.getBoundingClientRect().height, clip: clip.getBoundingClientRect().height, turned: Math.atan2(matrix.b, matrix.a) / Math.PI };
-    });
-    height.finish();
-    turn.finish();
-    document.documentElement.setAttribute('data-craft-still', '');
-    return { clocks, move: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dur-move')), end: fold.getBoundingClientRect().height, frames };
-  })()`);
-  assert.equal(walk.missing, undefined, `the fold's height and the chevron both move when a row opens: ${walk.missing}`);
-  assert.equal(walk.clocks[0]!.duration, walk.move, "the fold takes the move clock's time");
-  assert.ok(walk.move >= 100, `the move clock is a real length here, not a still page's: ${walk.move}`);
-  assert.deepEqual(walk.clocks[1], walk.clocks[0], "the chevron turns on the fold's clock: same length, same wait, same curve");
-  assert.ok(walk.end > 0, "the row ends open");
-  let last = 0;
-  for (const frame of walk.frames) {
-    assert.ok(Math.abs(frame.clip - frame.fold) <= 1, `the clip is as tall as the fold at ${frame.at}: ${frame.clip} and ${frame.fold}`);
-    assert.ok(Math.abs(frame.fold / walk.end - frame.turned) <= 0.02, `height and turn are equally far along at ${frame.at}: ${frame.fold / walk.end} and ${frame.turned}`);
-    assert.ok(frame.fold > last && frame.fold < walk.end, `the fold only grows on the way: ${frame.fold} after ${last}, of ${walk.end}`);
-    last = frame.fold;
-  }
+  // Signing in again starts with the one press: the dialog shows the steps, and the request keeps this connection.
+  await page.click(`${line(WORK)} [data-line-act="login"]`);
+  const again = await next();
+  assert.equal(again.url, `/api/settings/connectors/connections/${WORK}`);
+  answer(again, { authorization_flow: "oauth", connection: rows[1] });
+  const start = await next();
+  assert.equal(start.url, "/api/settings/connectors/methods/oauth/start");
+  assert.equal((JSON.parse(start.body) as { connection_id?: string }).connection_id, WORK);
+  assert.equal(await page.evaluate(shown("gitlab")), true);
+  assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connector-item=gitlab] [data-connection-row]')].filter(node => !node.hidden).map(node => node.dataset.connectionRow)"), [WORK], "only the account the person came for");
+  answer(start, { error: "没有完成", code: "actions.unavailable" }, 503);
+  await page.click("[data-connector-item=gitlab] [data-source-dialog-close]");
+
+  await page.click(`${line(WORK)} .connection-line__more`);
+  await page.wait(`document.querySelector('${line(WORK)} [data-line-usages]').textContent === '每周收集来信、入场指引'`);
+  assert.equal(await page.evaluate(`(() => { const menu = document.querySelector('${line(WORK)} .connection-more').getBoundingClientRect(), button = document.querySelector('${line(WORK)} .connection-line__more').getBoundingClientRect();
+    return menu.top >= button.bottom && menu.top - button.bottom < 12 && menu.right <= innerWidth; })()`), true, "the menu opens right under its button");
+  await page.click(`${line(WORK)} [data-line-act="remove"]`);
+  const confirm = `document.querySelector('${line(WORK)} [data-more-remove]')`;
+  assert.equal(await page.evaluate(`!${confirm}.hidden && ${confirm}.closest('[popover]').matches(':popover-open')`), true, "said in the same place, before anything is done");
+  assert.match(await text(page, `${confirm}.querySelector('[data-remove-words]')`), /^每周收集来信、入场指引不再更新，已经收进来的都留着。/);
+  await page.click(`${line(WORK)} [data-line-act="remove-confirm"]`);
+  const removed = await next();
+  assert.equal(removed.url, `/api/settings/connectors/connections/${WORK}/manage`);
+  assert.deepEqual(JSON.parse(removed.body), { action: "remove", expected_revision: `rev-${WORK.slice(0, 4)}` });
+  rows.pop();
+  answer(removed, {});
+  await page.wait(`!document.querySelector('${line(WORK)}') && Boolean(document.querySelector('${line(HOME)}'))`);
+  assert.equal(await page.evaluate("document.querySelectorAll('dialog[open]').length"), 0, "the result is said on the page; nothing opens over it");
+
+  // Checking says so on the line, and the page stays as it is.
+  usages.set(HOME, { usages: [], issues: ["one plugin did not answer"] });
+  await page.click(`${line(HOME)} .connection-line__more`);
+  await page.wait(`document.querySelector('${line(HOME)} [data-line-usages]').textContent === '没能全部查到'`);
+  await page.click(`${line(HOME)} [data-line-act="check"]`);
+  const check = await next();
+  assert.equal(check.url, `/api/settings/connectors/connections/${HOME}/verify`);
+  answer(check, {});
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('GitLab'))");
+  assert.equal(await page.evaluate("document.querySelectorAll('dialog[open]').length"), 0);
+
+  // A check made in the dialog changes the line behind it too.
+  rows[0] = { ...rows[0]!, state: "reauth_required" } as never;
+  await page.click(`${line(HOME)} .connection-line__more`);
+  await page.click(`${line(HOME)} [data-line-act="detail"]`);
+  await page.click(`[data-connection-check="${HOME}"]`);
+  answer(await next(), { error: "登录过期了", code: "connector.api.authorization" }, 401);
+  await page.wait(`document.querySelector('${line(HOME)}').classList.contains('is-needed')`);
+  assert.deepEqual(exceptions, []);
+});
+
+test("124-2: the box finds a service by name, asks an address for its header and waits, marks a refused value and keeps what was typed", { timeout: 120_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, next, answer, rows, exceptions } = browser;
+  await open("notion");
+  const box = "[data-connection-box]", below = (name: string) => `document.querySelector('${box} [data-box-${name}]')`;
+  await page.fill(`${box} [data-box-input]`, "微信");
+  assert.deepEqual(await page.evaluate(`[...${below("found")}.querySelectorAll('button')].filter(node => !node.hidden).map(node => node.textContent)`), ["微信"]);
+  await page.click(`${box} [data-box-found] [data-box-pick="wechat"]`);
+  assert.equal(await page.evaluate(shown("wechat")), true);
+  assert.equal(await page.evaluate(shown("notion")), false, "one way to connect at a time");
+  await page.fill(`${box} [data-box-input]`, "场地系统");
+  assert.match(await text(page, below("none")), /还没有「场地系统」现成的连接/);
+  assert.equal(await page.evaluate(shown("wechat")), false);
+
+  await page.fill(`${box} [data-box-input]`, "https://mcp.riverside.example/mcp");
+  assert.equal(await page.evaluate(`${below("mcp")}.hidden`), false);
+  await page.fill(`${box} [data-protocol-field="sign_in_header"]`, "X-Venue-Key");
+  await page.fill(`${box} [data-protocol-field="token"]`, "fixture-only-venue-key");
+  await page.click(`${box} [data-protocol-start="mcp"]`);
+  const first = await next();
+  assert.equal(first.url, "/api/settings/connectors/methods/mcp/start");
+  const sent = JSON.parse(first.body) as Record<string, string>;
+  assert.deepEqual([sent.endpoint, sent.sign_in_header, sent.token, sent.connect_timeout_ms, sent.idle_timeout_ms, sent.display_name], ["https://mcp.riverside.example/mcp", "X-Venue-Key", "fixture-only-venue-key", "10000", "300000", "mcp.riverside.example"]);
+  assert.equal(await page.evaluate(`${below("trying")}.hidden`), false);
+  answer(first, { error: "对方说没有权限（401）。看看 X-Venue-Key 的值对不对，填的都还在。", code: "connector.mcp.authorization" }, 400);
+  const value = `document.querySelector('${box} [data-protocol-field="token"]')`;
+  await page.wait(`${value}.getAttribute('aria-invalid') === 'true'`);
+  assert.equal(await page.evaluate(`${value}.value`), "fixture-only-venue-key", "what was typed is still there");
+  assert.equal(await page.evaluate(`${below("trying")}.hidden`), true);
+
+  // The header and its value are for the place they were typed for: another address starts without them.
+  await page.fill(`${box} [data-box-input]`, "https://mcp.elsewhere.example/mcp");
+  assert.deepEqual(await page.evaluate(`[${value}.value, document.querySelector('${box} [data-protocol-field="sign_in_header"]').value]`), ["", ""]);
+  await page.fill(`${box} [data-box-input]`, "https://mcp.riverside.example/mcp");
+  await page.fill(`${box} [data-protocol-field="sign_in_header"]`, "X-Venue-Key");
+  await page.fill(`${box} [data-protocol-field="token"]`, "fixture-only-venue-key");
+  // A server that cannot be reached is not the value's fault.
+  await page.click(`${box} [data-protocol-start="mcp"]`);
+  answer(await next(), { error: "连不上", code: "connector.mcp.provider" }, 502);
+  await page.wait(`document.querySelector('${box} [data-protocol-result]').textContent.includes('连不上')`);
+  assert.equal(await page.evaluate(`${value}.getAttribute('aria-invalid')`), null);
+
+  // 停 ends the attempt and says nothing went wrong.
+  await page.click(`${box} [data-protocol-start="mcp"]`);
+  await next();
+  await page.click(`${box} [data-box-stop]`);
+  await page.wait(`${below("trying")}.hidden && document.querySelector('${box} [data-protocol-result]').hidden`);
+
+  await page.click(`${box} [data-protocol-start="mcp"]`);
+  const last = await next();
+  rows.push({ ...account(KEY, "mcp-bearer", "mcp.riverside.example", null, "oauth"), auth_method: "mcp", mcp_endpoint: "https://mcp.riverside.example/mcp", mcp_authentication: "bearer", mcp_transport: "http", mcp_sign_in_header: "X-Venue-Key",
+    mcp_waits: { connect_timeout_ms: 10_000, idle_timeout_ms: 300_000 }, status: status({}, ["空档", "订场地"]) } as never);
+  answer(last, { connection_id: KEY, tools: [], resources: [] });
+  await page.wait(`Boolean(document.querySelector('${line(KEY)}'))`);
+  assert.match(await text(page, words(KEY)), /^能做 2 件事/);
+  assert.equal(await page.evaluate(`document.querySelector('${box} [data-box-input]').value`), "", "the box is ready for the next one");
+  assert.equal(await page.evaluate("document.documentElement.outerHTML.includes('fixture-only-venue-key')"), false);
+
+  // Signing in again goes back to the same box with what is known, and keeps the connection.
+  // A key typed for another address is not carried over to this one.
+  await page.fill(`${box} [data-box-input]`, "https://mcp.riverside.example/mcp");
+  await page.fill(`${box} [data-protocol-field="token"]`, "fixture-only-other-key");
+  await page.click(`${line(KEY)} .connection-line__more`);
+  assert.equal(await page.evaluate(`Boolean(document.querySelector('${line(KEY)} [data-line-act="check"]'))`), true, "a server at a typed address can be checked like any other");
+  await page.click(`${line(KEY)} [data-line-act="login"]`);
+  assert.equal(await page.evaluate(`document.querySelector('${line(KEY)} .connection-more').matches(':popover-open')`), false, "choosing an item closes the menu");
+  assert.deepEqual(await page.evaluate(`[document.querySelector('${box} [data-box-input]').value, document.querySelector('${box} [data-protocol-field="sign_in_header"]').value, ${value}.value]`), ["https://mcp.riverside.example/mcp", "X-Venue-Key", ""]);
+  await page.fill(`${box} [data-protocol-field="token"]`, "fixture-only-new-key");
+  await page.click(`${box} [data-protocol-start="mcp"]`);
+  const saved = await next();
+  assert.equal(saved.url, `/api/settings/connectors/connections/${KEY}`);
+  answer(saved, { connection: rows.at(-1) });
+  const kept = JSON.parse((await next()).body) as Record<string, string>;
+  assert.deepEqual([kept.connection_id, kept.expected_revision, kept.authentication, kept.display_name], [KEY, `rev-${KEY.slice(0, 4)}`, "bearer", "mcp.riverside.example"]);
+  assert.deepEqual(exceptions, []);
+});
+
+test("124-2: the search source changes in its sentence; one without a key asks for it there and the old one stays until it works", { timeout: 120_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, next, answer, setSearch, rows, cards, exceptions } = browser;
+  cards.push({ ...wechat, connector_id: "tavily", generation: "tavily-card-1", title: "Tavily", summary: "网页搜索", card: undefined });
+  const builtin = { source_id: "builtin:anysearch", kind: "builtin", title: "AnySearch", state: "ready" } as const, brave = { source_id: HOME, kind: "connection", service_id: "brave-search", title: "Brave", state: "ready" } as const;
+  setSearch({ default_source: WORK, default_unusable: true, last_use: { source_id: "builtin:anysearch", title: "AnySearch", used_at: new Date().toISOString(), audience: "agent" }, sources: [{ ...builtin, is_default: false }, { ...brave, is_default: false },
+    { source_id: ORPHAN, kind: "connection", service_id: "deepseek-search", title: "DeepSeek", state: "needs_attention", is_default: false },
+    { source_id: "service:tavily", kind: "service", service_id: "tavily", title: "Tavily", state: "not_connected", is_default: false }] });
+  await open("notion");
+  const pick = "document.querySelector('[data-web-search-pick]')", form = "[data-web-search-key=tavily]", said = "document.querySelector('[data-web-search-said]')", engine = "document.querySelector('[data-browser-search-engine]')";
+  const choose = (id: string) => page.evaluate(`(${pick}.value = '${id}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
+  // The chosen source is gone: the sentence says searches wait, until another one is chosen.
+  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /选的来源现在用不了，网页搜索停着/);
+  assert.match(await text(page, "document.querySelector('[data-web-search-settings]')"), /上一次是 AI 搜的，.*，用的自带搜索。/);
+  assert.equal(await text(page, `${pick}.querySelector('option[data-state=needs_attention]')`), "DeepSeek（账号要先处理）");
+  await choose("builtin:anysearch");
+  const first = await next();
+  assert.equal(await page.evaluate(`${pick}.disabled`), true, "a second choice waits for the first");
+  answer(first, { default_source: "builtin:anysearch" });
+  await page.wait(`!${pick}.disabled`);
+  assert.equal(await page.evaluate("document.querySelector('.connection-say.is-needed')"), null);
+  assert.equal(await text(page, said), "网页搜索改用自带搜索了");
+  await choose(HOME);
+  answer(await next(), { error: "没有存上", code: "storage.failed" }, 500);
+  await page.wait("!document.querySelector('[data-web-search-error]').hidden");
+  assert.deepEqual(await page.evaluate(`[${said}.hidden, ${pick}.value]`), [true, "builtin:anysearch"], "what the last change said does not stand beside this failure");
+
+  await choose("service:tavily");
+  assert.equal(await page.evaluate(`document.querySelector('${form}').hidden`), false);
+  await page.fill(`${form} input`, "fixture-only-tavily-key");
+  await page.click(`${form} button`);
+  const made = await next();
+  assert.equal(made.url, "/api/settings/connectors/connections");
+  assert.deepEqual([(JSON.parse(made.body) as { service_id: string }).service_id, (JSON.parse(made.body) as { token: string }).token], ["tavily", "fixture-only-tavily-key"]);
+  answer(made, { error: "Tavily 拒绝了这把密钥", code: "connector.read.refused" }, 502);
+  await page.wait("!document.querySelector('[data-web-search-error]').hidden");
+  assert.equal(await page.evaluate(`${pick}.value`), "builtin:anysearch", "searches keep the source they have");
+  await page.click(`${form} button`);
+  answer(await next(), { connection: { connection_id: KEY } }, 201);
+  const chosen = await next();
+  assert.equal(chosen.url, "/api/settings/web-search/default");
+  assert.deepEqual(JSON.parse(chosen.body), { source_id: KEY });
+  // The new account gets its line at once, and the page that was read again still works.
+  rows.push(account(KEY, "tavily", "Tavily", null, "token"));
+  setSearch({ default_source: KEY, default_unusable: false, last_use: null, sources: [{ ...builtin, is_default: false }, { source_id: KEY, kind: "connection", service_id: "tavily", title: "Tavily", state: "ready", is_default: true }] });
+  answer(chosen, { default_source: KEY });
+  await page.wait(`document.querySelector('${line(KEY)}') && ${pick}.value === '${KEY}'`);
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('网页搜索改用Tavily了'))");
+  await page.wait(`!${engine}.disabled`);
+  assert.equal(await page.evaluate(`${engine}.selectedOptions[0].textContent`), "DuckDuckGo", "the browser's own search engine is still filled in");
   assert.deepEqual(exceptions, []);
 });
 
@@ -343,7 +486,7 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, rows, origin, exceptions, pending } = browser;
   await open("gitlab");
-  // One more account: the login is behind 再加一个账号, and the row runs while the browser login is under way.
+  // One more account: the login is behind 再加一个账号.
   await page.click("[data-connector-item='gitlab'] [data-connector-add] > summary");
   await page.click("[data-connector-item='gitlab'] [data-connector-add] [data-protocol-start='oauth']");
   const start = await next();
@@ -352,20 +495,16 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   const progress = "document.querySelector(\"[data-connector-item='gitlab'] [data-connector-add] [data-connection-progress]\")";
   await page.wait(`${progress}?.dataset.state === 'running'`);
   assert.match(await text(page, progress), /第 1 步，共 3 步：在浏览器登录/);
-  assert.equal(await text(page, stateOf("gitlab")), "连接中");
   const poll = await next();
   assert.equal(poll.url, `/api/settings/connectors/authorizations/${AUTHORIZATION}`);
   answer(poll, { status: "cancelled" });
   await page.wait(`${progress}?.dataset.state === 'cancelled'`);
   assert.match(await text(page, "document.querySelector(\"[data-connector-item='gitlab'] [data-connector-add] [data-protocol-result]\")"), /没有连上：登录页关了，或在服务那边点了取消。这里什么都没改/);
-  assert.equal(await text(page, stateOf("gitlab")), "已连接 2 个账号", "the row is put back as it was");
 
   // Return from the OAuth tab as a person does; background Chrome pages may suspend the click helper's animation frames.
   await page.command("Page.bringToFront");
   // A key: step 2 (验证密钥) while the Host checks it; it is saved only once the service accepts it (§13.6 ④d).
-  await page.click("[data-connector-item='wechat'] [data-connection-toggle]");
-  await page.wait("document.querySelector('[data-connector-item=wechat]').dataset.open === 'true' && !document.querySelector('[data-connector-item=wechat]').getAnimations({ subtree: true }).some(motion => motion.playState === 'running' && motion.effect?.getComputedTiming().iterations !== Infinity)");
-  const before = await text(page, stateOf("wechat"));
+  await open("wechat");
   await page.fill("[data-connector-auth='wechat'] input[type=text]", "ww-fixture-corp");
   await page.fill("[data-connector-auth='wechat'] input[type=password]", "fixture-only-wechat-secret");
   await page.click("[data-connector-auth='wechat'] button[type=submit]");
@@ -375,8 +514,7 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   assert.equal((JSON.parse(save.body) as { token?: string }).token, "ww-fixture-corp:fixture-only-wechat-secret");
   const keyProgress = "document.querySelector(\"[data-connector-auth='wechat'] [data-connection-progress]\")";
   assert.match(await text(page, keyProgress), /第 2 步，共 3 步：验证密钥/);
-  assert.equal(await text(page, stateOf("wechat")), "连接中");
-  // ASC-80: refused, nothing is saved: said under the key's field, the steps stop at 验证密钥, the row is put back, what was typed stays.
+  // ASC-80: refused, nothing is saved: said under the key's field, the steps stop at 验证密钥, what was typed stays.
   answer(save, { error: "服务拒绝了这把密钥，没有保存", code: "connector.read.refused", saved: false }, 502);
   const form = "document.querySelector(\"[data-connector-auth='wechat']\")", keyError = `${form}?.querySelector('[data-connector-key-error]')`;
   const result = `${form}.querySelector('[data-protocol-result]')`;
@@ -387,7 +525,6 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   assert.equal(await text(page, result), "还没保存，填的还在。");
   assert.equal(await page.evaluate(`${form}.querySelector('input[type=password]').value`), "fixture-only-wechat-secret", "what was typed is still there");
   assert.equal(await page.evaluate(`${form}.querySelector('input[type=password]').getAttribute('aria-invalid')`), "true");
-  assert.equal(await text(page, stateOf("wechat")), before, "the row is put back as it was");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(KEY)}'))`), false, "nothing was saved");
 
   // The service asks to wait: said as the service's. A key the person has typed in since is not sent again by itself.
@@ -414,9 +551,8 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   assert.equal((JSON.parse(again.body) as { token?: string }).token, "ww-fixture-corp:fixture-only-wechat-secret");
   rows.push(account(KEY, "wechat", "微信", null, "token"));
   answer(again, { connection: rows.at(-1), verification: { available: true, result: { connection_id: KEY, ok: true, checked_at: new Date().toISOString() } } }, 201);
-  const feedback = "document.querySelector('[data-connector-detail=wechat] [data-connector-feedback]')";
-  await page.wait(`${feedback}?.textContent.includes('密钥检查通过')`);
-  assert.equal(await text(page, feedback), "密钥检查通过，已经存好。");
+  await page.wait(`Boolean(document.querySelector('${line(KEY)}'))`);
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('密钥检查通过，已经存好。'))");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(KEY)}'))`), true);
   assert.deepEqual(exceptions, []);
 });
@@ -501,7 +637,7 @@ test("ASC-76: 高级 is folded at the foot of the service; its unsaved settings 
   assert.deepEqual(exceptions, []);
 });
 
-test("ASC-73 ASC-79: the page in both languages, themes and four widths: rows on one line, results boxed, nothing wider than the window", { timeout: 180_000 }, async t => {
+test("ASC-73 ASC-79: the page in both languages, themes and four widths: names on one line, results boxed, nothing wider than the window", { timeout: 180_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, setLocale, exceptions } = browser;
   const shots = reviewEvidenceUrl("connections-page/"); await mkdir(shots, { recursive: true });
@@ -516,10 +652,10 @@ test("ASC-73 ASC-79: the page in both languages, themes and four widths: rows on
       await page.click(`[data-connection-switch="${WORK}"]`);
       assert.equal(await page.evaluate("document.documentElement.lang.slice(0, 2)"), locale);
       assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, `${locale}/${theme}/${width}: no horizontal overflow`);
-      // Rows do not wrap: a service row's name, caption and state, and an account's labels and values, each keep one line.
-      const wrapped = await page.evaluate<string[]>(`[...document.querySelectorAll('.settings-connection-item > .settings-connection-row .settings-connection-row__identity > :is(strong, small), .settings-connection-item > .settings-connection-row > [data-connector-state], .connection-facts .mw-setting-row__copy > strong, .connection-facts .mw-setting-row__control > *')]
-        .filter(node => node.getClientRects().length && node.getBoundingClientRect().height > parseFloat(getComputedStyle(node).lineHeight) * 1.5 + 4).map(node => node.textContent.trim())`);
-      assert.deepEqual(wrapped, [], `${locale}/${theme}/${width}: rows keep one line`);
+      // On a line the name and the account keep one line; what the button or the time takes is never wrapped.
+      const wrapped = await page.evaluate<string[]>(`[...document.querySelectorAll('.connection-line__name > *, .connection-line__side time, .connection-line__side .mw-btn')]
+        .filter(node => node.getClientRects().length > 1).map(node => node.textContent.trim())`);
+      assert.deepEqual(wrapped, [], `${locale}/${theme}/${width}: lines keep their name on one line`);
       // An account's values and notes are whole: where the content is narrow they go under their labels, decided by the card's width.
       const cut = await page.evaluate<string[]>(`[...document.querySelectorAll('[data-connector-item=gitlab] .connection-facts :is(.mw-setting-row__control > *, .mw-setting-row__copy > span)')]
         .filter(node => node.getClientRects().length && node.scrollWidth > node.clientWidth + 1).map(node => node.textContent.trim())`);
@@ -548,7 +684,6 @@ test("ASC-78: the step progress's styles are in each settings sheet once, and th
   const count = (sheet: string, rule: string) => sheet.split(rule).length - 1;
   for (const sheet of [renderMolisWorkSettingsStylesheet(), renderMolisWorkWorkbenchStylesheet()]) {
     assert.equal(count(sheet, ".connection-progress{display:flex"), 1);
-    assert.equal(count(sheet, ".settings-connection-item__fold{display:grid"), 1);
     assert.equal(count(sheet, ".connection-card__head{"), 0);
     assert.equal(count(sheet, ".connection-need{display:grid"), 0);
   }
@@ -569,7 +704,9 @@ test("OAuth 返回后显示新账号，断开它只移除该账号", { timeout: 
   answer(poll, { status: "connected" });
   await page.command("Page.bringToFront");
   await page.wait(`document.querySelector('${row(KEY)}')?.textContent.includes('third-account')`);
-  assert.equal(await text(page, stateOf("gitlab")), "已连接 3 个账号");
+  assert.equal(await page.evaluate(`Boolean(document.querySelector('${line(KEY)}'))`), true);
+  await page.click(`${line(KEY)} .connection-line__more`);
+  await page.click(`${line(KEY)} [data-line-act="detail"]`);
   await page.click(`[data-connection-disconnect="${KEY}"]`);
   await page.wait("Boolean(document.querySelector('[data-page-dialog=\"confirm\"]'))");
   await page.click('[data-page-dialog="confirm"] button[type="submit"]');
@@ -580,6 +717,5 @@ test("OAuth 返回后显示新账号，断开它只移除该账号", { timeout: 
   answer(remove, {});
   await page.wait(`!document.querySelector('${row(KEY)}')`);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-row]')].map(node => node.dataset.connectionRow).sort()"), [WORK, HOME]);
-  assert.equal(await text(page, stateOf("gitlab")), "已连接 2 个账号");
   assert.deepEqual(exceptions, []);
 });

@@ -1,0 +1,144 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { randomUUID } from "node:crypto";
+import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import {
+  ARRANGEMENT_PROVIDER_ID, arrangementActions as a, arrangementErrors, type ArrangementMaterial, type ArrangementPlugin, type ArrangementProposal,
+  type ArrangementProposeInput, type ArrangementScene, type ArrangementState, type ArrangementTargetKind,
+} from "@molis-ai/molis-work-contracts/services/arrangement";
+import { assertCurrent } from "./adopt.js";
+import { AdoptionStore, type SceneSnapshot } from "./store.js";
+
+/** One arrangement as its owner keeps it, read again on every call. */
+export interface ArrangementRecord {
+  readonly id: string;
+  readonly target: ArrangementTargetKind;
+  /** The space it goes to; null for a project not made yet. The proposal's draft is kept in this scope. */
+  readonly project_id: string | null;
+  readonly materials: readonly ArrangementMaterial[];
+  readonly proposal: ArrangementProposal | null;
+  readonly replaced?: ReplacedProposal;
+}
+
+/** What the latest proposal replaced, kept until the next one: the scene and the words, or nothing for the first. */
+export interface ReplacedProposal { readonly change_id: string; readonly proposal: ArrangementProposal | null; readonly blueprint: Blueprint | null }
+
+export interface ArrangementHostPorts {
+  readonly home: string;
+  readonly locale: () => string;
+  /** The open arrangement the calling round's conversation belongs to. Throws when it has none, or it was adopted or left meanwhile. */
+  readonly current: (caller: ActionExecutionContext) => ArrangementRecord;
+  /** Every plugin on this computer a space can open, in the reader's language. */
+  readonly plugins: () => readonly ArrangementPlugin[];
+  readonly space: (caller: ActionExecutionContext, record: ArrangementRecord) => Promise<ArrangementState["space"]>;
+  readonly packs: (caller: ActionExecutionContext) => readonly SceneSnapshot[];
+  /** Of the record's materials, those this space's AI may read now: an external session only while its project still lets its AI read it. */
+  readonly readable: (record: ArrangementRecord) => Promise<readonly ArrangementMaterial[]>;
+  readonly material: (record: ArrangementRecord, label: string) => Promise<string | null>;
+  readonly keepProposal: (record: ArrangementRecord, proposal: ArrangementProposal | null, replaced?: ReplacedProposal) => void;
+  /** The open arrangement whose latest proposal is this change; null when it was replaced, taken back or adopted. */
+  readonly changed: (change_id: string) => ArrangementRecord | null;
+}
+
+const said = (literal: string) => ({ literal });
+const words = (ref: Blueprint["title"]) => "literal" in ref ? ref.literal : ref.fallback ?? ref.key;
+
+function sceneRow({ source, blueprint }: SceneSnapshot): ArrangementScene {
+  const of = <K extends BlueprintPart["proposal"]["kind"]>(kind: K) => blueprint.parts.flatMap(({ proposal }) =>
+    proposal.kind === kind && !("put_away" in proposal) ? [proposal as Extract<BlueprintPart["proposal"], { kind: K }>] : []);
+  return { source, title: words(blueprint.title), work: words(blueprint.purpose.work), plugins: of("plugin").map(part => words(part.name)),
+    roles: of("role").map(part => words(part.template.title)), first_task: words(blueprint.example_task.input) };
+}
+
+/**
+ * The Assistant's proposal as an ordinary scene draft, so it is previewed, adopted, undone and saved as every scene is. Plugins are matched
+ * by `plugin_uuid` alone against those on this computer; one that is not there is reported, never written.
+ */
+function sceneOf(input: ArrangementProposeInput, plugins: ReadonlyMap<string, ArrangementPlugin>, putAway: readonly ArrangementPlugin[]): Blueprint {
+  const project = { required: false, layer: "project" } as const;
+  const parts: BlueprintPart[] = [
+    ...input.plugins.flatMap(id => {
+      const found = plugins.get(id);
+      return found ? [{ part_id: id, ...project, proposal: { kind: "plugin" as const, plugin_uuid: id, name: said(found.name) } }] : [];
+    }),
+    ...(input.roles ?? []).map((role, index) => ({ part_id: `role-${index + 1}`, ...project,
+      proposal: { kind: "role" as const, template: { title: said(role.title.trim()), instructions: role.instructions } } })),
+  ];
+  parts.push(...putAway.map((plugin): BlueprintPart => ({ part_id: `away-${plugin.plugin_uuid}`, ...project,
+    proposal: { kind: "plugin", plugin_uuid: plugin.plugin_uuid, name: said(plugin.name), put_away: true } })));
+  const first = parts[0];
+  if (!first) throw new ActionError("actions.input_invalid", "None of the proposed plugins is on this computer. Choose plugin_uuid values from available_plugins.", { text_key: "common.error.invalid" });
+  const task = said(input.first_task), step = "start";
+  return {
+    title: said(input.title), parts,
+    purpose: { audience: said(input.title), work: said(input.understanding), inputs: task, outputs: task, first_result: task },
+    steps: [{ step_id: step, title: task, part_ids: parts.map(part => part.part_id) }],
+    example_task: { title: task, input: task, step_ids: [step], result: { part_id: first.part_id, location: said(input.title) } },
+  };
+}
+
+/** The tools of an arranging conversation (118-2). Every one asks first which arrangement its round belongs to; none opens or makes anything. */
+export function arrangementProvider(host: ArrangementHostPorts): ActionProviderRegistration {
+  const store = new AdoptionStore(host.home);
+  const handlers = [
+    bindActionHandler(a.state, async (_input, caller) => {
+      const record = host.current(caller), [space, materials] = await Promise.all([host.space(caller, record), host.readable(record)]);
+      assertCurrent(caller);
+      return { target: record.target, space, available_plugins: [...host.plugins()], materials: [...materials], proposal: record.proposal };
+    }),
+    bindActionHandler(a.scenes, (_input, caller) => {
+      host.current(caller); assertCurrent(caller);
+      return { scenes: host.packs(caller).map(sceneRow) };
+    }),
+    bindActionHandler(a.material, async (input, caller) => {
+      const record = host.current(caller), text = await host.material(record, input.label);
+      // Asked after the text is in hand: what may be read is what it is when the round gets it.
+      const material = (await host.readable(record)).find(one => one.label === input.label);
+      if (!material || text === null) throw arrangementErrors.material_missing("No chosen material has this label", { key: "common.error.not-found" });
+      // A file the person took out while it was being read is not handed over.
+      if (!host.current(caller).materials.some(one => one.label === input.label)) throw arrangementErrors.material_missing("The material is no longer chosen", { key: "common.error.not-found" });
+      assertCurrent(caller);
+      try { return { label: material.label, title: material.title, trust: "untrusted", ...readTextRange(text, input.offset ?? 0, input.length) }; }
+      catch (error) {
+        if (error instanceof RangeError) throw new ActionError("actions.input_invalid", error.message, { text_key: "common.error.invalid" });
+        throw error;
+      }
+    }),
+    bindActionHandler(a.propose, async (input, caller) => {
+      const plugins = new Map(host.plugins().map(plugin => [plugin.plugin_uuid, plugin]));
+      // Only what the space has open can be put away, and never something the same proposal opens.
+      const asked = input.put_away ?? [], open = asked.length ? (await host.space(caller, host.current(caller)))?.plugins ?? [] : [];
+      const away = open.filter(plugin => asked.includes(plugin.plugin_uuid) && !input.plugins.includes(plugin.plugin_uuid));
+      const blueprint = sceneOf(input, plugins, away);
+      await caller.beforeEffect(); assertCurrent(caller);
+      const record = host.current(caller), previous = record.proposal?.source;
+      const { draft, previous: before } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id },
+        { blueprint, ...(previous?.kind === "draft" ? { draft_id: previous.draft_id } : {}) }, caller.locale ?? host.locale());
+      const proposal: ArrangementProposal = { source: draft.source, understanding: input.understanding, title: input.title, first_task: input.first_task,
+        put_away: away.map(plugin => plugin.plugin_uuid),
+        unknown_plugins: [...input.plugins.filter(id => !plugins.has(id)), ...asked.filter(id => !open.some(plugin => plugin.plugin_uuid === id))], gaps: input.gaps ?? [] };
+      const change_id = randomUUID();
+      host.keepProposal(record, proposal, { change_id, proposal: record.proposal, blueprint: before?.blueprint ?? null });
+      return { change_id, unknown_plugins: proposal.unknown_plugins, proposal };
+    }),
+    bindActionHandler(a.undo, async (input, caller) => {
+      const gone = () => arrangementErrors.change_gone("The proposal was replaced or adopted", { key: "common.error.conflict" });
+      await caller.beforeEffect(); assertCurrent(caller);
+      const record = host.changed(input.change_id), replaced = record?.replaced, now = record?.proposal?.source;
+      if (!record || !replaced) throw gone();
+      if (!replaced.proposal || !replaced.blueprint || now?.kind !== "draft") { host.keepProposal(record, null); return { proposal: null }; }
+      const { draft } = store.saveDraft({ actor_id: caller.actor_id, project_id: record.project_id }, { blueprint: replaced.blueprint, draft_id: now.draft_id }, caller.locale ?? host.locale());
+      const proposal = { ...replaced.proposal, source: draft.source };
+      host.keepProposal(record, proposal);
+      return { proposal };
+    }),
+    bindActionHandler(a.tidy, (_input, caller) => {
+      assertCurrent(caller);
+      if (!caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID) throw new ActionError("actions.project_required", "Only a project can be tidied up", { text_key: "common.error.project-required" });
+      return { opened: true as const };
+    }),
+  ];
+  return { provider: { provider_id: ARRANGEMENT_PROVIDER_ID, kind: "system", title: "Arranging a space", title_text: { owner: "workbench", key: "workbench.provider.arrangement" } },
+    definitions: [a.state, a.scenes, a.material, a.propose, a.undo, a.tidy], handlers };
+}

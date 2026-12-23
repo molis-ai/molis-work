@@ -159,7 +159,7 @@ export class AssistantDelegations {
 
   /** The delegation tools of a round of `parent`; none for a work that was itself delegated (one level deep). */
   of(parent: StoredWork): AgentDelegation | undefined {
-    if (parent.delegated_by) return undefined;
+    if (parent.delegated_by || parent.arrangement) return undefined;
     return buildDelegationTools(parent, this.ports, {
       holdParent: (host, p, signal) => this.#holdParent(host, p, signal),
       graphs: host => this.#graphs(host),

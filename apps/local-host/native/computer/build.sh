@@ -1,10 +1,5 @@
 #!/bin/bash
 # Builds "Molis Work Computer Helper.app" (specs/computer-use) for this Mac's architecture.
-#
-# macOS keeps Screen Recording, Accessibility and Input Monitoring grants against the app's code signature. An ad-hoc
-# signature changes with every build, so every rebuild would lose the grants; a stable certificate keeps them.
-# MOLIS_HELPER_SIGNING_IDENTITY picks the certificate (a release passes its Developer ID here, BL-021); unset, the
-# local development certificate is used when this Mac has one, else ad-hoc with a warning.
 set -euo pipefail
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -44,15 +39,5 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-IDENTITY="${MOLIS_HELPER_SIGNING_IDENTITY:-}"
-if [[ -z "$IDENTITY" ]]; then
-  if security find-identity -v -p codesigning 2>/dev/null | grep -q '"Tauri Local Development"'; then
-    IDENTITY="Tauri Local Development"
-  else
-    IDENTITY="-"
-    echo "warning: no stable signing certificate; ad-hoc signed, so macOS will ask for the permissions again after every rebuild." >&2
-  fi
-fi
-codesign --force --sign "$IDENTITY" --identifier "$BUNDLE_ID" --timestamp=none "$APP"
-codesign --verify --strict "$APP"
+bash "$HERE/../sign-helper.sh" "$APP" "$BUNDLE_ID"
 echo "$APP"

@@ -110,7 +110,7 @@ test("SPC-C07: preview separates verified bundled candidates from installed owne
   assert.equal(withPart({ candidates: [{ ...installed, current: { ...installed.current, setting_source: "unknown" } }] }), false);
   assert.equal(withPart({ decision: "skip", reason: "owner_unavailable" }), true);
   assert.equal(withPart({ decision: "skip" }), false);
-  assert.equal(withPart({ decision: "reuse", reason: "unsupported" }), false);
+  assert.equal(withPart({ decision: "reuse", reason: "not_installed" }), false);
   assert.equal(validate({ ...result, parts: [{ ...result.parts[0], candidates: [{ kind: "bundled", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", version: "2.0.0" }] }] }), false);
   assert.equal(validate({ ...result, upgrade: { ...result.upgrade, parts: [{ ...result.upgrade!.parts[0], before: null, after: null }] } }), false);
 });
@@ -119,19 +119,18 @@ test("SPC-C07: apply, read and undo keep original writes separate from later res
   const { apply, read, revert, remove } = blueprintActions;
   const steps = [
     { part_id: "note", state: "applied", outcome: "created", receipt, current: "changed" },
-    { part_id: "capability", state: "applied", outcome: "reused" },
+    { part_id: "plugin", state: "applied", outcome: "reused" },
     { part_id: "skill", state: "needs_install", preview_id: "install-preview" },
-    { part_id: "home", state: "needs_approval", page_id: "week-home", version: 2, approval_request_id: "approve-week-home" },
+    { part_id: "calendar", state: "needs_connection", category: "calendar" },
     { part_id: "writer", state: "pending_verification", request_id: "weekly-adoption:writer", current: "owner_unavailable" },
     { part_id: "settings", state: "pending_verification", request_id: "weekly-adoption:settings" },
   ] satisfies BlueprintAdoptionReadResult["apply_steps"];
   const undo: UndoResult = { operation: "revert", request_id: "undo-weekly", steps: [
     { part_id: "note", state: "skipped", reason: "revision_changed" },
-    { part_id: "capability", state: "detached" },
+    { part_id: "plugin", state: "detached" },
     { part_id: "writer", state: "pending_verification", request_id: "undo-weekly:writer", current: "owner_replaced" },
-    { part_id: "home", state: "needs_approval", page_id: "old-home", version: 1, approval_request_id: "restore-old-home" },
   ] };
-  assertActionInput(apply.action.input_schema, { preview_id: "preview-4", part_ids: ["note", "home"], request_id: "apply-weekly" });
+  assertActionInput(apply.action.input_schema, { preview_id: "preview-4", part_ids: ["note", "calendar"], request_id: "apply-weekly" });
   assertActionInput(read.action.input_schema, { adoption_id: adoption.adoption_id });
   assert.equal(validateResult(apply)({ ...adoption, steps }), true);
   assert.equal(validateResult(read)({ ...adoption, apply_steps: steps, latest_undo: undo }), true);

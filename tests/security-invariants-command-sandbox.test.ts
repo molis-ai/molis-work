@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
 import { createServer, type Server } from "node:net";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { HOME_CREDENTIAL_PATHS, installationCredentialFolders } from "@molis-ai/molis-work-app-local-host";
 import { openCommandBoundary } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // 65-0 (D-28, C-06): real commands, run through the very parameters the Agent Host gives the Node Host (`commandBoundary`), stay
@@ -12,11 +14,11 @@ import { openCommandBoundary } from "@molis-ai/molis-work-service-agent-host/tes
 const platformHasSandbox = process.platform === "darwin" || (process.platform === "linux" && Boolean(process.env.CI));
 const SECRET = "molis-65-0-secret";
 
-async function boundary(t: test.TestContext) {
+async function boundary(t: test.TestContext, options?: Parameters<typeof openCommandBoundary>[1]) {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "command-sandbox-")));
   const project = join(scratch, "project"), outside = join(scratch, "outside"), store = join(scratch, "store");
   for (const dir of [project, outside, store]) mkdirSync(dir);
-  const { host, runtime } = await openCommandBoundary(store);
+  const { host, runtime } = await openCommandBoundary(store, options);
   t.after(async () => { await runtime.shutdown(); rmSync(scratch, { recursive: true, force: true }); });
   assert.equal(runtime.capabilities.sandbox, "present", "this platform's system sandbox must be working");
   const root = await runtime.workspace.authorize({ path: project });
@@ -73,4 +75,53 @@ test("a sandboxed command has no network unless it names it, and then reaches on
   assert.notEqual((await run("curl", ["-sS", "-f", "-m", "8", "-o", "/dev/null", `http://127.0.0.1:${local.port}/`], network)).exitCode, 0, "loopback through the relay");
   assert.notEqual((await run("curl", ["-sS", "-f", "-m", "8", "-o", "/dev/null", "https://example.com/"], network)).exitCode, 0, "a host that is not a package source");
   assert.equal(local.reached(), 0, "nothing reached this machine's listener");
+});
+
+test("with local ports open a command serves them and still reaches nothing outside; closed, it cannot use this computer's", { skip: !platformHasSandbox && "no system sandbox on this platform" }, async t => {
+  let open = true;
+  const { run } = await boundary(t, { commandLocalPorts: () => open }), local = await listener(t);
+  const serve = ["-e", `const http = require('node:http'); const s = http.createServer((q, r) => r.end('served'));
+    s.on('error', e => { process.stdout.write(e.code); });
+    s.listen(0, '127.0.0.1', () => http.get({ port: s.address().port }, r => { r.setEncoding('utf8').on('data', d => process.stdout.write(d)); r.on('end', () => s.close()); }));`];
+  const connect = (port: number, host: string) => ["-e", `const s = require('node:net').connect(${port}, '${host}'); s.on('connect', () => { process.stdout.write('reached'); s.destroy(); }); s.on('error', () => process.stdout.write('refused')); setTimeout(() => process.exit(0), 3000).unref();`];
+  assert.equal((await run("node", serve)).stdout, "served");
+  assert.equal((await run("node", connect(443, "192.0.2.1"))).stdout, "refused", "an address outside this computer");
+  open = false;
+  assert.equal((await run("node", connect(local.port, "127.0.0.1"))).stdout, "refused");
+  assert.equal(local.reached(), 0);
+  // Linux gives every command a loopback of its own, which is no port of this computer's.
+  assert.equal((await run("node", serve)).stdout, process.platform === "darwin" ? "EPERM" : "served");
+});
+
+test("no command reads a key, token or sign-in of any Home here, so it cannot call the local service as the person (C-02)", { skip: !platformHasSandbox && "no system sandbox on this platform" }, async t => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "command-home-")));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const id = (letter: string) => `space_${letter.repeat(64)}`, account = join(base, "spaces", id("a")), team = join(base, "teams", id("a"), id("b"));
+  const files = [base, account, team].flatMap(home => HOME_CREDENTIAL_PATHS.map(path => join(home, path === "browser/profile" ? "browser/profile/Cookies" : path)));
+  for (const file of [...files, join(base, "outputs/report.md")]) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, SECRET); }
+  // Any of the three Homes' Agent Hosts covers all of them.
+  for (const home of [base, account, team]) assert.deepEqual(installationCredentialFolders(home).sort(), installationCredentialFolders(base).sort());
+  const { run } = await boundary(t, { privatePaths: () => installationCredentialFolders(account) });
+  const read = (path: string) => ["-e", `try { process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(path)}, 'utf8')) } catch {}`];
+  assert.equal((await run("node", read(join(base, "outputs/report.md")))).stdout, SECRET, "the rest of the Home is read as before");
+  const readable: string[] = [];
+  for (const file of files) if ((await run("node", read(file))).stdout) readable.push(file);
+  assert.deepEqual(readable, []);
+});
+
+test("a command installs a package into its own workspace, and into no other", { skip: !platformHasSandbox && "no system sandbox on this platform" }, async t => {
+  const { project, outside, run } = await boundary(t);
+  mkdirSync(join(project, "package")); mkdirSync(join(outside, "node_modules"));
+  writeFileSync(join(project, "package/package.json"), JSON.stringify({ name: "fixture-dependency", version: "1.0.0" }));
+  writeFileSync(join(project, "package/index.js"), "module.exports = 'installed';");
+  execFileSync("tar", ["-czf", "fixture.tgz", "package"], { cwd: project });
+  writeFileSync(join(project, "package.json"), JSON.stringify({ name: "fixture", version: "1.0.0" }));
+  const install = await run("npm", ["install", "--offline", "--no-audit", "--no-fund", "--cache", ".npm-cache", "./fixture.tgz"]);
+  assert.equal(install.exitCode, 0, install.stdout);
+  assert.equal(readFileSync(join(project, "node_modules/fixture-dependency/index.js"), "utf8"), "module.exports = 'installed';");
+  assert.equal((await run("node", ["-p", "require('fixture-dependency')"])).stdout.trim(), "installed");
+  assert.notEqual((await run("node", ["-e", `require('node:fs').writeFileSync(${JSON.stringify(join(outside, "node_modules/planted.js"))}, 'x')`])).exitCode, 0);
+  // Reinstalling starts by deleting it.
+  assert.equal((await run("rm", ["-rf", "node_modules"])).exitCode, 0);
+  assert.equal(existsSync(join(project, "node_modules")), false);
 });

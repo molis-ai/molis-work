@@ -3,7 +3,6 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PRESENTATION_VALUES_INPUT_SCHEMA, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PresentationDeclaration, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PagesSql, PagesSqlValue } from "./store.js";
-import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { collectPagesSync, finishMappedPage, pageOutputSchema, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
@@ -49,6 +48,8 @@ const PAGES_SCHEMA = `
   -- The documents kept as templates. A row comes and goes in the same transaction as a write of its document, which is what sync follows.
   CREATE TABLE page_templates (page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE, template_key TEXT NOT NULL);
   CREATE TABLE page_imports (request_id TEXT PRIMARY KEY, request_hash TEXT NOT NULL, document_ids_json TEXT NOT NULL, created_at TEXT NOT NULL);
+  -- The pictures documents hold, each kept once by its bytes; a body only refers to them (pictures.ts). unused_since: when no document was found to show it.
+  CREATE TABLE page_pictures (sha256 TEXT PRIMARY KEY, media_type TEXT NOT NULL, bytes BLOB NOT NULL, unused_since TEXT);
 `;
 /**
  * Pages' library in each partition it is enabled in (`databases.partition`, U2): `<partition root>/libraries/<plugin_uuid>.db`, given to that
@@ -114,14 +115,11 @@ export function createPagesChanges() {
     ids.add(id);
     changed.set(change, ids);
   };
-  const publish = (ui: Pick<PluginUiClient, "invalidate"> | undefined, caller: Pick<ActionExecutionContext, "signal" | "assert_authority_current">): void => {
+  const publish = (ui: Pick<PluginUiClient, "invalidate"> | undefined): void => {
     for (const [change, ids] of changed) {
-      if (caller.signal?.aborted || !ui) return;
       const { topics, kind } = destinations[change];
-      try {
-        caller.assert_authority_current?.();
-        ui.invalidate({ topics, subjects: Array.from(ids, id => ({ kind, id })) });
-      } catch { return; } // The activation can end after commit. Keep the successful write's receipt.
+      try { ui?.invalidate({ topics, subjects: Array.from(ids, id => ({ kind, id })) }); }
+      catch { return; } // The call or the activation can end after commit. Keep the successful write's receipt.
     }
   };
   return { record, publish };

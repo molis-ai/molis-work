@@ -34,13 +34,8 @@ test("UIC-13 UIV-19: the shell is the K1 structure: box, text area, status line,
   assert.deepEqual([...at].sort((a, b) => a - b), at, "in the K1 order");
   assert.match(html, /^<div class="mw-composer" data-slot="composer" data-state="running">/);
   assert.match(html, /<textarea class="mw-composer__input" data-fit rows="1" aria-label="发给 助理 的话" placeholder="让助理做点什么…">补一句<\/textarea>/);
-  // A product page that takes no voice draws no microphone (user 11-08): the end group is stop, then the split button.
-  assert.match(html, /<div class="mw-composer__end"><button[^>]*mw-btn--danger-outline[^>]*title="停止这一轮"[^>]*data-composer-stop.*?<div class="mw-btn-group" role="group" aria-label="送达方式">/s);
-  assert.doesNotMatch(html, /icon-mic|data-composer-voice/);
-  // A page that takes voice gets it in the same place, first in the end group: aria-disabled (still focusable, its tooltip
-  // read out), never `disabled`, until voice input is connected.
-  const voiced = renderComposer({ kind: "ai", labels: LABELS, receiver: { label: "助理" }, state: "running", text: "补一句", voice: "语音输入（还没有接上）" });
-  assert.match(voiced, /<div class="mw-composer__end"><button(?![^>]* disabled\b)[^>]*aria-label="语音输入（还没有接上）"[^>]*aria-disabled="true"[^>]*data-composer-voice[^>]*>(?:(?!<\/button>).)*href="#icon-mic".*?mw-btn--danger-outline/s);
+  // Every input that talks to an AI has the platform's microphone (120-2), first in the end group; then stop and the split button.
+  assert.match(html, /<div class="mw-composer__end"><button(?![^>]* disabled\b)(?![^>]*aria-disabled)[^>]*data-composer-voice[^>]*>(?:(?!<\/button>).)*href="#icon-mic".*?<button[^>]*mw-btn--danger-outline[^>]*title="停止这一轮"[^>]*data-composer-stop.*?<div class="mw-btn-group" role="group" aria-label="送达方式">/s);
   // compose-pattern anchors, not composer children (§3.6); the ▾ menu's container is there, empty, for the client to fill.
   assert.match(html, /<div class="mw-compose__anchor"><button[^>]*data-compose-menu-toggle[^>]*aria-expanded="false" aria-haspopup="menu"[^>]*>.*?<\/button><div class="mw-compose__menu" data-compose-menu hidden><\/div><\/div>/s);
   assert.match(html, /class="mw-composer__status" role="status"><span class="mw-status mw-status--progress"/, "a running status line is in progress by default");
@@ -52,6 +47,7 @@ test("UIC-13: plain is the editor layer only: no receiver row, no stop, no deliv
   assert.match(plain, /mw-composer__text.*mw-composer__foot/s);
   assert.match(plain, /aria-label="发送"[^>]*title="发送（↵）"|title="发送（↵）"[^>]*aria-label="发送"/, "send carries its key in the tooltip");
   assert.doesNotMatch(plain, /data-state=/, "no attribute is the ordinary state");
+  assert.doesNotMatch(plain, /data-composer-voice/, "the editor layer has no microphone of its own");
   const ai = renderComposer({ kind: "ai", labels: LABELS, receiver: { label: "Coding · 注册接口", resetLabel: "改回发给助理" } });
   // Who it goes to is a tag in the bottom bar, after ＋ (user 2026-11-10, one input): "发给：" is spoken, the tag shows the name.
   assert.match(ai, /<div class="mw-composer__start">(?:<div class="mw-compose__anchor">.*?<\/div><\/div>)?<div class="mw-composer__to"><span class="mw-composer__to-label">发给：<\/span><span class="mw-tag"><span>Coding · 注册接口<\/span><button type="button" data-tag-remove aria-label="改回发给助理"/s);
@@ -101,7 +97,7 @@ test("UIC-13: every word, the text and the root's attributes are escaped", () =>
   const html = renderComposer({
     kind: "ai",
     labels: evilLabels,
-    voice: evil, controls: [{ kind: "select", id: evil, label: evil, value: evil, options: [{ value: evil, label: evil }] }, { kind: "toggle", id: evil, label: evil, on: false }],
+    controls: [{ kind: "select", id: evil, label: evil, value: evil, options: [{ value: evil, label: evil }] }, { kind: "toggle", id: evil, label: evil, on: false }],
     receiver: { label: evil, resetLabel: evil }, placeholder: evil, text: `</textarea>${evil}`,
     status: { caption: evil, text: evil, action: evil }, state: "running", attrs: { "data-x": evil },
   });
@@ -136,7 +132,7 @@ test("UIC-13: the board's #composer specimens are renderComposer's structure, pl
     states.add(state ?? "");
     const status = /class="mw-composer__status"/.test(specimen) ? { caption: "c", text: "t", ...(/mw-composer__status[\s\S]*mw-btn--link/.test(specimen) ? { action: "a" } : {}) } : undefined;
     const expected = !/mw-composer__to/.test(specimen) ? renderComposer({ kind: "plain", labels: LABELS, add: false }) : renderComposer({
-      kind: "ai", labels: LABELS, receiver: { label: "r", ...(/data-tag-remove/.test(specimen) ? { resetLabel: "x" } : {}) }, voice: "v",
+      kind: "ai", labels: LABELS, receiver: { label: "r", ...(/data-tag-remove/.test(specimen) ? { resetLabel: "x" } : {}) },
       ...(state === "disabled" ? { disabled: { caption: "c", reason: "t" } } : state ? { state: state as "running" } : {}),
       ...(status && state !== "disabled" ? { status } : {}),
       // Running with nothing written, stop stands in send's place; with words the delivery split button is drawn too.

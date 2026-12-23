@@ -4,7 +4,7 @@ import { Fragment, Node } from "prosemirror-model";
 import { deleteAtPos, deleteSpan as deleteSpanDoc, duplicateAtPos, duplicateSpan as duplicateSpanDoc, placeCopySpan, placeDragged, placeSpan, reorderTopLevel, spanRoots } from "./reorder.js";
 import { pagesSchema } from "./schema.js";
 import { LIST_PARENT, blockPos, caretAt, coveredRows, rowUnderSelection, slashSession, spanIsGroup } from "./commands-selection.js";
-import { bookmarkLabel, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth } from "./schema-attrs.js";
+import { bookmarkLabel, imageAlt, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth } from "./schema-attrs.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
 
 // Move, copy, delete, and convert whole rows or selected spans.
@@ -589,7 +589,7 @@ export function commitGap(state: EditorState, afterIndex: number, raw: string) {
   const image = safePagesImageSrc(trimmed);
   const href = !image && /^\S+$/u.test(trimmed) ? safePagesHref(trimmed) : "";
   const blocks = image
-    ? [pagesSchema.nodes.image.create({ src: image, alt: image.startsWith("data:") ? localized("pages.media.image", "Image") : imageAlt(image) })]
+    ? [pagesSchema.nodes.image.create({ src: image, alt: imageAlt(image) })]
     : href
       ? [pagesSchema.nodes.bookmark.create({ href, title: bookmarkLabel(href) })]
       : blocksFromMarkdown(raw) ?? [pagesSchema.nodes.paragraph.create(null, [pagesSchema.text(raw)])];
@@ -630,7 +630,7 @@ export function insertImage(state: EditorState, src: string, alt = "") {
   if (!safe) return null;
   const image = pagesSchema.nodes.image.create({
     src: safe,
-    alt: alt || (safe.startsWith("data:") ? localized("pages.media.image", "Image") : imageAlt(safe)),
+    alt: alt || imageAlt(safe),
   });
   const { $from } = state.selection;
   if ($from.parent.type === pagesSchema.nodes.paragraph && $from.parent.content.size === 0 && $from.depth >= 1) {

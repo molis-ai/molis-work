@@ -210,7 +210,6 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
   const pin = async ({ subject_id: id }: ArtifactPinInput, caller: ActionExecutionContext): Promise<ArtifactPinResult> => {
     callerProject(caller);
     if (!fixed) throw datasetErrors.unavailable("Dataset pinning needs the fixed version service", { key: "dataset.error.fixed-unavailable" });
-    await caller.beforeEffect();
     const dataset = read(store => store.get(id));
     const { version, created } = await fixed.fix({ object_kind: "dataset", object_id: id, source_revision: String(dataset.version),
       artifact_type_id: DATASET_ARTIFACT_TYPE_ID, schema_version: DATASET_ARTIFACT_SCHEMA_VERSION,
@@ -235,14 +234,14 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       return { ...page, items, ai_available: access.available, ai_unavailable_reason: columnNamingReason(caller, access) };
     })),
     bindActionHandler(datasetActions.get, (input) => read(store => ({ dataset: store.get(input.id) }))),
-    bindActionHandler(datasetActions.create, (input, caller) => write(caller, store => ({ dataset: store.create(input) }))),
-    bindActionHandler(datasetActions.update, (input, caller) => write(caller, store => ({ dataset: store.update(input.id, input) }))),
+    bindActionHandler(datasetActions.create, (input) => write(store => ({ dataset: store.create(input) }))),
+    bindActionHandler(datasetActions.update, (input) => write(store => ({ dataset: store.update(input.id, input) }))),
     bindActionHandler(datasetActions.rows, input => read(store => store.rowPage(input.id, input))),
     bindActionHandler(datasetActions.summary, input => read(store => store.summary(input.id, input))),
-    bindActionHandler(datasetActions.edit, (input, caller) => write(caller, store => store.edit(input.id, input))),
-    bindActionHandler(datasetActions.append, (input, caller) => write(caller, store => store.append(input.id, input))),
-    bindActionHandler(datasetActions.delete, (input, caller) => write(caller, store => { store.delete(input.id); return { ok: true }; })),
-    bindActionHandler(datasetActions.generate, (input, caller) => write(caller, store => ({ dataset: store.generateColumn(input.id, input.prompt) }))),
+    bindActionHandler(datasetActions.edit, (input) => write(store => store.edit(input.id, input))),
+    bindActionHandler(datasetActions.append, (input) => write(store => store.append(input.id, input))),
+    bindActionHandler(datasetActions.delete, (input) => write(store => { store.delete(input.id); return { ok: true }; })),
+    bindActionHandler(datasetActions.generate, (input) => write(store => ({ dataset: store.generateColumn(input.id, input.prompt) }))),
     bindActionHandler(datasetActions.generateAi, async (input, caller) => {
       read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
@@ -257,21 +256,20 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
         { ...(reply.json_invalid ? { json_invalid: true } : {}), ...(reply.truncated ? { truncated: true } : {}), text: reply.text });
       const name = (reply.value as { name: string }).name.trim();
       if (!name) throw datasetErrors.invalid("The model returned an empty column name", { key: "dataset.ai.invalid-reply" });
-      await caller.beforeEffect();
       // The name is paid for: a table edited while the model answered still gets the column, added to its latest version.
-      return write(caller, store => { reply.validateResult?.(); return { dataset: store.generateColumn(input.id, name) }; });
+      return write(store => { reply.validateResult?.(); return { dataset: store.generateColumn(input.id, name) }; });
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
-    bindActionHandler(datasetActions.import, (input, caller) => write(caller, store => ({ dataset: store.importCsv(input.id, input.csv) }))),
+    bindActionHandler(datasetActions.import, (input) => write(store => ({ dataset: store.importCsv(input.id, input.csv) }))),
     bindActionHandler(datasetActions.export, (input) => read(store => { const dataset = store.get(input.id); return { dataset: datasetContent(dataset), csv: toCsv(dataset, true) }; })),
     bindActionHandler(datasetActions.versions, (input) => read(store => store.versionPage(input.id, input))),
-    bindActionHandler(datasetActions.snapshot, (input, caller) => write(caller, store => ({ version: store.saveVersion(input.id, input.note) }))),
-    bindActionHandler(datasetActions.rollback, (input, caller) => write(caller, store => ({ dataset: store.rollback(input.id, input.version_id) }))),
+    bindActionHandler(datasetActions.snapshot, (input) => write(store => ({ version: store.saveVersion(input.id, input.note) }))),
+    bindActionHandler(datasetActions.rollback, (input) => write(store => ({ dataset: store.rollback(input.id, input.version_id) }))),
     bindActionHandler(datasetActions.artifactPin, pin, { availability: publishable }),
-    bindArtifactContinue(datasetActions.artifactContinue, [DATASET_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
+    bindArtifactContinue(datasetActions.artifactContinue, [DATASET_ARTIFACT_TYPE_ID], (artifact, _caller, value, requestId) => {
       if (!isFixedArtifact(artifact))
         throw datasetErrors.invalid("Continuing a dataset requires a fixed version", { key: "dataset.error.fixed-required" });
       const content = readFixedDataset(value);
-      return write(caller, store => {
+      return write(store => {
         const copy = store.saveFixed(content, artifact.version_uuid, requestId);
         return { surface: DATASET_PLUGIN_ID, id: copy.id, title: copy.title };
       });
@@ -284,14 +282,14 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     }])),
     ...createDatasetSearchHandlers(read),
     bindActionHandler(datasetActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),
-    bindActionHandler(datasetActions.placementPut, (input, caller) => {
+    bindActionHandler(datasetActions.placementPut, (input) => {
       if (input.kind !== "dataset") throw datasetErrors.invalid("Unexpected object kind for dataset placement", { key: "common.error.invalid" });
-      return write(caller, store => {
+      return write(store => {
         const dataset = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: "dataset", id: dataset.id }, project_id: dataset.project_id, revision: store.exportRecord(dataset.id).revision };
       });
     }),
-    bindActionHandler(datasetActions.placementRemove, (input, caller) => write(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
+    bindActionHandler(datasetActions.placementRemove, (input) => write(store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
   ];
 }
 
@@ -308,12 +306,12 @@ export function createDatasetContentHandlers(stores: DatasetStores): ActionHandl
   return bindWorkflowContentHandlers(datasetContentActions, {
     list: (request, caller) => read(store => workflowStartPage(store.list().map(dataset => ({ item_id: dataset.id, title: datasetDisplayTitle(dataset), caption: t.text("dataset.list.row-count", { count: dataset.row_count }), at: dataset.updated_at })), request, 100, caller)),
     read: ({ item_id }) => read(store => { const dataset = store.get(item_id); return { title: dataset.title, body: toCsv(dataset), source: t.text("dataset.create.kind-title") }; }),
-    receive: ({ title, body, request_id, url }, caller) => write(caller, store => {
+    receive: ({ title, body, request_id, url }) => write(store => {
       const sourceKey = url?.trim();
       const dataset = store.receiveCsv(request_id, title, body, isMolisSourceUri(sourceKey) ? sourceKey : undefined);
       return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title };
     }),
-    append: ({ item_id, columns, rows }, caller) => write(caller, store => {
+    append: ({ item_id, columns, rows }) => write(store => {
       const { dataset, row_ids } = store.receiveRows(item_id, columns, rows);
       return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title, added: row_ids.length, skipped: rows.length - row_ids.length };
     }),
@@ -323,6 +321,6 @@ export function createDatasetContentHandlers(stores: DatasetStores): ActionHandl
       return { title: datasetDisplayTitle({ title }), columns: columns.map(({ id, name, type }) => ({ key: id, title: name, numeric: type === "number" })), row_count, sums: sums(totals),
         groups: groups && { ...groups, items: groups.items.map(({ value, row_count, totals }) => ({ value, row_count, sums: sums(totals) })) } };
     }),
-    create: ({ title, request_id }, caller) => write(caller, store => { const dataset = store.createOnce(title, request_id); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title }; }),
+    create: ({ title, request_id }) => write(store => { const dataset = store.createOnce(title, request_id); return { subject: { kind: "dataset", id: dataset.id }, title: dataset.title }; }),
   });
 }

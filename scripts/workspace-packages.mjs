@@ -159,6 +159,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-connectors",
       "@molis-ai/molis-work-service-installer",
       "@molis-ai/molis-work-service-materials",
+      "@molis-ai/molis-work-service-voice",
       "@molis-ai/molis-work-module-sync-replication",
       "@molis-ai/molis-work-service-prompts",
       "@molis-ai/molis-work-service-code-intelligence",
@@ -465,7 +466,7 @@ export const WORKSPACE_PACKAGES = [
     extraDependencies: {
       "pdfjs-dist": "6.3.289",
       fflate: "0.8.3",
-      mammoth: "1.11.0",
+      mammoth: "1.12.3",
       officeparser: "8.1.1"
     }
   }),
@@ -480,6 +481,12 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-storage"
     ]
   }),
+  // 120-2: voice input (one dictation, what turns it into text, the recording it holds in memory); its socket, assembly, settings and the
+  // person's chosen service stay with the Host, the native helper in apps/local-host/native/voice.
+  entry("horizontal/voice", "@molis-ai/molis-work-contracts/services/voice", {
+    maturity: "production",
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-host-base"]
+  }),
   // 62-4B-2e: the browser the Host drives (Chrome over the DevTools protocol, its pages and search engines, reading and operating a page);
   // its HTTP routes, socket and the person's site decisions stay with the Host.
   entry("horizontal/browser", "@molis-ai/molis-work-contracts/services/browser", {
@@ -489,9 +496,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-storage"
-    ],
-    // The DevTools protocol connection to the Home's Chrome.
-    extraDependencies: { ws: "^8.23.1" }
+    ]
   }),
   // Language servers for one folder. The Agent Host gives a round its lookups and write checks; the Host reads a file's symbols for the `@` picker.
   entry("horizontal/code-intelligence", "@molis-ai/molis-work-contracts/services/agent-host", {

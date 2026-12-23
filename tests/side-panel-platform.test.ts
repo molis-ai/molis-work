@@ -21,9 +21,6 @@ import { browserSiteDeclarations } from "@molis-ai/molis-work-contracts/platform
 import { inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { once } from "node:events";
-import { createServer as createTcpServer, type AddressInfo } from "node:net";
-import { WebSocketServer } from "ws";
 import { fileURLToPath } from "node:url";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { checkWorkspaceFile, readWorkspaceFile } from "../apps/local-host/dist/workspace-files.js";
@@ -115,29 +112,26 @@ test("PAS-08: the side slot offers a plugin's tool only while the plugin is enab
   assert.doesNotMatch(html + strip, /assistant-/u, "the panel stays out of the Assistant's classes");
 });
 
-test("LH4D: a browser whose DevTools connection or first command fails is stopped at once, and a browser that never started leaves no pid", { timeout: 30_000 }, async t => {
+test("LH4D: a browser whose DevTools connection or first command fails, or that never answers, is stopped at once, and a browser that never started leaves no pid", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "side-browser-launch-"));
-  const refusing = new WebSocketServer({ host: "127.0.0.1", port: 0 }); await once(refusing, "listening");
-  refusing.on("connection", socket => socket.on("message", bytes => {
-    const frame = JSON.parse(String(bytes)) as { id: number };
-    socket.send(JSON.stringify({ id: frame.id, error: { code: -32000, message: "refused" } }));
-  }));
-  const closed = createTcpServer().listen(0, "127.0.0.1"); await once(closed, "listening");
-  const closedPort = (closed.address() as AddressInfo).port; await new Promise<void>(resolve => closed.close(() => resolve()));
   const started: number[] = [];
   t.after(async () => {
     for (const pid of started) try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
-    for (const socket of refusing.clients) socket.terminate();
-    await new Promise<void>(resolve => refusing.close(() => resolve()));
     await rm(root, { recursive: true, force: true });
   });
-  const endpoints = { unreachable: `ws://127.0.0.1:${closedPort}/devtools/browser/x`, refusing: `ws://127.0.0.1:${(refusing.address() as AddressInfo).port}/devtools/browser/x` };
-  for (const [name, endpoint] of Object.entries(endpoints)) {
+  // What a started browser does with its two pipes: closes them, refuses the first command, or never answers.
+  const behaviours = {
+    closing: 'require("node:fs").closeSync(4);',
+    refusing: `const fs = require("node:fs"); fs.createReadStream(null, { fd: 3 }).on("data", bytes => fs.writeSync(4, JSON.stringify({ id: JSON.parse(String(bytes).split("\\0")[0]).id, error: { code: -32000, message: "refused" } }) + "\\0"));`,
+    silent: "",
+  };
+  const failures = { closing: { name: "CdpError", kind: "closed" }, refusing: { name: "CdpError", message: "refused" }, silent: { code: "browser.start_failed", details: { detail: "timeout" } } };
+  for (const [name, behaviour] of Object.entries(behaviours)) {
     const home = join(root, name), executable = join(root, `${name}-browser`);
     await mkdir(home);
-    await writeFile(executable, `#!${process.execPath}\nprocess.stderr.write(${JSON.stringify(`DevTools listening on ${endpoint}\n`)});\nsetInterval(() => {}, 60000);\n`, { mode: 0o700 });
-    const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: executable, name }) });
-    await assert.rejects(host.browser(), name === "unreachable" ? { code: "ECONNREFUSED" } : { name: "CdpError", message: "refused" });
+    await writeFile(executable, `#!${process.execPath}\n${behaviour}\nsetInterval(() => {}, 60000);\n`, { mode: 0o700 });
+    const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: executable, name }), launchTimeoutMs: 3_000 });
+    await assert.rejects(host.browser(), failures[name as keyof typeof failures]);
     const pid = Number(readFileSync(join(home, "browser", "browser.pid"), "utf8"));
     assert.ok(Number.isInteger(pid) && pid > 1, name); started.push(pid);
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, `${name}: the started browser is gone before the failure is reported`);

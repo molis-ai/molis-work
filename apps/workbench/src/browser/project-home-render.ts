@@ -380,7 +380,7 @@ function rowList(data: SurfaceHomeDisplay, group: SurfaceGroup, controls: Map<st
 // ---- the first page (specs/screen-polish §八之二) ---------------------------------------------------------------------------------
 
 export interface HomePageView {
-  since: string | null; readAt: string; settingsHref(section: string): string;
+  since: string | null; readAt: string; settingsHref(section: string): string; arrangeHref?: string;
   showAll?: boolean; opened?: ReadonlySet<string>;
   layout?: HomeLayout | null; canUndo?: boolean; adjusting?: boolean;
   starting?: boolean; personal?: boolean;
@@ -541,7 +541,8 @@ function startSection(view: HomePageView, primary = true): string {
   return `<section data-home-group="start">${view.personal ? "" : `<p class="mw-first-page__facts">${e(home("workbench.home.empty"))}</p>`}${renderFirstPageNext([
     { title: home("workbench.home.start.bring"), why: home("workbench.home.start.bring-why"), html: `<a class="mw-btn mw-btn--${primary ? "primary" : "secondary"}" href="${e(view.settingsHref("workspaces"))}" data-home-start="bring">${icon("folder")}<span>${e(home("workbench.home.start.bring-do"))}</span></a>` },
     { title: home("workbench.home.start.work"), why: home("workbench.home.start.work-why"), button: { label: home("workbench.home.start.work-do"), variant: "secondary", attrs: { "data-home-control": "write" } } },
-    { title: home("workbench.home.start.plugins"), why: home("workbench.home.start.plugins-why"), button: { label: home("workbench.home.start.plugins-do"), variant: "secondary", attrs: { "data-home-control": "picker" } } },
+    view.arrangeHref ? { title: home("workbench.arrange.home"), why: home("workbench.arrange.home-why"), html: `<a class="mw-btn mw-btn--secondary" href="${e(view.arrangeHref)}" data-home-start="scene">${icon("grid")}<span>${e(home("workbench.arrange.home-do"))}</span></a>` }
+      : { title: home("workbench.home.start.plugins"), why: home("workbench.home.start.plugins-why"), button: { label: home("workbench.home.start.plugins-do"), variant: "secondary", attrs: { "data-home-control": "picker" } } },
   ], { start: true })}</section>`;
 }
 

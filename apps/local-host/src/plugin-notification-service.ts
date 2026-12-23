@@ -1,6 +1,6 @@
 import { type ActionCallContext, type ActionClient, ActionError, type ActionReference, intakeMaterial, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, type PluginInstanceRecord, type PluginManifest, type PluginNotificationClient, type PluginNotificationDelivery, type PluginNotificationDeliveryReceipt, type PluginNotificationInput, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, pluginInvocationReadOnly, PluginNotificationQueue, type PluginNotificationRow, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginInvocation, pluginInvocationReadOnly, PluginNotificationQueue, type PluginNotificationRow, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -49,7 +49,7 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
       const scope = currentPluginInvocation();
       check(scope);
       const target = validateTarget(input);
-      if (scope && "definition" in scope) await scope.caller.beforeEffect();
+      await awaitPluginEffect();
       check(scope);
       const queued = db.transaction(() => {
         check(scope);

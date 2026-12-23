@@ -1,6 +1,16 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `f4d2926423`（2026-12-22，OpenAI 兼容协议可以明说关闭思考）
+## 当前包 · 官方 main `2578a0a4bd`（2026-12-22，本人拒绝的就说是本人拒绝的）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,011,091 字节**，SHA-256 为 `49cc78a05452c54aea59fda5eafac6d190398cf683cfbd651d9104312bcb2e2c`。官方提交为 `2578a0a4bd83d54295f8bafaa6c174ddc1939a76`，树为 `616cf3d436c7ae73b593c195c99ed64de2224083`。用户于 2026-12-22 同意合并 #272 并换包（[134-2](../../specs/conversation-execution-ui/spec.md#conversation-134-2-record)）；#270、#271 用户同日为 115-2 同意换包，随这一次带进来。相对 `f4d2926423` 多三个首父提交：
+
+- [#272](https://github.com/molis-ai/molis-prologue/pull/272)：一笔操作被拒时，模型读到的话说清是本人拒绝、规则拦下，还是审批没人答就关了，不再带 `rule-ask` 这类内部代号。写文件、路径改动和回退的拒绝现在也带 `deniedBy`，`Effect.deniedBy` 随这一笔落盘。
+- [#271](https://github.com/molis-ai/molis-prologue/pull/271)：`privatePaths` 里就在原处的路径只解析一次，工作区接口逐个读文件不再变慢。
+- [#270](https://github.com/molis-ai/molis-prologue/pull/270)：隔离命令能改工作区自己的 `node_modules`。每条命令的联网中转只认它自己的凭证。示例包源加 `registry.yarnpkg.com`。`network.commandLocalPorts` 与 `privatePaths` 不给就不生效，Work 的接线归 115-2。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 204 个 Prologue 提交。上一份 `f4d2926423` 包（2,005,624 字节）可按 Git blob `fc732f2e9655f745eccdf189908fb62366754c96` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `f4d2926423`（2026-12-22，OpenAI 兼容协议可以明说关闭思考）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,005,624 字节**，SHA-256 为 `b65468a57b5779c5b3b4c0a4828c79c8d3e6acb943c683cd848c9157dfee6804`。官方提交为 `f4d29264231674f9016d507fa5e504f0fa4253a4`，树为 `8ff0f66c35a99dc6fc7fc527401b677547251c7a`。用户于 2026-12-22 同意合并 #269 并换包。相对 `f7d3651244` 多一个首父提交：
 

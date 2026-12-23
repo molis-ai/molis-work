@@ -4,6 +4,8 @@ import type { Goal, PagesEditor, PagesEditorApi, PagesFolder, PagesHost, PagesLi
 import type { PagesImport, PagesImportFile } from "../action-schema.js";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { PagesFocus } from "../focus.js";
+import { pagePictures } from "./pictures.js";
+import type { PagePictures } from "./pictures.js";
 
 const uiText = globalThis.t;
 
@@ -17,6 +19,10 @@ export function pagesRequest(host: PagesHost): PagesRequest {
   return (method, tail, body, signal) => request(method, "/pages" + tail, body, signal,
     typeof body?.request_id === "string" ? body.request_id : undefined);
 }
+
+/** A document's body goes out with its pictures already kept, so no save carries their bytes. */
+const withKeptPictures = (request: PagesRequest, pictures: PagePictures): PagesRequest => async (method, tail, body, signal) =>
+  request(method, tail, body?.body ? { ...body, body: await pictures.stored(body.body) } : body, signal);
 
 /** A document's route tail: `/<id>` and what follows it. */
 export const pageTail = (id: string, tail = "") => "/" + encodeURIComponent(id) + tail;
@@ -39,6 +45,9 @@ export interface PagesPage {
   readonly host: PagesHost;
   readonly readText: Translate;
   readonly api: PagesRequest;
+  readonly pictures: PagePictures;
+  /** A file or print whose pictures took longer to read than a press holds: the next press for the same thing takes it. */
+  prepared?: { readonly key: string; readonly html: string; readonly missing: number };
   readonly Editor: PagesEditorApi;
   readonly bench: HTMLElement;
   readonly el: <T extends HTMLElement = HTMLElement>(selector: string) => T | null;
@@ -128,8 +137,9 @@ export interface PagesPage {
 export function createPage(host: PagesHost, Editor: PagesEditorApi): PagesPage {
   const { root: bench } = host;
   const el = <T extends HTMLElement = HTMLElement>(selector: string) => bench.querySelector<T>(selector);
+  const request = pagesRequest(host), pictures = pagePictures(request, host);
   return {
-    host, readText: uiText.text, api: pagesRequest(host), Editor, bench, el,
+    host, readText: uiText.text, api: withKeptPictures(request, pictures), pictures, Editor, bench, el,
     els: (selector) => bench.querySelectorAll<HTMLElement>(selector),
     list: el("[data-pages=directory]"), rowsEl: el("[data-pages-rows]")!, empty: el("[data-pages-empty]")!, searchEmpty: el("[data-pages-search-empty]")!,
     searchInput: el<HTMLInputElement>("[data-pages-search]"), workspace: el("[data-pages-stage-workspace]")!, titleEl: el("[data-pages-editor-title]")!,

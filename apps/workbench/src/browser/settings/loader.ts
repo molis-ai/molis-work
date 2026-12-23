@@ -4,7 +4,6 @@ type Bind = (container?: SettingsContainer) => void;
 declare global {
   var molisWorkBindPromptSettings: (container?: SettingsContainer, context?: { search: string }) => void;
   var molisWorkBindAssistantSettings: Bind;
-  var molisWorkBindWebSearchSettings: Bind;
   var molisWorkBindAgentDiagnostics: Bind;
   var molisWorkBindStorageSettings: Bind & { prepare(): Promise<void> };
   var molisWorkBindPluginTrustSettings: Bind;
@@ -23,10 +22,6 @@ globalThis.molisWorkBindPromptSettings = (container = document, context) => {
 globalThis.molisWorkBindAssistantSettings = (container = document) => {
   const root = findPage(container, "[data-assistant-settings]");
   if (root) load("assistant", root, (client) => client.mount(root));
-};
-globalThis.molisWorkBindWebSearchSettings = (container = document) => {
-  const root = findPage(container, "[data-web-search-settings]");
-  if (root) load("webSearch", root, (client) => client.mount(root));
 };
 globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
   const root = findPage(container, "[data-agent-diagnostics], [data-prompt-diagnostics]");
@@ -72,7 +67,6 @@ globalThis.molisWorkBindProjectManager();
 globalThis.molisWorkBindProjectGuidance(document);
 globalThis.molisWorkBindPromptSettings();
 globalThis.molisWorkBindAssistantSettings();
-globalThis.molisWorkBindWebSearchSettings();
 globalThis.molisWorkBindAgentDiagnostics();
 globalThis.molisWorkBindStorageSettings();
 document.addEventListener("molis-work:settings-embed", (event) =>

@@ -574,7 +574,6 @@ export function createWorkflowContinuation(d: ContinuationDependencies) {
       && ((input.title ?? "").trim() !== pending.output.title || (input.body ?? "").trim() !== pending.output.body)) {
       throw workflowsErrors.conflict("A different manual handoff is pending", { key: "workflows.error.handoff-pending" });
     }
-    await caller.beforeEffect();
     const target = current.chain.stations[from + 1]!;
     let arrived: WorkflowStepItem;
     let arrival: WorkflowArrival = {};
@@ -596,10 +595,9 @@ export function createWorkflowContinuation(d: ContinuationDependencies) {
       throw error;
     }
     // Stop cancels uncommitted work. Actual returned results may settle the original attempt, never revive the run.
-    await original.beforeEffect();
-    const stopped = await d.write(original, store => { original.assert_authority_current?.(); original.signal?.throwIfAborted(); return recordStoppedDelivery(store, current, from, arrived, arrival); });
+    const stopped = await d.write(store => { original.assert_authority_current?.(); original.signal?.throwIfAborted(); return recordStoppedDelivery(store, current, from, arrived, arrival); },
+      { before: original.beforeEffect });
     if (stopped) return { instance: stopped, ...handoffFlags(pending) };
-    await caller.beforeEffect();
     const { attempted_at: _attempted, attempt_error: _error, ...recorded } = pending;
     try {
       const base = current;

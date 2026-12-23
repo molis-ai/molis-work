@@ -26,6 +26,15 @@ test("a number in a schema is a finite one: what JSON reads from 1e400 is neithe
   }
 });
 
+test("G-11: a field's own word is an annotation in both dialects: it says nothing of the value, and anything but a text reference is refused", () => {
+  for (const $schema of [undefined, "https://json-schema.org/draft/2020-12/schema"]) {
+    const schema = (title_text: unknown) => ({ ...($schema ? { $schema } : {}), type: "object", properties: { note: { type: "string", title: "Note", title_text } } }) as ActionSchema;
+    const validate = compileActionSchema(schema({ key: "shelf.field.note" }));
+    assert.deepEqual([validate({ note: "x" }), validate({ note: 1 })], [true, false]);
+    assert.throws(() => compileActionSchema(schema("shelf.field.note")), { code: "actions.schema_invalid" });
+  }
+});
+
 test("the built-in default meta alias survives registration cleanup and cannot be claimed by business schemas", () => {
   const compile = createActionSchemaCompiler(), alias = "http://json-schema.org/schema";
   compile({ type: "string" });

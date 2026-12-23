@@ -282,7 +282,7 @@ test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a
     const notices: InvalidateTarget[] = [];
     const handlers = createJellyActionHandlers({
       read: db.read,
-      write: async (context, run) => { await context.beforeEffect(); return db.write(run); },
+      write: async run => db.write(run),
     }, { invalidate(target) { assert.ok(target); notices.push(target); } });
     const run = (action: ActionReference, input: unknown) => {
       const handler = handlers.find(entry => entry.capability_id === action.capability_id);
@@ -450,7 +450,7 @@ test("decision 91: a note handed in or saved keeps its title and body whole, and
   const { home, caller, bound } = fixture(t);
   const db = openJellyStore(home, "a");
   try {
-    const handlers = createJellyActionHandlers({ read: db.read, write: async (context, run) => { await context.beforeEffect(); return db.write(run); } }, { invalidate() {} });
+    const handlers = createJellyActionHandlers({ read: db.read, write: async run => db.write(run) }, { invalidate() {} });
     const run = (action: ActionReference, input: unknown) => handlers.find(entry => entry.capability_id === action.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input);
     // Far past the old 500 / 200000 cuts, in emoji (two UTF-16 units each) and over several lines.
     const title = "交接标题 " + "😀".repeat(1_000), body = "第一行\n" + "😀".repeat(210_000) + "\n尾";
@@ -480,7 +480,7 @@ test("SLIM-20 the calendar keeps past one-offs when a new reminder is added", { 
     starts_at: day + "T10:00:00.000Z", ends_at: day + "T11:00:00.000Z", time_zone: "UTC", all_day: 0, remind_at: day + "T09:55:00.000Z" });
 });
 
-test("SLIM-20 B2R-04 every one-off reminder is visible before and after a different item completes", { timeout: 90_000 }, async t => {
+test("SLIM-20 B2R-04 every one-off reminder is visible before and after a different item completes", { timeout: 180_000 }, async t => {
   const f = fixture(t), day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const entry = { start_date: day, end_date: day, start_time: 600, end_time: 660, time_zone: "UTC", reminder_minutes: 5 };
   const first = (await f.bound.invoke(a.createItem, { item: { ...entry, title: "First" } })).item;

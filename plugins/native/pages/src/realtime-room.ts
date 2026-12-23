@@ -7,6 +7,8 @@ import type { EditorView } from "prosemirror-view";
 import type { Node } from "prosemirror-model";
 import { applyPageEdits, pageEdits, patchRange, readSeed } from "./realtime-blocks.js";
 import { roomTitle } from "./realtime-join.js";
+import { picturesFor, shownPictures } from "./editor-pictures.js";
+import { createRoomPictures, picturePart } from "./realtime-pictures.js";
 import { cursorAt, peerCursors, readCursor, type PeerCursor } from "./realtime-presence.js";
 
 export class PageReplica {
@@ -107,12 +109,15 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
   const words = new PendingWords();
   const room = connectRealtimeRoom(host, documentId, receive, rows => {
     for (const {op,spans} of rows) {
+      if (picturePart(op.value)) continue;
       const title = roomTitle(op.value);
       if (title !== undefined && !readSeed(op.value)) titles.set(op.id, title);
       else replica.enqueue(op.id,op.value);
       words.restore(op.id,spans);
     }
   });
+
+  const library = picturesFor(view), pictures = library && createRoomPictures(room, library, () => view.isDestroyed ? [] : shownPictures(view.state.doc));
 
   function recover() {
     if (readOnly) return;
@@ -170,8 +175,11 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
         renderPeers();
         publishCursor();
         if (aiActivities && aiAllowed) room.presence(selection(), true);
+        pictures?.opened(!readOnly);
         break;
       case "op":
+        const picture = picturePart(event.value);
+        if (picture) { pictures?.receive(event.id, picture); break; }
         const prior = replica.pendingWrites ? replica.document() : undefined;
         words.acknowledge(event.id);
         replica.receive(event.id, event.value);
@@ -204,7 +212,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
         break;
       case "error":
         if (event.code === "TEAM_AI_DENIED" || event.code === "INVALID_REALTIME_FRAME") {
-          if (event.id) { words.acknowledge(event.id); replica.reject(event.id); titles.delete(event.id); }
+          if (event.id) { pictures?.settled(event.id); words.acknowledge(event.id); replica.reject(event.id); titles.delete(event.id); }
           render();
           renderTitle();
           if (event.code === "TEAM_AI_DENIED") aiAllowed = false;
@@ -248,6 +256,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
             ? (id: string) => words.body(id,transactions,this.aiWriting ? undefined : input) : undefined;
           replica.enqueue(room.submit(value,this.aiWriting,record),value);
         });
+        pictures?.changed();
       }
       if (selectionChanged && online && cursorTimer === undefined) {
         cursorTimer = setTimeout(() => {
@@ -260,6 +269,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
       closed = true;
       stopCursorTimer();
       settle(false);
+      pictures?.close();
       room.close();
       peers.clear();
       if (!view.isDestroyed) renderPeers();

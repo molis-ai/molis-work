@@ -314,6 +314,8 @@ export interface AssistantExecutorOffer {
 export interface AssistantHeldDraft { id: string; text: string }
 
 export interface AssistantWork {
+  /** This conversation arranges a space (118-2): its rounds hold the arranging tools of this arrangement and no others. */
+  arrangement?: { id: string };
   /** This work replies into an owner-held discussion; its scope cannot become global. */
   reply_target?: AssistantReplyTarget;
   work_id: string;

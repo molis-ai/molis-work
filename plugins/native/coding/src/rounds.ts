@@ -81,6 +81,22 @@ export function readRound(storage: Storage | undefined, ref: AgentRunView["ref"]
   return undefined;
 }
 
+const startKey = (ref: AgentRunView["ref"]) => `round-start:${ref.session_id}:${ref.run_id}`;
+
+/**
+ * How a round was started, so a round that goes on from it later (a wait is over, a parked question was answered) starts the same way.
+ * Kept by round, not by session: the person may start others while sub-tasks of this one still go on.
+ */
+export function saveStart(storage: Storage, ref: AgentRunView["ref"], body: Record<string, unknown>): void {
+  storage.set(startKey(ref), JSON.stringify(body));
+}
+
+export function readStart(storage: Storage | undefined, ref: AgentRunView["ref"]): Record<string, unknown> | undefined {
+  const saved = storage?.get(startKey(ref));
+  if (saved) try { return JSON.parse(saved) as Record<string, unknown>; } catch { /* Unreadable record. */ }
+  return undefined;
+}
+
 /** The run with its Coding records attached. */
 export function withRound(context: Pick<PluginStartContext, "services">, run: AgentRunView): CodingRunView {
   const round = readRound(context.services?.storage, run.ref);

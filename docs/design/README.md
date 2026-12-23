@@ -33,6 +33,7 @@
 - [105-1b · 一轮多项待批的逐项选择与命令执行档位定样（可点）](batch-review-105-1b/README.md) — 2026-12-15 新增：本人定了批量审批用 D（一次一张卡），视觉按 #3226 整体设计重画，A / B / C 留作对比；档位开关只放设置页（甲）。随实现落地，核对完按决定 60 移入归档
 - [91B-3 · Git 定样（可点，已确认）](git-changes/README.md) — 2026-12-20 新增：列表做首页、打开的文件占满中间，一次能暂存多个文件，审批卡只显示改动，冲突逐处选。实现与定样同一个 PR，核对完按决定 60 移入归档
 - [115-9 · Git 的 PR 定样（可点，已确认）](git-pull-requests/README.md) — 2026-12-23 新增：PR 在 Git 首页原处展开，修复、批准、回复、评审和合并都不换页，提交写明谁签名。方案见 [spec](../../specs/git-pull-requests/spec.md)
+- [126-2 · 一句话做一套风格（可点）](custom-appearance/README.md) — 2026-12-23 新增：真实模型按六句话做出的六套外观，和「只改一处」的效果。126-2 本期暂停，没有请用户逐屏确认，留给恢复时用
 - [助理三条路径定样](assistant-proactive-paths/README.md)
 - [37-1 · 生成页面运行、采用与恢复定样（原型）](generated-page-adoption/README.md)
 - [第 37 批合并定样与事项工作台](batch-37-workbench/README.md) 已于 2026-11-23 确认设计，工程交付见 [#2288](https://github.com/molis-ai/molis-work/pull/2288)。实机体验另验。

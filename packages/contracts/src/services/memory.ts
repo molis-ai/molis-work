@@ -243,7 +243,7 @@ export interface MemoryRecallRequest {
   limit?: number;
   /** Optional character budget for the returned text and origin. What does not fit is listed in `omitted`. */
   budget_chars?: number;
-  /** What the memories are used for, shown as 最近用于 (display only; grants nothing). */
+  /** What a Run uses the memories for: its title in 最近用于 when it belongs to no work (display only; grants nothing). A recall outside a Run notes no use. */
   used_for?: string;
 }
 
@@ -267,7 +267,7 @@ export interface MemoryRecallResponse {
   omitted: Array<{ memory_id: string; scope: MemoryScope; reason: "budget" | "limit" | "conflict" }>;
   /** An empty query lists eligible memories in store order. */
   method: "full-text" | "unfiltered";
-  /** Recorded use; the same id appears in each memory's 最近用于. */
+  /** Names this answer; nothing is recorded under it. */
   receipt_id: string;
 }
 
@@ -794,6 +794,8 @@ export interface MemoryChangeRecord extends MemoryChange {
    * Gone once the memory is forgotten.
    */
   content?: { reason?: "said" | "basis" | "merged"; evidence?: true };
+  /** What each step of this operation asked Prologue, so that the same request sent again gets the same answer. */
+  steps?: Record<string, unknown>;
 }
 
 /**
@@ -813,21 +815,16 @@ export interface MemoryCandidateRecord extends MemoryCandidate {
   owner: string;
 }
 
+/** An answer of a model that really had this memory before it, once for each piece of work: the latest time. */
 export interface MemoryUseRecord {
   memory_id: string;
-  receipt_id: string;
+  memory_version: number;
+  /** What counts as one piece of work: the work itself, or the session of a run that belongs to none. */
+  work: string;
+  work_id: string | null;
   at: string;
   consumer: MemoryConsumer;
   title: string;
-  work_id: string | null;
-  /** Older used rows have no dispatch evidence; returned means only the recall caller received a selection. */
-  state: "used" | "returned" | "omitted" | "not-dispatched" | "dispatched-or-unknown" | "response-observed";
-  source?: "recall" | "run-context";
-  /** Summary evidence only. The Run owns its complete per-call history. */
-  run?: { session_id: string; run_id: string };
-  memory_version?: number;
-  evidence_call_id?: string;
-  time_basis?: "run-start";
 }
 
 export type MemoryTaskKind = "operation" | "scope-clear" | "batch" | "session-clear" | "project-clear" | "project-delete" | "upkeep-step" | "upkeep" | "upkeep-session" | "tidy";
@@ -877,9 +874,9 @@ export interface MemoryLedgerPort {
   savePrefsNote(actorId: string, profile: string, name: string, body: unknown): void;
   /** Count one interface event once; `distinct` counts different occurrences under the same key. */
   countSignal(input: { actor_id: string; key: string; event_id: string; occurrence: string; at: string }): { state: "counted" | "duplicate"; count: number; distinct: number };
-  recordUses(uses: readonly MemoryUseRecord[]): void;
+  /** Keeps the latest twenty pieces of work for each memory. */
+  noteUses(uses: readonly MemoryUseRecord[]): void;
   lastUse(memoryId: string): MemoryUseRecord | null;
-  uses(filter: { receipt_id?: string; work_id?: string; memory_id?: string; limit?: number }): MemoryUseRecord[];
   /** Owners that stand for something (a Character in a project): its id, as the owner is only a short storage key. */
   owners(projectId: string): Array<{ scope: MemoryScope; owner: string; title: string; subject: string | null }>;
   noteOwner(input: { scope: MemoryScope; owner: string; project_id: string | null; title: string; subject?: string | null }): void;
@@ -896,6 +893,9 @@ export interface MemoryLedgerPort {
   /** In order of id. `state`: only those whose body says so. */
   tasks(kind: MemoryTaskKind, actorId: string, input?: { after?: string; limit?: number; state?: string }): MemoryTaskRow[];
   saveTask(kind: MemoryTaskKind, actorId: string, id: string, body: unknown, at: string): void;
+  dropTask(kind: MemoryTaskKind, actorId: string, id: string): void;
+  /** The steps of a finished operation, from the changes it recorded. */
+  recordedSteps(actorId: string, operationId: string): Record<string, unknown>;
   /** One unit of work: all or nothing. */
   transaction<T>(work: () => T): T;
   close(): void;

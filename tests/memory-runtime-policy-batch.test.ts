@@ -5,6 +5,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { defaultPrefs, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
+import { saveOperationStep } from "./fixtures/memory-operation-steps.js";
 
 // BL-1072 under one question per operation: however many entries an operation names, its decision takes one read of the
 // forgetting facts, and the decision's recheck (the SDK's `revoked`, asked before each return and commit) takes a new one.
@@ -120,10 +121,9 @@ test("MEM-38 BL-1072 the real forgetting phase answers from its own read; the po
   // A read naming nothing waits for that forgetting's cleanup, and opens again once the entry is tombstoned or removed.
   const recall = { ...operation("read"), scopes: [{ scope: "user", owner: LOCAL_PERSON_ACTOR_ID }] } as Request;
   assert.equal((await policy.authorize(self, recall)).allowed, false, "accepted, not yet tombstoned: a recall could still meet it");
-  const at = new Date().toISOString();
-  f.ledger().saveTask("operation", LOCAL_PERSON_ACTOR_ID, `forget-after-answer:tombstone:${other.memory_id}`, { phase: "pending" }, at);
+  saveOperationStep(f.ledger(), LOCAL_PERSON_ACTOR_ID, "forget-after-answer", `tombstone:${other.memory_id}`, { phase: "pending" });
   assert.equal((await policy.authorize(self, recall)).allowed, false, "a tombstone still in flight is not yet in effect");
-  f.ledger().saveTask("operation", LOCAL_PERSON_ACTOR_ID, `forget-after-answer:tombstone:${other.memory_id}`, { phase: "committed" }, at);
+  saveOperationStep(f.ledger(), LOCAL_PERSON_ACTOR_ID, "forget-after-answer", `tombstone:${other.memory_id}`, { phase: "committed" });
   assert.equal((await policy.authorize(self, named)).allowed, true, "tombstoned: no read returns it any more, so a read naming it goes on for the rest");
   assert.equal(service.forgettingPhase().cleanupPending(mine.scope, mine.owner), true, "the earlier forgetting's entry is still neither");
   f.ledger().transaction(() => f.ledger().forget(kept.memory_id, "related"));

@@ -438,7 +438,7 @@ const memoryAction = (views: readonly ActionView[], capabilityId: "memory.recall
 
 /**
  * Preferences and conventions for this situation, through `memory.recall` (P3): a few short items, matched by plugin,
- * object kind and what it belongs to, and recorded by the memory service as used for ranking these actions.
+ * object kind and what it belongs to.
  */
 export async function recallForJudgment(
   focus: SurfaceFocus,
@@ -454,7 +454,7 @@ export async function recallForJudgment(
     query, situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind,
       objects: [{ plugin_id: focus.plugin_id, kind: focus.object.kind, id: focus.object.id },
         ...(focus.belongs_to ? [{ plugin_id: focus.belongs_to.plugin_id, kind: focus.belongs_to.kind, id: focus.belongs_to.id }] : [])] },
-    limit: 6, budget_chars: 800, used_for: readWorkbenchText("workbench.contextual.recall-used-for") }, signal) as { state?: string; items?: readonly { kind?: unknown; text?: unknown }[] };
+    limit: 6, budget_chars: 800 }, signal) as { state?: string; items?: readonly { kind?: unknown; text?: unknown }[] };
   if (out.state === "off") return { state: "off", items: [] };
   return { state: "ok", items: (out.items ?? []).filter(item => typeof item.text === "string" && item.text)
     .map(item => ({ kind: typeof item.kind === "string" ? item.kind : "memory", text: String(item.text) })) };
@@ -553,6 +553,15 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     if (request.method !== "GET") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
     try { sendJson(response, 200, { surfaces: surfaceKinds(await ports.actions().discover(({ action }) => Boolean(action.search_source?.kinds.some(entry => entry.surface)))) }); }
     catch (error) { sendLocalWebRefusal(response, error); }
+    return true;
+  }
+  // What one item of a surface is, for a surface that opens several kinds (119-4): the owner of each is asked for it, as the person.
+  if (url.pathname === "/api/contextual/object") {
+    if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+    try {
+      const body = await readBody(request), surface = readString(body.surface, "surface"), id = readString(body.id, "id");
+      sendJson(response, 200, { object: await surfaceObject(await ports.actions().discover(({ action }) => Boolean(action.search_source?.kinds.some(entry => entry.surface === surface))), ports.confirmReferences, surface, id) });
+    } catch (error) { sendLocalWebRefusal(response, error); }
     return true;
   }
   const draftReference = /^\/api\/contextual\/draft-reference\/(issue|take)$/.exec(url.pathname);
@@ -692,8 +701,10 @@ async function prepare(focus: SurfaceFocus, landing: SurfaceLanding | undefined,
     ...(offer.summary ? { summary: offer.summary } : {}), ...(offer.editable?.length ? { editable: offer.editable } : {}), ...(offer.missing?.length ? { missing: offer.missing } : {}) };
 }
 
-/** surface → the one kind it opens and the plugin that owns it; surfaces claimed by several kinds or plugins are left out. */
-export function surfaceKinds(directory: readonly ActionView[]): Record<string, { kind: string; plugin_id: string }> {
+type SurfaceClaim = { kind: string; plugin_id: string };
+
+/** Every kind each surface opens, with the plugin that owns it. */
+function surfaceClaims(directory: readonly ActionView[]): Map<string, SurfaceClaim[]> {
   const claims = new Map<string, Set<string>>();
   for (const view of directory) {
     const source = (view.action as { search_source?: { kinds?: readonly { kind: string; surface?: string }[] } }).search_source;
@@ -705,13 +716,18 @@ export function surfaceKinds(directory: readonly ActionView[]): Record<string, {
       claims.set(entry.surface, claim);
     }
   }
-  const out: Record<string, { kind: string; plugin_id: string }> = {};
-  for (const [surface, claim] of claims) {
-    if (claim.size !== 1) continue;
-    const [kind, plugin_id] = JSON.parse([...claim][0]!) as [string, string];
-    out[surface] = { kind, plugin_id };
-  }
-  return out;
+  return new Map([...claims].map(([surface, claim]) => [surface, [...claim].map(entry => { const [kind, plugin_id] = JSON.parse(entry) as [string, string]; return { kind, plugin_id }; })]));
+}
+
+/** surface → the one kind it opens and the plugin that owns it; surfaces claimed by several kinds or plugins are left out. */
+export const surfaceKinds = (directory: readonly ActionView[]): Record<string, SurfaceClaim> =>
+  Object.fromEntries([...surfaceClaims(directory)].flatMap(([surface, claims]) => claims.length === 1 ? [[surface, claims[0]!]] : []));
+
+/** The kind of one item of a surface, by whose owner reads it for the person now; null when none does. */
+export async function surfaceObject(directory: readonly ActionView[], confirm: ConfirmReferences | undefined, surface: string, id: string): Promise<SurfaceClaim | null> {
+  const claims = surfaceClaims(directory).get(surface) ?? [];
+  const read = claims.length && confirm ? await confirm(claims.map(({ kind }) => ({ kind, id })), claims.map(({ kind }) => kind)) : [];
+  return claims.find((_, index) => read[index]) ?? null;
 }
 
 function needsOwnerPlugin(body: Record<string, unknown>): boolean {

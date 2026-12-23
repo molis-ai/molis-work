@@ -22,7 +22,7 @@ export const pageRequestKey = async (id: string) => {
 
 type Incoming = Omit<AssistantPluginMessage, "executor"> & { executor?: string };
 type OpenMaterial = PageMessage["materials"][number] & { ref?: MaterialRef; subject?: Subject };
-type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; materials?: OpenMaterial[]; files?: File[] };
+type Open = Pick<Incoming, "source" | "object" | "work_id"> & { new?: boolean; open?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent. */ placed?: (undo: () => void) => void };
 
 interface Options {
   threadReply: ReturnType<typeof createThreadReply>; display: Display; editorState: Editor;
@@ -130,7 +130,11 @@ export function createPageMessages(options: Options) {
     if (named) { if (!listed(named) && !await findWork(named)) return; composer.toAssistant(); composer.askAssistant(); if (named === session.curId) void reload().then(poll); else void switchTo(named); }
     else { composer.toAssistant(); if (detail.new === true) void heading.startNew(); }
     const source = tidySource(detail.source);
-    const count = appendOpenMaterials(tray, detail, source, tidyMessage);
+    const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);
+    if (count && typeof detail.placed === "function") {
+      const put = tray.files.slice(held);
+      detail.placed(() => { for (const one of put) { const at = tray.files.indexOf(one); if (at >= 0) tray.files.splice(at, 1); } materials.paintMats(); });
+    }
     if (count) tray.sel = null; materials.paintMats();
     // The message box reads files like any given to it; only this window itself can hand one over. Cancelling says it has what came.
     const attached = Array.isArray(detail.files) && detail.files.length > 0 && composer.addFiles(detail.files);

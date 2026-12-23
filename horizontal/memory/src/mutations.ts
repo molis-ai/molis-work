@@ -182,15 +182,26 @@ export function createMemoryMoves(ports: {
   /** `target`: null when the copy is gone too, so that all there is to say is that the original was removed. */
   record(caller: MemoryCaller, target: Located | null, kind: "move" | "erase", original: MemoryPurgeTarget): MemoryChangeRecord;
 }) {
-  const createSuccessor = async (caller: MemoryCaller, original: Located, target: { scope: MemoryScope; owner: string; project: string | null },
-    at: string, operation_id: string, kind: "move" | "erase", rewrite: (text: string) => string): Promise<Located> => {
-    const { scope, owner } = target, date = ports.date(at), backend = ports.backend.withCaller(caller);
+  /** What the copy is to say of itself: where it comes from, and its facts. */
+  const successorOf = (original: Located, scope: MemoryScope, at: string, kind: "move" | "erase", rewrite: (text: string) => string) => {
+    const date = ports.date(at);
     const origin = kind === "erase" ? rewrite(original.entry.origin)
       : scope === "personal"
         ? tryUiText("workbench.memory.origin.moved-to-personal", { date }) ?? `${date} · Moved from project to personal memory`
         : tryUiText("workbench.memory.origin.moved-to-project", { date }) ?? `${date} · Moved from personal to project memory`;
     const evidence = kind === "move" && scope === "personal" ? original.meta.evidence.filter(item => item.kind === "said") : original.meta.evidence;
-    const moved = { ...original.meta, evidence: evidence.map(item => item.text === undefined ? item : { ...item, text: rewrite(item.text) }) };
+    return { origin, moved: { ...original.meta, evidence: evidence.map(item => item.text === undefined ? item : { ...item, text: rewrite(item.text) }) } };
+  };
+  /** The copy an earlier move or erase of this memory saved before it stopped: asked for anew, it is taken instead of a second one. */
+  const savedBefore = async (caller: MemoryCaller, original: Located, target: { scope: MemoryScope; owner: string }, kind: "move" | "erase", rewrite: (text: string) => string): Promise<Located | undefined> =>
+    (await ports.scopes.located(caller, target.scope, target.owner)).find(item => {
+      if (item.entry.memory_id === original.entry.memory_id || item.entry.text !== rewrite(original.entry.text)) return false;
+      const { origin, moved } = successorOf(original, target.scope, new Date(item.entry.created_at_ms).toISOString(), kind, rewrite);
+      return item.entry.origin === origin && (kind === "erase" || item.meta.state === moved.state && isDeepStrictEqual(item.entry.meta, toEntryMeta(moved, original.entry.meta)));
+    });
+  const createSuccessor = async (caller: MemoryCaller, original: Located, target: { scope: MemoryScope; owner: string; project: string | null },
+    at: string, operation_id: string, kind: "move" | "erase", rewrite: (text: string) => string): Promise<Located> => {
+    const { scope, owner } = target, backend = ports.backend.withCaller(caller), { origin, moved } = successorOf(original, scope, at, kind, rewrite);
     let entry = await backend.write({ scope, owner, text: rewrite(original.entry.text), origin, tags: [moved.source, moved.kind],
       meta: toEntryMeta(moved, original.entry.meta), operation_id, ...optSignal(caller.signal) });
     if (entry.version !== 1 && !ports.operations.find(caller, `${kind}-${moved.state}:${entry.memory_id}`))
@@ -225,6 +236,7 @@ export function createMemoryMoves(ports: {
     const stamp = located ? operations.begin(caller, `change:${request.memory_id}`, { kind, scope: source.scope, owner: source.owner,
       memory_id: request.memory_id, expected_version: located.entry.version, original_state: located.meta.state, by: memoryActor(caller), ...(caller.work ? { work: caller.work } : {}) })
       : operations.find(caller, `change:${request.memory_id}`)!;
+    operations.flush();
     if (located && located.entry.version !== stamp.expected_version)
       throw memoryErrors.conflict("Retry does not match the confirmed memory version", { key: "workbench.memory.error.retry-version" });
     const previous = operations.find(caller, `${kind}-create`);
@@ -251,9 +263,9 @@ export function createMemoryMoves(ports: {
       if (!located) throw memoryErrors.conflict("Move has no creation receipt and the source is unavailable", { key: "workbench.memory.error.move-unconfirmed" });
       preferences.assertEnabled(caller.actor_id, { ...source, project: located.project ?? caller.project_id });
       preferences.assertEnabled(caller.actor_id, target);
-      const cleaned = kind === "erase" ? (await scopes.located(caller, to, target.owner)).find(item => item.entry.memory_id !== located.entry.memory_id
-        && item.entry.text === rewrite(located.entry.text) && item.entry.origin === rewrite(located.entry.origin)) : undefined;
-      destination = cleaned ?? await createSuccessor(caller, located, target, stamp.at, move.operation_id, kind, rewrite);
+      // The same move sent again asks Prologue for its own copy again.
+      const saved = kind === "erase" || !previous ? await savedBefore(caller, located, target, kind, rewrite) : undefined;
+      destination = saved ?? await createSuccessor(caller, located, target, stamp.at, move.operation_id, kind, rewrite);
       const created = destination;
       try {
         caller.signal?.throwIfAborted();
@@ -351,6 +363,7 @@ export function createMemoryDuplicates(ports: {
     const mark = operations.begin(caller, key, { kind: previous?.kind ?? (adopting ? adoptKind : skipKind),
       scope: same.scope, owner: same.owner, memory_id: same.entry.memory_id, expected_version: previous?.expected_version ?? same.entry.version,
       ...(!importing ? { evidence_count: input.evidence.length } : {}) });
+    operations.flush();
     if (![skipKind, ...(!unsaid ? [adoptKind] : [])].includes(mark.kind) || !Number.isSafeInteger(mark.expected_version) || mark.expected_version! < 1)
       throw memoryErrors.conflict("Duplicate decision is incomplete or its source changed", { key: "common.error.conflict" });
     if (adopting) assertAdoption(input, same, mark.expected_version!);
@@ -422,6 +435,7 @@ export function createMemoryDuplicates(ports: {
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
       const mark = ports.operations.begin(caller, "restatement", { kind: "restatement", scope: target.scope, owner: target.owner,
         memory_id: target.entry.memory_id, expected_version: target.entry.version });
+      ports.operations.flush();
       return { target, expectedVersion: mark.expected_version! };
     },
   };

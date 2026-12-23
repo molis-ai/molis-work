@@ -23,6 +23,8 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
+import { operationStep } from "./fixtures/memory-operation-steps.js";
+import { memoryUses, noteUse } from "./fixtures/memory-uses.js";
 
 function freshMemoryOwner(home: string) {
   return acquireStorageOwner(join(home, "agent-runtime"));
@@ -317,20 +319,18 @@ test("memory is one system.memory provider in the shared directory: the person m
   assert.equal(signal.state, "counted");
 });
 
-test("memory.recall cancelled while it waits for the store settles nothing: no receipts, nothing shown as 最近用于", { timeout: 60_000 }, async t => {
+test("memory.recall cancelled while it waits for the store answers nothing", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-recall-cancel-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
-  const service = memoryHostFor(host)!.service;
   const client = host.homeActionClient();
   const currentAgent = await agentFor(host, home);
   const asAgent = bindActionClient(client, () => currentAgent), asPerson = bindActionClient(client, () => person);
   await asPerson.invoke(memoryActions.write, { scope: "personal", text: "回答用要点列表" });
   const recallRef = { capability_id: memoryActions.recall.capability_id, provider_id: MEMORY_PROVIDER_ID };
 
-  // The call is stopped while it is reading the store: the read finishes, the call's own effect check refuses, and no receipt is written.
+  // The call is stopped while it is reading the store: the read finishes and the call's own effect check refuses.
   const controller = new AbortController();
-  // Follow the actual per-call binding: stopping its completed store read must stop receipt settlement too.
   const sdk = ensureSystemAgentService(host, home).agentHost.adapter("prologue").memory!;
   const withCaller = sdk.withCaller.bind(sdk);
   let reads = 0;
@@ -340,11 +340,10 @@ test("memory.recall cancelled while it waits for the store settles nothing: no r
   try { await assert.rejects(client.invoke({ ...currentAgent, signal: controller.signal }, recallRef, { query: "用要点列表总结一下" }), { name: "AbortError" }); }
   finally { t.mock.restoreAll(); }
   assert.equal(reads, 1, "the cancellation reached the actual bound store read");
-  assert.deepEqual(service.uses({}), [], "a stopped recall leaves no 最近用于");
 
-  // Not stopped: the receipt is written as before.
   const recalled = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下" });
-  assert.deepEqual(service.uses({ receipt_id: recalled.receipt_id }).map(use => use.state), ["returned"]);
+  assert.equal(recalled.items.length, 1);
+  assert.deepEqual(memoryUses(home), [], "being handed out is not being used: no model has answered with it");
 });
 
 // Observe the actual bound capability without replacing its caller or final execution guard.
@@ -447,12 +446,12 @@ for (const stop of ["cancel", "revoke"] as const)
     const saved = await client.invoke(person, memoryActions.write, { scope: "personal", text: "记住：发布说明先列结论" });
     const id = saved.memory!.memory_id;
     await memory.service.recall(memory.caller(person), { scopes: ["personal"], query: "发布说明" }, { readMode: "explicit" });
-    assert.ok(ledger.revisions(id).length); assert.ok(ledger.uses({ memory_id: id }).length);
+    assert.ok(ledger.revisions(id).length); noteUse(ledger, id);
     const request = { memory_id: id, expected_version: saved.memory!.version };
     const original = { ...person, memory_operation_id: "dd107dba-fb95-4195-a74c-315aeb72b665" };
     await assert.rejects(client.invoke(original, memoryActions.remove, request), { code: "memory.unavailable" }); await finished.promise;
     assert.equal((await memory.service.list(memory.caller(person))).items.length, 0);
-    const before = { revisions: ledger.revisions(id), uses: ledger.uses({ memory_id: id }), changes: ledger.changesOf(id) };
+    const before = { revisions: ledger.revisions(id), uses: memoryUses(home, { memory_id: id }), changes: ledger.changesOf(id) };
     finished = Promise.withResolvers<void>();
     const controller = new AbortController();
     const retry: ActionCallContext = { ...original, signal: controller.signal, validate_authority: reference => {
@@ -462,9 +461,9 @@ for (const stop of ["cancel", "revoke"] as const)
     await entered.promise;
     if (stop === "cancel") controller.abort(); else revoked = true;
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
-    assert.deepEqual({ revisions: ledger.revisions(id), uses: ledger.uses({ memory_id: id }), changes: ledger.changesOf(id) }, before);
+    assert.deepEqual({ revisions: ledger.revisions(id), uses: memoryUses(home, { memory_id: id }), changes: ledger.changesOf(id) }, before);
     await client.invoke(original, memoryActions.remove, request);
-    assert.deepEqual(ledger.revisions(id), []); assert.deepEqual(ledger.uses({ memory_id: id }), []);
+    assert.deepEqual(ledger.revisions(id), []); assert.deepEqual(memoryUses(home, { memory_id: id }), []);
     assert.ok(ledger.changesOf(id).every(change => change.content === undefined));
   });
 
@@ -511,11 +510,11 @@ for (const stop of ["cancel", "revoke"] as const)
     const request: MemoryWriteRequest = { scope: "personal", text, said: text };
     const pending = client.invoke(controlled, memoryActions.write, request), rejected = assert.rejects(pending, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });
     await entered.promise;
-    const snapshot = { marker: ledger.task("operation", LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) };
+    const snapshot = { marker: operationStep(ledger, LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) };
     assert.equal((snapshot.marker!.body as { phase: string }).phase, "pending");
     if (stop === "cancel") controller.abort(); else revoked = true;
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
-    assert.deepEqual({ marker: ledger.task("operation", LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) }, snapshot);
+    assert.deepEqual({ marker: operationStep(ledger, LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) }, snapshot);
     const applied = (await bound.list("personal", LOCAL_PERSON_ACTOR_ID)).find(item => item.memory_id === original.memory_id)!;
     assert.equal(applied.version, automatic.version + 1); assert.equal(applied.meta.source, "manual");
     assert.equal((await client.invoke(originalCall, memoryActions.write, request)).outcome, "duplicate");

@@ -215,7 +215,7 @@ export function suggestionFromMemory(note: MemoryCandidateRecord, entry: { text:
 }
 
 export function changeView(record: MemoryChangeRecord): MemoryChange {
-  const { actor_id: _actor, owner: _owner, undo: _undo, operation_id: _operation, applied_version: _version, merged: _merged, content: _content, ...view } = record;
+  const { actor_id: _actor, owner: _owner, undo: _undo, operation_id: _operation, applied_version: _version, merged: _merged, content: _content, steps: _steps, ...view } = record;
   return view;
 }
 
@@ -236,21 +236,13 @@ export function revisionView(sdkRev: { version: number; text: string; origin: st
   };
 }
 
-/** A recent-reference summary. The Run remains the owner of every individual model call. */
+/** Only an answer that came back counts as use. The Run remains the owner of every individual model call. */
 export function memoryUses(receipt: AgentMemoryUseReceipt): MemoryUseRecord[] {
   const consumer = MEMORY_CONSUMERS.find(value => value === receipt.consumer);
   if (!consumer) throw new Error("Invalid consumer on memory usage receipt");
-  const uses: MemoryUseRecord[] = [];
-  for (const context of receipt.contexts) {
-    if (context.status === "prepared") continue;
-    for (const reference of context.references) uses.push({
-      memory_id: reference.memory_id, memory_version: reference.version, receipt_id: reference.receipt_id,
-      at: receipt.started_at, time_basis: "run-start", consumer,
-      title: (receipt.usage?.title ?? tryUiText("workbench.memory.usage.model-run") ?? "Model run").slice(0, 160), work_id: receipt.usage?.work_id ?? null,
-      source: "run-context", run: receipt.run, evidence_call_id: context.call_id, state: context.status,
-    });
-  }
-  return uses;
+  const work_id = receipt.usage?.work_id ?? null, title = (receipt.usage?.title ?? tryUiText("workbench.memory.usage.model-run") ?? "Model run").slice(0, 160);
+  return receipt.contexts.filter(context => context.status === "response-observed").flatMap(context => context.references)
+    .map(reference => ({ memory_id: reference.memory_id, memory_version: reference.version, work: work_id ?? `session:${receipt.run.session_id}`, work_id, at: receipt.started_at, consumer, title }));
 }
 
 /* ---- Export package reading ---- */

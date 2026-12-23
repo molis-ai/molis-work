@@ -533,6 +533,16 @@ export const DOM_EVENTS = [
     summary: "The person clicked Try again inside a failed on-demand help card; topic providers may clear cached failures before the card re-reads the topic.",
   },
   {
+    name: "molis:context-carry", kind: "request", owner: "context-actions", on: "element", bubbles: true,
+    detail: "{ phase: start | move | drop, x, y, item? } | { phase: cancel } | { phase: put, item }",
+    summary: "The thing in hand is being dragged, in the workbench's own viewport. Raised on the element that reported it in hand; a plugin frame's adapter and the side panel relay the pointer from their documents, never what is dragged. The workbench's own tabs and directory rows name theirs as an item ({ plugin, id, title }), on the document (119-4).",
+  },
+  {
+    name: "molis:landing-at", kind: "request", owner: "surface-landing", on: "element", bubbles: true, cancelable: true,
+    detail: "SurfaceLandingAt (services/contextual); SURFACE_LANDING_AT_EVENT",
+    summary: "A drag over a surface asks where the thing in hand would land at this point, or, without a point, says it has moved on. The page that owns the object answers with a SurfaceLanding or why not; a plugin frame's adapter relays the question and the answer (119-4).",
+  },
+  {
     name: "molis:placement-changed", kind: "announcement", owner: "placement", on: "window",
     detail: "{ mode, from, to }",
     summary: "An object was moved, copied, converted or used in a project; plugins re-read their lists and close editors of objects that left.",

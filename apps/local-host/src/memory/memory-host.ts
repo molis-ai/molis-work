@@ -271,7 +271,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const backend = prologueMemoryBackend(store);
   // A session's memory page and clear include what was learned from what the person said in it (the source names its Runtime session).
   const sourceSession = (ref: AgentMemorySourceRef) => readMemoryInputSource(ref)?.session_id;
-  const servicePorts = { backend, ledger, sourceSession, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}) };
+  const servicePorts = { backend, ledger, startedAt: new Date().toISOString(), sourceSession, ...(ports.projectTitle ? { projectTitle: ports.projectTitle } : {}) };
   const projection = new MemoryService(servicePorts);
   const service = controlledMemoryService(servicePorts, control => prologueMemoryBackend(store, control),
     { beforeEffect: async () => assertBusiness(), assert_current: assertBusiness });
@@ -290,7 +290,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     }),
     bindActionHandler(memoryLearningActions.enqueue, (input, context) => pluginLearning.enqueue(context, input)),
     bindActionHandler(memoryLearningActions.form, (input, context) => pluginLearning.form(context, input)),
-    bindActionHandler(memoryActions.recall, (input, context) => forCall(context).recall(caller(context), input, { beforeEffect: () => context.beforeEffect(), readMode: context.memory_read_mode ?? "task" })), // concurrent: its receipts (最近用于) are its only effect, written after the call's own check
+    bindActionHandler(memoryActions.recall, (input, context) => forCall(context).recall(caller(context), input, { beforeEffect: () => context.beforeEffect(), readMode: context.memory_read_mode ?? "task" })), // concurrent: it changes nothing
     bindActionHandler(memoryActions.page, (input, context) => forCall(context).page(caller(context), input)),
     bindActionHandler(memoryActions.list, (input, context) => forCall(context).list(caller(context), input)),
     bindActionHandler(memoryActions.write, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.write(caller(context), input); }),

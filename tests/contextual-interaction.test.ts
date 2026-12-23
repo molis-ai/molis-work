@@ -26,7 +26,7 @@ import {
 } from "../apps/local-host/dist/contextual/ranking.js";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { createContextualJudgmentService } from "../apps/local-host/dist/contextual/judgment-service.js";
-import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/dist/contextual/contextual-http.js";
+import { handleContextualHttp, recallForJudgment, surfaceKinds, surfaceObject } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { lingguangActions, prepareLingguangFragmentOffers } from "../plugins/native/lingguang/dist/actions.js";
@@ -112,8 +112,10 @@ function selectionPage(t: TestContext) {
     querySelectorAll() { return []; }
   }
   const document = new Surface();
+  const dragged: unknown[] = [];
   const sides = ["notes", "related"].map(sideBody => ({
-    isConnected: true, getClientRects: () => [{}],
+    isConnected: true, getClientRects: () => [{}], getBoundingClientRect: () => ({ left: 900, top: 100 }),
+    dispatchEvent(event: CustomEvent) { dragged.push([sideBody, event.type, event.detail]); return true; },
     closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? { dataset: { sideBody } } : null,
     contentWindow: { postMessage(message: { op: string; view?: ToolbarView }) { view = message.op === "render" ? message.view : undefined; } },
   }));
@@ -145,7 +147,7 @@ function selectionPage(t: TestContext) {
   client.mount({ translate: context.t.text, route: (path: string) => path, showToast: assert.fail }, makeToolbar,
     (event: { source: unknown }) => sides.find(side => event.source === side.contentWindow) ?? null);
   return {
-    requests, window, document, controls,
+    requests, window, document, controls, dragged,
     get shown() { return view; },
     fromSide(data: object, index = 0) { window.dispatchEvent(Object.assign(new Event("message"), { source: sides[index].contentWindow, data })); },
     select(text: string) { passage = text; document.dispatchEvent(new Event("selectionchange")); },
@@ -187,6 +189,44 @@ test("119-2: a creation entry only the row before held is not listed under 全�
   page.requests[1]!.reply("Jev", undefined, [{ key: "held", title: "记成待办", origin: "intake" }, { key: "asks", title: "拆成步骤", origin: "intake", always_card: true }, { key: "act", title: "解释" }]);
   await page.tick(0);
   assert.deepEqual(page.shown!.more.at(-1)!.items.map(item => item.label), ["Jev", "拆成步骤", "解释"]);
+});
+
+test("119-4: a drag out of a side tool's page reaches the workbench from the tool that began it, to its end, whatever is in hand by then", async t => {
+  const page = selectionPage(t), window = Object.assign(new EventTarget(), { parent: {} as object }), document = Object.assign(new EventTarget(), { body: { dataset: {}, matches: () => true } });
+  const said: { type: string; context_id?: string; step?: { phase: string } }[] = [], tool = { show() {}, hide() {}, hidden: () => true, busy: () => false, place() {}, focus: () => true, pinned: () => [], pointed: () => [] };
+  const parent = { postMessage(message: typeof said[number]) { said.push(message); } };
+  window.parent = parent;
+  browserModule("contextual/pane", { window, document, parent, location: { origin: "https://workbench.test" }, CustomEvent, Element: class {}, setTimeout, clearTimeout, getSelection: () => null, t: { text: pageText("zh") } })
+    .mount({ translate: pageText("zh"), route: (path: string) => path, paneMessages: { fromParent: () => false } }, () => tool);
+  // What the frame inside the tool raises there: it has checked the press.
+  const raise = (detail: object) => document.dispatchEvent(new CustomEvent("molis:context-carry", { detail }));
+  const inHand = (context_id: string | null) => document.dispatchEvent(new CustomEvent("molis:surface-focus", { detail: context_id && focus({ context_id }) }));
+  const relay = (index = 0) => { for (const message of said.splice(0)) page.fromSide(message, index); };
+  raise({ phase: "move", x: 1, y: 1 });
+  assert.equal(said.length, 0, "nothing before it begins");
+  inHand("a");
+  raise({ phase: "start", x: 10, y: 20 });
+  relay();
+  inHand(null);
+  raise({ phase: "move", x: 11, y: 21 });
+  relay();
+  raise({ phase: "drop", x: 12, y: 22 });
+  const [end] = said.filter(message => message.type === "workbench-context-carry");
+  page.fromSide(end!, 1);
+  relay();
+  page.fromSide(end!);
+  raise({ phase: "drop", x: 13, y: 23 });
+  relay();
+  assert.deepEqual(JSON.parse(JSON.stringify(page.dragged)), [["start", 910, 120], ["move", 911, 121], ["drop", 912, 122]].map(([phase, x, y]) => ["notes", "molis:context-carry", { phase, x, y }]));
+  // Begun with something that is not in hand here: not this workbench's drag. And one whose page goes away ends.
+  page.fromSide({ type: "workbench-context-carry", context_id: "other", step: { phase: "start", x: 1, y: 1 } });
+  page.fromSide({ type: "workbench-context-carry", context_id: "other", step: { phase: "drop", x: 1, y: 1 } });
+  assert.equal(page.dragged.length, 3);
+  inHand("b");
+  raise({ phase: "start", x: 1, y: 1 });
+  window.dispatchEvent(new Event("pagehide"));
+  relay();
+  assert.deepEqual(page.dragged.slice(3).map(entry => (entry as { phase: string }[])[2]!.phase), ["start", "cancel"]);
 });
 
 test("reselecting A after B, dismissal and leaving cancel outstanding reads even if replies still arrive", async t => {
@@ -822,7 +862,7 @@ for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragm
   assert.ok(todo.summary!.includes("Spec"));
 }));
 
-test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not", () => {
+test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not, and its items are named by whose owner reads them", async () => {
   const source = (p: ActionView["provider"], id: string, kinds: { kind: string; surface: string }[]) =>
     view(p, id, { search_source: { kinds: kinds.map(entry => ({ ...entry, title: entry.kind })) } } as Partial<ActionView["action"]>);
   const inbox = provider(INBOX_PLUGIN_ID, "Inbox"), other = provider("x.other", "Other");
@@ -830,6 +870,12 @@ test("a surface that opens one kind is named from the plugins' search sources; a
     source(goals, "goals.search.entries", [{ kind: "goal", surface: GOALS_PLUGIN_ID }]),
     source(other, "other.search.entries", [{ kind: "note", surface: "shared" }]), source(inbox, "inbox.more", [{ kind: "draft", surface: "shared" }])]);
   assert.deepEqual(map, { [INBOX_PLUGIN_ID]: { kind: "inbox_entry", plugin_id: INBOX_PLUGIN_ID }, [GOALS_PLUGIN_ID]: { kind: "goal", plugin_id: GOALS_PLUGIN_ID } });
+  // 119-4: an item of a surface with several kinds. Only what an owner reads for the person now is named.
+  const shared = [source(other, "other.search.entries", [{ kind: "note", surface: "shared" }]), source(inbox, "inbox.more", [{ kind: "draft", surface: "shared" }])];
+  const reads = async (picked: readonly { kind: string; id: string }[]) => picked.map(({ kind, id }) => id === `${kind}-1`);
+  assert.deepEqual(await surfaceObject(shared, reads, "shared", "draft-1"), { kind: "draft", plugin_id: INBOX_PLUGIN_ID });
+  assert.deepEqual(await surfaceObject(shared, reads, "shared", "note-1"), { kind: "note", plugin_id: "x.other" });
+  assert.deepEqual([await surfaceObject(shared, reads, "shared", "gone"), await surfaceObject(shared, reads, "elsewhere", "note-1"), await surfaceObject(shared, undefined, "shared", "note-1")], [null, null, null]);
 });
 
 for (const locale of ["zh", "en", "ja"] as const) test("Pages prepares valid inputs and names the selected documents in " + locale, () => withPageText(locale, ["pages"], () => {

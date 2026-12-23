@@ -244,7 +244,7 @@ export function readLanding(raw: unknown): SurfaceLanding {
   const surroundings = readSurroundings(landing.surroundings);
   return { pane_id: readString(landing.pane_id, "landing.pane_id"), plugin_id: readString(landing.plugin_id, "landing.plugin_id"),
     object: { kind, id, ...(title ? { title } : {}) }, position: position as SurfaceLandingPosition, ...(targets.length ? { targets } : {}),
-    ...(surroundings ? { surroundings } : {}), version };
+    ...(surroundings ? { surroundings } : {}), version, ...(landing.aimed === true ? { aimed: true as const } : {}) };
 }
 
 function readPlace(focus: Record<string, unknown>): { place?: SurfacePlace; side_tab?: string } {

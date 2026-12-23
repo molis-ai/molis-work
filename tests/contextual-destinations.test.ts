@@ -57,9 +57,11 @@ test("W1-05: an append needs the thing to be on the right or in the Assistant, a
   assert.deepEqual(titles(contextualCandidates(directory(), hand(), landing({ position: "selection", targets: [{ kind: "text_range", text: "旧", anchor: 1, head: 2 }] })), "attach"), ["替换选中的文字"]);
   assert.deepEqual(titles(contextualCandidates(directory(), hand(), landing({ position: "object", targets: undefined })), "attach"), ["作为引用附上"], "no positions means the object itself");
   assert.deepEqual(titles(contextualCandidates(directory(), hand({ place: "assistant" }), landing()), "attach"), ["放进insert"]);
+  assert.deepEqual(titles(contextualCandidates(directory(), hand({ place: "main" }), landing({ aimed: true })), "attach"), ["放进insert"], "let go on another object, it counts from the left too");
   for (const [why, found] of [
     ["no landing", contextualCandidates(directory(), hand())],
     ["nothing to land: the thing is on the left itself", contextualCandidates(directory(), hand({ place: "main" }), landing())],
+    ["let go on the object it came from", contextualCandidates(directory(), hand({ place: "main", object: landing().object }), landing({ aimed: true }))],
     ["no place claimed means the left", contextualCandidates(directory(), hand({ place: undefined }), landing())],
     ["another plugin's document", contextualCandidates(directory(), hand(), landing({ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }))],
     ["another kind", contextualCandidates(directory(), hand(), landing({ object: { kind: "goal", id: "g1" } }))],

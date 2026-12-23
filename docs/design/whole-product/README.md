@@ -375,6 +375,8 @@
 
 ## 126-1 怎么做
 
+改配色、助理做皮肤这些属于 126-2，2026-12-23 起[本期暂停](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-117)，恢复时仍以这组原型为准。后来讨论的完整风格和对外开放见[方案](../../../specs/custom-appearance/spec.md)。
+
 **已确认（用户 2026-12-21）。** 产品里加「少一点动效」开关；提醒门槛按通用标准，文字低于 4.5、强调和状态色低于 3。`b-look-126.js` 一组 19 屏，从初版的四屏接着改。体检结论在 [126.md](../../../specs/post-anticorruption-roadmap/reference/batches/126.md#batch-126-review)。配色方案、助理配出来的三种、导入的文件都是模拟的；日文写全了。
 
 | 在哪 | 做法 | 补上的状态 |

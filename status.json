@@ -1,6 +1,6 @@
 {
   "revision": "638bb012c9c2a87d258f5525746a5621b6de45be",
-  "generatedAt": "2026-12-23T04:16:57Z",
+  "generatedAt": "2026-12-23T04:18:45Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10168,6 +10168,14 @@
     {
       "number": 3757,
       "title": "助理看得懂能力目录：写明插件名字和每个来源读什么"
+    },
+    {
+      "number": 3759,
+      "title": "docs(backlog): 结清 BL-043，工作流能把查询当一步"
+    },
+    {
+      "number": 3760,
+      "title": "chore(gates,docs): align giant-unit thresholds to 800/300/25/150 and codify anti-fragmentation guidelines"
     }
   ]
 }

@@ -1,3 +1,4 @@
+import { closeSync, openSync, readSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import type { MaterialExtraction, MaterialLimits } from "@molis-ai/molis-work-contracts/services/materials";
 import { boundedMaterialText } from "./material-text-core.js";
@@ -11,9 +12,22 @@ export type RawPdfExtraction = Omit<MaterialExtraction, "coverage"> & {
   coverage: Omit<MaterialExtraction["coverage"], "issues"> & { issues: PdfWorkerIssue[] };
 };
 
-async function extract(bytes: Uint8Array, limits: MaterialLimits, startPage = 1): Promise<RawPdfExtraction> {
+/** A PDF on disk, given to the reader in the parts it asks for: a file of hundreds of megabytes is never whole in memory. */
+async function fileRange(path: string, size: number) {
+  const { PDFDataRangeTransport } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const file = openSync(path, "r");
+  const part = (from: number, to: number) => { const bytes = new Uint8Array(to - from); return bytes.subarray(0, readSync(file, bytes, 0, bytes.length, from)); };
+  class FileRange extends PDFDataRangeTransport {
+    override requestDataRange(from: number, to: number) { this.onDataRange(from, part(from, Math.min(to, size))); }
+    override abort() {}
+  }
+  return { range: new FileRange(size, part(0, Math.min(size, 65_536))), close: () => closeSync(file) };
+}
+
+async function extract(source: { bytes?: Uint8Array; path?: string; size?: number }, limits: MaterialLimits, startPage = 1): Promise<RawPdfExtraction> {
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const task = getDocument({ data: bytes, useSystemFonts: false, disableFontFace: true,
+  const file = source.path === undefined ? undefined : await fileRange(source.path, source.size!);
+  const task = getDocument({ ...(file ? { range: file.range, disableAutoFetch: true, disableStream: true } : { data: source.bytes! }), useSystemFonts: false, disableFontFace: true,
     useWorkerFetch: false, isOffscreenCanvasSupported: false, verbosity: 0 });
   try {
     const pdf = await task.promise, pages: MaterialExtraction["pages"] = [], issues: PdfWorkerIssue[] = [];
@@ -40,10 +54,10 @@ async function extract(bytes: Uint8Array, limits: MaterialLimits, startPage = 1)
     const truncated = hitTextLimit || !reachedEnd;
     return { text, extractor: "pdfjs-text", pages, coverage: { status: !text ? "insufficient" : issues.length ? "partial" : "sufficient",
       truncated, processed_pages: pages.length, total_pages: pdf.numPages, issues } };
-  } finally { await task.destroy(); }
+  } finally { await task.destroy(); file?.close(); }
 }
 
-try { parentPort!.postMessage({ result: await extract(workerData.bytes, workerData.limits, workerData.startPage) }); }
+try { parentPort!.postMessage({ result: await extract(workerData, workerData.limits, workerData.startPage) }); }
 catch (error) {
   parentPort!.postMessage(error instanceof Error && error.name === "PasswordException"
     ? { passwordRequired: true } : { text: { key: "workbench.material-native.error.invalid-pdf" } });

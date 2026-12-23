@@ -5,7 +5,7 @@ import { assistantErrors, assistantFailure } from "./assistant-errors.js";
 import { isExternalSessionMaterial, isMaterialExcerpt, type ReadMaterial, MATERIAL_PART_UNITS, materialParts } from "./assistant-external-sessions.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "@molis-ai/molis-work-service-materials";
+import { forgetOwnedAttachments, conversationAttachmentFile, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentFile, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "@molis-ai/molis-work-service-materials";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { ActionError, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -61,8 +61,10 @@ export const ASSISTANT_ATTACHMENT_OWNER: AttachmentOwner = { plugin_id: ASSISTAN
 
 export interface AssistantAttachmentPort {
   /** Records whether this call kept the bytes or found an existing attachment. */
-  attach(upload: MaterialUpload, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> }): Promise<KeptAttachment>;
+  attach(upload: MaterialUpload | AttachmentFile, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> }): Promise<KeptAttachment>;
   read(ref: MaterialRef, request: AttachmentRead): Promise<AttachmentReadResult>;
+  /** Where a kept document is on this device, its bytes checked, for an answer that sends it as it reads it. */
+  file(ref: MaterialRef, signal?: AbortSignal): Promise<{ attachment: AttachmentReadResult["attachment"]; path: string }>;
   /** Whether the bytes are still kept: an attachment the person can see and send again. */
   holds(ref: MaterialRef): boolean;
   /** Release attachments owned by the Assistant when no stored work or round references them. */
@@ -73,6 +75,7 @@ export function assistantAttachments(home: string): AssistantAttachmentPort {
   return {
     attach: (upload, options) => keepConversationFile(home, ASSISTANT_ATTACHMENT_OWNER, upload, options ?? {}),
     read: (ref, request) => readConversationAttachment(home, ASSISTANT_ATTACHMENT_OWNER, ref, request),
+    file: (ref, signal) => conversationAttachmentFile(home, ASSISTANT_ATTACHMENT_OWNER, ref, signal),
     holds: ref => holdsConversationAttachment(home, ASSISTANT_ATTACHMENT_OWNER, ref),
     forget: refs => forgetOwnedAttachments(home, ASSISTANT_ATTACHMENT_OWNER, refs),
   };
@@ -107,14 +110,14 @@ export class AssistantMaterialAccess {
    * is read once by the platform's readers (PDF, Word, Excel, PowerPoint, text, a picture's words). Long documents are kept whole and
    * delivered by reference. What cannot be read says why; nothing is guessed.
    */
-  async readAttachment(input: { name: string; data: string }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<AssistantMaterial> {
+  async readAttachment(input: { name: string; data: string } | { name: string; path: string }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<AssistantMaterial> {
     // The person's file name as they gave it (decision 91); the platform's attachment owner checks it.
     const name = typeof input?.name === "string" ? input.name.trim() : "";
-    if (!name || typeof input.data !== "string" || !input.data) throw assistantErrors.invalid("No attachment received", { key: "workbench.assistant.error.file-missing" });
+    if (!name || !("path" in input) && (typeof input.data !== "string" || !input.data)) throw assistantErrors.invalid("No attachment received", { key: "workbench.assistant.error.file-missing" });
     const attachments = this.attachments;
     if (!attachments) throw assistantErrors.unsupported("Attachment storage is unavailable", { key: "common.error.invalid" });
     let kept: KeptAttachment;
-    try { kept = await attachments.attach({ file_name: name, data_base64: input.data }, control); }
+    try { kept = await attachments.attach("path" in input ? { file_name: name, path: input.path } : { file_name: name, data_base64: input.data }, control); }
     catch (error) {
       const code = (error as { code?: string })?.code;
       if (code === "material.locked_pdf") throw assistantErrors.invalid("Encrypted PDF", { key: "workbench.material-native.error.locked-pdf" });
@@ -269,15 +272,15 @@ export class AssistantMaterialAccess {
   }
 
   /** Only a document carried by one of this person's rounds may be downloaded. */
-  async materialOriginal(workId: string, materialId: string, signal: AbortSignal, runId?: string): Promise<{ filename: string; bytes: Uint8Array }> {
+  async materialOriginal(workId: string, materialId: string, signal: AbortSignal, runId?: string): Promise<{ filename: string; file: string }> {
     signal.throwIfAborted();
     const found = this.sentMaterial(workId, materialId, runId);
     if (!found.file_attachment) throw assistantErrors.not_found("Original file not found in work", { key: "workbench.assistant.error.original-missing" });
-    const read = await this.attachments?.read(found.file_attachment, { as: "original", signal });
+    const kept = await this.attachments?.file(found.file_attachment, signal);
     signal.throwIfAborted();
     this.store.get(this.actorId, workId);
-    if (read?.attachment.kind !== "document" || !read.original) throw assistantErrors.expired("Original file is unreadable", { key: "workbench.assistant.error.original-unreadable" });
-    return { filename: read.attachment.title, bytes: read.original };
+    if (kept?.attachment.kind !== "document") throw assistantErrors.expired("Original file is unreadable", { key: "workbench.assistant.error.original-unreadable" });
+    return { filename: kept.attachment.title, file: kept.path };
   }
 
   /** A picture a work carried, read back for the side panel from the platform's attachments. */

@@ -1,7 +1,7 @@
 export {
-  attachConversationFile, attachmentFilesByOwner, attachmentInfo, CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES,
+  attachConversationFile, attachmentFilesByOwner, attachmentInfo, conversationAttachmentFile, CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES,
   forgetInstallationAttachments, forgetOwnedAttachments, holdsConversationAttachment, keepConversationFile, keepServiceMaterial,
-  readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult, type KeptAttachment,
+  readConversationAttachment, type AttachmentFile, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult, type KeptAttachment,
 } from "./material-attachments.js";
 export {
   extractHomeMaterial, extractMaterial, materialImageTextAvailable, materialOcrLanguages, readMaterialHtml, readMaterialUploads,

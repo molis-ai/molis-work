@@ -1,5 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
+import { createReadStream, statSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinProvider, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -16,7 +20,8 @@ import { entryUserAction } from "../entry-user-action.js";
 import { hostLog, readText, captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { bindLocalWebActions, localWebActionContext } from "../local-web-actions.js";
-import { dispatchNativePluginJsonHttp, readNativePluginBytes, writeNativePluginJsonResponse, type NativePluginJsonResult } from "../native-plugin-http.js";
+import { receiveFile } from "../received-file.js";
+import { dispatchNativePluginJsonHttp, writeNativePluginJsonResponse, type NativePluginJsonResult } from "../native-plugin-http.js";
 import { effectivePageDirectory } from "../plugin-directory.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
 import type { HostHomeParts, HostPersonEntry } from "../project-host-ports.js";
@@ -51,12 +56,14 @@ export const questionDrafts = (store: AssistantStore) => new AssistantQuestionDr
 
 type ScopedPorts = AssistantHttpPorts & { projectRef?: LocalHostProjectReference };
 type WorkControl = { signal: AbortSignal; assertCurrent(): void };
+/** `received`: the file this request brought, where the Host put it. */
+type PanelControl = WorkControl & { received?: string };
 type InWorkRunner = (id: string, project: string | undefined, handle: (control: WorkControl) => Promise<NativePluginJsonResult | null>) => Promise<NativePluginJsonResult | null>;
 
 export interface AssistantHttpRouteDeps {
   serviceFor: typeof assistantServiceFor;
   notices: typeof assistantNotices;
-  panelWrite(parts: readonly string[], body: Readonly<Record<string, unknown>>, ports: ScopedPorts, request: IncomingMessage, control: WorkControl): Promise<{ result: unknown } | undefined>;
+  panelWrite(parts: readonly string[], body: Readonly<Record<string, unknown>>, ports: ScopedPorts, request: IncomingMessage, control: PanelControl): Promise<{ result: unknown } | undefined>;
   settleMemoryCandidate(ports: AssistantHttpPorts, candidateId: string, decision: "accept" | "discard", body: Record<string, unknown>, signal: AbortSignal, assertCurrent?: () => void): Promise<unknown>;
 }
 
@@ -68,6 +75,7 @@ interface RouteContext {
   pathname: string;
   body: Record<string, unknown>;
   parts: string[];
+  received?: string;
   ports: ScopedPorts;
   deps: AssistantHttpRouteDeps;
   policyControl: ReturnType<typeof authorizationSettingsControl>;
@@ -77,7 +85,7 @@ interface RouteContext {
   inWork: InWorkRunner;
 }
 
-export function handleAssistantActions(
+export async function handleAssistantActions(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
@@ -91,16 +99,23 @@ export function handleAssistantActions(
   // Uploads carry base64. Sending can carry a complete unsaved Pages draft, including UTF-8 and JSON escaping.
   const carriesMaterial = url.pathname.endsWith("/api/assistant/attachments") || url.pathname.endsWith("/api/assistant/send");
   const filename = url.pathname === "/api/assistant/attachments" ? request.headers["x-molis-work-filename"] : undefined;
-  return dispatchNativePluginJsonHttp(request, response, url, {
+  let directory: string | undefined, received: string | undefined;
+  try { return await dispatchNativePluginJsonHttp(request, response, url, {
     prefix: "/api/assistant",
     maxBodyBytes: composerDraft ? TEAM_PAGE_DRAFT_BODY_BYTES : carriesMaterial ? 11_500_000 : 400_000,
-    // Read a single chosen file under its own byte contract. The same panel action still owns validation and admission.
+    // A single chosen file goes to disk as it arrives, under its own byte contract. The same panel action still owns validation and admission.
     ...(typeof filename === "string" ? {
       async readBody(upload: IncomingMessage) {
         let name: string;
         try { name = decodeURIComponent(filename); } catch { throw assistantErrors.invalid("Cannot decode attachment filename", { key: "common.error.invalid" }); }
-        const bytes = await readNativePluginBytes(upload, CONVERSATION_ATTACHMENT_LIMITS.document_bytes);
-        return { name, data: bytes.toString("base64") };
+        const max_bytes = CONVERSATION_ATTACHMENT_LIMITS.document_bytes;
+        const too_large = () => new ActionError("actions.input_too_large", "Attachment exceeds size limits", { text_key: "workbench.assistant.error.file-large", text_args: { title: name } });
+        // What is refused by its stated size is let run out unread, so the page still gets the answer.
+        if (Number(upload.headers["content-length"]) > max_bytes) { upload.resume(); throw too_large(); }
+        directory = await mkdtemp(join(tmpdir(), "molis-attachment-"));
+        received = join(directory, "file");
+        await receiveFile(upload, received, { signal: responseAbortSignal(response), max_bytes, too_large });
+        return { name };
       },
     } : {}),
     async handle({ method, pathname, body }) {
@@ -117,14 +132,14 @@ export function handleAssistantActions(
       const parts = pathname.slice("/api/assistant/".length).split("/").map(decodeURIComponent);
       const inWork: InWorkRunner = (id, project, handle) => withAssistantWork(response, ports, entry.store, id, project, policyControl.assertCurrent, entry.service.continuations.signal,
         method === "GET" ? "read" : parts[0] === "works" && (parts[2] === "cards" && parts[4] === "run" || parts[2] === "undo") ? "decision" : "write", handle);
-      const ctx: RouteContext = { request, response, url, method, pathname, body, parts, ports, deps, policyControl, requestControl, accountCurrent, entry, inWork };
+      const ctx: RouteContext = { request, response, url, method, pathname, body, parts, ...(received ? { received } : {}), ports, deps, policyControl, requestControl, accountCurrent, entry, inWork };
       const top = await handleTopLevelRoute(ctx);
       if (top !== undefined) return top;
       return handleWorkRoute(ctx);
     },
     // Questions, cards and next steps are drawn by their Host owner; common refusals keep the shared error envelope.
     write: composerDraft ? writeNativePluginJsonResponse : (res, result) => writeDrawn(ports, deps.serviceFor, res, result),
-  });
+  }); } finally { if (directory) await rm(directory, { recursive: true, force: true }); }
 }
 
 async function handleTopLevelRoute(ctx: RouteContext): Promise<NativePluginJsonResult | null | undefined> {
@@ -201,7 +216,7 @@ async function handleTopLevelRoute(ctx: RouteContext): Promise<NativePluginJsonR
 }
 
 async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJsonResult | null | undefined> {
-  const { request, response, url, method, body, parts, ports, deps, policyControl, requestControl, entry, inWork } = ctx;
+  const { request, response, url, method, body, parts, received, ports, deps, policyControl, requestControl, entry, inWork } = ctx;
   const { service, store } = entry;
   const pagePartition = () => service.partitionOf(ports.projectRef);
   const partition = ports.projectRef?.project_id ?? PERSONAL_SPACE_PROJECT_ID;
@@ -219,7 +234,7 @@ async function handleCollectionRoute(ctx: RouteContext): Promise<NativePluginJso
   // The panel's own writes (send, a card a page prepared, an attachment, notices, a follow-up) are actions behind its door (B9).
   if (method === "POST" && parts[0] !== "works") {
     const write = async (control: WorkControl) => {
-      const written = await deps.panelWrite(parts, body, ports, request, control);
+      const written = await deps.panelWrite(parts, body, ports, request, { ...control, ...(received ? { received } : {}) });
       return written ? { status: 200, body: written.result } : null;
     };
     if (parts.length === 1 && parts[0] === "send") {
@@ -417,14 +432,26 @@ async function threadWorkRoute(workId: string, parts: string[], body: Record<str
   return { status: 200, body: await service.read(workId) };
 }
 
+/** What a file the person downloads is sent with: saved under its own name, never shown or run as a page. */
+function downloadHeaders(name: string | undefined): Record<string, string> {
+  const filename = encodeURIComponent(Buffer.from(name ?? "attachment", "utf8").toString("utf8"))
+    .replace(/['()*]/gu, character => "%" + character.charCodeAt(0).toString(16).toUpperCase());
+  return { "content-type": "application/octet-stream", "cache-control": "no-store", "x-content-type-options": "nosniff",
+    "content-security-policy": "sandbox", "content-disposition": `attachment; filename*=UTF-8''${filename}` };
+}
+
 /** A reply with its questions, cards and next steps drawn (the page only binds them). */
 function writeDrawn(ports: AssistantHttpPorts, serviceFor: typeof assistantServiceFor, response: ServerResponse, result: NativePluginJsonResult): void {
+  if (result.file !== undefined) {
+    // Checked by its owner just before; a disconnect stops the reading.
+    const file = createReadStream(result.file);
+    file.once("open", () => { response.writeHead(result.status, { ...downloadHeaders(result.filename), "content-length": String(statSync(result.file!).size) }); file.pipe(response); });
+    file.once("error", error => { hostLog.warn("assistant", "attachment_download_failed", error); response.destroy(); });
+    response.once("close", () => file.destroy());
+    return;
+  }
   if (result.bytes) {
-    const filename = encodeURIComponent(Buffer.from(result.filename ?? "attachment", "utf8").toString("utf8"))
-      .replace(/['()*]/gu, character => "%" + character.charCodeAt(0).toString(16).toUpperCase());
-    response.writeHead(result.status, { "content-type": "application/octet-stream", "cache-control": "no-store",
-      "content-length": String(result.bytes.length), "x-content-type-options": "nosniff", "content-security-policy": "sandbox",
-      "content-disposition": `attachment; filename*=UTF-8''${filename}` });
+    response.writeHead(result.status, { ...downloadHeaders(result.filename), "content-length": String(result.bytes.length) });
     response.end(result.bytes);
     return;
   }

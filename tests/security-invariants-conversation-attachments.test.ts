@@ -3,12 +3,12 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { wordDocument } from "./fixtures/office-files.js";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { attachConversationFile, forgetInstallationAttachments, holdsConversationAttachment, readConversationAttachment } from "@molis-ai/molis-work-service-materials";
+import { attachConversationFile, conversationAttachmentFile, forgetInstallationAttachments, holdsConversationAttachment, readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { homeProjectOwners } from "@molis-ai/molis-work-app-local-host";
 import { attachedImages } from "@molis-ai/molis-work-service-agent-host/testing";
 
@@ -186,13 +186,37 @@ test("MR19-02 restoring missing document bytes keeps the original name and extra
   assert.deepEqual((await readConversationAttachment(home, coding, note.ref, { as: "original" })).original, words);
 }));
 
-test("F-hc-15: decoded document size rejects payloads 1 byte past the 25 MiB limit even with identical base64 length", async () => inHome(async home => {
+test("F-hc-15: a document inside a call rejects payloads 1 byte past the 25 MiB it may hold in memory even with identical base64 length", async () => inHome(async home => {
   const overLimit = Buffer.alloc(25 * 1024 * 1024 + 1, 0x61);
   await assert.rejects(
     attachConversationFile(home, coding, upload("over-limit.txt", overLimit)),
     { code: "material.attachment.too_large" },
   );
   assert.equal(existsSync(blobs(home)) ? (await readdir(blobs(home))).length : 0, 0, "oversized document writes no blob");
+}));
+
+test("S-conversation-attachments CATT-07 a large file is kept and read from disk: its beginning is its text and that is said, a cancel leaves nothing, and one past the limit is refused unread", async () => inHome(async home => {
+  const line = "周三同步 — the weekly notes, one line of many.\n", large = join(home, "incoming.txt"), size = 26 * 1024 * 1024;
+  await writeFile(large, line.repeat(Math.ceil(size / Buffer.byteLength(line))));
+  const bytes = await readFile(large), digest = sha(bytes);
+  await assert.rejects(attachConversationFile(home, coding, { file_name: "notes.txt", path: large }, { beforeEffect: () => { throw new Error("revoked"); } }), /revoked/);
+  assert.deepEqual(await readdir(blobs(home)), [], "neither the bytes nor a working copy stays");
+  const kept = await attachConversationFile(home, coding, { file_name: "notes.txt", path: large });
+  assert.deepEqual([kept.ref.subject.id, kept.byte_length, kept.text?.truncated, kept.text?.coverage], [`ca_${digest}`, bytes.length, true, "partial"]);
+  const text = (await readConversationAttachment(home, coding, kept.ref, { as: "text" })).text!;
+  assert.ok(text.startsWith("周三同步") && Buffer.byteLength(text) <= 25 * 1024 * 1024 && Buffer.byteLength(text) > 24 * 1024 * 1024 && !text.includes("\ufffd"));
+  const original = await conversationAttachmentFile(home, coding, kept.ref);
+  assert.equal(sha(await readFile(original.path)), digest);
+  await assert.rejects(conversationAttachmentFile(home, { ...coding, project_id: "project-b" }, kept.ref), notFound);
+  await rm(large);
+  assert.equal(holdsConversationAttachment(home, coding, kept.ref), true, "the working file is not what is kept");
+  await writeFile(join(blobs(home), digest), "tampered");
+  await assert.rejects(conversationAttachmentFile(home, coding, kept.ref), { code: "material.attachment.unreadable" });
+
+  const enormous = join(home, "enormous.pdf");
+  await writeFile(enormous, "%PDF-1.4");
+  await truncate(enormous, 500 * 1024 * 1024 + 1);
+  await assert.rejects(attachConversationFile(home, coding, { file_name: "enormous.pdf", path: enormous }), { code: "material.attachment.too_large" });
 }));
 
 test("S-conversation-attachments Word parsing survives elapsed time and caller cancellation prevents publication", async t => inHome(async home => {

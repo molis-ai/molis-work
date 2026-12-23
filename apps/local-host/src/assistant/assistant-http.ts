@@ -32,6 +32,7 @@ import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { homeBinding, hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { WebLocale } from "../web-locale.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../product-home.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
@@ -359,7 +360,10 @@ export async function assistantNotices(ports: AssistantHttpPorts, surface: strin
 }
 
 /** What the panel's route hands its writes for one request (B9): the Assistant's ports with the page's project, and the page's language. */
-interface AssistantPageEntry { readonly ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }; readonly language: () => { reply_locale?: WebLocale }; readonly page: ReturnType<typeof pluginPageRequest> }
+interface AssistantPageEntry { readonly ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }; readonly language: () => { reply_locale?: WebLocale }; readonly page: ReturnType<typeof pluginPageRequest>; readonly received?: string }
+
+/** How much of a document just brought the page is given to show. */
+const ATTACHMENT_PREVIEW_CHARS = 20_000;
 
 const door = webEntryDoor<AssistantPageEntry>("assistant:panel");
 
@@ -453,8 +457,10 @@ export const assistantPanelActions = {
     async (entry, { body }, caller) => {
       // Read first, kept only if the page and the person's grant are still current (the platform's attachment write runs `beforeEffect` last).
       const control = assistantPermissionCaller(caller, entry.page);
-      return { material: await of(entry).service.materialAccess.readAttachment({ name: String(body.name ?? ""), data: String(body.data ?? "") },
-        { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: control.beforeEffect }) };
+      const material = await of(entry).service.materialAccess.readAttachment({ name: String(body.name ?? ""), ...(entry.received ? { path: entry.received } : { data: String(body.data ?? "") }) },
+        { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: control.beforeEffect });
+      // The page shows how a document begins; a Send names it, and its text is read again from where it is kept.
+      return { material: material.file_attachment && material.text ? { ...material, text: cutHead(material.text, ATTACHMENT_PREVIEW_CHARS) } : material };
     }),
   notices: panel("notices", "local_write", "记下通知已看或略过", ofPanel, (entry, { body }) => ({ settled: of(entry).service.notices.settleNotices(
     { ...(typeof body.notice_id === "string" ? { notice_id: body.notice_id } : {}), ...(typeof body.work_id === "string" ? { work_id: body.work_id } : {}) }, body.state === "dismissed" ? "dismissed" : "seen") })),
@@ -568,9 +574,9 @@ const named = <T>(table: Readonly<Record<string, T>>, key: string | undefined): 
 
 /** The panel's write a POST names, called as the person through the panel's door; undefined when the path is not one of them. */
 async function panelWrite(parts: readonly string[], body: Readonly<Record<string, unknown>>, ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference },
-  request: IncomingMessage, control: { signal: AbortSignal; assertCurrent(): void }): Promise<{ result: unknown } | undefined> {
+  request: IncomingMessage, { received, ...control }: { signal: AbortSignal; assertCurrent(): void; received?: string }): Promise<{ result: unknown } | undefined> {
   const call: WebEntryCall<AssistantPageEntry> = { host: ports.localHost, request, ...control,
-    entry: { ports, language: () => pageRoundLanguage(ports), page: pluginPageRequest(request) } };
+    entry: { ports, language: () => pageRoundLanguage(ports), page: pluginPageRequest(request), ...(received ? { received } : {}) } };
   const run = async <I>(definition: ActionDefinition<I, unknown>, input: I) => ({ result: await door.invoke(call, definition, input) });
   const a = assistantPanelActions;
   // A rule's own fields are its whole input, checked by the action's schema: whatever else a page sends is refused or dropped there.

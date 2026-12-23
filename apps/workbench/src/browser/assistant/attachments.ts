@@ -15,6 +15,9 @@ export const createMaterialTitle = (readText: ReadText) => (material: Pick<Assis
   return notes.length ? readText("workbench.assistant-attachments.title", { name: material.title, notes: globalThis.listArg(notes) }) : material.title;
 };
 
+/** A text short enough to travel inside the message itself. */
+const INLINE_TEXT_BYTES = 8_000_000;
+
 /** Keep uploaded files by reference. Only materials still on the composer's strip belong to a Send. */
 export const createAttachments = ({ readText, api }: { readText: ReadText; api: Api }) => {
   const materialTitle = createMaterialTitle(readText);
@@ -32,12 +35,13 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
   const isSheet = (file: File) => formats.unparsed_sheet_extensions.includes(extOf(file));
   const isOffice = (file: File) => formats.unparsed_office_extensions.includes(extOf(file));
   const isText = (file: File) => /^text\//.test(file.type) || formats.text_extensions.includes(extOf(file));
+  const tooLarge = () => readText("workbench.assistant-attachments.file-too-large-for-limit", { limit: String(limits.document_bytes / 1024 / 1024) });
   const refused = (file: File) => {
     if (isImage(file)) return "";
-    if (isDocument(file)) return file.size > limits.document_bytes ? readText("workbench.assistant-attachments.file-over-25-mb-bring-only-part-need") : "";
+    if (isDocument(file)) return file.size > limits.document_bytes ? tooLarge() : "";
     if (isSheet(file)) return readText("workbench.assistant-attachments.sheet-save-as-csv-or-pdf");
     if (isOffice(file)) return readText("workbench.assistant-attachments.document-save-as-pdf-or-text");
-    if (isText(file)) return file.size > limits.document_bytes ? readText("workbench.assistant-attachments.file-over-25-mb-bring-only-part-need") : "";
+    if (isText(file)) return file.size > limits.document_bytes ? tooLarge() : "";
     return readText("workbench.assistant-attachments.only-text-documents-images-can-be-read");
   };
   const isShownImageMime = (mime: string) => formats.shown_image_mimes.some(value => value === mime);
@@ -92,7 +96,8 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
       const { material } = await api<{ material: AssistantMaterial }>("/attachments", "POST", { name: file.name, data: await readBase64(file) }, undefined, signal);
       return { material_id: material.material_id, kind: "image", title: material.title, image: material.image, explicit: true };
     }
-    if (isDocument(file)) {
+    // A long text is kept as a file like any document: a message carries only what fits in one.
+    if (isDocument(file) || file.size > INLINE_TEXT_BYTES) {
       const { material } = await api<{ material: AssistantMaterial }>("/attachments", "POST", file, undefined, signal);
       return material;
     }

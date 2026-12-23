@@ -32,8 +32,8 @@ export function renderDiscussionBottomStream(): string {
       <p class="mw-disc-empty" data-discussion-empty>${uiText("workbench.discussion.empty")}</p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
-    <div class="mw-disc-note-host" data-discussion-note></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
+    <div class="mw-disc-note-host" data-discussion-note></div>
     <div class="mw-disc-notices" data-discussion-notices role="status" hidden></div>
   </div>`;
 }
@@ -112,8 +112,8 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
       <p class="mw-disc-empty" data-discussion-dock-empty>${uiText("workbench.discussion.empty")}</p>
     </div>
     <div class="mw-disc-step" data-discussion-step hidden></div>
-    <div class="mw-disc-note-host" data-discussion-note></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-dock-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
+    <div class="mw-disc-note-host" data-discussion-note></div>
     <form class="mw-disc-dock-composer" data-discussion-dock-form>
       <div class="mw-disc-notices" data-discussion-notices role="status" hidden></div>
       <div class="mw-disc-quote-bar" data-discussion-dock-quote hidden>
@@ -254,7 +254,6 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-note-source>button:first-child{flex:1 1 auto}
 .mw-disc-tick{display:inline-grid;place-items:center;align-self:center;margin:-2px 0 -2px auto;width:28px;height:28px;cursor:pointer;flex:none}
 [data-recording] :is(.mw-disc-msg-acts,.mw-disc-source-bar>button,.mw-disc-conclusion-next>.mw-btn){display:none}
-[data-recording]>.mw-disc-latest{display:none}
 [data-recording]>.mw-disc-dock-composer{border-top:0}
 /* What is said beside the messages stays: what is not settled, and why they could not be read with the way to try again. */
 [data-recording]>.mw-disc-dock-composer>:not([data-discussion-notices],.mw-disc-dock-foot),[data-recording] .mw-disc-dock-foot>:not([data-discussion-dock-status]),[data-recording] .mw-disc-dock-foot:has(>[data-discussion-dock-status]:empty){display:none}

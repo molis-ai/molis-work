@@ -257,7 +257,7 @@ function resetStateForProject(state: DiscussionState): void {
   state.retryRefresh = null;
 }
 
-function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { close(): void } {
+function openRoomEventStream(roomId: string, scheduleRefresh: () => void, onLost: () => void): { close(): void } {
   if (typeof globalThis.molisWorkSubscribeShellEvents === "function") {
     let lost = false;
     return globalThis.molisWorkSubscribeShellEvents({
@@ -269,8 +269,10 @@ function openRoomEventStream(roomId: string, scheduleRefresh: () => void): { clo
           scheduleRefresh();
       },
       status: (status) => {
-        if (status === "lost") lost = true;
-        else if (status === "open" && lost) {
+        if (status === "lost") {
+          lost = true;
+          onLost();
+        } else if (status === "open" && lost) {
           lost = false;
           scheduleRefresh();
         }
@@ -621,7 +623,10 @@ export function createRoom(
       if (eventsRoomId === state.room.id) return;
       closeEvents();
     }
-    events = openRoomEventStream(state.room.id, scheduleRefresh);
+    // A conclusion cannot be taken back, so whoever writes one is told at once when the discussion cannot be reached.
+    events = openRoomEventStream(state.room.id, scheduleRefresh, () => {
+      if (state.note) scheduleRefresh();
+    });
     eventsRoomId = state.room.id;
   };
   const retryRead = async () => {

@@ -3,20 +3,12 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import { containsSensitiveTeamKey, isSensitiveTeamKey } from "@molis-ai/molis-work-contracts/platform/sensitive-keys";
 import { TEAM_ID_HEADER } from "@molis-ai/molis-work-contracts/platform/storage";
 import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
-import { readStorageSpace, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
+import { readStorageSpace, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
+import { TEAM_PUBLICATION_TABLES } from "./team-page-drafts.js";
 import { accountSpace, requestTeamJson } from "./team-spaces.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-
-/** Device-local, inside the selected member's team replica. No personal-memory read or sync registration. */
-export const TEAM_PUBLICATION_TABLES: HomeTables = {
-  block: "home", owner: "apps/local-host",
-  schema: `CREATE TABLE IF NOT EXISTS team_publications_pending (
-    team TEXT NOT NULL, publisher TEXT NOT NULL, client TEXT NOT NULL, text TEXT NOT NULL,
-    PRIMARY KEY(team,publisher,client)
-  );`,
-};
 
 export function publications(home: string, lease: PersonalAccountLease, teamId: string) {
   const scope = [teamId, lease.userId];

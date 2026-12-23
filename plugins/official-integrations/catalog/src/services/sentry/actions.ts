@@ -11,7 +11,7 @@ const event = objectSchema({ eventID: str, entries: arraySchema(objectSchema({ t
 const search = serviceAction("sentry.issue.search", {
   title: "Sentry · Search issues", description: "Search Sentry issues in an organization.",
   title_text: { key: "sentry.issue.search" }, description_text: { key: "sentry.issue.search.help" },
-  account: { ...account, cursor: { link: "cursor" } }, effect: "read", finds: true,
+  account: { ...account, cursor: { link: "cursor" } }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "title" },
   input: objectSchema({ organization: segment, query: str, cursor }, ["organization", "query"]),
   output: objectSchema({ items: arraySchema(issue), next_cursor: cursor }),
 }, async ({ organization, query }, { request, cursor }) => {

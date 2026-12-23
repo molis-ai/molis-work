@@ -5,8 +5,8 @@ import {
   type ActionReference, type ActionSubject, type ActionView, type FragmentActionOffer, type PersonIntake,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type {
-  ContextualCandidate, ContextualDraft, ContextualJudgeRequest, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding,
+import {
+  CONTEXTUAL_REQUEST_BYTES, type ContextualCandidate, type ContextualDraft, type ContextualJudgeRequest, type ContextualJudgeResponse, type SurfaceFocus, type SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import { searchActions, type SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { activeLocale, homeSlot, homeTable, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
@@ -24,7 +24,7 @@ import { directEligible } from "../assistant/assistant-round-actions.js";
 import { draftIntake, draftPorts, draftSeveral, type DraftInput, type DraftMaterial, type DraftPorts, type DraftTarget } from "../drafting/draft-service.js";
 import { askJudgment, judgmentAvailable } from "../judgment-model.js";
 import { modelRoundLocale } from "../product-home.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
+import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
 import {
   chosenCandidate, contextualErrors, draftReferenceActions, fragmentOffersInput, intakeKey, invalid, offerFor,
   prepareAttach, prepareSubjectOffer, readEntry, readJudgeRequest, readString, runAttach, sameReference, unavailableChoice,
@@ -468,6 +468,7 @@ export async function recallForJudgment(
     .map(item => ({ kind: typeof item.kind === "string" ? item.kind : "memory", text: String(item.text) })) };
 }
 
+const readBody = (request: IncomingMessage) => readLocalWebBody(request, CONTEXTUAL_REQUEST_BYTES);
 const SIGNALS: ReadonlySet<string> = new Set(["accepted", "ignored", "rewritten", "undone"]);
 const WHERE: Readonly<Record<string, string>> = {
   word: "workbench.contextual.where.word",

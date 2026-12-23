@@ -6,7 +6,9 @@ import { errorText, projectId, type DiscussionState, type Room } from "./room.js
 import type { DiscussionView } from "./view.js";
 
 /** What is brought into a draft from outside the discussion: words as a quote, or things of the project as themselves. */
-export type DiscussionGiven = ImExcerptInput | { objects: readonly (ActionSubject & { label: string })[] };
+export type DiscussionGiven = { excerpts: readonly ImExcerptInput[] } | { objects: readonly (ActionSubject & { label: string })[] };
+/** What has to be read first is read as it is asked about. */
+export type DiscussionBrings = DiscussionGiven | (() => Promise<DiscussionGiven>);
 
 /** One conversation's draft as a place to put it. Nothing is sent. */
 export interface DiscussionPlace {
@@ -35,7 +37,7 @@ export interface DiscussionIntake {
 
 export function givenTo({ state, drafts, view, ensureReady }: DiscussionIntake) {
   const text = globalThis.t.text;
-  const prove = async (what: DiscussionGiven): Promise<Proved> => {
+  const prove = async (brings: DiscussionBrings): Promise<Proved> => {
     const project = projectId(),
       ready = await ensureReady(),
       { room } = state,
@@ -44,7 +46,8 @@ export function givenTo({ state, drafts, view, ensureReady }: DiscussionIntake) 
     if (project !== projectId()) return { refused: text("workbench.discussion.request-failed") };
     if (!ready || !room || !bridge)
       return { refused: state.booted && !state.member ? text("workbench.carry.join-first") : text("workbench.discussion.read-failed") };
-    const { signal } = new AbortController();
+    const { signal } = new AbortController(),
+      what = typeof brings === "function" ? await brings() : brings;
     if ("objects" in what) {
       const { items } = await bridge.named(room.id, what.objects.map(({ kind, id }) => ({ kind, id })), signal),
         names = new Map(items.map((item) => [subjectKey(item), item.label || item.id]));
@@ -53,19 +56,24 @@ export function givenTo({ state, drafts, view, ensureReady }: DiscussionIntake) 
       for (const [key, label] of names) state.checked.set(key, label);
       return { excerpts: [], subjects: what.objects.map(({ kind, id }) => ({ kind, id, label: names.get(kind + ":" + id)! })) };
     }
-    const quoted = (source: ImExcerptInput["source"]): DraftExcerpt[] => [{ id: crypto.randomUUID(), text: what.text, source }];
-    if (what.source.kind !== "object") return { excerpts: quoted(what.source), subjects: [] };
-    const { subject } = what.source,
-      [origin] = (await bridge.sources(room.id, [subject], signal)).sources;
-    // Nobody can be asked about it: the words go alone.
-    if (origin?.state === "none") return { excerpts: quoted({ kind: "none" }), subjects: [] };
-    if (origin?.state !== "read") return { refused: text(origin?.state === "gone" ? "workbench.carry.source-gone" : "workbench.carry.source-unread"), again: true };
-    state.origins.set(subjectKey(subject), origin);
-    return { excerpts: quoted({ kind: "object", subject }), subjects: [] };
+    const from = [...new Map(what.excerpts.flatMap(({ source }) => (source.kind === "object" ? [[subjectKey(source.subject), source.subject] as const] : []))).values()],
+      sources = from.length ? (await bridge.sources(room.id, from, signal)).sources : [],
+      nobody = new Set<string>();
+    for (const [index, subject] of from.entries()) {
+      const origin = sources[index];
+      // Nobody can be asked about it: the words go alone.
+      if (origin?.state === "none") nobody.add(subjectKey(subject));
+      else if (origin?.state !== "read") return { refused: text(origin?.state === "gone" ? "workbench.carry.source-gone" : "workbench.carry.source-unread"), again: true };
+      else state.origins.set(subjectKey(subject), origin);
+    }
+    return {
+      excerpts: what.excerpts.map(({ text, source }): DraftExcerpt => ({ id: crypto.randomUUID(), text, source: source.kind === "object" && nobody.has(subjectKey(source.subject)) ? { kind: "none" } : source })),
+      subjects: [],
+    };
   };
 
   const nothing = (refused?: string) => ({ added: 0, ...(refused ? { refused } : {}), undo: () => {} });
-  return (what: DiscussionGiven): DiscussionPlace => {
+  return (what: DiscussionBrings): DiscussionPlace => {
     const key = drafts.draftKey();
     let asked: Promise<Proved> | undefined;
     // Asked once: over the box it is known, and what is let go is what was asked about. What failed is asked again as it is let go.

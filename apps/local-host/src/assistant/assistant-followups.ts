@@ -10,7 +10,6 @@ import { dateArg, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/u
 import type { AddFollowUpInput } from "./assistant-service-shared.js";
 import { assistantErrors, whenThere, assistantWords, savedFailure } from "./assistant-errors.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
-import type { PartitionReminder } from "../partition-plugin-scope.js";
 import type { PlatformDueEntries, PlatformDueOwner } from "../partition-platform-services.js";
 import type { DueEntryRecord, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 
@@ -83,7 +82,8 @@ export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   /** The work by id; throws when it no longer exists. */
   work(workId: string): W;
   holdWork?(work: W): Promise<{ assertCurrent(): void; release(): void } | undefined>;
-  notify(notice: Pick<AssistantNotice, "kind" | "work_id" | "work_title" | "text" | "open" | "reminder_source">, dedupe: string): boolean;
+  /** Tells the person one time was missed, once. */
+  tellMissed(work: W, text: AssistantNotice["text"], key: string): void;
   setting(key: string): string | null;
   setSetting(key: string, value: string): void;
   rules(): AssistantRule[];
@@ -220,8 +220,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
 
   #miss(followUp: AssistantFollowUp, work: W, due: string): void {
     const { ports } = this;
-    ports.notify({ kind: "failed", work_id: work.work_id, work_title: work.title,
-      text: assistantWords("workbench.assistant-notice.followup-missed", { label: followUp.label, at: dateArg(due, "datetime", { time_zone: followUp.time_zone }) }) }, `followup:${followUp.followup_id}:${due}:missed`);
+    ports.tellMissed(work, assistantWords("workbench.assistant-notice.followup-missed", { label: followUp.label, at: dateArg(due, "datetime", { time_zone: followUp.time_zone }) }), `followup:${followUp.followup_id}:${due}:missed`);
     this.#settle(followUp, due, "missed", assistantWords("workbench.assistant-followup.missed"));
   }
 
@@ -309,24 +308,6 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   /** Missed follow-ups are never backfilled (User 2026-12-06 §5.3); any decision finds them gone. */
   async decideMissed(_decision: RunDecision): Promise<RunDecided> {
     return { state: "gone" };
-  }
-
-  /**
-   * A reminder a plugin raised when its due entry fell due in one partition (batch 108, `partition-reminders.ts`): told once, as a notice
-   * subject to the person's rules like any other. The same entry at the same time is told once, whichever device or wake raised it.
-   */
-  tellReminder(reminder: PartitionReminder): boolean {
-    const time_zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-    // The entry's name as the person wrote it, kept and sent whole (decision 91); a page shortens a long one on screen only.
-    const title = reminder.title;
-    const key = reminder.interrupted
-      ? (reminder.late ? "workbench.assistant-notice.reminder-interrupted-missed" : "workbench.assistant-notice.reminder-interrupted")
-      : (reminder.late ? "workbench.assistant-notice.reminder-missed" : "workbench.assistant-notice.reminder");
-    return this.ports.notify({ kind: "reminder", work_title: reminder.source_title,
-      reminder_source: { plugin_id: reminder.plugin_id, install_id: reminder.install_id },
-      text: assistantWords(key, { source: reminder.source_title, at: dateArg(reminder.due_at, "time", { time_zone }), title }),
-      ...(reminder.open ? { open: { surface: reminder.open.surface, id: reminder.open.id, title, project_id: reminder.partition_id } } : {}) },
-      `reminder:${reminder.install_id}:${reminder.partition_id}:${reminder.entry_key}@${reminder.due_at}`);
   }
 
   rules(): AssistantRule[] { return this.ports.rules(); }

@@ -114,7 +114,7 @@ test("assistant close during a job ending read leaves the notice and running car
     action: { capability_id: "files.status", provider_id: "files" }, ended: "done" } }]);
   await new Promise(resolve => setImmediate(resolve));
   const saved = store.card(work.work_id, card.card_id);
-  assert.deepEqual({ notices: store.openNotices("user").length, revision: saved.revision, status: saved.status },
+  assert.deepEqual({ notices: store.notices.open().length, revision: saved.revision, status: saved.status },
     { notices: 0, revision: card.revision, status: "running" });
 });
 
@@ -139,7 +139,7 @@ test("assistant close while reading delegated results prevents a hand-back reque
   service.close();
   result.resolve([{ node_id: "check", title: child.title, state: "succeeded", ended_at: new Date(Date.parse(work.created_at) + 1).toISOString() }]);
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual({ requests: claims.mock.callCount(), notices: store.openNotices("user").length, rounds: store.rounds(work.work_id).length },
+  assert.deepEqual({ requests: claims.mock.callCount(), notices: store.notices.open().length, rounds: store.rounds(work.work_id).length },
     { requests: 0, notices: 0, rounds: 1 });
 });
 

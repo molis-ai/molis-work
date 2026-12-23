@@ -28,6 +28,8 @@ export interface Recorder {
   resume(name: string): void;
   paint(): void;
   leave(): void;
+  /** How many steps of the way back lead to the conclusion being written; none while it is itself in view. */
+  away(): number;
 }
 declare global {
   var molisWorkNote: { createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteActions): Recorder } | undefined;
@@ -170,6 +172,7 @@ export function createNotes(state: DiscussionState, drafts: Drafts, actions: Not
     resume: (name: string) => void start((it) => it.resume(name)),
     paint: () => recorder?.paint(),
     leave: () => recorder?.leave(),
+    away: () => recorder?.away() ?? 0,
   };
 }
 export type Notes = ReturnType<typeof createNotes>;

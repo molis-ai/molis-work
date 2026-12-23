@@ -39,6 +39,8 @@ export interface Ability {
   readonly subject_kinds: readonly string[];
   readonly fields: readonly AbilityField[];
   readonly gives: readonly HandedValue[];
+  /** The lists among them a step can be done for each thing of: what one thing holds (`item.…`), and whether the action tells its things apart (`result_items`). */
+  readonly lists: readonly { readonly path: string; readonly known: boolean; readonly gives: readonly HandedValue[] }[];
   /** Where a person looks for it: a plugin of this project, a service they connect an account of, or the platform itself. */
   readonly from: "plugin" | "service" | "platform";
   /** The service whose account it uses, and whether the person has yet to connect one. */
@@ -98,6 +100,15 @@ function handedOn(schema: Schema | undefined, path = "", titles: readonly string
   });
 }
 
+/** The lists of records in what an action answers, with what one record holds. */
+function listsOf(view: ActionView): Ability["lists"] {
+  const found = (schema: Schema | undefined, path: string, depth = 0): Ability["lists"] => depth > DEPTH ? [] : Object.entries(plain(schema).properties ?? {}).flatMap(([name, raw]) => {
+    const part = plain(raw), at = path ? `${path}.${name}` : name, type = typeOf(part);
+    return type === "object" ? found(part, at, depth + 1) : type !== "list" ? [] : [{ path: at, known: view.action.result_items?.list === at, gives: plain(part.items).properties ? handedOn(part.items, "item") : [] }];
+  });
+  return found(view.action.output_schema as Schema | undefined, "");
+}
+
 const reference = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 /** Whose object it is, wherever it is installed: the plugin's own identity, or the system provider's. */
 export const ownerOf = (view: Pick<ActionView, "provider">): string => view.provider.plugin_id ?? view.provider.provider_id;
@@ -144,7 +155,7 @@ export function unavailableReason(view: ActionView): string | undefined {
 export function abilityOf(view: ActionView): Ability {
   const reason = unavailableReason(view), job = view.action.background_job;
   return { action: reference(view), title: view.action.title, description: view.action.description, group: view.provider.title, owner: ownerOf(view), effect: view.action.effect,
-    subject_kinds: view.action.subject_kinds, fields: fieldsOf(view), gives: job ? [] : handedOn(view.action.output_schema as Schema | undefined),
+    subject_kinds: view.action.subject_kinds, fields: fieldsOf(view), gives: job ? [] : handedOn(view.action.output_schema as Schema | undefined), lists: listsOf(view),
     from: view.action.account ? "service" : view.provider.kind === "system" ? "platform" : "plugin", ...(view.action.account ? { service: view.action.account.service_id } : {}),
     available: reason === undefined, ...(reason === undefined ? {} : { reason }) };
 }

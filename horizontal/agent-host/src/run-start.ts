@@ -10,7 +10,7 @@ import { characterMatchesSelection, parseCharacterChoiceRef } from "@molis-ai/mo
 import { type AgentManifest, type AgentPromptText, type AgentRoleDeclaration, type AgentRoleExecution, SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFrozenRole, AgentFrozenSubagentRole, AgentMcpLibrary, AgentRunHandle, AgentRuntimeAdapter, AgentRoundSkill, AgentSessionView, AgentSkillOwner, AgentStartRequest, AgentSubagentWorkspace, AgentWorkingDirectory, AgentStartExecution, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
+import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js";
 import { randomUUID } from "node:crypto";
@@ -159,6 +159,7 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
       },
     } : {}),
     ...(source.check ? { check: async (ref: ExactActionReference, input: unknown) => { validateCharacter?.(); return source.check!(ref, input); } } : {}),
+    ...(source.skillHandles ? { skillHandles: true as const } : {}),
     ...(source.prepareReview ? { prepareReview: async (view: ActionView, input: unknown, automaticPolicy?: "reversible") => {
       validateCharacter?.(); const held = await source.prepareReview!(view, input, automaticPolicy);
       return { accountSelection: held.accountSelection, reviewedAccount: held.reviewedAccount,
@@ -513,17 +514,16 @@ function compactionMatches(
   if (!compaction) return actual === undefined;
   if (!actual || actual.prompt_id !== compaction.prompt.prompt_id || actual.hash !== compaction.prompt.hash
     || !Number.isSafeInteger(actual.above_tokens) || actual.above_tokens < 1) return false;
-  if (modelContext?.compact_at_percent === undefined) {
-    return actual.above_tokens === effectiveCompactionAboveTokens(compaction, modelContext);
-  }
+  if (!modelContext) return actual.above_tokens === effectiveCompactionAboveTokens(compaction, undefined);
   const window = modelContext.window_tokens;
-  const percentCap = Math.max(1, Math.floor(window * modelContext.compact_at_percent / 100));
+  const line = Math.max(1, declaredCompactionLine(compaction, modelContext));
   const halfWindow = Math.floor(window / 2);
   if (budget?.max_output_tokens !== undefined) {
-    return actual.above_tokens === Math.max(1, Math.min(percentCap, window - Math.min(budget.max_output_tokens, halfWindow)));
+    return actual.above_tokens === Math.max(1, Math.min(line, window - Math.min(budget.max_output_tokens, halfWindow)));
   }
-  const minAllowed = Math.max(1, Math.min(percentCap, window - halfWindow));
-  return actual.above_tokens >= minAllowed && actual.above_tokens <= percentCap;
+  // The reply's room depends on the model's own limits, which only the runtime's side knows: never more than half the window.
+  const minAllowed = Math.max(1, Math.min(line, window - halfWindow));
+  return actual.above_tokens >= minAllowed && actual.above_tokens <= line;
 }
 
 /**

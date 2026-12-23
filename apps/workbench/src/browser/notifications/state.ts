@@ -160,6 +160,8 @@ export function createNotifications({ host, session, display, panel, openWork, o
       dot(tool, lit); tucked ||= lit && !tool.checkVisibility();
     }
     dot(document.querySelector("[data-side-more]"), tucked);
+    // A conversation is behind the key that opens it; what is louder is told by 你 already.
+    dot(document.querySelector("[data-work-keys] [data-dialog-open]"), local.some(one => one.level === "silent" && one.work_id !== undefined));
     dot(document.querySelector(".mw-menu__item[data-plugin-id=settings]"), settings);
     dot(you, settings || news.some(one => one.level !== "silent" && !listed.has(arrival(one))));
     const waits = (one: Notice) => one.waits === true || one.level === "strong" && one.unseen, of = (which: readonly Notice[]) => new Set(which.flatMap(one => one.work_id ? [one.work_id] : []));

@@ -53,14 +53,15 @@ export const notificationActions = {
     });
     return {};
   }),
-  later: door.define({ capability_id: "notifications.later", ...write, title: "以后再说", description: "本人把一条通知，或一件等着的事，放到以后。`until` 为空就是现在拿回来。",
-    input_schema: object({ until: { type: ["string", "null"] }, notification_id: text, object_id: text, partition_id: { type: ["string", "null"] }, mark: { type: "string" }, asks: { type: "array", items: text } }, ["until"]),
-  }, async ({ home, placeOf }, { until, notification_id, object_id, partition_id = null, mark = "", asks = [] }, caller) => {
+  later: door.define({ capability_id: "notifications.later", ...write, title: "以后再说", description: "本人把一条通知，或一件等着的事，放到以后。`until` 为空就是现在拿回来。`asks` 是它在等的批准，`also` 是替它办事的任务：说过的通知一起放。",
+    input_schema: object({ until: { type: ["string", "null"] }, notification_id: text, object_id: text, partition_id: { type: ["string", "null"] }, mark: { type: "string" },
+      asks: { type: "array", items: text }, also: { type: "array", items: text } }, ["until"]),
+  }, async ({ home, placeOf }, { until, notification_id, object_id, partition_id = null, mark = "", asks = [], also = [] }, caller) => {
     if (until !== null && until !== NOTIFICATION_LATER_CHANGED && !(Date.parse(until) > Date.now())) throw new ActionError("actions.input_invalid", "Later must be in the future", { text_key: "workbench.notification.error-later-past" });
     await caller.beforeEffect();
     withPersonNotices(home, true, ({ all }) => {
       if (notification_id) { const kept = all.later(notification_id, until); if (kept) keepLater(home, partition_id, notification_id, until); }
-      else if (object_id && until !== null) keepLater(home, partition_id, all.putOff({ owner_id: PLATFORM, partition_id }, { object_id, mark, until }, asks.flatMap(id => placeOf(id) ?? [])), until);
+      else if (object_id && until !== null) keepLater(home, partition_id, all.putOff({ owner_id: PLATFORM }, { partition_id, object_id, mark, until }, [...also, ...asks.flatMap(id => placeOf(id) ?? [])]), until);
       else if (object_id) { const id = all.takeBack({ owner_id: PLATFORM, partition_id }, object_id); if (id) keepLater(home, partition_id, id, null); }
     });
     return {};

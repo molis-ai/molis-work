@@ -119,8 +119,8 @@ interface PlaceNews { readonly space: string; readonly newest: string; readonly 
 function tellByPlace(home: string, kind: OwnKind, prefix: string, places: ReadonlyMap<string, PlaceNews>, within: (space: string | null) => boolean = () => true): void {
   withPersonNotices(home, places.size > 0, notices => {
     const told = new Map([...places].map(([place, news]) => [`${prefix}:${place}:${news.newest}`, news])), { owner } = OWN_KINDS[kind];
-    for (const { notification_id, owner_id, key, partition_id } of notices.all.current()) {
-      if (owner_id === owner && key.startsWith(`${prefix}:`) && within(partition_id) && !told.has(key)) notices.settle({ notice_id: notification_id }, "over");
+    for (const { notification_id, key, partition_id } of notices.all.standing(owner, `${prefix}:`)) {
+      if (within(partition_id) && !told.has(key)) notices.settle({ notice_id: notification_id }, "over");
     }
     for (const [key, { space, notice }] of told) notices.raise(kind, space, notice, key);
   });

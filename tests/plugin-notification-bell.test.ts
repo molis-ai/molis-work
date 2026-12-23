@@ -41,7 +41,7 @@ test("the objects that want a look are given to the card stack, open over the in
     getBoundingClientRect() { return { left: 0, right: 10, width: 600 }; }
   }
   const pop = new Part(), you = new Part(), document = Object.assign(new EventTarget(), { hidden: false, createElement: () => new Part() });
-  const island = Object.assign(new Part(), { querySelector: (selector: string) => selector === "[data-assistant-attention]" ? pop : null });
+  const island = Object.assign(new Part(), { querySelector: (selector: string) => selector === "[data-assistant-look]" ? pop : null });
   const lifetime = new AbortController(), t = { text: pageText("en") };
   let disconnected = 0, destroyed = 0, reads = 0, changes = 0;
   const { createAttentionObjects } = assistantModule("attention-objects", { document, t, innerWidth: 1024, AbortController, MutationObserver: class { observe() {} disconnect() { disconnected++; } } });

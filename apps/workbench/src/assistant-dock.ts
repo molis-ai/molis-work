@@ -188,7 +188,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
       <div class="assistant-context-strip" data-assistant-context-strip role="group" hidden></div>
       ${renderDiscussionCarried()}
       <div class="assistant-next-row" data-assistant-next-row hidden></div>
-      <div class="assistant-popover assistant-notices" data-assistant-attention role="group" aria-label="${uiText("workbench.assistant-notice.to-look-at")}" hidden></div>
+      <div class="assistant-popover assistant-notices" data-assistant-look role="group" aria-label="${uiText("workbench.assistant-notice.to-look-at")}" hidden></div>
       <div class="assistant-composer" data-assistant-composer data-composer-tools-in-add data-composer-next="${escapeHtml(add)}">
         ${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true, "conversations"), placeholder: uiText.text("workbench.assistant-island.say") })}
       </div>

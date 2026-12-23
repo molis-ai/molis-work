@@ -77,6 +77,7 @@ export const NOTIFICATION_LATER_CHANGED = "changed";
 
 /** Something waiting for the person that they put off from where it waits. It stays put off while `mark`, which says how it stands, is the same. */
 export interface NotificationPutOff {
+  readonly partition_id: string | null;
   readonly object_id: string;
   readonly mark: string;
   readonly until: NotificationLater;
@@ -99,7 +100,7 @@ export type NotificationTarget =
   | { readonly notification_id: string }
   | { readonly work_id: string; readonly channels?: readonly string[] }
   | { readonly owner_id: string; readonly partition_id?: string | null; readonly object_id: string }
-  | { readonly owner_id: string; readonly partition_id?: string | null; readonly key_prefix: string; readonly keep_prefix?: string };
+  | { readonly owner_id: string; readonly partition_id?: string | null; readonly channel_id?: string; readonly key_prefix: string; readonly keep_prefix?: string };
 
 /** A notification as the person's own page shows it. `off` is shown nowhere, `silent` only marks the place it opens. */
 export interface PersonNotification extends NotificationKindRef {

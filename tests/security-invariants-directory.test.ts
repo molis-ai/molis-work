@@ -146,7 +146,8 @@ const notices = (home: string) => {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notifications'").get()) return [];
-    return db.prepare("SELECT content_json FROM notifications WHERE channel_id = 'directory-read'").all().map(row => JSON.parse(String(row.content_json)) as { text: OwnedTextRef });
+    return db.prepare("SELECT content_json, arrived_at FROM notifications WHERE channel_id = 'directory-read'").all()
+      .map(row => ({ ...JSON.parse(String(row.content_json)) as { text: OwnedTextRef }, arrived_at: String(row.arrived_at) }));
   } finally { db.close(); }
 };
 
@@ -285,7 +286,7 @@ test("S-83 RAC-663 a background caller reads with the grant; every read is recor
   assert.deepEqual(listed!.reads.map(read => [read.origin, read.outcome]), [["person", "denied"], ["mcp", "text"], ["person", "text"]]);
   assert.equal(listed!.reads[1]!.caller, "mcp-client");
   const told = notices(f.home);
-  assert.equal(told.length, 3, "one notice for each kind of read: who began it and how it ended");
+  assert.equal(told.length, 3, "one for each kind of read of the day: who began it and how it ended");
   // PG049-N01: the saved template reflects the real result; values remain separate for current-language rendering.
   assert.deepEqual(told.map(notice => "key" in notice.text && notice.text.key).sort(), [
     "workbench.assistant-directory.denied-person", "workbench.assistant-directory.read-mcp", "workbench.assistant-directory.read-person",
@@ -297,9 +298,9 @@ test("S-83 RAC-663 a background caller reads with the grant; every read is recor
   assert.doesNotMatch(JSON.stringify([listed, told]), /inside\.md|secret/, "no file names or content in the record or the notice");
 });
 
-// RAC-666: a kept job is one call for its whole life; its reads are told once a day, however many (125-3a). Its call to the installation's own
+// RAC-666: a kept job is one call for its whole life; its reads are told again in each hour. Its call to the installation's own
 // plugin-audience action (what a scheduled wake-up is) reads as the installation's own background work.
-test("S-83 RAC-666 a kept background job reads with the grant, and the person is told of it once a day", async t => {
+test("S-83 RAC-666 a kept background job reads with the grant, and the person is told again in each hour it reads", async t => {
   const job = inPartition(jobProbe("directoryjob", "project")), own = { ...job.note, capability_id: "directoryjob.read-own" };
   let request: PluginDirectoryReadRequest = { grant_id: "missing" };
   job.permissions.push("directory:read");
@@ -317,14 +318,15 @@ test("S-83 RAC-666 a kept background job reads with the grant, and the person is
   mkdirSync(vaultOf(f.home)); writeFileSync(join(vaultOf(f.home), "inside.md"), "inside");
   const grant = await (await f.request(`/projects/${project.project_id}/api/host/directory-grants`, { method: "POST", body: { plugin_id: job.id } })).json();
   request = { grant_id: grant.grant_id, path: ["inside.md"], kind: "text" };
-  const outcomes: string[] = [], days = new Set<string>();
+  const outcomes: string[] = [], arrivals: string[][] = [];
   job.behavior.work = async context => {
     const read = async () => { outcomes.push((await context.services!.directory!.read(request)).outcome); };
-    t.mock.timers.enable({ apis: ["Date"], now: Date.now() }); days.add(new Date().toDateString());
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const look = () => { arrivals.push(notices(f.home).map(notice => notice.arrived_at)); };
     try {
-      await read(); await read();
+      await read(); look(); await read(); look();
       outcomes.push((JSON.parse(await context.services!.actions!.invoke(own, { id: "own" }) as string) as PluginDirectoryReadResult).outcome);
-      t.mock.timers.tick(61 * 60_000); days.add(new Date().toDateString()); await read();
+      t.mock.timers.tick(61 * 60_000); await read(); look();
     } finally { t.mock.timers.reset(); }
   };
   assert.equal(await f.host.actionClient(project.reference).invoke(person(job.permissions, project.project_id), job.keep, { id: "scan" }), "kept");
@@ -333,7 +335,8 @@ test("S-83 RAC-666 a kept background job reads with the grant, and the person is
   const [listed] = await directoryForHome(f.home).list();
   assert.deepEqual(listed!.reads.map(read => read.origin), ["background", "background", "background", "background"], "every read of the job is recorded");
   const told = notices(f.home);
-  assert.equal(told.length, days.size, "four reads of one day are told once");
+  assert.deepEqual(arrivals[1], arrivals[0], "the job's first hour once");
+  assert.equal(new Set(arrivals.map(times => times.at(-1))).size, 2, "and again an hour later");
   assert.ok(told.every(({ text }) => "key" in text && text.key === "workbench.assistant-directory.read-background"));
 });
 

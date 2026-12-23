@@ -126,6 +126,8 @@ export interface WorkTasks {
   unplaced(): string;
   decisions(subject: ActionSubject): { html: string; hasChanges: boolean };
   subjects(subject: ActionSubject): { provider_id: string; subject: ActionSubject }[];
+  /** The ids of the tasks behind it that ask the person for something. */
+  asking(subject: ActionSubject): string[];
   waiting(): { key: string; provider: string; title: string; event: WorkLineEvent }[];
   loose(): BackgroundTaskRow[];
   unreadable(): ReadonlySet<string>;
@@ -289,6 +291,7 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
     unreadable: () => unread,
     questions: of => ("subject" in of ? [of] : orderedTasks(serving(of)).filter(taskAsks))
       .flatMap(task => task.decisions.map(decision => ({ task: task.id, id: decision.id, ask: decision.ask, answers: decision.answers.map(answer => answer.role), hasChanges: decisionHasChanges(decision), busy: answers.busy(task, decision.id) }))),
+    asking: subject => serving(subject).filter(taskAsks).map(task => task.subject.id),
     subjects: subject => serving(subject).map(task => ({ provider_id: task.source.provider_id, subject: task.subject })),
     place(subject) { const now = st[0].find(task => keyOf(task.subject) === keyOf(subject)); if (now) open(now.id, true); else { wanted = keyOf(subject); again(); } },
     open: id => open(id),

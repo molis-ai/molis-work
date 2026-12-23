@@ -10,7 +10,7 @@ import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin
 import { DIRECTORY_NOTICE_KEYS } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pageByKey, pageCaller } from "@molis-ai/molis-work-plugin-sdk";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, localDate, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
@@ -22,16 +22,17 @@ import { hasHomePermissionStore, homePermissionServiceFor } from "./permission-h
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 
 /**
- * Tells the person a plugin read a directory they granted (PG-049, user 2026-10-25): once a day for each plugin, folder, whoever started it
- * and outcome. It belongs to no work; Settings › 本机目录 keeps the full record.
+ * Tells the person a plugin read a directory they granted (PG-049, user 2026-10-25): each call that read, whoever started it
+ * (a kept background job once for each hour it reads in). The reads of a day through one grant are one notification, news again with each of
+ * them and saying when the last one was. It belongs to no work; Settings › 本机目录 keeps the full record.
  */
-export function tellDirectoryRead(home: string, read: { plugin_name: string; folder: string; origin: DirectoryReadOrigin; outcome: PluginDirectoryReadResult["outcome"] }): void {
+export function tellDirectoryRead(home: string, read: { grant_id: string; plugin_name: string; folder: string; at: string; origin: DirectoryReadOrigin; outcome: PluginDirectoryReadResult["outcome"] }): void {
   withPersonNotices(home, true, notices => {
     const outcome = read.outcome === "denied" ? "denied"
       : ["directory", "text", "bytes"].includes(read.outcome) ? "read" : "incomplete";
-    const now = new Date(), day = [now.getFullYear(), now.getMonth() + 1, now.getDate()];
-    notices.raise("directory-read", null, { text: assistantWords(DIRECTORY_NOTICE_KEYS[outcome][read.origin], { plugin: read.plugin_name, folder: read.folder }), settings_path: "/settings/authorizations" },
-      `directory-read:${JSON.stringify([read.plugin_name, read.folder, read.origin, outcome, ...day])}`);
+    notices.raise("directory-read", null, { text: assistantWords(DIRECTORY_NOTICE_KEYS[outcome][read.origin], { plugin: read.plugin_name, folder: read.folder }),
+      detail: { owner: "workbench", key: "workbench.notification.last-read", args: textArgs({ at: dateArg(read.at, "time") }) }, settings_path: "/settings/authorizations" },
+    `directory-read:${JSON.stringify([read.grant_id, read.origin, outcome, localDate(new Date(read.at))])}`);
   });
 }
 
@@ -322,7 +323,7 @@ async function readPluginDirectoryWithGrant(
   const shown = state.told.get(invocation) ?? new Set<string>();
   const notice = "job" in invocation ? `${grant.grant_id}:${Math.floor(now / JOB_NOTICE_WINDOW_MS)}` : grant.grant_id;
   if (!shown.has(notice)) {
-    tellDirectoryRead(state.home, { plugin_name: grant.plugin_name, folder: basename(grant.root) || grant.root, origin, outcome: result.outcome });
+    tellDirectoryRead(state.home, { grant_id: grant.grant_id, plugin_name: grant.plugin_name, folder: basename(grant.root) || grant.root, at, origin, outcome: result.outcome });
     shown.add(notice); state.told.set(invocation, shown);
   }
   check();

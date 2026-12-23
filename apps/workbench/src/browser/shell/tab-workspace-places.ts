@@ -24,7 +24,7 @@ const sideButton = (event: MouseEvent) => event.button === 3 || event.button ===
 const openLayer = () =>
   [
     ...document.querySelectorAll<HTMLDetailsElement>(
-      "dialog[open], :popover-open:not(.mw-transfer-stage), details[open][data-layer-open], [data-bar-panel]:not([hidden]), #mw-account-menu:not([hidden]), [data-work-lists]:not([hidden]), [data-work-pop]:not([hidden]), [data-work-task-float]:not(:empty), [data-compose-menu]:not([hidden]), [data-assistant-attention]:not([hidden]), [data-notifications]:not([hidden]), [data-assistant-works]:not([hidden]), [data-assistant-panel]:not([hidden]), [data-cover-layer]:not([hidden]), form[aria-busy=true]",
+      "dialog[open], :popover-open:not(.mw-transfer-stage), details[open][data-layer-open], [data-bar-panel]:not([hidden]), #mw-account-menu:not([hidden]), [data-work-lists]:not([hidden]), [data-work-pop]:not([hidden]), [data-work-task-float]:not(:empty), [data-compose-menu]:not([hidden]), [data-assistant-look]:not([hidden]), [data-notifications]:not([hidden]), [data-assistant-works]:not([hidden]), [data-assistant-panel]:not([hidden]), [data-cover-layer]:not([hidden]), form[aria-busy=true]",
     ),
   ].some(
     (node) =>

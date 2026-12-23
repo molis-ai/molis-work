@@ -54,9 +54,9 @@ export class PersonNotices {
     return this.all.close("notice_id" in target ? { notification_id: target.notice_id } : { work_id: target.work_id, ...(target.kinds ? { channels: target.kinds } : {}) }, state);
   }
 
-  /** What was said under keys that start so is over, in every space; those that start with `keep` still stand. */
+  /** What was said of this kind under keys that start so is over, in every space; those that start with `keep` still stand. */
   over(kind: OwnKind, keyPrefix: string, keep?: string): number {
-    return this.all.close({ owner_id: OWN_KINDS[kind].owner, key_prefix: keyPrefix, ...(keep === undefined ? {} : { keep_prefix: keep }) }, "over");
+    return this.all.close({ owner_id: OWN_KINDS[kind].owner, channel_id: kind, key_prefix: keyPrefix, ...(keep === undefined ? {} : { keep_prefix: keep }) }, "over");
   }
 }
 

@@ -57,6 +57,7 @@ const WL_SHEET_0 = /* @__PURE__ */ (() => `
 :is(.work-expand, .work-stack-more, .work-stack-open, .work-later):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .work-expand-dot{position:absolute;top:5px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--paper)}
 .work-expand-dot[hidden]{display:none}
+.work-expand[data-dot][aria-expanded=false]::after{content:"";position:absolute;top:5px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--paper)}
 .work-stack-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 10px 12px;border-radius:12px;cursor:pointer}
 .work-stack-card:hover{background:var(--nav-hover)}
 .work-stack-head,.work-stack-body{display:flex;align-items:center;gap:6px;min-width:0}

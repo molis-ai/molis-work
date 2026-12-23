@@ -211,6 +211,16 @@ test("a plugin handing a result back links it to the work as a result; a reply w
     assert.ok(told().includes("workbench.assistant-notice.result"));
     f.service.notices.notice(f.store.get("web-user", sent.work.work_id), "running");
     assert.deepEqual(told(), ["workbench.assistant-notice.result"]);
+    // One round may ask twice: the second question is told as the first was, and an approval in the queue is not the conversation's to end.
+    const now = f.store.get("web-user", sent.work.work_id), asks = () => toldNow(f.store.notices).filter(notice => notice.channel_id === "confirm").length;
+    f.store.notices.raise("confirm", "project", { work_id: now.work_id, place: "session", text: { literal: "Approve" } }, "review:session:r1");
+    for (const wanted of [2, 2]) {
+      f.service.notices.notice(now, "waiting-input");
+      assert.equal(asks(), wanted);
+      await new Promise(resolve => setTimeout(resolve, 2));
+      f.service.notices.notice(now, "running");
+      assert.equal(asks(), 1);
+    }
   } finally { await f.close(); }
 });
 

@@ -12,20 +12,23 @@ import { type NewNotice, withPersonNotices } from "./person-notices.js";
  * many approvals its round asks for, and one for an operation that no round asked for. It is over when nothing there waits any more.
  * Whether it still waits is the queue's answer alone, asked again each time the list is read.
  */
-export function tellReviews(home: string, reviews: AgentReviewQueue): () => void {
+export function tellReviews(home: string, reviews: AgentReviewQueue, parentOf: (session: string) => string | undefined = () => undefined): () => void {
   return reviews.observeWaiting((request, waiting) => {
     try {
       const key = `review:${waitingPlace(request)}:`;
-      withPersonNotices(home, waiting, notices => waiting ? notices.raise("confirm", request.project_id, reviewNotice(home, request), `${key}${request.review_id}`) : notices.over("confirm", key));
+      withPersonNotices(home, waiting, notices => waiting ? notices.raise("confirm", request.project_id, reviewNotice(home, request, parentOf), `${key}${request.review_id}`) : notices.over("confirm", key));
       // After a restart the same one waits again under the notice it already has: the page only has to look again.
       attentionChanged(request.project_id);
     } catch (error) { hostLog.warn("notifications", "review_not_told", error, { review_id: request.review_id }); }
   });
 }
 
-function reviewNotice(home: string, request: AgentReviewRequest): NewNotice {
+/** `parentOf`: the session a sub-task works for. The person knows the conversation they started, and answers there. */
+function reviewNotice(home: string, request: AgentReviewRequest, parentOf: (session: string) => string | undefined): NewNotice {
   const place = waitingPlace(request), { document, plugin_id, project_id } = request;
-  const work = request.run && workOf(home, request.run.session_id);
+  let session = request.run?.session_id;
+  for (let parent = session; parent !== undefined; parent = parentOf(parent)) session = parent;
+  const work = session === undefined ? undefined : workOf(home, session);
   if (work) return { work_id: work.work_id, place, text: { owner: "workbench", key: "workbench.assistant-notice.waiting-review", args: [{ name: "title", kind: "text", text: work.title }] } };
   return { place, by: plugin_id, open: { surface: plugin_id, project_id },
     text: "title_text" in document ? document.title_text : { owner: "workbench", key: "workbench.notification.step-waits" } };

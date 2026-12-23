@@ -95,6 +95,6 @@ test("125-3a: a level is picked by keyboard and goes back when it was not kept; 
     await page.wait(`${later} === 'second'`);
     await page.click("[data-work-later-back]");
     await page.wait(`${later} === ''`);
-    assert.equal(await page.evaluate("molisWorkRequest(document.body.dataset.routePrefix + '/api/attention?surface=').then(({ notifications }) => notifications.put_off.map(one => one.object_id).join())"), "first", "the Host let go of it too; the one that changed waits for its time there");
+    assert.equal(await page.evaluate("molisWorkRequest(document.body.dataset.routePrefix + '/api/attention?surface=').then(({ notifications }) => notifications.put_off.length)"), 0, "the Host let go of both: the one that changed, and the one taken back");
   });
 });

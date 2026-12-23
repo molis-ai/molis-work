@@ -115,6 +115,12 @@ export class Notifications<Content extends object> {
     return this.db.prepare("SELECT 1 FROM notifications WHERE owner_id = ? AND partition_id = ? AND key = ?").get(ownerId, partitionId ?? NOWHERE, key) !== undefined;
   }
 
+  /** What an owner said under keys that start so and has not taken back, however long ago and wherever the person put it. */
+  standing(ownerId: string, keyPrefix: string): { notification_id: string; key: string; partition_id: string | null }[] {
+    return this.db.prepare("SELECT notification_id, key, partition_id FROM notifications WHERE owner_id = ? AND substr(key, 1, length(?)) = ? AND channel_id <> ? AND state IN ('new', 'seen')")
+      .all(ownerId, keyPrefix, keyPrefix, PUT_OFF).map(row => ({ notification_id: String(row.notification_id), key: String(row.key), partition_id: spaceOf(row) }));
+  }
+
   /** What counts now, newest first, at every level: news the person has not seen, and what waits for them until it is over. */
   current(): NotificationRecord<Content>[] {
     return this.#records(this.db.prepare(`SELECT * FROM notifications WHERE ${LISTED} AND ${CURRENT} ORDER BY arrived_at DESC, rowid DESC`).all(this.#ago(NOTIFICATION_FRESH_MS)));
@@ -154,8 +160,8 @@ export class Notifications<Content extends object> {
    * that shows what waits compares it, so that something new about it comes back before its time. `also`: the other ids its owner may have
    * said it under. Answers the id its time is kept under.
    */
-  putOff(of: { readonly owner_id: string; readonly partition_id: string | null }, { object_id, mark, until }: NotificationPutOff, also: readonly string[] = []): string {
-    const partition = of.partition_id ?? NOWHERE, content = JSON.stringify({ mark, also } satisfies PutOffContent);
+  putOff(of: { readonly owner_id: string }, { partition_id, object_id, mark, until }: NotificationPutOff, also: readonly string[] = []): string {
+    const partition = partition_id ?? NOWHERE, content = JSON.stringify({ mark, also } satisfies PutOffContent);
     this.db.prepare(`UPDATE notifications SET later_until = ? WHERE owner_id = ? AND partition_id = ? AND ${OBJECTS} AND channel_id <> ? AND state IN ('new', 'seen')`)
       .run(until, of.owner_id, partition, JSON.stringify([object_id, ...also]), PUT_OFF);
     const row = this.db.prepare(`INSERT INTO notifications (notification_id, owner_id, partition_id, channel_id, key, level, waits, object_id, state, content_json, words, arrived_at, later_until)
@@ -178,21 +184,21 @@ export class Notifications<Content extends object> {
 
   /** What is put off where it waits. */
   putOffs(): NotificationPutOff[] {
-    return this.db.prepare("SELECT object_id, content_json, later_until FROM notifications WHERE channel_id = ? AND state = 'new' AND content_json IS NOT NULL").all(PUT_OFF)
-      .map(row => ({ object_id: String(row.object_id), mark: (JSON.parse(String(row.content_json)) as PutOffContent).mark, until: String(row.later_until) }));
+    return this.db.prepare("SELECT partition_id, object_id, content_json, later_until FROM notifications WHERE channel_id = ? AND state = 'new' AND content_json IS NOT NULL").all(PUT_OFF)
+      .map(row => ({ partition_id: spaceOf(row), object_id: String(row.object_id), mark: (JSON.parse(String(row.content_json)) as PutOffContent).mark, until: String(row.later_until) }));
   }
 
-  /** Its time has come: it is news again. `quietly` when nothing ran at that time, so there is no banner. Answers whether there was anything to bring back. */
-  comeBack(notificationId: string, quietly = false): boolean {
-    const row = this.db.prepare("SELECT owner_id, partition_id, object_id, channel_id, content_json FROM notifications WHERE notification_id = ? AND later_until IS NOT NULL").get(notificationId);
-    if (!row) return false;
+  /**
+   * What was put off to a time that has come is news again, whoever asks and however often. When that time is longer ago than a banner
+   * waits, nothing ran then, and it comes back without one. Answers whether there was anything to bring back.
+   */
+  comeBackDue(): boolean {
     const now = this.#now().toISOString();
-    const back = "UPDATE notifications SET later_until = NULL, state = 'new', arrived_at = ?, banner_at = ? WHERE later_until IS NOT NULL AND state IN ('new', 'seen')";
-    if (row.channel_id !== PUT_OFF) return this.#write(`${back} AND notification_id = ?`, now, quietly ? now : null, notificationId);
-    this.db.prepare("DELETE FROM notifications WHERE notification_id = ?").run(notificationId);
-    this.db.prepare(`${back} AND owner_id = ? AND partition_id = ? AND ${OBJECTS}`).run(now, quietly ? now : null, row.owner_id, row.partition_id, putOffIds(row));
-    this.options.changed?.();
-    return true;
+    const waiting = this.db.prepare("DELETE FROM notifications WHERE channel_id = ? AND later_until <= ?").run(PUT_OFF, now).changes > 0;
+    const told = this.db.prepare(`UPDATE notifications SET state = 'new', arrived_at = ?, banner_at = CASE WHEN later_until < ? THEN ? END, later_until = NULL
+      WHERE later_until <= ? AND state IN ('new', 'seen')`).run(now, this.#ago(BANNER_MS), now, now).changes > 0;
+    if (waiting || told) this.options.changed?.();
+    return waiting || told;
   }
 
   /** Which of these this window may show a banner for. Each is given out once, to whichever window asks first. */
@@ -265,7 +271,7 @@ export class Notifications<Content extends object> {
       const arrived = row.level as NotificationLevel, level = lower(arrived, chosen.get(kindId(kind)) ?? arrived), arrivedAt = String(row.arrived_at);
       const install = text("install_id"), work = text("work_id"), object = text("object_id");
       return {
-        notification_id: String(row.notification_id), ...kind, partition_id: row.partition_id === NOWHERE ? null : String(row.partition_id),
+        notification_id: String(row.notification_id), ...kind, partition_id: spaceOf(row),
         key: String(row.key), content: JSON.parse(String(row.content_json)) as Content, state: row.state as NotificationState, arrived_at: arrivedAt,
         level, banner_due: level === "strong" && row.state === "new" && row.banner_at === null && arrivedAt >= justNow, ...(row.waits ? { waits: true } : {}),
         ...(install === undefined ? {} : { install_id: install }), ...(work === undefined ? {} : { work_id: work }), ...(object === undefined ? {} : { object_id: object }),
@@ -273,6 +279,8 @@ export class Notifications<Content extends object> {
     });
   }
 }
+
+const spaceOf = ({ partition_id }: Row): string | null => partition_id === NOWHERE ? null : String(partition_id);
 
 /** Everything a row of what was put off stands for, as the list `OBJECTS` takes. */
 const putOffIds = ({ object_id, content_json }: Row): string => JSON.stringify([object_id, ...content_json === null ? [] : (JSON.parse(String(content_json)) as PutOffContent).also]);
@@ -295,7 +303,7 @@ function condition(target: NotificationTarget): [where: string, values: string[]
   }
   const space = target.partition_id === undefined ? "" : " AND partition_id = ?", owner = [target.owner_id, ...(target.partition_id === undefined ? [] : [target.partition_id ?? NOWHERE])];
   if ("object_id" in target) return [`owner_id = ?${space} AND object_id = ?`, [...owner, target.object_id]];
-  const keep = target.keep_prefix;
-  return [`owner_id = ?${space} AND substr(key, 1, length(?)) = ?${keep === undefined ? "" : " AND substr(key, 1, length(?)) <> ?"}`,
-    [...owner, target.key_prefix, target.key_prefix, ...(keep === undefined ? [] : [keep, keep])]];
+  const keep = target.keep_prefix, channel = target.channel_id;
+  return [`owner_id = ?${space}${channel === undefined ? "" : " AND channel_id = ?"} AND substr(key, 1, length(?)) = ?${keep === undefined ? "" : " AND substr(key, 1, length(?)) <> ?"}`,
+    [...owner, ...(channel === undefined ? [] : [channel]), target.key_prefix, target.key_prefix, ...(keep === undefined ? [] : [keep, keep])]];
 }

@@ -10,6 +10,7 @@ import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_HOME_TABLES, AssistantStore } from "../apps/local-host/dist/assistant/assistant-store.js";
 import { personNotifications } from "../apps/local-host/dist/notifications/list.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { tellDirectoryRead } from "../apps/local-host/dist/plugin-directory-service.js";
 import { tellDiscussions } from "../apps/local-host/dist/notifications/platform-notices.js";
 import { tellReviews } from "../apps/local-host/dist/notifications/reviews.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -35,7 +36,7 @@ function setup(t: TestContext) {
   tellReviews(home, queue);
   t.after(() => { queue.close(); rmSync(home, { recursive: true, force: true }); });
   const ask = (request: AgentReviewRequest) => queue.request(request);
-  const listed = () => shown(home, queue);
+  const listed = (from = queue) => shown(home, from);
   return { home, queue, ask, listed };
 }
 
@@ -87,6 +88,31 @@ test("an approval of the Assistant's opens its conversation, under the conversat
   assert.deepEqual([notice?.work_id, notice?.text], [work.work_id, { owner: "workbench", key: "workbench.assistant-notice.waiting-review", args: [{ name: "title", kind: "text", text: "整理周报" }] }]);
 });
 
+test("what a sub-task waits for opens the conversation the person started, however deep it is", t => {
+  const { home, listed } = setup(t), db = openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES);
+  t.after(() => db.close());
+  const store = new AssistantStore(db), work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "整理周报", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: "session-1" });
+  const parents: Record<string, string> = { grandchild: "child", child: "session-1" }, queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  t.after(() => queue.close());
+  tellReviews(home, queue, session => parents[session]);
+  queue.request(asked("r1", { run: { runtime_id: "prologue", session_id: "grandchild", run_id: "run-1" } }));
+  assert.deepEqual(listed(queue).map(one => [one.work_id, one.open, one.asks]), [[work.work_id, undefined, ["r1"]]]);
+});
+
+test("the reads of a day through one grant are one notification, news again with each; another folder of the same name is another", t => {
+  const { home, listed } = setup(t), read = { grant_id: "a", plugin_name: "Notes", folder: "docs", at: "2026-12-23T10:00:00.000Z", origin: "background", outcome: "text" } as const;
+  tellDirectoryRead(home, read);
+  const [first] = listed();
+  withPersonNotices(home, false, notices => notices.settle({ notice_id: first!.notification_id }, "seen"));
+  assert.deepEqual(listed(), []);
+  tellDirectoryRead(home, { ...read, at: "2026-12-23T10:05:00.000Z" });
+  assert.deepEqual(listed().map(one => [one.notification_id, one.unseen]), [[first!.notification_id, true]], "each read is told");
+  tellDirectoryRead(home, { ...read, grant_id: "b" });
+  tellDirectoryRead(home, { ...read, outcome: "denied" });
+  assert.equal(listed().length, 3);
+});
+
 test("after a restart what waited is shown again only once the queue says it still waits, with what the person did about it kept", t => {
   const { home, queue, ask, listed } = setup(t);
   ask(asked("r1"));
@@ -113,6 +139,8 @@ test("others' words in a discussion are told once each, one notice for a discuss
   tellDiscussions(home, [said("m2", "好")]);
   const [only, ...rest] = listed();
   assert.deepEqual([rest.length, only?.detail, before.includes(only!.notification_id)], [0, { literal: "好" }, false], "the same words in another message are news; the topic was read");
+  withPersonNotices(home, false, ({ all }) => all.later(only!.notification_id, new Date(Date.now() - 1).toISOString()));
   tellDiscussions(home, []);
-  assert.deepEqual(listed(), []);
+  withPersonNotices(home, false, ({ all }) => all.comeBackDue());
+  assert.deepEqual(listed(), [], "read meanwhile, it does not come back from where it was put off");
 });

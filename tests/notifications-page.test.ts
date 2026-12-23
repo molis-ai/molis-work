@@ -163,11 +163,12 @@ test("以后再说 offers this evening only while there is one, and says when ea
 
 test("what is put off stays away while it stands the same, comes back when it does not, and when that could not be kept", async () => {
   const { createPutOffs } = pageProgram("notifications/put-offs", { performance, document: { body: { dataset: { projectId: "p" } }, querySelector: () => null } });
-  const one = { subject: { kind: "task", id: "a" }, title: "改样式", mark: "asks 1", asks: ["r1"] }, sent: unknown[] = [];
+  const one = { subject: { kind: "task", id: "a" }, title: "改样式", mark: "asks 1", asks: ["r1"], also: ["w1"] }, sent: unknown[] = [];
   let fail = false;
   const request = async (_path: string, { body }: { body: unknown }) => { sent.push(structuredClone(body)); if (fail) throw new Error("lost"); return {}; };
-  const offs = createPutOffs(request, () => [one], () => {}, () => {});
-  const read = (started = performance.now()) => offs.take({ items: [], put_off: [{ object_id: "a", mark: "asks 1", until: "changed" }] }, started);
+  let now = one;
+  const offs = createPutOffs(request, () => [now], () => {}, () => {});
+  const read = (started = performance.now()) => offs.take({ items: [], put_off: [{ partition_id: "p", object_id: "a", mark: "asks 1", until: "changed" }, { partition_id: "other", object_id: "b", mark: "", until: "changed" }] }, started);
   assert.equal(read(), true);
   assert.equal(offs.has(one), true);
   assert.equal(offs.has({ ...one, mark: "asks 2" }), false, "there is something new about it");
@@ -178,9 +179,15 @@ test("what is put off stays away while it stands the same, comes back when it do
   await settled();
   assert.equal(offs.has(one), true, "away again: the Host did not take it back");
   fail = false; offs.back("a"); await settled();
-  assert.deepEqual(sent.at(-1), { until: null, object_id: "a", partition_id: "p", mark: "asks 1", asks: ["r1"] });
+  assert.deepEqual(sent.at(-1), { until: null, object_id: "a", partition_id: "p" });
   assert.equal(read(0), false, "an answer asked for before that says nothing new");
   assert.equal(offs.has(one), false);
+
+  assert.equal(read(), true);
+  sent.length = 0; offs.release();
+  assert.deepEqual(sent, [], "it stands as it did");
+  now = { ...one, mark: "asks 2" }; offs.release(); offs.release(); await settled();
+  assert.deepEqual(sent, [{ until: null, object_id: "a", partition_id: "p" }], "what was told about it comes back with it, asked once");
 });
 
 test("a banner shows only what this window was given, one at a time, and passes over what the person has seen meanwhile", async t => {

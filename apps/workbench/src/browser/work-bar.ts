@@ -198,9 +198,9 @@ function bindEventSystemPages(line: HTMLElement, cards: ReturnType<typeof instal
 }
 
 /** What waits, with how it stands now in short: what is asked, and since when. */
-const waitingAs = (subject: ActionSubject, title: string, asks: readonly string[], ...stands: string[]): Waiting => ({ subject, title, asks, mark: JSON.stringify([...stands, ...asks]) });
-const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingAs(event.subject, event.title, tasks.questions(event.subject).map(one => one.id), event.line_state ?? "", event.occurred_at);
-const taskWaiting = (task: BackgroundTaskRow) => waitingAs(task.subject, task.title, task.decisions.map(one => one.id), task.state, task.updated_at ?? "");
+const waitingAs = (subject: ActionSubject, title: string, asks: readonly string[], also: readonly string[], ...stands: string[]): Waiting => ({ subject, title, asks, also, mark: JSON.stringify([...stands, ...asks]) });
+const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingAs(event.subject, event.title, tasks.questions(event.subject).map(one => one.id), tasks.asking(event.subject), event.line_state ?? "", event.occurred_at);
+const taskWaiting = (task: BackgroundTaskRow) => waitingAs(task.subject, task.title, task.decisions.map(one => one.id), [], task.state, task.updated_at ?? "");
 
 function buildStackItems(
   dialog: HTMLElement, line: HTMLElement, focused: string, waiting: readonly WorkLineEvent[], loose: readonly BackgroundTaskRow[],
@@ -434,6 +434,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
       if (putOffChanged || tasksChanged || resumed || enteredChecking) list.draw();
       cardStack.paint();
     }
+    if (read && table && !tasks.unreadable().size) putOffs.release();
     cards.paint(); acceptance.refresh();
   });
   document.addEventListener("molis-work:attention-unreachable", event => {

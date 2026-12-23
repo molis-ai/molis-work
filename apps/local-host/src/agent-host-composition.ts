@@ -179,7 +179,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   };
   agentHost.reviews.observe(reviewChanged);
   agentHost.reviews.observeSettlement(reviewChanged);
-  if (options.homeDirectory) tellReviews(options.homeDirectory, agentHost.reviews);
+  if (options.homeDirectory) tellReviews(options.homeDirectory, agentHost.reviews, session => prologue?.subagents?.parentSession?.(session));
 
   let prologue: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   let initialization: ReturnType<typeof createPrologueNodeAdapter> | undefined;

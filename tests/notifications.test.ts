@@ -112,10 +112,16 @@ test("put off, it is in no list until its time or until there are other words, a
   assert.equal(all.post(occurrence()).outcome, "same", "said again in the same words, it stays put off");
   assert.deepEqual(texts(), []);
   clock.at += HOUR;
-  assert.equal(all.comeBack(notification_id), true);
+  assert.equal(all.comeBackDue(), true);
   assert.deepEqual(all.current().map(row => [row.state, row.arrived_at]), [["new", new Date(clock.at).toISOString()]]);
-  assert.equal(all.comeBack(notification_id), false, "once");
+  assert.equal(all.comeBackDue(), false, "once");
+  all.later(notification_id, new Date(clock.at + HOUR).toISOString()); all.later(notification_id, new Date(clock.at + 2 * HOUR).toISOString());
+  clock.at += HOUR;
+  assert.deepEqual([all.comeBackDue(), texts()], [false, []], "put off again, it waits for the new time, whoever looks at the old one");
+  clock.at += HOUR;
+  assert.deepEqual([all.comeBackDue(), texts()], [true, ["No reply yet"]]);
   all.later(notification_id, "changed");
+  assert.equal(all.comeBackDue(), false, "it has no time");
   all.post(occurrence({ content: { text: "They wrote back" } }));
   assert.deepEqual(texts(), ["They wrote back"]);
   all.later(notification_id, "changed");
@@ -126,18 +132,19 @@ test("put off, it is in no list until its time or until there are other words, a
 });
 
 test("something put off where it waits hides what its owner said about it, says how it stood, and brings both back", t => {
-  const { all, clock, texts } = setup(t), of = { owner_id: OWNER, partition_id: "project-a" };
+  const { all, clock, texts } = setup(t), of = { owner_id: OWNER, partition_id: "project-a" }, partition_id = "project-a";
   all.post(occurrence({ object_id: "42" })); all.post(occurrence({ key: "other", object_id: "43", content: { text: "Other" } }));
-  const until = new Date(clock.at + HOUR).toISOString(), id = all.putOff(of, { object_id: "42", mark: "asks:1", until });
-  assert.deepEqual([texts(), all.putOffs()], [["Other"], [{ object_id: "42", mark: "asks:1", until }]]);
-  assert.equal(all.putOff(of, { object_id: "42", mark: "asks:2", until: "changed" }), id, "one record for one thing");
-  assert.deepEqual(all.putOffs(), [{ object_id: "42", mark: "asks:2", until: "changed" }]);
+  const until = new Date(clock.at + HOUR).toISOString(), id = all.putOff(of, { partition_id, object_id: "42", mark: "asks:1", until });
+  assert.deepEqual([texts(), all.putOffs()], [["Other"], [{ partition_id, object_id: "42", mark: "asks:1", until }]]);
+  assert.equal(all.putOff(of, { partition_id, object_id: "42", mark: "asks:2", until: "changed" }), id, "one record for one thing");
+  assert.deepEqual(all.putOffs(), [{ partition_id, object_id: "42", mark: "asks:2", until: "changed" }]);
+  all.putOff(of, { partition_id, object_id: "42", mark: "asks:2", until });
   clock.at += HOUR;
-  assert.equal(all.comeBack(id), true);
+  assert.equal(all.comeBackDue(), true);
   assert.deepEqual([texts(), all.putOffs()], [["No reply yet", "Other"], []]);
   // An approval is told under the conversation it waits in; the page puts off the task that asks for it.
-  const task = { object_id: "task", mark: "", until };
-  for (const back of [() => all.takeBack(of, "task"), () => all.comeBack(all.putOff(of, task, ["42"]))]) {
+  const task = { partition_id, object_id: "task", mark: "", until: new Date(clock.at + HOUR).toISOString() };
+  for (const back of [() => all.takeBack(of, "task"), () => { clock.at += HOUR; all.comeBackDue(); }]) {
     all.putOff(of, task, ["42"]);
     assert.deepEqual(texts(), ["Other"]);
     back();
@@ -158,9 +165,10 @@ test("a banner goes to the first window that asks, within a minute, and never tw
   const late = all.post(strong("b"));
   clock.at += 60_001;
   assert.deepEqual([due(), all.claimBanners([late.notification_id])], [[], []]);
-  all.later(late.notification_id, "changed"); all.comeBack(late.notification_id);
+  const soon = () => new Date(clock.at + HOUR).toISOString();
+  all.later(late.notification_id, soon()); clock.at += HOUR; all.comeBackDue();
   assert.deepEqual(due(), ["b"]);
-  all.later(late.notification_id, "changed"); all.comeBack(late.notification_id, true);
+  all.later(late.notification_id, soon()); clock.at += HOUR + 60_001; all.comeBackDue();
   assert.deepEqual(due(), [], "its time passed while nothing ran");
 });
 

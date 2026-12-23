@@ -1,5 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOTIFICATION_LATER_CHANGED, type NotificationLater } from "@molis-ai/molis-work-contracts/services/notifications";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
 import { withPersonNotices } from "./person-notices.js";
 
@@ -13,15 +14,13 @@ export function keepLater(home: string, partitionId: string | null, notification
   else due.register(partition, { entry_key: notificationId, due_at: until });
 }
 
-/** Brings back what was put off when its time comes. A time that passed while nothing ran brings it back to the list, without a banner. */
+/**
+ * Brings back what was put off when its time comes. The registry only says when to look: which times have come is read from what was put
+ * off, so one put off again waits for its new time, and one whose time passed in a process that knew nothing of it is found at the start.
+ */
 export function bringBackWhenDue(home: string): () => void {
-  const { cancel } = platformDueEntries(home, OWNER);
-  return attachPlatformDue(home, OWNER, {
-    async due(entry) { withPersonNotices(home, false, notices => notices.all.comeBack(entry.entry_key)); },
-    missed(entries) {
-      withPersonNotices(home, false, notices => {
-        for (const entry of entries) { notices.all.comeBack(entry.entry_key, true); cancel(entry.partition_id, entry.entry_key); }
-      });
-    },
-  });
+  const look = () => { withPersonNotices(home, false, notices => notices.all.comeBackDue()); };
+  const detach = attachPlatformDue(home, OWNER, { async due() { look(); }, missed: look });
+  try { look(); } catch (error) { hostLog.warn("notifications", "put_off_not_read", error); }
+  return detach;
 }

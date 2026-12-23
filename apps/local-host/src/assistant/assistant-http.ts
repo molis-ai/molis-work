@@ -93,7 +93,6 @@ export interface AssistantHttpPorts {
   agentReady: () => Promise<void>;
   projectTitle(projectId: string): Promise<string | null>;
   projectReference(projectId: string): Promise<LocalHostProjectReference>;
-  /** The page ids installed in this Home's projects, which an attention rule may name (PG-036). */
 }
 
 /**

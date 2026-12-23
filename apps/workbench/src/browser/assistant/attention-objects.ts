@@ -3,7 +3,7 @@ import type { Host, Session, Subject } from "./types.js";
 
 /** The objects that want a look (「要你看的」): how many and which, for the card stack, and their list over the input. */
 export function createAttentionObjects({ host, island, session, you, changed }: { host: Host; island: HTMLElement; session: Session; you: HTMLElement | null; changed: () => void }) {
-  const pop = island.querySelector<HTMLElement>("[data-assistant-attention]"), list = el("div", "assistant-attention-objects");
+  const pop = island.querySelector<HTMLElement>("[data-assistant-look]"), list = el("div", "assistant-attention-objects");
   list.dataset.attentionObjects = "";
   pop?.append(el("p", "assistant-popover-title", globalThis.t.text("workbench.assistant-notice.to-look-at")), list);
   const read = (body: unknown, signal: AbortSignal) => host.positionRead!("/api/host/surface-attention", body, signal);

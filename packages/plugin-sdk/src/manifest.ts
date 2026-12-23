@@ -19,7 +19,7 @@ import { isRecord } from "./json-value.js";
 import { artifactDeclarationProblems } from "./host-declarations.js";
 import { backgroundDeclarationProblems } from "./host-declarations.js";
 import { attentionDeclarationProblems, attentionSyncDeclarationProblems } from "./host-declarations.js";
-import { readGroupDeclarationProblems } from "./host-declarations.js";
+import { notificationDeclarationProblems, readGroupDeclarationProblems } from "./host-declarations.js";
 import { validatePresentationDeclaration } from "./presentation-declaration.js";
 import { connectionDeclarationProblems } from "./host-declarations.js";
 import { databaseDeclarationProblems } from "./database-declarations.js";
@@ -50,7 +50,7 @@ const MANIFEST_FIELDS = {
   badges: true, blueprint: true, capabilities: true, connection_services: true, connections: true, databases: true,
   dependencies: true, entrypoints: true, events: true, file_handlers: true, home: true, image_generation: true,
   integrations: true, limits: true, local_access: true, local_tools: true, mainline: true, market: true,
-  judgment_uses: true, memory_scene: true, methods: true, name: true, name_text: true, observation: true, overview_projection: true,
+  judgment_uses: true, memory_scene: true, methods: true, name: true, name_text: true, notifications: true, observation: true, overview_projection: true,
   owner_files: true, permissions: true, person_settings: true, plugin_uuid: true, ports: true, presentation: true,
   process_items: true, prompts: true, publisher: true, push: true, realtime: true, read_groups: true, requires: true, reviews: true, routes: true,
   runtime: true, settings_entries: true, source_presentations: true, state_machines: true, summary: true,
@@ -274,6 +274,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...integrationDeclarationProblems(parsed));
   problems.push(...attentionDeclarationProblems(parsed.attention, declaredPermissions), ...attentionSyncDeclarationProblems(parsed));
   problems.push(...readGroupDeclarationProblems(parsed.read_groups, parsed.actions));
+  problems.push(...notificationDeclarationProblems(parsed.notifications));
   problems.push(...validatePresentationDeclaration(parsed));
   problems.push(...partitionDeclarationProblems(parsed));
   if (problems.length) refuseDeclarations(problems);

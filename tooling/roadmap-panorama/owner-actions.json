@@ -30,9 +30,9 @@
     "source": "batches/132.md#scope-132"
   },
   "134": {
-    "status": "pending",
-    "summary": "一骏指定第 134 批，当前仅整理需求和方案。启动后核对两端样稿，确定资料位置、速览与打开的主次及过程收展。",
-    "source": "batches/134.md#scope-134"
+    "status": "approved",
+    "summary": "2026-12-23 一骏定下资料位置、速览与打开的主次及过程收展三件事。样稿其余画法没逐条问，页面未实现，产品实物待验。",
+    "source": "decisions.md#decision-120"
   },
   "133": {
     "status": "approved",

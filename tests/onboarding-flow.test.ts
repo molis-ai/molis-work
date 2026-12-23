@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
+import { planView, type PlanHost } from "../apps/workbench/src/browser/onboarding/plan.js";
 import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
 import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type Journey, type Talk } from "../apps/workbench/src/browser/onboarding/state.js";
 
@@ -41,7 +42,7 @@ function openRound(t: test.TestContext) {
   const listeners = () => {}, told = { text: (key: unknown) => typeof key === "string" ? key : "" };
   const globals = {
     document: { hidden: false, addEventListener: listeners }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: () => null, setItem: listeners, removeItem: listeners },
-    location: { href: "http://local/onboarding?journey=round", search: "?journey=round", assign: listeners }, t: told, say: told,
+    location: { href: "http://local/onboarding?journey=round", search: "?journey=round", assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
     molisWorkRequest: async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(answer(path, body)),
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -218,4 +219,28 @@ test("118-3 a reload while a proposed scene is given its folder goes on with tha
   await again.flow.reopen(); again.selection.source("directory")!.selected = false; await again.flow.withoutFolder();
   const later = round.open(); await later.flow.load();
   assert.deepEqual([later.page.at, later.flow.noFolder(), later.flow.title(), round.said], ["plan", true, "它起的名字", ["写代码"]]);
+  // Back among the first choices, that is where a reload stays, a scene looked at on the way included.
+  await later.flow.back();
+  const back = round.open(); await back.flow.load();
+  assert.equal(back.page.at, "ask");
+  await back.flow.choosePack(ASKS); await back.flow.back();
+  const still = round.open(); await still.flow.load();
+  assert.equal(still.page.at, "ask");
+});
+
+test("118-3 an account still to be connected is said as that: never set up, never failed, for a new space and for one being tidied", t => {
+  const { selection, page, choices } = openRound(t), name = "代码托管账号";
+  selection.journey = { id: "round", phase: "arranging", sources: [], model: null, error: null, summary: null, project_id: "", existing: true };
+  const drawn = (tidy: boolean, state: "idle" | "done", decision: "needs_connection" | "reuse" = "needs_connection") => {
+    page.tidy = tidy;
+    const preview = { preview_id: "p", target: { kind: "current_project" }, parts: [
+      { part_id: "todo", decision: "create", proposal: { kind: "plugin", plugin_uuid: "t", name: words("待办") } },
+      { part_id: "source-control", decision, proposal: { kind: "connection", category: "source-control", purpose: words(name) } }] };
+    const { left } = planView({ selection, page, choices, words: (ref: { literal: string }) => ref.literal, packs: () => [], space: () => null, talk: () => null, replies: new Map(), asking: () => undefined, waiting: () => false,
+      preview: () => preview, adopting: () => ({ state, steps: new Map(state === "done" ? [["todo", { state: "applied" }], ["source-control", { state: decision === "reuse" ? "applied" : "needs_connection" }]] : []) }),
+      firstTask: () => "", title: () => "", noFolder: () => false, personal: () => false, planAhead: () => false } as unknown as PlanHost);
+    return ["workbench.arrange.plan.connection", "source-control", "workbench.arrange.adopt.accounts", "workbench.arrange.adopt.mostly", "workbench.arrange.adopt.tidied-mostly"].filter(word => left.includes(word));
+  };
+  for (const tidy of [false, true]) for (const state of ["idle", "done"] as const) assert.deepEqual(drawn(tidy, state), ["workbench.arrange.plan.connection"], `${tidy} ${state}`);
+  assert.deepEqual([drawn(false, "idle", "reuse"), drawn(false, "done", "reuse")], [[], ["workbench.arrange.adopt.accounts"]], "one that is connected needs no word, and is ticked");
 });

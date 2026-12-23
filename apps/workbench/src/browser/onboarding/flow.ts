@@ -244,6 +244,8 @@ export function createFlow(host: FlowHost) {
     const { wish, project_title, sources: read } = journeyOf();
     selection.journey = { ...await api<Journey>(requests.endpoint("reopen"), {}), project_title };
     if (wish) journeyOf().wish = wish;
+    // Kept with the round, so that a reload knows the plan is what it was opened again for.
+    if (choosing) journeyOf().previewed = true;
     for (const kind of sources.kinds) if (!selection.source(kind)) journeyOf().sources.push(read.find(one => one.kind === kind) ?? { kind, selected: false, days: 30 });
     return true;
   }
@@ -429,7 +431,7 @@ export function createFlow(host: FlowHost) {
       if (!selection.picked().length) return openPlan();
     }
     // A proposed scene whose folder was being chosen, or was left for later: its plan is still what this is for.
-    if (journey.phase === "selecting" && !journey.pick && journey.arrangement?.work_id && usesFolder() && !page.error) {
+    if (journey.phase === "selecting" && journey.previewed && !journey.pick && journey.arrangement?.work_id && usesFolder() && !page.error) {
       talk = await api<Talk>(works());
       choosing = saidWish();
       if (choosing && !selection.picked().length) return openPlan();
@@ -491,7 +493,8 @@ export function createFlow(host: FlowHost) {
     if (from === "model" && selection.picked().length && selecting) { page.at = "materials"; return; }
     page.at = "ask"; choosing = false;
     if (!selecting) return;
-    if (from === "materials") { journey.previewed = false; for (const kind of page.unticked) selection.source(kind)!.selected = true; page.unticked.clear(); }
+    journey.previewed = false;
+    if (from === "materials") { for (const kind of page.unticked) selection.source(kind)!.selected = true; page.unticked.clear(); }
     // Back among the scenes none is picked; the one pressed next asks again.
     delete journey.pick;
     await saves.save();

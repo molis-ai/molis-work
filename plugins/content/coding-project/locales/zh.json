@@ -13,7 +13,7 @@
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",
     "coding-project.plugin.todo": "待办",
-    "coding-project.connection": "GitHub 等代码托管账号（推送和开 PR 时用）",
+    "coding-project.connection": "GitHub 等代码托管账号（让助理查看和处理 Issue、PR）",
     "coding-project.step.understand": "读懂代码",
     "coding-project.step.change": "改代码，看改动",
     "coding-project.step.share": "推送和开 PR",

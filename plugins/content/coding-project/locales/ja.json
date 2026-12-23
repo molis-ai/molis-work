@@ -13,7 +13,7 @@
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",
     "coding-project.plugin.todo": "ToDo",
-    "coding-project.connection": "GitHub などのコードホスティングのアカウント（プッシュと PR に使います）",
+    "coding-project.connection": "GitHub などのコードホスティングのアカウント（アシスタントが Issue や PR を確認・対応するときに使います）",
     "coding-project.step.understand": "コードを理解する",
     "coding-project.step.change": "変更して差分を確かめる",
     "coding-project.step.share": "プッシュして PR を開く",

@@ -66,9 +66,13 @@ function materialsLine(host: PlanHost): string {
 const FIRST = "\u00010\u0001", SECOND = "\u00011\u0001";
 const sentence = (text: string, ...slots: string[]) => esc(text).replace(/\u0001(\d)\u0001/g, (_whole, at) => slots[Number(at)] ?? "");
 
+/** What each account still to be connected is for. Everything else is set up without it. */
+const accountLines = (host: PlanHost, preview: BlueprintAdoptionPreviewResult) => partsOf(preview, "connection").filter(part => part.decision === "needs_connection")
+  .map(part => say("workbench.arrange.plan.connection", { name: named(host, part, part.proposal.purpose) }));
+
 function planText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): string {
   const { choices, selection } = host, plugins = partsOf(preview, "plugin").filter(part => !part.proposal.put_away && possible(part) && !choices.left.has(part.part_id)), roles = partsOf(preview, "role").filter(part => possible(part) && !choices.left.has(part.part_id));
-  const absent = (reason: string) => preview.parts.filter(part => part.decision === "skip" && part.reason === reason), missing = [...preview.parts.filter(part => part.decision === "needs_install"), ...absent("not_installed")], connections = partsOf(preview, "connection"), others = preview.parts.filter(part => possible(part) && !choices.left.has(part.part_id) && ["setting", "skill", "content"].includes(part.proposal.kind));
+  const absent = (reason: string) => preview.parts.filter(part => part.decision === "skip" && part.reason === reason), missing = [...preview.parts.filter(part => part.decision === "needs_install"), ...absent("not_installed")], accounts = accountLines(host, preview), others = preview.parts.filter(part => possible(part) && !choices.left.has(part.part_id) && ["setting", "skill", "content"].includes(part.proposal.kind));
   const gaps = selection.journey!.arrangement?.proposal?.gaps ?? [], list = (items: readonly string[]) => globalThis.format.list([...items]);
   // The person's own space has its name already, so only a new project is given one.
   const place = token(host.personal() ? say("workbench.arrange.plan.personal") : say("workbench.arrange.plan.new-project"), { "data-where": true, title: say("workbench.arrange.press-to-change") });
@@ -79,7 +83,7 @@ function planText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
     token(say("workbench.arrange.plan.what"), opens("ob-what", "dialog"))}` : esc(say("workbench.arrange.plan.no-plugins"))}</p>${roles.length ? `<p>${esc(say("workbench.arrange.plan.roles", { roles: list(roles.map(part => named(host, part, part.proposal.template.title))) }))}</p>` : ""}${
     others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => named(host, part, undefined))) }))}</p>` : ""}${materialsLine(host)}<p>${
     host.noFolder() ? sentence(say("workbench.arrange.plan.first-folder", { folder: FIRST }), token(say("workbench.arrange.talk.folder-pick"), folderPick)) + folderInput() : sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>${
-    connections.length || missing.length || absent("owner_disabled").length || gaps.length ? `<p class="ob-quiet">${[...connections.map(part => say("workbench.arrange.plan.connection", { name: named(host, part, part.proposal.purpose) })),
+    accounts.length || missing.length || absent("owner_disabled").length || gaps.length ? `<p class="ob-quiet">${[...accounts,
       ...missing.map(part => say("workbench.arrange.plan.missing", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...absent("owner_disabled").map(part => say("workbench.arrange.plan.switched-off", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...gaps].map(esc).join("<br>")}</p>` : ""}</div>`;
 }
 
@@ -99,7 +103,7 @@ function ticksOf(host: PlanHost, preview: BlueprintAdoptionPreviewResult): Tick[
   let running = state === "scene";
   const rows = groups.flatMap(([label, kinds]): Tick[] => {
     // An account that is not connected is nothing to carry out here: the plan says it can wait.
-    const mine = preview.parts.filter(part => chosen.has(part.part_id) && kinds.includes(part.proposal.kind) && part.decision !== "needs_connection");
+    const mine = preview.parts.filter(part => chosen.has(part.part_id) && kinds.includes(part.proposal.kind) && part.decision !== "needs_connection" && steps.get(part.part_id)?.state !== "needs_connection");
     if (!mine.length) return [];
     const states = mine.map(part => steps.get(part.part_id)?.state), over = state !== "scene" || states.every(one => one && one !== "not_started");
     const now: Tick["state"] = over ? states.every(one => one === "applied") ? "done" : "failed" : running ? "running" : "waiting";
@@ -156,11 +160,11 @@ export function planView(host: PlanHost): Step {
 /* ───────── Tidying a project the person has: what is added, what is put away, what stays ───────── */
 function tidyText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): string {
   const { choices } = host, list = (items: readonly string[]) => globalThis.format.list([...items]), space = host.space();
-  const away = partsOf(preview, "plugin").filter(part => part.proposal.put_away && possible(part)), added = preview.parts.filter(part => possible(part) && !(part.proposal.kind === "plugin" && part.proposal.put_away));
+  const away = partsOf(preview, "plugin").filter(part => part.proposal.put_away && possible(part)), added = preview.parts.filter(part => possible(part) && part.proposal.kind !== "connection" && !(part.proposal.kind === "plugin" && part.proposal.put_away));
   const gone = new Set(away.map(part => part.proposal.plugin_uuid)), stay = [...(space?.plugins ?? []).filter(plugin => !gone.has(plugin.plugin_uuid)).map(plugin => plugin.name), ...(space?.roles ?? [])];
   const name = (part: BlueprintPreviewPart) => named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : part.proposal.kind === "role" ? part.proposal.template.title : undefined);
   const change = (part: BlueprintPreviewPart, off: string) => token(choices.left.has(part.part_id) ? off : name(part), { "data-part": part.part_id, id: "ob-part-" + part.part_id, title: say("workbench.arrange.press-to-change") });
-  const gaps = host.selection.journey!.arrangement?.proposal?.gaps ?? [];
+  const gaps = [...accountLines(host, preview), ...host.selection.journey!.arrangement?.proposal?.gaps ?? []];
   return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}>${added.length ? `<p><b>${esc(say("workbench.arrange.tidy.add"))}</b> ${added.map(part => change(part, say("workbench.arrange.tidy.not-adding", { name: name(part) }))).join(" · ")}</p>` : ""}${
     away.length ? `<p><b>${esc(say("workbench.arrange.tidy.away"))}</b> ${away.map(part => change(part, say("workbench.arrange.tidy.keep", { name: name(part) }))).join(" · ")}</p>` : ""}${
     stay.length ? `<p><b>${esc(say("workbench.arrange.tidy.stay"))}</b> ${esc(list(stay))}</p>` : ""}${gaps.length ? `<p class="ob-quiet">${gaps.map(esc).join("<br>")}</p>` : ""}</div>`;

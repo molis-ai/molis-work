@@ -109,8 +109,7 @@
         "key": "coding-project.step.share"
       },
       "part_ids": [
-        "git",
-        "source-control"
+        "git"
       ]
     }
   ],

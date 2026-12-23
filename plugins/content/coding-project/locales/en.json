@@ -13,7 +13,7 @@
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",
     "coding-project.plugin.todo": "Todo",
-    "coding-project.connection": "GitHub or another code hosting account (for pushing and pull requests)",
+    "coding-project.connection": "GitHub or another code hosting account (so the assistant can look up and handle issues and pull requests)",
     "coding-project.step.understand": "Understand the code",
     "coding-project.step.change": "Change it and look over the changes",
     "coding-project.step.share": "Push and open pull requests",

@@ -274,6 +274,7 @@
     "form.table.title": "存成数据表",
     "form.table.target": "存到",
     "form.table.choose": "选一张表",
+    "form.table.none": "不存到数据表（取消关联）",
     "form.table.new": "新建 · {plugin}",
     "form.table.make": "另存一张新表",
     "form.table.automatic": "新答卷自动追加",

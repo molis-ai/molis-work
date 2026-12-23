@@ -125,6 +125,7 @@ async function startJob(access: CatalogAccess, plan: JobPlan, jobId: string, run
     control?.signal?.throwIfAborted();
     control?.assertCurrent?.();
     const catalog = access.from(writer);
+    if (catalog.jobs.some(job => job.job_id === jobId)) throw shelfErrors.conflict("Shelf job already exists", { key: "common.error.conflict" });
     const sources = items.map(item => ({ ...requireItem(catalog, item.item_id) }));
     for (const source of sources) {
       assertUsable(source, spec, plan.shortcut);
@@ -280,7 +281,7 @@ export async function runShelfJob(
   await assertOriginsUntouched(materials, plan.items, control?.signal);
   // C-09: re-verify authority after async original checks before the run gets its row.
   await beforeShelfEffect(control);
-  const jobId = newId("job"), controller = new AbortController(), key = jobKey(access.root, jobId);
+  const jobId = input.job_id ?? newId("job"), controller = new AbortController(), key = jobKey(access.root, jobId);
   const underWay = { controller, paths: [] as readonly string[] };
   // Known as under way before its row is written, so nobody takes that row for one a crash left behind.
   activeJobs.set(key, underWay);

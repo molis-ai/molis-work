@@ -3,7 +3,8 @@ import timers from "node:timers/promises";
 import type { WorkbenchRenderer, WorkbenchRendererPorts } from "@molis-ai/molis-work-app-workbench";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { hostLog, runBackgroundWork } from "@molis-ai/molis-work-host-base";
+import { hostLog, outsideWebSessionRequest, runBackgroundWork } from "@molis-ai/molis-work-host-base";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { createBrowserSurfaceDriver, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { readStorageSpace, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -230,7 +231,7 @@ export function attachWebAssistant(closed: AbortSignal, home: string, assistant:
       await timers.setTimeout(15_000, undefined, { signal: closed, ref: false });
     }
   }).catch(error => { if (!closed.aborted) hostLog.warn("assistant", "background_failed", error); });
-  const look = <T>(fn: () => Promise<T>) => runWithMolisWorkHome(home, () => withCallId(newCallId(), () => runBackgroundWork(lastLocale(), fn)));
+  const look = <T>(fn: () => Promise<T>) => outsidePluginAction(() => outsideWebSessionRequest(() => runWithMolisWorkHome(home, () => withCallId(newCallId(), () => runBackgroundWork(lastLocale(), fn)))));
   let pending = new Set<string>(), catchUp = false, scanning = false;
   const changed = async (project?: string) => {
     if (project === undefined) catchUp = true;

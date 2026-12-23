@@ -1,5 +1,6 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -156,6 +157,7 @@ export interface ShelfActionPorts {
   writeCopy(itemId: string, text: string, expectedContentHash?: string): ShelfItemRecord | Promise<ShelfItemRecord>;
   findItem?(itemId: string): ShelfItemRecord | undefined;
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
+  openFile?(itemId: string): { item: ShelfItemRecord; blob: BlobSource };
   extract?: ShelfMaterialPorts["extract"];
 }
 
@@ -286,7 +288,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bindActionHandler(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
     bindActionHandler(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),
     bindActionHandler(shelfActions.clipToMaterial, async (input, caller) => ({ item: await ports.clipboardToMaterial(input.clip_id, captureControl(caller)) })),
-    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId), ports.extract),
+    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId), ports.extract, ports.openFile ? itemId => ports.openFile!(itemId) : undefined),
   ];
 }
 

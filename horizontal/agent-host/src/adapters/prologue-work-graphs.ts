@@ -191,26 +191,36 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
     const board = runtime.boards.get(boardRef(graph)), parent = board.nodes.find(node => node.id === root);
     const last = parent?.attempts.at(-1);
     if (parent?.assignee?.kind !== "session" || !last?.run || last.session.id !== parent.assignee.id) return [];
-    const settled = new Map<string, AgentSubagentReturn>(), questions: AgentSubagentReturn[] = [];
+    const settled = new Map<string, AgentSubagentReturn>(), settledParents = new Set<string>(), questions: AgentSubagentReturn[] = [];
     for (const child of runtime.subagents.list()) {
       if (!child.authority || child.authority.board.id !== graph || child.parentSession.id !== last.session.id
         || child.queued || child.unstartedRun === child.run.id || child.state === "cancelled" || child.state === "reconcile-required") continue;
       const attempt = board.nodes.find(node => node.id === child.authority!.node)?.attempts.at(-1);
       if (attempt?.run?.id !== child.run.id || attempt.session.id !== child.session.id) continue;
       if (child.state !== "running") {
-        if ((attempt.settledAtMs ?? 0) > last.startedAtMs) settled.set(child.run.id, subagentReturn(child));
+        settled.set(child.run.id, subagentReturn(child));
+        settledParents.add(child.parentRun.id);
       } else if (runtime.effects.pendings.openOf(child.session.id).some(item => item.origin?.run === child.run.id
-        && item.kind !== "effect-approval" && item.preparedAtMs > last.startedAtMs)) questions.push(subagentReturn(child));
+        && item.kind !== "effect-approval" && (child.parentRun.id === last.run!.id || item.preparedAtMs >= last.startedAtMs))) {
+        questions.push(subagentReturn(child));
+      }
     }
     if (!settled.size) return questions;
     // The parent can already have received a synchronous child or a background report at a
-    // model boundary. Match only the original, verified Delivery attachment for this exact Run.
+    // model boundary in this or an earlier parent attempt. Match only the original, verified
+    // Delivery attachment for each exact Run rather than relying on wall-clock comparisons.
     const session = await runtime.sessions.open(last.session);
     if (!session) return [];
-    for (const event of await readSdkRunEvents(session, last.run)) {
-      if (event.type !== "prompt" || event.source !== "peer") continue;
-      const notice = projectPeerNotice(runtime, last.session, event);
-      if (notice.type === "prompt" && typeof notice.reportedRun === "string") settled.delete(notice.reportedRun);
+    const sameSessionAttempts = parent.attempts.filter(item => item.session.id === last.session.id && item.run);
+    const firstIndex = sameSessionAttempts.findIndex(item => item.run && settledParents.has(item.run.id));
+    const relevantAttempts = firstIndex >= 0 ? sameSessionAttempts.slice(firstIndex) : sameSessionAttempts;
+    for (const parentAttempt of relevantAttempts) {
+      for (const event of await readSdkRunEvents(session, parentAttempt.run!)) {
+        if (event.type !== "prompt" || event.source !== "peer") continue;
+        const notice = projectPeerNotice(runtime, last.session, event);
+        if (notice.type === "prompt" && typeof notice.reportedRun === "string") settled.delete(notice.reportedRun);
+      }
+      if (!settled.size) break;
     }
     return rootOf(graph)?.attempts.at(-1)?.run?.id === last.run.id ? [...questions, ...settled.values()] : [];
   };

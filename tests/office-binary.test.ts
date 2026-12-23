@@ -202,6 +202,76 @@ test("hostile files stop: chains that loop, parts that overlap and text that mul
     [{ name: "S", cells: Array.from({ length: 500 }, (_, row) => biff(0x00fd, u16(row, 0, 0), u32(0))) }]);
   refuses(fanOut, TOO_LARGE, 1_000_000);
   assert.equal(extractBinaryOffice(fanOut).length, 500 * 4001 + 3, "within the limit the same file is read");
+
+  // PowerPoint speaker notes reused across slides sharing one slideId still count against the output budget.
+  const wide = (text: string) => pptAtom(0x0fa0, Buffer.from(text, "utf16le")), header = pptAtom(0x0f9f, u32(0));
+  const box = (...records: Buffer[]) => pptContainer(0x040c, [pptContainer(0xf00d, records)]);
+  const listed = (persist: number, id: number) => pptAtom(0x03f3, u32(persist, 0, 0, id, 0));
+  const notesDeck = deck([{
+    1: pptContainer(0x03e8, [
+      pptContainer(0x0ff0, Array.from({ length: 8 }, (_, index) => listed(10 + index, 256)), 0),
+      pptContainer(0x0ff0, [listed(3, 0)], 2),
+    ]),
+    3: pptContainer(0x03f0, [pptAtom(0x03f1, u32(256, 0)), box(header, wide("N".repeat(2_000)))]),
+    ...Object.fromEntries(Array.from({ length: 8 }, (_, index) => [10 + index, pptContainer(0x03ee, [box(header, wide("s"))])])),
+  }]);
+  refuses(notesDeck, TOO_LARGE, 5_000);
+  assert.equal(extractBinaryOffice(notesDeck, 30_000).split("N".repeat(2_000)).length - 1, 8);
+
+  // Word tables with dense empty cells charge Markdown framing against the output budget before expansion.
+  const denseTable = wordPieces([{ text: "\u0007".repeat(400), wide: false }], {
+    paragraphs: [{ length: 400, list: sprm(0x2416, 1) }],
+  });
+  refuses(denseTable, TOO_LARGE, 500);
+
+  // CFB header/mini-stream structural bounds: invalid mini cutoff, looping DIFAT, looping miniFAT, and 0-length stream.
+  const badMiniCutoff = Buffer.from(office97("report.doc"));
+  badMiniCutoff.writeUInt32LE(8192, 56);
+  refuses(badMiniCutoff, BAD);
+
+  const loopedDifat = Buffer.from(compoundFile({ WordDocument: Buffer.alloc(64) }));
+  loopedDifat.writeUInt32LE(0, 68);
+  loopedDifat.writeUInt32LE(0, 512 + 508);
+  refuses(loopedDifat, BAD);
+
+  // Build a minimal CFB whose Root Entry hosts a mini-stream and whose miniFAT sector 0 loops to itself.
+  const miniHost = Buffer.from(compoundFile({ MiniData: Buffer.alloc(128), MiniFat: u32(0, 0xfffffffe), WordDocument: Buffer.alloc(64) }));
+  const miniDir = 512 * (miniHost.readUInt32LE(48) + 1);
+  miniHost.writeUInt32LE(4096, 56); // miniLimit = 4096
+  miniHost.writeUInt32LE(1, 60); // miniFat starts at sector 1 (MiniFat)
+  miniHost.writeUInt32LE(0, miniDir + 116); // Root Entry mini-stream starts at sector 0 (MiniData)
+  miniHost.writeUInt32LE(128, miniDir + 120); // Root Entry mini-stream length = 128
+  miniHost.writeUInt32LE(0, miniDir + 3 * 128 + 116); // WordDocument starts at mini-sector 0
+  refuses(miniHost, BAD);
+
+  // A zero-length stream returns empty immediately without following its start sector.
+  const zeroData = Buffer.from(wordPieces([{ text: "still readable\r", wide: false }], { data: Buffer.alloc(0) }));
+  const zeroDir = 512 * (zeroData.readUInt32LE(48) + 1);
+  for (let entry = 1; entry * 128 < 512; entry += 1) {
+    const at = zeroDir + entry * 128;
+    const len = zeroData.readUInt16LE(at + 64);
+    if (len >= 2 && zeroData.toString("utf16le", at, at + len - 2).toUpperCase() === "DATA") {
+      zeroData.writeUInt32LE(999_999, at + 116);
+      zeroData.writeUInt32LE(0, at + 120);
+    }
+  }
+  assert.equal(extractBinaryOffice(zeroData), "still readable");
+
+  // Excel non-finite numbers, year-10000 date rounding edge, and Workbook without BOF never throw RangeError or accept non-BIFF8.
+  const double = (value: number) => { const out = Buffer.alloc(8); out.writeDoubleLE(value); return out; };
+  const edgeExcel = workbook([biff(0x00e0, u16(0, 14), Buffer.alloc(16))], [{
+    name: "Edge",
+    cells: [
+      biff(0x0203, u16(0, 0, 0), double(Number.NaN)),
+      biff(0x0203, u16(0, 1, 0), double(Number.POSITIVE_INFINITY)),
+      biff(0x0203, u16(0, 2, 0), double(2_958_465.999999)),
+      biff(0x0203, u16(1, 0, 0), double(45366)),
+    ],
+  }]);
+  assert.equal(extractBinaryOffice(edgeExcel), "# Edge\n\t\t2958465.999999\n2024-03-15");
+
+  const missingBof = compoundFile({ Workbook: Buffer.concat([biff(0x0085, u32(0), Buffer.from([0, 0]), biffText("S", { short: true })), biff(0x000a)]) });
+  refuses(missingBof, BAD);
 });
 
 test("long runs of spaces and brackets are read in the time their length takes", () => {

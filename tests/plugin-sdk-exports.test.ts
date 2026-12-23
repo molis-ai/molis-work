@@ -323,3 +323,18 @@ test("an author's published kind compares kept content and only continues from t
   const otherProject = await continueHandler.handle(otherCaller, { artifact: artifact2, request_id: "copy" }) as { open: { id: string } };
   assert.notEqual(otherProject.open.id, (first as { open: { id: string } }).open.id);
 });
+
+test("P2-2a: createImeGuard uses performance.now consistently and keeps endedAt across isActive() calls", async () => {
+  const { createImeGuard } = await import("@molis-ai/molis-work-plugin-sdk/browser");
+  const ime = createImeGuard(500);
+  assert.equal(ime.isActive(), false);
+  ime.start();
+  assert.equal(ime.isActive(), true);
+  const t0 = performance.now();
+  ime.ended(t0);
+  // Zero-arg calls within tailMs must compare against performance.now() (same monotonic clock) and not wipe endedAt.
+  assert.equal(ime.isActive(), true);
+  assert.equal(ime.isActive(), true);
+  assert.equal(ime.isActive({ key: "Enter", timeStamp: t0 + 250 }), true);
+  assert.equal(ime.isActive({ key: "Enter", timeStamp: t0 + 600 }), false);
+});

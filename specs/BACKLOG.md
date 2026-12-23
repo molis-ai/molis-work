@@ -40,6 +40,8 @@
 
 ## 3. 助理、记忆与动态交互
 
+助理最大化界面真人实机验收见 [BL-assistant-maximized](backlog/BL-assistant-maximized.md)；个人助理与 Coding 对话内阅读与资料归属（`134` 批）见 [BL-conversation-reading](backlog/BL-conversation-reading.md)。
+
 ### 统一输入
 
 

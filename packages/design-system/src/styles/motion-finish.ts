@@ -417,13 +417,6 @@ const ARRIVAL_COMPONENT_TAIL = `
   .mw-brief__sec .mw-file-list { padding-left: 0; }
   .mw-brief__sec .mw-file-row { margin-left: -8px; padding-left: 8px; }
   .mw-brief__sec .mw-collapsible { margin-top: 8px; font-size: 13px; }
-  /* Specimens on the component board. */
-  .mw-arrival-demo { display: flex; align-items: center; gap: 24px; }
-  .mw-arrival-demo .mw-wordmark { font-size: 30px; }
-  .mw-arrival-bar-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 32px; padding: 12px 16px; border-radius: var(--r-sheet, 14px); background: var(--desk); }
-  .mw-arrival-wide { width: min(100%, 720px); }
-  .mw-arrival-brief { width: 100%; max-height: 560px; overflow: auto; border-radius: var(--r-sheet, 14px); background: var(--paper); box-shadow: var(--sheet-shadow); }
-  .mw-arrival-brief .mw-brief { padding-block: 32px; }
   @media (max-width: 980px) { .mw-brief__cols { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 600px) { .mw-brief { padding-inline: 20px; } }
 `;

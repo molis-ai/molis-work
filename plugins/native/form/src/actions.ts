@@ -233,7 +233,7 @@ const changed = object({ form: record });
 const read = ["form:read"], write = ["form:read", "form:write"];
 const tableFields = { provider_id: id, item_id: id, title: text };
 const tableStatus = object({ link: { anyOf: [{ type: "null" }, object({ ...tableFields, automatic: { type: "boolean" }, state: { enum: ["ready", "stopped", "missing"] } })] }, waiting: count,
-  tables: array(object({ ...tableFields, provider_title: text })), stations: array(object({ station: id, provider_id: id, title: text })) });
+  tables: array(object({ ...tableFields, provider_title: text })), stations: array(object({ provider_id: id, title: text })) });
 const recordChange = { invalidates: indexedTopics, result_subject: { id: "form.id", revision: "form.version" } };
 const commandRefresh: Readonly<Record<string, Pick<ActionDefinition["action"], "invalidates" | "result_subject">>> = {
   create: recordChange, "questions.add": recordChange,
@@ -385,7 +385,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     }),
     bindActionHandler(formActions.table, (input, caller) => tables.status(input.id, caller)),
     bindActionHandler(formActions.linkTable, async (input, caller) => { await tables.link(input.id, input.target, input.automatic ?? false, caller); return tables.status(input.id, caller); }),
-    bindActionHandler(formActions.makeTable, input => tables.make(input.id, input)),
+    bindActionHandler(formActions.makeTable, (input, caller) => tables.make(input.id, input, caller)),
     bindActionHandler(formActions.fillTable, input => tables.fill(input.id)),
     bindActionHandler(formActions.close, (input) => changedWrite(store => ({ form: store.closeCollection(input.id) }))),
     bindActionHandler(formActions.importAnswers, async (input, caller) => {

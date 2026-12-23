@@ -563,6 +563,12 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
     if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) {
       throw codingSessionErrors.lifecycle_conflict("Session has active or unsettled work", { key: "coding.server.stop-before-archive" });
     }
+    if (archived && view.runs.length) {
+      const subtasks = (await allSettledOrThrow(view.runs.map(run => api.invoke(agent.listSubagents, [session, run])))).flat();
+      if (subtasks.some(child => child.state === "running" || child.queued || child.queue_unconfirmed || child.state === "reconcile-required")) {
+        throw codingSessionErrors.lifecycle_conflict("Session has active or unsettled work", { key: "coding.server.stop-before-archive" });
+      }
+    }
     settledState = view.latest_run ? sessionState(view.latest_run) : "idle";
     executionArchived = (await api.invoke(agent.readSessionLifecycle, [session])).state === "archived";
     current();

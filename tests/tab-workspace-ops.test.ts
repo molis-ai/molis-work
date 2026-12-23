@@ -1158,3 +1158,24 @@ test("splitting from the strip puts the other thing open here beside what shows,
   ops.splitBeside(page, "right");
   assert.deepEqual(page.panes.map(({ tabs }) => tabs.map(({ itemId }) => itemId)), [["one"], []]);
 });
+
+test("P1-12: navigating a side pane block updates locate and moveToSide deduping to the current item", () => {
+  const ops = grouped();
+  const state = ops.create();
+  const paneId = state.focusedPaneId;
+  const docA = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_A", "Doc A");
+  const moved = ops.moveToSide(state, paneId, docA.id);
+  assert.equal(moved.item, "DOC_A");
+  assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), { side: moved.itemId });
+
+  // Simulate in-pane navigation inside the side iframe (`handleRecordSelected` updates `side.item`).
+  moved.item = "DOC_B";
+  moved.title = "Doc B";
+  assert.equal(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), null, "old item is no longer located on the navigated side block");
+  assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_B"), { side: moved.itemId }, "current navigated item is located on the side block");
+
+  const docB = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_B", "Doc B");
+  const deduped = ops.moveToSide(state, paneId, docB.id);
+  assert.equal(deduped.id, moved.id, "moving DOC_B to side reuses the existing side block showing DOC_B");
+  assert.equal(state.side.blocks.length, 1);
+});

@@ -41,7 +41,7 @@ export interface FormTables {
   status(formId: string, caller: ActionExecutionContext): Promise<FormTableStatus>;
   link(formId: string, target: Pick<FormTable, "provider_id" | "item_id"> | null, automatic: boolean, caller: ActionExecutionContext): Promise<void>;
   /** A new table of every answer so far. The form's first one is also where the next answers can go; one already chosen stays chosen. */
-  make(formId: string, input: { provider_id: string; title: string; request_id?: string }): Promise<{ table: FormTable; kind: string; added: number }>;
+  make(formId: string, input: { provider_id: string; title: string; request_id?: string }, caller?: ActionExecutionContext): Promise<{ table: FormTable; kind: string; added: number }>;
   /** Puts in the answers the table lacks, each once however often this runs. */
   fill(formId: string): Promise<{ added: number }>;
   /** After an answer is in: the ones waiting go to the table when the person asked for that. An answer is never lost or refused for the table's sake. */
@@ -102,21 +102,32 @@ export function createFormTables(stores: FormStores, directory: PluginActionDire
       if (same && (current.automatic || !automatic)) next = { ...current, automatic };
       else if (target) {
         const station = (await stations()).find(item => item.provider_id === target.provider_id);
-        const table = station && (await itemsOf(station, caller)).find(item => item.item_id === target.item_id);
+        if (!station) throw formErrors.table_unavailable("The table's plugin cannot be asked now", { key: "form.table.stopped" });
+        const table = (await itemsOf(station, caller)).find(item => item.item_id === target.item_id);
         if (!table) throw formErrors.table_unavailable("The chosen table is not here", { key: "form.table.missing" });
         next = { ...target, title: table.title, automatic };
       }
       await recorded(formId, store => store.linkTable(formId, next));
       if (next?.automatic) await this.follow(formId);
     },
-    async make(formId, { provider_id, title, request_id }) {
-      const { form, submissions } = read(store => ({ form: store.get(formId), submissions: store.listSubmissions(formId) }));
-      const station = (await stations()).find(item => item.provider_id === provider_id);
+    async make(formId, { provider_id, title, request_id }, caller) {
+      const { form, submissions, currentLink } = read(store => ({ form: store.get(formId), submissions: store.listSubmissions(formId), currentLink: store.tableLink(formId) }));
+      const available = await stations();
+      const station = available.find(item => item.provider_id === provider_id);
       if (!station?.create) throw formErrors.table_unavailable("The chosen plugin cannot make a table now", { key: "form.table.stopped" });
+      let replaceMissing = false;
+      if (currentLink && caller) {
+        const currentStation = available.find(item => item.provider_id === currentLink.provider_id);
+        if (currentStation) {
+          const items = await itemsOf(currentStation, caller).catch(() => null);
+          if (items && !items.some(item => item.item_id === currentLink.item_id)) replaceMissing = true;
+        }
+      }
       const made = await directory!.invoke<WorkflowItemRef>(actionReferenceOf(station.create), { title, ...(request_id ? { request_id } : {}) });
       const table = { provider_id, item_id: made.subject.id, title: made.title }, added = await put(station, table.item_id, form, submissions, true);
       await recorded(formId, store => {
-        if (store.tableLink(formId)) return;
+        const existing = store.tableLink(formId);
+        if (existing && !(replaceMissing && currentLink && existing.provider_id === currentLink.provider_id && existing.item_id === currentLink.item_id)) return;
         store.linkTable(formId, { ...table, automatic: false });
         store.answersInTable(formId, table, submissions.map(submission => submission.id));
       });

@@ -316,6 +316,7 @@
     "form.table.title": "Save to a table",
     "form.table.target": "Destination",
     "form.table.choose": "Choose a table",
+    "form.table.none": "None (unlink table)",
     "form.table.new": "New · {plugin}",
     "form.table.make": "Save a new table",
     "form.table.automatic": "Append new responses automatically",

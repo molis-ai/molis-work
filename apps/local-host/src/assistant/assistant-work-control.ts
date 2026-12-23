@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -8,7 +9,7 @@ import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantErrors, pendingSubtaskReceipt } from "./assistant-errors.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, beginAssistantWorkEnds, inAssistantWorkEffect, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-permissions.js";
-import { RUNTIME } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef } from "./assistant-service-shared.js";
 import type { AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
 export type BoundExecutor = (work: StoredWork, control: ExecutorControl) => Promise<WorkExecutor>;
@@ -192,19 +193,44 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     for (const member of [work, ...children]) assertAssistantSessionSettled(host, member);
     const running = latest && !isTerminalAgentPhase(latest.phase);
     const activeChildren = rounds.filter(item => item.child.pending_delegation || item.plugin || item.wait?.wait || item.run && !isTerminalAgentPhase(item.run.phase));
+    const assistantMembers = control.kind === "stop" ? [work, ...assigned].filter(member => member.executor.kind === "assistant" && member.session_id) : [];
+    const stopAdapter = assistantMembers.length ? host.adapter(RUNTIME) : undefined;
+    const activeSdkSubtasks: Array<{ work: StoredWork; parentRun: { session_id: string; run_id: string }; subagentId: string; childRun: { session_id: string; run_id: string } }> = [];
+    if (stopAdapter?.subagents) {
+      const seenSubtasks = new Set<string>();
+      for (const member of assistantMembers) {
+        if (stopAdapter.subagents.listForRuns) {
+          const sessionView = await stopAdapter.readSession(sessionRef(member)).catch(() => null);
+          const views = sessionView?.runs.length ? await stopAdapter.subagents.listForRuns(sessionView.runs).catch(() => []) : [];
+          for (const child of views) {
+            if (!child.child_run || !(child.state === "running" || child.queued || child.queue_unconfirmed)) continue;
+            const key = `${child.parent_run.run_id}:${child.subagent_id}`;
+            if (seenSubtasks.has(key)) continue;
+            seenSubtasks.add(key);
+            activeSdkSubtasks.push({ work: member, parentRun: child.parent_run, subagentId: child.subagent_id, childRun: child.child_run });
+          }
+        }
+        for (const queued of stopAdapter.subagents.queueCandidates?.(new Set([member.session_id!])) ?? []) {
+          const key = `${queued.parent_run.run_id}:${queued.subagent_id}`;
+          if (seenSubtasks.has(key)) continue;
+          seenSubtasks.add(key);
+          activeSdkSubtasks.push({ work: member, parentRun: queued.parent_run, subagentId: queued.subagent_id, childRun: queued.child_run });
+        }
+      }
+    }
     const ending = control.kind === "stop" ? assistantWorkEnding(host, work) : undefined;
     const retry = (await ending?.read())?.lifecycle === "ending";
     if (control.kind !== "stop") await assistantWorkEnding(host, work)?.read().then(state => {
       if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("Stopped work requires new authorization", { key: "workbench.assistant.error.reauthorize" });
     });
-    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (work.pending_delegation || ports.delegations.isHandingBack(work.work_id) || work.step_gate))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
+    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !activeSdkSubtasks.length && !retry && !(control.kind === "stop" && (work.pending_delegation || ports.delegations.isHandingBack(work.work_id) || work.step_gate))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
     const finish = control.kind === "stop" ? await beginAssistantWorkEnds(host, ports.store, [work, ...children], closeForDeletion ? "deleted" : "stopped", caller) : undefined;
     const effect = assistantEndControl(ports.store, work, caller);
     await effect.beforeEffect(); effect.assertCurrent();
     ports.continuations.invalidateInput(work.work_id);
     // A stop also takes back the step held for the person's yes (PWA-156): nothing asks any more.
     if (control.kind === "stop" && work.step_gate) ports.store.update(ports.actorId, work.work_id, null, { step_gate: undefined }, false);
-    if (running || wait?.wait) ports.store.update(ports.actorId, work.work_id, null, { continuation_hold: control.kind === "resume" ? undefined : control.kind === "pause" ? "paused" : "stopped" }, false);
+    if (running || wait?.wait || activeSdkSubtasks.length) ports.store.update(ports.actorId, work.work_id, null, { continuation_hold: control.kind === "resume" ? undefined : control.kind === "pause" ? "paused" : "stopped" }, false);
     if (control.kind === "stop") {
       await ports.delegations.hold(work, effect);
       await effect.beforeEffect(); effect.assertCurrent();
@@ -268,6 +294,27 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
         else { await childControl.beforeEffect(); childControl.assertCurrent(); await host.adapter(RUNTIME).control(run.ref, { kind: "stop" }); }
         host.reviews.cancelPending(run.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-review.parent-stopped" });
       }
+    }
+    if (control.kind === "stop" && activeSdkSubtasks.length && stopAdapter?.subagents?.command) {
+      const notified = new Set<string>();
+      for (const { work: ownerWork, parentRun, subagentId, childRun } of activeSdkSubtasks) {
+        const subControl = assistantEndControl(ports.store, ownerWork, caller);
+        await subControl.beforeEffect(); subControl.assertCurrent();
+        const outcome = await stopAdapter.subagents.command(parentRun, subagentId, { kind: "stop", child_run: childRun, request_id: randomUUID() }, {
+          actor_id: ports.actorId,
+          execution: {
+            beforeStart: async () => { await subControl.beforeEffect(); subControl.assertCurrent(); },
+            assertBeforeStart: () => { subControl.assertCurrent(); },
+          },
+        });
+        host.reviews.cancelPending(childRun.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
+        if (outcome.state === "applied") {
+          const key = "subagent:" + childRun.session_id;
+          if (ports.delegations.capacity.waiting(key)) ports.delegations.capacity.forget(key);
+        }
+        notified.add(ownerWork.work_id);
+      }
+      for (const id of notified) ports.store.subtasksChanged(id);
     }
     if (closeForDeletion) {
       for (const member of [work, ...children]) await closeForDeletion(member, host, assistantEndControl(ports.store, member, caller));

@@ -249,7 +249,7 @@ export function mountComments(host: CommentSideHost): void {
     }
     q('picker').open = false;
     paint();
-    q('discussion').scrollTop = 0;
+    beforeScope = scrollHost().scrollTop = 0;
     if (mode !== 'comments') return;
     if (focusDraft) q('draft').focus();
     else if (fromPicker) q('picker').querySelector('summary')?.focus();
@@ -299,7 +299,7 @@ export function mountComments(host: CommentSideHost): void {
       if (signal?.aborted || seq !== loadSeq || context?.object_ref.id !== id) return;
       const items = await readAllPages(pagePath(id), path => request<Page<PagesCommentThread>>(path, undefined, signal), signal);
       if (signal?.aborted || seq !== loadSeq || context?.object_ref.id !== id) return;
-      const top = q('discussion').scrollTop;
+      const top = scrollHost().scrollTop;
       const selection = selections[id]!;
       threads = items;
       loaded = id;
@@ -309,7 +309,7 @@ export function mountComments(host: CommentSideHost): void {
       else if (items.length) await choose(items[0]!.thread_id);
       else fresh(null, undefined, false);
       if (signal?.aborted || seq !== loadSeq || context?.object_ref.id !== id) return;
-      q('discussion').scrollTop=top;applyOpening();
+      scrollHost().scrollTop=top;applyOpening();
     }catch(e){
       if(signal?.aborted||seq!==loadSeq||context?.object_ref.id!==id)return;
       showFailure(e, () => { error(""); void load(); });
@@ -318,13 +318,15 @@ export function mountComments(host: CommentSideHost): void {
   };
   q('draft').addEventListener('input',()=>{const d=draft(),area=q('draft');d.body=area.value;q('send').disabled=busy||needsSave()||!d.body.trim();delete d.message_id;d.request_id=crypto.randomUUID();persistComment();});
   const contextPanel = root.querySelector<HTMLElement>('.pages-comment-context')!;
+  const scrollHost = () => getComputedStyle(contextPanel).display === 'contents' ? q('discussion') : contextPanel;
   let beforeScope = 0;
   q('ai').addEventListener('click', () => {
-    if (!draft().ai) beforeScope = contextPanel.scrollTop;
+    const hostEl = scrollHost();
+    if (!draft().ai) beforeScope = hostEl.scrollTop;
     draft().ai = !draft().ai;
     persistComment();
     paintDraft();
-    if (!draft().ai) contextPanel.scrollTop = beforeScope;
+    if (!draft().ai) hostEl.scrollTop = beforeScope;
     else if (q('unsaved').hidden) q('scope').scrollIntoView({ block: 'nearest' });
   });
   q('include-draft').addEventListener('change',()=>{draft().includeDraft=q('include-draft').checked;persistComment();paintDraft();});
@@ -375,7 +377,10 @@ export function mountComments(host: CommentSideHost): void {
       if (before === draftKey()) {
         paintDraft();
         await load();
-        if (before === draftKey()) q('discussion').scrollTop = q('discussion').scrollHeight;
+        if (before === draftKey()) {
+          const hostEl = scrollHost();
+          hostEl.scrollTop = hostEl.scrollHeight;
+        }
       }
     } catch (e) {
       if (before === draftKey()) { showFailure(e); if (d.message_id) await load(); }
@@ -523,7 +528,7 @@ export function mountComments(host: CommentSideHost): void {
     if (mode === 'notes') void notes(undefined, true);
     else void load();
   });
-  host.messages.listen(message=>{
+  const stopMessages = host.messages.listen(message=>{
     const data=message as UiPageMessage & { context_epoch: number; context: UiSideContext|null; target: CommentOpening; request_id: string; object_id: string; stale?: boolean; error?: string; callId?: string; recovery?: string | null } & CommentCommandResult;
     if(data?.type==='molis:side-context'){
       if (data.context_epoch < epoch) return;
@@ -535,7 +540,7 @@ export function mountComments(host: CommentSideHost): void {
       q('title').title = q('title').textContent!;
       paintMode();
       if (id !== context?.object_ref.id) {
-        beforeScope = contextPanel.scrollTop = 0;
+        beforeScope = scrollHost().scrollTop = 0;
         loadSeq++;
         notesSeq++;
         q('picker').open = false;
@@ -569,6 +574,14 @@ export function mountComments(host: CommentSideHost): void {
     }
   });
   const scope=host.mountPluginClient?.(root);
+  if(typeof stopMessages==='function')scope?.own(stopMessages);
+  scope?.own(()=>{
+    for(const waiting of commands.values()){
+      clearTimeout(waiting.timeout);
+      waiting.reject(new Error(uiText.text('pages.comments.no-answer')));
+    }
+    commands.clear();
+  });
   const off=host.onRefresh?.(async ({signal,target})=>{
     const id=context?.object_ref.id;
     if(!id||signal.aborted)return;

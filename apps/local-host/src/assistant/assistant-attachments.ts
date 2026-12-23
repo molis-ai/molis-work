@@ -128,7 +128,7 @@ export class AssistantMaterialAccess {
       if (code === "material.locked_office") throw assistantErrors.invalid("Office document is locked", { key: "workbench.material.error.office-locked" });
       if (code === "material.office_too_old") throw assistantErrors.invalid("Office document predates Office 97", { key: "workbench.material.error.office-too-old" });
       if (code === "material.attachment.unsupported") throw assistantErrors.unsupported("Unsupported attachment format", { key: "workbench.assistant.error.file-unsupported" });
-      if (code === "material.attachment.too_large") throw assistantErrors.invalid("Attachment exceeds size limits", { key: "workbench.assistant.error.file-large", args: { title: name } });
+      if (code === "material.attachment.too_large" || code === "material.too_large" || code === "material.file_too_large" || code === "material.output_too_large") throw assistantErrors.invalid("Attachment exceeds size limits", { key: "workbench.assistant.error.file-large", args: { title: name } });
       throw assistantErrors.invalid("Attachment upload failed", { key: "workbench.assistant.error.file-unreadable", args: { title: name } });
     }
     try { return await this.useAttachment(name, kept, control.signal); }

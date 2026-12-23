@@ -2852,3 +2852,87 @@ test("CUI-23: a child question wakes the parent without claiming the child ended
     }
   } finally { ask.resolve(); await f.close(); }
 });
+
+test("P1-3: stopping a parent work stops its active background SDK subagents and archive refuses while an SDK subagent is active", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [() => {
+    const character = f.parentBodies.at(-1)!.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
+    return reply({ name: "delegate-work", input: { subagent: { instruction: "LONG_BG_CHECK: 持续核对。", character, idempotencyKey: "stop-bg", background: true } } });
+  }, () => reply(undefined, "后台核对已开始。")],
+  async (_round, signal) => {
+    await Promise.race([held.promise, new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }))]);
+    return reply(undefined, "核对完成。");
+  }, body => JSON.stringify(body.messages.find(one => one.role === "user")?.content).includes("LONG_BG_CHECK"));
+  try {
+    const { work } = await f.service.send({ text: "启动后台核对", request_id: "req-stop-sdk-subagent" }, { project_ref: f.project });
+    await until(async () => {
+      for (const review of f.queue.list("board", "pending")) await f.queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
+      const view = await f.service.read(work.work_id);
+      return view.rounds[0]?.phase === "completed" && view.sdk_subtasks && "children" in view.sdk_subtasks && view.sdk_subtasks.children[0]?.state === "running" ? view : undefined;
+    }, "background SDK subagent running");
+
+    await assert.rejects(
+      f.service.archive(work.work_id, true),
+      { code: "assistant.state", text_key: "workbench.assistant.error.archive-running" },
+    );
+
+    await f.service.control(work.work_id, { kind: "stop" });
+    const stopped = await until(async () => {
+      const view = await f.service.read(work.work_id);
+      const child = view.sdk_subtasks && "children" in view.sdk_subtasks ? view.sdk_subtasks.children[0] : undefined;
+      return child && child.state !== "running" && !child.queued ? child : undefined;
+    }, "SDK subagent stopped");
+    assert.notEqual(stopped.state, "running");
+    await f.service.archive(work.work_id, true);
+    assert.equal((await f.service.read(work.work_id)).work.archived, true);
+  } finally { held.resolve(); await f.close(); }
+});
+
+test("P1-6 / P2-3b: delegated origin title follows request locale and failed delegated dispatch releases its capacity slot", { timeout: 60_000 }, async t => {
+  const first = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [survey("甲"), survey("乙"), () => reply(undefined, "已分派两项。")], async index => {
+    if (index === 0) await first.promise;
+    return reply(undefined, index === 0 ? "甲完成" : "乙完成");
+  });
+  try {
+    delegationLimit(f, 1);
+    const parent = (await f.service.send({ text: "分派两项并验证语种", request_id: "req-locale-slot" }, { project_ref: f.project })).work.work_id;
+    const child = await until(async () => {
+      const view = await f.service.read(parent);
+      return view.work.state === "completed" && view.delegated?.length === 2 ? view.delegated[0] : undefined;
+    }, "delegated children created");
+
+    const storedParentTitle = f.store.get("web-user", parent).title;
+    assert.equal(f.store.get("web-user", child.work_id).origin?.title, storedParentTitle, "stored origin.title keeps plain parent title");
+    const zhOrigin = await runWithLocale("zh", async () => (await f.service.read(child.work_id)).work.origin?.title);
+    const enOrigin = await runWithLocale("en", async () => (await f.service.read(child.work_id)).work.origin?.title);
+    assert.notEqual(zhOrigin, enOrigin, "origin.title renders dynamically for active request locale");
+    assert.ok(zhOrigin?.includes(storedParentTitle) && enOrigin?.includes(storedParentTitle));
+
+    first.resolve();
+    await until(async () => {
+      const view = await f.service.read(parent);
+      return view.delegated?.every(d => d.state === "completed") ? view : undefined;
+    }, "both children completed");
+
+    // Verify a failed start after capacity.enter releases its slot instead of leaking forever.
+    const cap = f.service.delegations.capacity;
+    const enter = cap.enter.bind(cap);
+    let entered = false;
+    t.mock.method(cap, "enter", (...args: Parameters<typeof enter>) => { entered = true; return enter(...args); });
+    const start = f.adapter.start.bind(f.adapter);
+    let failOnce = true;
+    t.mock.method(f.adapter, "start", async (...args: Parameters<typeof start>) => {
+      if (failOnce) {
+        failOnce = false;
+        await args[1]?.beforeDispatch?.();
+        throw new Error("simulated adapter start failure after beforeDispatch");
+      }
+      return start(...args);
+    });
+    await assert.rejects(f.service.send({ work_id: child.work_id, text: "试一次失败释放槽位", request_id: "req-fail-slot" }, { project_ref: f.project }), { code: "actions.execution_failed" });
+    assert.equal(entered, true);
+    assert.equal(cap.reserve("probe-after-failure"), true, "capacity slot must be released when dispatch throws after enter()");
+    cap.forget("probe-after-failure");
+  } finally { first.resolve(); await f.close(); }
+});

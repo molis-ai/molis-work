@@ -59,6 +59,14 @@ export const GALLERY_STYLES = `
   .mw-example-nav button[data-move="1"]::before { margin: 0 2px 0 0; transform: rotate(-45deg); }
   .mw-example-nav button[data-move="-1"]::before { margin: 0 0 0 2px; transform: rotate(135deg); }
 
+  /* Specimens on the component board. */
+  .mw-arrival-demo { display: flex; align-items: center; gap: 24px; }
+  .mw-arrival-demo .mw-wordmark { font-size: 30px; }
+  .mw-arrival-bar-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 32px; padding: 12px 16px; border-radius: var(--r-sheet, 14px); background: var(--desk); }
+  .mw-arrival-wide { width: min(100%, 720px); }
+  .mw-arrival-brief { width: 100%; max-height: 560px; overflow: auto; border-radius: var(--r-sheet, 14px); background: var(--paper); box-shadow: var(--sheet-shadow); }
+  .mw-arrival-brief .mw-brief { padding-block: 32px; }
+
   /* One continuous onboarding scene with actual project material. */
   .mw-walkthrough { display: flex; flex-direction: column; position: relative; padding: 22px clamp(16px,4vw,56px) 38px; border-radius: 22px; background: var(--gallery-quiet); }
   .mw-walkthrough nav, .mw-walkthrough__actions { display: flex; align-items: center; justify-content: center; gap: 6px; }

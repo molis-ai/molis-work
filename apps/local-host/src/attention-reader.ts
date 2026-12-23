@@ -13,8 +13,8 @@ import { attentionErrors, isAttentionId, type AttentionOwnedEntry, type Attentio
 import {
   AttentionDispositions, effectiveAttention, ownedAttentionRows, type AttentionOwnerRows, type AttentionSqliteDatabase,
 } from "./attention-dispositions.js";
-import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { outsidePluginAction, readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { hostLog, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { checkAttentionEntry, pageCursor, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { onEventAppended, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import { assertPortableConfig, readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
@@ -33,7 +33,7 @@ const pending = new Set<string | null>();
 const EACH = new Set<(projectId: string | null) => void>();
 let scheduled = false;
 
-const flush = () => {
+const flush = () => outsidePluginAction(() => outsideWebSessionRequest(() => {
   scheduled = false;
   const changed = [...pending]; pending.clear();
   const told = new Set<Listener>();
@@ -44,7 +44,7 @@ const flush = () => {
     tell(HOME);
     for (const listener of EACH) try { listener(projectId); } catch { /* the same */ }
   }
-};
+}));
 
 /** Something under `projectId` (or under no one project, `null`) may have changed; said once per turn of the event loop, after the write's own commit. */
 export function attentionChanged(projectId: string | null): void {

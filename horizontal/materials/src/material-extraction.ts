@@ -215,7 +215,9 @@ const fileSizeRefused = () => materialErrors.invalid_data("Empty file or extract
  */
 async function* boundedParts(blob: BlobSource, maxBytes: number, signal?: AbortSignal): AsyncGenerator<Uint8Array, void> {
   const within = <Answer>(answer: Promise<Answer>) => signal ? untilAborted(answer, signal) : answer;
-  const parts = blob.stream()[Symbol.asyncIterator]();
+  const iterable = blob.stream();
+  if (!iterable || typeof iterable[Symbol.asyncIterator] !== "function") throw materialErrors.invalid_data("Material handle did not answer a stream", { key: "common.error.invalid" });
+  const parts = iterable[Symbol.asyncIterator]();
   let total = 0, ended = false;
   try {
     for (;;) {
@@ -374,7 +376,7 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
     options.signal?.throwIfAborted();
     const limits = checkedLimits(options), startPage = checkedStartPage(options), format = materialFormatOf(source.file_name), type = format?.extractor;
     if (typeof source.blob?.stream !== "function" || typeof source.blob.info?.size !== "number") throw materialErrors.invalid_data("Material source has no blob handle", { key: "common.error.invalid" });
-    if (!source.blob.info.size || source.blob.info.size > limits.maxBytes) throw fileSizeRefused();
+    if (!Number.isSafeInteger(source.blob.info.size) || source.blob.info.size <= 0 || source.blob.info.size > limits.maxBytes) throw fileSizeRefused();
     if (!type && !format?.office) throw materialErrors.unsupported("Unsupported material format", { key: "workbench.material.error.format" });
     let normalizedOptions = options;
     if (options.ocrLanguages !== undefined) {

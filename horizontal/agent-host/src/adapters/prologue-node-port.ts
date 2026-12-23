@@ -383,11 +383,47 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     // A session the conversation went on from holds nothing any more: its board, goal and inputs are the later session's.
     if (index.continued_by) return { cancelled: [] };
     const chain = await conversationChain(index);
+    // Collect all descendant SDK subagents rooted in any session of `chain` (including nested children without SessionIndex).
+    const chainIds = new Set(chain.map(entry => entry.ref.id));
+    const children: ReturnType<typeof deps.runtime.subagents.list>[number][] = [];
+    for (let added = true; added;) {
+      added = false;
+      for (const child of deps.runtime.subagents.list()) {
+        if (!chainIds.has(child.session.id) && chainIds.has(child.parentSession.id)) {
+          chainIds.add(child.session.id);
+          children.push(child);
+          added = true;
+        }
+      }
+    }
     const ended = await deps.conversationBoards.end(ref.session_id, async () => {
       const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
       if (active?.live()) await active.stop?.();
+      for (const child of children) {
+        const childRun = deps.state.liveSessions.get(child.session.id);
+        const activeChild = childRun ? deps.state.activeRuns.get(childRun) : undefined;
+        if (activeChild?.live()) await activeChild.stop?.();
+        if (child.state === "running" || (child.queued && child.state === "failed")) {
+          await deps.runtime.subagents.cancel(child.ref).catch(() => undefined);
+        }
+        const slot = deps.state.childSlots.get(child.session.id);
+        if (slot) {
+          deps.state.childSlots.delete(child.session.id);
+          slot.release();
+        }
+        deps.state.unconfirmedQueues.delete(child);
+      }
     });
     await cancelConversationWaits(chain);
+    for (const child of children) {
+      for (const wait of deps.runtime.waits.list({ session: child.session.id, states: ["waiting"] })) {
+        await deps.runtime.waits.cancel(wait.ref.id, "这段对话已结束").catch((error: unknown) => {
+          const code = (error as { code?: string })?.code ?? "";
+          if (SETTLED_WAIT_CODES.has(code) && deps.runtime.waits.get(wait.ref.id)?.state !== "waiting") return;
+          throw error;
+        });
+      }
+    }
     if (session.state === "active") await session.closeObjective();
     return ended;
   };

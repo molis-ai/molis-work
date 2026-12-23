@@ -33,17 +33,16 @@
 
 - **包定义、分层边界与公开承诺**：
   - 打开 `package.json`、公开导出（检查是否滥用宽泛 `export *`）和实际实现，用几句话写清它拥有的业务事实或技术资源、对外承诺和允许依赖，对照 `docs/SSOT-MATRIX.md`、`docs/system/PACKAGE-BOUNDARIES.md`、`docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md`、`docs/system/DEVELOPMENT-REQUIREMENTS.md` 与包 `README.md`。
-  - **核查分层「谁可以知道什么」（`hardcoding-remediation` §4）**：`packages/contracts` 只含协议词、Manifest 字段、`L5` 数值与回环地址唯一来源（禁含具体插件名、插件命名枚举或非 `C-02` 厂商名）；`packages/plugin-sdk` 不碰宿主内部实现与具体插件；`packages/kernel` 核心严禁反向导入情境排序（contextual ranking 须保持纯函数）；`tooling/*`（如 `tooling/design-board`）绝不打入生产载荷；`apps/workbench` 使用宿主给出的安装目录，不能自建插件登记表。`packages/host-base`（宿主各部分共用的底层：日志、宿主错误码、宿主端口登记、通往公网的门、会话与套接字授权、请求语言、报错文字）不引工作台、不引宿主；平台自己的词条与语言由宿主在文字工具加载时经 `providePlatformText` 交给它。从宿主拆出去的包取这些都走 `@molis-ai/molis-work-host-base`，不回头引 `@molis-ai/molis-work-app-local-host`；不报：宿主自己的装配处引工作台。宿主内部调用宿主的代码取 `project-host-ports.ts` 里自己用到的窄接口（`HostActionClients`、`HostProjects` 等），不写整个 `MolisWorkLocalHost`；按宿主身份记的表以 `object` 作键；只有造宿主、把整个宿主转交出去或六个面都要读的地方才持有门面类型（20 个文件，清单见 `docs/platform/LOCAL-HOST.md`）。不报：清单里的这些持有方；清单外新写的 `MolisWorkLocalHost` 要报。新逻辑放进对应子域的 `project-host-*.ts`，不往 `project-host.ts` 门面里加实现。
+  - **核查分层「谁可以知道什么」（`hardcoding-remediation` §4）**：`packages/contracts` 只含协议词、Manifest 字段、`L5` 数值与回环地址唯一来源（禁含具体插件名、插件命名枚举或非 `C-02` 厂商名）；`packages/plugin-sdk` 不碰宿主内部实现与具体插件；`tooling/*`（如 `tooling/design-board`）绝不打入生产载荷；`apps/workbench` 使用宿主给出的安装目录，不能自建插件登记表。`packages/host-base` 不引工作台与宿主，拆出包与宿主内子域的依赖边界、窄端口（`project-host-ports.ts`）与门面 `MolisWorkLocalHost` 合法持有清单以 [`docs/platform/LOCAL-HOST.md`](../../../docs/platform/LOCAL-HOST.md) 和 [`docs/system/PACKAGE-BOUNDARIES.md`](../../../docs/system/PACKAGE-BOUNDARIES.md) 为准，清单外新增 `MolisWorkLocalHost` 依赖或往 `project-host.ts` 门面加实现均报缺陷。
   - 特别标出实际**写数据、作业务判定、调模型、注册工具/动作、执行外部操作、管理资源生命周期**的符号。区分类型引用（`import type`）与运行时依赖，并抓出通过 DOM/宿主事件名（**页面级 `CustomEvent` 必须在 `packages/contracts/src/platform/dom-events.ts` 同 PR 登记**）、共享表、缓存键、全局 `Map`/`WeakMap`、注册表、提示词与环境变量形成的隐式依赖。
 - **逐分支推导失效反例**：
   - 对有分支的决定写清输入、允许的前置状态、分支结果、错误和可见副作用；**简单的声明、转发和适配可按其职责合并说明**。
   - 重点看默认分支、提前返回、异常处理、异步 `await` 后继续执行、事务提交前后与 `finally` 清理。**给每条重要约束举一个会使它失效的具体输入或执行顺序，再找本来应该挡住它的代码。**
   - 继续核查各模块自己承诺的**组合约束**：例如分页与权限过滤同时存在时，读清两者的先后顺序、跨空过滤页续读和计数口径；一个旧请求晚于新请求返回时，读清提交前复核（`beforeEffect`）与撤销语义如何配合；两份按位置对应的列表（请求项与回答项、句柄与结果）中任一侧先被过滤、去重或分页，再按下标去另一侧取值，就会张冠李戴，核对对齐发生在过滤之前，或每项带着原位置。
-- **各语言易漏语义核查（定位到具体语句，结合 Biome/Grit 与 `native-checks`）**：
-  - **TypeScript**：Promise 是否被等待或处理（特别警惕跨包调用因缺构建后 `.d.ts` 逃过单包 `nursery/noFloatingPromises` 的盲区）；是否存在无注释空 `catch`（`no-empty-catch.grit`）、双重强转 `x as unknown as T`（`no-double-cast.grit`）、手写 `any`（`noExplicitAny`）、生产代码遗留 `console.*`/`debugger`；动作收什么是否只写在 schema 里——处理器入参用 `InferActionInput<typeof schema>` + `bindActionHandler` 而非 `input as X`（静态检查看不见存储层另写的同形接口和与绑定解耦的处理器，评审时留心）；合同把字段标成可选（`?`）是否纵容某个写入方漏填必填语义字段。
-  - **SQLite（`node:sqlite`）**：空值 `NULL` 参与比较和唯一约束的三值语义、`CHECK` 约束与 `UPDATE ... WHERE` 条件能否表达同一条规则；是否零 `better-sqlite3`、零 `ALTER TABLE` / `ensureSqliteColumn`。
-  - **Rust / Swift**：桌面壳、Sync Worker 与 Swift Helper（`materials` / `computer`）跨进程传递错误时保留或剥离了哪些信息，环境变量净化是否严守白名单，是否零警告通过 `cargo clippy -D warnings` 与 `swiftc -typecheck`。
-  - **Shell / Node / Python 脚本**：何时退出（缺工具退 `2` 不退 `0`）、输出是否刷盘写完、失败会留下什么残留目录或进程（停进程只按 `pid`，禁 `pkill`/`killall`），是否通过 `shellcheck --severity=warning` 与 `python3 -I` `ast.parse`。
+- **各语言易漏语义核查（机械规则交 [`tooling/gates/README.md`](../../../tooling/gates/README.md) 自动化门禁，审查专盯人工盲区）**：
+  - **TypeScript**：跨包调用因缺构建后 `.d.ts` 逃过单包 `noFloatingPromises` 的浮空 Promise；动作处理器与存储层是否只写一套 schema（避免在存储侧另抄同形接口或解耦绑定后回退 `input as X`）；合同把字段标成可选（`?`）是否纵容某个写入方漏填必填语义字段。
+  - **SQLite（`node:sqlite`）**：空值 `NULL` 参与比较和唯一约束的三值语义、`CHECK` 约束与 `UPDATE ... WHERE` 条件能否表达同一条规则。
+  - **Rust / Swift / 脚本**：跨进程错误保留与脱敏、环境变量白名单净化、退出码与失败后的残留目录/进程清理（停进程只按 `pid`，禁 `pkill`/`killall`）。
 - **可疑死符号与防误报反向取证**：
   - 对怀疑未接入或已废弃的符号，用 `rg` 查定义、引用、合同键和历史名，再核动态注册、字符串动作名、Manifest、事件订阅、条件编译、原生绑定、包导出、生成清单及发布文件。区分「生产可达 / 仅测试或开发可达 / **供外部调用（注意：没有仓内直接 import 的 `plugin-sdk` 或 `contracts` 公开导出也可能服务外部插件作者）** / 确已废弃 / 暂无法判定」。
   - 对可疑漏洞同时查推翻判断的证据（如上游已绑定的分区上下文和已有 `security-invariants-*` 拒绝测试），确认多层配合后再定性。能从源码严格推出的错误写明推导和触发条件；依赖运行环境、时间顺序或数据规模的结论写明实测依据或尚缺证据。

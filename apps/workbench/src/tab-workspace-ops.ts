@@ -304,12 +304,16 @@ export function withLayout(base) {
     walk(state.layout.tree);
     return order.indexOf(paneId) + 1;
   };
+  const sidePaneMatch = (side, plugin, itemId) => side.blocks.find((block) =>
+    block.kind === "pane" && block.plugin === plugin && (itemId ? block.item === itemId : !block.item),
+  ) || null;
   const locate = (state, plugin, itemId) => {
     const key = itemId ? plugin + ":item:" + itemId : plugin + ":plugin";
     const has = (pane) => itemId ? pane.tabs.some((tab) => base.tabKey(tab) === key) : pane.viewPlugin === plugin || pane.tabs.some((tab) => tab.kind === "plugin" && tab.plugin === plugin);
     const pane = [base.focused(state), ...state.panes].find((candidate) => candidate && has(candidate));
     if (pane) return { paneId: pane.id };
-    return state.side.blocks.some((block) => block.itemId === "pane:" + key) ? { side: "pane:" + key } : null;
+    const matched = sidePaneMatch(state.side, plugin, itemId);
+    return matched ? { side: matched.itemId } : null;
   };
   const movable = (state, paneId, tabId) => {
     const pane = paneOf(state, paneId);
@@ -322,14 +326,16 @@ export function withLayout(base) {
     const tab = movable(state, paneId, tabId);
     if (!tab) return null;
     const key = "pane:" + base.tabKey(tab), side = state.side;
-    if (!side.blocks.some((block) => block.itemId === key)) {
+    const existing = sidePaneMatch(side, tab.plugin, tab.kind === "item" ? tab.itemId : undefined);
+    const targetKey = existing ? existing.itemId : key;
+    if (!existing) {
       const moved = { id: tab.id, kind: "pane", plugin: tab.plugin, itemId: key, title: tab.kind === "plugin" ? base.pluginTitle(tab.plugin) : tab.title };
       if (tab.kind === "item") moved.item = tab.itemId;
       if (tab.view !== undefined) moved.view = tab.view;
       side.blocks.push(moved);
     }
     if (tab.kind === "plugin") base.closePluginGroup(state, paneId, tab.plugin); else base.closeTab(state, paneId, tab.id);
-    return base.openSide(state, key);
+    return base.openSide(state, targetKey);
   };
   const moveToMain = (state, blockId) => {
     const tab = state.side.blocks.find((block) => block.id === blockId && block.kind === "pane");

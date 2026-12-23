@@ -1,5 +1,6 @@
 import path from "node:path";
 import { actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginOwnerFilesClient, PluginOwnerFilesReader, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
@@ -11,7 +12,7 @@ import {
 import { assertNotBusy, CATALOG_VERSION, emptyShelfCatalog, noAi, readCurrentCatalog, type CatalogFile, type StoredItem } from "./catalog-shape.js";
 import { SHELF_PREFERENCE_FIELDS, shelfPreferenceKey, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfItemRecord, type ShelfMaterialPorts, type ShelfPreferenceKey } from "./contract.js";
 import { assertShelfTextBuffer, removeShelfTree, safeInside, safeShelfChild, sha256, within } from "./copy-tree.js";
-import { jobFailureText, readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
+import { jobFailureText, openShelfCopy, readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
 import { createLocalShelfCollector, type ShelfGarbageCollectionResult } from "./file-gc.js";
 import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
 import { wordedUse } from "./material-use.js";
@@ -241,6 +242,12 @@ export function readCopyFile(access: CatalogAccess, itemId: string): { item: She
   const item = requireItem(access.read(), itemId);
   if (!item.relative_path) throw shelfErrors.missing_output("Shelf item has no output file", { key: "workbench.shelf.error.no-output" });
   return { item: publicItem(item), bytes: readShelfCopy(access.files, item.relative_path) };
+}
+
+export function openCopyFile(access: CatalogAccess, itemId: string): { item: ShelfItemRecord; blob: BlobSource } {
+  const item = requireItem(access.read(), itemId);
+  if (!item.relative_path) throw shelfErrors.missing_output("Shelf item has no output file", { key: "workbench.shelf.error.no-output" });
+  return { item: publicItem(item), blob: openShelfCopy(access.files, item.relative_path) };
 }
 
 export function hideCopy(access: CatalogAccess, itemId: string): Promise<void> {

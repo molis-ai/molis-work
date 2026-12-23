@@ -104,7 +104,7 @@
 - [agent-text-audit](agent-text-audit/README.md)：Agent 阅读的开发文档精简与可执行化审计台账（`P0`–`P2`、`inventory.jsonl`、`ledger.jsonl` 与交接说明 [HANDOFF.md](agent-text-audit/HANDOFF.md)）。
 - [bl-next-1212](bl-next-1212/spec.md)：2026-12-12 Backlog 独立修复和核账工作单。
 - [bl-next-1214](bl-next-1214/spec.md)：2026-12-14 Backlog 集成与核账工作单（[PR #3202](https://github.com/molis-ai/molis-work/pull/3202)）。
-- [desktop-startup](desktop-startup/spec.md)：桌面首次安装与启动顺序、20 秒就绪等待上限（`S-14`）与默认环境选择工作单。
+- [desktop-startup](archive/desktop-startup/spec.md)：桌面首次安装与启动顺序、20 秒就绪等待上限（`S-14`）与默认环境选择工作单。
 - [roadmap-delivery-order](roadmap-delivery-order/spec.md)：需求全景图按交付顺序阅读的静态页面与 PR 回执结算需求。
 
 
@@ -118,7 +118,7 @@
 - [plugin-platform-v2](archive/plugin-platform-v2/spec.md)：插件能声明什么、宿主怎么装配、插件之间怎么交换。2026-10-18 补充 Skill Pack、目录元数据、hooks 与 LSP 声明。
 - [molis-work-architecture-reorganization](archive/molis-work-architecture-reorganization/spec.md)：架构与包重组基线。
 - [coding-plugin](coding-plugin/spec.md)：Coding 的单一需求来源，下一阶段见 [next-requirements.md](coding-plugin/next-requirements.md)（2026-10-18 补充 LSP 声明、钩子规则、多代理评审、真人批准门、结构化输出、有界迭代与计划页）。
-- [craft-finish](craft-finish/spec.md)记录各轮界面工艺与取舍。当前共享的界面、交互和组件设计统一查[设计指南](../docs/design/DESIGN.md)。
+- [craft-finish](archive/craft-finish/spec.md)记录各轮界面工艺与取舍。当前共享的界面、交互和组件设计统一查[设计指南](../docs/design/DESIGN.md)。
 - [ui-craft-floor](ui-craft-floor/spec.md)：界面工艺底线。
 - [shell-page-exceptions](shell-page-exceptions/spec.md)：哪些页面可以整页打开；从 artifact-positioning §4 拆出，`AGENTS.md` 与 `tests/shell-page-gate.test.ts` 引用。
 - [scene-and-page-contract](scene-and-page-contract/spec.md)：场景与生成页面公共合同（路线书 20 ①）；公共合同、SDK 校验与必要接入已实现并合入（2026-11-09，main `6df7285c31`）。页面运行与真实安全归 37，采用／另存归 45，官方场景包成品归 52。

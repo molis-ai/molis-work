@@ -27,7 +27,8 @@ export type ShelfAdmitActionInput = InferActionInput<typeof admitInput>;
 export const jobInput = <const R extends readonly ShelfRecipeId[]>(recipes: R) => ({
   type: "object",
   properties: { recipe: { type: "string", enum: recipes }, item_id: id, item_ids: { type: "array", minItems: 1, maxItems: 50, items: id },
-    option_id: nullableText, shortcut_id: nullableText },
+    option_id: nullableText, shortcut_id: nullableText,
+    job_id: { type: "string", minLength: 8, maxLength: 128, pattern: "^s?job_[A-Za-z0-9_-]+$" } },
   required: ["recipe"], anyOf: [{ required: ["item_id"] }, { required: ["item_ids"] }],
 } as const);
 export type ShelfRunJobInput = InferActionInput<ReturnType<typeof jobInput>>;

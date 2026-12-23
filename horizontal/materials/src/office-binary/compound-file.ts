@@ -7,6 +7,8 @@ const FIRST_MARKER = 0xfffffffa;
 const NO_ENTRY = 0xffffffff;
 const HEADER_FAT_SECTORS = 109;
 const MINI_SECTOR = 64;
+/** [MS-CFB] 2.2: streams strictly below 4096 bytes live in the mini stream; larger cutoffs are invalid. */
+const MAX_MINI_CUTOFF = 4096;
 const ENTRY = 128;
 
 export const badDocument = (message: string) => materialErrors.invalid_document(message, { key: "workbench.material.error.bad-document" });
@@ -26,26 +28,32 @@ export function openCompoundFile(bytes: Buffer): StreamReader {
   const shift = bytes.readUInt16LE(30);
   if ((shift !== 9 && shift !== 12) || bytes.readUInt16LE(32) !== 6) throw badDocument("Unsupported compound file sector size");
   const size = 1 << shift, sectors = Math.ceil(bytes.length / size) - 1;
+  if (sectors <= 0) throw badDocument("Compound file has no sectors");
   const sector = (index: number): Buffer => {
     if (index >= sectors) throw badDocument("Compound file sector is outside the file");
     return bytes.subarray((index + 1) * size, (index + 2) * size);
   };
   const chain = (start: number, next: (index: number) => number, longest: number): number[] => {
-    const found: number[] = [];
+    const found: number[] = [], visited = new Set<number>();
     for (let at = start; at < FIRST_MARKER; at = next(at)) {
-      if (found.length >= longest) throw badDocument("Compound file chain does not end");
+      if (found.length >= longest || visited.has(at)) throw badDocument("Compound file chain does not end");
+      visited.add(at);
       found.push(at);
     }
     return found;
   };
 
   const perSector = size / 4;
+  // Every sector in the file has an index below `sectors`, so at most `maxFatSectors` FAT sectors can address them.
+  const maxFatSectors = Math.ceil(sectors / perSector);
+  const maxDifatSectors = maxFatSectors > HEADER_FAT_SECTORS ? Math.ceil((maxFatSectors - HEADER_FAT_SECTORS) / (perSector - 1)) + 1 : 1;
   const listNext = (index: number) => sector(index).readUInt32LE(size - 4);
   const fat = [
     ...Array.from({ length: HEADER_FAT_SECTORS }, (_, index) => bytes.readUInt32LE(76 + index * 4)),
-    ...chain(bytes.readUInt32LE(68), listNext, sectors)
+    ...chain(bytes.readUInt32LE(68), listNext, maxDifatSectors)
       .flatMap(index => Array.from({ length: perSector - 1 }, (_, slot) => sector(index).readUInt32LE(slot * 4))),
   ].filter(index => index < FIRST_MARKER);
+  if (fat.length > maxFatSectors + 16) throw badDocument("Compound file has too many allocation sectors");
   const next = (index: number): number => {
     const holder = fat[Math.floor(index / perSector)];
     if (holder === undefined) throw badDocument("Compound file sector has no allocation entry");
@@ -54,9 +62,20 @@ export function openCompoundFile(bytes: Buffer): StreamReader {
   const read = (start: number) => Buffer.concat(chain(start, next, sectors).map(sector));
 
   const directory = read(bytes.readUInt32LE(48));
-  const miniLimit = bytes.readUInt32LE(56), miniFat = read(bytes.readUInt32LE(60)), mini = read(directory.readUInt32LE(116));
-  const readMini = (start: number) => Buffer.concat(chain(start, index => miniFat.readUInt32LE(index * 4), miniFat.length / 4)
-    .map(index => mini.subarray(index * MINI_SECTOR, (index + 1) * MINI_SECTOR)));
+  if (directory.length < ENTRY) throw badDocument("Compound file directory is empty");
+  const miniLimit = bytes.readUInt32LE(56);
+  if (miniLimit > MAX_MINI_CUTOFF) throw badDocument("Unsupported compound file mini-stream cutoff");
+  const miniLength = directory.readUInt32LE(120);
+  const miniFat = miniLength > 0 ? read(bytes.readUInt32LE(60)) : Buffer.alloc(0);
+  const mini = miniLength > 0 ? read(directory.readUInt32LE(116)).subarray(0, miniLength) : Buffer.alloc(0);
+  const maxMiniSectors = Math.min(Math.floor(miniFat.length / 4), Math.ceil(mini.length / MINI_SECTOR));
+  const readMini = (start: number) => Buffer.concat(chain(start, index => {
+    if (index >= maxMiniSectors) throw badDocument("Compound file mini-sector is outside the mini stream");
+    return miniFat.readUInt32LE(index * 4);
+  }, maxMiniSectors).map(index => {
+    if (index >= maxMiniSectors) throw badDocument("Compound file mini-sector is outside the mini stream");
+    return mini.subarray(index * MINI_SECTOR, (index + 1) * MINI_SECTOR);
+  }));
 
   const streams = new Map<string, { start: number; length: number }>();
   const pending = [directory.readUInt32LE(76)], seen = new Set<number>();
@@ -72,7 +91,9 @@ export function openCompoundFile(bytes: Buffer): StreamReader {
   }
   return name => {
     const stream = streams.get(name.toUpperCase());
-    return stream && (stream.length < miniLimit ? readMini(stream.start) : read(stream.start)).subarray(0, stream.length);
+    if (!stream) return undefined;
+    if (stream.length === 0) return Buffer.alloc(0);
+    return (stream.length < miniLimit ? readMini(stream.start) : read(stream.start)).subarray(0, stream.length);
   };
 }
 

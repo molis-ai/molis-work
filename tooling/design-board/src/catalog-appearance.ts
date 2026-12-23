@@ -127,7 +127,23 @@ function lookRules(looks: readonly BoardLook[] = BOARD_LOOKS): string {
 // The board's look samples (`catalog-appearance-looks.ts`) over the rules of the look card and the specimen card, which the product serves
 // (`styles/look-parts.ts`).
 
-export const APPEARANCE_BOARD_STYLES = `${lookRules()}${APPEARANCE_PARTS_STYLES}`;
+const APPEARANCE_SPECIMEN_STYLES = `
+  .mw-look-grid--room { padding-bottom: 0; }
+  .mw-look-sides { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+  .mw-look-sides > figure { display: grid; gap: 6px; flex: 1 1 260px; min-width: 0; max-width: 340px; margin: 0; }
+  .mw-look-sides figcaption { color: var(--muted); font-size: 12px; }
+  .mw-look-narrow { width: min(280px, 100%); }
+  .mw-look-narrow .mw-look-proof.mw-card { width: 100%; }
+  .mw-look-fade { display: grid; gap: 12px; justify-items: start; min-width: 0; max-width: 520px; }
+  .mw-look-fade__now { margin: 0; color: var(--ink); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+  .mw-look-fade__clock { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; }
+  .mw-look-fade__clock code { padding: 1px 6px; border-radius: var(--r-tag); background: var(--control-fill); color: var(--ink-soft); font: 11px/18px var(--font-mono); }
+  @media (max-width: 760px), (pointer: coarse) {
+    .mw-look-grid--room { padding-bottom: calc(3 * 44px); }
+  }
+`;
+
+export const APPEARANCE_BOARD_STYLES = `${lookRules()}${APPEARANCE_PARTS_STYLES}${APPEARANCE_SPECIMEN_STYLES}`;
 
 // The board's look sections: the look card and the specimen card (`primitives/look-parts.ts`, drawn by Settings › Interface and language) in the board's
 // sample looks (catalog-appearance-looks.ts), and the fade when the look changes.

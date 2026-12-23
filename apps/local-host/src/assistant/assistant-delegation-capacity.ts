@@ -4,7 +4,8 @@ import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/
 import type { DelegationEvent } from "./assistant-inputs.js";
 import type { AssistantStore } from "./assistant-store.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { outsideWebSessionRequest, repeatingFailure } from "@molis-ai/molis-work-host-base";
 
 /** Only the unconsumed assignment. The board owns the step and the Send ledger owns its receipt. */
 export interface PendingDelegation {
@@ -75,7 +76,7 @@ export class DelegationCapacity {
         if (this.#waiting.get(id) !== wake) continue;
         this.#waiting.delete(id);
         this.#active.add(id);
-        wake.grant();
+        outsidePluginAction(() => outsideWebSessionRequest(() => wake.grant()));
       }
     } catch (error) { this.#failure.failed("home", error); }
   }

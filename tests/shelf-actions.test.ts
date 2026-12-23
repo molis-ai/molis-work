@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -542,4 +542,95 @@ test("PR-27 / P0-28: shelf job read and cancel routes declare permissions and au
   const cancelOk = await handlers["shelf.job.cancel"]!({ params: { job_id: started.job_id }, request: { method: "POST", pathname: `/jobs/${started.job_id}/cancel`, query: new URLSearchParams(), body: {} } });
   assert.equal(cancelOk.status, 200);
   assert.equal(jobs.read(started.job_id)?.status, "cancelled");
+});
+
+test("P1-11: async route shelf.job shares catalog job_id so shelf.job.cancel cancels the catalog row and unblocks deleteCopy", async t => {
+  const { createShelfRouteHandlers, ShelfRouteJobRegistry } = await import("@molis-ai/molis-work-module-shelf/surface");
+  const home = await mkdtemp(join(tmpdir(), "shelf-job-cancel-id-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const waiting = Promise.withResolvers<void>();
+  const aborted = Promise.withResolvers<void>();
+  const ai = shelfTestAi(async (_request, control) => {
+    waiting.resolve();
+    await new Promise<void>((_, reject) => {
+      if (control?.signal?.aborted) { aborted.resolve(); reject(new Error("aborted")); return; }
+      control?.signal?.addEventListener("abort", () => { aborted.resolve(); reject(new Error("aborted")); }, { once: true });
+    });
+    return { text: "", execution: shelfTestReceipt };
+  });
+  const store = openTestShelfStore(home, {}, ai);
+  const item = await store.admit({ filename: "long.md", bytes: Buffer.from("# Long note\n\nNeeds summary\n"), mime: "text/markdown" });
+  const service = new ActionService();
+  t.after(service.registerProvider(shelfStoreProvider(() => store, ai)));
+  const person: ActionCallContext = {
+    actor_id: "owner", project_id: null, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS,
+  };
+  const jobs = new ShelfRouteJobRegistry();
+  t.after(() => jobs.close());
+  const handlers = createShelfRouteHandlers({ jobs, actions: bindActionClient(service, () => person) });
+
+  const started = await handlers["shelf.job"]!({
+    params: {},
+    request: { method: "POST", pathname: "/jobs", query: new URLSearchParams(), body: { recipe: "summarize", item_id: item.item_id, async: true } },
+  });
+  assert.equal(started.status, 202);
+  const jobId = (started.body as { job_id: string }).job_id;
+  await Promise.race([
+    waiting.promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`job did not reach ai.generate: ${JSON.stringify(jobs.read(jobId))}`)), 5_000)),
+  ]);
+  assert.ok((await store.snapshot()).running_jobs.some(row => row.job_id === jobId), "catalog job row uses the route job_id");
+
+  const cancelled = await handlers["shelf.job.cancel"]!({
+    params: { job_id: jobId },
+    request: { method: "POST", pathname: `/jobs/${jobId}/cancel`, query: new URLSearchParams(), body: {} },
+  });
+  assert.equal(cancelled.status, 200);
+  await aborted.promise;
+  assert.equal(jobs.read(jobId)?.status, "cancelled");
+  assert.deepEqual((await store.snapshot()).running_jobs, [], "catalog job row leaves running state");
+  await store.deleteCopy(item.item_id);
+});
+
+test("P2-5a / P2-5b: shelf.documents.read streams via openFile without readFile and reports missing copy with copy-missing", async t => {
+  const { createShelfActionHandlers, shelfStorePorts, SHELF_PLUGIN_ID } = await import("@molis-ai/molis-work-module-shelf/surface");
+  const home = await mkdtemp(join(tmpdir(), "shelf-doc-stream-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const extract = async (source: Parameters<NonNullable<import("@molis-ai/molis-work-module-shelf/contract").ShelfMaterialPorts["extract"]>>[0]) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of source.blob.stream()) chunks.push(Buffer.from(chunk));
+    return {
+      extractor: "pdf" as const,
+      text: `streamed:${chunks.reduce((sum, c) => sum + c.length, 0)}`,
+      pages: [],
+      coverage: { status: "sufficient" as const, processed_pages: 1, total_pages: 1, truncated: false, issues: [] as string[] },
+    };
+  };
+  const store = openTestShelfStore(home, { extract });
+  const pdf = await store.admit({ filename: "report.pdf", bytes: createExtractablePdf("Stream test"), mime: "application/pdf" });
+  const service = new ActionService();
+  const handlers = createShelfActionHandlers({ ...shelfStorePorts(() => store, () => shelfTestAi().status()), extract });
+  t.after(service.registerProvider({
+    provider: { provider_id: SHELF_PLUGIN_ID, plugin_id: SHELF_PLUGIN_ID, title: "Shelf", kind: "plugin" },
+    definitions: SHELF_ACTIONS.filter(d => handlers.some(h => h.capability_id === d.capability_id)),
+    handlers,
+  }));
+  const person: ActionCallContext = {
+    actor_id: "owner", project_id: null, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: [...SHELF_ACTION_PERMISSIONS, "materials:read"],
+  };
+  const client = bindActionClient(service, () => person);
+
+  const readFileMock = t.mock.method(store, "readFile", () => { throw new Error("readFile must not buffer whole binary file"); });
+  const doc = await client.invoke(a.readDocument, { subject_id: pdf.item_id });
+  assert.match(doc.content, /^streamed:\d+$/u);
+  assert.equal(readFileMock.mock.callCount(), 0);
+  readFileMock.mock.restore();
+
+  unlinkSync(join(testShelfRoot(home), pdf.relative_path));
+  assert.throws(
+    () => store.openFile(pdf.item_id),
+    { code: "shelf.missing_output", text_key: "workbench.shelf.error.copy-missing" },
+  );
 });

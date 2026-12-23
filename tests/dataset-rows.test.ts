@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { DATASET_DATABASE, DatasetStore, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { DATASET_DATABASE, DatasetStore, datasetActions, toCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -160,4 +161,52 @@ test("a table of more than ten thousand rows reaches another device whole, and o
   send();
   assert.deepEqual(b.rowPage(table.id, { last: true, page_size: 1 }).items.map(item => item.cells[column]), ["改"]);
   assert.equal(from.next(), null);
+});
+
+test("P1-10: restore rejects blank ids at schema and deduplicates keys while keeping sync aggregate valid", t => {
+  assert.throws(() => assertActionInput(datasetActions.edit.action.input_schema, {
+    id: "t1", read_version: 1,
+    restore: { columns: [], rows: [{ id: "   ", order: 0, cells: {} }] },
+  }), { code: "actions.input_invalid" });
+  assert.throws(() => assertActionInput(datasetActions.edit.action.input_schema, {
+    id: "t1", read_version: 1,
+    restore: { columns: [], rows: [{ id: "r1", order: 0, cells: {}, source_item_key: "  " }] },
+  }), { code: "actions.input_invalid" });
+
+  const root = mkdtempSync(join(tmpdir(), "dataset-restore-valid-")), homes = [join(root, "a"), join(root, "b")] as const;
+  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
+  for (const home of homes) ensureStorageSpace(home, space);
+  const context: AggregateReplicaContext = { spaceId: space.spaceId, authorize() {}, canUploadProject: () => true, project: () => ({ title: "测试项目" }), hasArtifact: () => true };
+  const [a, b] = homes.map(home => openDatasetStore(home, "project")) as [ReturnType<typeof openDatasetStore>, ReturnType<typeof openDatasetStore>];
+  t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
+  const from = a.replica(context), to = b.replica(context);
+  const table = a.importCsv(a.create({ title: "恢复校验" }).id, "姓名\n甲");
+  const col = table.columns[0]!.id;
+  a.edit(table.id, {
+    read_version: table.version,
+    restore: {
+      columns: [],
+      rows: [
+        { id: "   ", order: 1, cells: { [col]: "空白" } },
+        { id: "restored-1", order: 2, cells: { [col]: "首条" }, source_item_key: "   " },
+        { id: "restored-1", order: 3, cells: { [col]: "重复id" }, source_item_key: "k-1" },
+        { id: "restored-2", order: 4, cells: { [col]: "带键" }, source_item_key: "k-1" },
+        { id: "restored-3", order: 5, cells: { [col]: "重复键" }, source_item_key: "k-1" },
+      ],
+    },
+  });
+  const got = a.get(table.id);
+  assert.equal(got.rows.some(r => !r.id.trim()), false, "blank row id must be skipped");
+  assert.equal(new Set(got.rows.map(r => r.id)).size, got.rows.length, "row ids must stay unique");
+  assert.equal(got.rows.length, 4, "blank id and duplicate id are skipped; rows with colliding item keys keep row data without colliding");
+  const keys = got.rows.map(r => r.source_item_key).filter((k): k is string => k !== undefined);
+  assert.deepEqual(keys, ["k-1"], "blank source_item_key is stripped and duplicate source_item_key is assigned once");
+  let revision = 0;
+  for (let mutation = from.next(); mutation; mutation = from.next()) {
+    const event = { ...mutation, revision: ++revision };
+    from.receive(event);
+    to.receive(event);
+  }
+  assert.deepEqual(to.conflicts(), []);
+  assert.equal(b.table(table.id).row_count, 4);
 });

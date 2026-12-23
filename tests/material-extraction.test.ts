@@ -129,6 +129,12 @@ test("a handle is read in parts, bounded by what it answers rather than the size
   let empty = 0;
   assert.equal((await extractMaterial(handle(text.length, async function* () { while (empty++ < 3) yield new Uint8Array(); yield text; }))).text, "第一段\n第二段", "empty parts are passed over");
   await assert.rejects(extractMaterial({ file_name: "note.txt", blob: { stream: async function* () { yield text; } } } as never), { code: "material.invalid_data", text_key: "common.error.invalid" }, "a handle states its size");
+  for (const badSize of [-1, 0, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    await assert.rejects(extractMaterial(handle(badSize, async function* () { yield text; })), refused, `rejects invalid stated size ${badSize}`);
+  }
+  for (const badStream of [() => null, () => ({})]) {
+    await assert.rejects(extractMaterial({ file_name: "note.txt", blob: { info: { size: text.length }, stream: badStream } } as never), { code: "material.invalid_data", text_key: "common.error.invalid" }, "a non-iterable handle stream is refused cleanly");
+  }
   await assert.rejects(extractMaterial({ file_name: "note.txt", bytes: text } as never), { code: "material.invalid_data", text_key: "common.error.invalid" }, "bytes are not a handle");
   const revoked = new Error("permission revoked");
   await assert.rejects(extractMaterial(handle(8, async function* () { yield text; throw revoked; })), error => error === revoked);

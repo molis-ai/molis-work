@@ -169,7 +169,7 @@ class WordBlocks {
   private fields: boolean[] = [];
   private instructions = 0;
 
-  constructor(private readonly paragraphs: readonly Paragraph[]) {}
+  constructor(private readonly paragraphs: readonly Paragraph[], private readonly budget: OutputBudget) {}
 
   add(token: string, offset: number): void {
     const code = token.charCodeAt(0);
@@ -204,7 +204,10 @@ class WordBlocks {
   }
 
   private endCell(rowEnd: boolean): void {
-    if (!rowEnd || this.text.trim()) this.row.push(tableCell(this.text));
+    if (!rowEnd || this.text.trim()) {
+      this.budget.consume(3);
+      this.row.push(tableCell(this.text));
+    }
     this.text = "";
     if (rowEnd) this.endRow();
   }
@@ -218,8 +221,10 @@ class WordBlocks {
     // Text after a table whose last row did not say it ended.
     this.endRow();
     if (this.rows.length) {
+      const columns = this.rows[0]!.length;
+      this.budget.consume(columns * 6 + this.rows.length * 2 + 2);
       const [head, ...rest] = this.rows.map(row => `| ${row.join(" | ")} |`);
-      this.blocks.push([head, `|${" --- |".repeat(this.rows[0]!.length)}`, ...rest].join("\n"));
+      this.blocks.push([head, `|${" --- |".repeat(columns)}`, ...rest].join("\n"));
       this.rows = [];
     }
     const text = this.text.trim();
@@ -238,7 +243,7 @@ export function extractWord(stream: StreamReader, main: Buffer, budget: OutputBu
   if (!table) throw badDocument("Word document has no table stream");
 
   const pieces = textPieces(main, table), marked = markedRuns(main, table);
-  const blocks = new WordBlocks(paragraphRuns(main, table, stream("Data") ?? Buffer.alloc(0)));
+  const blocks = new WordBlocks(paragraphRuns(main, table, stream("Data") ?? Buffer.alloc(0)), budget);
   const decoder = new TextDecoder("windows-1252");
   const [body, footnotes, headers, , comments, endnotes, textBoxes] = Array.from({ length: 7 }, (_, index) => main.readUInt32LE(FIB.lengths + index * 4));
   let position = 0;

@@ -240,6 +240,24 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     const ended = carrying && view.latest_run?.phase === "reconcile-required" && view.latest_run.ended_at !== null;
     if (view.checkpoint_busy || view.recovery && !carrying || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase) && !ended) throw assistantErrors.state("Session still active or awaiting reconciliation", { key: "workbench.assistant.error.finish-round" });
   }
+  if (archived && host) {
+    const assistantMembers = group.filter(member => member.executor.kind === "assistant" && member.session_id);
+    const runtimeAdapter = adapter ?? (assistantMembers.length ? host.adapter(RUNTIME) : undefined);
+    if (runtimeAdapter?.subagents) {
+      for (const member of assistantMembers) {
+        if (runtimeAdapter.subagents.queueCandidates?.(new Set([member.session_id!])).length) {
+          throw assistantErrors.state("Cannot archive an active turn", { key: "workbench.assistant.error.archive-running" });
+        }
+        if (runtimeAdapter.subagents.listForRuns) {
+          const sessionView = await runtimeAdapter.readSession(sessionRef(member));
+          const subtasks = sessionView.runs.length ? await runtimeAdapter.subagents.listForRuns(sessionView.runs) : [];
+          if (subtasks.some(child => child.state === "running" || child.queued || child.queue_unconfirmed || child.state === "reconcile-required")) {
+            throw assistantErrors.state("Cannot archive an active turn", { key: "workbench.assistant.error.archive-running" });
+          }
+        }
+      }
+    }
+  }
   current();
   if (!archived && store.permissionTransitions.isArchiving(workId) && !sessionArchived) throw assistantErrors.state("Archive still in progress", { key: "workbench.assistant.error.archiving" });
   try {

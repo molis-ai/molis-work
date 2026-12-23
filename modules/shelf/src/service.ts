@@ -1,3 +1,4 @@
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfClipboardOptions } from "./action-schema.js";
@@ -9,7 +10,7 @@ import {
 import { SHELF_BUTTONS } from "./buttons.js";
 import {
   claimCopyOriginal, createCatalogAccess, createDevicePreferences, deleteShelfCopy,
-  hideCopy, publicItem, readChildCopy, readCopyFile, shelfPreferenceSnapshot, writeShelfCopy,
+  hideCopy, openCopyFile, publicItem, readChildCopy, readCopyFile, shelfPreferenceSnapshot, writeShelfCopy,
   type CatalogAccess,
 } from "./catalog.js";
 import { isStaleJob, noAi, type CatalogFile, type StoredItem } from "./catalog-shape.js";
@@ -109,6 +110,7 @@ export class ShelfService {
 
   readChild(itemId: string, relative: string): { name: string; mime: string; bytes: Buffer } { return readChildCopy(this.access, itemId, relative); }
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer } { return readCopyFile(this.access, itemId); }
+  openFile(itemId: string): { item: ShelfItemRecord; blob: BlobSource } { return openCopyFile(this.access, itemId); }
   hide(itemId: string): Promise<void> { return hideCopy(this.access, itemId); }
   claimOriginal(itemId: string): Promise<void> { return claimCopyOriginal(this.access, this.materials, itemId); }
   deleteCopy(itemId: string): Promise<void> { return deleteShelfCopy(this.access, this.materials, itemId); }

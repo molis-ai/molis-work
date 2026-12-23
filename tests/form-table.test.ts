@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { DATASET_ACTION_PERMISSIONS, DATASET_PLUGIN_ID, datasetActions, datasetContentActions } from "@molis-ai/molis-work-plugin-dataset";
 import { FORM_ACTION_PERMISSIONS, FORM_PLUGIN_ID, formActions } from "@molis-ai/molis-work-plugin-form";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
@@ -147,4 +148,32 @@ test("123-2 an answer goes into the column named like its question, not the one 
   await actions.invoke(datasetActions.edit, { id: dataset.id, read_version: now.version, columns: [now.columns[0]!, now.columns[2]!] });
   await submit("e-2");
   assert.deepEqual((await cells()).rows.at(-1), ["e-2", "网站", "海报"]);
+});
+
+test("P1-9 / P2-4c: form.table.get strictly matches output_schema, link distinguishes stopped vs missing, and make replaces a missing link", async t => {
+  const { host, space, actions, form, dataset, status } = await openForm(t);
+  const before = await status();
+  assert.ok(formActions.table.action.output_schema);
+  assertActionInput(formActions.table.action.output_schema, before);
+  assert.deepEqual(Object.keys(before.stations[0]!).sort(), ["provider_id", "title"]);
+
+  const target = { provider_id: DATASET_PLUGIN_ID, item_id: dataset.id };
+  const { platform, install } = await partitionInstallation(host, space, DATASET_PLUGIN_ID);
+  await platform.runtime.stop(install.install_id);
+  await assert.rejects(
+    actions.invoke(formActions.linkTable, { id: form.id, target }),
+    { code: "form.table_unavailable", text_key: "form.table.stopped" },
+  );
+  await platform.runtime.start(install.install_id);
+  await actions.invoke(formActions.linkTable, { id: form.id, target, automatic: false });
+  await actions.invoke(datasetActions.delete, { id: dataset.id });
+  await assert.rejects(
+    actions.invoke(formActions.linkTable, { id: form.id, target, automatic: true }),
+    { code: "form.table_unavailable", text_key: "form.table.missing" },
+  );
+  assert.equal((await status()).link?.state, "missing");
+
+  const replacement = await actions.invoke(formActions.makeTable, { id: form.id, provider_id: DATASET_PLUGIN_ID, title: "替换表", request_id: "replace-missing" });
+  assert.equal((await status()).link?.item_id, replacement.table.item_id, "making a table replaces a missing link");
+  assert.equal((await status()).link?.state, "ready");
 });

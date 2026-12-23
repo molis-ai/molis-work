@@ -6,8 +6,14 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { existingHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, releaseHomeTables } from "@molis-ai/molis-work-host-base";
-import { activePermissionService } from "../apps/local-host/dist/permission-host.js";
+import { activePermissionService, onHomePermissionRevoked } from "../apps/local-host/dist/permission-host.js";
+import { HomeConsentLedger } from "../apps/local-host/dist/home-plugin-store.js";
+import { DelegationCapacity } from "../apps/local-host/dist/assistant/assistant-delegation-capacity.js";
 import { liveObservation } from "../apps/local-host/dist/observation-live.js";
+import { currentPluginInvocation, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { withWebSessionRequest, captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
+import type { IncomingMessage } from "node:http";
 
 async function folder(t: TestContext, name: string): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), `home-tables-${name}-`));
@@ -83,4 +89,69 @@ test("62-4B-2d closing a Host and opening its Home again gives none of the last 
   assert.ok(reopened);
   assert.notEqual(reopened, permissions, "the Home opened again has its own services");
   assert.notEqual(liveObservation(a), undefined);
+});
+
+test("P1-8 / P1-4: standalone HomeConsentLedger dispatches onHomePermissionRevoked and DelegationCapacity detaches wake callbacks from ALS scopes", async t => {
+  const home = await folder(t, "standalone-consent");
+  t.after(() => releaseHomeTables(home));
+  const revoked: string[] = [];
+  const off = onHomePermissionRevoked(home, event => { revoked.push(event.capability); });
+  t.after(off);
+
+  const ledger = new HomeConsentLedger(home);
+  const pluginId = "00000000-0000-4000-8000-0000000000ab";
+  const [record] = ledger.record({
+    plugin_id: pluginId,
+    manifest_digest: "a".repeat(64),
+    at: "2026-12-22T00:00:00.000Z",
+    granted_by: "user",
+    grants: [{ kind: "local_directory", subject: "/tmp/example-standalone" }],
+  });
+  assert.ok(record);
+  assert.equal(ledger.consents(pluginId).length, 1);
+  ledger.revoke(record.consent_id, "2026-12-22T00:01:00.000Z");
+  assert.ok(revoked.length > 0, "standalone consent revocation must notify onHomePermissionRevoked listeners");
+
+  let observedAction: unknown = "unset";
+  let observedRequestAuth: unknown = "unset";
+  let listener: ((actor: string) => void) | undefined;
+  let limit = 0;
+  const fakeStore = {
+    preferences: {
+      onBudgetsChanged(fn: (actor: string) => void) { listener = fn; return () => { listener = undefined; }; },
+      budgets() { return { activeDelegations: limit }; },
+    },
+  } as unknown as ConstructorParameters<typeof DelegationCapacity>[0];
+  const capacity = new DelegationCapacity(fakeStore, "web-user");
+  t.after(() => capacity.close());
+
+  capacity.wait("work-als", {
+    grant() {
+      observedAction = currentPluginInvocation();
+      observedRequestAuth = captureWebSessionAuthority();
+    },
+  });
+  limit = 1;
+  const fakeReq = { headers: {} } as IncomingMessage;
+  const dummyAction = createActionDefinition("test.action", "query", {
+    title: "Test", description: "Test action", scope: "home", audiences: ["plugin"], permissions: [], subject_kinds: [],
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} },
+  });
+  withWebSessionRequest(fakeReq, () => {
+    runInPluginAction({
+      install_id: "install-1",
+      installation_generation: "gen-1",
+      definition: dummyAction,
+      caller: {
+        actor_id: "web-user", project_id: null, audience: "plugin",
+        principal: { kind: "plugin", plugin_uuid: pluginId }, permissions: [],
+        beforeEffect: async () => {},
+      },
+    }, () => {
+      assert.ok(currentPluginInvocation(), "precondition: inside plugin action ALS");
+      listener?.("web-user");
+    });
+  });
+  assert.equal(observedAction, undefined, "DelegationCapacity wake must run outside inherited plugin action ALS");
+  assert.equal(typeof observedRequestAuth, "function");
 });

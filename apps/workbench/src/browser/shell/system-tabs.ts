@@ -388,9 +388,18 @@ function handleRecordSelected(workspace: WorkItemLayoutWorkspace, detail: Record
   if (workspace.applying || !plugin || !itemId) return;
   const side = workspace.state.side.blocks.find((block) => block.kind === "pane" && block.id === paneTab);
   if (side) {
-    if (side.plugin === plugin && side.item && title && (side.item !== itemId || side.title !== title)) {
-      side.item = itemId;
-      side.title = title;
+    if (side.plugin === plugin && side.item && (side.item !== itemId || (title && side.title !== title))) {
+      const existing = side.item !== itemId
+        ? workspace.state.side.blocks.find((block) => block !== side && block.kind === "pane" && block.plugin === plugin && block.item === itemId)
+        : undefined;
+      if (existing) {
+        if (title) existing.title = title;
+        workspace.ops.closeSide(workspace.state, side.id);
+        workspace.ops.openSide(workspace.state, existing.itemId!);
+      } else {
+        side.item = itemId;
+        if (title) side.title = title;
+      }
       workspace.sidePane!.restore();
       workspace.panes.persist();
     }

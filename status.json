@@ -1,6 +1,6 @@
 {
   "revision": "3470d76617bd26cf9535ead61b451bb70f73a86b",
-  "generatedAt": "2026-12-23T13:17:20Z",
+  "generatedAt": "2026-12-23T13:23:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10048,7 +10048,7 @@
     },
     {
       "number": 3794,
-      "title": "docs(roadmap): 115-2A 实施方案，一条链路，资源通用，分四步"
+      "title": "docs(roadmap): 115-2A 实施方案，一条链路，资源通用，插件同一套接入"
     },
     {
       "number": 3797,

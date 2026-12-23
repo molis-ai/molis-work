@@ -153,6 +153,7 @@ export type {
   PrologueApprovalBridgeOptions,
 } from "./adapters/prologue-approvals.js";
 export type { PrologueNodeAdapterOptions } from "./adapters/prologue-node.js";
+export type { ManagedModelRetryControl, ManagedModelRetryFailure, ManagedResponseObserver, ManagedResponseSnapshot } from "./adapters/prologue-managed-metadata.js";
 export { registerWriteChecks, writeCheckKey } from "./adapters/prologue-write-checks.js";
 export { documentSymbols } from "./code-intelligence/document-symbols.js";
 export { connectLanguageServer } from "./code-intelligence/lsp-client.js";

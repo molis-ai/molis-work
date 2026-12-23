@@ -90,6 +90,10 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   resolveMcpConnection?: (connectionId: string, endpoint: string, control?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMcpOperationControl) => HostMcpConnection | Promise<HostMcpConnection>;
   saveMcpConnection?: SaveMcpConnection;
   subscribeMcpConnections?: (listener: (connectionId: string) => void) => () => void;
+  /** Managed platform gateway only: retry decision/backoff owned by managed-models.ts for agent runtime model calls. */
+  managedModelRetry?: import("./prologue-managed-metadata.js").ManagedModelRetryControl;
+  /** Managed platform gateway only: bounded response metadata observer (never body or credentials). */
+  observeManagedModelResponse?: import("./prologue-managed-metadata.js").ManagedResponseObserver;
 }
 
 export type NodeHost = ReturnType<typeof createNodeHost>;

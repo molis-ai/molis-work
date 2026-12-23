@@ -10192,6 +10192,8 @@
     "workbench.skill.skill-authoring.when-to-use": "新しいスキルを書く、既存のスキルを改善する、スキルが選ばれない・守られない理由を知りたいとき。",
     "workbench.skill.skill-authoring.when-not-to-use": "スキルが説明する作業そのものを行うとき。",
     "workbench.model-provider.credits-insufficient": "この空間のクレジットが不足しています。サブスクリプションを管理するか、手動で BYOK に切り替えてください。",
+    "workbench.model-provider.output-downgraded": "この空間のクレジット残高が少ないため、今回の最大出力を自動的に下げました。チャージすると元の出力に戻ります。",
+    "workbench.model-provider.interrupted-after-spend": "応答は使用量が発生した後に中断されました。手動で再試行してください。自動では再送しません。",
     "workbench.model-provider.team-seat-required": "このチームに有効なシートがありません。管理者に割り当てを依頼してください。",
     "workbench.model-provider.tenant-disabled": "このチームは無効になっています。",
     "workbench.model-provider.vision-unsupported": "このモデルは画像入力に対応していません。画像対応のモデルを選択してください。",

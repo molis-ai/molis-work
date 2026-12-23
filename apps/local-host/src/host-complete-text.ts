@@ -14,7 +14,7 @@ import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contr
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
-import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences } from "./managed-models.js";
+import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences, managedRetryClient } from "./managed-models.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
@@ -184,7 +184,7 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           return await guardedGeneration(() => completeTextRequest(config, credentialRef, () => {
             if (changed()) throw unavailable();
             return managed ? managedToken : apiKey;
-          }, prompt, home, sent, resolver, changed), changed);
+          }, prompt, home, sent, resolver, changed, managed), changed);
         } finally { catalog.close(); }
       };
     }
@@ -275,18 +275,22 @@ async function guardedGeneration(run: () => Promise<PrologueTextResult>, changed
 }
 
 /** Maps a managed gateway refusal (402/403/400/401) to the person's structured model_provider error with locale text_key. */
-function mapManagedGatewayError(error: unknown): ActionError | null {
+function mapManagedGatewayError(error: unknown, context: { requestedMaxOutputTokens?: number } = {}): ActionError | null {
   if (error instanceof ActionError) return null;
-  const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number"
-    ? error.status : undefined;
+  const record = typeof error === "object" && error !== null ? error as Record<string, unknown> : {};
+  const details = typeof record.details === "object" && record.details !== null ? record.details as Record<string, unknown> : {};
+  const status = typeof record.status === "number" ? record.status : undefined;
+  const gateway = typeof record.gateway === "object" && record.gateway !== null ? record.gateway as Record<string, unknown> : {};
   const text = [
-    typeof error === "object" && error !== null && "message" in error ? String(error.message) : "",
-    typeof error === "object" && error !== null && "code" in error ? String(error.code) : "",
-    typeof error === "object" && error !== null && "providerReason" in error ? String(error.providerReason) : "",
+    typeof record.message === "string" ? record.message : "",
+    typeof record.code === "string" ? record.code : "",
+    typeof gateway.code === "string" ? gateway.code : "",
+    typeof record.providerReason === "string" ? record.providerReason : "",
   ].join(" ");
   if (status === 402 || /INSUFFICIENT_CREDITS|insufficient_quota|quota-exceeded/i.test(text)) {
+    const available = typeof record.available === "string" ? record.available : typeof details.available === "string" ? details.available : undefined;
     return new ActionError("model_provider.credits_insufficient", "Molis platform credits are insufficient for this space", {
-      kind: "invalid", text_key: "workbench.model-provider.credits-insufficient", details: { status: 402 },
+      kind: "invalid", text_key: "workbench.model-provider.credits-insufficient", details: { status: 402, ...(available ? { available } : {}) },
     });
   }
   if (status === 401) {
@@ -309,24 +313,53 @@ function mapManagedGatewayError(error: unknown): ActionError | null {
       kind: "invalid", text_key: "workbench.model-provider.vision-unsupported", details: { status: 400 },
     });
   }
+  const effectiveMaxOutput = typeof details.effectiveMaxOutput === "number" ? details.effectiveMaxOutput
+    : typeof record.effectiveMaxOutput === "number" ? record.effectiveMaxOutput : undefined;
+  const downgraded = details.downgraded === true || record.downgraded === true
+    || (effectiveMaxOutput !== undefined && context.requestedMaxOutputTokens !== undefined && effectiveMaxOutput < context.requestedMaxOutputTokens);
+  if (downgraded) {
+    return new ActionError("model_provider.output_downgraded", "The managed output ceiling was lowered for this low-balance space", {
+      kind: "unavailable", text_key: "workbench.model-provider.output-downgraded",
+      details: { ...(status === undefined ? {} : { status }), ...(effectiveMaxOutput === undefined ? {} : { effective_max_output_tokens: effectiveMaxOutput }) },
+    });
+  }
   return null;
+}
+
+function interruptedAfterSpendError(error: unknown): ActionError {
+  const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" ? error.status : undefined;
+  return new ActionError("model_provider.interrupted_after_spend", "The managed reply was interrupted after usage was incurred; retry manually", {
+    kind: "unavailable", text_key: "workbench.model-provider.interrupted-after-spend",
+    ...(status === undefined ? {} : { details: { status } }),
+    cause: error,
+  });
 }
 
 function managedResolver(base: typeof resolvePrologueInference, lease: ReturnType<typeof managedAccountLease>): typeof resolvePrologueInference {
   return async (directory?: string) => {
     const client = await base(directory);
-    return new Proxy(client, {
+    const retrying = managedRetryClient(client, { lease: () => lease });
+    return new Proxy(retrying, {
       get(target, property) {
         if (property === "completeTextResult") {
           return async (input: Parameters<typeof client.completeTextResult>[0]) => {
+            let contentReceived = false;
+            const originalProgress = input.onProgress;
+            const tracked = { ...input, onProgress: (event: PrologueTextProgress) => {
+              if (event.type === "text-delta") contentReceived = true;
+              originalProgress?.(event);
+            } };
             try {
-              return await target.completeTextResult(input);
+              return await target.completeTextResult(tracked);
             } catch (error) {
               if (lease) {
                 try { lease.assertCurrent(); } catch { throw error; }
               }
-              const mapped = mapManagedGatewayError(error);
+              const mapped = mapManagedGatewayError(error, {
+                ...(input.max_output_tokens === undefined ? {} : { requestedMaxOutputTokens: input.max_output_tokens }),
+              });
               if (mapped) throw mapped;
+              if (!(error instanceof ActionError) && contentReceived && !input.signal?.aborted) throw interruptedAfterSpendError(error);
               throw error;
             }
           };
@@ -412,7 +445,7 @@ function validatePrompt(prompt: string): void {
 
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
-  changed?: () => boolean): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
+  changed?: () => boolean, managed = false): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
   const { signal } = request, { check: beforeDispatch, sent, select } = dispatchParts(request.beforeDispatch);
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
@@ -460,6 +493,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
           ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
+          ...(managed ? { managed_response_metadata: true } : {}),
           ...delivery, ...(pageSelection ? { pageSelection } : {}),
           ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),
           ...(input.text_materials?.length ? { text_materials: input.text_materials } : {}),
@@ -527,10 +561,10 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       ? `模型返回 ${status}，请检查模型配置后重试` : "模型请求失败，材料已保留，可重试";
     if (error instanceof PrologueInferenceError && error.code.startsWith("agent.inference.image_")) throw error;
     if (error instanceof PrologueInferenceError && error.code === "MODEL_OUTPUT_TRUNCATED") {
-      throw new PrologueInferenceError(error.code, "模型输出达到上限，材料已保留，可重试", error.status, error.execution, error.stop_category);
+      throw new PrologueInferenceError(error.code, "模型输出达到上限，材料已保留，可重试", error.status, error.execution, error.stop_category, error.gateway);
     }
     if (error instanceof PrologueInferenceError) {
-      throw new PrologueInferenceError(error.code, error.stop_category === "model-idle" ? error.message : message, error.status, error.execution, error.stop_category);
+      throw new PrologueInferenceError(error.code, error.stop_category === "model-idle" ? error.message : message, error.status, error.execution, error.stop_category, error.gateway);
     }
     throw Object.assign(new Error(message), typeof status === "number" ? { status } : {});
   }

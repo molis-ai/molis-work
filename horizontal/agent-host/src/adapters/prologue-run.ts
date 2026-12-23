@@ -14,6 +14,7 @@ import { resultSubmissionTool } from "./prologue-result-submission.js";
 import { roundTextReader } from "./prologue-text-reader.js";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { markDispatchRefusal } from "../inference.js";
+import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { attachChildTail, childSetup } from "./prologue-child-setup.js";
 import { sessionOpeningReader, canonicalCallerOpening } from "./prologue-session-opening.js";
@@ -850,6 +851,7 @@ function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       beforeModelSwitch: deps.effects.beforeEffect,
       switchModel: async (target, beforeAccept) => {
         const credentialRef = await deps.credentials.modelRefFor(target.credential_ref);
+        if (target.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
         await deps.effects.beforeEffect();
         return control.switchModel({ protocol: target.protocol, endpoint: target.endpoint, model: target.model, credentialRef }, { beforeAccept: () => { deps.effects.assertCurrent(); beforeAccept(); } });
       },
@@ -1103,6 +1105,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
     // Exchange our reference for one Prologue can resolve, before the Run is started rather than when it first calls out.
     const credentialRef = await deps.credentials.modelRefFor(input.model.credential_ref);
+    if (input.model.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model),

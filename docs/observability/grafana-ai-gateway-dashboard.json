@@ -5,8 +5,8 @@
     "name": "molis-ai-gateway-margin-v1"
   },
   "spec": {
-    "title": "Molis Work AI Gateway 成本与 5% 毛利看板",
-    "description": "Molis Work AI Gateway（DeepSeek 4.1 Flash / V4 Pro）保守净毛利、Token、缓存命中率、坏账与分模型拆解。数据源：molis-grafana-logs（Loki），统一 schema 1。",
+    "title": "Molis Work AI Gateway 成本与 10% 净毛利看板",
+    "description": "Molis Work AI Gateway（DeepSeek 4.1 Flash / V4 Pro）目标 10% 净毛利（已扣 0.6% 模拟手续费）、Token、缓存命中率、平台故障、超冻差额与 P0/P1/P2 告警。数据源：molis-grafana-logs（Loki），统一 schema 1。",
     "tags": [
       "molis",
       "work",
@@ -24,8 +24,8 @@
         "kind": "Panel",
         "spec": {
           "id": 1,
-          "title": "实际保守净毛利率",
-          "description": "已成功调用按统一高峰标准价计算的保守净毛利率（已扣除 3% 支付通道费）。红线 5.0%，P0 告警线 4.5%。",
+          "title": "净毛利率（扣除 0.6% 手续费）",
+          "description": "净收入 = 确认收入 × (1 − 0.6% 模拟手续费)，净毛利率 = (净收入 − 上游标准成本) / 净收入。目标毛利 10.0%，P0 告警线 9.5%（持续 5 分钟且窗口请求 ≥ 50）。",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -45,7 +45,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep gross_profit_micro_cny | unwrap gross_profit_micro_cny | __error__=\"\" [$__range]))) or (vector(0))) / (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range])))) * 100",
+                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range]))) * 0.994 - (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range])))) / ((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range]))) * 0.994)) * 100",
                         "queryType": "instant"
                       }
                     }
@@ -91,12 +91,12 @@
                         "value": null
                       },
                       {
-                        "color": "red",
-                        "value": 4.5
+                        "color": "orange",
+                        "value": 9.5
                       },
                       {
                         "color": "green",
-                        "value": 5
+                        "value": 10
                       }
                     ]
                   }
@@ -111,8 +111,8 @@
         "kind": "Panel",
         "spec": {
           "id": 2,
-          "title": "确认净收入（CNY）",
-          "description": "sum(recognized_rev_micro_cny) / 1,000,000。",
+          "title": "净收入（CNY，扣 0.6% 手续费）",
+          "description": "sum(recognized_rev_micro_cny) × 0.994 / 1,000,000。与 Billing 月账单实际口径区分：本面板来自网关估算/记账事件。",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -132,7 +132,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range]))) / 1000000",
+                        "expr": "((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range]))) * 0.994) / 1000000",
                         "queryType": "instant"
                       }
                     }
@@ -191,7 +191,7 @@
         "spec": {
           "id": 3,
           "title": "上游标准成本（CNY）",
-          "description": "sum(upstream_cost_micro_cny) / 1,000,000，统一按高峰标准价保守估算。",
+          "description": "sum(upstream_cost_micro_cny) / 1,000,000，统一按 v2026.12 高峰标准价保守估算。",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -211,7 +211,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range]))) / 1000000",
+                        "expr": "(sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range]))) / 1000000",
                         "queryType": "instant"
                       }
                     }
@@ -265,10 +265,89 @@
           }
         }
       },
-      "kpi-cache": {
+      "kpi-fee": {
         "kind": "Panel",
         "spec": {
           "id": 4,
+          "title": "模拟手续费（CNY，0.6%）",
+          "description": "sum(recognized_rev_micro_cny) × 0.006 / 1,000,000。",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "refId": "A",
+                    "hidden": false,
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range]))) * 0.006 / 1000000",
+                        "queryType": "instant"
+                      }
+                    }
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {
+                "maxDataPoints": 360
+              }
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.0.0",
+            "spec": {
+              "options": {
+                "orientation": "auto",
+                "textMode": "value",
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "values": false
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "currencyCNY",
+                  "noValue": "—",
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "orange",
+                        "value": null
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "kpi-cache": {
+        "kind": "Panel",
+        "spec": {
+          "id": 5,
           "title": "Prompt Cache 命中率",
           "description": "cache_hit_tokens / prompt_tokens。",
           "links": [],
@@ -290,7 +369,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep cache_hit_tokens | unwrap cache_hit_tokens | __error__=\"\" [$__range]))) or (vector(0))) / (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep prompt_tokens | unwrap prompt_tokens | __error__=\"\" [$__range])))) * 100",
+                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep cache_hit_tokens | unwrap cache_hit_tokens | __error__=\"\" [$__range]))) or (vector(0))) / (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep prompt_tokens | unwrap prompt_tokens | __error__=\"\" [$__range])))) * 100",
                         "queryType": "instant"
                       }
                     }
@@ -352,12 +431,12 @@
           }
         }
       },
-      "kpi-leakage": {
+      "kpi-overrun": {
         "kind": "Panel",
         "spec": {
-          "id": 5,
-          "title": "坏账率（Leakage Ratio）",
-          "description": "leakage_micro_cny / upstream_cost_micro_cny。",
+          "id": 6,
+          "title": "超冻差额（CNY）",
+          "description": "sum(hold_overrun_micro_cny) / 1,000,000。P1 告警：超冻差额异常。",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -377,7 +456,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", error_code=\"error_code\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep leakage_micro_cny | unwrap leakage_micro_cny | __error__=\"\" [$__range]))) or (vector(0))) / (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range])))) * 100",
+                        "expr": "(sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep hold_overrun_micro_cny | unwrap hold_overrun_micro_cny | __error__=\"\" [$__range]))) / 1000000",
                         "queryType": "instant"
                       }
                     }
@@ -410,7 +489,7 @@
               },
               "fieldConfig": {
                 "defaults": {
-                  "unit": "percent",
+                  "unit": "currencyCNY",
                   "noValue": "—",
                   "color": {
                     "mode": "thresholds"
@@ -424,11 +503,98 @@
                       },
                       {
                         "color": "orange",
-                        "value": 0.2
+                        "value": 0.01
                       },
                       {
                         "color": "red",
-                        "value": 0.5
+                        "value": 1
+                      }
+                    ]
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "kpi-fault": {
+        "kind": "Panel",
+        "spec": {
+          "id": 7,
+          "title": "平台故障调用",
+          "description": "attribution=\"PLATFORM_FAULT\" 的网关调用数。P1 告警：平台故障突增。",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "refId": "A",
+                    "hidden": false,
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | attribution=\"PLATFORM_FAULT\"\n| keep schema\n[$__range]))",
+                        "queryType": "instant"
+                      }
+                    }
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {
+                "maxDataPoints": 360
+              }
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "stat",
+            "version": "13.0.0",
+            "spec": {
+              "options": {
+                "orientation": "auto",
+                "textMode": "value",
+                "colorMode": "value",
+                "graphMode": "none",
+                "justifyMode": "center",
+                "reduceOptions": {
+                  "calcs": [
+                    "lastNotNull"
+                  ],
+                  "values": false
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "short",
+                  "noValue": "—",
+                  "color": {
+                    "mode": "thresholds"
+                  },
+                  "thresholds": {
+                    "mode": "absolute",
+                    "steps": [
+                      {
+                        "color": "green",
+                        "value": null
+                      },
+                      {
+                        "color": "orange",
+                        "value": 10
+                      },
+                      {
+                        "color": "red",
+                        "value": 50
                       }
                     ]
                   }
@@ -442,7 +608,7 @@
       "kpi-requests": {
         "kind": "Panel",
         "spec": {
-          "id": 6,
+          "id": 8,
           "title": "调用次数",
           "description": "当前时间窗口内 ai.gateway.usage 事件数。",
           "links": [],
@@ -464,7 +630,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", error_code=\"error_code\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep schema\n[$__range]))",
+                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep schema\n[$__range]))",
                         "queryType": "instant"
                       }
                     }
@@ -521,9 +687,9 @@
       "margin-trend": {
         "kind": "Panel",
         "spec": {
-          "id": 7,
-          "title": "保守净毛利率趋势（%）",
-          "description": "5.0% 为定价下限虚线，4.5% 为 P0 告警线；持续 5 分钟低于 4.5% 且窗口请求 ≥ 50 触发 P0。",
+          "id": 9,
+          "title": "净毛利率趋势（%，含 0.6% 手续费）",
+          "description": "目标毛利 10.0%，P0 告警线 9.5%；持续 5 分钟低于 9.5% 且窗口请求 ≥ 50 触发 P0。",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -543,8 +709,8 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep gross_profit_micro_cny | unwrap gross_profit_micro_cny | __error__=\"\" [$__range]))) or (vector(0))) / (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range])))) * 100",
-                        "legendFormat": "保守净毛利率",
+                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range]))) * 0.994 - (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range])))) / ((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range]))) * 0.994)) * 100",
+                        "legendFormat": "净毛利率",
                         "queryType": "range"
                       }
                     }
@@ -597,12 +763,12 @@
                         "value": null
                       },
                       {
-                        "color": "red",
-                        "value": 4.5
+                        "color": "orange",
+                        "value": 9.5
                       },
                       {
                         "color": "green",
-                        "value": 5
+                        "value": 10
                       }
                     ]
                   }
@@ -611,7 +777,7 @@
                   {
                     "matcher": {
                       "id": "byName",
-                      "options": "保守净毛利率"
+                      "options": "净毛利率"
                     },
                     "properties": [
                       {
@@ -626,7 +792,7 @@
                       },
                       {
                         "id": "custom.axisSoftMax",
-                        "value": 12
+                        "value": 18
                       }
                     ]
                   }
@@ -639,9 +805,9 @@
       "revenue-cost": {
         "kind": "Panel",
         "spec": {
-          "id": 8,
-          "title": "确认净收入 vs 上游标准成本（CNY）",
-          "description": "按 $__interval 汇总已成功调用的确认净收入与保守上游成本。",
+          "id": 10,
+          "title": "净收入（扣 0.6% 手续费） vs 上游标准成本（CNY）",
+          "description": "按 $__interval 汇总已成功调用的净收入与保守上游成本。",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -661,8 +827,8 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__interval]))) / 1000000",
-                        "legendFormat": "确认净收入",
+                        "expr": "((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__interval]))) * 0.994) / 1000000",
+                        "legendFormat": "净收入（扣手续费）",
                         "queryType": "range"
                       }
                     }
@@ -682,7 +848,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__interval]))) / 1000000",
+                        "expr": "(sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__interval]))) / 1000000",
                         "legendFormat": "上游标准成本",
                         "queryType": "range"
                       }
@@ -703,7 +869,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "((((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__interval]))) / 1000000) or (vector(0))) / ((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__interval]))) / 1000000)) * 100",
+                        "expr": "(((((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__interval]))) * 0.994) / 1000000) or (vector(0))) / ((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__interval]))) / 1000000)) * 100",
                         "legendFormat": "净收入 / 成本（%）",
                         "queryType": "range"
                       }
@@ -776,7 +942,7 @@
       "tokens-cache": {
         "kind": "Panel",
         "spec": {
-          "id": 9,
+          "id": 11,
           "title": "Token 消耗与缓存命中率",
           "description": "左轴为 Token 数，右轴为 Prompt Cache 命中率（%）。",
           "links": [],
@@ -798,7 +964,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep prompt_tokens | unwrap prompt_tokens | __error__=\"\" [$__interval]))",
+                        "expr": "sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep prompt_tokens | unwrap prompt_tokens | __error__=\"\" [$__interval]))",
                         "legendFormat": "prompt",
                         "queryType": "range"
                       }
@@ -819,7 +985,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep cache_hit_tokens | unwrap cache_hit_tokens | __error__=\"\" [$__interval]))",
+                        "expr": "sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep cache_hit_tokens | unwrap cache_hit_tokens | __error__=\"\" [$__interval]))",
                         "legendFormat": "cache hit",
                         "queryType": "range"
                       }
@@ -840,7 +1006,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep cache_miss_tokens | unwrap cache_miss_tokens | __error__=\"\" [$__interval]))",
+                        "expr": "sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep cache_miss_tokens | unwrap cache_miss_tokens | __error__=\"\" [$__interval]))",
                         "legendFormat": "cache miss",
                         "queryType": "range"
                       }
@@ -861,7 +1027,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep completion_tokens | unwrap completion_tokens | __error__=\"\" [$__interval]))",
+                        "expr": "sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep completion_tokens | unwrap completion_tokens | __error__=\"\" [$__interval]))",
                         "legendFormat": "completion",
                         "queryType": "range"
                       }
@@ -882,7 +1048,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep cache_hit_tokens | unwrap cache_hit_tokens | __error__=\"\" [$__range]))) or (vector(0))) / (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep prompt_tokens | unwrap prompt_tokens | __error__=\"\" [$__range])))) * 100",
+                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep cache_hit_tokens | unwrap cache_hit_tokens | __error__=\"\" [$__range]))) or (vector(0))) / (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep prompt_tokens | unwrap prompt_tokens | __error__=\"\" [$__range])))) * 100",
                         "legendFormat": "缓存命中率",
                         "queryType": "instant"
                       }
@@ -956,12 +1122,12 @@
           }
         }
       },
-      "leakage-trend": {
+      "fault-overrun-trend": {
         "kind": "Panel",
         "spec": {
-          "id": 10,
-          "title": "坏账与异常调用趋势",
-          "description": "坏账率红线 0.5%；同时展示 insufficient_credits、settle_failed 与 upstream_error 次数。",
+          "id": 12,
+          "title": "平台故障、超冻差额与坏账趋势",
+          "description": "P1 平台故障突增（attribution=PLATFORM_FAULT）与超冻差额异常（hold_overrun_micro_cny）；同时展示坏账率与 usage_source=FALLBACK_ESTIMATE。",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -981,8 +1147,8 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", error_code=\"error_code\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep leakage_micro_cny | unwrap leakage_micro_cny | __error__=\"\" [$__range]))) or (vector(0))) / (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range])))) * 100",
-                        "legendFormat": "坏账率",
+                        "expr": "(((sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep leakage_micro_cny | unwrap leakage_micro_cny | __error__=\"\" [$__range]))) or (vector(0))) / (sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range])))) * 100",
+                        "legendFormat": "坏账率 %",
                         "queryType": "range"
                       }
                     }
@@ -1002,8 +1168,8 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", error_code=\"error_code\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"insufficient_credits\"\n| keep schema\n[$__range]))",
-                        "legendFormat": "余额不足（402）",
+                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | attribution=\"PLATFORM_FAULT\"\n| keep schema\n[$__interval]))",
+                        "legendFormat": "平台故障次数",
                         "queryType": "range"
                       }
                     }
@@ -1023,8 +1189,8 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", error_code=\"error_code\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"settle_failed\"\n| keep schema\n[$__range]))",
-                        "legendFormat": "结算失败",
+                        "expr": "(sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep hold_overrun_micro_cny | unwrap hold_overrun_micro_cny | __error__=\"\" [$__interval]))) / 1000000",
+                        "legendFormat": "超冻差额 CNY",
                         "queryType": "range"
                       }
                     }
@@ -1044,8 +1210,8 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", error_code=\"error_code\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"upstream_error\"\n| keep schema\n[$__range]))",
-                        "legendFormat": "上游错误",
+                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | usage_source=\"FALLBACK_ESTIMATE\"\n| keep schema\n[$__interval]))",
+                        "legendFormat": "FALLBACK_ESTIMATE 次数",
                         "queryType": "range"
                       }
                     }
@@ -1065,8 +1231,8 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", error_code=\"error_code\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | usage_source=\"fallback_estimated\"\n| keep schema\n[$__range]))",
-                        "legendFormat": "fallback_estimated",
+                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"settle_failed\"\n| keep schema\n[$__interval]))",
+                        "legendFormat": "结算失败次数",
                         "queryType": "range"
                       }
                     }
@@ -1098,7 +1264,6 @@
               },
               "fieldConfig": {
                 "defaults": {
-                  "unit": "percent",
                   "noValue": "—",
                   "color": {
                     "mode": "thresholds"
@@ -1133,30 +1298,34 @@
                   {
                     "matcher": {
                       "id": "byName",
-                      "options": "坏账率"
+                      "options": "坏账率 %"
                     },
                     "properties": [
+                      {
+                        "id": "unit",
+                        "value": "percent"
+                      },
                       {
                         "id": "custom.thresholdsStyle",
                         "value": {
                           "mode": "dashed"
                         }
+                      },
+                      {
+                        "id": "custom.axisPlacement",
+                        "value": "right"
                       }
                     ]
                   },
                   {
                     "matcher": {
-                      "id": "byRegexp",
-                      "options": "/（402）|结算失败|上游错误|fallback_estimated/"
+                      "id": "byName",
+                      "options": "超冻差额 CNY"
                     },
                     "properties": [
                       {
                         "id": "unit",
-                        "value": "short"
-                      },
-                      {
-                        "id": "custom.axisPlacement",
-                        "value": "right"
+                        "value": "currencyCNY"
                       }
                     ]
                   }
@@ -1166,12 +1335,12 @@
           }
         }
       },
-      "model-breakdown": {
+      "abuse-trend": {
         "kind": "Panel",
         "spec": {
-          "id": 11,
-          "title": "分模型拆解",
-          "description": "按 logical_model 汇总 Token、积分、保守成本、毛利率与余额不足次数。",
+          "id": 13,
+          "title": "防刷与异常调用（P2）",
+          "description": "P2 防刷熔断：abort_risk_micro_cny、insufficient_credits、forbidden 与 FALLBACK_ESTIMATE 趋势。",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1191,7 +1360,181 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (logical_model) (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", error_code=\"error_code\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep logical_model\n[$__range]))",
+                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"insufficient_credits\"\n| keep schema\n[$__interval]))",
+                        "legendFormat": "余额不足（402）",
+                        "queryType": "range"
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "refId": "B",
+                    "hidden": false,
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"forbidden\"\n| keep schema\n[$__interval]))",
+                        "legendFormat": "权限/席位拒绝（403）",
+                        "queryType": "range"
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "refId": "C",
+                    "hidden": false,
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | abort_risk_micro_cny!=\"0\"\n| keep schema\n[$__interval]))",
+                        "legendFormat": "存在断流风险的调用",
+                        "queryType": "range"
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "refId": "D",
+                    "hidden": false,
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "(sum (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep abort_risk_micro_cny | unwrap abort_risk_micro_cny | __error__=\"\" [$__interval]))) / 1000000",
+                        "legendFormat": "断流风险敞口 CNY",
+                        "queryType": "range"
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "refId": "E",
+                    "hidden": false,
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | usage_source=\"FALLBACK_ESTIMATE\"\n| keep schema\n[$__interval]))",
+                        "legendFormat": "FALLBACK_ESTIMATE",
+                        "queryType": "range"
+                      }
+                    }
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {
+                "maxDataPoints": 360
+              }
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.0.0",
+            "spec": {
+              "options": {
+                "legend": {
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true,
+                  "calcs": []
+                },
+                "tooltip": {
+                  "mode": "multi",
+                  "sort": "desc"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "noValue": "—",
+                  "color": {
+                    "mode": "palette-classic"
+                  },
+                  "custom": {
+                    "drawStyle": "line",
+                    "lineInterpolation": "linear",
+                    "lineWidth": 2,
+                    "fillOpacity": 12,
+                    "showPoints": "never",
+                    "spanNulls": false
+                  }
+                },
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "断流风险敞口 CNY"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "currencyCNY"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "model-breakdown": {
+        "kind": "Panel",
+        "spec": {
+          "id": 14,
+          "title": "分模型拆解",
+          "description": "按 logical_model 汇总 Token、积分、净成本、10% 毛利线、超冻与平台故障次数。",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "refId": "A",
+                    "hidden": false,
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (logical_model) (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep logical_model\n[$__range]))",
                         "legendFormat": "请求数",
                         "queryType": "instant"
                       }
@@ -1212,7 +1555,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, prompt_tokens | unwrap prompt_tokens | __error__=\"\" [$__range]))",
+                        "expr": "sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, prompt_tokens | unwrap prompt_tokens | __error__=\"\" [$__range]))",
                         "legendFormat": "prompt_tokens",
                         "queryType": "instant"
                       }
@@ -1233,7 +1576,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, cache_hit_tokens | unwrap cache_hit_tokens | __error__=\"\" [$__range]))",
+                        "expr": "sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, cache_hit_tokens | unwrap cache_hit_tokens | __error__=\"\" [$__range]))",
                         "legendFormat": "cache_hit_tokens",
                         "queryType": "instant"
                       }
@@ -1254,7 +1597,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, completion_tokens | unwrap completion_tokens | __error__=\"\" [$__range]))",
+                        "expr": "sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, completion_tokens | unwrap completion_tokens | __error__=\"\" [$__range]))",
                         "legendFormat": "completion_tokens",
                         "queryType": "instant"
                       }
@@ -1275,7 +1618,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, settled_credits | unwrap settled_credits | __error__=\"\" [$__range]))",
+                        "expr": "sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, settled_credits | unwrap settled_credits | __error__=\"\" [$__range]))",
                         "legendFormat": "settled_credits",
                         "queryType": "instant"
                       }
@@ -1296,7 +1639,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range]))) / 1000000",
+                        "expr": "(sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range]))) / 1000000",
                         "legendFormat": "上游成本 CNY",
                         "queryType": "instant"
                       }
@@ -1317,7 +1660,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "(((sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, gross_profit_micro_cny | unwrap gross_profit_micro_cny | __error__=\"\" [$__range]))) or (vector(0))) / (sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range])))) * 100",
+                        "expr": "(((sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range]))) * 0.994 - (sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range])))) / ((sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep logical_model, recognized_rev_micro_cny | unwrap recognized_rev_micro_cny | __error__=\"\" [$__range]))) * 0.994)) * 100",
                         "legendFormat": "净毛利率 %",
                         "queryType": "instant"
                       }
@@ -1338,7 +1681,49 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "sum by (logical_model) (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", error_code=\"error_code\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"insufficient_credits\"\n| keep logical_model\n[$__range]))",
+                        "expr": "(sum by (logical_model) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\"\n| keep logical_model, hold_overrun_micro_cny | unwrap hold_overrun_micro_cny | __error__=\"\" [$__range]))) / 1000000",
+                        "legendFormat": "超冻差额 CNY",
+                        "queryType": "instant"
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "refId": "I",
+                    "hidden": false,
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (logical_model) (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | attribution=\"PLATFORM_FAULT\"\n| keep logical_model\n[$__range]))",
+                        "legendFormat": "平台故障次数",
+                        "queryType": "instant"
+                      }
+                    }
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "refId": "J",
+                    "hidden": false,
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "sum by (logical_model) (count_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"insufficient_credits\"\n| keep logical_model\n[$__range]))",
                         "legendFormat": "余额不足次数",
                         "queryType": "instant"
                       }
@@ -1380,7 +1765,9 @@
                         "Value #E": 5,
                         "Value #F": 6,
                         "Value #G": 7,
-                        "Value #H": 8
+                        "Value #H": 8,
+                        "Value #I": 9,
+                        "Value #J": 10
                       },
                       "renameByName": {
                         "logical_model": "模型",
@@ -1391,7 +1778,9 @@
                         "Value #E": "settled_credits",
                         "Value #F": "上游成本 CNY",
                         "Value #G": "净毛利率 %",
-                        "Value #H": "余额不足次数"
+                        "Value #H": "超冻差额 CNY",
+                        "Value #I": "平台故障次数",
+                        "Value #J": "余额不足次数"
                       }
                     }
                   }
@@ -1434,6 +1823,18 @@
                   {
                     "matcher": {
                       "id": "byName",
+                      "options": "超冻差额 CNY"
+                    },
+                    "properties": [
+                      {
+                        "id": "unit",
+                        "value": "currencyCNY"
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
                       "options": "净毛利率 %"
                     },
                     "properties": [
@@ -1451,8 +1852,12 @@
                               "value": null
                             },
                             {
+                              "color": "orange",
+                              "value": 9.5
+                            },
+                            {
                               "color": "green",
-                              "value": 5
+                              "value": 10
                             }
                           ]
                         }
@@ -1468,7 +1873,7 @@
       "top-owners": {
         "kind": "Panel",
         "spec": {
-          "id": 12,
+          "id": 15,
           "title": "Top 租户 / 用户消耗",
           "description": "按 owner_kind + owner_id 统计上游标准成本与已结算积分。",
           "links": [],
@@ -1490,7 +1895,7 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "topk(20, sum by (owner_kind, owner_id) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep owner_kind, owner_id, upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range])) / 1000000)",
+                        "expr": "topk(20, sum by (owner_kind, owner_id) (sum_over_time(\n{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status=\"succeeded\"\n| keep owner_kind, owner_id, upstream_cost_micro_cny | unwrap upstream_cost_micro_cny | __error__=\"\" [$__range])) / 1000000)",
                         "legendFormat": "{{owner_kind}} · {{owner_id}}",
                         "queryType": "instant"
                       }
@@ -1537,12 +1942,12 @@
           }
         }
       },
-      "recent-errors": {
+      "renewal-limit": {
         "kind": "Panel",
         "spec": {
-          "id": 13,
-          "title": "异常调用日志",
-          "description": "最近失败、余额不足、结算失败或上游错误事件；不含任何 prompt、回复正文、Bearer Token 或 Key。",
+          "id": 16,
+          "title": "续期达 15 分钟上限告警",
+          "description": "ai.gateway.hold.renewal_limit：活跃请求达 900s 续期上限时停止续期并告警，不强杀正在生成的请求。",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -1562,7 +1967,74 @@
                       },
                       "spec": {
                         "editorMode": "code",
-                        "expr": "{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", error_code=\"error_code\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status!=\"succeeded\"",
+                        "expr": "{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", request_id=\"request_id\", attempt_id=\"attempt_id\", billing_hold_id=\"billing_hold_id\", renew_count=\"renew_count\", created_at=\"created_at\", occurred_at=\"occurred_at\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.hold.renewal_limit\"",
+                        "queryType": "range",
+                        "maxLines": 100
+                      }
+                    }
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {
+                "maxDataPoints": 360
+              }
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "logs",
+            "version": "13.0.0",
+            "spec": {
+              "options": {
+                "showTime": true,
+                "showLabels": false,
+                "showCommonLabels": false,
+                "wrapLogMessage": true,
+                "enableLogDetails": true,
+                "sortOrder": "Descending",
+                "dedupStrategy": "none",
+                "prettifyLogMessage": true
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "noValue": "—",
+                  "color": {
+                    "mode": "palette-classic"
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "recent-errors": {
+        "kind": "Panel",
+        "spec": {
+          "id": 17,
+          "title": "异常调用日志",
+          "description": "最近失败、余额不足、结算失败或上游错误事件；日志不含 prompt、回复正文、Bearer Token 或 Key。",
+          "links": [],
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "refId": "A",
+                    "hidden": false,
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "loki",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "${datasource}"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "expr": "{service=\"molis-work-ai\", env=\"$env\"}\n| json schema=\"schema\", event=\"event\", status=\"status\", attribution=\"attribution\", gross_profit_micro_cny=\"gross_profit_micro_cny\", recognized_rev_micro_cny=\"recognized_rev_micro_cny\", upstream_cost_micro_cny=\"upstream_cost_micro_cny\", leakage_micro_cny=\"leakage_micro_cny\", hold_overrun_micro_cny=\"hold_overrun_micro_cny\", abort_risk_micro_cny=\"abort_risk_micro_cny\", prompt_tokens=\"prompt_tokens\", cache_hit_tokens=\"cache_hit_tokens\", cache_miss_tokens=\"cache_miss_tokens\", completion_tokens=\"completion_tokens\", estimated_input_tokens=\"estimated_input_tokens\", estimated_output_tokens=\"estimated_output_tokens\", held_credits=\"held_credits\", released_credits=\"released_credits\", settled_credits=\"settled_credits\", logical_model=\"logical_model\", owner_kind=\"owner_kind\", owner_id=\"owner_id\", space_kind=\"space_kind\", usage_source=\"usage_source\", duration_ms=\"duration_ms\", ttft_ms=\"ttft_ms\"\n| __error__=\"\" | schema=\"1\" | event=\"ai.gateway.usage\" | status!=\"succeeded\"",
                         "queryType": "range",
                         "maxLines": 200
                       }
@@ -1666,7 +2138,7 @@
                         "height": 4,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "kpi-cache"
+                          "name": "kpi-fee"
                         }
                       }
                     },
@@ -1679,7 +2151,7 @@
                         "height": 4,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "kpi-leakage"
+                          "name": "kpi-overrun"
                         }
                       }
                     },
@@ -1687,6 +2159,46 @@
                       "kind": "GridLayoutItem",
                       "spec": {
                         "x": 20,
+                        "y": 0,
+                        "width": 4,
+                        "height": 4,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "kpi-fault"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "kind": "RowsLayoutRow",
+            "spec": {
+              "hideHeader": true,
+              "collapse": false,
+              "layout": {
+                "kind": "GridLayout",
+                "spec": {
+                  "items": [
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 4,
+                        "height": 4,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "kpi-cache"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 4,
                         "y": 0,
                         "width": 4,
                         "height": 4,
@@ -1772,7 +2284,7 @@
                         "height": 9,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "leakage-trend"
+                          "name": "fault-overrun-trend"
                         }
                       }
                     }
@@ -1795,24 +2307,64 @@
                       "spec": {
                         "x": 0,
                         "y": 0,
-                        "width": 15,
+                        "width": 12,
                         "height": 9,
                         "element": {
                           "kind": "ElementReference",
-                          "name": "model-breakdown"
+                          "name": "abuse-trend"
                         }
                       }
                     },
                     {
                       "kind": "GridLayoutItem",
                       "spec": {
-                        "x": 15,
+                        "x": 12,
                         "y": 0,
-                        "width": 9,
+                        "width": 12,
+                        "height": 9,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "model-breakdown"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "kind": "RowsLayoutRow",
+            "spec": {
+              "hideHeader": true,
+              "collapse": false,
+              "layout": {
+                "kind": "GridLayout",
+                "spec": {
+                  "items": [
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 0,
+                        "y": 0,
+                        "width": 12,
                         "height": 9,
                         "element": {
                           "kind": "ElementReference",
                           "name": "top-owners"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "GridLayoutItem",
+                      "spec": {
+                        "x": 12,
+                        "y": 0,
+                        "width": 12,
+                        "height": 9,
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "renewal-limit"
                         }
                       }
                     }

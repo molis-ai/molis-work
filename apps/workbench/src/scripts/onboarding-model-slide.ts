@@ -18,23 +18,31 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
   const typed = { key: '', modelId: '', base: '' };
   const templateOf = id => (data?.templates || []).find(item => item.template_id === id) || null;
   const managedData = () => (data && data.managed) || { signed_in: false, space_kind: 'local', active_track: 'byok', selected_model_id: 'molis/deepseek-flash', available_credits: null, billing_console_url: null, unavailable_reason: 'not_signed_in', models: [] };
-  const managedReady = () => { const m = managedData(); return Boolean(m.signed_in && m.available_credits != null && Number(m.available_credits) > 0); };
+  const creditAmount = value => (typeof value === 'string' && /^(?:0|[1-9][0-9]*)$/.test(value)) ? BigInt(value) : null;
+  const positiveCredits = value => { const amount = creditAmount(value); return amount !== null && amount > 0n; };
+  const zeroCredits = value => { const amount = creditAmount(value); return amount !== null && amount === 0n; };
+  const creditText = value => {
+    const units = creditAmount(value);
+    if (units === null) return null;
+    const perCredit = 100000000n, whole = units / perCredit, cents = ((units % perCredit) * 100n + perCredit / 2n) / perCredit;
+    return cents === 100n ? String(whole + 1n) : String(whole) + '.' + String(cents).padStart(2, '0');
+  };
+  const managedReady = () => { const m = managedData(); return Boolean(m.signed_in && positiveCredits(m.available_credits)); };
   const managedModels = () => {
     const m = managedData();
     if (Array.isArray(m.models) && m.models.length) return m.models;
     return [
-      { model_id: 'molis/deepseek-flash', display_name: 'DeepSeek V4.1 Flash', supports_vision: true, est_credits_hint: '≈ 25–201 Credits' },
-      { model_id: 'molis/deepseek-v4-pro', display_name: 'DeepSeek V4 Pro', supports_vision: false, est_credits_hint: '≈ 202+ Credits' },
+      { model_id: 'molis/deepseek-flash', display_name: 'DeepSeek V4.1 Flash', supports_vision: true, est_credits_hint: '≈ 1.97–24.51 Credits' },
+      { model_id: 'molis/deepseek-v4-pro', display_name: 'DeepSeek V4 Pro', supports_vision: false, est_credits_hint: '≈ 13.62–113.67 Credits' },
     ];
   };
-  const chooseTab = () => { const m = managedData(); const credits = Number(m.available_credits || 0); return (m.signed_in && credits > 0 && m.active_track !== 'byok') ? 'managed' : 'byok'; };
+  const chooseTab = () => { const m = managedData(); return (m.signed_in && positiveCredits(m.available_credits) && m.active_track !== 'byok') ? 'managed' : 'byok'; };
   const chooseManagedModel = () => {
     const m = managedData(), models = managedModels();
     const preferred = m.selected_model_id;
     if (preferred && models.some(item => item.model_id === preferred)) return preferred;
     return (models[0] && models[0].model_id) || 'molis/deepseek-flash';
   };
-  const numberText = value => (globalThis.format && typeof globalThis.format.number === 'function') ? globalThis.format.number(value) : String(value);
   const tabsHtml = () => '<div class="ob-track-tabs" role="tablist" aria-label="' + esc(readText("workbench.onboarding-model-slide.tablist-label")) + '">'
     + '<button type="button" role="tab" class="ob-track-tab' + (tab === 'managed' ? ' is-active' : '') + '" aria-selected="' + (tab === 'managed' ? 'true' : 'false') + '" data-ob-model-act="tab-managed" data-ob-track="managed">'
     + '<span class="ob-track-tab__name">' + esc(readText("workbench.onboarding-model-slide.tab-managed")) + '</span>'
@@ -45,12 +53,13 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
     const m = managedData(), models = managedModels();
     if (!managedModel || !models.some(item => item.model_id === managedModel)) managedModel = chooseManagedModel();
     const ledger = readText(m.space_kind === 'team' ? "workbench.onboarding-model-slide.managed-ledger-team" : m.space_kind === 'personal' ? "workbench.onboarding-model-slide.managed-ledger-personal" : "workbench.onboarding-model-slide.managed-ledger-local");
-    const balance = m.available_credits != null ? numberText(m.available_credits) + ' Credits' : '—';
+    const formattedBalance = creditText(m.available_credits);
+    const balance = formattedBalance !== null ? formattedBalance + ' Credits' : '—';
     const bill = typeof m.billing_console_url === 'string' && /^https?:\/\//.test(m.billing_console_url)
       ? ' <a class="ob-managed-bill" href="' + esc(m.billing_console_url) + '" target="_blank" rel="noopener noreferrer">' + esc(readText("workbench.onboarding-model-slide.managed-view-billing")) + '</a>' : '';
     const notice = !m.signed_in
       ? '<p class="ob-managed-notice">' + esc(readText("workbench.onboarding-model-slide.managed-sign-in-hint")) + '</p>'
-      : m.available_credits === 0
+      : zeroCredits(m.available_credits)
         ? '<p class="ob-managed-notice">' + esc(readText("workbench.onboarding-model-slide.managed-no-credits-hint")) + '</p>'
         : m.unavailable_reason === 'gateway_unavailable'
           ? '<p class="ob-managed-notice">' + esc(readText("workbench.onboarding-model-slide.managed-unavailable-hint")) + '</p>' : '';

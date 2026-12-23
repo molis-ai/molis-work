@@ -9,7 +9,7 @@ import { QUESTION_CARD_TYPES, hostReferenceKinds } from "./agent-question-surfac
 import { referenceKindsPort } from "./agent-reference-kinds.js";
 import { createAgentConnectorPorts } from "./agent-connector-ports.js";
 import { openConfiguredModels } from "./configured-models.js";
-import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, isManagedModelId, managedAccountLease, managedModelRecord, managedPreferences } from "./managed-models.js";
+import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, isManagedModelId, managedAccountLease, managedModelRecord, managedModelRetryControl, managedPreferences, managedRetryClient, recordManagedRuntimeResponse } from "./managed-models.js";
 import { bindPrologueInference } from "./prologue-inference-host.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
@@ -96,6 +96,10 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
         modelIdleMinutes: () => localHost.assistantStore?.().preferences.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID),
+        // Managed agent-runtime model calls share managed-models.ts retry control and bounded response metadata capture
+        // (the agent runtime does not call service.inference/completeTextResult).
+        managedModelRetry: managedModelRetryControl(),
+        observeManagedModelResponse: snapshot => recordManagedRuntimeResponse(storageHome, snapshot),
         modelConfiguration: selection => models(store => {
           if (!store) return null;
           const preferences = managedPreferences(store);
@@ -104,7 +108,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
             const modelId = explicitManaged && isManagedModelId(selection?.model_id) ? selection.model_id : preferences.model_id;
             const managed = managedModelRecord(storageHome, modelId);
             // Never silently fall back to BYOK when the managed track is selected or explicitly requested.
-            return managed ? prologueModelConfiguration({ provider: managed.provider, model: managed.model, api_key: "" }) : null;
+            return managed ? prologueModelConfiguration({ provider: managed.provider, model: managed.model, api_key: "" }, { managedResponseMetadata: true }) : null;
           }
           return prologueModelConfiguration(store.resolveConfiguration(selection));
         }),
@@ -152,7 +156,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
       ready: () => service.ready, homeActionClient: () => localHost.homeActionClient(), lifecycle: () => localHost.lifecycle() }));
     // The Studio's sandbox belongs to the process that runs the Home: taking it here removes what an earlier run left (spec §5.5 pillar three).
     pluginStudioSandboxFor(storageHome);
-    const unbind = bindPrologueInference(storageHome, service.inference);
+    const unbind = bindPrologueInference(storageHome, managedRetryClient(service.inference, { lease: () => managedAccountLease(storageHome) }));
     const unbindHistory = bindSavedHistory(storageHome, service.savedHistory);
     owner.release = () => { unbind(); unbindHistory(); };
     owners.set(localHost, owner);

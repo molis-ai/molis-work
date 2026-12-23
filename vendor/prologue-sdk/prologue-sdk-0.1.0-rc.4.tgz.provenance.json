@@ -13,7 +13,7 @@
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit ac6da11727 (Prologue PR #275, tree 0fff88f26a335a97ef30c5ffeaf0dc15c323f9df), after #273 and #274. An App may start an MCP program for the person with environment variables, open network, a directory of its own, or, by the person's decision, without isolation; its processes end when the Host is gone. MCP sessions take a message size, report the server's notifications, and say the HTTP status or JSON-RPC code of a failure. One run may set its own microcompaction. A Linux sandbox no longer fails when host sockets vanish while it is prepared. No local SDK patches."
+    "note": "Official main commit ac6da11727 (Prologue PR #275, tree 0fff88f26a335a97ef30c5ffeaf0dc15c323f9df), after #274. An App may start an MCP program for the person with environment variables, open network, a directory of its own, or, by the person's decision, without isolation; its processes end when the Host is gone. MCP sessions take a message size, report the server's notifications, and say the HTTP status or JSON-RPC code of a failure. No local SDK patches."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",

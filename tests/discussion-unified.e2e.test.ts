@@ -2784,6 +2784,8 @@ test("IM-02 IM-11 what others say while a conclusion is written is seen or count
   const inView = (id: string) => `(box => { const at = ${said(side, id)}.getBoundingClientRect(); return at.top >= box.top - 1 && at.bottom <= box.bottom + 1; })(document.querySelector('${side}').getBoundingClientRect())`;
   await page.wait(`${said(side, lines[69]!)} && ${inView(lines[69]!)}`);
   const latest = "document.querySelector('[data-discussion-dock-latest]')";
+  // What can be done with a message comes over its line: however long a name is, no message is a line taller for it.
+  assert.equal(await page.evaluate(`(row => { const { height } = row.getBoundingClientRect(); row.querySelector('.mw-disc-msg-author').textContent = 'Alexandra Montgomery'; return row.getBoundingClientRect().height - height; })(${said(side, lines[60]!)})`), 0);
   // From the newest one: what comes next is followed.
   await write(page, lines[69]!, "Desktop ships Friday.");
   await page.wait(inView(lines[69]!));

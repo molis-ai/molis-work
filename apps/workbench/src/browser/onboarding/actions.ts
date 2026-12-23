@@ -54,7 +54,8 @@ export function bindActions(host: ActionHost) {
     }
     if (kind === "sessions") { one.selected = !one.selected; return; }
     if (selection.grants[kind]?.state !== "ready" || kind === "custom") await directories.authorize(kind);
-    if (selection.grants[kind]?.state !== "ready") return;
+    // The chooser was closed. From a plan the round is open again by now, so what was brought before is looked over once more.
+    if (selection.grants[kind]?.state !== "ready") return page.at === "plan" && selection.picked().length ? flow.toMaterials() : undefined;
     await directories.metadata(one);
     one.selected = true;
     if (asProject || !one.metadata?.files.length) { page.opened = asProject; await saves.save(); await flow.toMaterials(); }
@@ -85,6 +86,7 @@ export function bindActions(host: ActionHost) {
     // While the space is being set up nothing else can be pressed, but this can: it is said on that very step.
     skip: () => flow.underway() ? flow.leave() : run(() => flow.skip()),
     "empty-project": () => run(() => flow.skip()),
+    "no-folder": () => run(() => flow.withoutFolder()),
     back: () => welcome.at === "appearance" ? (welcome.go("language"), render()) : page.at === "ask" ? (welcome.go("appearance"), render()) : run(() => flow.back()),
     "to-packs": () => run(async () => { page.at = "ask"; }),
     "page-done": () => run(async () => { page.adding = null; source("browser").selected = Boolean(source("browser").text?.trim()); await saves.save(); }, "ob-wish"),
@@ -92,7 +94,14 @@ export function bindActions(host: ActionHost) {
     "skip-auth": () => run(() => flow.skipMail()),
     "model-settings": () => run(async () => { await saves.flush(); location.assign("/settings/models"); }),
     "load-again": () => run(async () => { page.loadError = ""; await flow.load(); }),
-    "other-folder": button => { const kind = button.dataset.kind as SourceKind; page.folder = null; page.at = "ask"; if (native && directory(source(kind))) return run(() => change(() => bring(kind, page.opened))); render(); document.getElementById("ob-pick-directory")?.click(); },
+    "other-folder": button => {
+      const kind = button.dataset.kind as SourceKind, picked = Boolean(selection.journey!.pick);
+      // A picked scene stays where it is and goes on with the next folder; anything else goes back to what is brought.
+      if (!picked) { page.folder = null; page.at = "ask"; }
+      if (native && directory(source(kind))) return run(() => change(() => bring(kind, picked || page.opened)));
+      if (!picked) render();
+      document.getElementById("ob-pick-directory")?.click();
+    },
     "folder-again": () => run(async () => { const { kind } = page.folder!; page.folder = null; await change(() => bring(kind, page.opened)); }),
     "more-files": () => { page.shown += 400; render(); },
     "stop-scan": () => { uploads.stop(); directories.stopDirectoryScan(); },
@@ -108,10 +117,12 @@ export function bindActions(host: ActionHost) {
     },
   };
 
+  /** The chooser was opened to go on with the folder, not to add it to what is brought. Past the first step there is no other reason to open it. */
+  let opening = false;
   /** Presses that carry what they are about in their own attributes. */
   function pressed(button: HTMLButtonElement): boolean {
     const { dataset: data } = button;
-    if (data.choose) { const input = document.getElementById("ob-pick-" + data.choose); if (input) { input.toggleAttribute("data-open-folder", "openFolder" in data); input.click(); } }
+    if (data.choose) { opening = "openFolder" in data; document.getElementById("ob-pick-" + data.choose)?.click(); }
     else if (data.bring) void run(() => change(() => bring(data.bring as SourceKind, "openFolder" in data)), data.bring === "browser" ? "ob-page-text" : "ob-wish");
     else if (data.remove) void run(() => change(() => removeSource(data.remove as SourceKind)), "ob-wish");
     else if (data.pack) void run(() => flow.choosePack(data.pack!));
@@ -178,7 +189,8 @@ export function bindActions(host: ActionHost) {
   host.frame.addEventListener("change", event => {
     const field = event.target as HTMLInputElement;
     if (field.dataset.upload) {
-      const files = Array.from(field.files ?? [], pickedFile), kind = field.dataset.upload as "directory" | "files" | "chat", asProject = field.hasAttribute("data-open-folder");
+      const files = Array.from(field.files ?? [], pickedFile), kind = field.dataset.upload as "directory" | "files" | "chat", asProject = opening || page.at !== "ask";
+      opening = false;
       if (files.length) void run(async () => { await flow.reopen(); await take(kind, files, asProject); await saves.save(); }, "ob-wish");
     }
     else if (field.dataset.file) { invalidateSourceForEdit(source(field.dataset.file)); setPaths(source(field.dataset.file), [field.dataset.path!], field.checked); void run(() => saves.save(), field.id); }

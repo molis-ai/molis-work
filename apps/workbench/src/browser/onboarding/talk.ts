@@ -1,10 +1,10 @@
 import type { AgentPendingQuestion, AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { bar, btn, chip, errorLine, esc, glyph, pick, picks, primary, say, saidBefore, secondary, sideCard, spoken, thinking, type Step } from "./parts.js";
 import { BLUEPRINT_ANSWER } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { picker, sourceLabel, type AskHost, type Pack } from "./ask.js";
+import { folderInput, folderPick, sourceLabel, type AskHost, type Pack } from "./ask.js";
 import { uploadLine } from "./materials.js";
 import { sourceIcons } from "./selection.js";
-import { failureText, native, type Journey, type Talk, type TalkRound } from "./state.js";
+import { failureText, type Journey, type Talk, type TalkRound } from "./state.js";
 
 export interface Reply { indexes: Set<number>; words: string; own?: boolean }
 /** What is asked now: by the Assistant in its round, or by the ready-made scene the person picked. `folder`: the scene opens a plugin that works in one. */
@@ -83,7 +83,7 @@ export function talkView(host: TalkHost): Step {
   if (pending && !host.waiting()) {
     const { questions, folder } = pending, answered = questions.some(question => given(host.replies.get(question.index)));
     // What the Assistant makes of it is the headline. One that runs on is read as the paragraph it is.
-    const why = pending.prompt.trim(), short = why && fitsHeadline(why), lead = short ? why : say("workbench.arrange.talk.ask", { n: questions.length });
+    const why = pending.prompt.trim(), short = why && fitsHeadline(why), lead = short ? why : say("workbench.arrange.talk.ask", { n: questions.length + (folder ? 1 : 0) });
     const leave = say(questions.some(question => question.required) ? "workbench.arrange.talk.needed" : "workbench.arrange.talk.leave"), long = why && !short;
     if (folder && !questions.length) return { id: "talk", view: "asking", back: true, left: before + spoken(esc(say("workbench.arrange.talk.folder")), say("workbench.arrange.talk.folder-sub"), folderField() + failure),
       actions: primary(say("workbench.arrange.talk.folder-later"), "answer") };
@@ -102,11 +102,10 @@ export function talkView(host: TalkHost): Step {
 }
 
 /** The folder is chosen the way it is anywhere here, and goes through the materials step: what is in it is looked over before anything reads it. */
-const folderField = () => btn({ icon: "folder", label: say("workbench.arrange.talk.folder-pick"), attrs: { "data-open-folder": true, ...(native ? { "data-bring": "custom" } : { "data-choose": "directory" }) } })
-  + (native ? "" : picker("directory"));
+const folderField = () => btn({ icon: "folder", label: say("workbench.arrange.talk.folder-pick"), attrs: folderPick }) + folderInput();
 
-/** Beside the questions: the ready-made scenes, for whoever meant something else. */
-const otherWays = ({ packs, words }: AskHost) => sideCard(say("workbench.arrange.talk.other"), `<div class="ob-packs">${packs().map(pack => `<button type="button" class="ob-pack" data-pack="${esc(pack.source.plugin_id)}"><span class="ob-pack__mark">${glyph("grid")}</span><span><strong>${esc(words(pack.title))}</strong><small>${esc(words(pack.work))}</small></span>${glyph("chevron-right")}</button>`).join("")}${
+/** Beside the questions: the other ready-made scenes, for whoever meant something else. */
+const otherWays = ({ packs, words, selection }: AskHost) => sideCard(say("workbench.arrange.talk.other"), `<div class="ob-packs">${packs().filter(pack => pack.source.plugin_id !== selection.journey!.pick?.plugin_id).map(pack => `<button type="button" class="ob-pack" data-pack="${esc(pack.source.plugin_id)}"><span class="ob-pack__mark">${glyph("grid")}</span><span><strong>${esc(words(pack.title))}</strong><small>${esc(words(pack.work))}</small></span>${glyph("chevron-right")}</button>`).join("")}${
   btn({ variant: "ghost", icon: "plus", label: say("workbench.arrange.talk.blank"), attrs: { "data-action": "skip" } })}</div>`, "is-open");
 
 /** Without a model nothing can read the sentence. The ready-made scenes need none. */

@@ -6,7 +6,7 @@ import { pluginLocaleFilePaths, inspectPluginLocales } from "./ui/plugin-locales
 import { manifestSvgIconPaths } from "./view-placement-declarations.js";
 import { Buffer } from "node:buffer";
 import { isDeepStrictEqual } from "node:util";
-import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { BLUEPRINT_ANSWER, type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type PluginMethodDeclaration, type SkillAppliesTo, type SkillResourceDeclaration, type SkillResourceRole } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { blueprintFilePath, inspectBlueprintLocales } from "./blueprints.js";
 import { isRecord, compareCodeUnits } from "./json-value.js";
@@ -101,6 +101,7 @@ export function parseContentPackage(payload: unknown): ContentPackage {
   const expected = new Set([CONTENT_PACKAGE_FILES.manifest, ...skills.paths, ...pluginLocaleFilePaths(manifest)]);
   const blueprint = readBlueprintPack(manifest, files, expected, problems);
   const localeFiles = inspectLocaleFiles(manifest, files, problems);
+  if (blueprint) inspectAnswerSlots(manifest, [blueprint.default, ...blueprint.others.map(other => other.blueprint)], localeFiles, problems);
   for (const path of files.keys()) if (!expected.has(path)) problems.push({ path, reason: "声明里没有这个文件" });
   if (manifestBytes && !isDeepStrictEqual(jsonOf(manifestBytes), JSON.parse(JSON.stringify(written)))) problems.push({ path: CONTENT_PACKAGE_FILES.manifest, reason: "与包的 Manifest 不一致" });
   if (problems.length) refuseDeclarations(problems);
@@ -144,6 +145,19 @@ function inspectLocaleFiles(manifest: PluginManifest, files: ReadonlyMap<string,
     });
   }
   return texts;
+}
+
+/**
+ * What a scene says once its question is answered has to say where the answer goes, or what the person said is dropped. The default
+ * language is looked at; a translation has to keep its slots like any other sentence's.
+ */
+function inspectAnswerSlots(manifest: PluginManifest, blueprints: readonly Blueprint[], localeFiles: ReadonlyMap<string, string>, problems: PluginDeclarationProblem[]): void {
+  const keys = new Set(blueprints.flatMap(({ ask }) => ask ? [ask.title, ask.first_task].flatMap(ref => "key" in ref ? [ref.key] : []) : []));
+  const file = `locales/${manifest.ui.locales?.default}.json`, spoken = jsonOf(Buffer.from(localeFiles.get(file) ?? "")), messages = isRecord(spoken) && isRecord(spoken.messages) ? spoken.messages : {};
+  for (const key of keys) {
+    const said = messages[key];
+    if (typeof said === "string" && !said.includes(BLUEPRINT_ANSWER)) problems.push({ path: `${file}:${key}`, reason: `要用 ${BLUEPRINT_ANSWER} 写明回答放在哪里` });
+  }
 }
 
 /** The package's files by path, within the package limits; a file that cannot be one is a problem, not a stop. */

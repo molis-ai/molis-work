@@ -283,6 +283,14 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
   const { go, waitFor, evaluate, click, press, write, navigate, command, sessionId, everyWidth } = page, uuid = "5d0c2f3a-6f1b-4a55-9a0e-2f8f5a4b7c10";
   await installScene(page, { uuid, name: "看一个行业", plugins: [pages], first: "先选一个行业", place: "personal", ask: { prompt: "盯哪个行业？", options: ["人工智能", "新能源"], title: "{answer}观察", first_task: "给{answer}找三个来源" } });
   const answer = "半导体$&设备 <b>与</b>材料，" + "以及它们的上下游".repeat(40);
+  /** What a new project of it would be called; the person's own space has its name already. */
+  const named = async () => {
+    assert.equal(await evaluate("Boolean(document.querySelector('#ob-title-word'))"), false);
+    await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '一个新项目'");
+    const name = await evaluate(text("#ob-title-word"));
+    await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '个人空间'");
+    return name;
+  };
   await go(NEW); await waitFor(on("ask"));
   await click(PICKED(uuid)); await waitFor(on("asking"));
   assert.deepEqual(await evaluate(`[document.querySelector('.ob-questions h2').textContent, [...document.querySelectorAll('[data-option]')].map(node => node.textContent.trim()), ${text(".ob-continue [data-slot=button-label]")}, document.querySelectorAll('.mw-steps li').length]`),
@@ -291,20 +299,20 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
   await click("[data-option='2']");
   await waitFor(`${text(".ob-continue [data-slot=button-label]")} === '好了'`);
   await press("Enter"); await waitFor(on("plan"));
-  assert.deepEqual(await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}, ${text("[data-where]")}, [...document.querySelectorAll('.ob-said p')].map(node => node.textContent.trim())]`),
-    ["新能源观察", "给新能源找三个来源", "个人空间", ["就用「看一个行业」", "新能源"]]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${text("[data-where]")}, [...document.querySelectorAll('.ob-said p')].map(node => node.textContent.trim())]`),
+    ["给新能源找三个来源", "个人空间", ["就用「看一个行业」", "新能源"]]);
   // The answer is the round's: it is there after a reload, and going back to the scenes asks again.
   await navigate(() => command("Page.reload", {}, sessionId)); await waitFor(on("plan"));
-  assert.equal(await evaluate(text("#ob-title-word")), "新能源观察");
+  assert.deepEqual([await evaluate(text("#ob-first-word")), await named()], ["给新能源找三个来源", "新能源观察"]);
   await click("[data-action=back]"); await waitFor(on("ask"));
   await click(PICKED(uuid)); await waitFor(on("asking"));
   await click("[data-own-open]"); await waitFor("!!document.querySelector('.ob-own')");
   await write(".ob-own", answer); await press("Enter"); await waitFor(on("plan"));
-  assert.deepEqual(await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}]`), [answer + "观察", `给${answer}找三个来源`], "not a character of it is changed");
+  assert.deepEqual([await named(), await evaluate(text("#ob-first-word"))], [answer + "观察", `给${answer}找三个来源`], "not a character of it is changed");
   // Left alone, the scene keeps its own words.
   await click("[data-action=back]"); await waitFor(on("ask"));
   await click(PICKED(uuid)); await waitFor(on("asking")); await press("Enter"); await waitFor(on("plan"));
-  assert.deepEqual(await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}]`), ["看一个行业", "先选一个行业"]);
+  assert.deepEqual([await named(), await evaluate(text("#ob-first-word"))], ["看一个行业", "先选一个行业"]);
   assert.equal(page.model.requests.length, 0);
 
   // It goes into the person's own space, and is not offered there again; a new project can still have it.
@@ -328,13 +336,20 @@ test("118-3 a scene that opens a plugin working in a code folder asks for one, a
   assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-continue [data-slot=button-label]")}]`), ["代码在哪个文件夹？", "先不选"]);
   await everyWidth("scene-folder");
   await press("Enter"); await waitFor(on("plan"));
-  assert.deepEqual(await evaluate("[!!document.querySelector('#ob-first-word'), document.querySelector('.ob-plan').textContent.includes('选好代码文件夹后'), document.querySelector('[data-where]').textContent]"), [false, true, "一个新项目"]);
+  assert.deepEqual(await evaluate("[!!document.querySelector('#ob-first-word'), document.querySelector('.ob-plan').textContent.includes('还差一个代码文件夹'), document.querySelector('[data-where]').textContent]"), [false, true, "一个新项目"]);
   await everyWidth("scene-no-folder");
 
   const dir = await mkdtemp(join(tmpdir(), "molis-scene-code-")), folder = join(dir, "放映站"); t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); await writeFile(join(folder, "README.md"), "# 放映站\n"); await writeFile(join(folder, "index.ts"), "export const seats = 48;\n");
   await click("[data-action=back]"); await waitFor(on("ask"));
   await click(PICKED(uuid)); await waitFor(on("asking"));
+  await setFiles("#ob-pick-directory", [folder]);
+  await waitFor(on("materials"));
+  // Taken off again, the scene starts without it, and its plan has a way to choose one.
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await click("[data-remove=directory]"); await waitFor("!document.querySelector('[data-remove=directory]')");
+  await click(PICKED(uuid)); await waitFor(on("asking")); await press("Enter"); await waitFor(on("plan"));
+  assert.equal(await evaluate("Boolean(document.querySelector('.ob-plan [data-choose=directory]'))"), true);
   await setFiles("#ob-pick-directory", [folder]);
   await waitFor(on("materials"));
   await click("[data-action=read]");

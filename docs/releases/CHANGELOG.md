@@ -10,6 +10,12 @@
 - **挑的时候只问一句「盯哪个行业」**：可以选、可以自己写，也可以不答。写的字原样进第一件事，放进新项目时也进项目名字，不需要模型。
 - **助理推荐一套现成的时用的就是那一套**：技能和连接都在，不再照抄一份。给已有的空间再配时，那里已经采用的不再列出。
 
+### 助理自带「日报与周报」「接着做」两个技能（2026-12-22，第 117 批 117-3）
+
+- **写日报、周报和阶段回顾**：只写这段时间里真正的变化，重要的话带来源，最后最多三条能接着做的。没有变化就写一句没有变化。**已知问题**：有来源读不到时，本该写明缺了哪一块，真实试用里助理却一直找到轮数用完，没有回复。
+- **接着做**：按现在的实际情况挑出最值得先接着做的一件并说明理由；说「继续」就从最新的版本往下做，不恢复你已经删掉的内容。
+- 两个技能随系统自带，默认自动选用，在「设置 › 能力包」里能看正文和用到的工具，也能关掉，或用「改一份我的」改成自己的。「设置 › 评测」的「写报告、接着做」一组多了 7 道题，可以用自己的模型试。
+
 ### Coding 的停止只停这次回复（2026-12-22）
 
 - **后台子任务不再跟着停**：和个人助理一致。子任务继续跑，结果回到原对话，Coding 自动接着做。
@@ -266,7 +272,6 @@
 - **Goals 工作终端的 open/list 升到 @2**（2026-10-31，T-148）：`goals.terminal.open@2` 新增可选的 `resume_session_id`，`goals.terminal.list@2` 的每行新增 `program`；`close/prompt` 仍为 @1。固定旧 open/list@1 的调用方（工作流步骤、绑定或脚本）保留原引用并收到能力未注册/版本失效，须显式重选 @2；平台不自动换号，也不提供旧版本别名。四个动作仍只给 `user`，没有 MCP 工具；HTTP 路径、权限与会话格式拒绝规则不变，产品/包版本不变。
 
 - **Feed 的「开始处理」链删除，`feed.items.promote` 与 `feed.items.offers` 升到 @2**（2026-10-31，BL-121 ② T-336）：`feed.items.promote@1` 不再存在，固定这个版本的调用方（工作流步骤与绑定、MCP 授权、脚本）要改到 `@2`；输入不再接受 `start_processing`（还发这个字段会得到 `actions.input_invalid`），输出不再有 `runtime_autofill`。`feed.items.offers@1` 不再存在，改到 `@2`（清单里 `feed.promote` 的 offer 指向 `feed.items.promote@2`）。MCP 工具名随之改变：`molis_work_v1_action_feed.items.promote__v1` 变成 `molis_work_v1_action_feed.items.promote__v2`、`molis_work_v1_action_feed.items.offers__v1` 变成 `…items.offers__v2`，旧名消失。HTTP `POST /api/feed/items/:id/start` 不再存在（400「Feed 动作不存在」）；`?feed-start=1`、终端自动填入与 `feed_item_id` 查询参数一并删除，界面上的「开始处理」入口早在此前已撤。按 CONTRACT-CHANGES 不留兼容。
-
 
 - **已装插件的两份列表带上没能启动的原因，个人空间里的签名包能在设置里停用、启用、卸载**（2026-10-31，PG-011 BL-715 T-138）：`plugins.installed.list@2` → `@3`、`plugins.home.installed.list@1` → `@2`，每行多了必有的 `recovery_error`（插件宿主记着的没能启动的原因，没有为 `null`）；新增 `plugins.home.installed.disable@1`、`plugins.home.installed.enable@1`、`plugins.home.installed.uninstall@1`，范围 `home`，只给本人，要宿主设置入口的凭据。都没有 MCP 工具；固定旧版本的引用须重新选择。
 - **Feed 来源的账号改由本人在平台上按来源绑定：`feed.sources.update` 升到 @2，`feed.connection.usages` 删除**（2026-10-31，T-121，FI-7b，`specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md` §13，S-71）：`feed.sources.update@2` 的输入不再有 `connection_id`，@1 同时删掉；固定了 `feed.sources.update@1` 的工作流程步骤、绑定和 MCP 工具（`feed.sources.update__v1`）要改选 @2，且不能再用它换账号。来源的账号改在 Feed 的来源设置里选，经宿主的 `/api/settings/connectors/plugin-slots/record` 调 `connectors.plugin_slot.bind@2`；要换账号先断开来源（游标随之清空），再选新账号。新增 `feed.sources.add_account@1`（GitHub、Gmail 账号来源，先建空来源再选账号）。连接的使用位置改由平台的 `connectors.plugin_slot.usages@1` 报（按安装的槽，和按项目计数的按记录的槽，不列记录键），`feed.connection.usages@1` 的固定引用失效。存量来源配置里的 `connection_id` 不再被读。`feed.sources.delete@1` 同版本多要一项 `connections:use`（删除账号来源时一并解除本人给它选的账号）：没有这项授权的 MCP 客户端、Agent 或工作流程调用会被拒，要补授权。已删除来源的名称不能再用来建账号来源。经记录槽位路径给已选好账号的来源改选另一个账号会被拒（409），要先断开。

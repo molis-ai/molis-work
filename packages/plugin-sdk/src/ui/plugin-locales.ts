@@ -206,6 +206,7 @@ type NameFields = Pick<PluginManifest, "plugin_uuid" | "name_text" | "summary_te
   readonly permissions?: PluginManifest["permissions"];
   readonly connections?: PluginManifest["connections"];
   readonly read_groups?: PluginManifest["read_groups"];
+  readonly notifications?: PluginManifest["notifications"];
   readonly actions?: PluginManifest["actions"];
   readonly judgment_uses?: PluginManifest["judgment_uses"];
   readonly overview_projection?: PluginManifest["overview_projection"];
@@ -253,6 +254,10 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
   ...(manifest.read_groups ?? []).flatMap(({ group_id, title_text, description_text }) => [
     ...(title_text === undefined ? [] : [[`读取分组 ${group_id} 的 title_text`, title_text] as const]),
     ...(description_text === undefined ? [] : [[`读取分组 ${group_id} 的 description_text`, description_text] as const]),
+  ]),
+  ...(manifest.notifications?.channels ?? []).flatMap(({ channel_id, name_text, description_text }) => [
+    ...(name_text === undefined ? [] : [[`通知种类 ${channel_id} 的 name_text`, name_text] as const]),
+    ...(description_text === undefined ? [] : [[`通知种类 ${channel_id} 的 description_text`, description_text] as const]),
   ]),
   ...(manifest.judgment_uses ?? []).flatMap(({ use_id, title_text, options, default_rule }) => [
     ...(title_text === undefined ? [] : [[`判断用途 ${use_id} 的 title_text`, title_text] as const]),

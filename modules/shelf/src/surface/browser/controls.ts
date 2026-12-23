@@ -102,6 +102,8 @@ export function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" 
   }
   updateFoot(page);
   row.focus({ preventScroll: true });
+  // The preview goes on to what is picked; one that could not be saved stays in its editor, which says so.
+  if (page.editing && page.selected?.item_id !== page.editBase?.id) void stopEdit(page).catch(() => {});
 }
 
 export function listKey(page: ShelfPage, event: KeyboardEvent): void {
@@ -309,7 +311,7 @@ function typedInEditor(page: ShelfPage, event: Event): void {
   if (!editor || !page.editing) return;
   const text = editor.value;
   page.editDraft = text;
-  const itemId = page.selected?.item_id;
+  const itemId = page.editBase?.id;
   if (page.editTimer) page.lifetime.clearTimeout(page.editTimer);
   page.editTimer = page.lifetime.timeout(() => {
     page.editTimer = 0;
@@ -325,7 +327,7 @@ export function installControls(page: ShelfPage): void {
   lifetime.listen(on("[data-shelf-cancel]"), "click", () => cancelJob(page));
   lifetime.listen(preview, "input", (event) => typedInEditor(page, event));
   // Kept as soon as the person turns to something else, so that a row taken up right after typing carries what was typed. A save that failed says so in the editor.
-  lifetime.listen(preview, "focusout", (event) => { if (closest(event, "[data-shelf-editor]")) void flushEdit(page).catch(() => {}); });
+  lifetime.listen(preview, "focusout", (event) => { if (page.editTimer && closest(event, "[data-shelf-editor]")) void flushEdit(page).catch(() => {}); });
   lifetime.listen(on("[data-shelf-back]"), "click", () => { page.pending = null; paintPreview(page); });
   lifetime.listen(on("[data-shelf-compare]"), "click", () => toggleCompare(page));
   lifetime.listen(on("[data-shelf-edit]"), "click", async () => {

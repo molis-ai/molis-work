@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "owner": "4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4",
+  "locale": "en",
+  "messages": {
+    "coding-project.title": "Writing code",
+    "coding-project.audience": "Anyone who writes code on this computer",
+    "coding-project.work": "New code or existing: change it, look over the changes, commit, and keep what is left as to-dos.",
+    "coding-project.inputs": "A code folder",
+    "coding-project.outputs": "Changes you have looked over and can commit, and the to-dos you noted",
+    "coding-project.first-result": "An understanding of this code and what could be done first",
+    "coding-project.plugin.coding": "Coding",
+    "coding-project.plugin.git": "Git",
+    "coding-project.plugin.diff": "Diff",
+    "coding-project.plugin.todo": "Todo",
+    "coding-project.connection": "GitHub or another code hosting account (so the assistant can look up and handle issues and pull requests)",
+    "coding-project.step.understand": "Understand the code",
+    "coding-project.step.change": "Change it and look over the changes",
+    "coding-project.step.share": "Push and open pull requests",
+    "coding-project.task.title": "Understand this code",
+    "coding-project.task.input": "Read through the code and list three things to do first.",
+    "coding-project.task.location": "A session in Coding"
+  }
+}

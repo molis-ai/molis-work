@@ -10,10 +10,12 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RUN_MATERIAL_BYTES, type BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, MATERIAL_FILE_MAX_BYTES, materialFormatOf, type MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindPluginActionRoute, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { say, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import type { ShelfButton } from "../buttons.js";
 import { noAi } from "../catalog-shape.js";
+import { SHELF_PLUGIN_ID } from "../contract.js";
 import type { ShelfAiPorts, ShelfAiStatus, ShelfDeviceSettings, ShelfExecutionControl, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot, ShelfUseReason } from "../contract.js";
 import { isShelfFailure, openShelfService, SHELF_BUTTONS, shelfErrors, shelfFileTooLarge, type ShelfFailure, type ShelfService } from "../index.js";
 import { assertEnoughUsed, noText, partialReason, unusableReason, type StoredMaterialUse } from "../material-use.js";
@@ -39,10 +41,16 @@ type SourceText = { source: string; text: string } | { source: string; empty_dir
 type SourceCoverage = { source: string } & (MaterialExtraction["coverage"] | { not_used: string; files?: number });
 type Source = Parameters<ShelfAiPorts["generate"]>[0]["sources"][number];
 
+/** One named place for the facts: asked for an object with nothing named in it, a model writes its whole JSON into one text field of its own. */
+const FACTS = {
+  type: "object", required: ["facts"],
+  properties: { facts: { type: "object", description: "The extracted facts as nested JSON, one field per fact, each named for what it says. An object, never JSON written into a text." } },
+};
+
 /** An extracted object is filed alone: what was left out of it is on the item (`material_use`), not in the file. */
 function finalizeShelfRecipeResult(result: Pick<PluginModelResult, "value" | "json_invalid" | "text">, coverage: readonly string[]): string {
   if (result.json_invalid) return result.text;
-  if (result.value !== undefined) return JSON.stringify(result.value, null, 2);
+  if (result.value !== undefined) return JSON.stringify(isRecord(result.value) && isRecord(result.value.facts) && Object.keys(result.value).length === 1 ? result.value.facts : result.value, null, 2);
   const heading = tryUiText("shelf.ai.material-coverage-heading") ?? "Material coverage:\n";
   return coverage.length ? `${result.text}\n\n---\n${heading}${coverage.map(note => `- ${note}`).join("\n")}\n` : result.text;
 }
@@ -192,11 +200,19 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       input.used?.(use);
       assertEnoughUsed(use, input.minimum_count);
       const optionId = input.option_id ?? "";
-      const prompt_id = input.recipe === "shortcut" ? "shelf.shortcut"
-        : SHELF_BUTTONS.find(button => button.recipe === input.recipe)!.instructions.find(row => !row.options || row.options.includes(optionId))!.prompt_id;
-      const call = { prompt_id, data: "", materials: { recipe: input.recipe, option: optionId, ...(input.shortcut_prompt ? { user_instruction: input.shortcut_prompt } : {}), materials: text, images: images.map(image => image.label), coverage } };
+      const { shortcut } = input, recipe = shortcut ? shortcut.replaces : input.recipe;
+      const button = SHELF_BUTTONS.find(entry => entry.recipe === recipe && entry.requires_agent) as Extract<ShelfButton, { requires_agent: true }> | undefined;
+      const built = button?.instructions.find(row => !row.options || row.options.includes(optionId));
+      // The person's words answer in the language the built-in action would have: a translation or a redaction never follows the interface's.
+      const prompt_id = !shortcut ? built!.prompt_id : built?.reply_language === "none" ? "shelf.shortcut.source" : "shelf.shortcut";
+      const choice = shortcut && button?.choices.find(entry => entry.id === optionId);
+      // The request is the person's own, so it stays outside the fence that tells the model to obey nothing in the materials.
+      const request = { recipe: recipe ?? input.recipe, option: optionId,
+        ...(shortcut ? { user_instruction: shortcut.prompt } : {}),
+        ...(choice ? { choice_name: say.text({ owner: SHELF_PLUGIN_ID, ...choice.title }), choice_requirement: button!.choice_meanings[choice.id] } : {}) };
+      const call = { prompt_id, data: JSON.stringify(request), materials: { materials: text, images: images.map(image => image.label), coverage } };
       if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 180_000 } });
-      const output = input.recipe === "extract_structure" && optionId === "json" ? { schema: { type: "object" }, name: "shelf_extract_structure" } : "text";
+      const output = recipe === "extract_structure" && optionId === "json" ? { schema: FACTS, name: "shelf_extract_structure" } : "text";
       let execution: BoundedInferenceReceipt | undefined;
       tellRunProgress({ phase: "writing" });
       try {
@@ -295,6 +311,7 @@ export function shelfStorePorts(
     hide: itemId => store().hide(itemId),
     deleteCopy: itemId => store().deleteCopy(itemId),
     runJob: (job, control) => store().runJob(job, control),
+    tryRecipe: (input, control) => store().tryRecipe(input, control),
     cancelJob: (jobId, control) => store().cancelJob(jobId, control),
     useAsMaterial: itemId => store().useAsMaterial(itemId),
     addClipboard: (text, extra) => store().addClipboard(text, extra),

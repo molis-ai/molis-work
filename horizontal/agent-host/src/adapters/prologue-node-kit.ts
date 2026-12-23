@@ -18,6 +18,7 @@ import type { InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import type { McpProgramFolders } from "./mcp-client.js";
 import type { SupplementaryLocation } from "./prologue-model-switch.js";
 import type { RoundInputs, SessionQueue } from "./prologue-inputs.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
@@ -96,6 +97,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   storageRoot: string;
   /** Where the App keeps its own credentials, asked for every command and file operation: neither gets in there, though a command reads most of the disk (C-02). */
   privatePaths?: () => readonly string[];
+  /** The folders kept for the programs of the projects' MCP servers. */
+  mcpProgramFolders?: McpProgramFolders;
   /** The person's stored consent to run commands without a working system sandbox when the Runtime starts (D-28); changed later through `setCommandSandboxConsent`. */
   commandSandboxConsent?: boolean;
   /** A genuine live parent for this exact storage root; only the Host composition can pass it. */

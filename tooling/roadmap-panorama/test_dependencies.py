@@ -109,6 +109,11 @@ class RoadmapSync(unittest.TestCase):
         self.assertEqual(graph['90']['deps'], [['201.1','h',0]])
         self.assertEqual(graph['202.1']['deps'], [['201.1','h',0]])
         self.assertEqual(graph['202.2']['deps'], [['202.1','h',0]])
+        with (self.gen/'data.py').open('a') as config:
+            config.write("\nLATER_BATCHES = set()\nLATER_STEPS = {'202.2'}\n")
+        step = self.build()
+        self.assertEqual(step['90']['deps'], [['201.1','h',0],['202.1','h',0]])
+        self.assertEqual(step['202.2']['deps'], [['202.1','h',0]])
 
     def test_changed_legacy_exception_and_phase_gates_do_not_restore_stale_edges(self):
         self.batch('201',[('1','无'),('2','无')])

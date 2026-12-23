@@ -1,61 +1,12 @@
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { shortcutIdFromSlot } from "../../../action-schema.js";
-import { DEFAULT_SHORTCUT_KINDS, type ShelfItemKind, type ShelfShortcutAction } from "../../../contract.js";
-import { bindDragReorder } from "../dom.js";
-import { fresh, invoke, refreshSettings, save, savePatch, say, showSettingsLoadError, type Settings, type SettingsPage } from "./save.js";
+import { arranged, bindDragReorder } from "../dom.js";
+import { fresh, invoke, save, say, showSettingsLoadError, type Settings, type SettingsPage } from "./save.js";
 
 const uiText = globalThis.t;
-const fieldOf = (form: ParentNode, selector: string): HTMLInputElement | null => form.querySelector<HTMLInputElement>(selector);
-
-/** The form that adds or edits one of the person's own actions. */
-export function bindShortcutForm(page: SettingsPage, scope: ParentNode, reload: () => Promise<void>): void {
-  const form = scope.querySelector<HTMLFormElement>("[data-shelf-shortcut-form]");
-  if (!form || !fresh(form)) return;
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    try {
-      const current = page.settings || await refreshSettings(page, scope);
-      const id = fieldOf(form, "[data-shelf-shortcut-id]")?.value || "";
-      const kinds = [...form.querySelectorAll<HTMLInputElement>("[data-shelf-shortcut-kind]")].filter((box) => box.checked).map((box) => box.dataset.shelfShortcutKind as ShelfItemKind);
-      const action: ShelfShortcutAction = { id: id || crypto.randomUUID(), name: fieldOf(form, "[data-shelf-shortcut-name]")?.value?.trim() || "", prompt: fieldOf(form, "[data-shelf-shortcut-prompt]")?.value?.trim() || "", kinds: kinds.length ? kinds : DEFAULT_SHORTCUT_KINDS };
-      const existing = current?.shortcuts || [];
-      const next = id && existing.some((entry) => entry.id === id) ? existing.map((entry) => entry.id === id ? action : entry) : [...existing, action];
-      page.settings = await savePatch(page, scope, { shortcuts: next });
-      await reload();
-    } catch (error) {
-      say(scope, "[data-shelf-shortcut-error]", error);
-    }
-  });
-  form.querySelector("[data-shelf-shortcut-reset]")?.addEventListener("click", () => {
-    form.reset();
-    const idField = fieldOf(form, "[data-shelf-shortcut-id]");
-    if (idField) idField.value = "";
-  });
-}
-
-function fillShortcutForm(scope: ParentNode, action: ShelfShortcutAction): void {
-  const form = scope.querySelector<HTMLFormElement>("[data-shelf-shortcut-form]");
-  if (!form) return;
-  const set = (selector: string, value: string) => { const field = fieldOf(form, selector); if (field) field.value = value; };
-  set("[data-shelf-shortcut-id]", action.id);
-  set("[data-shelf-shortcut-name]", action.name);
-  const prompt = form.querySelector<HTMLTextAreaElement>("[data-shelf-shortcut-prompt]");
-  if (prompt) prompt.value = action.prompt;
-  form.querySelectorAll<HTMLInputElement>("[data-shelf-shortcut-kind]").forEach((box) => { box.checked = action.kinds.includes(box.dataset.shelfShortcutKind as ShelfItemKind); });
-  form.scrollIntoView({ block: "center" });
-}
 
 function bindActionRow(page: SettingsPage, scope: ParentNode, row: HTMLElement, reload: () => Promise<void>): void {
   const slot = row.dataset.shelfActionSlot ?? "";
-  const current = async (): Promise<Settings | null> => {
-    if (page.settings) return page.settings;
-    try { return await refreshSettings(page, scope); }
-    catch (error) {
-      showSettingsLoadError(scope, error, () => { refreshSettings(page, scope).catch((err) => showSettingsLoadError(scope, err)); });
-      return null;
-    }
-  };
   const change = async (patch: Parameters<typeof save>[2]) => {
     let saved: Settings;
     try { saved = await save(page, scope, patch, row); }
@@ -64,36 +15,17 @@ function bindActionRow(page: SettingsPage, scope: ParentNode, row: HTMLElement, 
     try { await reload(); }
     catch (error) { showSettingsLoadError(scope, error, reload); }
   };
-  row.querySelector("[data-shelf-action-visible]")?.addEventListener("click", async () => {
-    const settings = await current();
-    if (!settings) return;
-    const hidden = new Set(settings.hidden_actions || []);
-    if (hidden.has(slot)) hidden.delete(slot); else hidden.add(slot);
-    await change({ hidden_actions: [...hidden] });
+  row.querySelector("[data-shelf-action-visible]")?.addEventListener("click", async (event) => {
+    const hide = (event.currentTarget as HTMLElement).getAttribute("aria-pressed") === "true";
+    await change((now) => ({ hidden_actions: [...now.hidden_actions.filter((entry) => entry !== slot), ...(hide ? [slot] : [])] }));
   });
   row.querySelectorAll<HTMLElement>("[data-shelf-action-move]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      const settings = await current();
-      if (!settings) return;
-      const order = [...(settings.action_order || [])];
-      const index = order.indexOf(slot);
-      const next = button.dataset.shelfActionMove === "up" ? index - 1 : index + 1;
-      if (index < 0 || next < 0 || next >= order.length) return;
-      order.splice(next, 0, ...order.splice(index, 1));
-      await change({ action_order: order });
-    });
-  });
-  row.querySelector("[data-shelf-action-edit]")?.addEventListener("click", async () => {
-    const settings = await current();
-    const id = shortcutIdFromSlot(slot);
-    const action = id && settings ? (settings.shortcuts || []).find((entry) => entry.id === id) : undefined;
-    if (action) fillShortcutForm(scope, action);
-  });
-  row.querySelector("[data-shelf-action-delete]")?.addEventListener("click", async () => {
-    const settings = await current();
-    const id = shortcutIdFromSlot(slot);
-    if (!id || !settings) return;
-    await change({ shortcuts: settings.shortcuts.filter((entry) => entry.id !== id), action_order: settings.action_order.filter((entry) => entry !== slot) });
+    button.addEventListener("click", () => change((now) => {
+      const order = [...now.action_order], index = order.indexOf(slot);
+      const next = Math.max(0, Math.min(order.length - 1, button.dataset.shelfActionMove === "up" ? index - 1 : index + 1));
+      if (index >= 0) order.splice(next, 0, ...order.splice(index, 1));
+      return { action_order: order };
+    }));
   });
 }
 
@@ -111,7 +43,7 @@ function bindActionListDrag(page: SettingsPage, scope: ParentNode, list: HTMLEle
       const initialOrder = page.settings?.action_order;
       if (initialOrder && initialOrder.length === order.length && initialOrder.every((slot, index) => slot === order[index])) return;
       let saved: Settings;
-      try { saved = await save(page, scope, { action_order: order }, list); }
+      try { saved = await save(page, scope, (now) => ({ action_order: arranged(order, now.action_order) }), list); }
       catch { restore(); return; }
       page.settings = saved;
       try { await reload(); }
@@ -134,10 +66,10 @@ export function bindSample(page: SettingsPage, scope: ParentNode): void {
     sample.disabled = true;
     try {
       await molisWorkRequest(page.api + "/sample", { method: "POST", body: {}, scope: page.scope });
-      say(scope, "[data-shelf-shortcut-error]");
+      say(scope, "[data-shelf-sample-error]");
       sample.textContent = uiText.text("shelf.settings.sample-back");
     } catch (error) {
-      say(scope, "[data-shelf-shortcut-error]", error);
+      say(scope, "[data-shelf-sample-error]", error);
     } finally {
       sample.disabled = false;
     }

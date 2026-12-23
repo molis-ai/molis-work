@@ -7,7 +7,7 @@ import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-w
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { admitInput } from "./action-schema.js";
 import type { StoredMaterialUse } from "./material-use.js";
-export type { ShelfAdmitActionInput, ShelfRunJobInput } from "./action-schema.js";
+export type { ShelfAdmitActionInput, ShelfRunJobInput, ShelfTryRecipeInput } from "./action-schema.js";
 
 export const SHELF_PLUGIN_ID = "system.shelf" satisfies typeof PLATFORM_RECEIVE_STATION;
 
@@ -43,7 +43,9 @@ export type ShelfAiStatus = ({ readonly available: true; readonly reason: null }
 export interface ShelfAiPorts {
   status(selection?: ShelfModelSelection | null): ShelfAiStatus;
   generate(input: {
-    recipe: Exclude<ShelfRecipeId, "extract_text">; option_id: string | null; shortcut_prompt?: string;
+    recipe: Exclude<ShelfRecipeId, "extract_text">; option_id: string | null;
+    /** The person's own words for this run, and the built-in action they stand in for, if any. */
+    shortcut?: Pick<ShelfShortcutAction, "prompt" | "replaces">;
     selection: ShelfModelSelection; files: PluginOwnerFilesReader;
     sources: readonly { item_id: string; relative_path: string; name: string; kind: ShelfItemKind; mime: string }[];
     /** Fewer usable materials than this and the model is not asked. */
@@ -124,6 +126,8 @@ export type ShelfRecipeId =
   | "combine"
   /** A user's own action: one sentence, run on the copy. */
   | "shortcut";
+/** The built-in actions that follow a method, which the person may put their own words in place of. */
+export type ShelfMethodRecipe = Exclude<ShelfRecipeId, "extract_text" | "shortcut">;
 
 /** A result row is `failed` when the run broke; it may then carry no file at all. */
 export type ShelfItemStatus = "done" | "failed";
@@ -281,9 +285,23 @@ export const DEFAULT_SHORTCUT_KINDS: readonly ShelfItemKind[] = ["pdf", "markdow
 
 export interface ShelfShortcutAction {
   readonly id: string;
+  /** Empty only with `replaces`: the built-in action then keeps its own name, in each reader's language. */
   readonly name: string;
+  /** Empty with `replaces`: the built-in action's own kinds hold. */
   readonly kinds: readonly ShelfItemKind[];
   readonly prompt: string;
+  /**
+   * The built-in action these words stand in for when the person runs it from the Shelf. It keeps that action's place on the bar, its
+   * choices, its minimum and its output file. An Agent, a Workflow or an MCP client asking for that action still gets the built-in method.
+   */
+  readonly replaces?: ShelfMethodRecipe;
+}
+
+/** One run of an action's words on real materials that files nothing: no item, no job row. */
+export interface ShelfRecipeTrial {
+  readonly text: string;
+  readonly material_use: readonly ShelfMaterialUse[];
+  readonly output_truncated?: true;
 }
 
 /** In-panel keys. Unlike the global chords these may be bare keys. */

@@ -122,7 +122,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
         <button type="submit" class="mw-btn mw-btn--primary mw-btn--sm" data-discussion-dock-send>${uiText("workbench.discussion.send")}</button>
       </div>
     </form>
-    <dialog class="mw-dialog mw-disc-object-dialog" data-discussion-object-dialog data-dialog>
+    <dialog class="mw-dialog mw-disc-object-dialog" data-discussion-object-dialog data-dialog aria-label="${uiText("workbench.discussion.add-object")}">
       <form method="dialog" class="mw-disc-object-dialog-head">
         <input class="mw-input" type="search" data-discussion-object-query placeholder="${uiText("workbench.discussion.object-search-placeholder")}" aria-label="${uiText("workbench.discussion.object-search-placeholder")}">
         <button type="submit" class="mw-btn mw-btn--ghost mw-btn--sm" aria-label="${uiText("common.control.close")}">${glyph("x")}</button>
@@ -242,9 +242,9 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
 @media(pointer:coarse){
-  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input){min-height:44px;min-width:44px}
+  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side,.mw-disc-object-dialog) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input){min-height:44px;min-width:44px}
 }
-.mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:0;border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink);box-shadow:var(--lift-3)}
+.mw-dialog.mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:0;border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink);box-shadow:var(--lift-3)}
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 .mw-disc-object-dialog-head>input{flex:1 1 auto;min-width:0}
 .mw-disc-object-choices{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto}

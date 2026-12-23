@@ -12,7 +12,7 @@ The Host hands itself over once, when its entry loads (`provideConnectorHost` in
 
 **Sign-in** (`oauth*.ts`, `cli.ts`). OAuth in the browser and by device code, refresh, and sign-in through a service's own command-line tool.
 
-**MCP** (`mcp-*.ts`, `stdio-mcp-launch.ts`, `outbound-mcp*.ts`, `agent-connector-ports.ts`). Remote and local servers, one session pool, and their tools registered as actions of the Home or of a project.
+**MCP** (`mcp-*.ts`, `stdio-mcp-launch.ts`, `outbound-mcp*.ts`, `agent-connector-ports.ts`). Remote and local servers, one session pool, and their tools registered as actions of the Home or of a project. The protocol itself is spoken by the machine's one MCP client, which the Host hands over (`ConnectorHost.mcp`, `packages/contracts/src/services/mcp-client.ts`, on Prologue in `horizontal/agent-host/src/adapters/mcp-client.ts`); addresses, sign-in, permissions and who shares a session stay here. Of the official SDK only its sign-in helpers and result schemas are used.
 
 What stays with the Host: the HTTP routes and settings pages, the models' keys and the web search actions that work through a connection (`connector-actions.ts` offers them beside the connections' own), and the onboarding that waits for a mailbox (`onboarding-sign-in.ts`).
 

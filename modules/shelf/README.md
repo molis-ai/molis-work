@@ -27,7 +27,7 @@ The public entry point is [src/index.ts](src/index.ts).
 
 ## Integration and boundaries
 
-Shelf adds its preamble once per recipe request. A single edit to `shelf.combine` covers both `page` and `full`. A separate edit to `shelf.translate` covers `en`, `zh`, `ja` and `ko`. Each request carries the selected length or target language in `option`. Resetting either instruction leaves the other intact.
+Shelf adds its preamble once per recipe request. The instructions are internal: what a recipe does is changed as a whole in Settings › Shelf, where the person's words are kept as a `ShelfShortcutAction` with `replaces` and used only when they run it from the Shelf. Each request carries the chosen `option`; with the person's words it also carries `choice_requirement`, that option in English, which fills in what their words leave unsaid. The page names only the recipe: `POST /jobs` picks the words kept at that moment. `shelf.recipe.try` runs words that may not be saved yet and files nothing. The words the editor opens with (`shelf.recipe.*.method`) are `methods/*.md` in the reader's language: change both together.
 
 It writes no project database and publishes no Artifact. The path of an original lives only with the platform: a request to put a file in registers it through `claimOriginal`, and the Module neither stores nor reads the path. Before a job starts and before every write, it compares the hash again per item through `materials.readOriginal`. The original does not enter a Prompt or the API display.
 

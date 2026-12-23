@@ -3,7 +3,8 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { clipLabel } from "../../action-schema.js";
 import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import { escText, escapeAttr, post, readText, showFailure } from "./dom.js";
-import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, stageBusy, useNote, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { usePane } from "./material-use.js";
+import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, stageBusy, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
 
 const uiText = globalThis.t;
 
@@ -131,19 +132,6 @@ export const showProblem = (page: ShelfPage, title: string, error: unknown): voi
   page.preview.innerHTML = docHtml("Shelf", title, "");
   showFailure(page.preview.querySelector<HTMLElement>(".shelf-doc > p:last-child")!, error);
 };
-
-const USE_LINES = 5;
-
-/** How many of the picked materials went into this result, then every one that did not, or not whole. A run that broke made nothing of the rest. */
-function usePane(item: Item): string {
-  const lines = item.material_use ?? [], picks = lines.filter((line) => !line.inside), used = picks.filter((line) => line.used).length, left = picks.length - used;
-  const summary = !picks.length || isFailed(item) ? "" : '<p class="shelf-use-sum">' + escText(left ? uiText.text("shelf.use.summary", { used, left }) : uiText.text("shelf.use.summary-all", { used })) + "</p>";
-  const rows = lines.filter((line) => line.reason || !line.used).map((line) => "<li><b>" + escText(line.source) + "</b> " + escText(useNote(line)) + "</li>");
-  const list = (part: readonly string[]) => part.length ? "<ul>" + part.join("") + "</ul>" : "", more = rows.slice(USE_LINES);
-  const body = summary + (item.output_truncated ? "<p>" + escText(uiText.text("shelf.ai.output-truncated")) + "</p>" : "") + list(rows.slice(0, USE_LINES))
-    + (more.length ? "<details><summary>" + escText(uiText.text("shelf.use.more", { count: more.length })) + "</summary>" + list(more) + "</details>" : "");
-  return body && '<div class="shelf-use" data-shelf-use>' + body + "</div>";
-}
 
 function failedPane(item: Item): string {
   const back = (item.source_item_ids || []).length
@@ -286,7 +274,7 @@ export function expandShelfStage(page: ShelfPage, expanded: boolean): void {
   const chrome = page.bench.querySelector<HTMLElement>("[data-shelf-chrome]");
   if (chrome && expanded) chrome.hidden = false;
 }
-export const syncShelfStage = (page: ShelfPage): void => expandShelfStage(page, Boolean(page.selected || page.selClip || page.composingAction));
+export const syncShelfStage = (page: ShelfPage): void => expandShelfStage(page, Boolean(page.selected || page.selClip));
 
 function syncChrome(page: ShelfPage): void {
   const { bench, selected, selClip } = page;
@@ -371,7 +359,7 @@ function paintComparison(page: ShelfPage, selected: Item): void {
 
 export function paintPreview(page: ShelfPage): void {
   const { stage, bench, preview, snapshot, selected, selClip } = page;
-  if (!page.lifetime.alive || page.composingAction) return;
+  if (!page.lifetime.alive) return;
   page.zooms.splice(0).forEach(zoom => zoom.dispose());
   stage.classList.remove("is-confirm", "is-run", "is-fail");
   const line = bench.querySelector<HTMLElement>("[data-shelf-run-line]");

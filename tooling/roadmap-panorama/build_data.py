@@ -6,7 +6,7 @@ from pathlib import Path
 
 G, R, OUT = map(Path, sys.argv[1:4])
 sys.path.insert(0, str(G))
-from data import N, L, M1_HARD, M1_PART, FINAL, M1, LATER_BATCHES, MAP, MOVED, STAGE, STEP_BATCHES, DECISION_78_ORDER, STEP_COMMON
+from data import N, L, M1_HARD, M1_PART, FINAL, M1, LATER_BATCHES, LATER_STEPS, MAP, MOVED, STAGE, STEP_BATCHES, DECISION_78_ORDER, STEP_COMMON
 from roadmap import USES_COMMON, apply_step_common, assign_nodes, catalog, changed_sections, clean, cross_sections, external_receipts, independent_parts, resolve_nodes
 
 sha = sys.argv[4]
@@ -71,7 +71,7 @@ if M1 in nodes and nodes[M1]['reviewedSource']:
 if FINAL in nodes and nodes[FINAL]['reviewedSource']:
     nodes[FINAL]['deps'] = [
         u for u, node in nodes.items()
-        if u != FINAL and not u.startswith(('SRV','REL')) and node['b'] not in LATER_BATCHES
+        if u != FINAL and not u.startswith(('SRV','REL')) and node['b'] not in LATER_BATCHES and u not in LATER_STEPS
         and not (u in MOVED and node['reviewedSource'])
     ]
 for u, labels in DECISION_78_ORDER.items():

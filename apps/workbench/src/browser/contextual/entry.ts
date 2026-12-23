@@ -16,9 +16,9 @@ type FromPane =
   | { type: "workbench-context-assistant" | "workbench-context-dismiss" | "workbench-context-summon"; context_id: string }
   | { type: "workbench-context-hold"; context_id: string; interacting?: boolean; pinned?: string[]; pointed?: string[] };
 
-function carryPorts(route: ContextHost["route"], api: ContextApi, landing: Landing, cards: Cards, error: ShowError): CarryPorts {
+function carryPorts({ route, publish = () => null }: ContextHost, api: ContextApi, landing: Landing, cards: Cards, error: ShowError): CarryPorts {
   return {
-    api, route, finished: cards.finished, make: (focus, key) => cards.make(focus, key, null, () => undefined),
+    api, route, publish, finished: cards.finished, make: (focus, key) => cards.make(focus, key, null, () => undefined),
     put: (focus, way, at) => void landing.choose(focus, way, at),
     said: cards.said, refused: cards.failed, failed: error,
   };
@@ -122,7 +122,7 @@ export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolba
   listenToIntake(known, cards, error);
   listenToNew(api, cards, error);
   listenToStarters(host.records, api, bus, bar, choices, error);
-  const ports = carryPorts(host.route, api, landing, cards, error);
+  const ports = carryPorts(host, api, landing, cards, error);
   listenToCarry(bus, bar, landing, createCarrying(ports), known, ports);
   listenToCarryKey(bus, bar, landing, ports);
   listenToFiles(ports);

@@ -410,6 +410,7 @@ function mountAssistantAndSurfaces(
       route,
       records: refs.workRecords ?? undefined,
       openSearch: (query) => refs.globalSearchPalette?.open(document.activeElement! as HTMLElement, query),
+      publish: (item) => page.publishing?.publish(item) ?? null,
     },
     ui.toolbar,
     sideFrameFrom,

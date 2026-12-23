@@ -8,7 +8,7 @@ import { FOLDER } from "./carry-source.js";
 
 /**
  * Where a drag can be let go at once (119-1 「拖：轻的」): a row in place of the message box while something is carried. The Assistant and the
- * Shelf, then for words the two plugins that fit best and the rest under 更多, for a whole object a work item. Each one takes it
+ * Shelf, then for words the two plugins that fit best and the rest under 更多, for a whole object a work item and, in the personal space, publishing. Each one takes it
  * without asking and says how to take it back; one that cannot take this kind of thing says why where it stands.
  */
 type Point = { readonly x: number; readonly y: number };
@@ -86,7 +86,13 @@ const entry = (focus: SurfaceFocus, { key, title, plugin_title, plugin_id, at_on
   },
 });
 
-export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace[] => [...shelf(focus, ports), ...(whole(focus) ? [workItem(focus, ports, pick)] : [])];
+/** Sending something of the person's own to a project is confirmed where publishing always is: letting go only puts it there. */
+function toPublish({ object: { kind, id, title } }: SurfaceFocus, ports: CarryPorts): LightPlace[] {
+  const send = ports.publish({ kind, id, title: title || id });
+  return send ? [{ id: "publish", title: globalThis.t.text("workbench.publishing.put"), face: glyph("upload"), put: send }] : [];
+}
+
+export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace[] => [...shelf(focus, ports), ...(whole(focus) ? [workItem(focus, ports, pick), ...toPublish(focus, ports)] : [])];
 /** The plugins' own, best fitting first: the bar's order. */
 export const pluginPlaces = async (focus: SurfaceFocus, ports: CarryPorts) => whole(focus) ? [] :
   (await molisWorkRequest<{ destinations: Destination[] }>(ports.route("/api/contextual/destinations"), { body: { pane_id: "carry", focus } })).destinations.map(one => entry(focus, one, ports));
@@ -220,12 +226,12 @@ export function placesRow(first: readonly LightPlace[], later: Promise<readonly 
       const width = Math.min(Math.max(box?.width ?? 0, 620), innerWidth - 20), middle = box?.width ? box.left + box.width / 2 : innerWidth / 2;
       Object.assign(row.style, { width: width + "px", left: Math.max(10, Math.min(middle - width / 2, innerWidth - width - 10)) + "px", bottom: Math.max(10, innerHeight - (box?.height ? box.bottom : innerHeight - 20)) + "px" });
     },
-    /** In the row, or where the same place stands in the workbench: the Shelf by its button or open beside the work, a plugin by its tab. */
+    /** In the row, or where the same place stands in the workbench: the Shelf by its button or open beside the work, publishing by its circle, a plugin by its tab. */
     at(hit: Element | null): { readonly element: HTMLElement; readonly place: LightPlace } | null {
       const near = (selector: string) => hit?.closest<HTMLElement>(selector) ?? null;
-      const cell = near("[data-carry-place]"), station = near('[data-side-tools] [data-side-plugin^="system.shelf"], [data-side-panel] [data-side-block*="system.shelf"]'), ear = near('.tab-item[data-tab-kind="plugin"]');
-      const element = cell ?? station ?? ear;
-      const place = cell ? all.get(cell.dataset.carryPlace!) : station ? all.get("shelf") : ear ? plugins.get(ear.dataset.plugin!) ?? (known ? nowhere : undefined) : undefined;
+      const cell = near("[data-carry-place]"), station = near('[data-side-tools] [data-side-plugin^="system.shelf"], [data-side-panel] [data-side-block*="system.shelf"]'), waiting = near('[data-bar-menu="publish"]'), ear = near('.tab-item[data-tab-kind="plugin"]');
+      const element = cell ?? station ?? waiting ?? ear;
+      const place = cell ? all.get(cell.dataset.carryPlace!) : station ? all.get("shelf") : waiting ? all.get("publish") : ear ? plugins.get(ear.dataset.plugin!) ?? (known ? nowhere : undefined) : undefined;
       return element && place ? { element, place } : null;
     },
     remove: () => row.remove(),

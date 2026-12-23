@@ -1,5 +1,5 @@
 import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
-import type { ContextApi } from "./api.js";
+import type { ContextApi, ContextHost } from "./api.js";
 import type { CarryStep } from "./carry-source.js";
 import type { MadeReport } from "./make-loader.js";
 
@@ -19,6 +19,8 @@ export interface CarryPorts {
   finished(report: MadeReport): void;
   /** The creation panel, for an entry that has something to ask first. */
   make(focus: SurfaceFocus, key: string): void;
+  /** From the personal space to a project: puts the object aside and opens the panel that sends it. Null where, or for a kind, that is not published. */
+  publish: NonNullable<ContextHost["publish"]>;
   /** Why nothing was put there. */
   refused(message: string, detail: unknown): void;
   failed(reason: unknown): void;

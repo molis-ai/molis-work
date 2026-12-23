@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { enablePersonalPlugin } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 
@@ -119,7 +120,7 @@ test("a goal let go in a document beside the work goes in as a link that leads b
 test("a card in a plugin's page is the object it lists", { timeout: 180_000 }, async t => {
   const b = await sideBySide(t);
   if (!b) return;
-  const { id, pages, origin, projectId, evaluate, waitFor, navigate, command, sessionId, mouse, carry, box } = b, frame = `[data-tab-pane="left"] iframe[data-plugin-frame="${pages}"]`;
+  const { id, pages, origin, projectId, evaluate, waitFor, navigate, command, sessionId, mouse, carry, box } = b, frame = `[data-tab-pane="right"] iframe[data-plugin-frame="${pages}"]`;
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${pages}` }, sessionId));
   const list = await pluginFrameBrowser(t, b, pages, undefined, frame), row = `document.querySelector('button[data-page-id="${id}"]')`;
   await list.waitFor(`${row}?.getClientRects().length`);
@@ -132,6 +133,28 @@ test("a card in a plugin's page is the object it lists", { timeout: 180_000 }, a
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.equal(await list.evaluate(`Boolean(${row}?.getClientRects().length)`), true, "letting go is not a press on the card");
+});
+
+test("something of the person's own let go on publishing waits there, and is sent to no project until they say which", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { pages, homeDirectory, origin, web, evaluate, waitFor, navigate, command, sessionId, mouse, carry, place, box } = b;
+  await enablePersonalPlugin(web, pages);
+  const store = openPagesStore(homeDirectory, "personal");
+  let mine: string;
+  try { mine = store.create({ title: "我的草稿", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "先写给自己看。" }] }] } }).id; } finally { store.close(); }
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/personal/?openPlugin=${pages}&openItem=${mine}` }, sessionId));
+  const tab = `document.querySelector('.tab-item[data-item-id="${mine}"] .tab-item-trigger')`;
+  await waitFor(`${tab}?.getClientRects().length`);
+  const from = await evaluate<{ x: number; y: number }>(`(() => { const r = ${tab}.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, box);
+  const to = await place("publish");
+  await carry(box, to);
+  await waitFor("document.querySelector('[data-carry-place=\"publish\"]').hasAttribute('data-dropping')");
+  await mouse("mouseReleased", to.x, to.y);
+  await waitFor(`${clean} && document.querySelector('[data-bar-panel="publish"]').innerText.includes('我的草稿')`);
+  assert.deepEqual(await evaluate("[document.querySelectorAll('[data-bar-panel=\"publish\"] input:checked').length, document.querySelector('[data-publish=\"send\"]').disabled]"), [0, true]);
 });
 
 test("files from another app go where the bar says, each for itself, and a page with no use for them asks where", { timeout: 180_000 }, async t => {

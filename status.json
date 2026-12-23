@@ -1,6 +1,6 @@
 {
-  "revision": "78d119cb52d28e8364388d7a61002c7d30b4ad51",
-  "generatedAt": "2026-12-23T15:23:48Z",
+  "revision": "e807320b647964f84543928cc648c0e098bd9717",
+  "generatedAt": "2026-12-23T15:26:26Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6857,21 +6857,22 @@
       "batch": "119",
       "title": "跨窗格拖放与撤销",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
       "condition": "",
       "group": "active",
       "prs": [
         "3748",
         "3778",
-        "3785"
+        "3785",
+        "3792"
       ],
       "openPrs": [
-        "3785"
+        "3792"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3785 lane/119-4-refer。此前已做跨窗格拖放底座、键盘与取消、拖进助理输入框和打开着的文稿，来源含编辑中的文稿、整个对象和右栏；剩余：Shelf、事项、intake 插件、页签等轻落点，验收依据与个人空间到项目等重落点；已做底栏去处：助理、Shelf、插件 intake、放进事项，松手就放并可撤销，键盘同样的去处；Shelf 与插件页签也作落点；访达的文件也能拖；剩余：对象引用，以及验收依据与个人空间到项目等重落点",
+      "note": "开放 PR：#3792 lane/119-4-evidence。此前已做跨窗格拖放底座、键盘与取消、拖进助理输入框和打开着的文稿，来源含编辑中的文稿、整个对象和右栏；剩余：Shelf、事项、intake 插件、页签等轻落点，验收依据与个人空间到项目等重落点；已做底栏去处：助理、Shelf、插件 intake、放进事项，松手就放并可撤销，键盘同样的去处；Shelf 与插件页签也作落点；访达的文件也能拖；剩余：对象引用，以及验收依据与个人空间到项目等重落点；整个对象可作为引用放进文稿（右栏拖放与页签菜单）；插件页里的行和卡片可作来源；个人空间的对象可放进待发布；剩余：附成验收依据，在下一个 PR",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8954,7 +8955,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/78d119cb52d28e8364388d7a61002c7d30b4ad51/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e807320b647964f84543928cc648c0e098bd9717/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

@@ -1,6 +1,6 @@
 {
   "revision": "58f062f6bc004a0e051a6aa3d270f9c9526e7412",
-  "generatedAt": "2026-12-23T18:49:02Z",
+  "generatedAt": "2026-12-23T18:54:58Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10097,6 +10097,10 @@
     {
       "number": 3839,
       "title": "132-4 复审 ① · 讨论里返回条会消失，手机、键盘和没填名字时都走得通"
+    },
+    {
+      "number": 3840,
+      "title": "外部工具会话的驱动搬到 horizontal/sessions"
     }
   ]
 }

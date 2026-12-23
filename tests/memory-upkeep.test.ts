@@ -14,6 +14,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { objectTitles, runUpkeep } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { person as runtimePerson, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { operationStep } from "./fixtures/memory-operation-steps.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock: { now: Date }) {
   const extraction = scriptedMemoryExtraction();
@@ -190,7 +191,7 @@ test("export has a version and no secrets or absolute paths; importing twice add
   const importedDisabled = (await memory.list(person(), { scope: "project" })).items.find(item => item.text === "文档评审先看结构")!;
   assert.deepEqual([importedDisabled.state, importedDisabled.state_reason], ["disabled", "person"]);
   assert.deepEqual(importedDisabled.applies.objects, [{ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "doc", id: "doc-42" }]);
-  const disableOpMarker = env.ledger().task("operation", LOCAL_PERSON_ACTOR_ID, `import-disabled-op:import:0:disabled:${importedDisabled.memory_id}`);
+  const disableOpMarker = operationStep(env.ledger(), LOCAL_PERSON_ACTOR_ID, `import-disabled-op:import:0:disabled:${importedDisabled.memory_id}`);
   assert.partialDeepStrictEqual(disableOpMarker?.body, { phase: "committed", kind: "disabled" });
 });
 

@@ -313,7 +313,6 @@ function paintPositionError(
 // ---- discussion object-chip bridge (BLIND-25) --------------------------------------------------------------------------------------
 
 export interface DiscussionObjectBridge {
-  send<T>(path: string, body: unknown): Promise<T>;
   search(room: string, query: string, signal: AbortSignal): Promise<{ items: Array<ActionSubject & { label: string; owner?: string }> }>;
   update(room: string, stream: HTMLElement, shown: boolean): void;
   clear(): void;
@@ -328,15 +327,11 @@ type DiscussionApi = <Result>(path: string, body: unknown, signal?: AbortSignal)
 const discussionSurfacePath = (id: string) => "/im/api/rooms/" + encodeURIComponent(id) + "/surfaces";
 
 function ensureDiscussionParts(row: HTMLElement, room: string, api: DiscussionApi, mount: PositionMount): DiscussionPartEntry[] {
-  const id = row.dataset.message!, copy = row.querySelector(".im-message-copy") ?? row;
+  const id = row.dataset.message!;
   if (!id) return [];
   const parts: DiscussionPartEntry[] = [];
-  for (const [part, selectors] of [
-    ["message", [".mw-disc-msg-body", ".im-message-body"]],
-    ["quote", [".mw-disc-msg-quote", ".im-quoted-message"]],
-    ["share", [".mw-disc-msg-share", ".im-shared-reply"]],
-  ] as const) {
-    const anchor = selectors.map(sel => copy.querySelector(sel)).find(Boolean);
+  for (const [part, selector] of [["message", ".mw-disc-msg-body"], ["quote", ".mw-disc-msg-quote"], ["share", ".mw-disc-msg-share"]] as const) {
+    const anchor = row.querySelector(selector);
     if (!anchor) continue;
     const root = row.ownerDocument.createElement("div"); root.dataset.imObjectPart = part; anchor.after(root);
     const view = mount(root, ({ expanded, ...input }, signal) => api(discussionSurfacePath(room),
@@ -443,11 +438,6 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
   };
   if (container instanceof HTMLIFrameElement) container.contentWindow?.addEventListener("pagehide", clear, { once: true });
   const bridge: DiscussionObjectBridge = {
-    send(path, body) {
-      if (!/^\/rooms\/[A-Za-z0-9_-]+\/(?:messages|threads(?:\/[A-Za-z0-9_-]+\/messages)?)$/u.test(path) || container.closest("[hidden]"))
-        return Promise.reject(new Error(uiText.text("workbench.position.send-in-discussion")));
-      return api("/im/api" + path, body);
-    },
     search(roomId, query, signal) { return api(discussionSurfacePath(roomId), { query }, signal); },
     update(id, node, shown) {
       if (!shown || docOf() !== node.ownerDocument) { clear(); return; }

@@ -1,0 +1,279 @@
+diff --git a/packages/contracts/src/platform/ui-core-types.ts b/packages/contracts/src/platform/ui-core-types.ts
+--- a/packages/contracts/src/platform/ui-core-types.ts
++++ b/packages/contracts/src/platform/ui-core-types.ts
+@@ -163,7 +163,7 @@
+   route: /^\/assets(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)+$/,
+ } as const;
+ 
+-export const UI_ROLE_TYPES = ["color", "shadow", "length", "duration", "easing", "stroke", "number"] as const;
++export const UI_ROLE_TYPES = ["color", "shadow", "length", "duration", "easing", "stroke", "number", "corners", "art"] as const;
+ export const UI_ROLE_VARIES_BY = ["theme", "none", "terminal"] as const;
+ export const UI_FONT_ROLE_NAMES = ["body", "control", "title", "display", "reading", "note", "code"] as const;
+ export const UI_FONT_METRICS = { size_px: [10, 64], line_height: [1, 3] } as const;
+@@ -206,9 +206,13 @@
+   readonly y: number;
+   readonly blur: number;
+   readonly spread?: number;
++  readonly inset?: boolean;
+   readonly color: string | { readonly rgba: UiRgba } | { readonly role: string };
+ }
+ 
++export interface UiArtShape { readonly type: "circle" | "rect" | "line" | "path"; readonly fill?: string; readonly stroke?: string; readonly width?: number; readonly alpha?: number; readonly at?: readonly number[]; readonly d?: string }
++export interface UiArt { readonly size: number; readonly alpha: number; readonly noise?: { readonly color: string; readonly x: number; readonly y: number; readonly amount: number }; readonly shapes?: readonly UiArtShape[] }
++
+ export type UiTokenValue =
+   | string // `UI_FILE_PATTERNS.color`
+   | { readonly rgba: UiRgba } // rgba(255, 255, 255, .05)
+@@ -219,7 +223,9 @@
+   | { readonly ms: number }
+   | { readonly number: number }
+   | { readonly bezier: readonly [number, number, number, number] }
+-  | { readonly stroke: { readonly width_px: number; readonly style: "solid"; readonly role: string } };
++  | { readonly stroke: { readonly width_px: number; readonly style: "solid" | "dashed" | "dotted" | "double"; readonly role: string } }
++  | { readonly corners: readonly number[] }
++  | { readonly art: UiArt };
+ 
+ export type UiTokenMap = Readonly<Record<string, UiTokenValue>>;
+ 
+@@ -234,6 +240,8 @@
+   readonly alias_of?: string;
+   /** Present means no skin may set this role. */
+   readonly locked?: UiTokenValue;
++  /** No skin has to write it: styles keep their own value, `var(--card-corners, 16px)`. */
++  readonly optional?: true;
+ }
+ export interface UiTokenGroup { readonly group: string; readonly roles: readonly UiRoleSpec[] }
+ 
+diff --git a/packages/design-system/src/appearance-tokens.ts b/packages/design-system/src/appearance-tokens.ts
+--- a/packages/design-system/src/appearance-tokens.ts
++++ b/packages/design-system/src/appearance-tokens.ts
+@@ -8,6 +8,7 @@
+ const roles = BASELINE_SPEC.groups.flatMap(group => group.roles);
+ const skinTokens = roles.filter(role => role.alias_of === undefined).map(role => role.name);
+ const themeTokens = roles.filter(role => role.varies_by === "theme" && role.alias_of === undefined).map(role => role.name);
++const optionalTokens = roles.filter(role => role.optional).flatMap(role => role.type === "art" ? [role.name, `${role.name}-size`] : [role.name]);
+ const skinAliases = roles.flatMap(role => role.alias_of === undefined ? [] : [`--${role.name}: var(--${role.alias_of});`]).join(" ");
+ const baselineFamilies = new Set(BASELINE_FONT.faces.map(face => face.family));
+ 
+@@ -28,11 +29,14 @@
+   return skinTokenDeclarations({ ...skin, roles, [theme]: shadows }, { theme });
+ }
+ 
++/** A scope inside another skin starts clean: what this skin leaves out must not come from the one around it. */
++const cleared = (skin: UiResolvedSkin): string => optionalTokens.filter(name => ![skin.light, skin.dark, skin.shared].some(map => Object.hasOwn(map, name.replace(/-size$/u, "")))).map(name => `--${name}: initial;`).join(" ");
++
+ /** One set of inherited tokens for the page and each isolated proof or recovery surface. */
+ export function renderSkinScope(skin: UiResolvedSkin, baseline = false): string {
+   const target = scope("skin", skin.ref);
+   return `
+-  ${baseline ? ":root, " : ""}${target} { color-scheme: light; ${skinTokenDeclarations(skin, { theme: "light", terminal: baseline ? "unset" : undefined, names: skinTokens })} ${skinAliases} ${workLineShadows(skin, "light")} }
++  ${baseline ? ":root, " : ""}${target} { color-scheme: light; ${skinTokenDeclarations(skin, { theme: "light", terminal: baseline ? "unset" : undefined, names: skinTokens })} ${skinAliases} ${cleared(skin)} ${workLineShadows(skin, "light")} }
+   ${baseline ? `${rootDark}, ` : ""}${target}[data-resolved-theme="dark"], ${rootDark} ${target}:not([data-resolved-theme="light"]) { color-scheme: dark; ${skinTokenDeclarations(skin, { theme: "dark", names: themeTokens })} ${workLineShadows(skin, "dark")} }
+   `;
+ }
+diff --git a/packages/design-system/src/styles/controls.ts b/packages/design-system/src/styles/controls.ts
+--- a/packages/design-system/src/styles/controls.ts
++++ b/packages/design-system/src/styles/controls.ts
+@@ -24,7 +24,7 @@
+     min-height: var(--control-h);
+     padding: 0 var(--control-pad-x);
+     border: 1px solid transparent;
+-    border-radius: var(--radius-control, 8px);
++    border-radius: var(--button-corners, var(--radius-control, 8px));
+     background: var(--control-fill);
+     color: var(--ink);
+     font: inherit;
+@@ -74,10 +74,11 @@
+     &.mw-btn--sm { width: 28px; min-width: 28px; }
+   }
+   .mw-btn--primary {
+-    border-color: var(--action);
++    border: var(--primary-edge, 1px solid var(--action));
++    border-radius: var(--primary-corners, var(--button-corners, var(--radius-control, 8px)));
+     background: var(--action);
+     color: var(--action-ink);
+-    box-shadow: var(--lift-1), inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent);
++    box-shadow: var(--primary-shadow, var(--lift-1), inset 0 1px 0 color-mix(in srgb, #fff 18%, transparent));
+     &:is(:hover, [aria-pressed="true"]):not(:disabled) {
+       background: var(--action-hover);
+       border-color: var(--action-hover);
+@@ -89,10 +90,10 @@
+   }
+   /* Secondary is a crisp paper-bordered action that reads cleanly on both sunlit sheets and recessed wells. */
+   .mw-btn--secondary {
+-    border-color: var(--control-border);
++    border: var(--button-edge, 1px solid var(--control-border));
+     background: var(--paper);
+     color: var(--ink);
+-    box-shadow: 0 1px 1.5px color-mix(in srgb, var(--shadow-color) 4%, transparent), inset 0 1px 0 var(--edge-highlight);
++    box-shadow: var(--button-shadow, 0 1px 1.5px color-mix(in srgb, var(--shadow-color) 4%, transparent), inset 0 1px 0 var(--edge-highlight));
+     &:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface-soft); }
+   }
+   .mw-btn--ghost {
+diff --git a/packages/design-system/src/styles/foundation.ts b/packages/design-system/src/styles/foundation.ts
+--- a/packages/design-system/src/styles/foundation.ts
++++ b/packages/design-system/src/styles/foundation.ts
+@@ -16,6 +16,7 @@
+ 
+   body {
+     background: var(--page);
++    background-image: var(--ground-art, none); background-size: var(--ground-art-size, auto);
+     color: var(--ink);
+     font: var(--type-body-size)/var(--type-body-line-height) var(--font);
+     text-rendering: optimizeLegibility;
+diff --git a/packages/design-system/src/styles/primitives-plugin.ts b/packages/design-system/src/styles/primitives-plugin.ts
+--- a/packages/design-system/src/styles/primitives-plugin.ts
++++ b/packages/design-system/src/styles/primitives-plugin.ts
+@@ -162,8 +162,8 @@
+ ${BUTTON_STYLES}
+   .mw-input, .mw-textarea, .mw-select, .mw-input-group {
+     min-height: var(--control-h); padding: 0 12px;
+-    border: 1px solid var(--control-border); border-radius: var(--radius-control); background-color: var(--paper);
+-    box-shadow: inset 0 1px 1px color-mix(in srgb, var(--shadow-color) 3%, transparent);
++    border: var(--input-edge, 1px solid var(--control-border)); border-radius: var(--input-corners, var(--radius-control)); background-color: var(--paper);
++    box-shadow: var(--input-shadow, inset 0 1px 1px color-mix(in srgb, var(--shadow-color) 3%, transparent));
+     transition: border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
+   }
+   .mw-input, .mw-textarea, .mw-select {
+@@ -621,8 +621,9 @@
+ export const PRIMITIVE_PLUGIN_CARD_TABLE = `
+   /* A card lifts off the surface on a hairline and a soft shadow instead of a drawn frame. */
+   .mw-card {
+-    display: grid; border: 1px solid transparent; border-radius: 16px; overflow: hidden;
+-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 5%, transparent), var(--shadow-soft), inset 0 1px 0 var(--edge-highlight);
++    display: grid; border: var(--card-edge, 1px solid transparent); border-radius: var(--card-corners, 16px); overflow: hidden;
++    background-image: var(--card-art, none); background-size: var(--card-art-size, auto);
++    box-shadow: var(--card-shadow, 0 0 0 1px color-mix(in srgb, var(--ink) 5%, transparent), var(--shadow-soft), inset 0 1px 0 var(--edge-highlight));
+   }
+   .mw-card__header { display: flex; justify-content: space-between; gap: 12px; padding: 20px 20px 0; }
+   .mw-card__title { margin: 0; font-size: 15px; }
+diff --git a/packages/design-system/src/typeface.ts b/packages/design-system/src/typeface.ts
+--- a/packages/design-system/src/typeface.ts
++++ b/packages/design-system/src/typeface.ts
+@@ -41,6 +41,7 @@
+  */
+ export const TYPEFACE_STYLES = `
+ ${BASELINE_FONT_FACES}
++  :where(h1, h2) { text-shadow: var(--title-shadow, none); }
+   ${renderFontScope(BASELINE_FONT, true)}
+   ${renderMonoScope(BASELINE_FONT, true)}
+   html, body {
+diff --git a/packages/plugin-sdk/src/ui/appearance.ts b/packages/plugin-sdk/src/ui/appearance.ts
+--- a/packages/plugin-sdk/src/ui/appearance.ts
++++ b/packages/plugin-sdk/src/ui/appearance.ts
+@@ -1,4 +1,4 @@
+-import { UI_FILE_PATTERNS, type UiRoleSpec, type UiTokenValue, UI_COMPONENT_VALUES, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiFileResult, type UiFontSchemeFile, type UiResourceRegistry, type UiSkinFile, type UiSpecFile, type TextRef, type UiDefinitionRef, type UiFileProblem, type UiFontFace, type UiFontFamily, type UiFontRole, type UiShadowLayer, type UiTokenMap } from "@molis-ai/molis-work-contracts/platform/ui";
++import { UI_FILE_PATTERNS, type UiRoleSpec, type UiTokenValue, UI_COMPONENT_VALUES, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiFileResult, type UiFontSchemeFile, type UiResourceRegistry, type UiSkinFile, type UiSpecFile, type TextRef, type UiDefinitionRef, type UiFileProblem, type UiFontFace, type UiFontFamily, type UiFontRole, type UiShadowLayer, type UiTokenMap, type UiArt } from "@molis-ai/molis-work-contracts/platform/ui";
+ import { isRecord } from "../json-value.js";
+ import { childPath, finishFile, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
+ import { PLUGIN_ICON_NAMES } from "./html.js";
+@@ -27,13 +27,22 @@
+ const isRoleValue = (value: Record<string, unknown>): boolean => hasOnly(value, ["role"], ["fallback"]) && isRole(value.role) && (value.fallback === undefined || isColor(value.fallback));
+ 
+ function isShadowLayer(layer: unknown): boolean {
+-  if (!isRecord(layer) || !hasOnly(layer, ["x", "y", "blur", "color"], ["spread"])) return false;
++  if (!isRecord(layer) || !hasOnly(layer, ["x", "y", "blur", "color"], ["spread", "inset"])) return false;
+   if (!isNumber(layer.x) || !isNumber(layer.y) || !inRange(layer.blur, 0, Number.MAX_VALUE)) return false;
+   if (layer.spread !== undefined && !isNumber(layer.spread)) return false;
+   if (isColor(layer.color)) return true;
+   return isRecord(layer.color) && ((hasOnly(layer.color, ["rgba"]) && isRgba(layer.color.rgba)) || (hasOnly(layer.color, ["role"]) && isRole(layer.color.role)));
+ }
+ 
++const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9 ,.-]{1,600}$/u;
++function isArt(art: unknown): boolean {
++  if (!isRecord(art) || !hasOnly(art, ["size", "alpha"], ["noise", "shapes"]) || !inRange(art.size, 4, 400) || !inRange(art.alpha, 0, 1)) return false;
++  if (art.noise !== undefined && !(isRecord(art.noise) && hasOnly(art.noise, ["color", "x", "y", "amount"]) && isColor(art.noise.color) && [art.noise.x, art.noise.y].every((n) => inRange(n, .002, 1.5)) && inRange(art.noise.amount, 0, 1))) return false;
++  return art.shapes === undefined || (Array.isArray(art.shapes) && art.shapes.length <= 24 && art.shapes.every((shape) => isRecord(shape)
++    && hasOnly(shape, ["type"], ["fill", "stroke", "width", "alpha", "at", "d"]) && [shape.fill, shape.stroke].every((c) => c === undefined || isColor(c))
++    && (shape.type === "path" ? typeof shape.d === "string" && PATH_DATA.test(shape.d) : ["circle", "rect", "line"].includes(shape.type as string) && Array.isArray(shape.at) && shape.at.every((n) => inRange(n, -400, 800)))));
++}
++
+ /** Each object shape by the field that names it. A plain string is a colour. */
+ const SHAPES: Readonly<Record<string, (value: Record<string, unknown>) => boolean>> = {
+   rgba: (value) => hasOnly(value, ["rgba"]) && isRgba(value.rgba),
+@@ -47,9 +56,11 @@
+   ms: (value) => hasOnly(value, ["ms"]) && inRange(value.ms, 0, Number.MAX_VALUE),
+   number: (value) => hasOnly(value, ["number"]) && isNumber(value.number),
+   bezier: (value) => hasOnly(value, ["bezier"]) && Array.isArray(value.bezier) && value.bezier.length === 4 && value.bezier.every(isNumber),
++  corners: (value) => hasOnly(value, ["corners"]) && Array.isArray(value.corners) && [4, 8].includes(value.corners.length) && value.corners.every((n) => inRange(n, 0, 64)),
++  art: (value) => hasOnly(value, ["art"]) && isArt(value.art),
+   stroke(value) {
+     if (!hasOnly(value, ["stroke"]) || !isRecord(value.stroke) || !hasOnly(value.stroke, ["width_px", "style", "role"])) return false;
+-    return inRange(value.stroke.width_px, 0, Number.MAX_VALUE) && value.stroke.style === "solid" && isRole(value.stroke.role);
++    return inRange(value.stroke.width_px, 0, Number.MAX_VALUE) && ["solid", "dashed", "dotted", "double"].includes(value.stroke.style as string) && isRole(value.stroke.role);
+   },
+ };
+ 
+@@ -62,6 +73,8 @@
+   easing: ["bezier", "role"],
+   stroke: ["stroke", "role"],
+   number: ["number", "role"],
++  corners: ["corners"],
++  art: ["art"],
+ };
+ 
+ function shapeOf(value: unknown): string | null {
+@@ -169,7 +182,7 @@
+     }
+     group.roles.forEach((entry: unknown, index) => {
+       const path = `${groupPath}.roles[${index}]`;
+-      const role = readObject(sink, entry, path, ["name", "type", "varies_by"], ["follows", "alias_of", "locked"]);
++      const role = readObject(sink, entry, path, ["name", "type", "varies_by"], ["follows", "alias_of", "locked", "optional"]);
+       if (role === null) return;
+       checkPattern(sink, childPath(path, "name"), role.name, UI_FILE_PATTERNS.role_name, "角色名");
+       if (!isOneOf(role.type, UI_ROLE_TYPES)) sink.add(childPath(path, "type"), "ui.file_value", "type 不认识", `写 ${UI_ROLE_TYPES.join("、")} 之一`);
+@@ -486,7 +499,7 @@
+     for (const axis of AXES_OF[role.varies_by]) {
+       const value = valueOf(role, axis);
+       if (value !== undefined) values[axis][role.name] = value;
+-      else if (baseline === null) problems.push({ file: `${skin.id}.json`, path: `$.${axis}.${role.name}`, code: "ui.skin_role_missing", reason: `基线皮肤没有给 ${role.name} 值`, fix: "基线皮肤要写全规格里的角色" });
++      else if (baseline === null && !role.optional) problems.push({ file: `${skin.id}.json`, path: `$.${axis}.${role.name}`, code: "ui.skin_role_missing", reason: `基线皮肤没有给 ${role.name} 值`, fix: "基线皮肤要写全规格里的角色" });
+     }
+   }
+   return values;
+@@ -548,11 +561,25 @@
+ 
+ const cssRgba = ([red, green, blue, alpha]: readonly [number, number, number, number]): string => `rgba(${red}, ${green}, ${blue}, ${cssNumber(alpha)})`;
+ 
+-function cssShadowLayer({ x, y, blur, spread, color }: UiShadowLayer): string {
++function cssShadowLayer({ x, y, blur, spread, color, inset }: UiShadowLayer): string {
+   const paint = typeof color === "string" ? color : "rgba" in color ? cssRgba(color.rgba) : cssVar(color.role);
+-  return [cssLength(x), cssLength(y), cssLength(blur), ...(spread === undefined ? [] : [cssLength(spread)]), paint].join(" ");
++  return [...(inset ? ["inset"] : []), cssLength(x), cssLength(y), cssLength(blur), ...(spread === undefined ? [] : [cssLength(spread)]), paint].join(" ");
+ }
+ 
++/** A pattern is drawn here from checked numbers, colours and path data; a skin has no place to write markup or an address. */
++function cssArt({ size, alpha, noise, shapes = [] }: UiArt): string {
++  const unit = (hex: string) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3));
++  const grain = noise ? `<filter id='n'><feTurbulence type='fractalNoise' baseFrequency='${noise.x} ${Math.min(noise.x * 5, Math.max(noise.x / 5, noise.y))}' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='${unit(noise.color).map((c) => `0 0 0 0 ${c}`).join(" ")} 0 0 0 -4 ${(1.2 + 1.6 * noise.amount).toFixed(2)}'/></filter><rect width='${size}' height='${size}' filter='url(#n)'/>` : "";
++  const drawn = shapes.map(({ type, fill = "none", stroke, width = 1, alpha: shade = 1, at = [], d }) => {
++    const paint = `fill='${fill}' opacity='${shade}'${stroke ? ` stroke='${stroke}' stroke-width='${width}'` : ""}`;
++    if (type === "circle") return `<circle cx='${at[0]}' cy='${at[1]}' r='${at[2]}' ${paint}/>`;
++    if (type === "rect") return `<rect x='${at[0]}' y='${at[1]}' width='${at[2]}' height='${at[3]}' rx='${at[4] ?? 0}' ${paint}/>`;
++    return `<path d='${type === "line" ? `M${at[0]} ${at[1]}L${at[2]} ${at[3]}` : d}' ${paint}/>`;
++  }).join("");
++  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${size}' height='${size}'><g opacity='${alpha}'>${grain}${drawn}</g></svg>`;
++  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
++}
++
+ /** The CSS text of a value. A hex colour keeps its letter case, so a file writes back what it replaced. */
+ function cssValue(value: UiTokenValue): string {
+   if (typeof value === "string") return value;
+@@ -564,6 +591,8 @@
+   // A time keeps its unit even at 0: a bare 0 is not a valid time in CSS.
+   if ("ms" in value) return `${cssNumber(value.ms)}ms`;
+   if ("number" in value) return cssNumber(value.number);
++  if ("corners" in value) return `${value.corners.slice(0, 4).map(cssLength).join(" ")}${value.corners.length === 8 ? ` / ${value.corners.slice(4).map(cssLength).join(" ")}` : ""}`;
++  if ("art" in value) return cssArt(value.art);
+   if ("bezier" in value) return `cubic-bezier(${value.bezier.map(cssNumber).join(", ")})`;
+   return `${cssLength(value.stroke.width_px)} ${value.stroke.style} ${cssVar(value.stroke.role)}`;
+ }
+@@ -587,7 +616,7 @@
+     if (select.groups !== undefined && !select.groups.includes(role.group)) return [];
+     const map = role.varies_by === "none" ? skin.shared : role.varies_by === "theme" ? (select.theme === undefined ? undefined : skin[select.theme]) : select.terminal === undefined ? undefined : skin.terminal[select.terminal];
+     const value = own(map, role.name);
+-    return value === undefined ? [] : [`--${role.name}: ${cssValue(value)};`];
++    return value === undefined ? [] : [`--${role.name}: ${cssValue(value)};`, ...(typeof value === "object" && "art" in value ? [`--${role.name}-size: ${value.art.size}px;`] : [])];
+   }).join(" ");
+ }
+ 

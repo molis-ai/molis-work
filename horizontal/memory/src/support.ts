@@ -175,6 +175,8 @@ export interface MemoryServicePorts {
    */
   bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
   now?: () => Date;
+  /** When this process began to use the ledger: what was under way before is cut short. The service's own start when absent. */
+  startedAt?: string;
   newId?: () => string;
   timeZone?: string;
   locale?: string | (() => string | undefined);

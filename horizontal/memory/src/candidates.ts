@@ -201,13 +201,13 @@ export function createMemoryCandidates(ports: {
       const canonical = new Map<string, MemoryBackendCandidate>(), listed = await ports.backend.withCaller(caller).candidates.list(scope, owner);
       const noted = new Set(ports.ledger.candidates(caller.actor_id).map(note => note.candidate_id));
       for (const record of await records(caller, scope, owner, canonical, listed)) {
-        const waiting = canonical.get(record.candidate_id);
+        const waiting = canonical.get(record.candidate_id), expiring = ports.operations.child({ ...caller, operation_id: expiryOperation(scope, owner, record.candidate_id) }, "expire");
         const due = record.state === "pending" && (waiting ? candidateExpired(waiting, ports.now().getTime())
-          : ports.operations.find({ ...caller, operation_id: expiryOperation(scope, owner, record.candidate_id) }, "step:expire") !== undefined);
+          : ports.operations.find(expiring, `expired:${record.candidate_id}`) !== undefined);
         if (!due) continue;
         await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
         if (ports.isForgotten(scope, owner, "memory-candidate", record.candidate_id)) continue;
-        await settle(ports.operations.child({ ...caller, operation_id: expiryOperation(scope, owner, record.candidate_id) }, "expire"), record, "expired");
+        await settle(expiring, record, "expired");
       }
       // One formed again after the person turned it down, or beside its twin, was never noted: it lapses all the same.
       for (const entry of listed) if (!noted.has(entry.candidate_id) && candidateExpired(entry, ports.now().getTime()) && !ports.isForgotten(scope, owner, "memory-candidate", entry.candidate_id)) {
@@ -298,8 +298,7 @@ export function createMemoryCandidates(ports: {
       if (target) {
         const meta: MemoryMetaRecord = { ...target.meta, ...facts,
           evidence: [...new Map([...target.meta.evidence, ...facts.evidence].map(item => [JSON.stringify(item), item])).values()].slice(-6), updated_at: at };
-        const targetCondition = candidate?.replacement ? { expected_version: candidate.replacement.expected_version }
-          : ports.operations.formal(caller, target, `accept-target:${candidateId}`);
+        const targetCondition = ports.operations.formal(caller, target, `accept-target:${candidateId}`, candidate?.replacement?.expected_version);
         const entry = await backend.candidates.settleInto({ scope: record.scope, owner: record.owner, candidate_id: candidateId,
           candidate_expected_version: decision.expected_version!, operation_id: decision.operation_id, ...optSignal(caller.signal),
           target: { memory_id: target.entry.memory_id, expected_version: targetCondition.expected_version, change: { text, meta: toEntryMeta(meta, target.entry.meta) } }, by: { by: "person" } });
@@ -323,11 +322,11 @@ export function createMemoryCandidates(ports: {
         ports.promotions.link(caller.actor_id, located.entry.memory_id, candidate?.sources ?? record.source_refs ?? []);
         ports.ledger.addRevision(located.entry.memory_id, revision);
         if (change === "replaced") disableEarlierContentUndo(ports.ledger, located.entry.memory_id, located.entry.version);
+        for (const twin of duplicates) ports.operations.candidate(holder, twin, "discarded");
         ports.recordChange(holder, { kind: change, scope: record.scope, owner: record.owner, project_id: record.project_id, memory_id: located.entry.memory_id, text: located.entry.text,
           applied_version: located.entry.version, by: "person", rule: null,
           reason: basisReason(record.why), content: { reason: "basis" }, undo: null });
         ports.ledger.saveCandidate(kept);
-        for (const twin of duplicates) ports.operations.candidate(holder, twin, "discarded");
       });
       // Not turned down: the same words became this memory, and are forgotten with it.
       for (const twin of duplicates) await settle(holder, { ...twin, memory_id: located.entry.memory_id }, "discarded");

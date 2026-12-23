@@ -293,8 +293,18 @@ export type PageFramedAreas = ReturnType<typeof pageFramedAreas>;
 
 /** How often a card that waits is looked at, and how long without a look says that nobody could see it either. */
 const LOOK_MS = 100, UNSEEN_MS = 500;
-/** Closer together than a line of text is high and a word is long: nothing that hides one lies between two points. */
-const LOOK_EVERY = { x: 40, y: 10 }, LOOK_INSET = 5;
+/** How far apart the points of a card are that are looked at: while it waits, and at the press, when no character lies between two of them. */
+const LOOK_EVERY = { waiting: { x: 60, y: 14 }, press: { x: 12, y: 10 } }, LOOK_INSET = 5;
+/** Drawn: a layer that has faded out, or has not come in yet, hides nothing. */
+const drawn = (element: Element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+/** The stage things cross the window on (`shell/spatial-transfer.ts`): always over everything, and nothing is drawn of it but what is on it. */
+const STAGE = ".mw-transfer-stage";
+/** A layer lies across the card, or, where the layer itself takes no room or is only a stage, something in it does. */
+const lies = (layer: Element, card: Rect): boolean => {
+  if (!drawn(layer)) return false;
+  const box = rect(layer.getBoundingClientRect());
+  return box.right > box.left && box.bottom > box.top && !layer.matches(STAGE) ? crosses(box, card) : [...layer.children].some(part => lies(part, card));
+};
 
 /**
  * Whether a decision was the person's own, on words they had before them: for the review cards, which take their height from what they say
@@ -303,24 +313,33 @@ const LOOK_EVERY = { x: 40, y: 10 }, LOOK_INSET = 5;
  * to be a real one, begun on the same button. Anything less is no refusal: the caller asks the person again.
  */
 export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, visible: () => boolean) {
-  const view = root.ownerDocument.defaultView ?? window, geom = createAreaGeometry(root, frame, view);
-  /** Something else the platform draws over this page, or over one this page stands in, lies across the card. */
+  const view = (root.ownerDocument.defaultView ?? window) as Window & typeof globalThis, geom = createAreaGeometry(root, frame, view);
+  /**
+   * Something else lies across the card: beside the slot in this page, beside any page it stands in, or over the whole workbench, as a toast does whose
+   * words are the page's own. Gone through by where it is and not by what a press would meet: such a layer lets the pointer through. The page
+   * itself lies under its cards.
+   */
   const crossed = (holder: HTMLElement, card: Rect): boolean => {
-    for (let node: HTMLElement = holder; node.parentElement; node = node.parentElement) {
-      const level = node.parentElement;
-      if (level !== root && !level.querySelector(":scope > iframe")) continue;
-      for (const other of level.children) if (other !== node && other.localName !== "iframe" && other.checkVisibility({ visibilityProperty: true }) && crosses(rect(other.getBoundingClientRect()), card)) return true;
-    }
+    for (let node: HTMLElement = holder; node.parentElement && node !== root.ownerDocument.body; node = node.parentElement)
+      for (const other of node.parentElement.children) if (other !== node && other.localName !== "iframe" && lies(other, card)) return true;
     return false;
   };
-  const uncovered = (card: Element, box: Rect): boolean => {
+  const uncovered = (card: Element, box: Rect, every: { readonly x: number; readonly y: number }): boolean => {
     const from = { x: box.left + LOOK_INSET, y: box.top + LOOK_INSET }, to = { x: box.right - LOOK_INSET, y: box.bottom - LOOK_INSET };
-    const across = Math.ceil((to.x - from.x) / LOOK_EVERY.x), down = Math.ceil((to.y - from.y) / LOOK_EVERY.y);
+    const across = Math.ceil((to.x - from.x) / every.x), down = Math.ceil((to.y - from.y) / every.y);
     for (let row = 0; row <= down; row++) for (let column = 0; column <= across; column++) {
       const hit = root.ownerDocument.elementFromPoint(from.x + (to.x - from.x) * column / across, from.y + (to.y - from.y) * row / down);
       if (!hit || !card.contains(hit)) return false;
     }
     return true;
+  };
+  /** At the press itself every layer is met, also one that lets the pointer through and stands where `crossed` does not look. */
+  const bare = (card: Element, box: Rect): boolean => {
+    const page = root.ownerDocument, met = new view.CSSStyleSheet();
+    met.replaceSync(`:not(${STAGE}) { pointer-events: auto !important }`);
+    page.adoptedStyleSheets = [...page.adoptedStyleSheets, met];
+    // The list is the document's own, live: this sheet alone is taken out again.
+    try { return uncovered(card, box, LOOK_EVERY.press); } finally { page.adoptedStyleSheets = page.adoptedStyleSheets.filter(sheet => sheet !== met); }
   };
   return (holder: HTMLElement, content: HTMLElement, signal: AbortSignal) => {
     interface Seen { readonly at: Rect; readonly since: number; readonly looked: number }
@@ -329,8 +348,8 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
     words.observe(content, { subtree: true, childList: true, characterData: true });
     const whole = (card: HTMLElement): Rect | null => {
       if (!scope.visible || !visible() || root.ownerDocument.hidden || !card.checkVisibility({ visibilityProperty: true }) || !frame.checkVisibility({ visibilityProperty: true })) return null;
-      const shown = rect(card.getBoundingClientRect());
-      return shown.right - shown.left >= FRAMED_AREA_MIN_WIDTH && within(shown, geom.measureFrame().clip) && within(shown, rect(holder.getBoundingClientRect())) && !crossed(holder, shown) && uncovered(card, shown) ? shown : null;
+      const shown = rect(card.getBoundingClientRect()), slot = rect(holder.getBoundingClientRect());
+      return slot.right - slot.left >= FRAMED_AREA_MIN_WIDTH && within(shown, geom.measureFrame().clip) && within(shown, slot) && !crossed(holder, shown) && uncovered(card, shown, LOOK_EVERY.waiting) ? shown : null;
     };
     /** Looks at a card now. It is as steady as the time since it was last not whole, moved, said something else, or went unlooked at. */
     const look = (card: HTMLElement): Seen | null => {
@@ -349,7 +368,7 @@ export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTML
     const pressedOn = (event: Event): { control: HTMLButtonElement; card: HTMLElement; shown: Rect } | null => {
       const control = (event.target as Element).closest("button"), card = control?.closest<HTMLElement>("[data-agent-review-item]");
       const found = event.isTrusted && control && card && look(card);
-      return found && event.timeStamp - found.since >= FRAMED_AREA_STEADY_MS && geom.controlInView(card, control) && geom.onTop(card, control) ? { control, card, shown: found.at } : null;
+      return found && event.timeStamp - found.since >= FRAMED_AREA_STEADY_MS && geom.controlInView(card, control) && bare(card, found.at) ? { control, card, shown: found.at } : null;
     };
     const options = { capture: true, signal };
     holder.addEventListener("pointerdown", event => { const on = pressedOn(event); press = on && { shown: on.shown, control: on.control }; }, options);

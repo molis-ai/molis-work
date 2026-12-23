@@ -67,8 +67,17 @@ test("115-2: the network menu switches a conversation and its project off, lists
       await page.evaluate(`document.querySelector('${choice}').scrollIntoView({ block: "center" })`);
       await shot("card");
       await page.click(choice);
-    } else await service.recordGrant(person, { scope: { kind: "partition", partitionId: project }, subjectKey: "plugin:" + CODING_PLUGIN_ID, capability: "exec:cmd:files:fixture", origin: "explicit_grant", source: "approval_card",
+    } else {
+      // One press on the whole card is the decision here too, among all that Coding draws around it (S-47).
+      const approve = "[data-deck-card] [data-deck-choice=approve]";
+      await page.evaluate(`document.querySelector('${approve}').scrollIntoView({ block: "center" })`);
+      await new Promise(resolve => setTimeout(resolve, 900));
+      await page.click(approve);
+      await page.wait(`document.querySelector('[data-page-dialog=confirm][open]') || !document.querySelector('${approve}')?.checkVisibility()`, { timeoutMs: 30_000 });
+      assert.equal(await page.evaluate("document.querySelector('[data-page-dialog=confirm][open]') === null"), true, "the Host did not ask again");
+      await service.recordGrant(person, { scope: { kind: "partition", partitionId: project }, subjectKey: "plugin:" + CODING_PLUGIN_ID, capability: "exec:cmd:files:fixture", origin: "explicit_grant", source: "approval_card",
       coverage: { kind: "command", command: "node", args: ["--test", "tests/signup.test.js"], cwd: home.directory, file: { argument: 1, directory: "tests", suffix: ".test.js" } } });
+    }
     if (process.platform === "darwin") {
       // This answer allows more than the one command its card shows, so the shell asks once more in its own dialog (S-47).
       await page.click("[data-page-dialog=confirm] [type=submit]");

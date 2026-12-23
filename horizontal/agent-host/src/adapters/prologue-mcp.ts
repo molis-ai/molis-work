@@ -373,10 +373,10 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
   const held = (owner: AgentSkillOwner, id: string) => heldConfiguration(runtime, owner, id);
   const view = (saved: Saved, version: number) => serverView(runtime, saved, version, transports, busy, serverFailures);
   const close = (id: string, control?: ReviewDecisionControl) => closeConnections({ runtime, transports, withDispatchGuard: options.withDispatchGuard }, id, control);
-  /** The configuration goes, with what its program kept for itself. */
+  /** What its program kept goes first, then the configuration: a folder that would not go leaves the server listed, to be removed again. */
   const discard = async ({ saved, version }: Held) => {
-    await saveConfiguration(runtime, saved.id, version, { ...saved, enabled: false, removed: true });
     await options.programFolders?.forget(programFolderName(saved.id));
+    await saveConfiguration(runtime, saved.id, version, { ...saved, enabled: false, removed: true });
   };
   const unsubscribe = options.subscribeConnections?.(account => {
     for (const [id, link] of linked) if (link.account === account) {

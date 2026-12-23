@@ -26,7 +26,7 @@ const home = realpathSync(mkdtempSync(join(tmpdir(), "lark-home-")));
 test.after(() => rmSync(home, { recursive: true, force: true }));
 /** Starts it the way the Host does; `cwd: null` is the empty folder the Host makes for each start. */
 const open = (launch: StdioMcpLaunch, cwd: string | null, isolation: "if-available" | "off" = "if-available") => createMcpClient({ privatePaths: () => [] }).openProgram(home, {
-  executable: launch.command, args: launch.args, environment: launch.env, cwd, isolation, own_folder: "service-feishu", own_home: true, max_message_chars: 16 * 1024 * 1024, authorize: () => ({ assertCurrent() {} }) });
+  executable: launch.command, args: launch.args, environment: launch.env, cwd, isolation, own_folder: "feishu", own_home: true, max_message_chars: 16 * 1024 * 1024, authorize: () => ({ assertCurrent() {} }) });
 
 function withEnvironment(t: test.TestContext, values: Record<string, string | undefined>) {
   const previous = Object.fromEntries(Object.keys(values).map(name => [name, process.env[name]]));

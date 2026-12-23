@@ -56,8 +56,11 @@ for (const position of ["before credential", "after credential"] as const) {
 
 test("C-11: a project's own MCP servers go with it, and so does what their programs kept; another project's stay", async t => {
   const forgotten: string[] = [];
-  const { library, lifecycle } = await fixture(t, () => ({ mcpProgramFolders: { folder: async () => assert.fail("nothing starts"), forget: async name => { forgotten.push(name); } } }));
+  let stuck = true;
+  const { library, lifecycle } = await fixture(t, () => ({ mcpProgramFolders: { folder: async () => assert.fail("nothing starts"), forget: async name => { if (stuck) { stuck = false; throw new Error("the folder would not go"); } forgotten.push(name); } } }));
   const other = { ...owner, project_id: "another" }, [mine, theirs] = [await library.save(owner, input), await library.save(other, input)];
+  await assert.rejects(lifecycle.removeProject(owner.project_id), /would not go/u);
+  assert.deepEqual((await library.list(owner)).map(server => server.id), [mine.id], "still there to be removed again");
   await lifecycle.removeProject(owner.project_id);
   assert.deepEqual(await library.list(owner), []);
   assert.deepEqual((await library.list(other)).map(server => server.id), [theirs.id]);

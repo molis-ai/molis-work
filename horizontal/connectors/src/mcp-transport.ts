@@ -382,7 +382,7 @@ async function openDeclaredProgram(env: McpHostEnv, home: string, config: McpCon
   events.signal?.throwIfAborted();
   session.checkActive();
   requireSynchronous(control.assertCurrent?.());
-  const opened = await openMcpProgram(home, { executable: launch.command, args: launch.args, cwd: null, environment: launch.env, isolation: "if-available", own_folder: `service-${config.serviceId}`, own_home: true,
+  const opened = await openMcpProgram(home, { executable: launch.command, args: launch.args, cwd: null, environment: launch.env, isolation: "if-available", own_folder: config.connectionId, own_home: true,
     signal: events.signal, onNotification: listingChanged(events), onEnded: () => events.ended?.() }, current);
   try { session.checkActive(); } catch (error) { await opened.close(); throw error; }
   return opened;
@@ -498,7 +498,11 @@ function startMcpConnectionImpl(env: McpHostEnv, home: string, input: StartMcpCo
       commitMcpConnection(home, config, state, env.now(), authority.commit, authority.source);
       withConnectorProtocols(home, store => store.discard(state));
       return { connectionId, authorizationId, ...connected.result };
-    } catch (error) { finishConnectorAuthorization(home, state, "failed"); withConnectorProtocols(home, store => store.discard(state)); secrets.clear(); throw refusedSignIn(error, config); }
+    } catch (error) {
+      finishConnectorAuthorization(home, state, "failed"); withConnectorProtocols(home, store => store.discard(state)); secrets.clear();
+      if (server.stdio && input.connectionId === undefined) await connectorHost().mcp.forgetProgram(home, connectionId).catch(() => {});
+      throw refusedSignIn(error, config);
+    }
   });
 }
 

@@ -36,7 +36,11 @@ test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual
   await actions.invoke(caller, ref, { note: "after re-enabling" });
   assert.deepEqual(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line)),
     [{ note: "through the common directory" }, { note: "after re-enabling" }]);
+  const kept = join(home.home, "mcp-programs", "own", result.connectionId);
+  assert.equal(existsSync(kept), process.platform !== "win32");
   await home.web.post(manage, { action: "remove" });
+  for (const until = Date.now() + 5_000; existsSync(kept) && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(existsSync(kept), false);
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
   await assert.rejects(actions.invoke(caller, ref, { note: "removed connection must not write" }), { code: "actions.connection_unavailable" });
   assert.equal(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").length, 2);

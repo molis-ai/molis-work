@@ -41,7 +41,7 @@ function style() {
 .mw-carry-row [data-carry-more] span{display:none}
 .mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}
 .mw-carry-row [data-dropping]:not([data-refused]){background:var(--accent-soft,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:500}
-:is([data-carry-own],.is-carrying :is(.mw-disc-dock-composer,.tab-item,[data-side-plugin],[data-side-block]))[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
+:is([data-carry-own],.is-carrying :is(.mw-disc-dock-input,.tab-item,[data-side-plugin],[data-side-block]))[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
 .mw-carry-ways{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 16px);overflow-y:auto}
 .mw-carry-ways [aria-disabled]{color:var(--muted)}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
@@ -84,7 +84,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     if (light) return from && light.element.contains(from) ? null : { kind: "light", ...light };
     const own = ownPlace(hit, focus.granularity === "object" ? "object" : "words", ports, focus.object);
     if (own) return { kind: "light", element: own.element, place: own.place };
-    if (dock) return { kind: "light", element: dock, place: (aside ??= theBox(focus, ports, changed, ASIDE, discussionBox)).now() };
+    if (dock) return { kind: "light", element: dock.querySelector("textarea") ?? dock, place: (aside ??= theBox(focus, ports, changed, ASIDE, discussionBox)).now() };
     if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: boxes.now() };
     const surface = hit?.closest<HTMLElement>("[data-work-surface]");
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;

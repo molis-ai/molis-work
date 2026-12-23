@@ -1,7 +1,8 @@
-import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
 import { startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
+import { matchingActions } from "./local-host-project-line.js";
 import { homeReference, isSafeSurfaceReader } from "./surface-home-display.js";
 import type { projectSurfaceContext } from "./surface-project-read.js";
 
@@ -26,7 +27,8 @@ export function projectSurfaceSources(project: ReturnType<typeof projectSurfaceC
       const late = () => new ActionError("actions.timeout", "Reading where the words came from timed out", { text_key: "common.error.timeout" });
       try {
         const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
-        const views = await deadline.wait(Promise.resolve(client.discover(caller)));
+        const kinds = new Set(subjects.map(subject => subject.kind));
+        const views = await deadline.wait(matchingActions(client, caller, ({ action }) => isSubjectReader(action) && action.subject_kinds.some(kind => kinds.has(kind))));
         current();
         if (!views) throw late();
         const found = new Map<string, ImExcerptOrigin>(), jobs: { subject: ActionSubject; reader: ActionView }[] = [];

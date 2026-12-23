@@ -43,7 +43,7 @@ const refusing = (name: string, title: string, why: string, current: () => boole
 
 export function messageBox(carried: Carried, ports: CarryPorts): MessageBox {
   const receiver = receiverNow();
-  if (receiver === "discussion") return discussionBox(carried, ports, ISLAND, () => receiverNow() === "discussion");
+  if (receiver === "discussion") return discussionBox(carried, ports, () => receiverNow() === "discussion");
   if (receiver !== "page") return assistantBox(carried, ports);
   const page = globalThis.molisBarReceivers?.front(), box = page?.box?.();
   // The box still says a page's while the workbench turns to another one: what is let go then is nobody else's.
@@ -51,11 +51,11 @@ export function messageBox(carried: Carried, ports: CarryPorts): MessageBox {
   return pageBox(page, box ?? null, carried, ports);
 }
 
-function said(name: string, undo: () => void, ports: CarryPorts, at = ISLAND) {
+function said(name: string, undo: () => void, ports: CarryPorts) {
   // The box makes room for what came first: the line that says so then stands clear of it.
-  const box = document.querySelector(at);
+  const box = document.querySelector(ISLAND);
   requestAnimationFrame(() => void Promise.allSettled((box?.getAnimations({ subtree: true }) ?? []).map(one => one.finished))
-    .then(() => ports.said(globalThis.t.text("workbench.carry.in-receiver", { name }), undo, at)));
+    .then(() => ports.said(globalThis.t.text("workbench.carry.in-receiver", { name }), undo, ISLAND)));
 }
 
 /** Whose words: an answer of the person's own assistant, which nobody else has, or something with an owner that can be asked. */
@@ -69,8 +69,8 @@ const FILES = ["workspace_file", "workspace_folder", "shelf_item"];
 /** The box of the discussion on the right. */
 export const DOCK = "[data-discussion-dock-form]";
 
-/** The conversation open in the discussion. `at` is the box it is written in, `mine` whether that box is still the discussion's. */
-export function discussionBox(carried: Carried, ports: CarryPorts, at = DOCK, mine = () => Boolean(document.querySelector(DOCK)?.checkVisibility())): MessageBox {
+/** The conversation open in the discussion. `mine`: whether the box it is written in is still the discussion's. */
+export function discussionBox(carried: Carried, ports: CarryPorts, mine = () => Boolean(document.querySelector(DOCK)?.checkVisibility())): MessageBox {
   const text = globalThis.t.text, room = globalThis.molisWorkDiscussion, name = room?.activeTitle() || text("workbench.discussion.main-title");
   const files = carried === "files" || Boolean(objectsOf(carried)?.some(object => FILES.includes(object.kind)));
   const what = files ? null : given(carried as SurfaceFocus), box = what && room?.given(what);
@@ -78,7 +78,7 @@ export function discussionBox(carried: Carried, ports: CarryPorts, at = DOCK, mi
   return { assistant: false, name, title: giveTo(name), checks: true, current: () => mine() && box.current(), refuses: box.refuses,
     async put() {
       const { added, refused, undo } = await box.put();
-      if (added) said(name, undo, ports, at); else ports.refused(refused || text("workbench.carry.already-there"), "");
+      if (added) said(name, undo, ports); else ports.refused(refused || text("workbench.carry.already-there"), "");
     } };
 }
 

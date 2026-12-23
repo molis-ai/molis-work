@@ -246,6 +246,9 @@ export function createSender(
         if (!drafts.giveBack(draftKey, { ...draft, range: null, sent: entry.id })) return false;
         reasons.set(entry.id, error);
         if (shown()) {
+          // What it brings along may be why: each is asked about again, so the one that can no longer be seen says so.
+          state.checked = new Map();
+          state.origins = new Map();
           view.paintAll();
           view.checkAttached();
         }

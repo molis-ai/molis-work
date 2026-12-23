@@ -10,7 +10,7 @@ type Identity = NonNullable<SigningView["identity"]>;
 /** What the box shows: the project's choice, whether GitHub lists the chosen key (`undefined` while it is asked), and what is typed but not saved. */
 export interface Shown { readonly view: SigningView; known: boolean | null | undefined; typed?: Identity }
 const shown = new WeakMap<GitPage, Shown>();
-const COMMITS = new Set(["commit", "merge", "pull"]);
+const COMMITS = new Set(["commit", "merge", "pull"]), COMMIT_TOOLS = new Set(["git-commit", "git-merge", "git-pull"]);
 /** Whether what waits makes a commit, and can be asked again with another signature. */
 const canResign = (page: GitPage): boolean => page.waiting?.outcome === "pending" && page.asked?.reviewId === page.waiting.reviewId && COMMITS.has(page.asked.operation.action);
 
@@ -67,7 +67,8 @@ function draw(page: GitPage, only?: "key"): void {
   const at = document.activeElement, into = only ? element.querySelector<HTMLElement>("[data-git-signing-key]")! : element, held = at !== null && into.contains(at);
   into.innerHTML = only ? howHtml(state) : signingHtml(state);
   if (!held) return;
-  if (at instanceof HTMLInputElement && at.dataset.gitIdentity) {
+  if (at.matches("[data-git-identity-save]")) into.querySelector<HTMLElement>("[data-git-identity=email]")!.focus({ preventScroll: true });
+  else if (at instanceof HTMLInputElement && at.dataset.gitIdentity) {
     const field = into.querySelector<HTMLInputElement>(`[data-git-identity=${at.dataset.gitIdentity}]`)!;
     field.focus({ preventScroll: true });
     field.setSelectionRange(at.selectionStart, at.selectionEnd);
@@ -115,7 +116,7 @@ async function save(page: GitPage, change: { how?: string; public_key?: string; 
     draw(page);
     if (canResign(page)) await askAgain(page);
     // Asked before the page was loaded again, or from elsewhere: that card cannot be asked again from here, and stays.
-    else if (page.waiting?.outcome === "pending" && COMMITS.has(page.lastPrepared?.action ?? "")) box(page).querySelector<HTMLElement>("[data-git-signing-say]")!.textContent = uiText.text("git.signing.waiting-stays");
+    else if (page.waiting?.outcome === "pending" && COMMIT_TOOLS.has(page.records.find(record => record.review_id === page.waiting!.reviewId)?.tool ?? "")) box(page).querySelector<HTMLElement>("[data-git-signing-say]")!.textContent = uiText.text("git.signing.waiting-stays");
   } catch (error) {
     if (!isAbort(error)) { draw(page); const say = box(page).querySelector<HTMLElement>("[data-git-signing-say]"); if (say) molisWorkRequest.show(say, error, uiText.text("git.error.command-failed")); }
   } finally { end(); }

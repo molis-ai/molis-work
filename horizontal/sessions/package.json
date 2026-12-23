@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-service-sessions",
   "version": "0.0.0",
   "private": true,
-  "description": "External AI tool sessions: read-only discovery, history, read scope, per-project AI read permits, filing decisions and attribution suggestions.",
+  "description": "External AI tool sessions: read-only discovery, history, read scope, per-project AI read permits, filing decisions and attribution suggestions, and the drivers that run a tool on a session for the person.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -26,7 +26,9 @@
   },
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-host-base": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*",
+    "@molis-ai/molis-work-service-runtime-host": "workspace:*",
     "@molis-ai/molis-work-storage": "workspace:*"
   }
 }

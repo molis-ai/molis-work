@@ -20,7 +20,7 @@ import type { PersonalAccountLease, WebAccountSession } from "./personal-auth.js
 import { personalDocumentOptions } from "./personal-space.js";
 import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { ACCOUNT_SPACES_DIRECTORY, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";
-import { heldDraftTexts, insertedText, recoverPageDrafts, type TeamDraft } from "./team-page-drafts.js";
+import { heldDraftTexts, insertedText, pendingPublications, recoverPageDrafts, type TeamDraft } from "./team-page-drafts.js";
 
 export type { TeamDraft };
 
@@ -186,6 +186,9 @@ export function accountReplicaHome(home: string, lease: PersonalAccountLease, sp
     ? path.join(home, TEAM_REPLICAS_DIRECTORY, memberId, space.spaceId)
     : path.join(home, ACCOUNT_SPACES_DIRECTORY, memberId);
 }
+
+/** Whose unsent words a page of this space keeps (`WebSessions.nameDraftOwner`): the member's, since a team's space has one id for all of them. */
+export const accountDraftOwner = (lease: PersonalAccountLease, space: StorageSpace): string => JSON.stringify([accountSpace(lease).spaceId, space.spaceId]);
 
 /** Inspect one retained replica without allowing an untrusted entry to select a different Home. */
 export function nextCachedTeam(home: string, lease: PersonalAccountLease, after: string, exclude?: string) {
@@ -430,7 +433,7 @@ export async function evictTeamReplica(input: TeamRecovery): Promise<void> {
         let shelf: ReturnType<typeof personalShelf> | undefined;
         const drafts: Iterable<TeamDraft & { confirm?: () => void }>[] = [
           pendingImDrafts(ctx.team, team.teamId, true), pendingImDrafts(ctx.personalHome, team.teamId, false),
-          pendingTeamDrafts(ctx.team, team.spaceId),
+          pendingTeamDrafts(ctx.team, team.spaceId), pendingPublications(ctx.team, team.teamId, input.userId),
         ];
         for (const group of drafts) for (const { text, confirm, ...source } of group) {
           input.assertCurrent();

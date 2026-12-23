@@ -160,12 +160,13 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
   return { service, rows, profile };
 }
 
-/** The accounts that can be used now: of one service, or of every service that has any. */
+/** The accounts that can be used now: of one service, or of every service that has any. The one the person chose for the calling plugin is first. */
 export function listActionAccounts(home: string, caller: ActionCallContext, use: Partial<Pick<ActionAccount, "service_id" | "methods">>, permissions: Permissions) {
   const { methods = ["oauth", "token"] } = use, { integrations } = connectorHost();
   const services = use.service_id !== undefined ? [use.service_id] : [...new Set(withConnectorConnections(home, store => store.list().map(row => row.service_id), true) ?? [])]
     .filter(id => { const service = integrations.of(home).connectionService(id); return service && connectorRequestServiceFrom(service.declaration); });
-  return services.flatMap(service_id => candidates(home, caller, { service_id, methods }, permissions).rows.filter(item => !item.problem).map(item => ({ service_id, ...item.choice })));
+  return services.flatMap(service_id => candidates(home, caller, { service_id, methods }, permissions).rows.filter(item => !item.problem)
+    .sort((one, other) => Number(other.chosen) - Number(one.chosen)).map(item => ({ service_id, ...item.choice })));
 }
 
 function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, account: string | undefined) {
@@ -382,6 +383,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
     const part = send.upload.metadata_part;
     if (typeof part === "object") target.content[part.filename] = file.name;
   }
+  if (target && send?.graphql) target.content = { query: send.graphql, variables: target.content };
   const reviewed = confirmedPost ? postContent(confirmedPost, fields, position()) : send && target ? JSON.stringify(target.content) : undefined;
   const message = send?.encoding && target && plainMessage(target.content, id);
   const parameter = send?.upload?.json_header ?? jsonPost?.json_header;

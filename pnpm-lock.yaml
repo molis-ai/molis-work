@@ -127,6 +127,9 @@ importers:
       '@molis-ai/molis-work-service-memory':
         specifier: workspace:*
         version: link:horizontal/memory
+      '@molis-ai/molis-work-service-notifications':
+        specifier: workspace:*
+        version: link:horizontal/notifications
       '@molis-ai/molis-work-service-observation':
         specifier: workspace:*
         version: link:horizontal/observation
@@ -405,6 +408,9 @@ importers:
       '@molis-ai/molis-work-service-memory':
         specifier: workspace:*
         version: link:../../horizontal/memory
+      '@molis-ai/molis-work-service-notifications':
+        specifier: workspace:*
+        version: link:../../horizontal/notifications
       '@molis-ai/molis-work-service-observation':
         specifier: workspace:*
         version: link:../../horizontal/observation
@@ -776,6 +782,18 @@ importers:
         specifier: workspace:*
         version: link:../../packages/storage
 
+  horizontal/notifications:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+
   horizontal/observation:
     dependencies:
       '@molis-ai/molis-work-contracts':
@@ -881,9 +899,15 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-runtime-host':
+        specifier: workspace:*
+        version: link:../runtime-host
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage

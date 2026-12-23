@@ -224,6 +224,7 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.title_text !== undefined && !validActionTextRef(a.title_text)) {
     problems.push(`Action ${key} title_text must be a single-line text reference without args`);
   }
+  if (a.press_text !== undefined && !validActionTextRef(a.press_text)) problems.push(`Action ${key} press_text must be a single-line text reference without args`);
   if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
     problems.push(`Action ${key} description_text must be a single-line text reference without args`);
   }
@@ -411,8 +412,8 @@ function jobReportProblems(key: string, operation: unknown, a: ActionBody): stri
 /** Where a query's answer keeps its list, and what tells one item from another (`result_items`). The cross references find the paths in its schema. */
 function resultItemsProblems(key: string, operation: unknown, a: ActionBody): string[] {
   const items = a.result_items;
-  return items === undefined || operation === "query" && isRecord(items) && isOutputPath(items.list) && isOutputPath(items.id) && (items.title === undefined || isOutputPath(items.title)) ? []
-    : [`Action ${key} result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item`];
+  return items === undefined || operation === "query" && isRecord(items) && isOutputPath(items.list) && isOutputPath(items.id) && (items.title === undefined || isOutputPath(items.title)) && (items.next === undefined || isId(items.next)) ? []
+    : [`Action ${key} result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item; next names an input`];
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {

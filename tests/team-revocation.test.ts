@@ -12,8 +12,8 @@ import { AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, LocalPr
 import { partitionDatabasePath, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
-import { createAtomicFileDocument, ensureStorageSpace, openBaselineHomeSqlite, releaseHeldHomeSqlite, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
-import { teamPageDraft } from "../apps/local-host/dist/team-page-drafts.js";
+import { createAtomicFileDocument, ensureStorageSpace, openBaselineHomeSqlite, releaseHeldHomeSqlite, personalStorageSpace, teamStorageSpace, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { TEAM_PUBLICATION_TABLES, teamPageDraft } from "../apps/local-host/dist/team-page-drafts.js";
 import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { CloudImClient } from "../apps/local-host/dist/cloud-im-client.js";
 import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
@@ -77,6 +77,14 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     replica.acknowledge(sent.key, sent.operationId, 1);
     await edit.handle(caller, {...input, guidance_id: entry.guidance_id, action: "edit", idempotency_key: "next", content: "甲共享乙原文丙"});
   } finally { project.close(); }
+  // Confirmed for the team's memory and never answered; another member's words and another team's are not theirs to keep and go with the replica.
+  const confirmed = "  我确认要发给团队的一条\n";
+  withHomeDatabase<void>(teamHome, TEAM_PUBLICATION_TABLES, ({writer}) => {
+    const wait = writer.prepare("INSERT INTO team_publications_pending VALUES(?,?,?,?)");
+    wait.run(teamId, userId, "mine", confirmed);
+    wait.run(teamId, "bob", "foreign", "foreign publication");
+    wait.run("team-8", userId, "elsewhere", "another team's publication");
+  });
   // One replica learns about removal via IM, the account cache is fenced by Host cleanup first.
   const room = {id:"team-room",projectId,tenantId:teamId,title:"Shared title",lastSequence:0};
   for (const home of [personalHome,teamHome]) {
@@ -130,7 +138,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     assert.equal(source.teamId, team.teamId); assert.equal(source.userId, userId);
     return file.slice(separator + 2);
   });
-  assert.deepEqual(bodies.sort(), ["  my offline draft\n", "  my offline draft\n held", "甲乙丙", "my offline title", "+!?",own,"my other draft"].sort());
+  assert.deepEqual(bodies.sort(), ["  my offline draft\n", "  my offline draft\n held", "甲乙丙", "my offline title", "+!?",own,"my other draft", confirmed].sort());
 });
 
 test("T7 ordinary and form drafts keep only whole edited words on Shelf across two process restarts", async t => {

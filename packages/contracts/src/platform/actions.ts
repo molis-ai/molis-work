@@ -367,6 +367,8 @@ export interface ActionAccount {
     readonly path: string;
     readonly origin?: string;
     readonly encoding?: "rfc5322";
+    /** One fixed mutation. The other fields go out as its variables, so the person reads fields and never the document. */
+    readonly graphql?: string;
     readonly upload?: {
       readonly field: string;
       readonly content_type: string;
@@ -397,6 +399,8 @@ export interface ActionMetadata {
   readonly description: string;
   /** Localized display description (single-line, no arguments/plurals, max 400 chars). Falls back to `description` when omitted. */
   readonly description_text?: TextRef;
+  /** The word on the button that does it, on the platform's card for a send (`host.sendCard`), when “send” is not what it does: “Merge”. */
+  readonly press_text?: TextRef;
   /** Stable name inside this provider. Consumers resolve it within one plugin, then invoke the exact public reference. */
   readonly local_id?: string;
   readonly kind: "query" | "judgment" | "operation" | "navigation";
@@ -523,9 +527,9 @@ export interface ActionMetadata {
    * On a query that answers with a list of things: `list` is the dot path to that list in this query's output, `id` and `title` the dot paths
    * inside one item to what tells it from every other (a text or a number) and to its name, which may be empty, e.g.
    * `{ list: "items", id: "id", title: "title" }`. The id stays the same for the same thing in every answer. A caller that handles each thing once (a workflow that does its steps for each) goes by it; without
-   * this declaration it cannot tell what was already done.
+   * this declaration it cannot tell what was already done. `next` is the input that takes the answer's `next_cursor`, where that is not `cursor`.
    */
-  readonly result_items?: { readonly list: string; readonly id: string; readonly title?: string };
+  readonly result_items?: { readonly list: string; readonly id: string; readonly title?: string; readonly next?: string };
   /**
    * A command that starts background work (a research run, a generation job): how a caller follows it to its end.
    * `id` is the dot path to the job id in this command's output; the `status` query, declared in the same registration and scope,

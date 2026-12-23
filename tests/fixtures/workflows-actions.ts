@@ -18,6 +18,8 @@ export interface WorkflowsPortOptions {
   readonly complete?: WorkflowsActionPorts["complete"];
   /** Hears every saved change of a run. */
   readonly moved?: (run: WorkflowRun) => void;
+  /** What a write waits for before its caller hears that it was made, as in the product, where the plugin and the database are in different processes. */
+  readonly heard?: () => Promise<void>;
 }
 
 /** A store over a library of its own, as the Runtime opens one for a partition. */
@@ -37,7 +39,8 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
   const running = new Set<Promise<unknown>>(), background = new WeakSet<PluginExecutionControl>();
   const nested = (control: PluginExecutionControl): ActionCallContext => ({ ...caller(), ...(control.signal ? { signal: control.signal } : {}), audience: "workflow",
     delegated_by: workflowsManifest.plugin_uuid, delegated_audience: caller().audience, ...(background.has(control) ? {} : { delegated_from_person: true as const }) });
-  const ports: WorkflowsActionPorts = { ...ownPartitionStores<WorkflowsStore>(run => run(store)), fixedVersions: noFixedVersions,
+  const own = ownPartitionStores<WorkflowsStore>(run => run(store)), { heard } = options;
+  const ports: WorkflowsActionPorts = { ...own, ...(heard ? { write: async (run, more) => { const made = await own.write(run, more); await heard(); return made; } } : {}), fixedVersions: noFixedVersions,
     background: { async start(work, { signal } = {}) {
       const control: PluginExecutionControl = { ...(signal ? { signal } : {}), beforeEffect: async () => { signal?.throwIfAborted(); }, assert_authority_current: () => signal?.throwIfAborted() };
       background.add(control);

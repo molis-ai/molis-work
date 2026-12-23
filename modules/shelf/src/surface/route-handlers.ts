@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
-import type { ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfRecipeId, ShelfRunJobInput } from "../contract.js";
+import type { ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfRecipeId, ShelfRunJobInput, ShelfRunProgress } from "../contract.js";
 import { jobFailureText } from "../errors.js";
 import { isHttpUrl, SHELF_BUTTONS, shelfErrors } from "../index.js";
 import { shelfActions, shelfProjectActions, type ShelfAdmitActionInput } from "./actions.js";
+import { withRunProgress } from "../run-progress.js";
 import { shelfPreferences } from "./device-preferences.js";
 import type { ShelfPluginRouteHandler, ShelfPluginRouteResponse } from "./routes.js";
 
@@ -14,6 +15,8 @@ export type ShelfRouteJobStatus = "running" | "succeeded" | "failed" | "cancelle
 export interface ShelfRouteJobView {
   readonly job_id: string;
   readonly status: ShelfRouteJobStatus;
+  /** Only while it runs. */
+  readonly progress?: ShelfRunProgress;
   readonly job?: ShelfJobRecord;
   readonly result?: ShelfItemRecord | null;
   readonly error_status?: number;
@@ -27,6 +30,7 @@ interface TrackedJob {
   readonly recordSettled: () => void;
   status: ShelfRouteJobStatus;
   settled: boolean;
+  progress?: ShelfRunProgress;
   job?: ShelfJobRecord;
   result?: ShelfItemRecord | null;
   error_status?: number;
@@ -46,7 +50,7 @@ function cancelEntry(entry: TrackedJob) {
 /**
  * Tracks browser-initiated Shelf jobs by their own unique `job_id` so `POST /jobs { async: true }` returns the exact
  * `job_id` immediately, `POST /jobs/:job_id/cancel` cancels strictly that job (never a sibling Agent/MCP job), and
- * settlement pushes an `/api/events` SSE invalidation without polling (`data-13`).
+ * each step of its reading and its settlement push an `/api/events` SSE invalidation without polling (`data-13`).
  */
 export class ShelfRouteJobRegistry {
   private readonly entries = new Map<string, TrackedJob>();
@@ -87,7 +91,12 @@ export class ShelfRouteJobRegistry {
     this.entries.set(job_id, entry);
     const markSettled = () => { disposeRetained(); recordSettled(); this.notify(); };
 
-    void Promise.resolve().then(() => run(bgControl)).then(
+    const told = (progress: ShelfRunProgress) => {
+      if (entry.status !== "running") return;
+      entry.progress = progress;
+      this.notify();
+    };
+    void Promise.resolve().then(() => withRunProgress(told, () => run(bgControl))).then(
       (outcome) => {
         if (entry.status !== "running") return;
         entry.status = "succeeded";
@@ -113,6 +122,7 @@ export class ShelfRouteJobRegistry {
     return {
       job_id: entry.job_id,
       status: entry.status,
+      ...(entry.progress && entry.status === "running" ? { progress: entry.progress } : {}),
       ...(entry.job !== undefined ? { job: entry.job } : {}),
       ...(entry.result !== undefined ? { result: entry.result } : {}),
       ...(entry.error_status !== undefined ? { error_status: entry.error_status } : {}),

@@ -115,6 +115,8 @@ test("Bottom composer flushes an immediate edit to the topic it left, preserving
   await page.wait("molisWorkDiscussion.target().threadId === topicId");
   assert.equal(await page.evaluate("discussionDraft()"), "topic draft");
   await page.wait(`document.querySelector('${bottomInput}').value === 'topic draft'`);
+  // In a narrow window the lists stood over the messages, and made room for the one that was opened.
+  if (!await page.evaluate("document.querySelector('[data-discussion-topics]').checkVisibility()")) await page.click("[data-assistant-side-toggle]");
   await page.click("[data-discussion-topics] [data-discussion-topic=main]");
   await page.wait("molisWorkDiscussion.target().threadId === ''");
   assert.equal(await page.evaluate("discussionDraft()"), "main draft");
@@ -246,6 +248,191 @@ test("IM-05 an answer lost at the bottom keeps the message beside the conversati
   await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 1`);
   assert.equal(new Set(await page.evaluate<string[]>("sentIds")).size, 1);
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "later words");
+});
+
+/** Loses the answer to the next topic or shared reply after the service has taken it. */
+const loseWrite = (ending: string) => `globalThis.wroteIds = []; globalThis.answered = false; globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+  const response = await imRequest(path, options);
+  if (path.endsWith('${ending}') && options?.body) {
+    wroteIds.push(options.body.client_id);
+    if (!globalThis.answered) throw Error('lost acknowledgement');
+  }
+  return response;
+}, imRequest)`;
+const rail = "[data-discussion-dock]", below = "[data-discussion-bottom]", stepTitle = "[data-discussion-topic-title]", stepFirst = "[data-discussion-topic-body]";
+const stepSend = "[data-discussion-step] button[type=submit]", noticeButton = " [data-discussion-notices] button";
+const topicTitles = "imRequest(roomPath).then(r => r.threads.map(t => t.title))";
+
+test("IM-05 IM-07 a topic whose answer was lost is checked under its own receipt after a restart, and stays one topic with its first message", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.fill(railInput, "half a thought");
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`${rail} [data-discussion-new-topic]`);
+  await page.wait(`document.querySelector('${rail} ${stepTitle}')?.checkVisibility() && document.activeElement.matches('${stepTitle}')`);
+  assert.ok(await page.evaluate(`document.querySelector('${rail} ${stepSend}').disabled && !document.querySelector('${side}').checkVisibility()`), "a topic needs a name and its first message");
+  await page.fill(`${rail} ${stepTitle}`, "Same name");
+  assert.ok(await page.evaluate(`document.querySelector('${rail} ${stepSend}').disabled`), "a name alone makes an empty topic");
+  await page.fill(`${rail} ${stepFirst}`, "first line\nsecond line");
+  // Leaving keeps what was typed and makes nothing.
+  await page.evaluate(`document.querySelector('${rail} ${stepFirst}').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true}))`);
+  await page.wait(`document.querySelector('${side}').checkVisibility() && document.querySelector('${railInput}').value === 'half a thought'`);
+  await reload(page);
+  await page.evaluate(loseWrite("/threads"));
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`${rail} [data-discussion-new-topic]`);
+  await page.wait(`document.querySelector('${rail} ${stepFirst}')?.value === 'first line\\nsecond line'`);
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait(`${railNotice}.checkVisibility() && ${railNotice}.textContent.includes(t.text('workbench.discussion.topic-unconfirmed')) && ${railNotice}.textContent.includes('Same name')`);
+  const [id] = await page.evaluate<string[]>("wroteIds");
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "half a thought");
+
+  await reload(page);
+  await page.wait(`${railNotice}.textContent.includes('Same name')`);
+  // The next topic waits for the last to be settled, and keeps its words.
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`${rail} [data-discussion-new-topic]`);
+  await page.wait(`document.querySelector('${rail} ${stepTitle}')?.value === ''`);
+  await page.fill(`${rail} ${stepTitle}`, "Same name");
+  await page.fill(`${rail} ${stepFirst}`, "another start");
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait("document.querySelector('[data-discussion-dock-status]').textContent === t.text('workbench.discussion.check-first')");
+  assert.deepEqual(await page.evaluate(topicTitles), ["Same name"]);
+  await page.evaluate(loseWrite("/threads") + "; globalThis.answered = true");
+  await page.click(rail + noticeButton);
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.topic-created'))`);
+  assert.deepEqual(await page.evaluate("wroteIds"), [id]);
+  assert.deepEqual(await page.evaluate(topicTitles), ["Same name"]);
+  assert.equal(await page.evaluate("molisWorkDiscussion.target().threadId"), "", "a check does not take the person away from what they are writing");
+  await page.click(rail + noticeButton);
+  await page.wait(`molisWorkDiscussion.target().threadId && document.querySelectorAll('${side} > [data-message]').length === 1`);
+  assert.equal(await page.evaluate(`document.querySelector('${side} .mw-disc-msg-body').textContent`), "first line\nsecond line");
+
+  // The same name again on purpose is another topic, and the words kept for it are still there.
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`${rail} [data-discussion-new-topic]`);
+  await page.wait(`document.querySelector('${rail} ${stepFirst}')?.value === 'another start'`);
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait(`document.querySelector('${side} .mw-disc-msg-body')?.textContent === 'another start'`);
+  assert.deepEqual(await page.evaluate(topicTitles), ["Same name", "Same name"]);
+  assert.ok(await page.evaluate(`document.activeElement.matches('${railInput}')`), "ready to go on writing in the topic");
+});
+
+test("IM-05 IM-07 a reply is looked at before it is shared, and a lost answer is checked without sharing it twice", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  const [topic, reply] = await page.evaluate<string[]>(`(async () => {
+    const post = (route, body) => imRequest(roomPath + route, {body:{client_id:crypto.randomUUID(),...body}});
+    const {message} = await post('/messages', {body:'Do we ship mobile too?'});
+    const {thread} = await post('/threads', {title:'Mobile',source_message_id:message.id});
+    const answer = await post('/threads/' + thread.id + '/messages', {body:'Mobile waits for a retest'});
+    return [thread.id, answer.message.id];
+  })()`);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await returnToBottom(page);
+  const shareIn = (place: string) => `document.querySelector('${place} [data-discussion-act=share]')`;
+  await page.wait(`${shareIn(below)}`);
+  await page.evaluate(`${shareIn(below)}.click()`);
+  await page.wait(`document.querySelector('${below} [data-discussion-step]')?.textContent.includes('Mobile waits for a retest')`);
+  assert.deepEqual(await page.evaluate("readMessages()"), ["Do we ship mobile too?"], "looking shares nothing");
+  await page.evaluate(loseWrite("/share"));
+  await page.click(`${below} ${stepSend}`);
+  await page.wait(`${bottomNotice}.checkVisibility() && ${bottomNotice}.textContent.includes(t.text('workbench.discussion.share-unconfirmed'))`);
+  // Going on in the other place, with new words, while the answer is still open.
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.fill(railInput, "going on");
+  await page.evaluate("globalThis.answered = true");
+  await page.click(rail + noticeButton);
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.shared'))`);
+  assert.equal(new Set(await page.evaluate<string[]>("wroteIds")).size, 1);
+  assert.equal(await page.evaluate("wroteIds.length"), 2);
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "going on");
+  await page.click(rail + noticeButton);
+  await page.wait(`!molisWorkDiscussion.target().threadId && document.querySelector('${side} [data-highlight=true] .mw-disc-msg-share')`);
+  const shared = await page.evaluate<{ message_id: string; thread_id: string }[]>("imRequest(roomPath + '/messages?limit=50').then(r => r.messages.flatMap(m => m.shared_reply ?? []))");
+  assert.deepEqual(shared.map(({ message_id, thread_id }) => [message_id, thread_id]), [[reply, topic]]);
+
+  // Sharing it again on purpose is a new message, and the person sees it land.
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(shareIn(rail));
+  await page.evaluate(`${shareIn(rail)}.click()`);
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && document.querySelectorAll('${side} .mw-disc-msg-share').length === 2`);
+});
+
+test("IM-06 IM-12 a refused topic keeps its words and says why, and a late answer opens nothing where the person has gone", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  kim.say(["Do we ship mobile too?"]);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  const act = `document.querySelector('${side} [data-discussion-act=topic]')`;
+  await page.wait(act);
+  await page.evaluate(`globalThis.wroteIds = []; globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path.endsWith('/threads') && options?.body) {
+      wroteIds.push(options.body.client_id);
+      if (wroteIds.length === 1) throw Object.assign(Error('not now'), {status:422});
+      const response = await imRequest(path, options);
+      await new Promise(resolve => { globalThis.releaseTopic = resolve; });
+      return response;
+    }
+    return imRequest(path, options);
+  }, imRequest); ${act}.click()`);
+  await page.wait(`document.querySelector('${rail} ${stepTitle}')`);
+  assert.ok(await page.evaluate(`document.querySelector('${rail} [data-discussion-step]').textContent.includes('Do we ship mobile too?') && !document.querySelector('${rail} ${stepFirst}')`));
+  await page.fill(`${rail} ${stepTitle}`, "Mobile");
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait(`document.querySelector('${rail} [data-discussion-step] [role=status]').textContent.includes('not now')`);
+  assert.equal(await page.evaluate(`document.querySelector('${rail} ${stepTitle}').value`), "Mobile");
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait("!!globalThis.releaseTopic");
+  assert.equal(new Set(await page.evaluate<string[]>("wroteIds")).size, 1, "the same words go under the same receipt");
+  // The person leaves the step and writes on. The answer says so beside the box and moves nothing.
+  await page.click(`${rail} [data-discussion-step] button[type=button]`);
+  await page.fill(railInput, "writing on");
+  await page.evaluate("releaseTopic()");
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.topic-created'))`);
+  assert.deepEqual(await page.evaluate(`[molisWorkDiscussion.target().threadId, document.querySelector('${railInput}').value]`), ["", "writing on"]);
+  assert.deepEqual(await page.evaluate(topicTitles), ["Mobile"]);
+});
+
+test("IM-06 IM-12 an answer never takes the box, the caret or the project from someone who has gone on, and the bottom still says what its next message answers", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  const [asked] = kim.say(["Do we ship mobile too?", "And the poster?"]);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await returnToBottom(page);
+  const act = (name: string, row = 0) => page.evaluate(`document.querySelectorAll('${bottom} > [data-message]')[${row}].querySelector('[data-discussion-act=${name}]').click()`);
+  await page.wait(`document.querySelectorAll('${bottom} > [data-message]').length === 2`);
+  await act("quote");
+  await act("topic", 1);
+  await page.wait(`document.querySelector('${below} ${stepTitle}')`);
+  assert.ok(await page.evaluate("document.querySelector('[data-discussion-quote]').checkVisibility()"), "the box below is in use: whom it answers stays in view");
+  await page.fill(`${below} ${stepTitle}`, "Poster");
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    const answer = await imRequest(path, options);
+    if (path.endsWith('/threads') && options?.body) await new Promise(resolve => { globalThis.releaseTopic = resolve; });
+    return answer;
+  }, imRequest)`);
+  await page.click(`${below} ${stepSend}`);
+  await page.wait("!!globalThis.releaseTopic");
+  // They do not wait for it, and write on below.
+  await page.fill(bottomInput, "one more thing");
+  await page.evaluate("releaseTopic()");
+  await page.wait(`${bottomNotice}.checkVisibility() && ${bottomNotice}.textContent.includes(t.text('workbench.discussion.topic-created'))`);
+  assert.deepEqual(await page.evaluate(`[molisWorkDiscussion.target().threadId, document.activeElement.matches('${bottomInput}'), document.querySelector('${bottomInput}').value]`), ["", true, "one more thing"]);
+
+  // A message sent from the box beside an open step is seen among the messages, with what it answers.
+  await act("topic", 1);
+  await page.wait(`document.querySelector('${below} ${stepTitle}')`);
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait(`document.querySelector('${bottom}').checkVisibility() && document.querySelectorAll('${bottom} > [data-message]').length === 3`);
+  assert.equal(await page.evaluate("imRequest(roomPath + '/messages?limit=50').then(r => r.messages.at(-1).quoted_message.id)"), asked);
+
+  // The project changes behind an open step: what was written for one is not made in it under the other's name.
+  await act("topic", 1);
+  await page.fill(`${below} ${stepTitle}`, "Left behind");
+  await page.evaluate("globalThis.project = document.body.dataset.projectId; document.body.dataset.projectId = 'another'");
+  await page.click(`${below} ${stepSend}`);
+  await page.wait(`!document.querySelector('${below} ${stepTitle}')`);
+  await page.evaluate("document.body.dataset.projectId = project");
+  assert.deepEqual(await page.evaluate(topicTitles), ["Poster"]);
 });
 
 test("IM-06 a refused message comes back to the box with what it answers, or waits beside words already begun", { timeout: 90_000 }, async t => {
@@ -696,7 +883,7 @@ test("An acknowledgement arriving after search navigation preserves history and 
         await new Promise(resolve => { globalThis.releaseAck = resolve; });
         globalThis.ackReturned = true;
       } else if (globalThis.ackReturned && path.startsWith(roomPath + '/messages?')) {
-        globalThis.afterAckCursor = new URL(path, location.href).searchParams.get('before');
+        globalThis.readAfterAck = true;
       }
       return response;
     }, imRequest);
@@ -712,10 +899,12 @@ test("An acknowledgement arriving after search navigation preserves history and 
   const stream = "document.querySelector('[data-discussion-messages]')";
   await page.wait(`${stream}.querySelector('[data-highlight]')?.dataset.message === firstId`);
   await page.evaluate("releaseAck()");
-  await page.wait("'afterAckCursor' in globalThis");
-  assert.ok(await page.evaluate("afterAckCursor"));
+  await page.wait("globalThis.readAfterAck");
   assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "continued typing");
-  assert.ok(await page.evaluate(`${stream}.querySelector('[data-message]').dataset.message === firstId && !document.querySelector('[data-discussion-latest]').hidden`));
+  assert.ok(await page.evaluate(`(() => {
+    const box = ${stream}.getBoundingClientRect(), row = ${stream}.querySelector('[data-message="' + firstId + '"]').getBoundingClientRect();
+    return row.top >= box.top - 1 && row.bottom <= box.bottom + 1 && !document.querySelector('[data-discussion-latest]').hidden;
+  })()`), "still at the message they went to");
   // The topic search sits over the stream when the information pane is a drawer.
   if (await page.evaluate("!!document.querySelector('[data-assistant-panel][data-layout=drawer][data-side=open]')")) {
     await page.click("[data-assistant-side-toggle]");
@@ -843,6 +1032,452 @@ async function readsTo(kim: Awaited<ReturnType<typeof colleague>>, id: string, m
   assert.equal(kim.position(), kim.sequence(id), message);
 }
 const near = (actual: number, expected: number, message: string) => assert.ok(Math.abs(actual - expected) <= 2, `${message}: ${actual} vs ${expected}`);
+
+const backTo = (place: string) => `document.querySelector('${place} [data-discussion-back]')`;
+const highlighted = (stream: string) => `document.querySelector('${stream} > [data-highlight=true]')?.dataset.message`;
+
+test("IM-08 a message found pages back is read on from there, then leads back to the results and to where the person was, draft and all", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  const lines = numbered("line", 110);
+  for (const at of [3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27]) lines[at] += " needle";
+  const ids = kim.say(lines);
+  await page.viewport(1440, 900);
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${ids.at(-1)}'}}).then(() => molisWorkDiscussion.openInSide())`);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
+  await page.fill(railInput, "half a reply");
+  await wheel(page, side, -700);
+  const before = await view(page, side);
+  const drawer = "document.querySelector('[data-discussion-dock-drawer]')", results = "[data-discussion-dock-search-results]";
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill("[data-discussion-dock-search]", "needle");
+  await page.wait(`document.querySelectorAll('${results} [data-discussion-result]').length === 12`);
+  // One more arrives while the person is looking: the pages already here neither shift nor repeat.
+  kim.say(["a new needle"]);
+  await page.click(`${results} > button:last-child`);
+  await page.wait(`document.querySelectorAll('${results} [data-discussion-result]').length === 13`);
+  assert.equal(new Set(await page.evaluate<string[]>(`[...document.querySelectorAll('${results} [data-discussion-result]')].map(n => n.dataset.discussionResult)`)).size, 13);
+  assert.ok(await page.evaluate(`document.querySelector('${results} [data-discussion-result]').textContent.includes('Kim')`), "a result says who wrote it and where");
+  await page.evaluate(`document.querySelector('${results} [data-discussion-result="${ids[3]}"]').click()`);
+  await page.wait(`${highlighted(side)} === '${ids[3]}' && ${drawer}.hidden`);
+  assert.equal(await page.evaluate(`${backTo(rail)}.textContent.trim() === t.text('workbench.discussion.back-results') && document.activeElement === ${backTo(rail)}`), true);
+
+  // Reading on from there joins the later pages without a gap, up to the newest message.
+  for (let turn = 0; turn < 40; turn += 1) {
+    await wheel(page, side, 4000);
+    if (await page.evaluate(`document.querySelector('${side}').lastElementChild.textContent.includes('a new needle')`)) break;
+  }
+  const read = await page.evaluate<string[]>(`[...document.querySelectorAll('${side} > [data-message]')].map(n => n.dataset.message)`);
+  assert.deepEqual(read.slice(read.indexOf(ids[3]!), -1), ids.slice(3), "every message once, in order");
+
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`!${drawer}.hidden && document.activeElement?.dataset.discussionResult === '${ids[3]}'`);
+  assert.equal(await page.evaluate(`document.querySelectorAll('${results} [data-discussion-result]').length`), 13);
+  assert.equal(await page.evaluate("document.querySelector('[data-discussion-dock-search]').value"), "needle");
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`${drawer}.hidden && ${backTo(rail)}.hidden && [...document.querySelectorAll('${side} .mw-disc-msg-body')].some(n => n.textContent === '${before.first}')`);
+  const after = await view(page, side);
+  assert.equal(after.first, before.first);
+  near(after.offset, before.offset, "the line being read is back where it was");
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "half a reply");
+});
+
+/** To the end the way a trackpad goes there: close to it first, then a little at a time. */
+async function easeToEnd(page: Page) {
+  const gap = () => page.evaluate<number>(`(() => { const s = document.querySelector('${side}'); return s.scrollHeight - s.scrollTop - s.clientHeight; })()`);
+  await wheel(page, side, await gap() - 160);
+  let near = await gap();
+  assert.ok(near > 100 && near < 240, `close to the end: ${near}`);
+  const point = await page.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('${side}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+  for (let step = 0; step < 60 && near > 1; step += 1) {
+    await page.command("Input.dispatchMouseEvent", { type: "mouseWheel", ...point, deltaX: 0, deltaY: 8 });
+    await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    const now = await gap();
+    assert.ok(now <= near + 60, `never thrown back: ${near} px from the end, then ${now}`);
+    near = now;
+  }
+  assert.deepEqual(await page.evaluate(`(() => { const s = document.querySelector('${side}'); return [s.scrollHeight - s.scrollTop - s.clientHeight <= 1, s.dataset.follow, document.querySelector('[data-discussion-dock-latest]').hidden]; })()`), [true, "following", true]);
+}
+
+test("IM-03 going on to the end by hand reaches it and reads what is there, in one go or a little at a time", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const read = kim.say(numbered("read", 30));
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${read.at(-1)}'}})`);
+  const fresh = kim.say(numbered("line", 40));
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length >= 40`);
+  const look = async (words: string, id: string) => {
+    await page.click("[data-discussion-dock-topics-toggle]");
+    await page.fill("[data-discussion-dock-search]", words);
+    await page.wait(`document.querySelector('[data-discussion-dock-search-results] [data-discussion-result="${id}"]')`);
+    await page.evaluate(`document.querySelector('[data-discussion-dock-search-results] [data-discussion-result="${id}"]').click()`);
+    await page.wait(`${highlighted(side)} === '${id}'`);
+  };
+  await look("line 30", fresh[29]!);
+  assert.ok(kim.position() < kim.sequence(fresh[29]!), "the hit alone does not read what is above it");
+  await easeToEnd(page);
+  await readsTo(kim, fresh.at(-1)!, "the person went to the end by themselves");
+
+  // An ordinary long message, taller than the view and unread, is read down to its end.
+  await wheel(page, side, -400);
+  const [long] = kim.say(["pasted\n".repeat(120)]);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`document.querySelector('${side} > [data-message="${long}"]')`);
+  await page.click("[data-discussion-dock-latest]");
+  await page.wait(`(() => { const s = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${long}"]').getBoundingClientRect(); return row.top >= s.top && row.top < s.bottom; })()`);
+  await easeToEnd(page);
+  await readsTo(kim, long!, "read down to its end");
+
+  // Much arriving in the moment the end is reached is new all the same: it starts at its first message, and is not read unseen.
+  await wheel(page, side, -400);
+  const step = await page.evaluate<number>(`(() => { const s = document.querySelector('${side}'); return s.scrollHeight - s.scrollTop - s.clientHeight - 30; })()`);
+  await wheel(page, side, step);
+  await page.wait(`document.querySelector('${side}').dataset.follow === 'following'`);
+  const burst = kim.say(numbered("burst", 40));
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`document.querySelector('${side} > [data-message="${burst.at(-1)}"]')`);
+  await pause(page, 400);
+  assert.ok(await page.evaluate(`(() => { const s = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${burst[0]}"]').getBoundingClientRect(); return row.top >= s.top && row.bottom <= s.bottom; })()`), "starts at the first of them");
+  assert.ok(kim.position() < kim.sequence(burst[20]!), "what was not in view is not read");
+  await wheel(page, side, 9000);
+  await readsTo(kim, burst.at(-1)!, "gone down to their end");
+
+  // One big gesture does the same.
+  await wheel(page, side, -3000);
+  const [last] = kim.say(["one more"]);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`document.querySelector('${side} > [data-message="${last}"]')`);
+  await wheel(page, side, 9000);
+  await readsTo(kim, last!, "in one go");
+});
+
+test("IM-03 where the person had read to could not be asked at first: nothing counts as read for that, and it opens there once it is known", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const read = kim.say(numbered("read", 80));
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${read.at(-1)}'}})`);
+  const fresh = kim.say(numbered("line", 40));
+  // From before the page's own scripts on, until the messages are on screen.
+  await page.command("Page.enable");
+  const { identifier } = await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const ask = window.fetch;
+    window.fetch = (input, init) => /\\/im\\/api\\/rooms\\/[^/]+\\/read$/.test(String(input?.url ?? input)) && !window.letRead
+      ? (window.readFailed = true, Promise.reject(new TypeError('offline'))) : ask(input, init);
+  })()` }) as { identifier: string };
+  await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
+  await page.wait("!window.beforeReload && globalThis.molisWorkDiscussion && document.readyState === 'complete'");
+  await page.command("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  await page.evaluate("void molisWorkDiscussion.dockRight()");
+  await page.wait(`globalThis.readFailed && document.querySelector('${side} > [data-message="${fresh.at(-1)}"]')`);
+  await connect(page);
+  await pause(page, 300);
+  assert.equal(kim.position(), kim.sequence(read.at(-1)!), "nothing is known to be read yet");
+  await page.evaluate("window.letRead = true");
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await pause(page, 400);
+  assert.ok(kim.position() < kim.sequence(fresh[20]!), "what was never in view is not read");
+  await page.wait(`(() => { const s = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${fresh[0]}"]')?.getBoundingClientRect(); return row && row.top >= s.top && row.bottom <= s.bottom; })()`);
+  await pause(page, 300);
+  assert.ok(kim.position() < kim.sequence(fresh[20]!), "only what is in view from the first unread message on");
+});
+
+/** What is loaded is one unbroken run of the conversation. */
+async function unbroken(page: Page, all: string[], message: string) {
+  const here = await page.evaluate<string[]>(`[...document.querySelectorAll('${side} > [data-message]')].map(n => n.dataset.message)`), from = all.indexOf(here[0]!);
+  assert.deepEqual(here, all.slice(from, from + here.length), message);
+  return { from, to: from + here.length };
+}
+const pause = (page: Page, ms: number) => page.evaluate(`new Promise(resolve => setTimeout(resolve, ${ms}))`);
+
+test("IM-08 going back lands on the very line from anywhere in history, and reading on goes only as far as the person does", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const early = kim.say(numbered("line", 150));
+  const asking = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that early one',quote_id:'${early[19]}'}}).then(r => r.message.id)`);
+  const all = [...early, asking, ...kim.say(Array.from({ length: 150 }, (_, index) => "line " + (index + 151)))];
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${all.at(-1)}'}}).then(() => molisWorkDiscussion.openInSide())`);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
+  await wheel(page, side, -1500);
+  const before = await view(page, side);
+  const box = "[data-discussion-dock-search]", results = "[data-discussion-dock-search-results]", back = `${rail} [data-discussion-back]`;
+  const look = async (words: string, id: string) => {
+    if (await page.evaluate("document.querySelector('[data-discussion-dock-drawer]').hidden")) await page.click("[data-discussion-dock-topics-toggle]");
+    await page.fill(box, words);
+    await page.wait(`document.querySelector('${results} [data-discussion-result="${id}"]')`);
+    await page.evaluate(`document.querySelector('${results} [data-discussion-result="${id}"]').click()`);
+  };
+  const isBack = async (message: string) => {
+    await page.wait(`${backTo(rail)}.hidden && [...document.querySelectorAll('${side} .mw-disc-msg-body')].some(n => n.textContent === '${before.first}')`);
+    await pause(page, 200);
+    const now = await view(page, side);
+    assert.equal(now.first, before.first, message);
+    near(now.offset, before.offset, message);
+    await unbroken(page, all, message);
+  };
+
+  // Straight back, without reading on: that line was not loaded beside the hit.
+  await look("line 60", early[59]!);
+  await page.wait(`${highlighted(side)} === '${early[59]}'`);
+  await page.click(back);
+  await page.wait(`document.activeElement?.dataset.discussionResult === '${early[59]}'`);
+  await page.click(back);
+  await isBack("back from a hit three pages away");
+
+  // From a hit on to what it quotes, and all the way back, each time to where the person was.
+  await look("about that early", asking);
+  await page.wait(`${highlighted(side)} === '${asking}'`);
+  await page.evaluate(`document.querySelector('${side} > [data-message="${asking}"] [data-discussion-act=open-quote]').click()`);
+  await page.wait(`${highlighted(side)} === '${early[19]}'`);
+  await page.click(back);
+  await page.wait(`document.querySelector('${side} > [data-message="${asking}"]') && document.activeElement?.dataset.discussionAct === 'open-quote'`);
+  await pause(page, 200);
+  await unbroken(page, all, "nothing is missing around the message come back to");
+  assert.ok(await page.evaluate(`(() => { const box = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${asking}"]').getBoundingClientRect(); return row.top >= box.top - 1 && row.bottom <= box.bottom + 1; })()`));
+  await page.click(back);
+  await page.click(back);
+  await isBack("back past the quote and the hit");
+
+  // Gone to another hit and back again before it was read.
+  await look("line 60", early[59]!);
+  await page.wait(`${highlighted(side)} === '${early[59]}'`);
+  await page.click(back);
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    const answer = await imRequest(path, options);
+    if (path.includes('/messages?')) await new Promise(resolve => setTimeout(resolve, 150));
+    return answer;
+  }, imRequest)`);
+  await look("line 30", early[29]!);
+  await page.click(back);
+  await page.click(back);
+  await isBack("back before the second hit had been read");
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+
+  // At the end of what is loaded, the next page joins below. The view stays with the person.
+  await look("line 60", early[59]!);
+  await page.wait(`${highlighted(side)} === '${early[59]}'`);
+  await wheel(page, side, 100_000);
+  await pause(page, 600);
+  const stopped = await unbroken(page, all, "read on without a gap");
+  const at = Number((await view(page, side)).last.replace("line ", ""));
+  assert.ok(stopped.to < all.length && at <= 110, `one gesture reads on by a page, not to the newest message: line ${at}, loaded to ${stopped.to}`);
+
+  // A refresh that was on its way while the next page joined does not cut it off again.
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    const answer = await imRequest(path, options);
+    if (path.includes('/messages?') && !globalThis.heldRefresh) {
+      globalThis.heldRefresh = true;
+      await new Promise(resolve => { globalThis.releaseRefresh = resolve; });
+      globalThis.refreshReleased = true;
+    }
+    return answer;
+  }, imRequest); void molisWorkDiscussion.openInSide()`);
+  await page.wait("!!globalThis.releaseRefresh");
+  await wheel(page, side, 100_000);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length > ${stopped.to - stopped.from}`);
+  await page.evaluate("releaseRefresh()");
+  await page.wait("globalThis.refreshReleased");
+  await pause(page, 200);
+  assert.ok((await unbroken(page, all, "the page that joined is still there")).to > stopped.to);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+  await page.click(back);
+  await page.click(back);
+  await isBack("back after reading on");
+});
+
+test("IM-08 a read that failed is asked for once and can be tried again, and a look at a hit is not where the person left off", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const early = kim.say(numbered("line", 200));
+  const asking = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that one',quote_id:'${early[190]}'}}).then(r => r.message.id)`);
+  const all = [...early, asking];
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${asking}'}}).then(() => molisWorkDiscussion.openInSide())`);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
+  const box = "[data-discussion-dock-search]", results = "[data-discussion-dock-search-results]", back = `${rail} [data-discussion-back]`;
+  const status = "document.querySelector('[data-discussion-dock-status]')";
+  const look = async (words: string, id: string) => {
+    await page.click("[data-discussion-dock-topics-toggle]");
+    await page.fill(box, words);
+    await page.wait(`document.querySelector('${results} [data-discussion-result="${id}"]')`);
+    await page.evaluate(`document.querySelector('${results} [data-discussion-result="${id}"]').click()`);
+    await page.wait(`${highlighted(side)} === '${id}'`);
+  };
+
+  // A hit so near the newest page that the two join by themselves. Closing the window there reopens where the person was reading.
+  await wheel(page, side, -900);
+  const left = await view(page, side);
+  await look("line 150", early[149]!);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 100`);
+  await reload(page);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
+  assert.equal((await view(page, side)).first, left.first);
+  await page.click("[data-discussion-dock-latest]");
+  await page.wait(`document.querySelector('${side}').dataset.follow === 'following'`);
+
+  await page.evaluate(`globalThis.reads = 0; globalThis.offline = false; globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path.includes('/messages?')) { reads++; if (offline) throw Error('offline'); }
+    return imRequest(path, options);
+  }, imRequest)`);
+
+  // An earlier page that failed while visiting does not keep earlier messages away after going back.
+  await page.evaluate(`document.querySelector('${side} > [data-message="${asking}"] [data-discussion-act=open-quote]').click()`);
+  await page.wait(`${highlighted(side)} === '${early[190]}'`);
+  await page.evaluate("offline = true");
+  await wheel(page, side, -100_000);
+  await page.wait(`${status}.classList.contains('is-error')`);
+  await page.evaluate("offline = false");
+  await page.click(back);
+  await page.wait(`${backTo(rail)}.hidden && !${status}.classList.contains('is-error')`);
+  await wheel(page, side, -100_000);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length >= 100`);
+  await unbroken(page, all, "earlier messages join again");
+
+  await look("line 20", early[19]!);
+  // Latest fails to load: one try, said with a way to try again, however the person scrolls meanwhile.
+  await page.evaluate("offline = true");
+  await page.click("[data-discussion-dock-latest]");
+  await page.wait(`${status}.classList.contains('is-error')`);
+  await wheel(page, side, -100_000);
+  await page.evaluate("reads = 0");
+  await pause(page, 500);
+  assert.ok(await page.evaluate<number>("reads") <= 1, "nothing is asked for over and over");
+  await page.evaluate("offline = false");
+  await page.click("[data-discussion-dock-status] button");
+  await page.wait(`document.querySelector('${side} > [data-message="${asking}"]') && !${status}.classList.contains('is-error')`);
+  await unbroken(page, all, "the newest messages after trying again");
+});
+
+test("IM-08 IM-12 a search answered after the room was refreshed is shown, and one for a project just left is not", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  kim.say(["needle one"]);
+  // This time the page keeps listening for changes, as it does for a person.
+  await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
+  await page.wait("!window.beforeReload && globalThis.molisWorkDiscussion && document.readyState === 'complete'");
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  await page.evaluate(`(async () => {
+    globalThis.imRequest = globalThis.molisWorkRequest;
+    globalThis.roomPath = '/im/api/rooms/' + (await imRequest('/im/api/projects/' + document.body.dataset.projectId + '/room', {body:{}})).room.id;
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      const answer = await imRequest(path, options);
+      if (path.includes('/search?')) { await new Promise(resolve => { globalThis.releaseSearch = resolve; }); globalThis.searches = (globalThis.searches || 0) + 1; }
+      return answer;
+    }, imRequest);
+  })()`);
+  const box = "[data-discussion-dock-search]", results = "[data-discussion-dock-search-results]";
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill(box, "needle");
+  await page.wait("!!globalThis.releaseSearch");
+  await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'something new'}})");
+  await page.wait(`document.querySelector('${side}').textContent.includes('something new')`);
+  await page.evaluate("releaseSearch()");
+  await page.wait(`document.querySelectorAll('${results} [data-discussion-result]').length === 1`);
+
+  await page.evaluate("globalThis.releaseSearch = null");
+  await page.fill(box, "needle one");
+  await page.wait("!!globalThis.releaseSearch");
+  await page.evaluate("globalThis.project = document.body.dataset.projectId; document.body.dataset.projectId = 'another'; releaseSearch()");
+  await page.wait("globalThis.searches === 2");
+  await pause(page, 100);
+  assert.equal(await page.evaluate(`document.querySelectorAll('${results} [data-discussion-result]').length`), 0);
+  await page.evaluate("document.body.dataset.projectId = project");
+});
+
+test("IM-08 an original that is gone says so and still leads back, and Escape goes back one step at a time", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  const ids = kim.say(numbered("line", 90));
+  await page.viewport(1440, 900);
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${ids.at(-1)}'}}).then(() => molisWorkDiscussion.openInSide())`);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
+  await wheel(page, side, -500);
+  const before = await view(page, side);
+  const drawer = "document.querySelector('[data-discussion-dock-drawer]')", box = "[data-discussion-dock-search]", results = "[data-discussion-dock-search-results]";
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill(box, "line 6");
+  await page.wait(`document.querySelector('${results} [data-discussion-result="${ids[5]}"]')`);
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    const answer = await imRequest(path, options);
+    if (path.includes('/messages?')) answer.messages = answer.messages.filter(m => m.id !== '${ids[5]}');
+    return answer;
+  }, imRequest)`);
+  await page.evaluate(`document.querySelector('${results} [data-discussion-result="${ids[5]}"]').click()`);
+  await page.wait("document.querySelector('[data-discussion-dock-status]').textContent === t.text('workbench.discussion.message-unavailable')");
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`document.activeElement?.dataset.discussionResult === '${ids[5]}'`);
+  const escape = "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true}))";
+  await page.evaluate(escape);
+  await page.wait(`${drawer}.hidden && ${backTo(rail)}.hidden && document.activeElement.matches('[data-discussion-dock-topics-toggle]')`);
+  const after = await view(page, side);
+  assert.equal(after.first, before.first);
+  near(after.offset, before.offset, "the line being read stays");
+  // The words are still there the next time; then Escape clears them, and then closes the list.
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(box);
+  assert.equal(await page.evaluate(`document.querySelector('${box}').value`), "line 6");
+  await page.evaluate(escape);
+  assert.ok(await page.evaluate(`!document.querySelector('${box}').value && document.querySelector('${results}').hidden && !${drawer}.hidden`));
+  await page.evaluate(escape);
+  assert.ok(await page.evaluate(`${drawer}.hidden`));
+});
+
+test("IM-07 IM-08 a quote, a shared reply and a topic's source each lead to that very message and back, however alike they read", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const alike = kim.say(["same words", "same words"]);
+  const [first, second, reply, shared, quoting] = await page.evaluate<string[]>(`(async () => {
+    const post = (route, body) => imRequest(roomPath + route, {body:{client_id:crypto.randomUUID(),...body}});
+    const topic = async source => (await post('/threads', {title:'Same name',source_message_id:source})).thread.id;
+    const first = await topic('${alike[0]}'), second = await topic('${alike[1]}');
+    await post('/threads/' + first + '/messages', {body:'same words'});
+    const reply = (await post('/threads/' + second + '/messages', {body:'same words'})).message.id;
+    for (let i = 1; i <= 60; i++) await post('/messages', {body:'between ' + i});
+    const shared = (await post('/threads/' + second + '/share', {message_id:reply})).message.id;
+    const quoting = (await post('/messages', {body:'about that',quote_id:'${alike[1]}'})).message.id;
+    return [first, second, reply, shared, quoting];
+  })()`);
+  assert.notEqual(first, second);
+  await reload(page);
+  await page.wait(`document.querySelector('${side} > [data-message="${quoting}"]')`);
+  await page.fill(railInput, "still writing");
+  await wheel(page, side, 900);
+  const place = await view(page, side);
+  const press = (id: string, act: string) => page.evaluate(`document.querySelector('${side} > [data-message="${id}"] [data-discussion-act=${act}]').click()`);
+
+  await press(shared!, "open-share");
+  await page.wait(`molisWorkDiscussion.target().threadId === '${second}' && ${highlighted(side)} === '${reply}'`);
+  // On from the topic to the message it was started from, and back the same way.
+  await page.click("[data-discussion-dock-jump-source]");
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${highlighted(side)} === '${alike[1]}'`);
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${second}' && document.querySelector('${side} > [data-message="${reply}"]')`);
+  assert.equal(await page.evaluate(`${backTo(rail)}.textContent.trim() === t.text('workbench.discussion.back-place')`), true);
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${backTo(rail)}.hidden && document.activeElement?.dataset.discussionAct === 'open-share'`);
+  const returned = await view(page, side);
+  assert.equal(returned.lastId, place.lastId);
+  near(returned.offset, place.offset, "the line being read is back where it was");
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "still writing");
+
+  await press(quoting!, "open-quote");
+  await page.wait(`${highlighted(side)} === '${alike[1]}'`);
+  // Turning to a topic from the list is going somewhere else: nothing leads back from there.
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.evaluate(`document.querySelector('[data-discussion-dock-topics] [data-discussion-topic="${first}"]').click()`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${first}' && ${backTo(rail)}.hidden`);
+
+  // At the bottom the results stay beside the messages; the way back is the same.
+  await page.evaluate("molisWorkDiscussion.openInBottom().then(() => molisWorkDiscussion.dockRight())");
+  await returnToBottom(page);
+  await page.fill("[data-discussion-search]", "same words");
+  await page.wait("document.querySelectorAll('[data-discussion-search-results] [data-discussion-result]').length >= 4");
+  await page.evaluate(`document.querySelector('[data-discussion-search-results] [data-discussion-result="${reply}"]').click()`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${second}' && ${highlighted(bottom)} === '${reply}' && !${backTo(below)}.hidden`);
+  if (await page.evaluate(`${backTo(below)}.textContent.trim() === t.text('workbench.discussion.back-results')`)) {
+    await page.click(`${below} [data-discussion-back]`);
+    await page.wait(`document.activeElement?.dataset.discussionResult === '${reply}'`);
+    await page.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true}))");
+  } else await page.click(`${below} [data-discussion-back]`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${backTo(below)}.hidden`);
+});
 
 test("IM-03 only messages the person could see count as read, from the first unread one down to the end", { timeout: 120_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
@@ -1113,6 +1748,8 @@ test("IM-03 the line being read stays put while the page is redrawn around it, a
   await page.click("[data-discussion-dock-latest]");
   await readsTo(kim, said.at(-1)!, "at the end");
   // Opening a card in the last message keeps what was opened in view instead of running on to its end.
+  // The trip to the end finishes in the next frame; nobody opens anything within it.
+  await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   const opened = await page.evaluate<number>(`(() => { const row = document.querySelector('${side}').lastElementChild; row.querySelector('button').focus({ preventScroll: true });
     const top = row.getBoundingClientRect().top; row.style.minHeight = '900px'; return top; })()`);
   await page.evaluate("new Promise(resolve => setTimeout(resolve, 200))");

@@ -184,6 +184,10 @@ export const SHELF_STYLES = `
     font-size: 11px; color: var(--da-faint); font-variant-numeric: tabular-nums;
     transition: opacity var(--da-t) var(--da-ease);
   }
+  /* Why the result last opened did without this material, or read only part of it. */
+  [data-shelf] .shelf-row .shelf-use-note {
+    flex: 1 1 0; min-width: 64px; overflow: hidden; text-align: end; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--da-muted);
+  }
   [data-shelf] .shelf-row .shelf-status {
     flex: none; margin-left: auto; display: grid; place-items: center; width: 16px; height: 16px; color: var(--mark-clay);
     max-width: 16px; overflow: hidden; opacity: 1;
@@ -212,6 +216,14 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-row .shelf-op[aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
   [data-shelf] .shelf-row .shelf-ops svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; }
   [data-shelf] .shelf-empty-line { padding: 8px 8px 8px 24px; font-size: 11px; color: var(--da-faint); }
+  [data-shelf] .shelf-ways { margin: 4px 8px 8px 24px; font-size: 11px; color: var(--da-muted); }
+  [data-shelf] .shelf-ways > div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; }
+  [data-shelf] .shelf-ways dd { margin: 0; color: var(--da-faint); }
+  [data-shelf] .shelf-use { margin: 0 0 16px; padding: 8px 12px; border-radius: 8px; background: var(--da-side); font-size: 12px; line-height: 1.6; color: var(--da-muted); }
+  [data-shelf] .shelf-use :is(p, ul) { margin: 0; padding: 0; list-style: none; }
+  [data-shelf] .shelf-use details > ul { max-height: 240px; overflow: auto; }
+  [data-shelf] .shelf-use summary { cursor: pointer; }
+  [data-shelf] .shelf-use b { font-weight: 500; color: var(--da-text); }
   [data-shelf] .shelf-now {
     flex: none; max-width: 8rem; overflow: hidden; opacity: 1;
     font-size: 11px; letter-spacing: .02em; color: var(--da-accent); padding: 1px 8px;
@@ -405,7 +417,9 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-drawer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
   [data-shelf] .shelf-run-line { font-size: 12px; color: var(--da-muted); }
   [data-shelf] .shelf-stage.is-run [data-shelf-run],
-  [data-shelf] .shelf-stage.is-fail [data-shelf-run] { display: none; }
+  [data-shelf] .shelf-stage.is-fail:not(.can-retry) [data-shelf-run] { display: none; }
+  [data-shelf] .shelf-kept { display: none; margin: 8px 0 0; font-size: 12px; color: var(--da-muted); }
+  [data-shelf] .shelf-stage.is-fail .shelf-kept { display: block; }
   [data-shelf] .shelf-bar-wrap { flex: none; border-top: 1px solid var(--da-line); }
   [data-shelf] .shelf-bar-hint {
     margin: 0; padding: 8px 16px 0; font-size: 12px; line-height: 1.45; color: var(--da-muted);

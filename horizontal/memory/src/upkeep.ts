@@ -4,12 +4,14 @@ import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-d
 import type {
   AgentMemoryMeta, AgentMemoryPreviewMutation, AgentScheduleCapability, AgentScheduledTask,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type {
-  MemoryApplies, MemoryChangeKind, MemoryChangeRecord, MemoryDisabledReason, MemoryEvidence,
-  MemoryFormalKind, MemoryLedgerPort, MemoryPair, MemoryScope, MemorySource, MemoryUndoPlan, MemoryUpkeepReport,
+import {
+  MEMORY_MERGED_REASON,
+  type MemoryApplies, type MemoryChangeKind, type MemoryChangeRecord, type MemoryDisabledReason, type MemoryEvidence,
+  type MemoryFormalKind, type MemoryLedgerPort, type MemoryPair, type MemoryScope, type MemorySource, type MemoryUndoPlan, type MemoryUpkeepReport,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCandidatesApi } from "./candidates.js";
+import { mergedReason } from "./change-content.js";
 import { fromEntryMeta, isExpired, pairKey, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import { UPKEEP_PENDING_INDEX, upkeepStepKey, type MemoryOperations } from "./operations.js";
@@ -30,10 +32,9 @@ interface UpkeepSnapshot { version: number; text: string; kind: MemoryFormalKind
 interface Step {
   operation_id: string; change_id: string; scope: MemoryScope; owner: string; memory_id: string; expected_version: number;
   kind: StateAction | "merge"; count: Count; reason: string; change: MemoryChangeKind;
-  undo: Exclude<MemoryUndoPlan, { action: "recreate" }> | null; trigger_evidence?: MemoryEvidence[]; at: string;
+  undo: MemoryUndoPlan | null; trigger_evidence?: MemoryEvidence[]; at: string;
   authority: ReturnType<typeof authorityOf>;
   drop?: { memory_id: string; expected_version: number; operation_id: string };
-  merge?: { removed: UpkeepSnapshot };
   phase: "pending" | "committed" | "closed";
 }
 // Upkeep commits each step before starting another; an actor never needs a queued batch here.
@@ -111,50 +112,47 @@ export function createMemoryUpkeep(ports: {
     return { text: before.text, meta: toEntryMeta({ ...facts, evidence }, before.snapshot.meta) };
   };
   const conditionOf = (step: Step, caller: MemoryCaller) => ({ scope: step.scope, owner: step.owner, memory_id: step.memory_id, expected_version: step.expected_version, operation_id: step.operation_id, ...optSignal(caller.signal) });
-  const recordStep = (caller: MemoryCaller, step: Step, entry: MemoryBackendEntry, removed?: UpkeepSnapshot) => ports.ledger.transaction(() => {
+  const recordStep = (caller: MemoryCaller, step: Step, entry: MemoryBackendEntry, twin?: MemoryBackendEntry) => ports.ledger.transaction(() => {
     assertOpen(caller, step);
     factsOf(step, entry);
-    let undo: MemoryUndoPlan | null = step.undo;
-    if (removed) {
-      const original = fromEntryMeta({ memory_id: step.drop!.memory_id, scope: step.scope, owner: step.owner, meta: removed.snapshot.meta, created_at_ms: 0, updated_at_ms: 0 });
-      if (!original) throw memoryErrors.conflict("Merge undo lacks original memory facts", { key: "common.error.conflict" });
-      undo = { action: "recreate", memory_id: step.drop!.memory_id, text: removed.text, kind: removed.kind, source: original.source, basis: original.basis, applies: removed.applies,
-        snapshot: removed.snapshot, source_refs: ports.promotions.linked(caller.actor_id, step.drop!.memory_id) };
-      ports.promotions.link(caller.actor_id, entry.memory_id, ports.promotions.linked(caller.actor_id, step.drop!.memory_id));
+    if (twin) {
+      ports.ledger.addRevision(twin.memory_id, { version: twin.version, change: "edited", by: "maintenance", at: step.at });
+      // The duplicate's own earlier changes stay on record but act on something out of view; only the merge itself is taken back.
+      for (const earlier of ports.ledger.changesOf(twin.memory_id))
+        if (earlier.undoable && !earlier.merged) ports.ledger.saveChange({ ...earlier, undoable: false, undo: null });
     }
     const change: MemoryChangeRecord = { change_id: step.change_id, operation_id: step.operation_id, applied_version: entry.version,
       actor_id: caller.actor_id, owner: step.owner, scope: step.scope, project_id: projectOf(step.scope, step.owner, step.authority.project_id),
       kind: step.change, memory_id: entry.memory_id, text: entry.text, by: "maintenance", rule: memoryUpkeepRuleText(),
       policy: { policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION },
       ...(step.trigger_evidence?.length ? { trigger_evidence: step.trigger_evidence } : {}),
-      reason: removed ? tryUiText("workbench.memory.upkeep.merged-text", { text: removed.text }) ?? `Merged duplicate memory "${removed.text}"` : step.reason,
-      work: null, at: step.at, undoable: undo !== null, state: "active", undo };
+      reason: step.reason, work: null, at: step.at, undoable: step.undo !== null, state: "active", undo: step.undo,
+      ...(twin ? { merged: { memory_id: twin.memory_id, version: twin.version }, content: { reason: "merged" as const } } : {}) };
     ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: step.kind === "merge" ? "merged" : "restored", by: "maintenance", at: step.at });
     ports.ledger.saveChange(change);
-    const { merge: _merge, trigger_evidence: _evidence, ...committed } = step;
+    const { trigger_evidence: _evidence, ...committed } = step;
     ports.ledger.setMarker(caller.actor_id, upkeepStepKey(step.operation_id), { ...committed, phase: "committed" }, step.at);
     ports.ledger.setMarker(caller.actor_id, UPKEEP_PENDING_INDEX, { plans: pending(caller).filter(id => id !== step.operation_id) }, step.at);
-    if (step.drop) ports.ledger.forget(step.drop.memory_id, "related");
   });
   const applyStep = async (caller: MemoryCaller, step: Step): Promise<MemoryBackendEntry> => {
     assertOpen(caller, step);
     const backend = ports.backend.withCaller(caller), condition = conditionOf(step, caller);
-    let entry: MemoryBackendEntry, removed: UpkeepSnapshot | undefined;
+    let entry: MemoryBackendEntry, twin: MemoryBackendEntry | undefined;
     if (step.kind === "merge") {
-      const before = await loadSnapshot(caller, step);
-      if (!step.merge || !ports.ledger.revisions(step.drop!.memory_id).some(item => item.version === step.drop!.expected_version))
-        throw memoryErrors.conflict("No verifiable snapshot for memory upkeep", { key: "workbench.memory.error.upkeep-snapshot" });
-      removed = step.merge.removed;
-      const change = mergedChange(step, before, removed);
-      entry = await backend.update({ ...condition, change });
-      ports.ledger.transaction(() => { assertOpen(caller, step); ports.promotions.link(caller.actor_id, entry.memory_id, ports.promotions.linked(caller.actor_id, step.drop!.memory_id)); });
-      await backend.tombstone({ ...condition, ...step.drop! });
-      entry = await backend.update({ ...condition, change });
+      const drop = step.drop!, before = await loadSnapshot(caller, step), taken = await loadSnapshot(caller, step, drop.memory_id, drop.expected_version);
+      entry = await backend.update({ ...condition, change: mergedChange(step, before, taken) });
+      ports.ledger.transaction(() => { assertOpen(caller, step); ports.promotions.link(caller.actor_id, entry.memory_id, ports.promotions.linked(caller.actor_id, drop.memory_id)); });
+      twin = await backend.disable({ ...condition, ...drop, reason: MEMORY_MERGED_REASON });
+      // The person chose to forget the kept memory while the duplicate was being switched off: that decision did not name the duplicate, so it stays in view.
+      const forgetting = (id: string) => ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === id));
+      if (forgetting(step.memory_id) && !forgetting(drop.memory_id))
+        ports.ledger.addRevision(drop.memory_id, { change: "edited", by: "maintenance", at: step.at,
+          version: (await backend.resume({ ...condition, memory_id: drop.memory_id, expected_version: twin.version, operation_id: `${drop.operation_id}:back` })).version });
     } else {
       await loadSnapshot(caller, step);
       entry = step.kind === "resume" ? await backend.resume(condition) : await backend.disable({ ...condition, reason: disabledReason(step) });
     }
-    recordStep(caller, step, entry, removed);
+    recordStep(caller, step, entry, twin);
     return entry;
   };
   const pruneOrphans = (caller: MemoryCaller, activeScopes: readonly { scope: MemoryScope; owner: string }[]) => {
@@ -179,7 +177,7 @@ export function createMemoryUpkeep(ports: {
     const trigger_evidence: MemoryEvidence[] = count === "expired"
       ? [{ kind: "expiry", text: one.meta.expires_at ? tryUiText("workbench.memory.upkeep.expiry-evidence", { expiry: one.meta.expires_at }) ?? `Expires at ${one.meta.expires_at}` : tryUiText("workbench.memory.upkeep.expired-evidence") ?? "Expired", at }]
       : count === "unused" ? [{ kind: "unused", text: reason, at: lastUsedAt ?? at }]
-        : one.meta.evidence.filter(item => item.kind === "object" && item.ref);
+        : one.meta.evidence.filter(item => item.kind === "object" && item.ref).map(({ text: _text, ...item }) => item);
     let step: Step = existing ?? { operation_id: operation.operation_id!, change_id: ports.newId(), scope: one.scope, owner: one.owner,
       memory_id: one.entry.memory_id, expected_version: one.entry.version, kind: action, count, reason, change, undo,
       ...(trigger_evidence.length ? { trigger_evidence } : {}), at, authority: authorityOf(caller), phase: "pending" };
@@ -202,17 +200,17 @@ export function createMemoryUpkeep(ports: {
       ref: { kind: "memory", id: drop.entry.memory_id, revision: String(drop.entry.version), ...(keep.project ? { project_id: keep.project } : {}) }, at }];
     let step: Step = existing ?? { operation_id: operation.operation_id!, change_id: ports.newId(), scope: keep.scope, owner: keep.owner,
       memory_id: keep.entry.memory_id, expected_version: keep.entry.version, kind: "merge", count: "merged",
-      reason: tryUiText("workbench.memory.upkeep.merged") ?? "Merged duplicate memories with the same meaning",
-      change: "merged", undo: null, trigger_evidence, at, authority: authorityOf(caller), phase: "pending",
+      reason: mergedReason(undefined),
+      change: "merged", undo: { action: "unmerge" }, trigger_evidence, at, authority: authorityOf(caller), phase: "pending",
       drop: { memory_id: drop.entry.memory_id, expected_version: drop.entry.version, operation_id: ports.newId() } };
     if (!existing) {
       const before = await loadSnapshot(caller, step, keep.entry.memory_id, keep.entry.version, snapshotOf(keep));
-      const removed = await loadSnapshot(caller, step, drop.entry.memory_id, drop.entry.version, snapshotOf(drop));
+      const taken = await loadSnapshot(caller, step, drop.entry.memory_id, drop.entry.version, snapshotOf(drop));
       const backend = ports.backend.withCaller(caller);
-      await backend.previewMutation({ ...conditionOf(step, caller), mutation: { kind: "update", change: mergedChange(step, before, removed) } });
-      await backend.previewMutation({ ...conditionOf(step, caller), ...step.drop!, mutation: { kind: "remove" } });
+      await backend.previewMutation({ ...conditionOf(step, caller), mutation: { kind: "update", change: mergedChange(step, before, taken) } });
+      await backend.previewMutation({ ...conditionOf(step, caller), ...step.drop!, mutation: { kind: "disable", reason: MEMORY_MERGED_REASON } });
       if (!autoMerge()) return false;
-      step = prepare(caller, { ...step, merge: { removed } });
+      step = prepare(caller, step);
     }
     if (step.phase === "committed") return false;
     keep.entry = await applyStep(caller, step);
@@ -281,8 +279,11 @@ export function createMemoryUpkeep(ports: {
           report.pairs += 1;
         };
         const active = () => located.filter(one => one.meta.state === "active"), mergedAway = new Set<string>();
+        /** Merged before, and both in view again: the person undid it, or is undoing it. The pair is neither merged nor asked about again. */
+        const keptApart = (a: Located, b: Located) => [[a, b], [b, a]].some(([keep, twin]) => ports.ledger.changesOf(keep!.entry.memory_id)
+          .some(change => change.merged?.memory_id === twin!.entry.memory_id));
         const handleDuplicate = async (a: Located, b: Located, why: string) => {
-          if (mergedAway.has(a.entry.memory_id) || mergedAway.has(b.entry.memory_id) || pairsRaised.has(pairKey(a.entry.memory_id, b.entry.memory_id, "duplicate"))) return;
+          if (mergedAway.has(a.entry.memory_id) || mergedAway.has(b.entry.memory_id) || pairsRaised.has(pairKey(a.entry.memory_id, b.entry.memory_id, "duplicate")) || keptApart(a, b)) return;
           const autoMerge = () => ports.scopes.prefsAt(caller.actor_id, where).auto_merge;
           const boundaries = (one: Located) => [one.meta.kind, one.entry.meta.namespace, one.entry.meta.session_ref, one.entry.meta.classification, one.meta.applies, one.meta.expires_at];
           if (autoMerge() && a.meta.source === "auto" && b.meta.source === "auto" && isDeepStrictEqual(boundaries(a), boundaries(b)) && a.meta.created_at !== null && b.meta.created_at !== null) {

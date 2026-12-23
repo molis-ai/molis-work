@@ -1,7 +1,7 @@
 import { blueprintDraftSourceSchema, objectSchema } from "../platform/shared-helpers.js";
 import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionAudience, type ActionDefinition, type ActionSchema, type ActionSubject, type ExactActionReference, type InferActionInput } from "../platform/actions.js";
 import { defineErrorCodes } from "../platform/action-errors-and-client.js";
-import { ADOPTION_OUTCOMES, ADOPTION_REVISION_SCHEMA, BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, type AdoptionOutcome, type AdoptionRevision, type Blueprint, type BlueprintPartOrigin, type BlueprintProposal, type BlueprintSource } from "../platform/blueprints.js";
+import { ADOPTION_OUTCOMES, ADOPTION_REVISION_SCHEMA, BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, type AdoptionOutcome, type AdoptionRevision, type Blueprint, type BlueprintAsk, type BlueprintPartOrigin, type BlueprintProposal, type BlueprintSource } from "../platform/blueprints.js";
 import type { JsonValue } from "../platform/json.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
 import { type TextArgs, LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, type TextRef } from "../platform/ui-surface-types.js";
@@ -160,9 +160,23 @@ export interface BlueprintAdoptionApplyResult extends BlueprintAdoptionIdentity 
 export interface BlueprintAdoptionReadResult extends BlueprintAdoptionIdentity { apply_steps: BlueprintApplyStep[]; latest_undo: UndoResult | null }
 export interface BlueprintAdoptionUndoResult<Operation extends UndoOperation = UndoOperation> { adoption_id: string; undo: UndoResult<Operation> }
 
+export interface BlueprintLibraryPack {
+  source: PackageSource;
+  title: TextRef;
+  work: TextRef;
+  first_task: TextRef;
+  part_ids: string[];
+  /** The plugins it opens, by `plugin_uuid`: what one of them declares to take (a code folder) is asked for before the plan. */
+  plugins: string[];
+  place?: Blueprint["place"];
+  ask?: BlueprintAsk;
+  /** The space it was asked for still holds something this scene set up. Taking the scene out again clears it. */
+  in_use?: true;
+}
+
 export interface BlueprintLibraryResult {
   /** The scenes on this computer that a package carries, in the reader's language. Empty when one record was asked for. */
-  packs: { source: PackageSource; title: TextRef; work: TextRef; first_task: TextRef; part_ids: string[] }[];
+  packs: BlueprintLibraryPack[];
   /** Newest first, one page. */
   drafts: { source: DraftSource; title: TextRef }[];
   /** Newest first, one page. */
@@ -322,7 +336,9 @@ const libraryInput = inputSchemaFor<BlueprintLibraryInput>()({ oneOf: [
   objectSchema({ adoption_id: token }), objectSchema({ preview_id: token }),
 ] });
 const libraryOutput = objectSchema({
-  packs: items(objectSchema({ source: BLUEPRINT_SOURCE_SCHEMA, title: TEXT_REF_SCHEMA, work: TEXT_REF_SCHEMA, first_task: TEXT_REF_SCHEMA, part_ids: partIds })),
+  packs: items(objectSchema({ source: BLUEPRINT_SOURCE_SCHEMA, title: TEXT_REF_SCHEMA, work: TEXT_REF_SCHEMA, first_task: TEXT_REF_SCHEMA, part_ids: partIds, plugins: items(token),
+    place: { const: "personal" }, ask: objectSchema({ prompt: TEXT_REF_SCHEMA, options: items(TEXT_REF_SCHEMA), title: TEXT_REF_SCHEMA, first_task: TEXT_REF_SCHEMA }),
+    in_use: { const: true } }, ["source", "title", "work", "first_task", "part_ids", "plugins"])),
   drafts: items(objectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA })),
   adoptions: items(objectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput })),
   drafts_next_cursor: NEXT_CURSOR_SCHEMA, adoptions_next_cursor: NEXT_CURSOR_SCHEMA,

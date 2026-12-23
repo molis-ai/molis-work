@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants } from "node:fs";
-import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -332,9 +332,12 @@ function formatPdfIssue(issue: PdfWorkerIssue, locale?: string): string {
   }
 }
 
-async function runPdfWorker(bytes: Uint8Array, limits: MaterialLimits, startPage: number | undefined, options: MaterialExtractionOptions, locale?: string): Promise<MaterialExtraction> {
+/** Bytes in memory, or a file on the Host's disk its worker reads by itself. */
+type WorkerInput = Uint8Array | { path: string; size?: number };
+
+async function runPdfWorker(input: WorkerInput, limits: MaterialLimits, startPage: number | undefined, options: MaterialExtractionOptions, locale?: string): Promise<MaterialExtraction> {
   const raw = await runMaterialWorker<RawPdfExtraction>("material-pdf-worker.js",
-    { bytes, limits, ...(startPage === undefined ? {} : { startPage }) }, options, "PDF");
+    { ...(input instanceof Uint8Array ? { bytes: input } : input), limits, ...(startPage === undefined ? {} : { startPage }) }, options, "PDF");
   return { ...raw, coverage: { ...raw.coverage, issues: raw.coverage.issues.map(issue => formatPdfIssue(issue, locale)) } };
 }
 
@@ -348,8 +351,8 @@ function extractPdf(source: MaterialBytes, options: MaterialExtractionOptions, l
   return runPdfWorker(new Uint8Array(source.bytes), limits, startPage, options, activeLocale() ?? undefined);
 }
 
-async function extractOffice(source: MaterialBytes, type: string, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
-  const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type }, options, "Document");
+async function extractOffice(source: MaterialBytes | { path: string }, type: string, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
+  const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { ...("path" in source ? { path: source.path } : { bytes: new Uint8Array(source.bytes) }), type }, options, "Document");
   const text = boundedMaterialText(read.text, limits), truncated = text !== read.text;
   return {
     text, extractor: "office-markdown", pages: [{ number: 1, text, method: "office-markdown", confidence: null }],
@@ -438,6 +441,44 @@ export async function readWholeMaterial(source: MaterialBytes, signal?: AbortSig
   if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), WHOLE, undefined, options);
   if (format?.office) return extractOffice(source, format.office, options, WHOLE);
   return extractMaterialText(source.bytes, format?.document, true, WHOLE);
+}
+
+/**
+ * A large document read from the Host's own disk: a PDF by the parts it needs, an Office file inside its worker, a text by its first
+ * `textBytes`. The text kept is bounded the same way, and what was left out is said (`coverage`).
+ */
+export async function readMaterialFile(source: { file_name: string; path: string; size: number }, textBytes: number, options: { signal?: AbortSignal } = {}): Promise<MaterialExtraction> {
+  const format = materialFormatOf(source.file_name), type = format?.extractor;
+  const limits: MaterialLimits = { ...WHOLE, maxCharacters: textBytes, maxTextBytes: textBytes };
+  if (format?.office) return extractOffice({ path: source.path }, format.office, options, limits);
+  if (type === "pdf") return runPdfWorker({ path: source.path, size: source.size }, limits, undefined, options, activeLocale() ?? undefined);
+  if (type === "image") {
+    if (source.size > MATERIAL_FILE_MAX_BYTES) throw fileSizeRefused();
+    const bytes = await readFile(source.path, options);
+    return extractHomeMaterial({ file_name: source.file_name, blob: { info: { size: bytes.length }, async *stream() { yield bytes; } } }, { ...options, textFormat: "markdown", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
+  }
+  const handle = await open(source.path, "r"), part = Buffer.alloc(Math.min(source.size, textBytes));
+  let length = 0;
+  try {
+    for (; length < part.length;) {
+      options.signal?.throwIfAborted();
+      const { bytesRead } = await handle.read(part, length, Math.min(8 * 1024 * 1024, part.length - length), length);
+      if (!bytesRead) break;
+      length += bytesRead;
+    }
+  } finally { await handle.close(); }
+  const cut = length < source.size;
+  const bytes = cut ? part.subarray(0, wholeCharacters(part.subarray(0, length))) : part.subarray(0, length);
+  const read = type === "html" ? await runHtmlWorker(new Uint8Array(bytes), format?.document, true, WHOLE, options) : extractMaterialText(bytes, format?.document, true, WHOLE);
+  return !cut ? read : { ...read, coverage: { ...read.coverage, status: read.text ? "partial" : "insufficient", truncated: true, issues: [...read.coverage.issues, readWorkbenchText("workbench.material.issue.text-limit")] } };
+}
+
+/** How much of a cut UTF-8 text is whole characters: its last few bytes may be the start of one. */
+function wholeCharacters(bytes: Uint8Array): number {
+  let start = bytes.length - 1;
+  while (start > bytes.length - 4 && start >= 0 && (bytes[start]! & 0xc0) === 0x80) start -= 1;
+  const lead = bytes[start] ?? 0, need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+  return start + need > bytes.length ? start : bytes.length;
 }
 
 function formatDocumentWarning(warning: DocumentWorkerWarning): string {

@@ -15,7 +15,9 @@ import test from "node:test";
 import { deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, railEntries } from "@molis-ai/molis-work-app-workbench";
 import {
   TODO_ACTION_PERMISSIONS,
+  addDays,
   createTodoPlugin,
+  localDate,
   todoManifest,
   todoActions as actions,
   todoOrganizeActions,
@@ -245,6 +247,42 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
   assert.equal((await call("personal", "POST", "/items", { title: "\u200b周报" })).status, 200, "a title that shows something is kept as typed");
   const gone = await call("personal", "POST", `/items/${mine.item.id}/delete`, {});
   assert.equal(gone.status, 200, JSON.stringify(gone.body));
+});
+
+test("118-3 a to-do's row on the project home and on the personal home shows it and leads to it, and an empty Todo puts nothing there", { timeout: 60_000 }, async t => {
+  const { request, project, personal } = await serveHomeRuntime(t), today = localDate();
+  const spaces = [await project("待办首页", [builtinPluginUuid("todo")]), await personal([builtinPluginUuid("todo")])];
+  type Row = { subject: { kind: string; id: string }; installation: unknown; read: { values?: Record<string, unknown> } };
+  type Home = { groups: Array<{ owner_plugin_id?: string; state: string; items: Array<{ subject: Row["subject"]; form: string }>; plugin_card?: { summary?: { key: string } } }>; display: { rows: Row[] } };
+  for (const { project_id } of spaces) {
+    const post = async <T>(path: string, body: unknown): Promise<T> => {
+      const response = await request(`/projects/${encodeURIComponent(project_id)}${path}`, { method: "POST", body });
+      assert.equal(response.status, 200, await response.clone().text());
+      return response.json() as Promise<T>;
+    };
+    const items = `/api/plugins/${todoManifest.plugin_uuid}/items`, home = "/api/host/surface-home";
+    const read = async () => {
+      const answer = await post<Home>(home, {}), group = answer.groups.find(entry => entry.owner_plugin_id === todoManifest.plugin_uuid)!;
+      return { group, rows: answer.display.rows.filter(row => row.subject.kind === "todo_item") };
+    };
+    const later = (await post<{ item: { id: string } }>(items, { title: "还没到时候", planned_date: addDays(today, 3) })).item;
+    const before = await read();
+    assert.deepEqual([before.group.state, before.group.items], ["ok", []], "a section without rows is not drawn");
+    const soon = (await post<{ item: { id: string } }>(items, { title: "快到期", due_date: addDays(today, 2) })).item;
+    const now = (await post<{ item: { id: string } }>(items, { title: "今天到期", due_date: today, due_time: "18:00", status: "doing" })).item;
+    const { group, rows } = await read();
+    assert.deepEqual(group.items.map(item => [item.subject.id, item.form]), [[now.id, "row"], [soon.id, "row"]]);
+    assert.deepEqual(rows.map(row => row.read.values), [{ title: "今天到期", status: "doing", due_at: `${today}T18:00` }, { title: "快到期", status: "open", due_at: addDays(today, 2) }]);
+    const click = (kind: "peek" | "object") => post<{ kind: string; owner_plugin_id: string; item_id: string }>(home + "/click",
+      { owner_plugin_id: todoManifest.plugin_uuid, target: { kind, subject: rows[1]!.subject, installation: rows[1]!.installation } });
+    assert.equal((await click("peek")).kind, "peek");
+    const opened = await click("object");
+    assert.deepEqual([opened.kind, opened.owner_plugin_id, opened.item_id], ["stage", todoManifest.plugin_uuid, soon.id]);
+    await post(`${items}/${later.id}/delete`, {});
+    await post(`${items}/${soon.id}/status`, { status: "done" });
+    await post(`${items}/${now.id}/status`, { status: "cancelled" });
+    assert.deepEqual((await read()).group.items, []);
+  }
 });
 
 test("待办整理师 and both organizing methods are registered with the Host while Todo runs, so they show in “Prompt 与 Character” and can be edited", async t => {

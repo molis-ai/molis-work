@@ -22,18 +22,20 @@ export function renderDiscussionBottomStream(): string {
         ${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.discussion.name-save"), attrs: { type: "submit" } })}
       </form>
     </div>
+    ${renderButton({ variant: "ghost", size: "sm", icon: "back", label: uiText.text("workbench.discussion.back-place"), className: "mw-disc-back", attrs: { "data-discussion-back": "", hidden: "" } })}
     <div class="mw-disc-source-bar" data-discussion-source hidden>
       <span class="mw-disc-source-copy" data-discussion-source-copy></span>
-      ${renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.discussion.jump-source"), attrs: { "data-discussion-jump-source": "" } })}
+      ${renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.discussion.jump-source"), attrs: { "data-discussion-jump-source": "", "data-discussion-act": "source" } })}
     </div>
     <p class="mw-disc-status" data-discussion-status role="alert" hidden></p>
     <div class="mw-disc-scroll" data-discussion-messages data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
       <p class="mw-disc-empty" data-discussion-empty>${uiText("workbench.discussion.empty")}</p>
     </div>
+    <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
     <div class="mw-disc-notices" data-discussion-notices role="status" hidden></div>
     <div class="mw-disc-quote-bar" data-discussion-quote hidden>
-      <span class="mw-disc-quote-copy" data-discussion-quote-copy></span>
+      <button type="button" class="mw-disc-quote-copy" data-discussion-quote-copy data-discussion-act="draft-quote" title="${uiText("workbench.discussion.view-original")}"></button>
       ${renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: uiText.text("common.control.close"), attrs: { "data-discussion-quote-clear": "" } })}
     </div>
     <div class="mw-disc-subjects-bar" data-discussion-subjects hidden></div>
@@ -53,14 +55,6 @@ export function renderDiscussionSidePane(): string {
         ${renderButton({ variant: "ghost", size: "sm", icon: "plus", label: uiText.text("workbench.discussion.new-topic"), attrs: { "data-discussion-new-topic": "" } })}
       </div>
       <div class="mw-disc-topic-list" data-discussion-topics role="list"></div>
-      <form class="mw-disc-new-topic-form" data-discussion-new-topic-form hidden>
-        <input class="mw-input" type="text" data-discussion-topic-title placeholder="${uiText("workbench.discussion.topic-title-placeholder")}" aria-label="${uiText("workbench.discussion.topic-title-placeholder")}" required>
-        <input class="mw-input" type="text" data-discussion-topic-body placeholder="${uiText("workbench.discussion.topic-first-placeholder")}" aria-label="${uiText("workbench.discussion.topic-first-placeholder")}">
-        <div class="mw-disc-new-topic-acts">
-          ${renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.cancel"), attrs: { "data-discussion-topic-cancel": "" } })}
-          ${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.discussion.create-topic"), attrs: { type: "submit" } })}
-        </div>
-      </form>
     </div>
     <div class="mw-disc-side-group">
       <div class="mw-disc-side-head">
@@ -89,6 +83,10 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
     <div class="mw-disc-dock-drawer" data-discussion-dock-drawer hidden>
       <input class="mw-input" type="search" data-discussion-dock-search placeholder="${uiText("workbench.discussion.search-placeholder")}" aria-label="${uiText("workbench.discussion.search-placeholder")}">
       <div class="mw-disc-search-results" data-discussion-dock-search-results hidden></div>
+      <div class="mw-disc-side-head">
+        <strong>${uiText("workbench.discussion.topics-heading")}</strong>
+        ${renderButton({ variant: "ghost", size: "sm", icon: "plus", label: uiText.text("workbench.discussion.new-topic"), attrs: { "data-discussion-new-topic": "" } })}
+      </div>
       <div class="mw-disc-topic-list" data-discussion-dock-topics role="list"></div>
     </div>
     <div class="mw-disc-name-gate" data-discussion-dock-name-gate hidden>
@@ -98,18 +96,20 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
         <button type="submit" class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.discussion.name-save")}</button>
       </form>
     </div>
+    ${renderButton({ variant: "ghost", size: "sm", icon: "back", label: uiText.text("workbench.discussion.back-place"), className: "mw-disc-back", attrs: { "data-discussion-back": "", hidden: "" } })}
     <div class="mw-disc-source-bar" data-discussion-dock-source hidden>
       <span class="mw-disc-source-copy" data-discussion-dock-source-copy></span>
-      <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-jump-source>${uiText("workbench.discussion.jump-source")}</button>
+      <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-jump-source data-discussion-act="source">${uiText("workbench.discussion.jump-source")}</button>
     </div>
     <div class="mw-disc-scroll" data-discussion-dock-messages data-scroll="group" data-follow="following" role="log" aria-live="polite" aria-relevant="additions">
       <p class="mw-disc-empty" data-discussion-dock-empty>${uiText("workbench.discussion.empty")}</p>
     </div>
+    <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-dock-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
     <form class="mw-disc-dock-composer" data-discussion-dock-form>
       <div class="mw-disc-notices" data-discussion-notices role="status" hidden></div>
       <div class="mw-disc-quote-bar" data-discussion-dock-quote hidden>
-        <span class="mw-disc-quote-copy" data-discussion-dock-quote-copy></span>
+        <button type="button" class="mw-disc-quote-copy" data-discussion-dock-quote-copy data-discussion-act="draft-quote" title="${uiText("workbench.discussion.view-original")}"></button>
         <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-quote-clear aria-label="${uiText("common.control.close")}">${glyph("x")}</button>
       </div>
       <div class="mw-disc-subjects-bar" data-im-draft-objects hidden></div>
@@ -168,6 +168,12 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-msg:hover .mw-disc-msg-acts,.mw-disc-msg:focus-within .mw-disc-msg-acts{opacity:1;pointer-events:auto}
 @media (hover:none),(pointer:coarse){.mw-disc-msg-acts{opacity:1;pointer-events:auto}}
 .mw-disc-msg-quote{padding:4px 8px;border-left:2px solid var(--line-strong);color:var(--muted);font-size:var(--type-note-size,12px);background:var(--surface);border-radius:var(--r-tag,6px)}
+.mw-disc-reference{display:block;width:100%;border-width:1px;font:inherit;font-size:var(--type-note-size,12px);text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;user-select:text;max-height:12em;overflow:auto}
+.mw-disc-msg-quote.mw-disc-reference{border-width:0 0 0 2px}
+.mw-disc-reference:hover,.mw-disc-quote-copy:not(:disabled):hover{color:var(--accent)}
+.mw-disc-quote-copy:disabled{cursor:default}
+.mw-disc-back{align-self:flex-start;flex:none;margin:6px 8px 0}
+.mw-disc-back[hidden]{display:none}
 .mw-disc-msg-body{margin:0;font-size:var(--type-body-size,14px);line-height:1.55;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .mw-disc-msg-body--empty{display:none}
 .mw-disc-msg-share{font-size:var(--type-note-size,12px);color:var(--ink-soft);padding:6px 8px;border:1px solid var(--line);border-radius:var(--r-tag,6px);background:var(--surface)}
@@ -179,7 +185,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-latest[hidden]{display:none}
 .mw-disc-quote-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-top:1px solid var(--line);background:var(--surface);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-quote-bar[hidden]{display:none}
-.mw-disc-quote-copy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mw-disc-quote-copy{padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-notices{display:flex;flex-direction:column;gap:6px}
 .mw-disc-notices[hidden]{display:none}
 .mw-disc-notice{display:flex;flex-direction:column;gap:4px;padding:6px 10px;border-radius:var(--r-row,8px);background:var(--surface);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
@@ -204,7 +210,9 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-side-search{display:flex;flex-direction:column;gap:6px}
 .mw-disc-search-results{display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto}
 .mw-disc-search-results[hidden]{display:none}
-.mw-disc-search-results .mw-disc-topic-item{overflow-wrap:anywhere;flex-shrink:0}
+.mw-disc-search-results>*{flex-shrink:0}
+.mw-disc-topic-item.mw-disc-result{flex-direction:column;align-items:stretch;gap:2px}
+.mw-disc-result-text{overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .mw-disc-side-group{display:flex;flex-direction:column;gap:6px}
 .mw-disc-side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .mw-disc-side-head>strong{font-size:var(--type-note-size,12px);font-weight:600;color:var(--muted)}
@@ -216,13 +224,25 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-topic-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-unread-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 .mw-disc-unread-badge{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-tag,6px);background:var(--accent-soft);color:var(--accent);font-size:var(--type-note-size,12px);font-variant-numeric:tabular-nums;font-weight:600}
-.mw-disc-new-topic-form{display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--line);border-radius:var(--r-row,8px);background:var(--surface)}
-.mw-disc-new-topic-form[hidden]{display:none}
-.mw-disc-new-topic-acts{display:flex;justify-content:flex-end;gap:6px}
+/* A step (a topic's name, a reply about to be shared) takes the place of the messages and, on the right, of the box. The bottom's
+   box stays in use, so what goes with its next message and what became of the last stay in view there. */
+[data-stepping]>:is(.mw-disc-back,.mw-disc-source-bar,.mw-disc-scroll,.mw-disc-latest,.mw-disc-dock-composer,.discussion-display-defaults){display:none}
+.mw-disc-step{flex:1 1 auto;min-height:0;overflow:auto;padding:12px}
+.mw-disc-step[hidden]{display:none}
+.mw-disc-step-form{display:flex;flex-direction:column;gap:12px;min-width:0}
+.mw-disc-step-head{display:flex;align-items:center;gap:6px;font-size:var(--type-control-size,13px)}
+.mw-disc-step-field{display:flex;flex-direction:column;gap:4px;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
+.mw-disc-step-field textarea{resize:vertical;min-height:88px}
+.mw-disc-step-preview{max-height:12em;overflow:auto;overflow-wrap:anywhere}
+.mw-disc-step-preview>p{margin:2px 0 0;white-space:pre-wrap;color:var(--ink)}
+.mw-disc-step-status{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);overflow-wrap:anywhere}
+.mw-disc-step-status:empty{display:none}
+.mw-disc-step-status.is-error{color:var(--red)}
+.mw-disc-step-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
 @media(pointer:coarse){
-  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input){min-height:44px;min-width:44px}
+  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input){min-height:44px;min-width:44px}
 }
 .mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:0;border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink);box-shadow:var(--lift-3)}
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}

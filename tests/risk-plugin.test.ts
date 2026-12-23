@@ -1230,8 +1230,10 @@ test("91B-2 Risk UI: a review round that ends while its risk is open is marked o
   await again();
   assert.deepEqual(marks, ["land:true"], "the answer is seen arriving");
   assert.ok(section.outerHTML.includes("data-rk-result"), "the redrawn review section carries the result the ring is put on");
+  body.innerHTML = section.outerHTML = "as drawn";
   await again();
   assert.deepEqual(marks, ["land:true"], "reading the same answer again marks nothing");
+  assert.deepEqual([body.innerHTML, section.outerHTML], ["as drawn", "as drawn"], "a refresh that reads the same risk leaves the page's controls in place");
   review = ended("2026-12-08T09:05:00.000Z");
   await again();
   assert.deepEqual(marks, ["land:true", "land:true"], "the next round's answer is seen arriving too");

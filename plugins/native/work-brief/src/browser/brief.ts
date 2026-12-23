@@ -184,8 +184,8 @@ function versionControl(page: BriefPage, view: BriefView): string {
 
 function headerActions(page: BriefPage, view: BriefView | null): string {
   const refreshing = page.state.busy === "refresh";
-  return `<div class="wb-head-actions" data-help-slot>${view?.version ? versionControl(page, view) : ""}${
-    act(refreshing ? uiText.text("work-brief.page.refreshing") : uiText.text("work-brief.page.refresh"), "refresh", { icon: "refresh", loading: refreshing, disabled: Boolean(page.state.busy) })}</div>`;
+  return `<div class="wb-head-actions">${view?.version ? versionControl(page, view) : ""}${
+    act(refreshing ? uiText.text("work-brief.page.refreshing") : uiText.text("work-brief.page.refresh"), "refresh", { icon: "refresh", loading: refreshing, disabled: Boolean(page.state.busy) })}<span class="wb-help" data-help-slot></span></div>`;
 }
 
 function banner(page: BriefPage, view: BriefView): string {
@@ -235,9 +235,9 @@ function claimEditor(claim: Claim | null, busy: boolean): string {
 
 function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<string, string>): string {
   const { state } = page, old = Boolean(state.old);
-  if (!old && state.editing === claim.claim_id) return `<li class="wb-claim">${claimEditor(claim, Boolean(state.busy))}</li>`;
+  if (!old && state.editing === claim.claim_id) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${claimEditor(claim, Boolean(state.busy))}</li>`;
   const conflict = !old && state.head?.proposal?.conflicts.find(entry => entry.claim_id === claim.claim_id);
-  if (conflict) return `<li class="wb-claim">${conflictBlock(page, conflict.claim_id, conflict.mine, conflict.theirs)}</li>`;
+  if (conflict) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${conflictBlock(page, conflict.claim_id, conflict.mine, conflict.theirs)}</li>`;
   const change = !old && state.delta?.changes.find(entry => (entry.kind === "claim" || entry.kind === "cite") && entry.claim_id === claim.claim_id);
   const gap = claim.cites.find(cite => cite.gap === "gone" || cite.gap === "unreadable")?.gap;
   const tags = [claim.supplied_by === "owner" ? badge(uiText.text("work-brief.claim.owner")) : "", claim.edited && claim.supplied_by !== "owner" ? badge(uiText.text("work-brief.claim.edited")) : "",
@@ -252,7 +252,7 @@ function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<stri
   }
   const edit = old || state.head?.proposal ? "" : act(uiText.text("work-brief.claim.edit"), "edit-claim", { variant: "ghost", icon: "edit", iconOnly: true, value: claim.claim_id, className: "wb-claim__edit",
     attrs: { "data-wb-focus": `edit:${claim.claim_id}` } });
-  return `<li class="wb-claim"${change ? " data-craft-new" : ""}><div class="wb-claim__text">${tags}${esc(claim.text)}${footnotes(page, claim, index, names)}${edit}</div>${after}</li>`;
+  return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}"${change ? " data-craft-new" : ""}><div class="wb-claim__text">${tags}${esc(claim.text)}${footnotes(page, claim, index, names)}${edit}</div>${after}</li>`;
 }
 
 function conflictBlock(page: BriefPage, claimId: string, mine: string | null, theirs: string | null): string {

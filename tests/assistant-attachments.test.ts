@@ -29,6 +29,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
+import { earlierAttachments } from "../apps/local-host/dist/assistant/assistant-earlier-attachments.js";
 import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
 import { formatSentMaterialBlock, sourceMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -694,8 +695,12 @@ test("text the person attached earlier can be found and read in a later round; a
     for (const number of ["555-0177", "555-0188", "555-0142"]) assert.ok(second.sent.at(-1)!.includes(number), `${number} was read back`);
     for (const raw of second.sent) assert.doesNotMatch(raw, /SESSION_ONLY_TEXT|OWNER_ONLY_TEXT|DRAFT_ONLY_TEXT/);
     // What is listed changes from round to round, so it never reaches the stable part of the system prompt.
-    const stable = (raw: string) => (JSON.parse(raw) as { system: unknown }).system;
-    assert.ok(!JSON.stringify(stable(second.sent[0]!)).includes("Pasted letter"));
+    // The round's own instructions follow the fixed part, which stays byte for byte the same from the first round on.
+    const prompt = (id: string) => homePrompts(home).inForce("system:assistant", id).body;
+    const fixed = (raw: string) => { const { system } = JSON.parse(raw) as { system: string }, end = system.indexOf(prompt("round.context")); assert.ok(end > 0); return system.slice(0, end); };
+    assert.equal(fixed(second.sent[0]!), fixed(first.sent[0]!));
+    assert.ok(!fixed(second.sent[0]!).includes(prompt("round.earlier-attachments")));
+    assert.ok((JSON.parse(second.sent[0]!) as { system: string }).system.includes(prompt("round.earlier-attachments")));
 
     // Numbering holds as the conversation goes on, and each round is listed under its own number.
     const third = await round("earlier-3", { work_id: first.work_id, materials: [{ material_id: "pasted", kind: "text", title: "Second letter", explicit: true, text: "The baker answers on 555-0199." }] });
@@ -716,4 +721,28 @@ test("text the person attached earlier can be found and read in a later round; a
     assert.deepEqual(earlier(fifth.sent[0]!)!.attachments.map(item => item.title), ["Pasted letter", "note.txt", "Second letter"]);
     assert.equal(earlier(fifth.sent[0]!)!.attachments[2]!.id, earlier(fourth.sent[0]!)!.attachments[3]!.id, "a withdrawn one leaves the other numbers as they were");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("only the person's own copies count as earlier attachments, and a failed read is not taken for a withdrawn one", async () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  try {
+    const work = store.create({ actor_id: "web-user", title: "Letters", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+    const text = (title: string, extra: object = {}) => ({ material_id: title, kind: "text" as const, title, explicit: true, text: `${title} text`, ...extra });
+    const file = { subject: { kind: "conversation_attachment", id: `ca_${"a".repeat(64)}` }, pin: { mode: "current" as const, read_revision: "a".repeat(64) } };
+    store.addRound(work.work_id, { run_id: "one", text: "Read", context: null, started_at: "2026-12-01T00:00:00.000Z", materials: [
+      text("pasted"), text("page", { url: "https://example.test/", source: { surface: "browser" } }),
+      text("from a plugin", { url: "https://example.test/", source: { surface: "feed", plugin_id: "feed" } }), text("of an object", { object: { kind: "note", id: "n" } }),
+      text("left in by the page", { explicit: false }), text("terminal", { terminal: { lines: 1 } }),
+      { material_id: "file", kind: "file", title: "file", explicit: true, file_attachment: file },
+    ] });
+    let failure: Error | undefined;
+    const list = earlierAttachments(store, { holds: () => true, read: async () => { throw failure!; } }, "web-user", work.work_id, "UTC")!;
+    assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { id: string; title: string }) => [item.id, item.title]), [["earlier-1", "pasted"], ["earlier-2", "page"], ["earlier-3", "file"]]);
+    const { signal } = new AbortController();
+    assert.equal(await list.read("earlier-2", signal), "page text");
+    failure = Object.assign(new Error("gone"), { code: "material.attachment.not_found" });
+    assert.equal(await list.read("earlier-3", signal), undefined);
+    failure = Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR" });
+    await assert.rejects(list.read("earlier-3", signal), { code: "ERR_SQLITE_ERROR" });
+  } finally { store.close(); }
 });

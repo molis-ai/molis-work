@@ -6,7 +6,7 @@ import type { AssistantAttachmentPort } from "./assistant-attachments.js";
 import { isExternalSessionMaterial, type ReadMaterial } from "./assistant-external-sessions.js";
 import type { AssistantStore } from "./assistant-store.js";
 
-/** Reads one listed attachment as it is kept now; undefined when it is no longer there to read. */
+/** Reads one listed attachment as it is kept now; undefined when it is no longer there to read. Any other failure is thrown: it can be tried again. */
 export type EarlierTextReader = (id: string, signal: AbortSignal) => Promise<string | undefined>;
 
 /**
@@ -19,6 +19,9 @@ function keptText(material: ReadMaterial): boolean {
     && !material.object && !material.reference && !material.reading && !material.draft && !material.terminal && !material.handed_over
     && !isExternalSessionMaterial(material) && !(material.source && (material.source.plugin_id || !material.url));
 }
+
+/** The attachment store's own answers that the document is gone or its bytes can no longer be used. */
+const GONE: ReadonlySet<unknown> = new Set(["material.attachment.not_found", "material.attachment.unreadable"]);
 
 /**
  * The text attachments of this conversation's earlier rounds, as a list the round chooses from, and the reader behind it. Only titles
@@ -42,7 +45,10 @@ export function earlierAttachments(store: Pick<AssistantStore, "get" | "rounds">
       const material = store.rounds(workId).find(round => round.run_id === place.run_id)?.materials[place.index];
       if (!material || !keptText(material) || !holds(material)) return;
       if (!material.file_attachment) return material.text;
-      const kept = await attachments!.read(material.file_attachment, { as: "text", signal }).catch(() => undefined);
+      const kept = await attachments!.read(material.file_attachment, { as: "text", signal }).catch((error: unknown) => {
+        if (GONE.has((error as { code?: unknown } | null)?.code)) return undefined;
+        throw error;
+      });
       return kept?.text || undefined;
     },
   };

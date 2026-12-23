@@ -1,5 +1,7 @@
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { startService } from "./fixtures/integration-plugins.js";
@@ -110,6 +112,7 @@ test("an installed local program requires consent to the Host's pinned launch, i
       serviceId, displayName: "Feed tools", clientId: "cli_test_app", clientSecret: "fixture-secret", origin: h.origin,
     });
     assert.ok("tools" in connected && connected.tools.length > 0);
+    assert.deepEqual(readdirSync(join(h.home, "mcp-programs", "own")), [connected.connectionId], "what it keeps goes with its connection");
   } finally { await client.closeMcpConnections(h.home); }
 });
 

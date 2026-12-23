@@ -6,6 +6,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { cardStands } from "./fixtures/review-card.js";
 
 const chrome = sharedGoalChrome();
 const APPROVE = "[data-host-review-slot] [data-agent-review-approve]", ASKED = "[data-page-dialog=confirm][open]";
@@ -32,6 +33,8 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await browser.evaluate(`(() => { const send = window.fetch; window.decided = 0; window.fetch = (...given) => String(given[0]?.url ?? given[0]).includes("/api/agent/reviews/decide")
     ? (window.decided++, Promise.resolve(new Response(JSON.stringify({ error: "not now", code: "stub" }), { status: 409, headers: { "content-type": "application/json" } }))) : send(...given); })()`);
   const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms)), page = (name: string, value: string) => frame.evaluate(`void document.querySelector('[data-git-reviews]').style.setProperty('${name}', '${value}')`);
+  /** Long enough for the card to be read, as it stands now. */
+  const still = () => cardStands(browser, APPROVE);
   const place = () => browser.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('${APPROVE}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
   const mouse = async () => { const at = await place(); for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId); };
   const enter = async () => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId); };
@@ -44,7 +47,7 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
     assert.equal(decided, asked ? 0 : 1);
     if (asked) { await browser.click(`${ASKED} [type=button]`); await browser.waitFor(`!document.querySelector('${ASKED}')`); }
     await browser.waitFor(`document.querySelector('${APPROVE}')?.disabled === false`);
-    await wait(800);
+    await still();
     return asked ? "asked" : "decided";
   };
   /** Something of the workbench's own over the card, at `top` pixels from its head. */
@@ -52,33 +55,33 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
     over.id = "over-the-card"; over.style.cssText = ${JSON.stringify(css)}.replaceAll("CARD_X", card.left + "px").replaceAll("CARD_Y", card.top + "px"); })()`);
   const bare = () => browser.evaluate("document.getElementById('over-the-card').remove()");
 
-  await wait(800);
+  await still();
   assert.equal(await pressed(), "decided", "a card that stands there whole");
   for (const [name, away, how] of [["visibility", "hidden", "hidden"], ["max-height", "1px", "cut off"]] as const) {
     await page(name, away); await wait(700); await page(name, ""); await wait(150);
     assert.equal(await pressed(), "asked", `${how} until just before`);
-    await page(name, away); await wait(700); await page(name, ""); await wait(900);
+    await page(name, away); await wait(700); await page(name, ""); await still();
     assert.equal(await pressed(), "decided", `${how}, and back long enough to be read`);
   }
   await page("margin-top", "60px"); await wait(150);
   assert.equal(await pressed(), "asked", "moved just before");
   assert.equal(await pressed(), "decided");
-  await page("width", "240px"); await wait(900);
+  await page("width", "240px"); await still();
   assert.equal(await pressed(), "asked", "too narrow to show its words");
-  await page("width", ""); await wait(900);
+  await page("width", ""); await still();
 
   // One line's height over the middle of the card, between its corners.
   const line = "position:fixed;z-index:2147483000;left:calc(CARD_X + 60px);top:calc(CARD_Y + 74px);width:120px;height:12px";
-  await over(line); await wait(900);
+  await over(line); await still();
   assert.equal(await pressed(), "asked", "a line of it is covered");
   await bare(); await over(line); await wait(700); await bare(); await wait(100);
   assert.equal(await pressed(), "asked", "covered until just before");
-  await over(line); await wait(700); await bare(); await wait(900);
+  await over(line); await wait(700); await bare(); await still();
   assert.equal(await pressed(), "decided");
   // The platform's own blocks over the same page, where the page can put them; this one lets the pointer through.
-  await over("position:fixed;pointer-events:none;left:calc(CARD_X + 60px);top:calc(CARD_Y + 40px);width:200px;height:60px", "document.querySelector('[data-host-review-slot]').parentElement"); await wait(900);
+  await over("position:fixed;pointer-events:none;left:calc(CARD_X + 60px);top:calc(CARD_Y + 40px);width:200px;height:60px", "document.querySelector('[data-host-review-slot]').parentElement"); await still();
   assert.equal(await pressed(), "asked", "another block of the platform's lies across it");
-  await bare(); await wait(900);
+  await bare(); await still();
 
   // The page's own words in the platform's toast, as long as a page may send them: drawn over the card, and a press goes through it to the button.
   const toast = (words: string, duration: number) => frame.evaluate(`window.toHost({ type: 'ui', name: 'showToast', args: [${JSON.stringify(words)}, { duration: ${duration} }] })`);
@@ -87,12 +90,12 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await browser.waitFor(TOAST);
   // It reaches up from the foot of the window: the window is made low enough for the two to meet, with the card still whole.
   for (let height = 860; height > 400 && !await browser.evaluate<boolean>(`(() => { const at = ${TOAST}.getBoundingClientRect(), button = document.querySelector('${APPROVE}').getBoundingClientRect(); return at.top < button.top && at.bottom > button.bottom; })()`); height -= 40) { await browser.setViewport(900, height); await wait(150); }
-  await wait(900);
+  await still();
   assert.equal(await browser.evaluate(`document.querySelector('${APPROVE}').contains(document.elementFromPoint(${Object.values(await place()).join(",")}))`), true, "the pointer goes through the toast to the button");
   assert.equal(await pressed(), "asked", "under a toast that says what the page wants");
-  await toast("Gone", 1); await browser.waitFor(`!${TOAST}`, 10_000); await wait(900);
+  await toast("Gone", 1); await browser.waitFor(`!${TOAST}`, 10_000); await still();
   assert.equal(await pressed(), "decided", "the same window without it");
-  await browser.setViewport(900, 900); await wait(900);
+  await browser.setViewport(900, 900); await still();
 
   await browser.evaluate(`void (document.querySelector('${APPROVE}').closest('[data-agent-review-item]').querySelector('.agent-review-doc p').append(" and more"))`); await wait(100);
   assert.equal(await pressed(), "asked", "it says something else than a moment ago");
@@ -107,7 +110,7 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   const focus = () => browser.evaluate(`document.querySelector('${APPROVE}').focus()`);
   await focus();
   assert.equal(await pressed(async () => { await browser.evaluate("document.activeElement.blur()"); await focus(); await enter(); }), "asked", "the focus came just before the key");
-  await focus(); await wait(800);
+  await focus(); await still();
   assert.equal(await pressed(enter), "decided", "the button had the focus to be seen with");
   await focus(); await page("visibility", "hidden"); await wait(700); await page("visibility", ""); await wait(100); await focus();
   assert.equal(await pressed(enter), "asked", "the focus stayed on a card nobody could see");
@@ -115,9 +118,9 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   // Two pages side by side: the divider between them stands in a layer over both, which covers neither.
   await browser.setViewport(1440, 900);
   await frame.evaluate(`window.toHost({ type: 'ui', name: 'openBeside', args: [${JSON.stringify(builtinPluginUuid("diff"))}] })`);
-  await browser.waitFor(`document.querySelector('.tab-split')?.checkVisibility() && document.querySelector('${APPROVE}')?.checkVisibility({ visibilityProperty: true })`, 30_000); await wait(1500);
+  await browser.waitFor(`document.querySelector('.tab-split')?.checkVisibility() && document.querySelector('${APPROVE}')?.checkVisibility({ visibilityProperty: true })`, 30_000); await still();
   assert.equal(await pressed(), "decided", "beside another page");
-  await over(line); await wait(900);
+  await over(line); await still();
   assert.equal(await pressed(), "asked", "beside another page, with a line of it covered");
   await bare();
   assert.equal(git("diff", "--cached", "--name-only"), "", "nothing was staged on the way");

@@ -8,6 +8,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { cardStands } from "./fixtures/review-card.js";
 
 // Installed before `startChild` calls `hardenFramePort(port)` (BLIND-22 / C-05) so the test can deterministically
 // hold and release `review-layout` or `review-*` messages without weakening production MessagePort hardening.
@@ -64,8 +65,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   const pressCard = async (button: string) => {
     const control = `document.querySelector('[data-host-review-slot] ${button}')`;
     await browser.waitFor(`${control}?.checkVisibility({ visibilityProperty: true }) && !${control}.disabled`);
-    await browser.evaluate(`new Promise(resolve => { let held = 0, last = ""; const look = () => { const box = ${control}?.closest('[data-agent-review-item]').getBoundingClientRect(), now = box ? [box.x, box.y, box.width, box.height].join() : "";
-      if (now !== last || !now) { last = now; held = performance.now(); } if (performance.now() - held > 650) resolve(true); else requestAnimationFrame(look); }; look(); })`);
+    await cardStands(browser, `[data-host-review-slot] ${button}`);
     await browser.click(`[data-host-review-slot] ${button}`);
     assert.equal(await browser.evaluate("!!document.querySelector('[data-page-dialog=confirm]')"), false, "one press on the whole card is the decision");
   };

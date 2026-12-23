@@ -129,7 +129,6 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(role.actions ? { actions: role.actions } : {}),
     ...(role.action_gateway ? { action_gateway: role.action_gateway } : {}),
     mode,
-    ...(request.history === "digest" ? { history: "digest" as const } : {}),
     ...(request.background_wait_id ? { background_wait_id: request.background_wait_id } : {}),
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
     ...(request.session_title ? { session_title: request.session_title } : {}),

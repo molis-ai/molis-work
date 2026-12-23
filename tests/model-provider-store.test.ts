@@ -54,6 +54,27 @@ test("补单价与打开的模型表单相隔不到一毫秒也会改变版本",
   }
 });
 
+test("一家服务怎么读请求，只对试过的那个地址和格式算数；同一种协议的别家不带", async () => {
+  const item = await fixture();
+  try {
+    item.secrets.entries.set(REF, "sk-example");
+    const wireOf = (base_url: string, api_format: "openai-chat-completions" | "anthropic-messages") => {
+      item.store.upsert({ provider_id: "one", display_name: "One", base_url, api_format, models: [{ model_id: "example", enabled: true }], credential_ref: REF });
+      return item.store.resolveConfiguration({ provider_id: "one" })?.wire;
+    };
+    const known = { late_instructions: true, replay_reasoning: true };
+    assert.deepEqual(wireOf("https://api.deepseek.com", "openai-chat-completions"), known);
+    assert.deepEqual(wireOf("https://api.deepseek.com/", "openai-chat-completions"), known);
+    assert.deepEqual(wireOf("https://api.deepseek.com/v1", "openai-chat-completions"), known);
+    for (const [address, format] of [["https://api.deepseek.com/anthropic", "anthropic-messages"], ["https://api.deepseek.com.example.net", "openai-chat-completions"], ["https://gateway.example.com/v1", "openai-chat-completions"]] as const) {
+      assert.equal(wireOf(address, format), undefined, address);
+    }
+  } finally {
+    item.db.close();
+    await rm(item.directory, { recursive: true, force: true });
+  }
+});
+
 test("密钥从不进表：行里只有一个指向密钥库的引用", async () => {
   const item = await fixture();
   try {

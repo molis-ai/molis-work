@@ -388,7 +388,7 @@ function createReplyBindings(options: Pick<Options, "terminal" | "session" | "ho
   // One command only the person can run (a password, a login): put at the prompt of their terminal, where Enter is theirs.
   const bindCommand = (figure: HTMLElement) => {
     if (figure.querySelector("[data-terminal-paste]") || getWork()?.executor.kind !== "assistant") return;
-    const paste = el("button", "assistant-code-copy", globalThis.t.text("workbench.assistant-terminal.paste")); paste.type = "button"; paste.dataset.terminalPaste = "";
+    const paste = el("button", "assistant-code-copy assistant-code-paste", globalThis.t.text("workbench.assistant-terminal.paste")); paste.type = "button"; paste.dataset.terminalPaste = "";
     paste.addEventListener("click", () => { void options.terminal.place(figure.dataset.code!.trim().replace(/^\$ /u, "")); });
     figure.querySelector(".assistant-code-copy")!.before(paste);
   };

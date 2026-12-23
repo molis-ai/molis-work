@@ -107,6 +107,10 @@ export interface EvaluationDeterministicRule {
   readonly forbids_any?: readonly string[];
   readonly detail_equals?: Readonly<Record<string, string | number | boolean>>;
   readonly min_count?: number;
+  /**
+   * The most there may be. For `record_count` of `action.call` this is a limit on attempts: one refused before it reached the action's owner has
+   * no `action.call` and counts all the same (as `failed`, where `outcomes` asks). `min_count` counts only what reached the owner.
+   */
   readonly max_count?: number;
   readonly min_after?: number;
   readonly min_distinct_versions?: number;

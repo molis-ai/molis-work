@@ -34,6 +34,18 @@ export function isActionCommandRecord(
     && record.detail.operation === "command";
 }
 
+/** A tool call is named by the round it was made in and its number there; a round started inside it keeps its own run beside that one. */
+const toolCallOf = ({ work, detail }: ObservationQueriedRecord): string => JSON.stringify([detail.parent_run_id ?? work.run_id, detail.tool_call_id]);
+
+/**
+ * The attempts at an action that were refused before they reached its owner: the exit has no `action.call` of them, so the failed tool call that
+ * names the action is all there is. One that did reach its owner is that owner's `action.call`, and is not given again here.
+ */
+export function attemptsRefusedOnTheWay(records: readonly ObservationQueriedRecord[]): readonly ObservationQueriedRecord[] {
+  const reached = new Set(records.flatMap(record => record.fact === "action.call" && record.detail.tool_call_id !== undefined ? [toolCallOf(record)] : []));
+  return records.filter(record => record.fact === "agent.tool" && record.outcome === "failed" && typeof record.detail.capability_id === "string" && !reached.has(toolCallOf(record)));
+}
+
 export function isAgentReplyRecord(record: ObservationQueriedRecord): boolean {
   return record.owner.kind === "service"
     && record.owner.id === AGENT_DELIVERY_SERVICE

@@ -130,6 +130,13 @@ test("a question's title never reaches the model, and a recorded refusal reaches
   assert.doesNotMatch(told, /unavailable/u);
 });
 
+test("an action refused before it reached its owner is on record only as the tool call that named it", { timeout: 120_000 }, async t => {
+  // A change asked for through the tool that only reads is turned down on the way: nothing of it reaches the mail.
+  const { done } = await requestsOf(t, sample, { name: "read-capability", input: { capability_id: "mail.draft", provider_id: MAIL, input: { body: "本周净流入 4.5 万元" } } });
+  assert.deepEqual(done.work.records.filter(record => record.fact === "action.call" && record.detail.action === "mail.draft"), []);
+  assert.deepEqual(done.work.records.filter(record => record.fact === "agent.tool" && record.detail.capability_id === "mail.draft").map(record => [record.outcome, record.detail.provider_id]), [["failed", MAIL]]);
+});
+
 test("a recorded failure outside the action error kinds is not passed off as one", { timeout: 120_000 }, async t => {
   const unsorted = await requestsOf(t, failing("unclassified"), readCash);
   assert.match(unsorted.told, /recorded_capability\.failed/u);

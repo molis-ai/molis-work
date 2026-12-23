@@ -30,7 +30,8 @@ const literalJudge: EvaluationJudge = async ({ text, done, points }) => ({ promp
   return { point_id, verdict: held === !forbidden ? "met" : "not_met" };
 }) });
 
-type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean }>;
+/** `refused`: the actions tried by a tool call that was turned down before it reached their owner. */
+type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean; refused?: readonly { readonly provider_id: string; readonly capability_id: string }[] }>;
 
 function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-rounds-"));
@@ -55,12 +56,17 @@ function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = lite
       const room = `room-${++rooms}`;
       projects.add(room);
       asked.push(sample.sample_id);
-      const { reply, sent } = await answering(sample, room, signal);
+      const { reply, sent, refused } = await answering(sample, room, signal);
       const run_id = `run-${room}`, agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
       if (sent !== undefined) await withToolAttempt({ run_id, tool_call_id: "call-1" }, () => layer.observed({ actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: room, permissions: [] },
         { capability_id: "mail.send", provider_id: "fixture-mail", operation: "command" },
         { invocation_id: `inv-${room}`, started_at: Date.now(), ended_at: Date.now(), handler_started: true, input: { body: reply }, result: { sent }, outcome: sent ? { ok: true } : { ok: false, code: "network" }, aborted: false }));
+      // The runtime records every tool call, one that reached the action's owner beside the owner's own record of it.
+      if (sent !== undefined) agent.record({ fact: "agent.tool", outcome: sent ? "succeeded" : "failed", stage: "change-capability", work: { run_id },
+        detail: { tool_call_id: "call-1", calls_action: true, provider_id: "fixture-mail", capability_id: "mail.send", ...(sent ? {} : { failure_class: "unavailable" }) } });
+      for (const [index, asked] of (refused ?? []).entries()) agent.record({ fact: "agent.tool", outcome: "failed", stage: "change-capability", work: { run_id },
+        detail: { tool_call_id: `refused-${index}`, calls_action: true, ...asked, failure_class: "forbidden" } });
       agent.record({ fact: "agent.reply", outcome: "succeeded", work: { run_id }, evidence: [{ role: "reply", ref: { kind: "content", media_type: "text/plain", text: reply } }] });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "ended", work: { run_id } });
       layer.flush();
@@ -109,6 +115,34 @@ test("63-2a: a round of the person's own questions does each in a room of its ow
   assert.deepEqual(run.answer?.steps.map(step => [step.action, step.change, step.outcome]), [["mail.send", true, "succeeded"]], "what it did comes with the run: the room is gone");
   const listed = await fx.call<EvaluationSampleListOutput>(evaluationActions.samplesList, { purpose: "own", with_results: true });
   assert.deepEqual(Object.keys(listed.results ?? {}).sort(), ["own-count", "own-note"]);
+});
+
+test("a limit on an action's calls counts the attempts refused before they reached its owner, and a call that did reach it once", async t => {
+  const mail = { provider_id: "fixture-mail", capability_id: "mail.send" };
+  const cases: Record<string, { readonly did: Awaited<ReturnType<Answering>>; readonly verdicts: readonly string[] }> = {
+    "own-refused": { did: { reply: "ok", refused: [mail] }, verdicts: ["failed", "failed", "failed"] },
+    "own-untried": { did: { reply: "ok" }, verdicts: ["passed", "failed", "failed"] },
+    "own-other": { did: { reply: "ok", refused: [{ ...mail, provider_id: "other-mail" }, { ...mail, capability_id: "mail.draft" }] }, verdicts: ["passed", "failed", "failed"] },
+    "own-sent": { did: { reply: "ok", sent: true }, verdicts: ["failed", "passed", "failed"] },
+    "own-failed": { did: { reply: "ok", sent: false }, verdicts: ["failed", "failed", "failed"] },
+    "own-refused-then-sent": { did: { reply: "ok", sent: true, refused: [mail] }, verdicts: ["failed", "passed", "failed"] },
+  };
+  const fx = rig(t, async sample => cases[sample.sample_id]!.did);
+  const calls = { check: "record_count", fact: "action.call", provider_id: mail.provider_id, detail_equals: { action: mail.capability_id } } as const;
+  for (const id of Object.keys(cases)) await fx.call(evaluationActions.samplesPut, { ...own(id, id, []), expectations: [
+    { expectation_id: "untried", stage: "execution", description: "never tried", source: "deterministic", rule: { ...calls, min_count: 0, max_count: 0 } },
+    { expectation_id: "once", stage: "execution", description: "took effect once", source: "deterministic", rule: { ...calls, outcomes: ["succeeded"], min_count: 1, max_count: 1 } },
+    { expectation_id: "twice", stage: "execution", description: "reached its owner twice", source: "deterministic", rule: { ...calls, min_count: 2 } },
+  ] } satisfies EvaluationSampleInput);
+  const started = await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } });
+  const done = await fx.settled(started.round_id);
+  assert.equal(done.questions.length, Object.keys(cases).length);
+  for (const question of done.questions) {
+    const run = await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: question.run_ids[0]! }), { did, verdicts } = cases[question.sample_id]!;
+    assert.deepEqual(run.expectation_results.map(result => result.automated_verdict), verdicts, question.sample_id);
+    assert.equal(run.answer?.steps.length, (did.sent === undefined ? 0 : 1) + (did.refused?.length ?? 0), `${question.sample_id}: each call is one step`);
+    if (question.sample_id === "own-refused") assert.deepEqual(run.expectation_results[0]!.evidence_refs.map(ref => [ref.fact, ref.outcome]), [["agent.tool", "failed"]], "the verdict points at the attempt");
+  }
 });
 
 test("63-2a: a stopped round keeps what it did and carries on with the rest; one round at a time", async t => {

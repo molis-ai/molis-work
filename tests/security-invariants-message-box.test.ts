@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { discussionBox, messageBox } from "../apps/workbench/src/browser/contextual/carry-box.js";
-import { carryBox as setup, HOSTILE, passage, whole, type CarryBoxSetup as Setup } from "./fixtures/carry-box.js";
+import { carryBox as setup, HOSTILE, lying, passage, whole, type CarryBoxSetup as Setup } from "./fixtures/carry-box.js";
 
 // S-composer-source-call (docs/system/security-invariants/S-composer-source-call.md): what is let go over the one message box goes to
 // whoever the box is for and to nobody else, and what that one cannot take goes nowhere (119-5 ⑤).
@@ -60,5 +60,19 @@ test("S-composer-source-call what the receiver cannot take says why while it is 
     assert.equal(await box.refuses(), why, name);
     await box.put();
     assert.deepEqual([s.refused, s.given, s.opened, s.said, s.kept, s.draft.excerpts, s.draft.subjects], [[why], [], [], [], [], [], []], name);
+  }
+});
+
+test("C-03 what the Shelf keeps from AI goes from it into no message box: its bytes are not read, and the others let go with it still go", async t => {
+  const key = { item_id: "key", name: ".env", kind: "text", mime: "text/plain", holds: "TOKEN=1", sensitive: true as const }, note = { item_id: "note", name: "说明.md", kind: "markdown", mime: "text/markdown", holds: "东门进" };
+  for (const options of [{}, { receiver: "page" }, { receiver: "discussion" }] satisfies Setup[]) {
+    const s = setup(t, { ...options, shelf: [key, note], read: () => ({ revision: "1" }) }), box = messageBox(lying(key), s.ports);
+    assert.equal(await box.refuses(), "shelf.error.sensitive-processing");
+    await box.put();
+    await messageBox(lying(note, key), s.ports).put();
+    await s.settled();
+    assert.deepEqual(s.asked.filter(({ url }) => url.includes("/items/key")), [], "not even read");
+    assert.ok(!JSON.stringify([s.opened, s.given, s.draft]).includes("key"));
+    assert.deepEqual([s.said.length, s.refused], [1, ["carry.left-out:.env", "carry.left-out:.env"]]);
   }
 });

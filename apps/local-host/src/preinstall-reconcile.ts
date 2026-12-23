@@ -15,7 +15,7 @@ import { createHash } from "node:crypto";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginRuntime, readInstalledManifest, type PluginConsentLedger, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
-import { raisePluginWithdrawnNotices } from "./assistant/assistant-connection-notices.js";
+import { raisePluginWithdrawnNotices } from "./notifications/platform-notices.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "@molis-ai/molis-work-host-base";
 import { pluginChanged } from "./partition-plugin-scope.js";

@@ -170,6 +170,7 @@ export const searchActions = {
   fragmentOffers: defineFragmentOffersAction("search.fragment.offers", [FRAGMENT_ANY_OBJECT], "Find actions for a selection", [SEARCH_READ_PERMISSION], SEARCH_FRAGMENT_CHOICES, "home"),
   query: { capability_id: "search.query", operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     title: "Search content", description: "Search actual content from connected plugins within the project and personal scope. Return references, owning plugins, summaries and opening locations only for sources the caller can currently read.",
+    result_items: { list: "hits", id: "hit_id", title: "title" },
     input_schema: inputSchemaFor<SearchQueryRequest>()({ type: "object", properties: { query: { type: "string", minLength: 1, pattern: "\\S" }, scope,
       kinds: { type: "array", items: token }, plugins: { type: "array", items: token }, cursor: nullableText,
       limit: { type: "integer", minimum: 1 } }, required: ["query"] }),

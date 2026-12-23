@@ -16,7 +16,7 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import type { AgentActionClient, AgentDelegatedWork, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { actionClientFailure, assertPinnedMaterialResult, modelActionFailure, resolveSkillHandleInput, runActionTool, toolFeedback, unavailableAction, UnknownSkillHandle, withPinnedKnowledgeRevision, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
+import { actionClientFailure, assertPinnedMaterialResult, modelActionFailure, resolveSkillHandleInput, runActionTool, takesSkillHandle, toolFeedback, unavailableAction, UnknownSkillHandle, withPinnedKnowledgeRevision, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
 import { accountPostQuery, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-action-invocation.js";
 import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";
 import { type CapabilityArgs, gatewayInput, parseCapability, capabilityInput } from "./prologue-action-invocation.js";
@@ -46,7 +46,7 @@ function lookupPage(args: Record<string, unknown>): PageRequest {
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
 
-type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void; feedback?: GatewayFeedback };
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback };
 
 const describe = (view: ActionView, direct = false) => {
   const identity = {
@@ -340,6 +340,7 @@ export function withRoundSkillHandles(client: AgentActionClient, handles: Readon
   const frozen = new Map<string, SkillSelection>([...handles].map(([handle, ref]) => [handle, structuredClone(ref)]));
   return {
     ...client,
+    skillHandles: true,
     ...(client.check ? { check: (reference, input) => client.check!(reference, resolveSkillHandleInput(reference, input, frozen)) } : {}),
     invoke: (reference, input, ...args) => client.invoke(reference, resolveSkillHandleInput(reference, input, frozen), ...args),
   };
@@ -439,6 +440,7 @@ export function prologueActionGateway(
   const current = async (args: CapabilityArgs, write: boolean): Promise<ActionView> => {
     const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, provider_id: args.provider_id });
     if (!view || !view.action.audiences.includes("agent")) {
+      declared.drop(args);
       const views = await gateway.client.discover();
       throw notOffered(feedback, views, args, offered);
     }
@@ -519,7 +521,7 @@ export function prologueActionGateway(
   // Each executor still enforces its own role restrictions.
   const roundTools: readonly RoundTool[] = tools.filter(one => toolOffered(one.registration.name, gateway));
   const names = roundTools.map(one => one.registration.name);
-  return { tools: roundTools, executors, names, known, offered, effects: declared.effects, meet: declared.meet, declare: declared.declare, parameterBranches: declared.parameterBranches };
+  return { tools: roundTools, executors, names, known, offered, effects: declared.effects, meet: declared.meet, declare: declared.declare, drop: declared.drop, parameterBranches: declared.parameterBranches };
 }
 
 /** What a sub-task's result must satisfy, item by item (specs/proactive-assistant §7.3.1): hung on the sub-task's own object where the work has a project. */
@@ -703,6 +705,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   const view = listed ? actionViewFor(listed, parsed) : await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, provider_id: parsed.provider_id });
   if (!view || !view.action.audiences.includes("agent")) {
     report?.("unavailable");
+    gateway.drop?.(parsed);
     const views = listed ?? (offered?.has(identityKey(parsed)) ? [] : await gateway.client.discover());
     const gone = notOffered(feedback, views, parsed, offered ?? new Set());
     return refusal(gone.code, gone.message);
@@ -728,7 +731,6 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
       if (["assistant.action_revoked", "actions.missing"].includes(error.code)) report?.("unavailable");
       return { code: error.code, why: modelActionFailure(error) };
     }
-    if (error instanceof UnknownSkillHandle) return refusal(error.code, feedback("skillHandle"));
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
     // What arrived, briefly, so the next attempt corrects the shape instead of repeating it.
     const excerpt = cutCharacters(JSON.stringify(sent) ?? "undefined", 160);
@@ -743,6 +745,9 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     const named = at && found !== undefined ? ` ${JSON.stringify(at)} — ${feedback("sent", { kind: Array.isArray(found) ? "array" : typeof found })} ${cutCharacters(JSON.stringify(found), 120)}.` : "";
     const received = placement ?? `(${feedback("sent", { kind })}: ${excerpt}).${named}`;
     const fields = cause instanceof ActionError ? refusedFields(cause) : undefined;
+    // The contract asks for a whole Skill reference, which this round's list leaves out: shown it, the model would put one together itself.
+    if (error instanceof UnknownSkillHandle || gateway.client.skillHandles && takesSkillHandle(parsed))
+      return { ...refusal("actions.input_invalid", `${feedback("invalidInput")} ${received} ${feedback("skillHandle")}`), ...(fields?.length ? { fields } : {}) };
     // The lookup's text was not enough for this model: from the next request on the shape stands on the tool itself.
     // A check that failed for a reason of its own says nothing about the shape.
     if (error instanceof ActionError) gateway.declare?.(view);

@@ -4,9 +4,9 @@ import type { PluginFileChangesReviewDocument, PluginReviewField } from "@molis-
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { GitFileMode, GitIndexInput, GitOperation, WorkspaceGitResult, WorkspaceGitSummary } from "./action-definitions.js";
+import type { GitFileMode, GitIndexInput, GitOperation, WorkspaceGitSummary } from "./action-definitions.js";
 import { conflictBlocks, hasConflictBlock } from "./conflict-blocks.js";
-import { gitChanged, gitErrors, gitRefusal, gitSays, gitText, type GitReadText } from "./errors.js";
+import { gitChanged, gitErrors, gitRefusal, gitText } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { NO_AUTHORSHIP, type Authorship } from "./signing.js";
 import { coreAutocrlf, currentBranch, folder, gitRunFailed, headCommit, inBatches, indexRecords, optionalGit, readDiffs, readRepository, repoTopLevel, runFailure, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, wasUncertainRun, type GitDiffRead, type GitReadContext, type GitReadFailure } from "./vcs.js";
@@ -328,33 +328,6 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
   };
 }
 
-/** Whether a PR can be opened from here: GitHub CLI installed and signed in for the remote's host. Reads only. */
-type PullRequestSupport = Extract<WorkspaceGitResult, { outcome: "pr-support" }>;
-export async function readPullRequestSupport(context: GitReadContext, workspaceId: string): Promise<PullRequestSupport> {
-  const { reason, ...support } = await pullRequestSupport(context, workspaceId);
-  return { ...support, message: gitSays(reason.text_key, reason.text_args) };
-}
-
-async function pullRequestSupport(context: GitReadContext, workspaceId: string): Promise<Omit<PullRequestSupport, "message"> & { reason: GitReadText }> {
-  const { vcs } = context;
-  const summary = await readGitSummary(context, workspaceId);
-  const remote = summary.remotes.find(item => item.name === (summary.upstream?.split("/")[0] ?? "origin")) ?? summary.remotes[0];
-  if (!remote) return { outcome: "pr-support", tool: "unsupported", host: null, reason: { text_key: "git.error.pr-support.no-remote" } };
-  const host = /^(?:https?:\/\/|ssh:\/\/)?(?:[^@/]+@)?([^/:]+)[:/]/.exec(remote.url)?.[1] ?? null;
-  if (!host) return {
-    outcome: "pr-support", tool: "unsupported", host: null,
-    reason: { text_key: "git.error.pr-support.local", text_args: { name: remote.name, url: remote.url } },
-    local_remote: { name: remote.name, url: remote.url },
-  };
-  if (!/github/i.test(host)) return { outcome: "pr-support", tool: "unsupported", host, reason: { text_key: "git.error.pr-support.other-host", text_args: { host } } };
-  const installed = await vcs.available("gh") && await runGit(vcs, folder(workspaceId), ["--version"], { program: "gh" }).then(() => true, () => false);
-  if (!installed) return { outcome: "pr-support", tool: "missing", host, reason: { text_key: "git.error.pr-support.missing" } };
-  try {
-    await runGit(vcs, folder(workspaceId), ["auth", "status", `--hostname=${host}`], { program: "gh" });
-    return { outcome: "pr-support", tool: "ready", host, reason: { text_key: "git.error.pr-support.ready", text_args: { host } } };
-  } catch { return { outcome: "pr-support", tool: "unauthenticated", host, reason: { text_key: "git.error.pr-support.unauthenticated", text_args: { host } } }; }
-}
-
 export interface PreparedGitOperation {
   tool: string;
   action_text: OwnedTextRef;
@@ -370,7 +343,7 @@ const worded = (label: string, value_text: OwnedTextRef): PluginReviewField => (
 
 const ACTION_TOOL: Record<GitOperation["action"], string> = {
   commit: "git-commit", "branch-create": "git-branch-create", "branch-switch": "git-branch-switch", push: "git-push",
-  "pr-create": "git-pr-create", merge: "git-merge", pull: "git-pull", resolve: "git-resolve", "merge-abort": "git-merge-abort",
+  merge: "git-merge", pull: "git-pull", resolve: "git-resolve", "merge-abort": "git-merge-abort",
 };
 
 /** A conflicted file as it stands, markers included, with the two sides' names. Reads only. */
@@ -450,7 +423,6 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     case "branch-create": return prepareBranchCreate(env, operation);
     case "branch-switch": return prepareBranchSwitch(env, operation);
     case "push": return preparePush(env, operation);
-    case "pr-create": return preparePrCreate(env, operation);
     case "merge": return prepareMerge(env, operation);
     case "pull": return preparePull(env);
     case "resolve": return prepareResolve(env, operation);
@@ -517,34 +489,6 @@ function prepareBranchSwitch({ context, workspaceId, summary, where, check }: Op
         await runGit(writer, dir, ["switch", "--end-of-options", name]);
         return gitText("git.host.done-switch", { name });
       }, "git.error.uncertain-branch-switch");
-    },
-  };
-}
-
-async function preparePrCreate({ context, workspaceId, summary, where, check }: OperationEnv, op: Extract<GitOperation, { action: "pr-create" }>): Promise<PreparedGitOperation> {
-  const dir = folder(workspaceId), support = await pullRequestSupport(context, workspaceId);
-  if (support.tool !== "ready") throw gitErrors.invalid("Pull request creation is unavailable", { key: support.reason.text_key, args: support.reason.text_args });
-  if (!summary.branch) throw gitRefusal("Pull request requires a checked-out branch", { key: "git.error.pr-detached" });
-  if (!summary.upstream || summary.ahead > 0) throw gitRefusal("Pull request branch is not pushed", { key: "git.error.pr-push-first" });
-  const base = op.base.trim(), title = op.title.trim(), body = op.body.trim();
-  try { await runGit(context.vcs, dir, ["check-ref-format", "--branch", base]); } catch { throw gitRefusal("Invalid pull request base branch", { key: "git.error.pr-base-missing" }); }
-  if (base === summary.branch) throw gitRefusal("Pull request base is the current branch", { key: "git.error.pr-base-current" });
-  if (!title || [...title].length > 256) throw gitRefusal("Pull request title is empty or too long", { key: "git.error.pr-title" });
-  return {
-    tool: ACTION_TOOL["pr-create"], action_text: gitText("git.host.sum-pr", { branch: summary.branch, base }),
-    boundary_text: gitText("git.review.boundary.pr-create", { host: support.host ?? "" }), check,
-    fields: [...where, field("git.review.field.base", base), field("git.review.field.title", title), body ? field("git.review.field.description", body) : worded("git.review.field.description", gitText("git.review.value.empty")),
-      worded("git.review.field.draft", gitText(op.draft ? "git.review.value.yes" : "git.review.value.no"))],
-    async execute(writer) {
-      await check(writer);
-      try {
-        const out = await runGit(writer, dir, ["pr", "create", `--base=${base}`, `--head=${summary.branch!}`, `--title=${title}`, `--body=${body}`, ...(op.draft ? ["--draft"] : [])], { program: "gh" });
-        const url = out.split("\n").map(line => line.trim()).find(line => /^https?:\/\//.test(line));
-        return url ? gitText("git.host.done-pr", { url }) : gitText("git.review.detail.pr-created");
-      } catch (error) {
-        if (wasNotDispatched(error)) throw error;
-        throw uncertainGitResult("Pull request creation outcome is unknown", { key: "git.error.uncertain-pr" }, error);
-      }
     },
   };
 }

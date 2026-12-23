@@ -13,26 +13,25 @@ import { pageByKey, pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { homeSlot, homeTable, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { openHomeSqliteDatabase, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { assistantWords } from "./assistant/assistant-errors.js";
-import { ASSISTANT_STORE_NAME, AssistantStore } from "./assistant/assistant-store.js";
 import { pickLocalDirectory } from "./directory-picker.js";
+import { withPersonNotices } from "./notifications/person-notices.js";
 import { type GrantChangedBy, recordGrantChanges } from "./observation-host.js";
 import { hasHomePermissionStore, homePermissionServiceFor } from "./permission-host.js";
 import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 
 /**
  * Tells the person a plugin read a directory they granted (PG-049, user 2026-10-25): once for each call that read, whoever started it
- * (a kept background job once for each hour it reads in), as one of the Assistant's notices. It belongs to no work; Settings › 本机目录 keeps the full record.
+ * (a kept background job once for each hour it reads in), as a notification. It belongs to no work; Settings › 本机目录 keeps the full record.
  */
-export function tellDirectoryRead(home: string, actorId: string, read: { plugin_name: string; folder: string; origin: DirectoryReadOrigin; outcome: PluginDirectoryReadResult["outcome"] }): void {
-  const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
-  try {
+export function tellDirectoryRead(home: string, read: { plugin_name: string; folder: string; origin: DirectoryReadOrigin; outcome: PluginDirectoryReadResult["outcome"] }): void {
+  withPersonNotices(home, true, notices => {
     const outcome = read.outcome === "denied" ? "denied"
       : ["directory", "text", "bytes"].includes(read.outcome) ? "read" : "incomplete";
-    new AssistantStore(db).raiseNotice(actorId, { kind: "directory-read", work_title: read.plugin_name,
+    notices.raise("directory-read", null, { kind: "directory-read", work_title: read.plugin_name,
       text: assistantWords(DIRECTORY_NOTICE_KEYS[outcome][read.origin], { plugin: read.plugin_name, folder: read.folder }), directory_origin: read.origin }, `directory-read:${randomUUID()}`);
-  } finally { db.close(); }
+  });
 }
 
 const DEFAULT_TEXT_BYTES = 2_000_000;
@@ -322,7 +321,7 @@ async function readPluginDirectoryWithGrant(
   const shown = state.told.get(invocation) ?? new Set<string>();
   const notice = "job" in invocation ? `${grant.grant_id}:${Math.floor(now / JOB_NOTICE_WINDOW_MS)}` : grant.grant_id;
   if (!shown.has(notice)) {
-    tellDirectoryRead(state.home, grant.actor_id, { plugin_name: grant.plugin_name, folder: basename(grant.root) || grant.root, origin, outcome: result.outcome });
+    tellDirectoryRead(state.home, { plugin_name: grant.plugin_name, folder: basename(grant.root) || grant.root, origin, outcome: result.outcome });
     shown.add(notice); state.told.set(invocation, shown);
   }
   check();

@@ -56,9 +56,11 @@ export const SEND_AREA_STYLES = `
 .send-area__body{display:grid;align-content:start;gap:10px;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px}
 .send-area__row{display:grid;grid-template-columns:5em minmax(0,1fr);align-items:center;gap:10px;min-width:0;font-size:13px}.send-area__row>:first-child{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .send-area__row.is-long{align-items:start}.send-area__row.is-long>:first-child{padding-top:8px}
+.send-area__row.is-one-of{grid-template-columns:minmax(0,1fr);gap:4px}.send-area__row.is-one-of>:first-child{padding-top:0}
 body .send-area .send-area__row :is(input,textarea){box-sizing:border-box;width:100%;min-width:0;margin:0}
 body .send-area .send-area__row textarea{min-height:40px;padding-block:7px;line-height:1.7;resize:none;overflow:hidden}
 .send-area__row>output{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.send-area__facts{display:flex;flex-wrap:wrap;gap:2px 16px;margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}.send-area__facts output{color:var(--ink-soft)}
 .send-area__foot{display:grid;gap:10px;min-width:0}
 .send-area__from{display:flex;align-items:center;gap:8px;min-width:0;margin:0;color:var(--ink-soft);font-size:12px;line-height:18px;overflow-wrap:anywhere}.send-area__from>.mw-select{flex:0 1 auto;min-width:0;max-width:100%}
 .send-area__acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px}

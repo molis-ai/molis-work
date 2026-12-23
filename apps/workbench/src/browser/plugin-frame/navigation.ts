@@ -1,5 +1,5 @@
-import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
-import { filesFromOutside, filesOf, isCarryStep, isDroppedFiles, reportCarry, stepIn, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
+import { SURFACE_LANDING_AT_EVENT, SURFACE_PUT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt, type SurfacePut } from "@molis-ai/molis-work-contracts/services/contextual";
+import { filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
@@ -151,7 +151,27 @@ function recordRowAt(target: Element | null, spec: FrameConfig["recordRow"]) {
   const id = row?.dataset[spec.idDataset];
   if (!row || !id) return null;
   const control = target.closest('button,a[href],input,select,textarea,summary,[contenteditable="true"],[role="button"]');
-  return { element: row, id, title: row.getAttribute("data-frame-asset-title") || row.querySelector("strong")?.textContent?.trim() || id, control: !!control && control !== row && row.contains(control) };
+  return { element: row, id, title: rowTitle(row) || id, control: !!control && control !== row && row.contains(control) };
+}
+const rowTitle = (row: HTMLElement) => row.getAttribute("data-frame-asset-title") || row.querySelector("strong")?.textContent?.trim() || row.getAttribute("aria-label");
+/** One of several picked in its list (`aria-selected`, on the row or around it) brings the others along. A list may draw one thing twice, in a group of its own and in its place. */
+export function pickedWith(row: HTMLElement, spec: NonNullable<FrameConfig["recordRow"]>) {
+  const list = row.closest('[aria-multiselectable="true"]'), picked = (one: Element) => { const option = one.closest("[aria-selected]"); return option?.getAttribute("aria-selected") === "true" && !!list?.contains(option); };
+  const seen = new Set([row.dataset[spec.idDataset]]);
+  return !list || !picked(row) ? [] : [...list.querySelectorAll<HTMLElement>(spec.selector)].flatMap(other => {
+    const id = other.dataset[spec.idDataset];
+    if (!id || seen.has(id) || !picked(other)) return [];
+    seen.add(id);
+    return [{ id, title: rowTitle(other) || id }];
+  });
+}
+/** The row the keyboard is on: the one it declares, or the only one it holds. */
+export function rowWithFocus(target: EventTarget | null, spec: FrameConfig["recordRow"]) {
+  if (!(target instanceof Element) || !spec) return null;
+  const at = recordRowAt(target, spec);
+  if (at) return at.element === target ? at : null;
+  const [inside, more] = target.matches('[role="option"], [role="row"], [role="treeitem"], li') ? target.querySelectorAll(spec.selector) : [];
+  return inside && !more ? recordRowAt(inside, spec) : null;
 }
 
 export function childNavigation(port: MessagePort, scope: FrameScope, config: FrameConfig, itemTab: () => FrameConfig["itemTab"]): void {
@@ -213,6 +233,7 @@ export type ContextUp = { type: "context-key" } | { type: "context-report"; repo
   | { type: "context-landing-answer"; id: number; value: unknown; refused?: unknown }
   /** The first step carries the credential of the press it comes from. */
   | { type: "context-carry"; step: CarryStep; credential?: string }
+  | ({ type: "context-put"; x: number; y: number; credential?: string } & SurfacePut)
   | { type: "context-files"; files?: readonly File[]; x: number; y: number }
   | { type: "context-placement-flushed"; id: number; error?: string };
 export type ContextDown = { type: "context-choice"; choice: string; value: Omit<ContextActionChosen, "prepare" | "run" | "handled">; runnable: boolean }
@@ -353,6 +374,12 @@ export function frameContext(
       root.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: row && step.phase !== "cancel" ? { phase: step.phase, x: step.x, y: step.y, item: { plugin: pluginId, ...row } } : step }));
       return;
     }
+    if (message.type === "context-put") {
+      const { credential, type: _type, ...asked } = message, put = putIn(asked, pluginId, frame.getBoundingClientRect());
+      // Like a drag, it begins with a press of the person's in this page, and what it names is that page's own plugin's.
+      if (put && scope.visible && (options?.consumeGesture ?? fallbackGestureCheck)(credential, { requirePress: true })) root.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: put }));
+      return;
+    }
     if (message.type === "context-files") {
       const { files, x, y } = message, box = frame.getBoundingClientRect();
       if (!scope.visible || (files === undefined ? !Number.isFinite(x) || !Number.isFinite(y) : !isDroppedFiles(message))) return;
@@ -425,7 +452,24 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     send({ type: "context-report", report: "tools", value: (event as CustomEvent).detail });
   });
   reportCarry(step => { const credential = step.phase === "start" ? takeCredential?.() : undefined; send({ type: "context-carry", step, ...(credential ? { credential } : {}) }); }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null,
-    target => { const row = recordRowAt(target, rows); return row && !row.control ? row : null; });
+    target => { const row = recordRowAt(target, rows); return row && !row.control ? { ...row, more: pickedWith(row.element, rows!) } : null; });
+  // The keyboard's way (DESIGN: every drag has one): M on the row itself asks where it can go. A page that uses the key keeps it.
+  const put = (items: SurfacePut["items"], to: SurfacePut["to"], from: Element) => {
+    const { left: x, bottom: y } = from.getBoundingClientRect(), credential = takeCredential?.();
+    send({ type: "context-put", items, to, x, y, ...(credential ? { credential } : {}) });
+  };
+  scope.listen(window, "keydown", event => {
+    const key = event as KeyboardEvent;
+    if (key.key.toLowerCase() !== "m" || key.metaKey || key.ctrlKey || key.altKey || key.shiftKey || key.repeat || key.isComposing || key.defaultPrevented) return;
+    const row = rowWithFocus(key.target, rows);
+    if (!row) return;
+    key.preventDefault();
+    put([{ id: row.id, title: row.title }, ...pickedWith(row.element, rows!)], undefined, row.element);
+  });
+  scope.listen(document, SURFACE_PUT_EVENT, event => {
+    const { items, to } = (event as CustomEvent<SurfacePut>).detail;
+    if (event.target instanceof Element) put(items, to, event.target);
+  });
   // Files from another app: a page that wants them takes them. Of the rest the workbench is told, a few times a second while they are over it.
   const files = filesFromOutside(scope.signal), outside = (event: DragEvent) => event.isTrusted && files(event);
   // A file field takes what is let go on it by itself, a folder too, and nothing on the event says so.

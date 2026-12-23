@@ -162,6 +162,10 @@ export function paintStream(
       state.conclusions && notes.record,
       followFrom(msg.id),
     );
+    // Yesterday's page is still open today: what it shows then needs its date.
+    const time = node.querySelector(".mw-disc-msg-time")!,
+      said = formatTime(msg.created_at);
+    if (time.textContent !== said) time.textContent = said;
     paintNext(node, msg, state, { follow: followFrom(msg.id), revise: notes.revise, share: steps.share });
     // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
     const above = node.previousElementSibling;

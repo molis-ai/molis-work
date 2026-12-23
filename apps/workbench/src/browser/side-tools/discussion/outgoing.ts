@@ -101,18 +101,29 @@ export function createOutgoing(state: DiscussionState) {
   const store = createStore(),
     here = new Map<string, Outgoing>();
   const keyOf = (draftKey: string, kind: Kind) => draftKey + ":sent:" + kind + ":" + (state.member?.id ?? "");
+  const put = (key: string, entry: Outgoing) => {
+    here.set(key, entry);
+    const { id, path, ask, state } = entry;
+    store.write(key, JSON.stringify({ id, path, ask, state }));
+  };
   return {
     keyOf,
+    /** The one that is not settled yet. Every window of this device shares it, so one that was settled in another is settled here. */
     get(key: string): Outgoing | null {
       if (!state.member) return null;
-      const known = here.get(key) ?? parse(store.read(key));
-      if (known) here.set(key, known);
-      return known;
+      const known = here.get(key);
+      if (known && (known.asking || store.onlyHere(key))) return known;
+      const kept = parse(store.read(key));
+      if (known && kept?.id === known.id) return known;
+      if (kept) here.set(key, kept);
+      else here.delete(key);
+      return kept;
     },
-    put(key: string, entry: Outgoing) {
-      here.set(key, entry);
-      const { id, path, ask, state } = entry;
-      store.write(key, JSON.stringify({ id, path, ask, state }));
+    put,
+    /** Still open after it was asked for. Settled in another window meanwhile, it neither comes back nor takes the place of the next one. */
+    keep(key: string, entry: Outgoing) {
+      if (store.onlyHere(key) || parse(store.read(key))?.id === entry.id) put(key, entry);
+      else if (here.get(key) === entry) here.delete(key);
     },
     onlyHere: store.onlyHere,
     drop(key: string, entry: Outgoing) {
@@ -186,7 +197,7 @@ export function createSender(
       entry.cause = error;
       entry.state = isRefusal(error) && !open ? "refused" : "unsure";
       if (entry.state === "refused" && asker.refused?.(error)) outgoing.drop(key, entry);
-      else outgoing.put(key, entry);
+      else outgoing.keep(key, entry);
       if (shown()) {
         stopWaiting();
         showMessages(state);
@@ -339,12 +350,24 @@ export function createSender(
         const key = keyOf(kind);
         return outgoing.get(key) ?? (state.member && settled.get(key)) ?? [];
       }),
+    /** Other conversations with something that did not go out, or may not have: nothing else says so to someone who is here. */
+    elsewhere: (): { threadId: string; refused: boolean }[] =>
+      ["", ...state.threads.map(({ id }) => id)]
+        .filter((threadId) => threadId !== state.target.threadId)
+        .flatMap((threadId) => {
+          const home = drafts.draftKey(threadId),
+            open = (["message", "share", "conclusion"] as const)
+              .map((kind) => outgoing.get(outgoing.keyOf(home, kind)))
+              .find((entry) => entry && !entry.asking);
+          return open || drafts.readDraft(home).sent ? [{ threadId, refused: open?.state !== "unsure" }] : [];
+        }),
+    goTo: (threadId: string) => void room.selectTarget(threadId),
     again: async (entry: Outgoing) => {
       const { ask } = entry,
         key = keyOf(ask.kind),
         draftKey = drafts.draftKey();
       if (!(await room.ensureReady())) return;
-      if (outgoing.get(key) !== entry || entry.asking || key !== keyOf(ask.kind)) return;
+      if (outgoing.get(key) !== entry || entry.asking || key !== keyOf(ask.kind)) return view.paintNotices();
       if (entry.state === "refused") {
         // On its way again: closing the window now leaves it open whether this attempt arrived.
         entry.state = "sending";
@@ -383,6 +406,11 @@ export function createSender(
       view.paintNotices();
     },
   };
+  window.addEventListener("storage", ({ key }) => {
+    if (key && !key.includes(":sent:")) return;
+    if (state.waiting && !kinds().some((kind) => outgoing.get(keyOf(kind)))) stopWaiting();
+    view.paintNotices();
+  });
   return { sendMessage, submit, takeBack, settle };
 }
 export type Sender = ReturnType<typeof createSender>;

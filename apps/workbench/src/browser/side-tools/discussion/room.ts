@@ -169,7 +169,13 @@ export function searchFailure(text: string, retry: HTMLButtonElement): HTMLEleme
   row.append(el("span", "", text), retry);
   return row;
 }
-export const formatTime = (iso: string) => (iso ? globalThis.format.date(String(iso), "time") : "");
+/** When it was said: the time alone today, with its date on any other day. */
+export function formatTime(iso: string): string {
+  if (!iso) return "";
+  const { date } = globalThis.format,
+    today = date(iso, "date") === date(new Date().toISOString(), "date");
+  return date(iso, today ? "time" : "datetime");
+}
 /** A reply shared to the main discussion: the topic it is from, who said it and what. */
 export const sharedLine = (shared: NonNullable<ImMessage["shared_reply"]>) =>
   (shared.thread_title || "") +
@@ -494,8 +500,8 @@ export function createRoom(
       eventsRoomId = "";
     }
   };
+  // Not before the page is really left: someone asked whether to leave can stay, and what others say still comes in.
   window.addEventListener("pagehide", closeEvents);
-  window.addEventListener("beforeunload", closeEvents);
 
   const roomPath = (threadId = state.target.threadId) =>
     "/rooms/" + encodeURIComponent(state.room!.id) + (threadId ? "/threads/" + encodeURIComponent(threadId) : "");

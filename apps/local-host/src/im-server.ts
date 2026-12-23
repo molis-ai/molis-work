@@ -134,10 +134,10 @@ export function discussionSurfaces(
         const query = body.query.trim();
         if (!query) throw discussionInvalid();
         const reference = await referenceFor(project, roomCurrent);
-        const items = await host.surfaceSearch(reference, query, signal, roomCurrent);
+        const found = await host.surfaceSearch(reference, query, signal, roomCurrent);
         roomCurrent();
-        if (!items) throw discussionDenied();
-        sendLocalWebJson(response, 200, { items });
+        if (!found) throw discussionDenied();
+        sendLocalWebJson(response, 200, found);
         return true;
       }
       const intent = discussionInputOf(body);

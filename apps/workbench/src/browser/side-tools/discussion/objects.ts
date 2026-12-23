@@ -57,8 +57,12 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
       show(
         ...(items.length
           ? items.map((item) => {
-              const btn = el("button", "mw-disc-topic-item", item.label || item.id);
+              const btn = el("button", "mw-disc-topic-item mw-disc-result"),
+                from = [item.owner, item.updated_at && globalThis.format.date(item.updated_at, "datetime")].filter(Boolean).join(" · ");
               btn.type = "button";
+              btn.append(el("span", "mw-disc-result-text", item.label || item.id));
+              // Two can go by the same name: where each is from and when it last changed tell them apart.
+              if (from) btn.append(el("span", "mw-disc-msg-time", from));
               btn.addEventListener("click", () => {
                 state.checked.set(item.kind + ":" + item.id, item.label || item.id);
                 if (!state.subjects.some((s) => s.kind === item.kind && s.id === item.id)) {
@@ -73,6 +77,7 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
               return btn;
             })
           : [el("p", "mw-disc-empty", globalThis.t.text("workbench.discussion.object-search-empty"))]),
+        ...(res?.more ? [el("p", "mw-disc-empty", globalThis.t.text("workbench.discussion.object-search-more"))] : []),
       );
     } catch {
       if (controller.signal.aborted) return;

@@ -215,15 +215,16 @@ export function projectSurfaceSearch(project: ReturnType<typeof projectSurfaceCo
           { query, limit: 8, scope: "project" }, { ...transport, signal: deadline.signal }));
         current();
         if (!found) throw new ActionError("actions.timeout", "Reference search timed out", { text_key: "workbench.surfaces.error.search-timeout" });
-        const subjects = found.hits.map(hit => hit.subject);
+        const subjects = found.hits.map(hit => hit.subject), changed = new Map(found.hits.map(hit => [subjectKey(hit.subject), hit.updated_at]));
         const groups = [{ subjects, expanded: true as const }];
         const sample = await composeSurface(context, discussionSurfaceRequest(groups), deadline, groups);
         const display = await projectPositionDisplay(sample, sample.discussionGroups ?? [], signal, displayValues(sample, client, caller, transport));
         current(); sample.assertCurrent();
-        return display.display.rows.flatMap(row => {
+        const items = display.display.rows.flatMap(row => {
           const title = "values" in row.read ? row.read.values?.[row.declaration.fields.find(field => field.role === "title")?.key ?? ""] : undefined;
-          return row.read.state === "ok" && typeof title === "string" ? [{ ...row.subject, label: title, owner: display.display.owners[row.owner]?.name }] : [];
+          return row.read.state === "ok" && typeof title === "string" ? [{ ...row.subject, label: title, owner: display.display.owners[row.owner]?.name, updated_at: changed.get(subjectKey(row.subject)) ?? undefined }] : [];
         });
+        return { items, more: found.next_cursor !== null };
       } finally { deadline.dispose(); }
     });
 }

@@ -9,7 +9,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 type Page = Awaited<ReturnType<ChromeHarness["page"]>>;
-const homes = new WeakMap<Page, Awaited<ReturnType<typeof serveHomeRuntime>>>();
+const homes = new WeakMap<Page, Awaited<ReturnType<typeof serveHomeRuntime>>>(), browsers = new WeakMap<Page, ChromeHarness>();
 
 /** Opens a new project's discussion on the right as Lee. `named: false` stops where the name is asked for. */
 async function discussion(t: TestContext, goal?: string, { named = true } = {}) {
@@ -28,6 +28,7 @@ async function discussion(t: TestContext, goal?: string, { named = true } = {}) 
   assert.ok(browser);
   const page = await browser.page();
   homes.set(page, f);
+  browsers.set(page, browser);
   await page.command("Page.navigate", { url: f.origin + "/projects/" + project_id + "/" });
   await page.wait("globalThis.molisWorkDiscussion && document.querySelector('[data-side-tool=discussion]')");
   await page.evaluate("molisWorkDiscussion.dockRight()");
@@ -1183,9 +1184,9 @@ async function colleague(t: TestContext, page: Page) {
   t.after(() => db.close());
   const room = (await page.evaluate<string>("roomPath")).split("/").at(-1)!;
   db.prepare("INSERT INTO mw_members(id,display_name) VALUES('kim','Kim')").run();
-  const say = (bodies: string[], thread: string | null = null) => bodies.map(body => {
+  const say = (bodies: string[], thread: string | null = null, at = new Date()) => bodies.map(body => {
     const id = randomUUID();
-    db.prepare("INSERT INTO im_messages(id,room_id,thread_id,author_id,body,created_at) VALUES(?,?,?,'kim',?,?)").run(id, room, thread, body, new Date().toISOString());
+    db.prepare("INSERT INTO im_messages(id,room_id,thread_id,author_id,body,created_at) VALUES(?,?,?,'kim',?,?)").run(id, room, thread, body, at.toISOString());
     return id;
   });
   const sequence = (id: string) => (db.prepare("SELECT sequence FROM im_messages WHERE id=?").get(id) as { sequence: number }).sequence;
@@ -3149,4 +3150,133 @@ test("IM-01 before there is a name whatever is tried leads to where it is asked 
   assert.equal(await page.evaluate("document.querySelector('[data-discussion-dock-status]').textContent"), "");
   await press(page, "Enter");
   await page.wait(`document.querySelector('${side} > [data-message]')?.textContent.includes('good morning')`);
+});
+
+test("IM-05 what is settled in one window is settled in the other, which neither waits for it nor puts it in the place of the next one", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), other = await browsers.get(page)!.page();
+  await other.command("Page.navigate", { url: await page.evaluate<string>("location.href") });
+  await other.wait("globalThis.molisWorkDiscussion && document.readyState === 'complete'");
+  await other.evaluate("molisWorkDiscussion.dockRight()");
+  await other.wait("molisWorkDiscussion.memberCount() === 1");
+  await connect(other);
+  const unsure = "t.text('workbench.discussion.unconfirmed')";
+  await page.evaluate(loseAnswer());
+  await page.fill(railInput, "said once");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`${railNotice}.textContent.includes(${unsure})`);
+  await other.wait(`${railNotice}.textContent.includes('said once')`);
+  await page.evaluate("globalThis.answered = true");
+  await page.click(rail + noticeButton);
+  await page.wait(`!${railNotice}.textContent.includes(${unsure})`);
+  await other.wait(`${railNotice}.hidden`);
+
+  // The next one goes missing too. The other window has that one now, and letting go of it there lets go of it here.
+  await page.evaluate(loseAnswer());
+  await page.fill(railInput, "said after it");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`${railNotice}.textContent.includes(${unsure})`);
+  await other.wait(`${railNotice}.textContent.includes('said after it') && !${railNotice}.textContent.includes('said once')`);
+  await other.click(`${rail} [data-discussion-notices] button:last-child`);
+  await page.wait(`${railNotice}.hidden`);
+  await other.fill(railInput, "and from here");
+  await other.click("[data-discussion-dock-send]");
+  await other.wait(`document.querySelector('${side} > [data-message]:last-child')?.textContent.includes('and from here')`);
+  assert.deepEqual(await other.evaluate("readMessages()"), ["said once", "said after it", "and from here"]);
+});
+
+test("IM-06 IM-12 a message that did not go out after the person went to another topic is said there, and leads back to it, also after a restart", { timeout: 120_000 }, async t => {
+  const page = await discussion(t);
+  await page.viewport(1440, 900);
+  const [first, second] = await page.evaluate<string[]>("(async () => { const made = []; for (const title of ['Launch', 'Retest']) made.push((await imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title,body:title}})).thread.id); return made; })()") as [string, string];
+  await reload(page);
+  const open = async (id: string) => {
+    await page.click("[data-discussion-dock-topics-toggle]");
+    await page.click(`[data-discussion-dock-topics] [data-discussion-topic="${id}"]`);
+    await page.wait(`molisWorkDiscussion.target().threadId === '${id}' && document.querySelector('${side} > [data-message]')`);
+  };
+  const failLater = (error: string) => page.evaluate(`globalThis.gate = Promise.withResolvers(); globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path.endsWith('/messages') && options?.body) { await gate.promise; throw ${error}; }
+    return imRequest(path, options);
+  }, imRequest)`);
+  const line = (key: string) => `${railNotice}.textContent.includes(t.text('workbench.discussion.${key}', { topic: 'Launch' }))`;
+  await open(first);
+  await failLater("Object.assign(Error('not taken'), { status: 422, code: 'im.invalid' })");
+  await page.fill(railInput, "the date moved");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`document.querySelector('${railInput}').value === ''`);
+  await open(second);
+  assert.ok(await page.evaluate(`${railNotice}.hidden`), "nothing to say while it is on its way");
+  await page.evaluate("gate.resolve()");
+  await page.wait(line("elsewhere-not-sent"));
+  await page.click(rail + noticeButton);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${first}' && document.querySelector('${railInput}').value === 'the date moved'`);
+  assert.equal(await page.evaluate(line("elsewhere-not-sent")), false);
+
+  await failLater("Error('no answer')");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`document.querySelector('${railInput}').value === ''`);
+  await open(second);
+  await page.evaluate("gate.resolve()");
+  await page.wait(line("elsewhere-unconfirmed"));
+  await reload(page);
+  await page.wait(line("elsewhere-unconfirmed"));
+  await page.click(rail + noticeButton);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${first}' && ${railNotice}.textContent.includes('the date moved')`);
+});
+
+test("IM-01 a message says the day it was written unless that is today, and does so once the day is over", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), before = new Date(Date.now() - 3 * 24 * 3600_000), now = new Date();
+  const [old] = kim.say(["three days ago"], null, before), [today] = kim.say(["just now"], null, now);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  const shown = (id: string) => `document.querySelector('${side} > [data-message="${id}"] .mw-disc-msg-time')?.textContent`;
+  await page.wait(`${shown(today!)} === format.date('${now.toISOString()}', 'time')`);
+  assert.ok(await page.evaluate(`${shown(old!)} === format.date('${before.toISOString()}', 'datetime')`));
+  // The page stays open into the next day.
+  await page.evaluate("(() => { const Real = Date; globalThis.Date = class extends Real { constructor(...at) { super(...(at.length ? at : [Real.now() + 864e5])); } }; })()");
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`${shown(today!)} === format.date('${now.toISOString()}', 'datetime')`);
+});
+
+test("IM-09 things that go by one name are told apart in the picker, and it says when it does not list them all", { timeout: 150_000 }, async t => {
+  const page = await discussion(t, "Weekly review"), f = homes.get(page)!, project = await page.evaluate<string>("document.body.dataset.projectId");
+  for (let at = 0; at < 9; at += 1)
+    assert.equal((await f.request("/projects/" + project + "/api/plugins/" + builtinPluginUuid("goals") + "/goals", {
+      method: "POST", body: { title: "Weekly review", outcome: "Reviewed", idempotency_key: randomUUID() },
+    })).status, 201);
+  await page.viewport(1440, 900);
+  await page.click(`${rail} [data-im-add-object]`);
+  await page.fill("[data-discussion-object-query]", "Weekly review");
+  const choices = "[data-im-object-choices]";
+  await page.wait(`document.querySelectorAll('${choices} button').length === 8`, { timeoutMs: 20_000 });
+  assert.equal(await page.evaluate(`document.querySelector('${choices}').lastElementChild.textContent === t.text('workbench.discussion.object-search-more')`), true);
+  const from = await page.evaluate<string[]>(`[...document.querySelectorAll('${choices} button')].map(one => one.lastElementChild.textContent)`);
+  assert.ok(from.every(text => text.split(" · ").length === 2 && text.includes(String(new Date().getFullYear()))), from[0]);
+  await page.click(`${choices} button`);
+  await page.wait("document.querySelector('[data-im-draft-objects] .mw-disc-chip')?.firstElementChild.textContent === 'Weekly review'");
+});
+
+test("IM-10 a card that could not be read says that, not that something may have been done, and can be read again", { timeout: 150_000 }, async t => {
+  const page = await discussion(t, "Release scope");
+  await page.viewport(1440, 900);
+  await page.click(`${rail} [data-im-add-object]`);
+  await page.fill("[data-discussion-object-query]", "Release scope");
+  await page.wait("document.querySelector('[data-im-object-choices] button')", { timeoutMs: 20_000 });
+  await page.click("[data-im-object-choices] button");
+  await page.command("Network.enable");
+  await page.command("Network.setBlockedURLs", { urls: ["*/surfaces"] });
+  await page.click("[data-discussion-dock-send]");
+  const card = `${side} [data-im-object-part=message]`;
+  await page.wait(`document.querySelector('${card} [data-im-object-error]')`, { timeoutMs: 20_000 });
+  assert.equal(await page.evaluate(`document.querySelector('${card}').textContent.includes(t.text('common.request-client.we-can-t-tell-whether-finished-refresh-page'))`), false);
+  await page.command("Network.setBlockedURLs", { urls: [] });
+  await page.click(`${card} [data-im-object-error] button`);
+  await page.wait(`!document.querySelector('${card} [data-im-object-error]') && document.querySelector('${card}').textContent.includes('Release scope')`, { timeoutMs: 20_000 });
+});
+
+test("IM-02 someone who is asked whether to leave and stays still sees what comes in", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await live(page);
+  await page.evaluate("dispatchEvent(new Event('beforeunload', { cancelable: true }))");
+  await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'still here?'}}).then(() => {})");
+  await page.wait(`document.querySelector('${side} > [data-message]')?.textContent.includes('still here?')`);
 });

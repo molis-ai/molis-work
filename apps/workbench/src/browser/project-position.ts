@@ -313,7 +313,8 @@ function paintPositionError(
 // ---- discussion object-chip bridge (BLIND-25) --------------------------------------------------------------------------------------
 
 export interface DiscussionObjectBridge {
-  search(room: string, query: string, signal: AbortSignal): Promise<{ items: Array<ActionSubject & { label: string; owner?: string }> }>;
+  /** `more`: not everything that matches is among them. */
+  search(room: string, query: string, signal: AbortSignal): Promise<{ items: Array<ActionSubject & { label: string; owner?: string; updated_at?: string }>; more: boolean }>;
   update(room: string, stream: HTMLElement, shown: boolean): void;
   clear(): void;
 }
@@ -322,7 +323,7 @@ type DiscussionPart = "message" | "quote" | "share";
 type DiscussionPartEntry = [DiscussionPart, string, HTMLElement, PositionView, boolean, boolean, boolean];
 type DiscussionDefaults = [HTMLElement, PositionView, [string, DiscussionPart]?];
 type DiscussionState = [string, HTMLElement | null, AbortController | undefined, DiscussionDefaults | undefined];
-type DiscussionApi = <Result>(path: string, body: unknown, signal?: AbortSignal) => Promise<Result>;
+type DiscussionApi = <Result>(path: string, body: object, signal?: AbortSignal) => Promise<Result>;
 
 const discussionSurfacePath = (id: string) => "/im/api/rooms/" + encodeURIComponent(id) + "/surfaces";
 

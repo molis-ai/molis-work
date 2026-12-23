@@ -13,7 +13,7 @@ export type RawPdfExtraction = Omit<MaterialExtraction, "coverage"> & {
 };
 
 /** L5: the most of a PDF its reader is given at once. */
-const MAX_PDF_RANGE_BYTES = 25 * 1024 * 1024;
+const MAX_PDF_RANGE_BYTES = 64 * 1024 * 1024;
 /** Every PDF ends with where its table of contents is. A file that does not say so this near its end is damaged or cut short. */
 const PDF_ENDING_BYTES = 1024 * 1024;
 

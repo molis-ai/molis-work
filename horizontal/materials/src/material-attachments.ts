@@ -200,7 +200,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
   }
   const type = attachedTypeOf(name);
   // The upload has already passed the byte bound. Keep the whole text for the attachment's range reader.
-  const read = type === "text" || type === "data" || type === "html"
+  const read = type !== "image"
     ? await readWholeMaterial({ file_name: name, bytes }, signal)
     : await extractHomeMaterial({ file_name: name, blob: blobFromBytes(bytes) }, { ...(signal ? { signal } : {}), textFormat: "markdown" });
   return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
@@ -213,9 +213,11 @@ async function largeDocumentText(name: string, file: { path: string; size: numbe
     try { words = await officeWordArchive(file.path, file.size, signal); }
     catch (error) { throw officeRefusal(error); }
     if (words) return documentText(name, words, signal);
+    // An older format is no archive of parts: its reader needs the whole file, so it may be no larger than an archive's words.
+    if (file.size > OFFICE_ARCHIVE_LIMITS.maxExpandedBytes) throw attachmentErrors.too_large("Older Office format exceeds the reader's buffer", { key: "workbench.material.error.split" });
   } else attachedTypeOf(name);
   const read = await readMaterialFile({ file_name: name, ...file }, CONVERSATION_ATTACHMENT_LIMITS.inline_bytes, signal ? { signal } : {});
-  return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length && read.extractor === "pdfjs-text" ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues } };
+  return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length && read.extractor === "pdfjs-text" ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
 }
 
 async function stillMatches(target: string, file: Offered, signal?: AbortSignal): Promise<boolean> {

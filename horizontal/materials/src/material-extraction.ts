@@ -451,7 +451,7 @@ export async function readMaterialFile(source: { file_name: string; path: string
   const format = materialFormatOf(source.file_name), type = format?.extractor;
   const limits: MaterialLimits = { ...WHOLE, maxCharacters: textBytes, maxTextBytes: textBytes };
   if (format?.office) return extractOffice({ path: source.path }, format.office, options, limits);
-  if (type === "pdf") return runPdfWorker({ path: source.path, size: source.size }, defaults, undefined, options, activeLocale() ?? undefined);
+  if (type === "pdf") return runPdfWorker({ path: source.path, size: source.size }, limits, undefined, options, activeLocale() ?? undefined);
   if (type === "image") {
     if (source.size > MATERIAL_FILE_MAX_BYTES) throw fileSizeRefused();
     const bytes = await readFile(source.path, options);

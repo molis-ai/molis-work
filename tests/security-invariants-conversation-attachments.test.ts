@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { largePdf, pdf } from "./fixtures/material-pdf.js";
 import { pptx, withPicture, wordDocument } from "./fixtures/office-files.js";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, truncate, writeFile } from "node:fs/promises";
@@ -249,6 +250,17 @@ test("a large Office file is read for its words, whatever its pictures weigh; a 
   await assert.rejects(keep("broken.pdf", damaged), { code: "material.extraction_failed" });
   await assert.rejects(keep("lost.pdf", Buffer.concat([damaged, Buffer.from("\nstartxref\n12\n%%EOF")])), { code: "material.extraction_failed" });
   assert.ok(performance.now() - started < 30_000);
+}));
+
+test("a PDF brought into a conversation is read to its last page, whatever its size", async () => inHome(async home => {
+  const texts = Array.from({ length: 230 }, (_, index) => `page number ${index + 1}`);
+  for (const [name, bytes] of [["small.pdf", pdf(texts)], ["large.pdf", largePdf(texts, 26 * 1024 * 1024)]] as const) {
+    const at = await receivingAttachment(home);
+    await writeFile(at, bytes);
+    const { attachment } = await keepReceivedFile(home, coding, { file_name: name, path: at });
+    assert.deepEqual([attachment.text?.pages, attachment.text?.truncated, attachment.text?.coverage], [230, false, "sufficient"], name);
+    assert.match((await readConversationAttachment(home, coding, attachment.ref, { as: "text" })).text!, /page number 230/u);
+  }
 }));
 
 test("S-conversation-attachments Word parsing survives elapsed time and caller cancellation prevents publication", async t => inHome(async home => {

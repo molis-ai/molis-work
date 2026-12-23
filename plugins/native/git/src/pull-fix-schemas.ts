@@ -11,11 +11,12 @@ export const pullFixStopInput = objectSchema({ id });
 
 /**
  * One piece of work the person had another plugin do. `gone`: its conversation is not there any more. `mixed`: files it wrote that already held the
- * person's own changes when it began, so what it did cannot be told from theirs. `left`: files it wrote whose changes are not in a commit yet; with
- * none left, `commit` is one that holds them, whoever made it.
+ * person's own changes when it began, so what it did cannot be told from theirs. `beside`: files that changed meanwhile and nobody is known to have
+ * written, as a command it ran may have. `left`: files it wrote whose changes are not in a commit yet; with none left, `commit` is one that holds
+ * them, whoever made it.
  */
 const fix = objectSchema({ id, kind, target: id, head_sha: text, executor: text, state: { enum: ["running", "waiting", "succeeded", "failed", "gone"] },
-  doing: nullableSchema(objectSchema({ kind: { enum: ["read", "change", "command", "other"] }, file: nullableSchema(text) })), files: arraySchema(text), mixed: arraySchema(text), left: arraySchema(text), commit: nullableSchema(objectSchema({ id: text, pushed: flag })),
+  doing: nullableSchema(objectSchema({ kind: { enum: ["read", "change", "command", "other"] }, file: nullableSchema(text) })), files: arraySchema(text), mixed: arraySchema(text), beside: arraySchema(text), left: arraySchema(text), commit: nullableSchema(objectSchema({ id: text, pushed: flag })),
   session: nullableSchema(objectSchema({ kind: text, id: text })) });
 /** Who would do it, or `null` when no plugin here can; and the folder as it is, for `fixBlock`. `remote`: where a push for the pull request goes. */
 const taker = nullableSchema(objectSchema({ title: text, problem: nullableSchema(text), here: flag }));

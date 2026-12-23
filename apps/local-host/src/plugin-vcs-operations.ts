@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -119,7 +119,8 @@ async function reviewedCommitIndex(core: VcsRuntimeCore, call: VcsCall, place: V
   const document = call.review?.document;
   if (document?.shape !== "file-changes") throw vcsErrors.outside_review("A commit from a scratch index requires a review of its files", { key: "workbench.agent-review.error.approval-required" });
   for (const name of UNDER_WAY) {
-    if (await lstat(path.join(place.gitdir, name)).then(() => true, error => { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; })) {
+    // Asked of Git, since a repository need not keep its references as files.
+    if ((await probeGit(core, call, place, ["rev-parse", "-q", "--verify", name])).exit_code === 0) {
       throw vcsErrors.outside_review("A merge, pick or revert is under way", { key: "workbench.plugin-vcs.error.commit-under-way" });
     }
   }

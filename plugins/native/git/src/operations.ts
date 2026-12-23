@@ -663,6 +663,9 @@ async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { 
   if (summary.merging) throw gitRefusal("Another merge is in progress", { key: "git.error.merge-in-progress" });
   const route = await pushRoute(env, name, false), { branch } = route;
   if (route.sameTarget && summary.behind) throw gitRefusal("The branch is behind its remote", { key: "git.error.commit-files.behind", args: { branch } });
+  for (const name of ["CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
+    if (await optionalGit(context.vcs, dir, ["rev-parse", "-q", "--verify", "--end-of-options", name], 1) !== null) throw gitRefusal("A pick or revert is under way", { key: "git.error.commit-files.under-way" });
+  }
   const files = await filesToCommit(context, workspaceId, op.paths), action_text = gitText("git.host.sum-commit-push", { count: files.length, branch, name });
   const check = async (client: PluginVcsClient = context.vcs) => {
     await route.check(client);
@@ -685,20 +688,32 @@ async function prepareCommitPush(env: OperationEnv, op: Extract<GitOperation, { 
         await runGit(writer, dir, ["commit", "--cleanup=verbatim", "-F", "-"], { stdin: message, scratch_index: only });
         return (await runGit(writer, dir, ["log", "-1", "--format=%H %P"])).trim().split(" ");
       }, "git.error.uncertain-commit").catch((error: unknown) => {
-        // Most often a hook of the repository's own, which says what it wants on its last lines.
-        const why = runFailure(error)?.stderr.trim().split("\n").slice(-6).join("\n");
+        // Most often a hook of the repository's own, which says what it wants on its last lines; for the person alone (`readOperations`).
+        const why = lastWords(runFailure(error)?.stderr ?? "");
         throw why ? gitRefusal("The repository refused the commit", { key: "git.error.commit-files.refused", args: { why } }, gitErrors.run_failed) : error;
       });
       const [id, ...parents] = commit, short = id!.slice(0, 8);
       // Someone else committed in the same moment: this commit took their files back, and it stays here for the person to look at.
       if (parents.join() !== (summary.head_commit ?? "")) throw uncertainGitResult("Another commit was made during this one", { key: "git.error.commit-files.crossed", args: { commit: short } }, null);
       const followed = await followCommit(writer, workspaceId, files.map(file => file.path)).then(() => true, () => false);
+      // The index was held to the card before the repository's hooks ran; one that added more made another commit than the person approved.
+      const shown = new Set(files.map(file => file.path)), more = (await changedBetween(writer, workspaceId, summary.head_commit, id!)).filter(path => !shown.has(path));
+      if (more.length) throw uncertainGitResult("A hook committed files the review did not show", { key: "git.error.commit-files.more", args: { commit: short, files: listArg(more.slice(0, NAMED_FILES)), count: more.length } }, null);
       try { await route.push(writer, id!); }
       catch (error) { throw uncertainGitResult("Committed, and the push is unconfirmed", { key: "git.error.commit-files.not-pushed", args: { commit: short, name } }, error); }
       return gitText(followed ? "git.host.done-commit-push" : "git.host.done-commit-push-staged", { commit: short, name, branch });
     },
   };
 }
+
+/** The files that are not the same in two commits; everything in `to` when there was none before it. */
+async function changedBetween(vcs: PluginVcsClient, workspaceId: string, from: string | null, to: string): Promise<string[]> {
+  const base = from ?? (to.length === 64 ? "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321" : "4b825dc642cb6eb9a060e54bf8d69288fbee4904");
+  // `:modes oids status`, then the path: without renames there is one path to each.
+  return (await runGit(vcs, folder(workspaceId), ["diff", "--raw", "--no-abbrev", "-z", "--no-renames", "--end-of-options", base, to])).split("\0").filter((_, index) => index % 2 === 1);
+}
+/** What a program said last, as much of it as is read at a glance. */
+const lastWords = (output: string): string => { const said = output.trim().split("\n").slice(-6).join("\n"); return said.length > 600 ? `…${said.slice(-600)}` : said; };
 
 /** The reviewed texts, or their absence, written over what a scratch index holds. */
 async function putFiles(writer: PluginVcsWriteClient, workspaceId: string, index: PluginVcsScratchIndex, files: readonly GitIndexFile[]): Promise<void> {

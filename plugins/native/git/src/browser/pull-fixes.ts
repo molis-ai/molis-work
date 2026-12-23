@@ -90,7 +90,7 @@ function inPlace(on: FixingPage, fix: PullFix, inFile: boolean): NonNullable<Git
       if (!mine()) return;
       state.fixTrouble = !done && words ? { place: fixPlace(fix), said: words } : null;
       // Not known: the card stays, with the platform's way to settle it.
-      if (outcome === "unknown") { on.draw(true); return; }
+      if (outcome === "unknown") { on.draw(true); void readFixes(on); return; }
       away();
       // Until what was pushed is read back, the place says that it went out.
       const sent = done ? { place, stage: "sent" as const, inFile } : null;

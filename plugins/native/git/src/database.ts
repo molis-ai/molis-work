@@ -16,7 +16,7 @@ const SCHEMA = `
   CREATE TABLE git_pull_handled (comment_id TEXT PRIMARY KEY);
   CREATE TABLE git_pull_fixes (
     fix_id TEXT PRIMARY KEY, request_id TEXT NOT NULL, repository TEXT NOT NULL, number INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('check', 'thread', 'comment')), target TEXT NOT NULL,
-    head_sha TEXT NOT NULL, executor TEXT NOT NULL, before TEXT NOT NULL, started_at TEXT NOT NULL
+    head_sha TEXT NOT NULL, executor TEXT NOT NULL, began TEXT NOT NULL, earlier TEXT NOT NULL, started_at TEXT NOT NULL
   );
   CREATE INDEX git_pull_fixes_pull ON git_pull_fixes (repository, number);
 `;

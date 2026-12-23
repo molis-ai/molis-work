@@ -3,6 +3,7 @@ import { keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts } from "./drafts.js";
+import { conclusionKind } from "./notes.js";
 import type { Sender } from "./outgoing.js";
 import {
   conversationKey,
@@ -87,6 +88,7 @@ function preview(message: ImMessage): HTMLElement {
       "mw-disc-msg-time",
       (message.author?.display_name || "") + " · " + formatTime(message.created_at),
     ),
+    ...conclusionKind(message),
     el("p", "", wordsOf(message)),
   );
   return box;

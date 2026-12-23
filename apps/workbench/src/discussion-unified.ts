@@ -270,9 +270,10 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 /* What is said beside the messages stays: what is not settled, and why they could not be read with the way to try again. */
 [data-recording]>.mw-disc-dock-composer>:not([data-discussion-notices],.mw-disc-dock-foot),[data-recording] .mw-disc-dock-foot>:not([data-discussion-dock-status]),[data-recording] .mw-disc-dock-foot:has(>[data-discussion-dock-status]:empty){display:none}
 [data-recording]>.mw-disc-dock-composer:has(>[data-discussion-notices][hidden]):has([data-discussion-dock-status]:empty){display:none}
-/* The bottom's box is away: the panel comes down over where it was and the messages get that room. The bar keeps its height. */
+/* The bottom's box is away: the panel comes down over where it was and the messages get that room. The bar keeps its height. Only while
+   the discussion is what the bottom shows: turned to the assistant, that room is the assistant's own box. */
 [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-recording]){min-height:56px}
-body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-recording]){--assistant-foot:0px;max-height:min(62dvh + 104px,664px,var(--assistant-room-y))}
+body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-recording]:not([hidden])){--assistant-foot:0px;max-height:min(62dvh + 104px,664px,var(--assistant-room-y))}
 [data-recording] .mw-disc-msg:has(.mw-disc-tick :checked){background:var(--accent-soft)}
 [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-recording])>:is([data-assistant-composer],[data-discussion-carried]){display:none}
 .mw-disc-conclusion-kind{margin:0;font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink)}

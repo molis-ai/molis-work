@@ -209,7 +209,7 @@ export function createExecutor(ports: ExecutionPorts) {
   const write = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: AiStep): Promise<Moved> => {
     const model = ports.textModel();
     if (!model.available || !ports.complete) throw workflowsErrors.unavailable("No text model for a workflow step", { key: "workflows.ready.no-model" });
-    // A role lends its way of working. Its words are the person's own, so they go with the request, not with the material.
+    // A role lends its way of working. The person chose it, whoever wrote its words, so they go with the request, not with the material.
     const role = step.role && step.role.ref.kind !== "assistant" ? { name: step.role.title, way_of_working: (await reach.invoke(characterRoleActions.content, { role: step.role.ref }) as { instructions: string }).instructions } : undefined;
     const prompt: PromptCall = { prompt_id: "workflows.write", data: JSON.stringify({ instructions: step.instructions, ...(role ? { role } : {}) }), materials: materialsOf(run, step.uses, ports.titleOf) };
     const answer = await ports.complete(prompt, { output: writingOutput(step), ...(control.signal ? { signal: control.signal } : {}), beforeDispatch: () => control.beforeEffect?.() });

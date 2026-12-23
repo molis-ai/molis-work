@@ -160,7 +160,7 @@ test("W5-01-CODING-28 Characters are read through characters.roles.list as a plu
   const s = await codingSdkRuntime(t, { ownRoles: true }), seen: Array<{ capability_id: string; caller: ActionCallContext }> = [];
   const original = (character_id: string, title: string, state: "active" | "disabled") => ({ ref: { kind: "personal" as const, character_id }, title, state,
     origin: null, use: { projects: 0, changed: 0 }, host_tools: null, availability: state === "active" ? { available: true as const } : { available: false as const, reason: "disabled" as const } });
-  const catalog: CharacterRoleCatalog = { in_project: false, originals: [original("c-ok", "可用角色", "active"), original("c-off", "已停用角色", "disabled")], members: [],
+  const catalog: CharacterRoleCatalog = { in_project: false, originals: [original("c-ok", "可用角色", "active"), original("c-off", "已停用角色", "disabled")], members: [], plugin_roles: [],
     defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
   s.service.registerProvider({ provider: { provider_id: "characters-fixture", title: "角色", kind: "system" }, definitions: [characterRoleActions.list, characterRoleActions.resolve],
     handlers: [
@@ -229,7 +229,7 @@ async function consumers() {
   const switchOff = (name: string, permission: string) => setServiceSwitch(permissions, testPluginUuid(`com.example.${name}`), DEMO_PROJECT_ID, permission, false);
   return { runtime, reached, start, client, deny, switchOff, close: () => { store.close(); rmSync(home, { recursive: true, force: true }); } };
 }
-const EMPTY_CATALOG: CharacterRoleCatalog = { in_project: false, originals: [], members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
+const EMPTY_CATALOG: CharacterRoleCatalog = { in_project: false, originals: [], members: [], plugin_roles: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
 const RESOLVED = { effective: EMPTY_CATALOG.effective, selection: { kind: "assistant" as const } };
 
 test("113 P 0a PW-6 PW-4 S-15 W5-01-CODING-29 in one space a plugin reads characters.roles.list and resolve with nothing listed, until the person denies it; the person's characters.execution and every version's full text stay out of a plugin's reach", { timeout: 60_000 }, async () => {

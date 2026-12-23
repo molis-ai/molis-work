@@ -5,6 +5,7 @@ import type {
   CharacterRoleContent,
   CharacterRoleSection,
 } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterIdOf, stableRefOf } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 
@@ -17,6 +18,16 @@ export function taskRoles(projectId: string, workId: string | undefined, signal:
   return pageRequest()<{ catalog: CharacterRoleCatalog | null; role_tools: readonly string[] }>(route, {
     signal, fallback: globalThis.t.text("workbench.characters.request-failed"),
   });
+}
+
+/**
+ * What a task can choose from: this project's members (the person's originals in personal work), then the roles its plugins bring.
+ * A plugin's role carries its plugin's name, which tells it apart from a copy of the same name.
+ */
+export function roleRows(catalog: CharacterRoleCatalog, layer: "project" | "personal") {
+  const own = layer === "project" ? catalog.members.map(entry => ({ ...entry, ref: entry.role.current })) : catalog.originals;
+  return [...own, ...catalog.plugin_roles].map(entry => ({ ref: stableRefOf(entry.ref), character_id: characterIdOf(entry.ref), title: entry.title,
+    plugin_title: "plugin_title" in entry ? entry.plugin_title : "", availability: entry.availability, host_tools: entry.host_tools }));
 }
 
 export type Method = "GET" | "POST" | "PUT";

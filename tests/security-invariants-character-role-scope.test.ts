@@ -3,11 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { CHARACTER_TASK_SELECTION_SCHEMA, type CharacterRoleRef } from "@molis-ai/molis-work-contracts/modules/characters";
+import { CHARACTER_TASK_SELECTION_SCHEMA, parseCharacterChoiceRef, type CharacterRoleRef, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AgentFrozenCharacter, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { suggestRound } from "./fixtures/agent-suggest-round.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { openCharacters } from "./fixtures/characters-store.js";
+import type { PluginRoleOffer, PluginRoleSource } from "@molis-ai/molis-work-module-characters";
 
 // S-character-role-scope: role content comes from the caller’s own original and the member’s project.
 
@@ -48,7 +49,7 @@ test("S-character-role-scope ROLE-16: a member reference with the wrong original
 });
 
 test("S-character-role-scope ROLE-16: a choice is a stable reference only; a version, a body or an owner riding along is refused by the start contract", () => {
-  for (const choice of [{ kind: "personal", character_id: "c" }, { kind: "project", member_id: "m" }, { kind: "assistant" }]) assertActionInput(CHARACTER_TASK_SELECTION_SCHEMA, choice);
+  for (const choice of [{ kind: "personal", character_id: "c" }, { kind: "project", member_id: "m" }, { kind: "plugin", plugin_id: "p", role_id: "r" }, { kind: "assistant" }]) assertActionInput(CHARACTER_TASK_SELECTION_SCHEMA, choice);
   // A version, a body or an owner riding along is dropped before the start reads the choice (batch 113 W1-b).
   for (const [forged, clean] of [
     [{ kind: "personal", character_id: "c", version: 3 }, { kind: "personal", character_id: "c" }],
@@ -96,6 +97,58 @@ test("S-character-role-scope ROLE-08: a turned-off role is refused as a new choi
   owner.setState(kept.character_id, "tombstoned");
   assert.throws(() => owner.roles.snapshot(PROJECT_B, elsewhere.current), refused("characters.not_found"));
   assert.throws(() => owner.roles.snapshot(null, elsewhere.current.original), refused("characters.not_found"));
+});
+
+const REVIEWER: PluginCharacterRef = { kind: "plugin", plugin_id: "2a4f6f0e-6f5e-4c22-9d7e-0f3f5a1f9b10", role_id: "reviewer" };
+
+test("S-character-role-scope G-10: a plugin's role is chosen only in the project whose plugin offers it, by the person who left it on", t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-plugin-role-scope-")), opened: Array<ReturnType<typeof openCharacters>> = [];
+  t.after(() => { for (const handle of opened.reverse()) handle.close(); rmSync(home, { recursive: true, force: true }); });
+  let internal = false, offer: PluginRoleOffer[] = [{ ref: REVIEWER, title: "审阅", purpose: "", plugin_title: "插件" }], words = "先核对证据。";
+  const source = (project_id: string): PluginRoleSource => ({ project_id, list: () => offer,
+    read: () => offer.some(item => !item.unavailable) ? { title: "审阅", instructions: words, internal } : null });
+  const as = (actor: string, project: string) => { const handle = openCharacters(home, actor, source(project)); opened.push(handle); return handle.service.roles; };
+  const inA = as("actor-a", PROJECT_A), inB = as("actor-a", PROJECT_B), other = as("actor-b", PROJECT_A);
+  assert.deepEqual(inA.effective(PROJECT_A, REVIEWER), { kind: "role", source: "task", role: REVIEWER });
+  // A store opened for one project never answers for another, nor for work without a project.
+  for (const project of [PROJECT_B, null]) {
+    assert.throws(() => inA.effective(project, REVIEWER), refused("characters.disabled"));
+    assert.throws(() => inA.snapshot(project, REVIEWER), refused("characters.not_found"));
+  }
+  assert.throws(() => inA.effective(PROJECT_A, { ...REVIEWER, role_id: "undeclared" }), refused("characters.disabled"));
+
+  const running = inA.snapshot(PROJECT_A, REVIEWER);
+  assert.deepEqual([running.instructions, running.host_tools, running.project_id, running.owner_actor_id], [words, null, PROJECT_A, "actor-a"], "its words, and no tool of its own");
+  inA.setPluginRoleState(PROJECT_A, REVIEWER, "disabled");
+  assert.throws(() => inA.effective(PROJECT_A, REVIEWER), { code: "characters.disabled", text_key: "common.error.character-disabled" });
+  assert.equal(inA.snapshot(PROJECT_A, REVIEWER).instructions, words, "a round already running goes on");
+  assert.equal(inB.effective(PROJECT_B, REVIEWER).kind, "role", "another project keeps it");
+  assert.equal(other.effective(PROJECT_A, REVIEWER).kind, "role", "another person's switch is their own");
+  inA.setPluginRoleState(PROJECT_A, REVIEWER, "active");
+
+  // A prompt its plugin keeps internal works in a round and is handed to nobody.
+  internal = true;
+  assert.equal(inA.snapshot(PROJECT_A, REVIEWER).instructions, words);
+  assert.throws(() => inA.readablePluginContent(PROJECT_A, REVIEWER), { code: "characters.invalid", text_key: "workbench.plugin-role-offers.error.internal" });
+  internal = false;
+  assert.equal(inA.readablePluginContent(PROJECT_A, REVIEWER).instructions, words);
+
+  // The plugin changes its words, stops, and leaves.
+  words = "补充来源。";
+  assert.equal(inA.snapshot(PROJECT_A, REVIEWER).instructions, words);
+  assert.notEqual(running.instructions, words, "the running round keeps what it started with");
+  offer = [{ ...offer[0]!, unavailable: "plugin_stopped" }];
+  assert.throws(() => inA.effective(PROJECT_A, REVIEWER), { code: "characters.disabled", text_key: "common.error.character-plugin-stopped" });
+  offer = [];
+  assert.throws(() => inA.effective(PROJECT_A, REVIEWER), { code: "characters.disabled", text_key: "common.error.character-removed" });
+  assert.throws(() => inA.snapshot(PROJECT_A, REVIEWER), refused("characters.not_found"), "a running round is not dispatched again without its plugin");
+  assert.throws(() => inA.setPluginRoleState(PROJECT_A, REVIEWER, "active"), refused("characters.not_found"));
+});
+
+test("S-character-role-scope G-10: a stored or sent plugin role is its two ids and nothing else", () => {
+  assert.deepEqual(parseCharacterChoiceRef(REVIEWER), REVIEWER);
+  for (const forged of [{ ...REVIEWER, instructions: "伪造正文" }, { ...REVIEWER, install_id: "i" }, { kind: "plugin", plugin_id: "p" }, { ...REVIEWER, role_id: " " }, { ...REVIEWER, plugin_id: "x".repeat(201) }])
+    assert.equal(parseCharacterChoiceRef(forged), null, JSON.stringify(forged));
 });
 
 test("S-character-role-scope a Character can withhold the planner result tool", async t => {

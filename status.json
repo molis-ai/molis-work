@@ -1,6 +1,6 @@
 {
-  "revision": "ccbbb5a88fee5f413aca05a43dd2b8a58a7f295a",
-  "generatedAt": "2026-12-23T16:34:07Z",
+  "revision": "08a8b3e7609262aaa572533a13854c1614ee4fdd",
+  "generatedAt": "2026-12-23T16:40:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -28,7 +28,7 @@
     "ready": [
       "114-1",
       "115-9",
-      "116-2",
+      "116-3",
       "118-4",
       "119-4",
       "120-3",
@@ -6659,21 +6659,41 @@
       "batch": "116",
       "title": "拆清记忆内部职责，维持既有行为",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "已合入",
+      "progressText": "已合入",
+      "condition": "",
+      "group": "merged",
       "prs": [
         "3772",
         "3787",
         "3789",
         "3797",
-        "3817"
+        "3817",
+        "3827"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "第一个 PR（记事）完成：四张表并成 memory_log，记事表不存记忆原文，合并重复改成停用。剩余：第二个 PR 待办（建议、配对、标记、遗忘文件并入 memory_tasks），第三个 PR 收尾（最近使用改成每件工作一行、放开 100 条上限、清死代码、重测 BL-1072）。；第二步的存储部分完成：建议、配对、标记和遗忘文件并入 memory_tasks，没删完的下次启动接着做，拒绝过的建议不再自己回来，整理不再被卡死。剩余：2b 拆 MemoryOperations 和旧 Home 试跑，第三步收尾。；第二步做完：一次操作只留一行、做完并进记事，中断后补上缺的记事行，旧 Home 的处理办法在隔离环境试通。剩余：第三步收尾（最近使用改成每件工作一行、放开 100 条上限、清死代码、重测 BL-1072）。；三步都已合入：记忆的本地存储收成记事和待办两张表，没做完的忘掉启动后自己接着做；拒绝过的建议不再出现；个人记忆再多也不挤掉项目里的；密钥拦截复核通过；BL-1072 如实记录，等 116-4 再测。合入后的整体审查发现还没做完：取消过的批量停用和清空会被自动做完（违反 C-09）；MR-08（旧 Home 第一次整理不停用任何一条）没做到；助理设置页的记忆条数仍是 0；中断后补记的作者和撤销不完整。；整体审查后的第一批修复：取消后不再自动做完，项目或会话不在了也能删完，中断后的补记写全，整理不再被关掉的项目卡住。剩余：第二批（没有使用记录时从开始记录那天算、合并后算上另一条的使用、助理设置页的条数、文档对齐）。",
+      "note": "三步和整体审查后的两批修复都已合入（搬家和抹除中断后会暂时留两条，本人再点一次收掉，116-3 一起改）：记忆的本地存储收成记事和待办两张表；忘掉的决定中断后自己做完，取消后不再多做一步；拒绝过的建议不再出现；个人记忆再多也不挤掉项目里的；在用的和旧 Home 里的记忆不会被误停用。BL-1072 在上限内但没量到请模型挑选那一步，等 116-4 再测；自用 Home 等 116-3。",
+      "waiting": [],
+      "partial": [],
+      "externalPrereqs": []
+    },
+    "116-3": {
+      "code": "116-3",
+      "anchor": "batch-116-item-3",
+      "batch": "116",
+      "title": "当场修改 AI 记下的约定，提高准确性",
+      "kind": "实现",
+      "status": "待认领",
+      "progressText": "待认领",
+      "condition": "可开始",
+      "group": "ready",
+      "prs": [],
+      "openPrs": [],
+      "parts": [],
+      "who": "",
+      "note": "",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8084,15 +8104,15 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "116-3": {
-      "code": "116-3",
-      "anchor": "batch-116-item-3",
+    "116-4": {
+      "code": "116-4",
+      "anchor": "batch-116-item-4",
       "batch": "116",
-      "title": "当场修改 AI 记下的约定，提高准确性",
+      "title": "空闲整理、按需查原话与反馈",
       "kind": "实现",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-2",
+      "condition": "等 116-3",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8100,7 +8120,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "116-2"
+        "116-3"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8252,15 +8272,15 @@
       "partial": [],
       "externalPrereqs": []
     },
-    "116-4": {
-      "code": "116-4",
-      "anchor": "batch-116-item-4",
+    "116-5": {
+      "code": "116-5",
+      "anchor": "batch-116-item-5",
       "batch": "116",
-      "title": "空闲整理、按需查原话与反馈",
-      "kind": "实现",
+      "title": "记忆质量、成本与恢复验收",
+      "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-3",
+      "condition": "等 116-4",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -8268,7 +8288,7 @@
       "who": "",
       "note": "",
       "waiting": [
-        "116-3"
+        "116-4"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8399,27 +8419,6 @@
       "note": "",
       "waiting": [
         "115-4"
-      ],
-      "partial": [],
-      "externalPrereqs": []
-    },
-    "116-5": {
-      "code": "116-5",
-      "anchor": "batch-116-item-5",
-      "batch": "116",
-      "title": "记忆质量、成本与恢复验收",
-      "kind": "验收运维",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "等 116-4",
-      "group": "proactive",
-      "prs": [],
-      "openPrs": [],
-      "parts": [],
-      "who": "",
-      "note": "",
-      "waiting": [
-        "116-4"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -8957,7 +8956,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ccbbb5a88fee5f413aca05a43dd2b8a58a7f295a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/08a8b3e7609262aaa572533a13854c1614ee4fdd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9241,7 +9240,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-2、116-3 等 13 项",
+      "condition": "等 116-3、116-4 等 12 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9249,7 +9248,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "116-2",
         "116-3",
         "116-4",
         "116-5",
@@ -9414,7 +9412,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 67 项",
+      "condition": "等 57、73-B 等 66 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9448,7 +9446,6 @@
         "115-13",
         "115-14",
         "115-15",
-        "116-2",
         "116-3",
         "116-4",
         "116-5",
@@ -10085,10 +10082,6 @@
     {
       "number": 3826,
       "title": "124-8 · ① 分路：判断的每种结果接自己的步骤"
-    },
-    {
-      "number": 3827,
-      "title": "116-2 补修（二）：在用的记忆不再被误停用，助理页显示真实条数"
     },
     {
       "number": 3829,

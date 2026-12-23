@@ -2970,11 +2970,17 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await page.wait(line);
   const mouse = (type: string, at: { x: number; y: number }) => page.command("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
   const middle = (node: string) => page.evaluate<{ x: number; y: number }>(`(() => { const box = ${node}.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
-  /** Selects "Doors open" where it is shown, presses on it and carries it over `to`. */
+  /** Selects "Doors open" where it is shown, presses on it and carries it over `to`. A preview drawn again meanwhile has lost what was selected in it. */
   const carry = async (to: string) => {
-    const start = await page.evaluate<{ x: number; y: number }>(`(() => { const words = document.createTreeWalker(${line}, NodeFilter.SHOW_TEXT).nextNode(), chosen = getSelection(); chosen.removeAllRanges(); chosen.setBaseAndExtent(words, 0, words, 10);
-      const box = chosen.getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()`);
-    await page.wait("document.querySelector('.mw-ctx:not([hidden]) button[data-key]')");
+    await page.wait(`(() => {
+      const shown = ${line}, chosen = getSelection();
+      if (!shown) return false;
+      if (!chosen.isCollapsed && shown.contains(chosen.anchorNode)) return Boolean(document.querySelector('.mw-ctx:not([hidden]) button[data-key]'));
+      const words = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT).nextNode();
+      chosen.removeAllRanges(); chosen.setBaseAndExtent(words, 0, words, 10);
+      return false;
+    })()`);
+    const start = await page.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()");
     await mouse("mousePressed", start);
     const end = await middle(to);
     for (let step = 1; step <= 10; step++) await mouse("mouseMoved", { x: start.x + (end.x - start.x) * step / 10, y: start.y + (end.y - start.y) * step / 10 });
@@ -3023,6 +3029,8 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await page.wait("document.querySelector('[data-side-body^=\"plugin:system.shelf/\"] iframe[data-side-frame]')?.checkVisibility()");
 
   // Quoted, looked for and picked up again after a reload: the words are there, and nothing of a source that is gone.
+  await page.evaluate("document.querySelector('[data-side-tools] [data-side-plugin^=\\"system.shelf\\"]').click()");
+  await page.wait("!document.querySelector('[data-side-body^=\\"plugin:system.shelf/\\"] iframe[data-side-frame]')?.checkVisibility()");
   await page.evaluate("molisWorkDiscussion.dockRight()");
   await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
   await page.wait(line);

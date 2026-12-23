@@ -38,7 +38,7 @@ for (const how of ["remove", "erase", "move", "undo", "batch", "clear"] as const
     batch: () => stopped.changeBatch(person("decided"), { scope: "project", action: "remove", items: [target] }),
     clear: () => stopped.clearScope(person("decided"), "project"),
   }[how];
-  await assert.rejects(request());
+  await assert.rejects(request(), { code: "memory.unavailable" });
   assert.equal(f.ledger().forgetting.read().decisions.length, 1, "decided");
   assert.ok((await f.left()).includes(TEXT), "and nothing taken away yet");
 
@@ -72,9 +72,9 @@ test("clearing a session cut short after the decision is finished at the next st
 test("a clear the person confirmed but nothing accepted is left for them; a started pause is finished", async t => {
   const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, items = [{ memory_id: memory.memory_id, expected_version: memory.version }];
   const accept = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("disk full"); });
-  await assert.rejects(f.service().clearScope(person("clear"), "project"));
+  await assert.rejects(f.service().clearScope(person("clear"), "project"), { code: "memory.unavailable" });
   accept.mock.restore();
-  await assert.rejects(f.stopping(() => cutShort).changeBatch(person("pause"), { scope: "project", action: "disable", items }));
+  await assert.rejects(f.stopping(() => cutShort).changeBatch(person("pause"), { scope: "project", action: "disable", items }), /stopped/);
   const service = await f.reopen();
   assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 1, waiting: 0, failures: [] });
   assert.deepEqual((await service.list(person(), { scope: "project" })).items.map(item => [item.text, item.state]), [[TEXT, "disabled"]]);
@@ -83,7 +83,7 @@ test("a clear the person confirmed but nothing accepted is left for them; a star
 
 test("what still cannot be finished says why and waits for the next upkeep, which finishes it before it tidies", async t => {
   const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!;
-  await assert.rejects(f.stopping(() => cutShort).change(person("decided"), { action: "remove", memory_id: memory.memory_id, expected_version: memory.version }));
+  await assert.rejects(f.stopping(() => cutShort).change(person("decided"), { action: "remove", memory_id: memory.memory_id, expected_version: memory.version }), { code: "memory.unavailable" });
   const { failures, ...counts } = await f.stopping(() => cutShort).resumeUnfinished(person(), ["project-a"]);
   assert.deepEqual([counts, failures.length], [{ finished: 0, waiting: 1 }, 1]);
   assert.deepEqual((await f.waiting()).map(item => [item.operation_id, item.cleanup]), [["decided", "pending"]]);
@@ -94,7 +94,7 @@ test("what still cannot be finished says why and waits for the next upkeep, whic
 
 test("a Host finishes an interrupted deletion as soon as its memory store is there", { timeout: 60_000 }, async t => {
   const f = await fixture(t), memory = (await f.service().write(person("write", null), { scope: "personal", text: TEXT, kind: "preference" })).memory!;
-  await assert.rejects(f.stopping(() => cutShort).change(person("decided", null), { action: "remove", memory_id: memory.memory_id, expected_version: memory.version }));
+  await assert.rejects(f.stopping(() => cutShort).change(person("decided", null), { action: "remove", memory_id: memory.memory_id, expected_version: memory.version }), { code: "memory.unavailable" });
   f.ledger().savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("personal", "reviewed"));
   f.ledger().savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", defaultPrefs("project", "reviewed"));
   await f.close();
@@ -113,7 +113,7 @@ test("a suggestion the person turned down comes back neither from the assistant 
   const f = await memoryServiceHome(t, { projects: ["project-a"], sources: sources.port, generate: model.generate });
   let service = await f.open();
   const assistant = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "assistant", current_scene: "assistant", operation_id });
-  const suggestion = { scope: "project" as const, text: TEXT, kind: "convention" as const, basis: "inferred" as const, why: "Seen in the release work", from: "assistant" as const };
+  const suggestion = { scope: "project" as const, text: TEXT, kind: "convention" as const, basis: "inferred" as const, why: "Seen in the release work", from: "work" as const };
   const first = await service.propose(assistant("propose"), suggestion);
   await service.discard(person("no"), first.candidate_id);
   await f.close(); service = await f.open();
@@ -128,7 +128,7 @@ test("a suggestion the person turned down comes back neither from the assistant 
 
 test("the Home's database keeps no words of a suggestion or of a pair, and both still show them", async t => {
   const f = await fixture(t), other = "Nobody deploys on a Friday", why = "You said it twice while releasing";
-  const candidate = await f.service().propose(person("propose"), { scope: "project", text: TEXT, kind: "convention", basis: "inferred", why, from: "assistant", applies: { task: "shipping a hotfix" } });
+  const candidate = await f.service().propose(person("propose"), { scope: "project", text: TEXT, kind: "convention", basis: "inferred", why, from: "work", applies: { task: "shipping a hotfix" } });
   const a = (await f.write(other, "a")).memory!, b = (await f.write("Friday is the day to deploy", "b")).memory!;
   await f.service().upkeep(person("tidy"), { projects: ["project-a"], tidy: async () => ({ duplicates: [], conflicts: [{ a: a.memory_id, b: b.memory_id, why: "They disagree" }] }) });
   const service = await f.reopen(), db = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });

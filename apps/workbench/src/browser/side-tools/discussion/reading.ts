@@ -395,7 +395,8 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     listen(stream);
     const last = state.messages.at(-1)?.id ?? "",
       came = last !== newest;
-    newest = last;
+    // Until it is known how far the person had read, nothing here has been shown as new: it still comes when that is known.
+    newest = state.positions ? last : "";
     if (stream !== shown || key !== now) land(stream, now);
     else {
       const kept = following(stream);

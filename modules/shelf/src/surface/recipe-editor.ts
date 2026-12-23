@@ -36,11 +36,11 @@ export const methodOf = ({ button }: RecipeEntry): MethodButton | undefined => b
 export const builtInTitle = (button: ShelfButton): string => say.text({ owner: SHELF_PLUGIN_ID, ...button.label });
 export const recipeTitle = ({ button, action }: RecipeEntry): string => action?.name || (button ? builtInTitle(button) : uiText.text("shelf.recipes.new"));
 
-/** What the editor opens with: the person's words, else the built-in method in full. */
+/** What the editor opens with: the person's words, else the built-in method in full. A built-in recipe with no name of the person's own has none here: its title is only shown, in each language. */
 export function savedDraft(entry: RecipeEntry): RecipeDraft {
   const { action } = entry, method = methodOf(entry);
   return {
-    name: entry.slot === NEW_RECIPE ? "" : recipeTitle(entry),
+    name: action?.name ?? "",
     prompt: action?.prompt ?? (method ? say.text({ owner: SHELF_PLUGIN_ID, ...method.method }) : ""),
     kinds: method ? method.accepts : action?.kinds ?? DEFAULT_SHORTCUT_KINDS,
   };
@@ -81,7 +81,7 @@ export function renderRecipeEditor(entry: RecipeEntry, draft: RecipeDraft): stri
       <div class="shelf-recipe-head"><h3>${escapeHtml(recipeTitle(entry))}</h3>${tag ? `<span class="shelf-action-tag">${tag}</span>` : ""}
         <button class="shelf-paper quiet" type="button" data-shelf-recipe-close>${uiText("common.control.close")}</button></div>
       <p class="settings-hint" data-shelf-recipe-kept hidden></p>
-      <label class="shelf-field"><span>${uiText("shelf.settings-ui.name")}</span><input type="text" name="name" data-shelf-recipe-name value="${escapeHtml(draft.name)}" placeholder="${uiText("shelf.settings-ui.example-extract-contacts")}"></label>
+      <label class="shelf-field"><span>${uiText("shelf.settings-ui.name")}</span><input type="text" name="name" data-shelf-recipe-name value="${escapeHtml(draft.name)}" placeholder="${method ? escapeHtml(builtInTitle(method)) : uiText("shelf.settings-ui.example-extract-contacts")}"></label>
       <label class="shelf-field"><span>${uiText("shelf.settings-ui.instruction")}</span><textarea name="prompt" data-shelf-recipe-prompt rows="${Math.min(16, Math.max(5, draft.prompt.split("\n").length + 3))}" placeholder="${uiText("shelf.settings-ui.list-every-contact-material-table")}">${escapeHtml(draft.prompt)}</textarea></label>
       ${method ? `<p class="settings-hint">${uiText("shelf.recipes.built-in-note")} ${uiText("shelf.recipes.choice-note", { label: choice! })}</p>` : ""}
       ${kindsField(entry, draft)}

@@ -10,18 +10,17 @@ import {
 import { escText } from "../dom.js";
 import { usePane } from "../material-use.js";
 import type { ShelfHost, Snapshot } from "../model.js";
-import { refreshSettings, savePatch, type SettingsPage } from "./save.js";
+import { refreshSettings, savePatch, showSettingsLoadError, type SettingsPage } from "./save.js";
 
 const uiText = globalThis.t;
 /** The recipe with unsaved words, opened again when the page comes back: leaving Settings, or hiding the window, takes the page away. */
-const UNSAVED = "recipe-unsaved";
+const UNSAVED = "recipe-unsaved", KINDS = "recipe-kinds:";
 
 interface Editing {
   slot: string | null;
-  /** Keeps what is typed and not saved, for the recipe that is open. */
+  /** Keeps what is typed and ticked and not saved, for the recipe that is open. Each opening has a store of its own, so its baseline is what was just drawn. */
   form: FormDraft | null;
-  /** The kinds ticked for a recipe and not saved; the platform keeps text only. */
-  readonly kinds: Map<string, readonly ShelfItemKind[]>;
+  drafts: DraftStore;
   materials: readonly ShelfItemRecord[];
   ticked: Set<string>;
   readonly options: Map<string, string>;
@@ -31,11 +30,12 @@ interface Editing {
 /** The recipes part of the settings page: the list's Edit, 加一个, the editor, and trying what is in it. */
 export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host: Pick<ShelfHost, "confirm" | "drafts">, reload: () => Promise<void>): { rows(): string } {
   const box = root.querySelector<HTMLElement>("[data-shelf-recipe-editor]");
-  const state: Editing = { slot: null, form: null, kinds: new Map(), materials: [], ticked: new Set(), options: new Map(), trial: null };
+  const state: Editing = { slot: null, form: null, drafts: new DraftStore(host.drafts), materials: [], ticked: new Set(), options: new Map(), trial: null };
   if (!box) return { rows: () => "" };
-  const store = new DraftStore(host.drafts);
+  const marks = new DraftStore(host.drafts);
   const part = <T extends HTMLElement>(selector: string) => box.querySelector<T>(selector);
-  const entryOf = (slot: string | null): RecipeEntry | undefined => slot && page.settings ? recipeEntry(page.settings, slot) : undefined;
+  // One of the person's own that was deleted in another window meanwhile is a new recipe with the same words: saving adds it.
+  const entryOf = (slot: string | null): RecipeEntry | undefined => slot && page.settings ? recipeEntry(page.settings, slot) ?? (slot.startsWith(SHORTCUT_PREFIX) ? { slot } : undefined) : undefined;
   const same = (a: RecipeDraft, b: RecipeDraft) => a.name.trim() === b.name.trim() && a.prompt.trim() === b.prompt.trim()
     && a.kinds.length === b.kinds.length && a.kinds.every(kind => b.kinds.includes(kind));
   const readDraft = (open: RecipeEntry): RecipeDraft => ({
@@ -75,12 +75,25 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
       row.querySelector("[data-shelf-action-edit]")?.setAttribute("aria-pressed", String(on));
     });
     if (!open) return;
-    const saved = savedDraft(open), draft = { ...saved, kinds: state.kinds.get(open.slot) ?? saved.kinds };
-    box.innerHTML = renderRecipeEditor(open, draft);
-    part<HTMLButtonElement>("[data-shelf-recipe-save]")!.disabled = same(draft, saved);
-    paintTry(open, draft);
-    const form = state.form = formDraft(store, "recipe:" + open.slot, box, { form: "[data-shelf-recipe-form]", status: part("[data-shelf-recipe-kept]")! });
+    const saved = savedDraft(open);
+    box.innerHTML = renderRecipeEditor(open, saved);
+    part<HTMLButtonElement>("[data-shelf-recipe-save]")!.disabled = true;
+    paintTry(open, saved);
+    const drafts = state.drafts = new DraftStore(host.drafts);
+    const form = state.form = formDraft(drafts, "recipe:" + open.slot, box, { form: "[data-shelf-recipe-form]", status: part("[data-shelf-recipe-kept]")! });
     await form.restore();
+    if (methodOf(open)) return;
+    const kinds = await drafts.read<readonly string[]>(KINDS + open.slot).then(entry => entry.value, () => null);
+    if (state.form !== form || !Array.isArray(kinds)) return;
+    box.querySelectorAll<HTMLInputElement>("[data-shelf-recipe-kind]").forEach(kind => { kind.checked = kinds.includes(kind.dataset.shelfRecipeKind!); });
+    follow(open, true);
+  };
+  /** The rest of the editor after the person, or a kept draft, changed something in it. */
+  const follow = (open: RecipeEntry, kinds: boolean) => {
+    const draft = readDraft(open), unchanged = same(draft, savedDraft(open));
+    part<HTMLButtonElement>("[data-shelf-recipe-save]")!.disabled = unchanged;
+    void marks.write(UNSAVED, unchanged ? null : open.slot).catch(() => {});
+    if (kinds && !state.trial) paintTry(open, draft);
   };
   const show = async (slot: string | null, quiet = false) => {
     if (!page.settings) await refreshSettings(page, root);
@@ -103,15 +116,17 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
    * stays there: only this one's unsaved words go.
    */
   const write = async (from: string, change: (kept: readonly ShelfShortcutAction[]) => readonly ShelfShortcutAction[], to: string | null) => {
-    const { form } = state, fields = box.querySelectorAll<HTMLInputElement>("[data-shelf-recipe-form] :is(input, textarea, button)"), was = [...fields].map(field => field.disabled);
+    const { form, drafts } = state, fields = box.querySelectorAll<HTMLInputElement>("[data-shelf-recipe-form] :is(input, textarea, button)"), was = [...fields].map(field => field.disabled);
     fields.forEach(field => { field.disabled = true; });
     try { page.settings = await savePatch(page, root, current => ({ shortcuts: change(current.shortcuts) })); }
     catch (error) { fields.forEach((field, index) => { field.disabled = was[index]!; }); throw error; }
     await form?.clear();
-    state.kinds.delete(from);
+    await drafts.write(KINDS + from, null).catch(() => {});
+    if ((await marks.read<string>(UNSAVED).catch(() => null))?.value === from) await marks.write(UNSAVED, null).catch(() => {});
     const stayed = state.slot === from;
-    if (stayed) { state.slot = to; void store.write(UNSAVED, null).catch(() => {}); }
-    await reload();
+    if (stayed) state.slot = to;
+    // It is saved by now: a list that cannot be read again is said as that, and the editor is drawn all the same.
+    try { await reload(); } catch (error) { showSettingsLoadError(root, error, () => { void reload().catch(again => showSettingsLoadError(root, again)); }); }
     if (stayed) await paint();
     return stayed;
   };
@@ -126,7 +141,7 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
     const next: ShelfShortcutAction = { id, name: kept, prompt: prompt.trim(), kinds: button ? [] : kinds, ...(button ? { replaces: button.recipe as ShelfMethodRecipe } : {}) };
     // The built-in words put back by hand are the built-in recipe, not a copy of it that would no longer follow it.
     const { action: _changed, ...original } = open;
-    const restored = button && same({ name: kept || builtInTitle(button), prompt, kinds: [] }, { ...savedDraft(original), kinds: [] });
+    const restored = button && same({ name: kept, prompt, kinds: [] }, { ...savedDraft(original), kinds: [] });
     const mine = (item: ShelfShortcutAction) => button ? item.replaces === button.recipe : item.id === id;
     const stayed = await write(open.slot, now => restored ? now.filter(item => !mine(item)) : now.some(mine) ? now.map(item => mine(item) ? next : item) : [...now, next],
       button ? open.slot : SHORTCUT_PREFIX + id);
@@ -192,13 +207,11 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
     if (target instanceof HTMLSelectElement) { state.options.set(open.slot, target.value); return; }
     const item = target.dataset.shelfTryItem;
     if (item) { if ((target as HTMLInputElement).checked) state.ticked.add(item); else state.ticked.delete(item); return; }
-    const draft = readDraft(open), unchanged = same(draft, savedDraft(open));
-    if (target.dataset.shelfRecipeKind) state.kinds.set(open.slot, draft.kinds);
-    part<HTMLButtonElement>("[data-shelf-recipe-save]")!.disabled = unchanged;
-    void store.write(UNSAVED, unchanged ? null : open.slot).catch(() => {});
+    const kinds = target.dataset.shelfRecipeKind !== undefined;
+    if (kinds) void state.drafts.write(KINDS + open.slot, readDraft(open).kinds).catch(() => {});
     said("[data-shelf-recipe-said]", "");
-    if (target.dataset.shelfRecipeKind && !state.trial) paintTry(open, draft);
+    follow(open, kinds);
   });
-  void store.read<string>(UNSAVED).then(({ value }) => { if (value && !state.slot && page.scope.alive) return show(value, true); }).catch(() => {});
+  void marks.read<string>(UNSAVED).then(({ value }) => { if (value && !state.slot && page.scope.alive) return show(value, true); }).catch(() => {});
   return { rows: () => page.settings ? renderRecipeRows(page.settings, state.slot) : "" };
 }

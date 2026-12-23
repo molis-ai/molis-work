@@ -23,7 +23,8 @@
 - **回复语言单点注入与不可信数据围栏**：
   - 平台仅在唯一位置（`horizontal/prompts` 的 `replyLanguageLine` / `AgentStartAuthority.reply_language`）将回复语言注入 `Dynamic system` 尾部。
   - 有界单次调用必须显式声明 `reply_language: "follow" | "none"`——给人看的正文用 `"follow"`，**结构化 JSON 抽取器必须用 `"none"`（严禁盲灌回复语言干扰抽取）**，且所有不可信外部/用户侧材料必须用 `fencedMaterials` 围栏隔离。
-- **短判断走同一入口**：宿主代码对一份材料问几道「从列出的选项里挑一个」的题，一律用 `hostJudgment`（见 [PROLOGUE-AI §8](../../../docs/platform/PROLOGUE-AI.md#8-streaming-structured-output-errors-cancellation-timeouts-recovery)）。报缺陷：另写一条判断调用、让模型报概率再按阈值取舍、给判断另加重试或换模型。
+- **短判断走同一入口，由本人选模型**：该跟着本人的判断模型走的题（判断规则、插件的判断用途、划词栏）一律经 `askJudgment`；宿主自己的小判断（只用默认文字模型）用 `hostJudgment`（见 [PROLOGUE-AI §8](../../../docs/platform/PROLOGUE-AI.md#8-streaming-structured-output-errors-cancellation-timeouts-recovery)）。报缺陷：另写一条判断调用；规则、插件或代码里写死某家服务；让文字模型报概率、从文字里读出数字，或在服务没返回概率时显示百分比；给判断另加重试或悄悄换模型。
+- **判断用途只是声明**：插件在 `judgment_uses` 里说明哪里用判断、能答什么，其余都是它自己的动作和自己的库。报缺陷：平台为判断另设一套插件回调；平台按插件名列出或写入「用在哪」；等模型回来后不重看这个位置是否还开着、还用这条规则就写入（C-09）；没有模型时把该问的题丢掉或记成已判断。不报：答案作废后仍留作历史、没有模型时旧建议继续显示。
 
 - **角色提示词只写角色，方法进技能**：
   - 报缺陷：只在部分任务里用到的方法、规范或配方写进了角色提示词或每轮的固定材料，而没有做成技能让角色装配；安全边界、禁止事项、确认方式或输出结构这类硬规则写进了技能（技能要模型自己去读，读不读不保证）；同一种方法在技能和单次调用指令里各写一份，而不是由指令以 `skills` 引用；装配的技能缺失时悄悄拼回旧正文或换一份兜底，而不是如实拒绝。

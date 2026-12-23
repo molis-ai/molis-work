@@ -71,7 +71,9 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
   const usable = async (caller: ActionCallContext, declared: DeclaredJudgmentUse, rule: ActionReference, code: "actions.judgment_incompatible" | "actions.binding_invalid"): Promise<ExactActionReference> => {
     const { judgments, directory } = await directoryFor(caller, declared.use);
     const view = judgments.find(item => sameReference(referenceOf(item), rule));
-    const mismatch = !view && deleted(rule, caller) ? { code: "judgment_deleted" } as const : judgmentMismatch(declared, view, directory);
+    // One of the same name from somebody else is never taken for it: the person chooses again.
+    const mismatch = view ? judgmentMismatch(declared, view, directory) : deleted(rule, caller) ? { code: "judgment_deleted" } as const
+      : { code: judgments.some(item => item.capability_id === rule.capability_id) ? "judgment_provider_changed" : "judgment_missing" } as const;
     const refused = mismatch ? judgmentMismatchUnavailable(mismatch.code === "judgment_deleted" ? "actions.judgment_deleted" : code, mismatch) : view!.availability;
     if (!refused.available) throw actionErrorFromAvailability(refused);
     return referenceOf(view!);

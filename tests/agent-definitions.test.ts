@@ -50,7 +50,6 @@ import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegis
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { bindPrologueInference, HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host";
-import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -221,8 +220,7 @@ test("119-2 over HTTP: with no judgment service connected the person's default t
 
 test("over HTTP: what the person saved in 设置 › 提示词 for the selection bar is what Jev is asked, the default is asked before, and a restored default again", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "contextual-wording-"));
-  const previousKey = process.env.TYPESAFE_API_KEY;
-  process.env.TYPESAFE_API_KEY = "fixture-typesafe-key";
+  await connectTypeSafe(home);
   const views = [pagesView("pages.fragment.offers", { ...pagesActions.fragmentOffers.action }), pagesView("pages.ai")];
   const candidates: readonly ContextualCandidate[] = fragmentCandidates(views, selection());
   const counter = candidates.find(item => item.offer_id === "counter")!;
@@ -240,7 +238,6 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
     server.close(); unbind();
-    if (previousKey === undefined) delete process.env.TYPESAFE_API_KEY; else process.env.TYPESAFE_API_KEY = previousKey;
     await rm(home, { recursive: true, force: true });
   });
   const judge = async () => {
@@ -268,11 +265,8 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   assert.equal(asked.length, 1, "the same context is not asked again");
   assert.equal(definitions.prompts.uses(NEXT_KEY).length, 1, "and a cached judgment records no use");
 
-  assert.deepEqual(credentials, ["fixture-typesafe-key"]);
-  withConnectorConnections(home, store => {
-    const account = store.createToken({ serviceId: "model-api", displayName: "My contextual judgments", token: "fixture-ui-key" });
-    store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: account.connection_id });
-  });
+  assert.deepEqual(credentials, ["typesafe-fixture-key"]);
+  await connectTypeSafe(home, undefined, "fixture-ui-key");
   const revisedNext = "只看这段话。\n\n选一个。";
   const saved = definitions.prompts.save(NEXT_KEY, revisedNext, allowedEditor("web-user"));
   definitions.prompts.save(SURFACE_KEY, "要不要出面？", allowedEditor("web-user"));
@@ -622,7 +616,7 @@ test("Declared TypeSafe rules use the registered owner in all three locales. Per
   const noticeKey = `${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`;
   t.after(() => h.close());
   let failAfterDispatch = false;
-  await connectTypeSafe(h.home);
+  await connectTypeSafe(h.home, h.host);
   const inference = await resolvePrologueInference(h.home);
   t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
     await input.resolveCredential(input.credential_ref);
@@ -688,7 +682,7 @@ test("Declared TypeSafe rules use the registered owner in all three locales. Per
 test("a judgment use keeps its library row but sends the calling installation's own registered judgment and choices", { timeout: 90_000 }, async t => {
   const h = await installedPackageHost();
   t.after(() => h.close());
-  await connectTypeSafe(h.home);
+  await connectTypeSafe(h.home, h.host);
   const inference = await resolvePrologueInference(h.home);
   const owner = DECLARATION_PLUGIN_ID, key = "example_classify", useId = "example.classify";
   const asked: Array<{ instructions: string; criteria: Record<string, string> }> = [];
@@ -797,7 +791,7 @@ test("a judgment use keeps its library row but sends the calling installation's 
   install("project-c", "different keys", "fixture.replaced");
   await assert.rejects(invoke("project-c"), { code: "functions.provider_failed" });
   definitions.unregister(owner, "project-b");
-  await assert.rejects(invoke("project-b"), { code: "functions.provider_failed" });
+  await assert.rejects(invoke("project-b"), { code: "prompts.not_found" });
   assert.equal(asked.length, 3, "no cross-project fallback, unregistered body or incompatible choice may be sent");
   assert.equal(definitions.prompts.uses(prompt).length, 3);
   const d = install("project-d", "withdraw before dispatch");

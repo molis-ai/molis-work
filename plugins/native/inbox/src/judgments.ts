@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionClient, modelReadsAction, objectLink, sameSlotRule, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionReference, type ExactActionReference, type JudgmentSlot, type JudgmentSlotChange, type JudgmentSlots, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, modelReadsAction, objectLink, sameSlotRule, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionReference, type ExactActionReference, type JudgmentSlot, type JudgmentSlotChange, type JudgmentSlots, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOME_DOCK_USE_ID, ruleFunctionKey, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PartitionPluginDatabaseDeclaration, PluginJudgmentsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { askForRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { askForRecord, ruleStillServes, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID, INBOX_COMPOSE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_USE_ID, INBOX_PLUGIN_ID, INBOX_VERIFY_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "./identity.js";
 import { inboxActions, type InboxActionPorts, type InboxJudgment } from "./actions.js";
@@ -144,8 +144,6 @@ type InboxJudgmentPorts = Required<Pick<InboxActionPorts, "readJudgment" | "writ
 const subjectRevision = (content: string) => sha256Json(content);
 const isFeedItem = (entry: InboxJudgmentEntry) => (!entry.owner_plugin_uuid || entry.owner_plugin_uuid === FEED_PLUGIN_ID) && entry.subject_type === "feed_item";
 const ruleRequired = () => new ActionError("actions.binding_invalid", "Selected Inbox judgment rule not found", { text_key: "inbox.error.rule-required" });
-/** The rule still tells what its judgments were worth when the only thing missing is a model to ask again. */
-const stillStands = (availability: ActionAvailability | undefined) => !!availability && (availability.available || availability.code === "actions.model_required");
 
 async function readState(options: InboxJudgmentOptions, caller: ActionCallContext) {
   const model = modelReadsAction(caller), slot = options.slot.get();
@@ -247,7 +245,7 @@ export function createInboxJudgments(options: InboxJudgmentOptions): InboxJudgme
       if (!slot?.enabled) return { judgments: [] };
       const matching = judgments.latest(INBOX_NEXT_USE_ID).filter(({ subject, provenance }) => (!entryKeys || entryKeys.has(subject.id)) && subject.kind === "inbox_entry"
         && provenance?.slot_revision === slot.revision && sameSlotRule(slot, provenance.function));
-      if (!matching.length || !stillStands((await judgments.describe(INBOX_NEXT_USE_ID, slot.rule))?.availability)) return { judgments: [] };
+      if (!matching.length || !await ruleStillServes(judgments, INBOX_NEXT_USE_ID, slot.rule)) return { judgments: [] };
       const waiting: ReadonlyMap<string, InboxJudgmentEntry> | undefined = prefetched ?? (matching.length > 1 ? new Map(options.entries().map(entry => [entry.entry_key, entry])) : undefined);
       const current = await Promise.all(matching.map(async (record): Promise<InboxJudgment | null> => {
         try {

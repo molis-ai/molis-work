@@ -108,7 +108,7 @@ test("SPC-04/ONB-22/23: memory adoption preserves per-plugin inheritance and und
     );
   }
   // Directly exercise memorySettingHandlers & blueprintProvider without the host's UPS gate to prove
-  // the handlers' own isDirectHuman(caller) checks reject delegated_by, scene_binding, plugin principal, and calling_plugin_uuid.
+  // the handlers' own isDirectHuman(caller) checks reject delegated_by, judgment_use, plugin principal, and calling_plugin_uuid.
   const directLedger = openMemoryLedger({ homeDirectory: env.home });
   t.after(() => directLedger.close());
   const directMemoryHandlers = memorySettingHandlers(directLedger, () => {});

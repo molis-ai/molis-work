@@ -138,7 +138,7 @@ test("S-plugin-context PCX-05 only the person's own switch is taken: a wrong ite
 /** Everything a Host puts on a call that no plugin may see, and one field nobody listed. */
 const hostOnly = {
   context_reader, host_plugin: {}, artifact_read_callers: [], selected_files: { owner: { plugin_id: "p", install_id: "i", project_id: null }, refs: [] }, reviewed_account: () => undefined, account_visible: () => true,
-  plugin_round_report: { capability_id: "a", provider_id: "b" }, delegated_from_person: true, stage_scene_metadata: {}, runtime_memory: {}, memory_context_selection: { assert_current() {} },
+  plugin_round_report: { capability_id: "a", provider_id: "b" }, delegated_from_person: true, runtime_memory: {}, memory_context_selection: { assert_current() {} },
   assert_memory_sources_current: () => undefined, acting_for: { provider_id: "p", kind: "work", id: "w" }, subject_state_capture: {}, memory_read_mode: "explicit", memory_operation_id: "op", memory_session: {},
   named_skills: {}, skill_round: {}, calling_plugin_uuid: OTHER, calling_install_id: "other", field_added_tomorrow: "host secret",
 };

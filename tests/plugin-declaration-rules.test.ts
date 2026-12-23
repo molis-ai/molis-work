@@ -546,7 +546,7 @@ const BLOCKS: ReadonlyArray<readonly [string, (manifest: BlockFixture) => void]>
   ["requires", manifest => { manifest.requires = []; }],
   ["agent", manifest => { Object.assign(manifest, agentParts(agentOf())); }],
   ["actions", manifest => { manifest.actions = []; }],
-  ["action_scenes", manifest => { manifest.judgment_uses = []; }],
+  ["judgment_uses", manifest => { manifest.judgment_uses = []; }],
   ["ui.views", manifest => { manifest.ui.views = []; }],
 ];
 

@@ -209,11 +209,11 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot be used, preview, or run 
   t.after(register("fixture.replacement"));
   // The HTTP client exposes the rendered message. The action call below exposes its key.
   const { messages } = JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8"));
-  const invalid = { code: "actions.binding_invalid", message: messages["common.judgment-mismatch.judgment_provider_changed"] };
+  const invalid = { code: "actions.judgment_incompatible", message: messages["common.judgment-mismatch.judgment_provider_changed"] };
   await assert.rejects(home.web.post(rules, { ...input, name: "Refused binding" }), invalid);
   await assert.rejects(home.web.post(preview, previewInput), invalid);
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
-  await assert.rejects(host.actionClient(project.reference).invoke(caller, feedRuleActions.evaluate, { item_ids: [item.item_id] }), { code: "actions.binding_invalid", text_key: "common.judgment-mismatch.judgment_provider_changed" });
+  await assert.rejects(host.actionClient(project.reference).invoke(caller, feedRuleActions.evaluate, { item_ids: [item.item_id] }), { code: "actions.judgment_incompatible", text_key: "common.judgment-mismatch.judgment_provider_changed" });
   assert.deepEqual(await home.web.get(rules), { rules: [saved] }, "no new rule and the existing binding revision is unchanged");
   assert.deepEqual(history(), before, "no judgment record was written");
   assert.equal(invoked, 1, "neither the removed judgment nor its replacement ran");
@@ -466,7 +466,7 @@ test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses 
 
   await assert.rejects(
     actions.invoke(feedRuleActions.evaluate, { item_ids: [item.item_id] }),
-    { code: "actions.binding_invalid", text_key: "common.judgment-mismatch.judgment_deleted" },
+    { code: "actions.judgment_deleted", text_key: "common.judgment-mismatch.judgment_deleted" },
   );
   assert.deepEqual(evaluatedKeys, [] as string[], "evaluating while bound judgment rule is deleted invokes nothing");
 

@@ -30,7 +30,7 @@ function judgmentService(use: string, over: Service) {
   const client: PluginJudgmentsClient = {
     availability: () => over.availability?.available === false && over.availability.code === "actions.model_required" ? over.availability : { available: true },
     rules: async () => [shown], describe: async () => shown,
-    check: async (_use, rule: ActionReference) => { if (over.fits === false || rule.capability_id !== RULE.capability_id) throw new ActionError("actions.judgment_incompatible", "does not fit", { text_key: "" }); },
+    check: async (_use, rule: ActionReference) => { if (over.fits === false || availability.available === false && availability.code !== "actions.model_required" || rule.capability_id !== RULE.capability_id) throw new ActionError("actions.judgment_incompatible", "does not fit", { text_key: "" }); },
     judge: async ({ use_id, content }) => { assert.equal(use_id, use); asked.push(content); return { status: "ok", suggested_behavior_ids: await over.answer?.(content) ?? ["inbox.admit"] }; },
     latest: () => over.latest ?? [], record: input => { recorded.push(input); return { ...input, judgment_id: `j-${recorded.length}` } as never; },
   };

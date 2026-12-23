@@ -15,7 +15,7 @@ import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permission
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 
 const cases = [
-  { name: "functions", table: "function_scene_bindings",
+  { name: "functions", table: "judgment_slots",
     open: (home: string) => { const service = createFunctionsService({ home, provider: NO_JUDGE }); return () => service.close(); } },
   { name: "assistant", table: "assistant_settings",
     open: (home: string) => { const db = openBaselineHomeSqlite(home, "home", ASSISTANT_STORE_BASELINE); try { new AssistantStore(db); return () => db.close(); } catch (error) { db.close(); throw error; } } },

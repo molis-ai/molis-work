@@ -612,7 +612,7 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
   const holder = consumer("callerpulls", "required", ["feed:read", "feed:write", ...pulls]);
   const { host, space, client, probe } = await homeSetup(t, [bare, holder], ["feed"]);
   // The person holds what Feed's source and stage actions name (the pulls among them, and what a sync records), so each is in their directory.
-  const asPerson = person([...OWNER, ...pulls, "inbox:read", "evidence:read", "evidence:collect", "connections:use", "attention:write", "artifact:write"], space.project_id);
+  const asPerson = person([...OWNER, ...pulls, "inbox:read", "evidence:read", "evidence:collect", "connections:use", "attention:write", "artifact:write", "judgments:write"], space.project_id);
   const views = await client.discover(asPerson);
   const named = (id: string) => {
     const view = views.find(row => row.capability_id === id);

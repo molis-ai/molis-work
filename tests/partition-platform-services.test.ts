@@ -437,8 +437,8 @@ test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_
     ["project agent runtime audit_actor_id", { ...localPerson, audience: "agent", principal: { kind: "system" }, audit_actor_id: "agent:rt:s1" }],
     ["person with calling_plugin_uuid", { ...localPerson, calling_plugin_uuid: TODO_PLUGIN }],
     ["assistant with calling_plugin_uuid", { ...personalAssistant, calling_plugin_uuid: TODO_PLUGIN }],
-    ["person with scene_binding", { ...localPerson, judgment_use: { use_id: "scene-1" } }],
-    ["assistant with scene_binding", { ...personalAssistant, judgment_use: { use_id: "scene-1" } }],
+    ["person with judgment_use", { ...localPerson, judgment_use: { use_id: "use-1" } }],
+    ["assistant with judgment_use", { ...personalAssistant, judgment_use: { use_id: "use-1" } }],
     ["person delegated_by plugin", { ...localPerson, delegated_by: TODO_PLUGIN }],
     ["user audience with plugin principal", { ...localPerson, principal: { kind: "plugin", plugin_uuid: TODO_PLUGIN } }],
   ] as const) {

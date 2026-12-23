@@ -231,7 +231,7 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
   await assert.rejects(client.invoke(caller, ref(pluginDataActions.export),
     { plugin_id: imagesManifest.plugin_uuid, project_id: project.project_id }), { code: "actions.forbidden" });
 
-  // PR-01: direct local person check rejects scene_binding and non-human principals even with audience: "user".
+  // PR-01: direct local person check rejects judgment_use and non-human principals even with audience: "user".
   for (const [label, extra] of [
     ["judgment_use", { judgment_use: { use_id: "s1" } }],
     ["system principal", { principal: { kind: "system", subsystem: "scheduler" } }],

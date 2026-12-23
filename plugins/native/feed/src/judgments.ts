@@ -1,7 +1,7 @@
 import { ActionError, modelReadsAction, objectLink, sameSlotRule, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type JudgmentSlot, type JudgmentSlotChange, type JudgmentSlots, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginJudgmentsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { askForRecord, redactSecrets, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { askForRecord, redactSecrets, ruleStillServes, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
 import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_PLUGIN_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "./constants.js";
 import type { FeedHydrate } from "./helpers.js";
@@ -106,8 +106,7 @@ export function createFeedJudgments({ projectId, feed, judgments, hydrate, commi
         const usable = new Map<string, Promise<boolean>>();
         const stands = (rule: ActionReference) => {
           const key = JSON.stringify([rule.provider_id, rule.capability_id]);
-          // The rule still tells what its judgments were worth when the only thing missing is a model to ask again.
-          if (!usable.has(key)) usable.set(key, judgments.describe(FEED_CAPTURE_USE_ID, rule).then(found => !!found && (found.availability.available || found.availability.code === "actions.model_required")));
+          if (!usable.has(key)) usable.set(key, ruleStillServes(judgments, FEED_CAPTURE_USE_ID, rule));
           return usable.get(key)!;
         };
         const recommendations: { item_id: string; suggested_behavior_ids: string[] }[] = [];

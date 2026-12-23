@@ -1,4 +1,4 @@
-import { actionErrorFromAvailability, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind } from "./errors.js";
 import type { PluginJudgmentInput, PluginJudgmentsClient } from "@molis-ai/molis-work-contracts/platform/plugin-judgments";
 
@@ -25,3 +25,10 @@ export async function askForRecord(judgments: PluginJudgmentsClient, input: { re
     return { outcome: "needs_review", suggested_behavior_ids: [], error_code: code };
   }
 }
+
+/** Whether what this rule answered may still be shown to the running action's caller: the rule still serves the use, and they may use it. Having no model to ask again takes nothing back. */
+export const ruleStillServes = (judgments: PluginJudgmentsClient, useId: string, rule: ActionReference): Promise<boolean> =>
+  judgments.check(useId, rule).then(() => true, (error: unknown) => {
+    if (error instanceof ActionError && actionErrorKind(error) !== "cancelled") return false;
+    throw error;
+  });

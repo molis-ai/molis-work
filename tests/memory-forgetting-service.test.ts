@@ -65,10 +65,10 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     assert.throws(() => f.ledger().savePair(LOCAL_PERSON_ACTOR_ID, pair), { code: "memory.conflict" });
     const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
     try {
-      assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_revisions WHERE memory_id=?").get(formal.memory_id)!.n, 0);
-      assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_uses WHERE memory_id=?").get(formal.memory_id)!.n, 0);
+      assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_log WHERE entry='version' AND memory_id=?").get(formal.memory_id)!.n, 0);
+      assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_log WHERE entry='use' AND memory_id=?").get(formal.memory_id)!.n, 0);
       assert.equal(persisted.prepare("SELECT count(*) AS n FROM memory_pairs WHERE pair_id=?").get(pair.pair_id)!.n, 0);
-      for (const row of persisted.prepare("SELECT body FROM memory_changes WHERE memory_id=?").all(formal.memory_id)) {
+      for (const row of persisted.prepare("SELECT body FROM memory_log WHERE entry='change' AND memory_id=?").all(formal.memory_id)) {
         const body = JSON.parse(String(row.body)); assert.equal(body.text, ""); assert.equal(body.reason, null); assert.equal(body.undoable, false);
       }
     } finally { persisted.close(); }

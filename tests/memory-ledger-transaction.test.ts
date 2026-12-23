@@ -68,7 +68,7 @@ test("receipt batches query and write sets while preserving all rows and atomic 
   const original = DatabaseSync.prototype.prepare;
   let compilations = 0;
   const observe = t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
-    if (sql.startsWith("WITH requested(memory_id,receipt_id)") || sql.startsWith("INSERT INTO memory_uses")) compilations++;
+    if (sql.startsWith("SELECT id, body FROM memory_log WHERE entry='use' AND id IN") || sql.startsWith("INSERT INTO memory_log")) compilations++;
     return original.call(this, sql);
   });
   const uses = Array.from({ length: 32 }, (_, index) => ({ memory_id: `memory-${index}`, memory_version: 1,
@@ -104,9 +104,9 @@ test("receipt batches query and write sets while preserving all rows and atomic 
   assert.deepEqual(ledger.uses({ receipt_id: "context" }), [strong], "the original stronger receipt remains unchanged");
   const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "home"), { readOnly: true });
   try {
-    assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id=?").get("nested-rolled-back")!.count, 0);
+    assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id=?").get("nested-rolled-back")!.count, 0);
     ledger.recordUses([{ ...uses[1]!, receipt_id: "after-rollback" }]);
-    assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id=?").get("after-rollback")!.count, 1,
+    assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id=?").get("after-rollback")!.count, 1,
       "rollback clears the transaction's receipt failure so the next independent batch can commit");
   } finally { persisted.close(); }
 });
@@ -128,14 +128,14 @@ test("receipt set writes fold duplicate identities in input order and preserve f
   ledger.recordUses([base, weak, ...fillers, strong, last, { ...weak, title: "Late weak" }]);
   assert.deepEqual(ledger.uses({ receipt_id: "context" }), [strong], "a later weaker duplicate cannot rewrite the strongest evidence");
   assert.deepEqual(ledger.uses({ receipt_id: "recall" }), [last], "ordinary recall duplicates retain the original last-update behavior");
-  const rows = persisted.prepare("SELECT memory_id,receipt_id,work_id,body FROM memory_uses ORDER BY rowid").all();
+  const rows = persisted.prepare("SELECT memory_id,receipt_id,work_id,body FROM memory_log WHERE entry='use' ORDER BY rowid").all();
   assert.deepEqual(rows.map(row => [row.memory_id, row.receipt_id]), [[base.memory_id, base.receipt_id], [weak.memory_id, weak.receipt_id],
     ...fillers.map(use => [use.memory_id, use.receipt_id])], "row insertion order follows first appearance even across SQL batches");
   assert.equal(rows[0]!.work_id, null, "the first insertion's null work_id column is retained by later duplicates");
   assert.equal(JSON.parse(String(rows[0]!.body)).work_id, "later-work", "the final body still carries the later update");
   assert.throws(() => ledger.recordUses([{ ...base, receipt_id: "conflict" }, ...fillers, { ...weak, receipt_id: "new-context" },
     { ...weak, receipt_id: "new-context", run: { session_id: "session", run_id: "another-run" } }]), { code: "memory.conflict" });
-  assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id IN ('conflict','new-context')").get()!.count, 0);
+  assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id IN ('conflict','new-context')").get()!.count, 0);
   assert.deepEqual(ledger.uses({ receipt_id: "context" }), [strong]);
 });
 
@@ -146,13 +146,13 @@ test("a failed later receipt SQL batch poisons an outer transaction even when it
   const ledger = openMemoryLedger({ homeDirectory, storageOwner });
   const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "home"));
   t.after(() => { persisted.close(); ledger.close(); storageOwner.release(); rmSync(homeDirectory, { recursive: true, force: true }); });
-  persisted.exec(`CREATE TRIGGER reject_late_receipt BEFORE INSERT ON memory_uses
+  persisted.exec(`CREATE TRIGGER reject_late_receipt BEFORE INSERT ON memory_log
     WHEN NEW.memory_id='failure-150' BEGIN SELECT RAISE(ABORT, 'late receipt failed'); END;`);
   const original = DatabaseSync.prototype.prepare;
   let completedWrites = 0;
   const observe = t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
     const statement = original.call(this, sql);
-    if (sql.startsWith("INSERT INTO memory_uses")) {
+    if (sql.startsWith("INSERT INTO memory_log")) {
       const run = statement.run;
       t.mock.method(statement, "run", function(this: typeof statement, ...args: Parameters<typeof run>) {
         const result = run.apply(this, args); completedWrites++; return result;
@@ -169,11 +169,11 @@ test("a failed later receipt SQL batch poisons an outer transaction even when it
   }), /late receipt failed/);
   observe.mock.restore();
   assert.ok(completedWrites > 0, "the failure occurred after an earlier multi-row INSERT actually succeeded");
-  assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses").get()!.count, 0);
+  assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use'").get()!.count, 0);
   assert.equal(ledger.marker("actor", "before-failed-batch"), null);
   assert.equal(ledger.marker("actor", "after-failed-batch"), null);
   ledger.recordUses([{ ...uses[0]!, receipt_id: "after-failure" }]);
-  assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id='after-failure'").get()!.count, 1);
+  assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id='after-failure'").get()!.count, 1);
 });
 
 for (const phase of ["serialization", "sql"] as const)
@@ -197,7 +197,7 @@ test(`prefetched receipt rows reject reentrant ${mutation} during ${phase} witho
   const prepare = DatabaseSync.prototype.prepare;
   const observe = t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
     const statement = prepare.call(this, sql);
-    if (phase === "sql" && sql.startsWith("INSERT INTO memory_uses")) {
+    if (phase === "sql" && sql.startsWith("INSERT INTO memory_log")) {
       const run = statement.run;
       t.mock.method(statement, "run", function(this: typeof statement, ...args: Parameters<typeof run>) {
         const result = run.apply(this, args); inject(); return result;
@@ -213,7 +213,7 @@ test(`prefetched receipt rows reject reentrant ${mutation} during ${phase} witho
   }), { code: "memory.conflict" });
   observe.mock.restore();
   assert.equal(injected, true);
-  assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id='outer-batch'").get()!.count, 0);
+  assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id='outer-batch'").get()!.count, 0);
   assert.deepEqual(ledger.uses({ receipt_id: original.receipt_id }), [original], "the nested stronger row and all stale outer writes roll back together");
   assert.equal(ledger.marker("actor", "caught-reentrant-receipt"), null);
   ledger.recordUses([strong]);

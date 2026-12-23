@@ -1569,7 +1569,6 @@
     "workbench.plugin-vcs.error.output-too-large": "出力が {limit} バイトを超えたため、操作を停止しました。",
     "workbench.plugin-vcs.error.outside-folder": "選んだフォルダーの外を指すパスは使えません。",
     "workbench.plugin-vcs.error.partial-write": "一部の変更は反映されました。続ける前にファイルを確認してください。",
-    "workbench.plugin-vcs.error.pr-body-too-large": "プルリクエストの説明が {limit} KiB を超えています。短くしてからもう一度お試しください。",
     "workbench.plugin-vcs.error.program-unavailable": "このパソコンで {program} を使えません。インストールされているか、更新が必要かを確認してください。",
     "workbench.plugin-vcs.error.signing-key-missing": "確認済みの署名鍵が現在 ssh-agent にないため、コミットしませんでした。鍵を追加し直すか、別の署名方法を選んでください。",
     "workbench.plugin-vcs.error.ref-dash": "ブランチ名やタグ名の先頭にハイフン（-）は使えません。",

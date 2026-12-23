@@ -14,7 +14,8 @@ export const sendAskInput = objectSchema({ workspace_id, what: { oneOf: [
   objectSchema({ kind: { const: "settle" }, number, thread_id: id, resolved: { type: "boolean" } }),
   objectSchema({ kind: { const: "rerun" }, number, job_id: number }),
   objectSchema({ kind: { const: "merge" }, number, head_sha: id, method: { enum: ["merge", "squash", "rebase"] } }),
-  objectSchema({ kind: { const: "create" }, title: id, body: text, head: id, base: id, draft: { type: "boolean" } }),
+  // From the branch the folder is on, which Git names itself.
+  objectSchema({ kind: { const: "create" }, title: id, body: text, base: id, draft: { type: "boolean" } }),
 ] } }, ["what"]);
 export type SendAsk = InferActionInput<typeof sendAskInput>["what"];
 

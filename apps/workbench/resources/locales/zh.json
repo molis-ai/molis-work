@@ -1569,7 +1569,6 @@
     "workbench.plugin-vcs.error.output-too-large": "输出超过 {limit} 字节，操作已停止。",
     "workbench.plugin-vcs.error.outside-folder": "文件路径指向了所选文件夹之外，无法使用。",
     "workbench.plugin-vcs.error.partial-write": "部分改动已写入。请先核对文件，再继续。",
-    "workbench.plugin-vcs.error.pr-body-too-large": "合并请求的说明超过了 {limit} KiB。请缩短说明后再试。",
     "workbench.plugin-vcs.error.program-unavailable": "这台电脑上无法使用 {program}。请检查是否已安装或需要更新。",
     "workbench.plugin-vcs.error.signing-key-missing": "审过的那把签名密钥现在不在 ssh-agent 里，没有提交。把它加回去，或者换一种签名方式再试。",
     "workbench.plugin-vcs.error.ref-dash": "分支名或标签名不能以短横线（-）开头。",

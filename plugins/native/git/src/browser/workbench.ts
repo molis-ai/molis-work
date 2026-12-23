@@ -98,11 +98,13 @@ function detail(): string {
         <textarea class="mw-textarea git-raw" data-git-conflict-text data-fit rows="14" spellcheck="false" disabled hidden aria-label="${uiText("git.conflict.text-label")}"></textarea>
       </div>
       <div class="git-measure git-pr" data-git-for="pr">
-        <div class="git-note" data-git-pr-note hidden>${icon("alert")}<span data-git-pr-support role="status"></span>${button("data-git-pr-check", uiText("git.pr.check"), { kind: "secondary", small: true })}</div>
+        <div class="git-note" data-git-pr-note hidden>${icon("alert")}<span data-git-pr-said role="status"></span>${button("data-git-pr-next", "", { kind: "secondary", small: true, hidden: true })}</div>
+        <div data-git-pr-account></div><div class="pr-card" data-git-pr-card hidden></div>
+        <div data-git-pr-form>
         <p class="git-into"><span data-git-pr-from translate="no"></span>${icon("arrow")}<select class="mw-select" data-git-pr-base aria-label="${uiText("git.pr.base-label")}"></select></p>
         <textarea class="mw-textarea git-title" rows="1" data-fit data-git-pr-title aria-label="${uiText("git.pr.title")}" placeholder="${uiText("git.pr.title")}"></textarea>
         <textarea class="mw-textarea git-text" rows="6" data-fit data-git-pr-body aria-label="${uiText("git.pr.body")}" placeholder="${uiText("git.pr.body-hint")}"></textarea>
-        <label class="mw-check-row"><input class="mw-check" type="checkbox" data-git-pr-draft><span>${uiText("git.pr.draft")}</span></label>
+        <label class="mw-check-row"><input class="mw-check" type="checkbox" data-git-pr-draft><span>${uiText("git.pr.draft")}</span></label></div>
       </div>
       <div class="git-measure" data-git-for="history"><ul class="git-log" data-git-operations></ul>${button("data-git-operations-more", uiText("git.history.older"), { small: true, hidden: true })}</div>
     </div>

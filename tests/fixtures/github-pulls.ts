@@ -89,7 +89,7 @@ export function fakeGithub() {
     else if (rest.endsWith("/replies")) one!.threads.find(row => `comments/${row.comments.nodes[0].databaseId}/replies` === rest)!.comments.nodes.push(words);
     else if (path.endsWith("/comments") && path.includes("/issues/")) one!.comments.push(words);
     else if (rest === "comments") one!.threads.push(thread(id, body.path, body.line, [words]));
-    else if (path.endsWith("/pulls")) { const made = pull(40 + world.pulls.length, body.title, { headRefName: body.head, body: body.body, isDraft: body.draft }); world.pulls.push(made); answer = { node_id: made.id, number: made.number, html_url: made.url }; }
+    else if (path.endsWith("/pulls")) { const made = pull(40 + world.pulls.length, body.title, { headRefName: body.head.split(":").at(-1), isCrossRepository: body.head.includes(":"), body: body.body, isDraft: body.draft }); world.pulls.push(made); answer = { node_id: made.id, number: made.number, html_url: made.url }; }
     else answer = {};
     if (fate === "lost-after") throw new Error("socket hang up");
     return Response.json(answer);

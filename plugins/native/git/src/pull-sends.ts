@@ -3,10 +3,11 @@ import { ActionError, type ActionReference } from "@molis-ai/molis-work-contract
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { createPartitionStores, type PartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import { gitErrors, gitRefusal } from "./errors.js";
+import { gitErrors, gitRefusal, vcsUnavailable } from "./errors.js";
 import type { PullSend, SendAsk } from "./pull-send-schemas.js";
+import { readGitSummary } from "./operations.js";
 import type { PullTalk } from "./pull-schemas.js";
-import type { gitPulls } from "./pulls.js";
+import { remotePlace, type gitPulls } from "./pulls.js";
 import type { GitPlatform } from "./vcs.js";
 
 type Pulls = ReturnType<typeof gitPulls>;
@@ -40,9 +41,10 @@ class SendStore {
   }
 }
 
+type Where = { readonly owner: string; readonly repository: string };
 const SIDES = { before: "LEFT", after: "RIGHT" } as const, VERDICTS = { comment: "COMMENT", approve: "APPROVE", changes: "REQUEST_CHANGES" } as const;
 /** What goes out for what the person asked, and where it goes: another ask for the same place takes the place of the one that waits there. */
-function made(what: SendAsk, where: { readonly owner: string; readonly repository: string }): { readonly action: string; readonly target: string; readonly input: Fields } {
+function made(what: SendAsk, where: Where, head: string): { readonly action: string; readonly target: string; readonly input: Fields } {
   switch (what.kind) {
     case "comment": return { action: "github.issue.comment", target: "", input: { ...where, number: what.number, body: "" } };
     case "reply": return { action: "github.pull.reply", target: what.thread_id, input: { ...where, number: what.number, comment_id: what.comment_id, body: "" } };
@@ -52,7 +54,7 @@ function made(what: SendAsk, where: { readonly owner: string; readonly repositor
     case "settle": return { action: what.resolved ? "github.thread.resolve" : "github.thread.unresolve", target: what.thread_id, input: { thread_id: what.thread_id } };
     case "rerun": return { action: "github.check.rerun", target: String(what.job_id), input: { ...where, job_id: what.job_id } };
     case "merge": return { action: "github.pull.merge", target: "", input: { ...where, number: what.number, sha: what.head_sha, merge_method: what.method } };
-    case "create": return { action: "github.pull.create", target: what.head, input: { ...where, title: what.title.trim(), head: what.head, base: what.base, body: what.body.trim(), draft: what.draft } };
+    case "create": return { action: "github.pull.create", target: head, input: { ...where, title: what.title.trim(), head, base: what.base, body: what.body.trim(), draft: what.draft } };
   }
 }
 
@@ -82,7 +84,8 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
     const mine = (messages: readonly PullTalk["comments"][number][]) => messages.find(message => message.mine && message.body.trim() === body.trim() && Date.parse(message.at) >= since);
     const none = { there: false, result: null };
     if (row.kind === "create") {
-      const list = await pulls.list(workspaceId), found = list.state === "ready" ? list.open.find(pull => pull.head === row.input.head && pull.base === row.input.base && !pull.from_fork) : undefined;
+      const list = await pulls.list(workspaceId), head = String(row.input.head), fork = head.includes(":");
+      const found = list.state === "ready" ? list.open.find(pull => pull.mine && pull.head === head.slice(head.indexOf(":") + 1) && pull.base === row.input.base && pull.from_fork === fork) : undefined;
       return found ? { there: true, result: { number: found.number, url: found.url } } : none;
     }
     if (number === null) return none;
@@ -96,10 +99,26 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
     return found ? { there: true, result: { number: null, url: found.url } } : none;
   };
 
+  /** The branch the folder is on as GitHub names it, once all of it is there: with its owner when it was pushed to a fork. */
+  const pushedHead = async (workspaceId: string, where: Where, base: string): Promise<string> => {
+    const vcs = platform.vcs();
+    if (!vcs) throw vcsUnavailable();
+    const { branch, upstream, ahead, remotes } = await readGitSummary(platform.readContext(vcs), workspaceId);
+    if (!branch) throw gitRefusal("A pull request needs a checked-out branch", { key: "git.error.pr-detached" });
+    const remote = remotes.find(one => upstream?.startsWith(one.name + "/"));
+    if (!upstream || !remote || ahead > 0) throw gitRefusal("The branch is not pushed", { key: "git.error.pr-push-first" });
+    const from = remotePlace(remote.url), pushed = upstream.slice(remote.name.length + 1);
+    if (from.kind !== "github") throw gitRefusal("The branch is not on GitHub", { key: "git.error.pr-elsewhere" });
+    const same = from.owner.toLowerCase() === where.owner.toLowerCase();
+    if (same && pushed === base) throw gitRefusal("The pull request's base is its own branch", { key: "git.error.pr-base-current" });
+    return same ? pushed : `${from.owner}:${pushed}`;
+  };
+
   return {
     async ask(workspaceId: string, what: SendAsk): Promise<PullSend> {
       const { branch: _branch, ...where } = await pulls.repository(workspaceId), repository = `${where.owner}/${where.repository}`.toLowerCase(), number = "number" in what ? what.number : null;
-      const { action, target, input } = made(what, where), id = createHash("sha256").update(JSON.stringify([repository, number, what.kind, target])).digest("hex").slice(0, 40);
+      const head = what.kind === "create" ? await pushedHead(workspaceId, where, what.base) : "";
+      const { action, target, input } = made(what, where, head), id = createHash("sha256").update(JSON.stringify([repository, number, what.kind, target])).digest("hex").slice(0, 40);
       return shown(await stores.write(store => {
         const now = store.find(id);
         if (now?.state === "sending" || now?.state === "unknown") throw gitRefusal("The last one sent here is not settled", { key: "git.error.sends.unsettled" }, gitErrors.changed);

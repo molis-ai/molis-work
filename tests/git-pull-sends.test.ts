@@ -45,7 +45,7 @@ async function shop(t: TestContext) {
     return card({ operation: "send", action: "git.pulls.send", request_id, sends: shown.sends, input: { ...change(shown.input), account: shown.accounts[0].account }, request_key: randomUUID() });
   };
   const waiting = async (number?: number) => (await actions.invoke(gitActions.pullsSends, number === undefined ? {} : { number })).sends;
-  return { world, actions, ask, read, press, waiting, mine, other };
+  return { world, actions, ask, read, press, waiting, mine, other, run };
 }
 
 test("a reply goes out as the person wrote it on the card, once, from the account chosen for Git", { timeout: 120_000 }, async t => {
@@ -95,7 +95,7 @@ test("a refused send waits again with its reason, and one cut off is looked for 
   assert.deepEqual([s.world.writes.length, (await s.waiting(18)).length], [1, 0]);
 });
 
-test("a merge names the commit that was read, and a pull request opened from here is found again", { timeout: 120_000 }, async t => {
+test("a merge names the commit that was read, and settling a thread or running a check again takes one press", { timeout: 120_000 }, async t => {
   const s = await shop(t), merge = { kind: "merge", number: 18, head_sha: HEAD, method: "squash" } as const;
   assert.deepEqual((await s.actions.invoke(gitActions.pullsRead, { number: 18 })).merge_methods, ["squash", "merge"], "the usual way first, and only what the repository allows");
   s.world.pulls[0]!.headRefOid = "f".repeat(40);
@@ -106,11 +106,34 @@ test("a merge names the commit that was read, and a pull request opened from her
   await s.press(id);
   assert.equal((await s.actions.invoke(gitActions.pullsRead, { number: 18 })).state, "merged");
 
-  const opened = await s.ask({ kind: "create", title: "Pickup", body: "", head: "pickup", base: "main", draft: false });
-  s.world.nextWrite = "lost-after";
-  await s.press(opened.id);
-  const { send } = await s.actions.invoke(gitActions.pullsCheckSend, { id: opened.id });
-  assert.deepEqual([send.state, send.result?.number], ["sent", s.world.pulls.at(-1)!.number]);
   for (const what of [{ kind: "settle", number: 18, thread_id: "t1", resolved: true }, { kind: "rerun", number: 18, job_id: 9001 }] as const) await s.press((await s.ask(what)).id);
   assert.deepEqual(s.world.writes.slice(-2).map(({ path, body }) => [path, body.variables ?? body]), [["/graphql", { thread_id: "t1" }], ["/repos/corner-coffee/shop-site/actions/jobs/9001/rerun", {}]]);
+});
+
+test("a pull request goes out from the pushed branch the folder is on, from a fork too, and one that was cut off is found again", { timeout: 120_000 }, async t => {
+  const s = await shop(t), create = { kind: "create", title: "Pickup", body: "- first\n- second", base: "main", draft: true } as const, refusal = (text_key: string) => ({ code: "git.invalid", text_key });
+  await assert.rejects(s.ask(create), refusal("git.error.pr-push-first"), "the branch is on no remote");
+  /** As a push leaves the repository, without one: nothing here reaches a network. */
+  const pushed = (remote: string, branch: string) => { s.run("update-ref", `refs/remotes/${remote}/${branch}`, "HEAD"); s.run("config", `branch.${branch}.remote`, remote); s.run("config", `branch.${branch}.merge`, `refs/heads/${branch}`); };
+  pushed("origin", "main");
+  await assert.rejects(s.ask(create), refusal("git.error.pr-base-current"));
+  s.run("switch", "-q", "-c", "pickup"); pushed("origin", "pickup"); s.run("commit", "-q", "--allow-empty", "-m", "more");
+  await assert.rejects(s.ask(create), refusal("git.error.pr-push-first"), "a commit is not there yet");
+  pushed("origin", "pickup");
+  const opened = await s.ask(create);
+  assert.deepEqual((await s.read(opened.id)).input, { owner: "corner-coffee", repository: "shop-site", title: "Pickup", head: "pickup", base: "main", body: "- first\n- second", draft: true });
+  s.world.nextWrite = "lost-after";
+  await s.press(opened.id);
+  await assert.rejects(s.ask(create), { text_key: "git.error.sends.unsettled" }, "not a second one before the first is looked for");
+  const { send } = await s.actions.invoke(gitActions.pullsCheckSend, { id: opened.id });
+  assert.deepEqual([send.state, send.result?.number, s.world.writes.length], ["sent", s.world.pulls.at(-1)!.number, 1]);
+
+  s.run("remote", "rename", "origin", "upstream"); s.run("remote", "add", "origin", "git@github.com:linwan/shop-site.git");
+  s.run("switch", "-q", "-c", "hours"); pushed("origin", "hours");
+  const fork = await s.ask({ ...create, title: "Hours" });
+  assert.equal(fork.target, "linwan:hours");
+  s.world.nextWrite = "lost-after";
+  await s.press(fork.id);
+  assert.equal((await s.actions.invoke(gitActions.pullsCheckSend, { id: fork.id })).send.state, "sent");
+  assert.equal(s.world.writes.at(-1)!.path, "/repos/corner-coffee/shop-site/pulls", "opened in the repository the fork came from");
 });

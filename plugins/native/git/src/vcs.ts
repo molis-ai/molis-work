@@ -207,7 +207,7 @@ export type GitPlatform = ReturnType<typeof gitPlatform>;
 // --- Repository status and diff reads ---
 
 const TEXT_LIMIT = 256 * 1024;
-type ReadOutcome = Exclude<WorkspaceGitResult["outcome"], "status" | "diff" | "summary" | "pr-support" | "conflict-file">;
+type ReadOutcome = Exclude<WorkspaceGitResult["outcome"], "status" | "diff" | "summary" | "conflict-file">;
 
 /** A read that cannot be shown, in Git's words: `details.text` keeps the sentence's key, `details.outcome` what kind of read it was. */
 function failure(outcome: ReadOutcome, message: string, text: ActionErrorText): never {

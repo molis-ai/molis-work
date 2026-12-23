@@ -95,3 +95,37 @@ test("why nothing is listed is one line, and an empty repository is not a failur
   assert.match(line(null, { failed: true }), /没能读到 PR。改动照常能用。 再试一次/u);
   assert.match(words(drawn({ failed: true })), /连不上 GitHub，这是 .+ 读到的。.*Pickup/u);
 });
+
+const offers = (html: string) => [...html.matchAll(/data-pull-do="([\w-]+)" data-value="([^"]*)"[^>]*?( disabled)?>/gu)].map(([, name, value, off]) => [name, value, !off] as const);
+const offered = (more: Partial<State>, ...names: string[]) => offers(drawn(more)).filter(([name]) => names.includes(name!));
+
+test("what can be written stands where it goes, one at a time, and not where the last one is unknown", () => {
+  const talking: Partial<State> = { items: new Set(["talk", "checks"]) };
+  assert.deepEqual(offered(talking, "reply", "settle", "comment", "rerun"), [["rerun", "9001", true], ["reply", "t1", true], ["settle", "t1", true], ["comment", "", true]]);
+  // While one is on its card, the others wait, and its own button is the card.
+  const card = { ...talking, card: { place: "reply:t1", ready: true } };
+  assert.deepEqual(offered(card, "reply", "settle", "comment"), [["settle", "t1", false], ["comment", "", false]]);
+  assert.match(drawn(card), /class="pr-card" data-pull-card/u);
+  const send = { id: "s1", number: 18, kind: "reply" as const, target: "t1", problem: null, result: null };
+  const lost = { ...talking, sends: [{ ...send, state: "unknown" as const }] };
+  assert.deepEqual(offered(lost, "reply", "check-send"), [["check-send", "s1", true]], "nothing is sent again before it is known");
+  assert.match(words(drawn(lost)), /还不知道发出去没有/u);
+  const refused = { ...talking, sends: [{ ...send, state: "waiting" as const, problem: { text_key: "git.sends.not-sent" } }] };
+  assert.deepEqual(offered(refused, "reply", "check-send"), [["reply", "t1", true]]);
+  assert.match(words(drawn(refused)), /没有发出去。写的还在/u);
+  // A thread the account may not answer, and a pull request that is over, offer nothing.
+  assert.deepEqual(offered({ ...talking, talk: talk({ threads: [thread({ can_reply: false, can_resolve: false })] }) }, "reply", "settle"), []);
+  assert.deepEqual(offered({ ...talking, detail: detail({ state: "merged", standing: { turn: "done", state: "merged" } }) }, "comment", "merge"), []);
+});
+
+test("a merge is offered only when GitHub would take it, by the ways the repository allows", () => {
+  const ready: Partial<PullDetail> = { check_rows: [], checks: null, reviewers: [], can_merge: true, open_threads: 0, standing: { turn: "you", state: "ready" } }, none = { talk: talk({ threads: [] }) };
+  assert.deepEqual(offered({ ...none, detail: detail(ready) }, "merge"), [["merge", "squash", true]]);
+  assert.deepEqual(offered({ ...none, detail: detail(ready), method: "merge" }, "merge"), [["merge", "merge", true]]);
+  for (const more of [{ can_merge: false }, { draft: true }, { merge_methods: [] }, { mine: false }]) assert.deepEqual(offered({ ...none, detail: detail({ ...ready, ...more }) }, "merge"), [], JSON.stringify(more));
+});
+
+test("a review asked of the person goes out only with something in it", () => {
+  const asked: Partial<State> = { detail: detail({ mine: false, review_requested: true, standing: { turn: "you", state: "review" } }) }, can = (review: Partial<State["review"]>) => offered({ ...asked, review: { ...NO_REVIEW, ...review } }, "review").map(([, , on]) => on);
+  assert.deepEqual([can({}), can({ verdict: "changes" }), can({ verdict: "approve" }), can({ summary: "Fine" }), can({ notes: [{ path: "a", line: 1, side: "after", text: "x" }] })], [[false], [false], [true], [true], [true]]);
+});

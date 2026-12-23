@@ -224,6 +224,10 @@ async function readCheck(page: GitPage, state: Held, id: string, kind: "run" | "
   draw(page);
 }
 
+/** The platform's card for the account Git reads and writes with, over a place of this page. Answers whether there is one now. */
+export const askAccount = async (page: GitPage, place: HTMLElement, signal: AbortSignal): Promise<boolean> =>
+  (await page.host.connectionNeed(place, { kind: "slot", slot_id: GITHUB_SLOT }, { signal })).status === "connected";
+
 /** The platform's own card, in place: the person chooses or signs in to the account there. Connected, the list is read at once. */
 async function connect(page: GitPage, state: Held): Promise<void> {
   const place = box(page).querySelector<HTMLElement>("[data-pull-connection]");
@@ -232,11 +236,23 @@ async function connect(page: GitPage, state: Held): Promise<void> {
   state.connecting = true; state.connection = asking;
   page.home.toggleAttribute("data-pull-open", true);
   let connected = false;
-  try { connected = (await page.host.connectionNeed(place, { kind: "slot", slot_id: GITHUB_SLOT }, { signal: AbortSignal.any([asking.signal, page.lifetime.signal]) })).status === "connected"; }
+  try { connected = await askAccount(page, place, AbortSignal.any([asking.signal, page.lifetime.signal])); }
   catch (error) { if (!isAbort(error) && current(page, state)) state.failed = true; }
   finally { state.connecting = false; state.connection = null; }
   if (!current(page, state)) return;
   if (connected) await readPulls(page, true); else draw(page);
+}
+
+/** Whether the branch the folder is on has an open pull request, as the list was last read. */
+export function hasPull(page: GitPage): boolean {
+  const state = held.get(page), branch = page.summary?.branch;
+  return state?.workspace === page.workspace && state.answer?.state === "ready" && state.answer.open.some(pull => !pull.from_fork && pull.head === branch);
+}
+/** Opens one pull request in its place in the list, read anew: one that was just made is only in it now. */
+export async function showPull(page: GitPage, number: number): Promise<void> {
+  await readPulls(page, true);
+  const state = stateOf(page);
+  if (state.open !== number && state.answer?.state === "ready" && state.answer.open.some(pull => pull.number === number)) act(page, "open", String(number), false);
 }
 
 /** What writing needs of this page. */

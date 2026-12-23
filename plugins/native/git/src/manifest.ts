@@ -57,16 +57,16 @@ export const gitManifest: PluginManifest = {
     { permission: "review:git-worktree-remove", reason: "发起移除独立工作树审查，经你批准后才删除目录", reason_text: { key: "git.permission.review-git-worktree-remove.reason" } },
     { permission: "review:git-worktree", reason: "发起创建独立工作树的审查，经你批准后才创建目录", reason_text: { key: "git.permission.review-git-worktree.reason" } },
     { permission: "review:git-integration", reason: "发起把子任务或在独立工作树里运行的会话的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
-    // The platform's restricted executor: Git runs git and gh only through it, never a process of its own (S-git-plugin-command-scope).
+    // The platform's restricted executor: Git runs git only through it, never a process of its own (S-git-plugin-command-scope).
     // Pull requests: Git asks the GitHub plugin, as itself, with the account the person chose below. The credential never reaches Git.
     { permission: "connections:use", reason: "用你选的 GitHub 账号读取这个仓库的 PR", reason_text: { key: "git.permission.connections-use.reason" } },
     { permission: "actions:invoke", reason: "请 GitHub 插件读取 PR、检查和评论", reason_text: { key: "git.permission.actions-invoke.reason" } },
     // What the person approved on the platform's card goes out as their own act, through the action directory (S-plugin-send-card).
     { permission: "actions:delegate", reason: "发出你在平台的卡上看过并按下发出的内容", reason_text: { key: "git.permission.actions-delegate.reason" } },
-    { permission: "vcs:run", reason: "经平台的受限通道运行 git 与 gh：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
+    { permission: "vcs:run", reason: "经平台的受限通道运行 git：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],
   databases: { partition: GIT_DATABASE },
-  vcs: { programs: ["git", "gh"] },
+  vcs: { programs: ["git"] },
   connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Read this repository's pull requests, checks and comments", reason_text: { key: "git.permission.connections-use.reason" } }] },
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
   reviews: { kinds: [
@@ -137,7 +137,6 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.select-diff", method: "POST", path: "/diff" },
     { route_id: "git.prepare-index", method: "POST", path: "/prepare-index" },
     { route_id: "git.summary", method: "GET", path: "/summary" },
-    { route_id: "git.pr-support", method: "GET", path: "/pr-support" },
     { route_id: "git.signing.read", method: "GET", path: "/signing" },
     { route_id: "git.signing.set", method: "POST", path: "/signing" },
     { route_id: "git.signing.known", method: "GET", path: "/signing/known" },

@@ -37,9 +37,8 @@ function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
     route(gitActions.selectDiff, request => request.body),
     route(gitActions.prepareIndex, request => request.body),
     route(gitActions.saveResult, request => request.body),
-    // Source control: the repository's state, whether a PR can be opened, the operations asked for, and a new one.
+    // Source control: the repository's state, the operations asked for, and a new one.
     route(gitActions.summary, named),
-    route(gitActions.prSupport, named),
     route(gitActions.signingRead, named),
     route(gitActions.signingSet, request => request.body),
     route(gitActions.signingKnown, request => ({ public_key: String(request.query?.public_key ?? "") })),
@@ -62,7 +61,7 @@ function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
 /**
  * Git as Plugin Runtime starts it.
  *
- * The Plugin never starts a process: it runs `git` and `gh` only through the
+ * The Plugin never starts a process: it runs `git` only through the
  * platform's restricted executor (`services.vcs`), and writes only inside the
  * execution of a review a person approved (`services.reviews`). That is what
  * keeps a surface that merely *shows* a change set from being a place where

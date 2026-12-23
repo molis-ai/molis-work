@@ -1587,7 +1587,6 @@
     "workbench.plugin-vcs.error.output-too-large": "The operation stopped because its output exceeded {limit} bytes.",
     "workbench.plugin-vcs.error.outside-folder": "The file path leads outside the selected folder and can’t be used.",
     "workbench.plugin-vcs.error.partial-write": "Some changes were applied. Check the files before continuing.",
-    "workbench.plugin-vcs.error.pr-body-too-large": "The pull request description exceeds {limit} KiB. Shorten it and try again.",
     "workbench.plugin-vcs.error.program-unavailable": "{program} is unavailable on this computer. Check that it’s installed and up to date.",
     "workbench.plugin-vcs.error.signing-key-missing": "The signing key you reviewed isn’t in ssh-agent right now, so nothing was committed. Add it back, or choose another way to sign.",
     "workbench.plugin-vcs.error.ref-dash": "Branch and tag names can’t start with a hyphen (-).",

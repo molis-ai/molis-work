@@ -1,4 +1,4 @@
-import type { GitSelected, WorkspaceGitResult } from "../action-definitions.js";
+import type { GitSelected } from "../action-definitions.js";
 import type { GitListKind } from "../changes.js";
 import { conflictBlocks } from "../conflict-blocks.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -79,7 +79,6 @@ export interface SourceSummary {
 }
 export interface SummaryAnswer { readonly summary: SourceSummary | null; readonly workspace: { readonly workspace_id: string }; readonly draft?: string; readonly message?: string }
 export interface ConflictAnswer { readonly revision: string; readonly outcome: string; readonly message?: string; readonly ours: string; readonly theirs: string; readonly conflicts: number; readonly text: string }
-export type PrSupportAnswer = Extract<WorkspaceGitResult, { message: string }>;
 
 // --- Conflict & form draft data helpers ---
 
@@ -90,14 +89,16 @@ export type Choice = "ours" | "theirs" | "both" | { readonly own: string };
  * text the person last edited), one for each of its conflicts; `text` is what they add up to, and what is sent.
  */
 export interface ConflictDraft { readonly base: string; readonly text: string; readonly from?: string; readonly picks?: readonly (Choice | null)[] }
-interface SentFields { message: string; prTitle: string; prBody: string }
 export interface PreparedEdit {
   readonly operation_id: string;
   readonly action: string;
-  readonly fields: Readonly<Partial<SentFields>>;
+  readonly fields: { readonly message?: string };
   readonly conflict?: { readonly path: string; readonly key: string; readonly snapshot: { readonly base: string; readonly text: string } };
 }
-export interface WorkspaceForm extends SentFields {
+export interface WorkspaceForm {
+  message: string;
+  prTitle: string;
+  prBody: string;
   prBase: string;
   prDraft: boolean;
   prepared: PreparedEdit[];

@@ -57,6 +57,48 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
   assert.equal(documents(), before + 1);
 });
 
+test("words dragged out of a page in the side panel go where they are let go, and in that panel stay where they were", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { evaluate, waitFor, mouse, carry, chip, box } = b, said = "东门十七点半开放", owner = '[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]';
+  const shelf = () => evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))");
+  await evaluate(`molisWorkRequest('/api/platform/shelf/items', { body: { text: '${said}，志愿者先到露台集合。', title: '集合说明' } }).then(() => true)`);
+  const kept = await shelf();
+  await evaluate("document.querySelector('[data-side-tools] [data-side-plugin^=\"system.shelf\"]').click()");
+  const side = await pluginFrameBrowser(t, b, undefined, owner);
+  await side.waitFor("document.querySelector('[data-shelf-item]')?.getClientRects().length");
+  await side.evaluate("[...document.querySelectorAll('[data-shelf-item]')].find(item => item.innerText.includes('集合说明')).click()");
+  const words = `[...document.querySelectorAll('[data-shelf-preview] p')].find(line => line.textContent.includes('${said}'))`;
+  await side.waitFor(`${words}?.getClientRects().length`);
+  /** Selects them, waits until the side tool shows its bar beside them, and presses on them. */
+  const take = async (part: string) => {
+    const at = await side.evaluate<{ x: number; y: number }>(`(() => {
+      const text = ${words}.firstChild; getSelection().removeAllRanges(); getSelection().setBaseAndExtent(text, 0, text, ${part.length});
+      const r = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 };
+    })()`);
+    await waitFor(`document.querySelector('${owner}').contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]')`);
+    const [outer, inner] = await evaluate<{ left: number; top: number }[]>(`(() => { const owner = document.querySelector('${owner}'); return [owner, owner.contentDocument.querySelector('iframe[data-plugin-frame]')].map(frame => { const { left, top } = frame.getBoundingClientRect(); return { left, top }; }); })()`);
+    const from = { x: outer!.left + inner!.left + at.x, y: outer!.top + inner!.top + at.y };
+    await mouse("mousePressed", from.x, from.y);
+    return from;
+  };
+  const from = await take(said), near = { x: from.x + 40, y: from.y + 160 };
+  await carry(from, near);
+  await waitFor("document.querySelector('.mw-carry')");
+  assert.equal(await evaluate("document.querySelectorAll('[data-dropping]').length"), 0);
+  await mouse("mouseReleased", near.x, near.y);
+  await waitFor(clean);
+  assert.deepEqual([await shelf(), await evaluate("document.querySelectorAll('.placement-toast').length")], [kept, 0]);
+
+  const part = said.slice(0, -1);
+  await carry(await take(part), box);
+  await chip(part);
+  await waitFor("document.querySelector('[data-carry-place=\"assistant\"]')?.hasAttribute('data-dropping')");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  assert.deepEqual(await shelf(), kept);
+});
+
 test("a whole document goes into a work item and out again, and the Shelf says it takes words only", { timeout: 180_000 }, async t => {
   const b = await sideBySide(t);
   if (!b) return;
@@ -120,6 +162,22 @@ test("a goal let go in a document beside the work goes in as a link that leads b
   const line = await document_.evaluate<{ x: number; y: number }>("(() => { const range = document.createRange(), words = document.querySelector('.ProseMirror p').firstChild; range.setStart(words, 2); range.setEnd(words, 3); const r = range.getBoundingClientRect(); return { x: r.left + 1, y: r.top + r.height / 2 }; })()");
   const frame = await evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('${beside}').getBoundingClientRect(); return { left, top }; })()`);
   const from = await evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('${goalTab} .tab-item-trigger').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`), to = { x: frame.left + line.x, y: frame.top + line.y };
+  // Its owner takes a while to say whether it takes one: it says so, with the hand free again, and nothing said of a point on the way is said now.
+  await evaluate(`(() => { const { fetch } = window; window.held = []; window.fetch = function (...given) {
+    const answer = fetch.apply(this, given);
+    return String(given[0]?.url ?? given[0]).includes('/contextual/candidates') ? new Promise(resolve => window.held.push(() => resolve(answer))) : answer;
+  }; window.answerNow = () => { window.fetch = fetch; for (const go of window.held.splice(0)) go(); }; })()`);
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await mouse("mouseReleased", to.x, to.y);
+  await b.chip("正在放");
+  assert.equal(await evaluate("document.querySelector('html.is-carrying, .mw-carry-row, .mw-carry[data-refused]')"), null);
+  await evaluate("window.answerNow()");
+  await document_.waitFor("document.querySelector('.pages-landing-link')");
+  await waitFor(clean);
+  await document_.evaluate("document.querySelector('.pages-pop .mw-btn--ghost').click()");
+  await document_.waitFor("!document.querySelector('.pages-landing-link')");
+
   await mouse("mousePressed", from.x, from.y);
   await carry(from, to);
   await b.chip("放在这里");

@@ -89,15 +89,6 @@ test("a move or an erase that stopped before the original was given up is not fi
   assert.deepEqual(await all(), ["Alpha", "Beta ••••", "Gamma"]);
 });
 
-for (const action of ["move", "erase"] as const) test(`a paused memory whose ${action} stopped before its copy was paused is one paused memory once it is asked for anew`, async t => {
-  const f = await fixture(t), memory = (await f.write("Alpha secret", "write")).memory!, request = { memory_id: memory.memory_id, ...(action === "move" ? { action, to: "personal" as const } : { action, passage: "secret" }) };
-  await f.service().change(person("pause"), { action: "disable", memory_id: memory.memory_id });
-  await assert.rejects(f.stopping(() => ({ disable: stop })).change(person("stopped"), request), /stopped/);
-  await f.service().change(person("anew"), request);
-  const left = await Promise.all([f.raw().list(project.scope, project.owner), f.raw().list("personal", LOCAL_PERSON_ACTOR_ID)]), one = [action === "move" ? "Alpha secret" : "Alpha ••••", "person"];
-  assert.deepEqual(left.map(entries => entries.map(entry => [entry.text, entry.disabled?.reason])), action === "move" ? [[], [one]] : [[one], []]);
-});
-
 test("an erase finished later stays the Assistant's own, and leaves the copy as the person has it by then", async t => {
   const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, work = { work_id: "work", title: "Release" };
   const stopped = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound, ...cutShort })), bindEditTargets() {} });

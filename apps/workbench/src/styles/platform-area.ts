@@ -59,6 +59,7 @@ export const SEND_AREA_STYLES = `
 .send-area__row.is-one-of{grid-template-columns:minmax(0,1fr);gap:4px}.send-area__row.is-one-of>:first-child{padding-top:0}
 body .send-area .send-area__row :is(input,textarea){box-sizing:border-box;width:100%;min-width:0;margin:0}
 body .send-area .send-area__row textarea{min-height:40px;padding-block:7px;line-height:1.7;resize:none;overflow:hidden}
+.send-area__row.is-list{align-items:start;grid-template-columns:6em minmax(0,1fr);line-height:1.6}.send-area__row.is-list>ul{display:grid;gap:4px;margin:0;padding:0;list-style:none;overflow-wrap:anywhere}.send-area__row.is-list em{margin-left:6px;padding:2px 6px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-style:normal;font-weight:600;white-space:nowrap}.send-area__row.is-list small{display:block;color:var(--muted);font-size:12px;line-height:18px}
 .send-area__row>output{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
 .send-area__facts{display:flex;flex-wrap:wrap;gap:2px 16px;margin:0;color:var(--muted);font-size:12px;line-height:18px;overflow-wrap:anywhere}.send-area__facts output{color:var(--ink-soft)}
 .send-area__foot{display:grid;gap:10px;min-width:0}

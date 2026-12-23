@@ -485,7 +485,7 @@ export const assistantPanelActions = {
       return { material: material.file_attachment && material.text ? { ...material, text: cutHead(material.text, ATTACHMENT_PREVIEW_CHARS) } : material };
     }),
   notices: panel("notices", "local_write", "记下通知已看或略过", ofPanel, (entry, { body }) => ({ settled: of(entry).service.notices.settleNotices(
-    { ...(typeof body.notice_id === "string" ? { notice_id: body.notice_id } : {}), ...(typeof body.work_id === "string" ? { work_id: body.work_id } : {}) }, body.state === "dismissed" ? "dismissed" : "seen") })),
+    { ...(typeof body.notice_id === "string" ? { notice_id: body.notice_id } : {}), ...(typeof body.work_id === "string" ? { work_id: body.work_id } : {}) }, body.state === "dismissed" ? "removed" : "seen") })),
   followupRemove: panel("followups.remove", "local_write", "移除一项跟进", ofPanel,
     async (entry, { body }) => ({ removed: await of(entry).service.followUps.remove(String(body.followup_id ?? "")) })),
   saveRule: panel("rules.save", "local_write", "添加或修改提醒规则", saveRuleInput, async (entry, { rule, rule_id }, caller) => ({

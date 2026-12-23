@@ -58,6 +58,7 @@ export { extractActionDelegation } from "./actions.js";
 export { inspectActionCrossReferences } from "./action-cross-references.js";
 /** Bounded line comparison. Its result and row types are in the contracts (modules/workspace-artifacts). */
 export { reviewTextChange, type ReviewTextChange } from "./text-diff.js";
+export { isOwnedTextRef, isReviewDocumentReadable, isReviewWords } from "./review-document.js";
 export { DIFF_STEP_BUDGET, splitLines, joinLines, reconstructSides, compareTexts, textDiffRow, alignSplitRows } from "./text-diff.js";
 /** A message's `{name}` values filled in, with `{count|one|other}` for a word that agrees with a number. */
 export { fillMessage } from "./json-value.js";

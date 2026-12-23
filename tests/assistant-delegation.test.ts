@@ -1160,7 +1160,7 @@ for (const reason of ["parent", "child", "unknown", "committed"] as const) test(
       await replaceDelegation(f, reason === "parent" ? parent : child);
     }
     delegationLimit(f, 0);
-    const before = f.store.get("web-user", child), notices = f.store.openNotices("web-user");
+    const before = f.store.get("web-user", child), notices = f.store.notices.open();
     await f.restartHost();
     await f.service.notices.attachSchedule();
     if (reason === "parent" || reason === "child") delegationLimit(f, 1);
@@ -1178,7 +1178,7 @@ for (const reason of ["parent", "child", "unknown", "committed"] as const) test(
       assert.equal(step.state, "ready");
       assert.ok(!step.attempted);
     }
-    assert.deepEqual(f.store.openNotices("web-user"), notices);
+    assert.deepEqual(f.store.notices.open(), notices);
   } finally { await f.close(); }
 });
 
@@ -1733,7 +1733,7 @@ for (const path of ["brief", "material", "choice", "open-choice", "closed-choice
     if (path === "paid" || path === "limit") {
       const pending = await until(async () => (await f.service.read(child)).rounds.at(-1)?.awaiting_input[0], "child question");
       assert.equal(Boolean(pending.information), path === "limit");
-      if (path === "limit") await until(() => f.store.openNotices("web-user").length, "budget notice");
+      if (path === "limit") await until(() => f.store.notices.open().length, "budget notice");
       assert.equal(f.store.rounds(id).length, 1);
       if (path === "paid") {
         await f.service.send({ text: "这份报告怎么样了？", work_id: id, request_id: "req-paid-status" }, {});
@@ -1964,12 +1964,12 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
     finishChild.resolve(); await entered.promise;
     const returned = t.mock.method(f.store.requests, "releaseRequest");
     if (stage !== "sdk-prepared-start") await f.service.archive(sent.work.work_id, true);
-    const notices = f.store.openNotices("web-user");
+    const notices = f.store.notices.open();
     release.resolve();
     if (stage === "sdk-prepared-start") await until(() => f.store.get("web-user", sent.work.work_id).archived, "archive at commit");
     else await until(() => returned.mock.calls.some(call => call.arguments[1].startsWith("hand-back-")), "cancelled hand-back released its Send");
     await new Promise<void>(resolve => setImmediate(resolve));
-    assert.deepEqual(f.store.openNotices("web-user"), notices, "no new notice after archive");
+    assert.deepEqual(f.store.notices.open(), notices, "no new notice after archive");
     const after = await f.adapter.readSession({ runtime_id: "prologue", session_id: before.session_id });
     assert.deepEqual(after.runs, beforeSession.runs, "the actual SDK accepted no hand-back run");
     assert.equal(f.store.rounds(sent.work.work_id).length, 1); assert.equal(f.store.get("web-user", sent.work.work_id).archived, true);
@@ -2015,11 +2015,11 @@ for (const change of ["stop", "new-round"] as const) test(`W2-18-HANDBACK-CURREN
       await f.service.send({ work_id: parent.work_id, text: "按我这次新要求继续核对", request_id: "new-parent-round" }, { project_ref: f.project });
       await until(async () => (await f.service.read(parent.work_id)).work.state === "completed");
     }
-    const notices = f.store.openNotices("web-user");
+    const notices = f.store.notices.open();
     release.resolve();
     await until(() => returned.mock.calls.some(call => call.arguments[1].startsWith("hand-back-")), "superseded hand-back released its Send");
     await new Promise<void>(resolve => setImmediate(resolve));
-    assert.deepEqual(f.store.openNotices("web-user"), notices, "no stale notice after stop or supersession");
+    assert.deepEqual(f.store.notices.open(), notices, "no stale notice after stop or supersession");
     assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id: parent.session_id })).runs.length, change === "stop" ? 1 : 2);
     if (change === "stop") {
       // The person's stop takes what came back off the work's next round (cancelled: the SDK's board has no hold the Host can set).

@@ -1,12 +1,13 @@
-import { readChangeId } from "../changes.js";
+import { readChangeId, readPullId } from "../changes.js";
 import { installConflicts, installDiff, openConflict, openDiff, stageFiles } from "./diff.js";
 import { installFormDrafts } from "./form-drafts.js";
 import { installHistory } from "./history.js";
-import { installList, installPager, openDirectoryItem, paintPager, refresh } from "./list.js";
-import { clearResultSelection, createPage, gitRequests, openKey, reading, renewSelection, type GitPage } from "./page.js";
-import { afterDecision, clearOutcome, installBranches, installPullRequest, installSource, loadSource, openPullRequest, openReview, paintFoot, paintSource, prepare, refreshPrepared, refusedElsewhere, remember, settleFocus } from "./source.js";
+import { home, installList, installPager, openDirectoryItem, paintPager, refresh } from "./list.js";
+import { clearResultSelection, createPage, gitRequests, inItem, openKey, reading, renewSelection, type GitPage } from "./page.js";
+import { afterDecision, clearOutcome, installBranches, installSource, loadSource, openReview, paintFoot, paintSource, prepare, refreshPrepared, refusedElsewhere, remember, settleFocus } from "./source.js";
 import type { GitFactoryHost } from "./types.js";
-import { installPulls, readPulls } from "./pulls.js";
+import { installPullRequest, openPullRequest, paintPullRequest } from "./pull-create.js";
+import { installPulls, readPulls, showPull } from "./pulls.js";
 import { installSigning } from "./signing.js";
 import { renderGitStage } from "./workbench.js";
 
@@ -22,6 +23,7 @@ function gitClient(page: GitPage): void {
     openDiff: (path, side, options) => openDiff(page, path, side, options),
     openConflict: (path, options) => openConflict(page, path, options),
     openPullRequest: source => openPullRequest(page, source),
+    paintPullRequest: () => paintPullRequest(page),
     openReview: (source, back) => openReview(page, source, back),
     stageFiles: (action, paths, item) => stageFiles(page, action, paths, item),
     prepare: (operation, title, source, revision) => prepare(page, operation, title, source, revision),
@@ -43,7 +45,8 @@ function gitClient(page: GitPage): void {
   installPulls(page);
   installSigning(page);
   lifetime.listen(host.root, "molis-work:select-item", event => {
-    const id = (event as CustomEvent<{ itemId?: string | null }>).detail?.itemId;
+    const id = (event as CustomEvent<{ itemId?: string | null }>).detail?.itemId, pull = id ? readPullId(id) : undefined;
+    if (pull !== undefined) { event.preventDefault(); page.directoryItem = undefined; if (inItem(page)) home(page); void showPull(page, pull); return; }
     page.directoryItem = id ? readChangeId(id) : undefined;
     if (!page.directoryItem) return;
     event.preventDefault();

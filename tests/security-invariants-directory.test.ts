@@ -145,8 +145,8 @@ const notices = (home: string) => {
   if (!existsSync(path)) return [];
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'assistant_notices'").get()) return [];
-    return db.prepare("SELECT body FROM assistant_notices WHERE kind = 'directory-read'").all().map(row => JSON.parse(String(row.body)) as AssistantNotice);
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'notifications'").get()) return [];
+    return db.prepare("SELECT content_json FROM notifications WHERE channel_id = 'directory-read'").all().map(row => JSON.parse(String(row.content_json)) as AssistantNotice);
   } finally { db.close(); }
 };
 

@@ -70,11 +70,11 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
     // Wave A2 (`SLIM-05`) + Wave B3a (`SLIM-09`): `outbound-mcp`, `functions`, `characters`, `blueprints`, and `external-sessions`
     // tables live in `home/home.db` (`HOME_DATABASE_TABLES`), so their `forgetProject` steps run together via `homeBlockProjectOwners`.
     // Batch 111 adds `asset-blobs`: the bodies of fixed versions kept for this project. Batch 111-3b removes `artifacts`: the 成果库's big
-    // originals are assets of the project now, which `asset-blobs` forgets with the bodies.
+    // originals are assets of the project now, which `asset-blobs` forgets with the bodies. 125-3a adds `notifications`: what the person was told there.
     assert.deepEqual(owners.map(owner => owner.id), [
       ...["goals", "pages", "form", "dataset", "ppt", "work-brief", "feed", "workflows", "inbox", "todo", "schedule", "risk", "coding", "lingguang", "images",
         "cognia", "issues", "jelly"].map(builtinPluginUuid), "assistant", "mainline", "context-onboarding", "knowledge", "asset-blobs", "team-page-drafts", "outbound-mcp", "plugin-originals", "conversation-attachments",
-      "functions", "characters", "blueprints", "external-sessions", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation-holds", "observation", "evaluation",
+      "functions", "notifications", "characters", "blueprints", "external-sessions", "plugin-connections", "automation-recommendations", "partition-platform", "memory", "agent-sessions", "search", "observation-holds", "observation", "evaluation",
     ]);
     assert.deepEqual(runWithLocale("zh", () => owners.flatMap(owner => owner.label ? [ownerLabel(owner)] : [])), [
       "项目里的目标、关系、进展与治理记录", "Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "Dataset 数据表", "PPT 演示稿", "简报、它的版本与修改", "Feed 订阅来源、消息与捕捉规则", "工作流和跑过的记录", "Inbox 的下一步规则配置与处理记录", "这里的待办与修改记录", "定时和每次的结果", "这里的风险、关联与变更记录",

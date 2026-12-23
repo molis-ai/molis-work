@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "owner": "4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4",
+  "locale": "zh",
+  "messages": {
+    "coding-project.title": "写代码",
+    "coding-project.audience": "在这台电脑上写代码的人",
+    "coding-project.work": "带着代码文件夹开始：改代码、看改动、提交，还没做的记成待办。",
+    "coding-project.inputs": "一个代码文件夹",
+    "coding-project.outputs": "看过、能提交的改动，和记下来的待办",
+    "coding-project.first-result": "读懂这份代码，列出能先做的事",
+    "coding-project.plugin.coding": "Coding",
+    "coding-project.plugin.git": "Git",
+    "coding-project.plugin.diff": "Diff",
+    "coding-project.plugin.todo": "待办",
+    "coding-project.connection": "GitHub 等代码托管账号（推送和开 PR 时用）",
+    "coding-project.step.understand": "读懂代码",
+    "coding-project.step.change": "改代码，看改动",
+    "coding-project.step.share": "推送和开 PR",
+    "coding-project.task.title": "读懂这份代码",
+    "coding-project.task.input": "读一遍代码，列出能先做的三件事。",
+    "coding-project.task.location": "Coding 里的一次会话"
+  }
+}

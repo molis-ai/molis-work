@@ -7,6 +7,7 @@ This directory holds the sources of the official declaration-only plugins (`entr
 | `design-accessibility/` | Design and accessibility (BL-165): five Skills, `accessibility-review`, `design-critique`, `design-handoff`, `design-system` and `ux-copy` |
 | `planning-methods/` | Planning and breakdown (batch 41): 37 breakdown methods split by type of work, domain, industry and extra constraint, for the personal assistant. **Built into the system** (see below) |
 | `industry-watch/` | Following a field and writing (118-3): a scene for the personal space. It opens Feed and Pages, makes a researcher and an editor, asks which field, and brings two Skills, `compare-sources` and `write-observation`, which are manual everywhere and automatic where the scene is adopted. **Built into the system** |
+| `coding-project/` | Writing code (118-3): a scene for a new project with no Skill or role of its own. It opens Coding, Git, Diff and Todo, and a code hosting account is optional. The setup page asks for the code folder because Coding declares that it works in one, not because the scene says so. **Built into the system** |
 | `usual-three/` | The usual three (118-2): a scene with no Skill of its own. Adopting it opens Pages, Todo and Jelly in a space. **Built into the system** |
 | `plugin-development/` | Plugin development, covering how to choose a path, the Manifest, the SDK, external services, plugin views, text and appearance, examples and UI design. Its 9 Skills are built into the system and are manual by default. |
 

@@ -78,7 +78,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       await ports.forgetting.prepare(caller, where, [{ memory_id: located.entry.memory_id, version: expectedVersion }]);
       accepted = true;
       // Another clear may have removed it for good since this deletion stopped; what is left is only its record.
-      if (!ports.ledger.marker("", `memory-forgotten:${located.entry.memory_id}`)) {
+      if (!ports.ledger.removed(located.entry.memory_id)) {
         const backend = ports.backend.withCaller(caller);
         const removal = await ports.operations.tombstoneFirst(caller, where, located.entry.memory_id, condition,
           at => backend.tombstone({ ...where, memory_id: located.entry.memory_id, ...at }));
@@ -91,6 +91,10 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       });
     } catch (error) { return ports.forgetting.failed(caller, error, accepted); }
   };
+  /** Everything a deletion takes away and the one line saying it happened are committed together. */
+  const removed = (caller: MemoryCaller, target: MemoryPurgeTarget, version: number, by: MemoryChange["by"], project_id: string | null) =>
+    purge(caller, target, version, () => ports.recordChange(caller, { kind: "removed", scope: target.scope, owner: target.owner, project_id,
+      memory_id: target.entry.memory_id, text: "", by, rule: null, reason: null, undo: null }));
 
   const edits = createMemoryEdits({ backend: ports.backend, ledger: ports.ledger, operations: ports.operations, scopes: ports.scopes,
     now: ports.now, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent, record: ports.recordChange });
@@ -99,7 +103,9 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
   const moves = createMemoryMoves({ backend: ports.backend, ledger: ports.ledger, operations: ports.operations, scopes: ports.scopes,
     preferences: ports.preferences, date: ports.date, bindTarget: ports.bindChangeTarget,
     purge: (caller, target, version, movedTo) => purge(caller, target, version, undefined, movedTo),
-    record: (caller, target, kind) => ports.recordChange(caller, { kind: kind === "move" ? "moved" : "edited", scope: target.scope, owner: target.owner,
+    record: (caller, target, kind, original) => !target ? ports.recordChange(caller, { kind: "removed", scope: original.scope, owner: original.owner,
+      project_id: original.scope === "character" ? caller.project_id : null, memory_id: original.entry.memory_id, text: "", by: memoryActor(caller), rule: null, reason: null, undo: null })
+      : ports.recordChange(caller, { kind: kind === "move" ? "moved" : "edited", scope: target.scope, owner: target.owner,
       project_id: target.project ?? null, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
       by: kind === "move" ? "person" : memoryActor(caller), rule: null,
       reason: kind === "erase"
@@ -338,13 +344,9 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       if (request.action !== "remove" || !old || !isErrorCode(error, "memory.not_found")) throw error;
       if (caller.memory_session && !isDeepStrictEqual(ports.operations.find(caller, "change-request")?.session_binding, caller.memory_session)) throw error;
       const target = ports.operations.purgeRecovery(caller, request.memory_id, `change:${request.memory_id}`, "remove", ports.scopes.scopesFor(caller, undefined, true));
-      await purge(caller, target, target.entry.version);
-      return undefined;
+      return (await removed(caller, target, target.entry.version, "person", target.scope === "character" ? caller.project_id : null))!;
     });
-    if (!located) {
-      const old = ports.operations.find(caller, `purge:${request.memory_id}`)!;
-      return { memory: null, change: changeView(ports.recordChange(caller, { kind: "removed", scope: old.scope, owner: old.owner, project_id: old.scope === "character" ? caller.project_id : null, memory_id: request.memory_id, text: "", by: "person", rule: null, reason: null, undo: null })) };
-    }
+    if ("change_id" in located) return { memory: null, change: changeView(located) };
     if (request.action === "reclassify" && !caller.memory_session && located.entry.meta.session_ref)
       throw memoryErrors.invalid("Session memory edit requires the original binding", { key: "workbench.memory.error.session-only" });
     if (request.action !== "remove") assertManagedMemorySession(caller, located.entry.meta);
@@ -375,10 +377,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
             : request.action === "enable" && stamp.original_state === "disabled" ? { action: "disable", ...(stamp.original_reason ? { reason: stamp.original_reason } : {}) } : null });
         return { memory: ports.scopes.item({ ...located, entry, meta }), change: changeView(change) };
       }
-      case "remove": {
-        await purge(caller, located, stamp.expected_version!);
-        return { memory: null, change: changeView(ports.recordChange(caller, { kind: "removed", scope, owner, project_id: project ?? null, memory_id: located.entry.memory_id, text: "", by, rule: null, reason: null, undo: null })) };
-      }
+      case "remove": return { memory: null, change: changeView((await removed(caller, located, stamp.expected_version!, by, project ?? null))!) };
       default: throw memoryErrors.invalid("Unsupported memory action", { key: "common.error.invalid" });
     }
   };
@@ -438,6 +437,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
         ...(input.candidate_version === undefined ? {} : { candidate_version: input.candidate_version }) });
     },
     change: (caller: MemoryCaller, request: MemoryChangeRequest, undoing = false) => applyChange(caller, request, undoing),
+    replaceAgain: moves.again,
     undo: async (caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> => {
       caller = ports.operations.caller(caller);
       if (!caller.person && !ports.bindEditTargets) throw memoryErrors.forbidden("Caller cannot undo this memory edit", { key: "workbench.memory.error.undo-forbidden" });

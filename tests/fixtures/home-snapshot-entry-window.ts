@@ -40,7 +40,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else if (mode === "ledger") {
     const owner = acquireStorageOwner(join(home, "agent-runtime")), ledger = openMemoryLedger({ homeDirectory: home });
     try {
-      ledger.transaction(() => ledger.setMarker(LOCAL_PERSON_ACTOR_ID, "purge-preview-business-change", { value: "committed after preview" }, new Date().toISOString()));
+      ledger.transaction(() => ledger.saveTask("tidy", LOCAL_PERSON_ACTOR_ID, "purge-preview-business-change", { value: "committed after preview" }, new Date().toISOString()));
       barrier("ledger-commit", gate);
     } finally { ledger.close(); owner.release(); process.disconnect(); }
   } else throw new Error("unknown entry window");

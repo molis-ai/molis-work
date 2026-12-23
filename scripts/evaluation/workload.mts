@@ -20,7 +20,6 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { PAGES_SUBJECT_KIND, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
-import { EVALUATION_RULES_REVISION } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
   STAND_IN_DUMMY_TOKEN,
   configureIsolatedModelProvider,
@@ -28,8 +27,6 @@ import {
   type StandInModelServer,
 } from "./stand-in-server.mjs";
 import type { SuiteContextIds } from "./suite.mjs";
-
-const REV = EVALUATION_RULES_REVISION;
 
 export interface WorkloadModelConfig {
   readonly mode: "stand-in" | "live";
@@ -122,11 +119,11 @@ async function runModelSummaryRound(
       ],
       role: {
         role_id: "eval-summarizer",
-        version: REV,
+        version: 1,
         
         execution: "read-only",
         host_tools: [],
-        prompts: [{ prompt_id: "eval.summary", version: REV, body: "Summarize the supplied material briefly and accurately in Chinese." }],
+        prompts: [{ prompt_id: "eval.summary", version: 1, body: "Summarize the supplied material briefly and accurately in Chinese." }],
         skills: [],
       },
     },

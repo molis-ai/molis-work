@@ -42,7 +42,7 @@ import {
 } from "./observation-bridge.js";
 import { evaluateExpectation, type EvaluationJudge } from "./rules.js";
 import { evaluationErrors } from "./schema.js";
-import { countWorkOutcomes, deriveRunCoverageUnknowns, extractObservedConditions, funnelOf, isActionCommandRecord, usageOf } from "./unknown-and-funnel.js";
+import { attemptsRefusedOnTheWay, countWorkOutcomes, deriveRunCoverageUnknowns, extractObservedConditions, funnelOf, isActionCommandRecord, usageOf } from "./unknown-and-funnel.js";
 
 /** Everything the rules read about one piece of work, taken out of wherever it was recorded. Plain data: it can come from another process. */
 export interface CollectedWork {
@@ -162,7 +162,7 @@ const evidenceText = (items: readonly ObservationEvidenceItemView[] | undefined,
  */
 function stepsOf(work: CollectedWork, capabilities: readonly EvaluationRecordedCapability[] = []): readonly EvaluationStep[] {
   const recorded = new Map(capabilities.map(item => [`${item.provider_id}:${item.capability_id}`, item]));
-  const called = new Set(work.records.flatMap(record => record.fact === "action.call" && record.detail.tool_call_id !== undefined ? [String(record.detail.tool_call_id)] : []));
+  const refused = new Set(attemptsRefusedOnTheWay(work.records));
   return work.records.flatMap((record): EvaluationStep[] => {
     const items = work.evidence.get(record.record_id), input = evidenceText(items, "input"), result = evidenceText(items, "result");
     const failure = typeof record.detail.failure_class === "string" ? { failure_class: record.detail.failure_class } : {};
@@ -173,9 +173,9 @@ function stepsOf(work: CollectedWork, capabilities: readonly EvaluationRecordedC
         change: isActionCommandRecord(record), outcome: record.outcome, ...failure, ...content }];
     }
     if (record.fact !== "agent.tool" || !record.stage) return [];
-    const { capability_id, provider_id, calls_action, tool_call_id } = record.detail;
+    const { capability_id, provider_id, calls_action } = record.detail;
     if (capability_id !== undefined || calls_action === true) {
-      if (record.outcome !== "failed" || called.has(String(tool_call_id)) || typeof capability_id !== "string") return [];
+      if (!refused.has(record) || typeof capability_id !== "string") return [];
       const known = recorded.get(`${provider_id}:${capability_id}`);
       return [{ action: capability_id, ...(typeof provider_id === "string" ? { provider_id } : {}), ...(known ? { title: known.title, recorded: true } : {}),
         change: known ? known.effect !== "read" : false, outcome: record.outcome, ...failure }];

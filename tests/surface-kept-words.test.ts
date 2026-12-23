@@ -27,4 +27,7 @@ test("the page keeps the words of an answer beside the home's own, and never mix
   await text.keep("/words", grant("newer", "project"), signal);
   assert.equal(shown()["risk.status.mitigating"], "In hand", "the same source read again runs a newer release");
   assert.equal(selected, 5);
+  await text.install("/words", [...grant("state", "project"), ...grant("newer", null), ...grant("other", null)], signal);
+  assert.deepEqual(state.packs().slice(-2).map(pack => pack.messages), [{ "risk.status.mitigating": "Mitigating" }, { "todo.status.doing": "Active" }],
+    "the home too leaves out only the half that disagrees with the one before it");
 });

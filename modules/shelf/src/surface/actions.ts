@@ -180,7 +180,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     for (const targetId of targetIds) {
       const target = await resolveItem(ports, targetId);
       if (target?.sensitive) {
-        throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "workbench.shelf.error.sensitive-processing" }, { floor: "C-03" });
+        throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "shelf.error.sensitive-processing" }, { floor: "C-03" });
       }
     }
     const beforeEffect = () => caller.beforeEffect();
@@ -205,7 +205,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
   return [
     bindActionHandler(shelfActions.snapshot, async (_input, caller) => {
       if (!isDirectShelfHuman(caller)) {
-        throw shelfErrors.forbidden("Only the owner can read the Shelf panel snapshot", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
+        throw shelfErrors.forbidden("Only the owner can read the Shelf panel snapshot", { key: "shelf.error.sensitive-read" }, { floor: "C-03" });
       }
       return await ports.snapshot();
     }),
@@ -249,23 +249,23 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
         || (Boolean(filename) && isCredentialPath(filename!))
         || (typeof caller.original_file?.path === "string" && isCredentialPath(caller.original_file.path));
       if (input.reference_only === true) {
-        if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("Only the owner can add a reference-only file", { key: "workbench.shelf.error.reference-owner" });
-        if (!filename) throw shelfErrors.invalid("No file selected", { key: "workbench.shelf.error.file-required" });
+        if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("Only the owner can add a reference-only file", { key: "shelf.error.reference-owner" });
+        if (!filename) throw shelfErrors.invalid("No file selected", { key: "shelf.error.file-required" });
         return { item: await ports.admit({ filename, reference_only: true, size_bytes: input.size_bytes ?? 0, mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
       }
-      if (!filename || !input.bytes_base64) throw shelfErrors.invalid("No file selected", { key: "workbench.shelf.error.file-required" });
+      if (!filename || !input.bytes_base64) throw shelfErrors.invalid("No file selected", { key: "shelf.error.file-required" });
       return { item: await ports.admit({ filename, bytes: bytes(input.bytes_base64), mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
     }),
     bindActionHandler(shelfActions.admitFolder, async (input, caller) => {
       const control: ShelfExecutionControl = { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => caller.assert_authority_current?.() };
       control.signal?.throwIfAborted();
       control.assertCurrent?.();
-      if (input.entries.length > MAX_FOLDER_ENTRIES) throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "workbench.shelf.error.folder-file-count", args: { limit: MAX_FOLDER_ENTRIES } });
+      if (input.entries.length > MAX_FOLDER_ENTRIES) throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "shelf.error.folder-file-count", args: { limit: MAX_FOLDER_ENTRIES } });
       let totalBytes = 0;
       const entries = input.entries.map(entry => {
         const decoded = bytes(entry.bytes_base64);
         totalBytes += decoded.byteLength;
-        if (totalBytes > MATERIAL_FILE_MAX_BYTES) throw shelfErrors.too_large("Folder exceeds the size limit", { key: "workbench.desktop-shelf.folder-too-large" });
+        if (totalBytes > MATERIAL_FILE_MAX_BYTES) throw shelfErrors.too_large("Folder exceeds the size limit", { key: "shelf.admit.this-folder-is-over-32" });
         return { relative: entry.relative, bytes: decoded, mime: entry.mime || undefined };
       });
       await control.beforeEffect?.();
@@ -273,7 +273,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       return { item: await ports.admitFolder({ name: input.name.trim(), entries, ...(input.sensitive === true ? { sensitive: true } : {}) }, control) };
     }),
     bindActionHandler(shelfActions.capture, async (input, caller) => {
-      if (!isHttpUrl(input.url.trim())) throw shelfErrors.invalid("Expected an HTTP or HTTPS URL", { key: "workbench.shelf.error.url-required" });
+      if (!isHttpUrl(input.url.trim())) throw shelfErrors.invalid("Expected an HTTP or HTTPS URL", { key: "shelf.error.url-required" });
       return ports.captureUrl(input.url.trim(), captureControl(caller));
     }),
     bindActionHandler(shelfActions.original, async input => { await ports.claimOriginal(input.item_id); return { registered: true as const }; }),
@@ -335,16 +335,16 @@ export interface ShelfProjectActionPorts {
 
 export function createShelfProjectActionHandlers(projectId: string, ports: ShelfProjectActionPorts): ActionHandlerBinding[] {
   const current = (caller: ActionCallContext, itemId: string) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Saving a Shelf item needs a project", { text_key: "workbench.shelf.error.project-required" });
+    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Saving a Shelf item needs a project", { text_key: "shelf.error.project-required" });
     const found = ports.readFile(itemId);
-    if (found.item.sensitive) throw shelfErrors.forbidden("Sensitive material cannot be published to a project", { key: "workbench.shelf.error.sensitive-save" }, { floor: "C-03" });
+    if (found.item.sensitive) throw shelfErrors.forbidden("Sensitive material cannot be published to a project", { key: "shelf.error.sensitive-save" }, { floor: "C-03" });
     return shelfTextMaterial(found);
   };
   return [
     bindActionHandler(shelfProjectActions.previewMaterial, (input, caller) => current(caller, input.item_id)),
     bindActionHandler(shelfProjectActions.saveMaterial, async ({ item_id, expected_fingerprint }, caller) => {
       const value = current(caller, item_id);
-      if (value.fingerprint !== expected_fingerprint) throw shelfErrors.conflict("Material changed since preview", { key: "workbench.shelf.error.material-changed" });
+      if (value.fingerprint !== expected_fingerprint) throw shelfErrors.conflict("Material changed since preview", { key: "shelf.error.material-changed" });
       await caller.beforeEffect();
       const { version_uuid, version } = await ports.publish(value.payload, caller);
       return { reference: { version_uuid }, version, title: value.payload.title };

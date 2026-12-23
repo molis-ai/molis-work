@@ -101,7 +101,7 @@ export function shelfRuntimeActionHandlers(
     control.assert_authority_current?.();
     const record = await refused(() => services?.artifacts?.read(ref));
     if (!record || record.version_uuid !== ref.version_uuid || record.lifecycle_state !== "active" || record.availability !== "available") {
-      throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "workbench.shelf.error.artifact-unavailable" });
+      throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "shelf.error.artifact-unavailable" });
     }
     if (!dependencies || !projectId) throw shelfErrors.unavailable("Artifact intake needs a project and an action directory", { key: "common.error.invalid" });
     const views = await refused(() => dependencies.discover());
@@ -119,7 +119,7 @@ export function shelfRuntimeActionHandlers(
       const previewResult = await refused(() => dependencies.invoke<FileContent>(actionReferenceOf(previewAction), { artifact: record }, control));
       return shelfCopyOf(record, documentFromPreview(record, previewResult), project);
     }
-    throw shelfErrors.unavailable("Artifact producer has no document reader", { key: "workbench.shelf.error.artifact-unreadable" });
+    throw shelfErrors.unavailable("Artifact producer has no document reader", { key: "shelf.error.artifact-unreadable" });
   };
   return [
     bindOwnerPluginAction(context, shelfRuntimeActions.results, async (_input, _beforeWrite, caller) => {
@@ -134,7 +134,7 @@ export function shelfRuntimeActionHandlers(
     bindOwnerPluginAction(context, shelfRuntimeActions.preview, (input, _beforeWrite, caller) => read(input.reference, caller.project_id, caller)),
     bindOwnerPluginAction(context, shelfRuntimeActions.receive, async (input, beforeWrite, caller) => {
       const value = await read(input.reference, caller.project_id, { ...caller, beforeEffect: beforeWrite });
-      if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "workbench.shelf.error.artifact-changed" });
+      if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "shelf.error.artifact-changed" });
       await beforeWrite();
       const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source });
       return { item, snapshot: await shelf.snapshot() };

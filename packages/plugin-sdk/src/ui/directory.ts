@@ -248,8 +248,9 @@ export const FIRST_PAGE_STYLES = `
 .mw-first-page__row .mw-item__end{grid-area:end;display:inline-flex;align-items:center;gap:8px;min-inline-size:0}
 .mw-first-page__row .mw-presentation__fields{display:contents}
 .mw-first-page__row .mw-presentation__field{display:none}
-.mw-first-page__row .mw-presentation__field:is([data-presentation-role=updated_at],[data-presentation-role=happened_at]){display:block;grid-area:time;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mw-first-page__row .mw-presentation__field:is([data-presentation-role=updated_at],[data-presentation-role=happened_at],[data-presentation-role=due_at]){display:block;grid-area:time;font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mw-first-page__row .mw-presentation__field time{white-space:nowrap}
+.mw-first-page__row .mw-presentation__fields:has(>[data-presentation-role=due_at])>:is([data-presentation-role=updated_at],[data-presentation-role=happened_at]){display:none}
 .mw-first-page__row[data-first-page-depth] .mw-presentation__field{display:none}
 .mw-first-page__row .mw-status{min-block-size:0;padding:0;border:0;background:none;font-size:12px;font-weight:400;color:var(--muted)}
 .mw-first-page__row>.mw-presentation__more{position:absolute;inset-block-start:2px;inset-inline-end:0;background:var(--paper);border-radius:8px;opacity:0}

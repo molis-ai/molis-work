@@ -91,7 +91,7 @@ function historyAndPortabilityCapability(call: <T>(work: (bound: Bound) => Promi
       if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw agentErrors.history_invalid("History limit must be a nonnegative integer", { key: "common.error.invalid" });
       if (beforeVersion !== undefined && (!Number.isSafeInteger(beforeVersion) || beforeVersion < 1)) throw agentErrors.history_invalid("History version must be a positive integer", { key: "common.error.invalid" });
       const page = await bound.memory.history(await formal(bound, input), { scope: input.scope, owner: input.owner, ...(input.signal ? { signal: input.signal } : {}) });
-      if (!page) throw agentErrors.capability_unavailable("Memory not found", { key: "workbench.agent-host.error.memory-missing" });
+      if (!page) throw agentErrors.memory_missing("Memory not found", { key: "workbench.agent-host.error.memory-missing" });
       const all = page.revisions.map(rev => ({ version: rev.version, text: rev.text, origin: rev.origin, tags: [...rev.tags], meta: fromSdkMemoryMeta(rev.meta ?? {}),
         ...(page.key ? { key: { ...page.key } } : {}), created_at_ms: rev.updatedAtMs, updated_at_ms: rev.updatedAtMs, ...(rev.note === undefined ? {} : { note: rev.note }) }));
       // The SDK keeps the bounded window; the public page contract still offers an exact version window and a tail limit.

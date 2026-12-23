@@ -521,7 +521,7 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
     const result = await invoke();
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
     assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
-    assert.ok(env.ledger.changesOf(id).every(change => change.text === ""));
+    assert.ok(env.ledger.changesOf(id).every(change => change.content === undefined));
     assert.deepEqual(await invoke(), result, "the original completed operation remains repeatable after markers close");
     if (kind === "undo") assert.equal(env.ledger.change(saved.change_id!)!.state, "undone");
     else {
@@ -620,7 +620,8 @@ test("undo commits source cleanup and its undone receipt together, then recovers
   const decisions = env.ledger.forgetting.read().decisions;
   assert.partialDeepStrictEqual(decisions, [{ operation_id: who.operation_id, memories: [{ memory_id: id, version: 1 }] }]);
   assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
-  assert.deepEqual(env.ledger.changesOf(id), before.changes.map(change => ({ ...change, text: "", reason: null, undoable: false, undo: null })));
+  assert.deepEqual(env.ledger.changesOf(id), before.changes.map(({ content: _content, ...change }) => ({ ...change, text: "", reason: null, undoable: false, undo: null })),
+    "nothing is left to read back");
   assert.equal(env.ledger.change(saved.change_id!)!.state, before.changes.find(change => change.change_id === saved.change_id)!.state);
   assert.deepEqual(env.ledger.marker("", `memory-forgotten:${id}`), forgotten);
   assert.deepEqual(env.ledger.marker(who.actor_id, seedKey), seedMarker);
@@ -634,7 +635,7 @@ test("undo commits source cleanup and its undone receipt together, then recovers
   for (const key of [seedKey, `memory-operation:${who.operation_id}:undo:${saved.change_id}`, `memory-operation:${who.operation_id}:purge:${id}`])
     assert.equal((env.ledger.marker(who.actor_id, key)!.body as { phase: string }).phase, "closed");
   assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
-  assert.ok(env.ledger.changesOf(id).every(change => change.text === ""));
+  assert.ok(env.ledger.changesOf(id).every(change => change.content === undefined));
   assert.deepEqual(await env.service.undo(who, saved.change_id!), result);
 });
 

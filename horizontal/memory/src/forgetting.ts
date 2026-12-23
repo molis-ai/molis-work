@@ -11,12 +11,12 @@ import {
   type MemoryLedgerPort, type MemoryPrefs, type MemoryScope,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { fromEntryMeta } from "./facts.js";
+import { fromEntryMeta, isMergedAway, mergedInto } from "./facts.js";
 import { clearUpkeepPendingForScopes, createMemoryOperations, type MemoryOperations } from "./operations.js";
 import { automaticMemoryHold, callerClassAllowed, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { theirWords } from "./spoken.js";
-import { isErrorCode, memoryErrors, optSignal, projectOf, type MemoryBackendCandidate, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
+import { isErrorCode, memoryErrors, optSignal, projectOf, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 
 type Place = { scope: MemoryScope; owner: string };
 type Selection = readonly { memory_id: string; version: number }[];
@@ -124,7 +124,8 @@ export function createMemoryPromotion(ports: {
         kind: before !== undefined ? "auto_replaced" : "auto_kept", text: entry.text, by: "policy", rule: memoryGateRuleText(),
         policy: { policy: input.policy.policy, version: input.policy.version }, ...(trigger_evidence.length ? { trigger_evidence } : {}),
         reason: tryUiText("workbench.memory.change.promoted") ?? "Two independent statements from you, verified under the current rule", work: note.work ?? null, at: input.at, undoable: true, state: "active",
-        undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" } };
+        undo: before !== undefined ? { action: "restore", version: before } : { action: "remove" },
+        content: facts.evidence.length ? { evidence: true } : {} };
       ports.ledger.saveChange(change);
       return change;
     },
@@ -220,11 +221,27 @@ export function createMemoryForgetting(ports: {
       operation_id: prior.operation_id, forgetting: "accepted", cleanup: "pending" });
     throw error;
   };
+  /** The duplicates merged into these memories that the selection does not name yet. */
+  const mergedTwins = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
+    const twins = mergedInto(ports.ledger, caller.actor_id, memories.map(one => one.memory_id));
+    return !twins.size ? [] : (await current()).filter(entry => isMergedAway(entry) && twins.has(entry.memory_id) && !memories.some(one => one.memory_id === entry.memory_id));
+  };
   const prepareSelection = async (caller: MemoryCaller, where: Place, memories: Selection, entireScope: boolean,
     expectedCandidates?: readonly { candidate_id: string; version: number }[], cleanup = true, exact?: Fixed): Promise<MemoryForgettingDecision | undefined> => {
     where = { scope: where.scope, owner: where.owner };
-    memories = memories.map(one => ({ memory_id: one.memory_id, version: one.version })).sort((a, b) => compareCodeUnits(a.memory_id, b.memory_id));
-    const backend = ports.backend?.withCaller(caller), previous = accepted(caller);
+    const inOrder = (items: Selection) => items.map(one => ({ memory_id: one.memory_id, version: one.version })).sort((a, b) => compareCodeUnits(a.memory_id, b.memory_id));
+    const asked = inOrder(memories), backend = ports.backend?.withCaller(caller), previous = accepted(caller);
+    const earlier = ports.operations.find(caller, "forget-selection");
+    memories = asked;
+    if (!exact && !entireScope) {
+      // A forgotten memory takes with it the duplicates merged into it. A retry keeps the ones it first took.
+      const fixedBefore = previous?.memories ?? earlier?.forgetting?.memories;
+      if (fixedBefore) { if (isDeepStrictEqual(earlier?.asked ?? fixedBefore, asked)) memories = fixedBefore; }
+      else if (backend) memories = inOrder([...asked, ...await mergedTwins(caller, asked, () => backend.list(where.scope, where.owner))]);
+    }
+    const twins = memories.filter(one => !asked.some(named => named.memory_id === one.memory_id));
+    // An erase may delete only the memory it names, so each merged duplicate it takes along is named in turn.
+    const deleting = (id: string) => caller.erase_target && twins.some(one => one.memory_id === id) ? backend!.withCaller({ ...caller, erase_target: id }) : backend!;
     const selection = (candidates: readonly MemoryBackendCandidate[]): Fixed => exact ? { ...exact, memories } : related(caller, where,
       entireScope ? projectMemories(caller, where, memories) : memories, candidates, entireScope);
     let fixed: Fixed, retried = false;
@@ -236,26 +253,30 @@ export function createMemoryForgetting(ports: {
         throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" }, { operation_id: caller.operation_id, forgetting: "conflict" });
       fixed = { selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids };
     } else {
-      const earlier = ports.operations.find(caller, "forget-selection");
       retried = !!earlier;
       if (earlier && !earlier.forgetting) throw memoryErrors.conflict("Original forgetting selection is incomplete", { key: "workbench.memory.error.check-result" });
       fixed = earlier?.forgetting ?? selection(backend ? await backend.candidates.list(where.scope, where.owner) : []);
       if (fixed.selection_mode !== (exact?.selection_mode ?? "related") || exact && !isDeepStrictEqual(fixed, selection([])))
         throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" });
-      ports.operations.begin(caller, "forget-selection", { kind: "forget-selection", ...where, forgetting: fixed });
+      ports.operations.begin(caller, "forget-selection", { kind: "forget-selection", ...where, forgetting: fixed, ...(twins.length ? { asked } : {}) });
     }
     const { candidates, source_event_ids } = fixed;
     await ports.beforeEffect?.();
     caller.signal?.throwIfAborted();
     const unchanged = previous || !backend ? undefined : await backend.observeWrites();
     if (!previous) {
-      for (const one of memories) await backend!.previewMutation({ ...where, memory_id: one.memory_id,
+      for (const one of memories) await deleting(one.memory_id).previewMutation({ ...where, memory_id: one.memory_id,
         expected_version: one.version, operation_id: `${caller.operation_id}:forget-preview:${one.memory_id}`,
         mutation: { kind: "remove" }, ...optSignal(caller.signal) });
       const currentCandidates = backend ? await backend.candidates.list(where.scope, where.owner) : [];
       const current = backend ? await backend.list(where.scope, where.owner) : [];
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Memory changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
+      // Upkeep finished merging one in since the selection was made: accepted as it is, the decision would leave that duplicate hidden for good,
+      // unless an earlier decision already names it.
+      const decided = new Set(ports.ledger.forgetting.read().decisions.flatMap(one => one.memories.map(item => item.memory_id)));
+      if ((await mergedTwins(caller, memories, async () => current)).some(twin => !decided.has(twin.memory_id)))
+        throw memoryErrors.conflict("A duplicate was merged in before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       if (entireScope && current.some(one => !memories.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Project memories changed after the purge preview", { key: "workbench.memory.error.delete-changed" });
       if (exact && exact.candidates.some(one => !currentCandidates.some(item => item.candidate_id === one.candidate_id && item.version === one.version)))
@@ -295,17 +316,21 @@ export function createMemoryForgetting(ports: {
       caller.signal?.throwIfAborted();
       ports.promotions.retainSuppression(caller.actor_id, where.scope, where.owner, decision.source_event_ids);
       if (entireScope || !cleanup) return decision;
+      const purge = async (memory_id: string, condition: { expected_version: number; operation_id: string; signal?: AbortSignal }) => {
+        const removal = await ports.operations.tombstoneFirst(caller, where, memory_id, condition, at => deleting(memory_id).tombstone({ ...where, memory_id, ...at }));
+        await deleting(memory_id).remove({ ...where, ...removal, memory_id });
+        await ports.beforeEffect?.();
+        caller.signal?.throwIfAborted();
+      };
+      for (const twin of twins) {
+        if (ports.ledger.marker("", `memory-forgotten:${twin.memory_id}`)) continue;
+        await purge(twin.memory_id, ports.operations.formal(caller, { ...where, entry: twin }, "purge", twin.version));
+        ports.ledger.forget(twin.memory_id, "related");
+      }
       const waiting = new Set((await backend!.candidates.list(where.scope, where.owner)).map(one => one.candidate_id));
-      for (const selected of ports.operations.candidatePurges(caller, where, decision.candidates, [])) {
-        const { candidate_id, ...condition } = selected;
-        if (waiting.has(candidate_id) || ports.operations.find(caller, `tombstone:${candidate_id}`)) {
-          const removal = await ports.operations.tombstoneFirst(caller, where, candidate_id, condition,
-            at => backend!.tombstone({ ...where, memory_id: candidate_id, ...at }));
-          await backend!.remove({ ...where, ...removal, memory_id: candidate_id });
-          await ports.beforeEffect?.();
-          caller.signal?.throwIfAborted();
-        }
-        ports.ledger.dropCandidate(selected.candidate_id);
+      for (const { candidate_id, ...condition } of ports.operations.candidatePurges(caller, where, decision.candidates, [])) {
+        if (waiting.has(candidate_id) || ports.operations.find(caller, `tombstone:${candidate_id}`)) await purge(candidate_id, condition);
+        ports.ledger.dropCandidate(candidate_id);
       }
     } catch (error) { failed(caller, error, true); }
     return decision;

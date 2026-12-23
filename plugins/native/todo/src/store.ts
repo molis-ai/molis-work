@@ -23,12 +23,14 @@ export interface TodoStores {
 }
 
 type ViewRow = Pick<ItemRow, keyof Omit<ViewItem, "waiting"> | "waiting_json">;
+type ShownRow = Pick<ItemRow, "id" | "title" | "status" | "due_date" | "due_time" | "revision">;
 type SearchRow = ViewRow & Pick<ItemRow, "title" | "notes" | "sources_json">;
 
 const viewItem = (row: ViewRow): ViewItem => ({ id: row.id, status: row.status as TodoItem["status"], important: row.important === 1,
   waiting: row.waiting_json ? JSON.parse(row.waiting_json) : null, due_date: row.due_date, planned_date: row.planned_date,
   archived_at: row.archived_at, completed_at: row.completed_at, updated_at: row.updated_at, created_at: row.created_at });
 const VIEW_COLUMNS = "id, status, archived_at, important, due_date, planned_date, waiting_json, completed_at, updated_at, created_at";
+const ACTIVE = "status IN ('open','doing','waiting') AND archived_at IS NULL";
 
 /**
  * The unfiltered "all" view: first what the person does, read from SQLite only as far as the page goes, then what they wait on. The people
@@ -36,14 +38,13 @@ const VIEW_COLUMNS = "id, status, archived_at, important, due_date, planned_date
  */
 function readActivePage(db: TodoSql, day: string, request: PageRequest) {
   const cursor = cursorKey(request, 6), size = pageSize(request);
-  const active = "status IN ('open','doing','waiting') AND archived_at IS NULL";
   const follow = "CASE WHEN status='waiting' THEN waiting_json ->> '$.follow_up_on' END";
   const counts = db.get(`SELECT
-    count(*) FILTER (WHERE ${active} AND (status='doing' OR planned_date<=? OR due_date<=? OR (${follow})<=?)) AS today,
+    count(*) FILTER (WHERE ${ACTIVE} AND (status='doing' OR planned_date<=? OR due_date<=? OR (${follow})<=?)) AS today,
     count(*) FILTER (WHERE status='waiting' AND archived_at IS NULL) AS waiting,
     count(*) FILTER (WHERE status='open' AND archived_at IS NULL AND planned_date IS NULL AND due_date IS NULL) AS unscheduled,
-    count(*) FILTER (WHERE ${active} AND due_date>? AND due_date<=?) AS upcoming,
-    count(*) FILTER (WHERE ${active}) AS "all",
+    count(*) FILTER (WHERE ${ACTIVE} AND due_date>? AND due_date<=?) AS upcoming,
+    count(*) FILTER (WHERE ${ACTIVE}) AS "all",
     count(*) FILTER (WHERE status IN ('done','cancelled') AND archived_at IS NULL) AS closed FROM todo_items`,
   [day, day, day, day, addDays(day, 7)]) as Record<TodoView, number>;
   const order = `CASE WHEN important=1 THEN '0' ELSE '1' END, coalesce(due_date,'9999-99-99'), coalesce(planned_date,'9999-99-99'), created_at, id`;
@@ -77,6 +78,18 @@ export abstract class TodoStoreBase {
 
   list(_access: TodoAccess): TodoItem[] {
     return typedRows<ItemRow>(this.db.all("SELECT * FROM todo_items ORDER BY created_at")).map(fromRow);
+  }
+
+  /** Every to-do still to be done, as the views read it: no title and no notes. */
+  active(): ViewItem[] {
+    return (this.db.all(`SELECT ${VIEW_COLUMNS} FROM todo_items WHERE ${ACTIVE}`) as unknown as ViewRow[]).map(viewItem);
+  }
+
+  /** What is drawn of these to-dos outside the page, by id. An archived one is not there, as for the object reader. */
+  shown(ids: readonly string[]): ReadonlyMap<string, ShownRow> {
+    const rows = typedRows<ShownRow>(this.db.all(`SELECT id, title, status, due_date, due_time, revision FROM todo_items
+      WHERE archived_at IS NULL AND id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)]));
+    return new Map(rows.map(row => [row.id, row]));
   }
 
   relatedStatuses(ids: readonly string[]): Pick<TodoItem, "id" | "status">[] {

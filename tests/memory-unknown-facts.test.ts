@@ -97,7 +97,7 @@ test("unknown timestamps stay unknown during search and cannot establish ninety 
   assert.deepEqual(recall.items.map(item => item.memory_id).sort(), [old.memory_id, known.memory_id].sort());
 });
 
-test("undo recreates the saved unknown basis, approval and evidence rather than approving old content", async t => {
+test("merge undo keeps the unknown basis, approval and evidence rather than approving old content", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open();
   const meta = { kind: "convention" as const, source: "auto" as const, classification, evidence };
   const first = await f.raw().write({ scope: "project", owner: "project-a", operation_id: "first", text: "Published release notes have a concise final summary", origin: "First record", meta });
@@ -115,7 +115,7 @@ test("undo recreates the saved unknown basis, approval and evidence rather than 
     tidy: async () => ({ duplicates: [[first.memory_id, second.memory_id]], conflicts: [] }) });
   assert.equal(report.merged, 1);
   const change = (await service.changes(caller("changes"))).find(item => item.kind === "merged")!; assert.ok(change);
-  const keep = (await f.raw().list("project", "project-a"))[0]!;
+  const keep = (await f.raw().list("project", "project-a")).find(item => !item.disabled)!;
   const removed = keep.memory_id === first.memory_id ? second : first;
   await service.undo(caller("undo"), change.change_id);
   const restored = (await f.raw().list("project", "project-a")).find(item => item.text === removed.text)!; assert.ok(restored);

@@ -62,6 +62,8 @@ export interface ArrangementScene {
   plugins: string[];
   roles: string[];
   first_task: string;
+  /** The space already holds this scene. */
+  in_use?: true;
 }
 
 export interface ArrangementMaterialReadInput { label: string; offset?: number; length?: number }
@@ -71,7 +73,9 @@ export interface ArrangementMaterialReadResult { label: string; title: string; t
 export interface ArrangementProposeInput {
   understanding: string;
   title: string;
-  plugins: string[];
+  /** A ready-made scene as it is, by its package. What it opens and sets up is the package's own, so nothing else is listed beside it. */
+  scene?: string;
+  plugins?: string[];
   put_away?: string[];
   roles?: ArrangementRoleProposal[];
   first_task: string;
@@ -97,8 +101,8 @@ const state = objectSchema({
   proposal: { oneOf: [proposal, nullValue] },
 });
 const scenes = objectSchema({ scenes: { type: "array", items: objectSchema({
-  source: BLUEPRINT_SOURCE_SCHEMA, title: token, work: token, plugins: tokens, roles: tokens, first_task: { type: "string" },
-}) } });
+  source: BLUEPRINT_SOURCE_SCHEMA, title: token, work: token, plugins: tokens, roles: tokens, first_task: { type: "string" }, in_use: { const: true },
+}, ["source", "title", "work", "plugins", "roles", "first_task"]) } });
 const materialInput = inputSchemaFor<ArrangementMaterialReadInput>()(objectSchema({
   label: token, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 1 },
 }, ["label"]));
@@ -108,12 +112,13 @@ const materialOutput = objectSchema({
 const proposeInput = inputSchemaFor<ArrangementProposeInput>()(objectSchema({
   understanding: { ...token, description: "One sentence naming what this looks like, for the person to confirm or correct." },
   title: { ...token, description: "A short name for the space." },
-  plugins: { ...tokens, uniqueItems: true, description: "plugin_uuid values from available_plugins, most useful first." },
+  scene: { ...token, description: "The source.plugin_id of a scene from arrangement.scenes.list, to propose that scene exactly as it is. Leave out plugins, put_away and roles." },
+  plugins: { ...tokens, uniqueItems: true, description: "plugin_uuid values from available_plugins, most useful first. Required unless scene is given." },
   put_away: { ...tokens, uniqueItems: true, description: "For a space that already exists: plugin_uuid values from space.plugins to take out of its directory. What they keep stays." },
   roles: { type: "array", items: objectSchema({ title: token, instructions: token }) },
   first_task: { ...token, description: "The first thing to do there, as a request the person could send." },
   gaps: { ...tokens, description: "What none of the available plugins can do for this purpose." },
-}, ["understanding", "title", "plugins", "first_task"]));
+}, ["understanding", "title", "first_task"]));
 
 function arrangementAction<Input, Output>(capability_id: string, title: string, description: string, operation: "query" | "command",
   input_schema: ActionSchema, output_schema: ActionSchema, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> {
@@ -128,7 +133,7 @@ export const arrangementActions = {
   state: arrangementAction<Record<string, never>, ArrangementState>("arrangement.state.read", "Read the space being arranged",
     "Read what this space already has, the plugins available on this computer, the materials the person chose and the current proposal.", "query", none, state),
   scenes: arrangementAction<Record<string, never>, { scenes: ArrangementScene[] }>("arrangement.scenes.list", "List ready-made scenes",
-    "List the ready-made and saved scenes the person can use instead of a new arrangement.", "query", none, scenes),
+    "List the ready-made and saved scenes the person can use instead of a new arrangement. One marked in_use is already set up in this space.", "query", none, scenes),
   material: arrangementAction<ArrangementMaterialReadInput, ArrangementMaterialReadResult>("arrangement.materials.read", "Read a chosen material",
     "Read one chosen material by its label, whole or from an offset. Pass next as the offset to go on.", "query", materialInput, materialOutput),
   propose: arrangementAction<ArrangementProposeInput, ArrangementProposeResult>("arrangement.proposal.save", "Save the proposed arrangement",

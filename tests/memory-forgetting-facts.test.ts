@@ -216,7 +216,7 @@ test("receipt batches read current facts at their boundaries and preserve all 75
   assert.deepEqual(markerIdentities, new Set(uses.map(use => use.memory_id)), "set queries still check every input identity's current marker");
   const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
   try {
-    const rows = persisted.prepare("SELECT body FROM memory_uses WHERE receipt_id=? ORDER BY memory_id").all("complete-batch")
+    const rows = persisted.prepare("SELECT body FROM memory_log WHERE entry='use' AND receipt_id=? ORDER BY memory_id").all("complete-batch")
       .map(row => JSON.parse(String(row.body)));
     assert.deepEqual(rows, uses.toSorted((a, b) => a.memory_id.localeCompare(b.memory_id)), "all versions, states and identities actually persist");
     assert.equal(rows.filter(row => row.state === "returned").length, 8);
@@ -232,7 +232,7 @@ test("receipt batches read current facts at their boundaries and preserve all 75
     ledger.recordUses(uses.map(use => ({ ...use, receipt_id: receipt })));
     const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
     try {
-      const rows = persisted.prepare("SELECT body FROM memory_uses WHERE receipt_id=? ORDER BY memory_id").all(receipt)
+      const rows = persisted.prepare("SELECT body FROM memory_log WHERE entry='use' AND receipt_id=? ORDER BY memory_id").all(receipt)
         .map(row => JSON.parse(String(row.body)));
       const survivors = parity === 0 ? uses.filter((_, index) => index % 2 === 1).map(use => ({ ...use, receipt_id: receipt })) : [];
       assert.deepEqual(rows, survivors.toSorted((a, b) => a.memory_id.localeCompare(b.memory_id)), "late batches never write a marked identity or suppress an unmarked peer");
@@ -241,7 +241,7 @@ test("receipt batches read current facts at their boundaries and preserve all 75
   ledger.forgetting.accept(selection());
   ledger.recordUses([{ ...uses[0]!, memory_id: "canonical", receipt_id: "accepted-before-batch" }]);
   const persistedAccepted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
-  try { assert.equal(persistedAccepted.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id=?").get("accepted-before-batch")!.count, 0); }
+  try { assert.equal(persistedAccepted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id=?").get("accepted-before-batch")!.count, 0); }
   finally { persistedAccepted.close(); }
 });
 
@@ -253,7 +253,7 @@ test(`receipt batch rolls back every staged row when ${fault} changes during syn
   let injected = false;
   const observe = t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
     const statement = prepare.call(this, sql);
-    if (sql.startsWith("INSERT INTO memory_uses")) {
+    if (sql.startsWith("INSERT INTO memory_log")) {
       const run = statement.run;
       t.mock.method(statement, "run", function(this: typeof statement, ...args: Parameters<typeof run>) {
         const result = run.apply(this, args);
@@ -281,7 +281,7 @@ test(`receipt batch rolls back every staged row when ${fault} changes during syn
   });
   observe.mock.restore(); assert.equal(injected, true);
   const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
-  try { assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses").get()!.count, 0); }
+  try { assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use'").get()!.count, 0); }
   finally { persisted.close(); }
   if (fault === "accepted") {
     assert.equal(ledger.forgetting.read().decisions.length, 1, "rollback cannot undo the independent accepted decision");
@@ -301,7 +301,7 @@ test("nested receipt phase rechecks facts again at its outer COMMIT and refuses 
   }), { code: "memory.conflict" });
   assert.equal(ledger.marker("person-a", "also-rollback"), null);
   const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
-  try { assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses").get()!.count, 0); }
+  try { assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use'").get()!.count, 0); }
   finally { persisted.close(); }
   assert.equal(ledger.forgetting.read().decisions.length, 1);
 });
@@ -322,7 +322,7 @@ test("catching an inner receipt phase refusal cannot commit rows checked before 
   assert.equal(changed, true);
   assert.equal(ledger.marker("person-a", "caught-inner-marker"), null);
   const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
-  try { assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses").get()!.count, 0); }
+  try { assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use'").get()!.count, 0); }
   finally { persisted.close(); }
   assert.equal(ledger.forgetting.read().decisions.length, 1);
 });
@@ -337,7 +337,7 @@ test(`receipt set queries cannot revive a marker forgotten reentrantly during ${
   const prepare = DatabaseSync.prototype.prepare;
   const observe = t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
     const statement = prepare.call(this, sql);
-    if (phase === "sql" && sql.startsWith("INSERT INTO memory_uses")) {
+    if (phase === "sql" && sql.startsWith("INSERT INTO memory_log")) {
       const run = statement.run;
       t.mock.method(statement, "run", function(this: typeof statement, ...args: Parameters<typeof run>) {
         const result = run.apply(this, args); forget(); return result;
@@ -355,13 +355,13 @@ test(`receipt set queries cannot revive a marker forgotten reentrantly during ${
   observe.mock.restore(); assert.equal(injected, true);
   const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
   try {
-    assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id='reentrant-set'").get()!.count, 0,
+    assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id='reentrant-set'").get()!.count, 0,
       "neither the already-written chunk nor the later chunk survives the changed marker gate");
     assert.equal(ledger.marker("person-a", "caught-marker-refusal"), null);
     assert.equal(ledger.revisions("target-200")[0]?.version, 1, "the enclosing SQL transaction also rolls back its reentrant cleanup");
     ledger.forget("target-200", "related");
     ledger.recordUses(uses.map(use => ({ ...use, receipt_id: "after-forgetting" })));
-    const rows = persisted.prepare("SELECT memory_id FROM memory_uses WHERE receipt_id='after-forgetting'").all();
+    const rows = persisted.prepare("SELECT memory_id FROM memory_log WHERE entry='use' AND receipt_id='after-forgetting'").all();
     assert.deepEqual(new Set(rows.map(row => String(row.memory_id))), new Set(uses.filter(use => use.memory_id !== "target-200").map(use => use.memory_id)));
     assert.deepEqual(ledger.revisions("target-200"), []);
   } finally { persisted.close(); }
@@ -379,7 +379,7 @@ test("receipt batches hold off a second SQLite marker writer and check its commi
   let attempted = false;
   const observe = t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string) {
     const statement = prepare.call(this, sql);
-    if (sql.startsWith("INSERT INTO memory_uses")) {
+    if (sql.startsWith("INSERT INTO memory_log")) {
       const run = statement.run;
       t.mock.method(statement, "run", function(this: typeof statement, ...args: Parameters<typeof run>) {
         if (!attempted) {
@@ -394,10 +394,10 @@ test("receipt batches hold off a second SQLite marker writer and check its commi
   });
   ledger.recordUses([use]); observe.mock.restore();
   assert.equal(attempted, true);
-  assert.equal(writer.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id='before-marker'").get()!.count, 1);
+  assert.equal(writer.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id='before-marker'").get()!.count, 1);
   mark.run(`memory-forgotten:${use.memory_id}`, use.at, "{}");
   ledger.recordUses([{ ...use, receipt_id: "after-marker" }]);
-  assert.equal(writer.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id='after-marker'").get()!.count, 0);
+  assert.equal(writer.prepare("SELECT COUNT(*) AS count FROM memory_log WHERE entry='use' AND receipt_id='after-marker'").get()!.count, 0);
   assert.deepEqual(ledger.uses({ memory_id: use.memory_id }), [], "the committed marker also hides the previous historical receipt");
 });
 

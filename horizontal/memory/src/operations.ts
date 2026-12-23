@@ -136,6 +136,8 @@ export interface OperationIdentity {
   /** Original fixed, body-free selection; pending here never means the independent decision was accepted. */
   session_binding?: NonNullable<MemoryCaller["memory_session"]>;
   forgetting?: Pick<MemoryForgettingSelection, "selection_mode" | "memories" | "candidates" | "source_event_ids">;
+  /** The memories the caller named, when `forgetting` also takes the duplicates merged into them. */
+  asked?: MemoryForgettingSelection["memories"];
 }
 export interface OperationMark extends OperationIdentity {
   operation_id: string; at: string; phase: "pending" | "committed" | "closed";
@@ -163,8 +165,8 @@ function globalRemovalContinuation(caller: MemoryCaller, request: MemoryChangeRe
     && caller.memory_session === undefined && mark.session_binding !== undefined && request.action === "remove" && mark.kind === "remove"
     && mark.operation_id === `${caller.operation_id}:change-request`
     && decisions.some(one => one.selection_mode === "related" && one.actor_id === caller.actor_id && one.operation_id === caller.operation_id
-      && one.scope === mark.scope && one.owner === mark.owner && one.memories.length === 1
-      && one.memories[0]!.memory_id === mark.memory_id && one.memories[0]!.version === mark.expected_version);
+      && one.scope === mark.scope && one.owner === mark.owner
+      && one.memories.some(item => item.memory_id === mark.memory_id && item.version === mark.expected_version));
 }
 
 const matchesExactSessionDecision = (group: SessionClearGroup, decision: MemoryForgettingDecision) =>
@@ -199,7 +201,6 @@ function collectCoveredDecisions(ledger: MemoryLedgerPort, caller: MemoryCaller,
 export interface MemoryOperations {
   caller(caller: MemoryCaller): MemoryCaller;
   child(caller: MemoryCaller, step: string): MemoryCaller;
-  recreate(caller: MemoryCaller, change: { change_id: string; scope: MemoryScope; owner: string }): MemoryCaller;
   find(caller: MemoryCaller, key: string): OperationMark | undefined;
   list(caller: MemoryCaller, query: MemoryOperationsQuery, scopes: readonly { scope: MemoryScope; owner: string }[]): MemoryOperationsPage;
   changeRequest(caller: MemoryCaller, request: MemoryChangeRequest, located?: { scope: MemoryScope; owner: string; version: number }): void;
@@ -285,12 +286,6 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
   return {
     caller: ensureCaller,
     child,
-    recreate: (caller, change) => {
-      const operation = child({ ...caller, operation_id: change.change_id }, "undo-recreate");
-      begin(operation, "commit", { kind: "commit", scope: change.scope, owner: change.owner });
-      begin(operation, "append", { kind: "append", scope: change.scope, owner: change.owner });
-      return operation;
-    },
     find,
     list: (caller, query, scopes) => {
       const limit = query.limit ?? 40;
@@ -360,10 +355,9 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
         if (caller.memory_session && !isDeepStrictEqual(find({ ...caller, operation_id: decision.operation_id }, "change-request")?.session_binding, caller.memory_session)) continue;
         if (!decision.memories.some(one => !ledger.marker("", `memory-forgotten:${one.memory_id}`))) continue;
         if (relatedCovered.has(decision.operation_id)) continue;
-        const holder = { ...caller, operation_id: decision.operation_id }, request = find(holder, "change-request"), one = decision.memories[0];
+        const holder = { ...caller, operation_id: decision.operation_id }, request = find(holder, "change-request"), one = decision.memories.find(item => item.memory_id === request?.memory_id);
         let original: Extract<MemoryPendingOperation, { kind: "remove" | "scope-clear" | "batch" }>["request"];
-        if (decision.memories.length === 1 && request?.kind === "remove" && request.memory_id === one?.memory_id
-          && request.expected_version === one.version && request.scope === decision.scope && request.owner === decision.owner) {
+        if (one && request?.kind === "remove" && request.expected_version === one.version && request.scope === decision.scope && request.owner === decision.owner) {
           try {
             purgeRecovery(holder, one.memory_id, `change:${one.memory_id}`, "remove", scopes, one.version);
             original = { action: "remove", memory_id: one.memory_id, expected_version: one.version };

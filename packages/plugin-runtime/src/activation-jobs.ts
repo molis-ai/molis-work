@@ -6,6 +6,7 @@ import {
   type ActionCallContext,
   type ActionExecutionContext,
   type ActionLocale,
+  type ActionReference,
   type RetainedActionAuthority,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -355,9 +356,31 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
         lifetime = createExecutionLifetime({ signal: signals.length === 1 ? signals[0]! : AbortSignal.any(signals),
           // Events cover Home revocations; this interval covers a caller's own pull-only authority (`assert_authority_current`), which only asking can notice.
           monitor: { intervalMs: 200, check } });
+        const own = caller.current_action, accepted = authority;
+        const reach = (references: readonly ActionReference[], options?: Parameters<NonNullable<RetainedActionAuthority["forTargets"]>>[1]) => {
+          if (!accepted.forTargets) throw new ActionError("actions.forbidden", "This background execution reaches no other action", { text_key: "common.error.forbidden" });
+          return accepted.forTargets(references, options);
+        };
+        /** What this work calls for its caller: each target is asked of the entry that accepted the work, and none outlives the work itself. */
+        const retainTargets: NonNullable<ActionExecutionContext["retainAuthority"]> = (references, options) => {
+          lifetime.assertActive(); check();
+          const targets = reach(references, options);
+          const assertCurrent = () => { lifetime.assertActive(); check(); requireSynchronous(targets.assertCurrent(), "Final background authority check must be synchronous"); };
+          return Object.assign(async () => { assertCurrent(); await authority!(); await targets(); assertCurrent(); }, {
+            assertCurrent, signal: targets.signal ? AbortSignal.any([lifetime.signal, targets.signal]) : lifetime.signal, dispose: () => targets.dispose?.() });
+        };
+        const isOwn = (reference: ActionReference) => !!own && reference.capability_id === own.capability_id && (!reference.provider_id || reference.provider_id === own.provider_id);
+        const released = async (retained: RetainedActionAuthority) => { try { await retained(); } finally { retained.dispose?.(); } };
         control = { ...caller, signal: lifetime.signal, on_progress: undefined, original_input: undefined, context_reader: undefined,
-          retainAuthority: undefined, retainBackgroundAuthority: undefined, retain_background_authority: undefined,
-          assert_authority_current: () => { lifetime.assertActive(); check(); },
+          retainAuthority: retainTargets, retainBackgroundAuthority: undefined, retain_background_authority: undefined,
+          // A target, or a permission a target names, is asked anew: the call that accepted this work has answered, and its own checks may have ended with it.
+          validate_authority: async reference => { lifetime.assertActive(); check(); await (isOwn(reference) ? authority!() : released(retainTargets([reference], { audience: "workflow" }))); lifetime.assertActive(); check(); },
+          validate_permissions: async required => { lifetime.assertActive(); check(); await released(reach(own ? [own] : [], { permissions: required })); lifetime.assertActive(); check(); },
+          assert_authority_current: (reference, required) => {
+            lifetime.assertActive(); check();
+            const asked = reference && !isOwn(reference) ? retainTargets([reference], { audience: "workflow" }) : required?.length ? reach(own ? [own] : [], { permissions: required }) : undefined;
+            try { requireSynchronous(asked?.assertCurrent(), "Final background authority check must be synchronous"); } finally { asked?.dispose?.(); }
+          },
           beforeEffect: pluginActionBeforeEffect(async () => { lifetime.assertActive(); check(); await authority!(); lifetime.assertActive(); check(); }, checked, lifetime.signal) };
       } catch (error) { unsubscribeGrants?.(); authority?.dispose?.(); active.delete(controller); throw error; }
       const pending = Promise.resolve().then(() => {

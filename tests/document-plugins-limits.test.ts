@@ -17,7 +17,7 @@ import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, pagesContentActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
 import { pptActions, PPT_ACTION_PERMISSIONS, pptManifest, PPT_PLUGIN_ID, createPptActionHandlers, createPptPlugin } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
-import { createWorkflowContentPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { deliverTo } from "./fixtures/workflows-actions.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { inboxContentActions } from "@molis-ai/molis-work-plugin-inbox";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
@@ -43,7 +43,7 @@ const payload = (title: string, body: string) => ({ title, body, url: null, sour
 
 test("a long workflow hand-off is kept whole by its receiver instead of being cut or refused on every retry (W4-6-02, W4-6-03)", async t => {
   const f = await fixture(t);
-  const ports = createWorkflowContentPorts(f.as("workflow")), receive = (...args: Parameters<typeof ports.receive>) => ports.receive(...args);
+  const receive = (station: string, content: ReturnType<typeof payload>, request: string) => deliverTo(f.as("workflow"), station, content, request);
   // A long article headline: Pages keeps the whole of it as the title.
   const headline = "An unusually descriptive English article headline that easily runs past eighty characters in length 🟢".repeat(20);
   const page = await receive("pages", payload(headline, "the body"), "workflow:run-1:1");

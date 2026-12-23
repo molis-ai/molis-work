@@ -1,107 +1,88 @@
 import { workflowsCollection } from "./replication.js";
 import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionDefinition, type ActionExecutionContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import type { PluginActionDirectory, PluginDefinition, PluginExecutionControl, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { createWorkflowsActionHandlers, stepTitle, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
+import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
+import type { ActionReach } from "./execute.js";
 import { workflowsManifest } from "./manifest.js";
-import { createWorkflowsActionHandlers, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
-import { createWorkflowContentPorts, type WorkflowStepReport } from "./continuation.js";
+import { promptBodies } from "./native-markdown.js";
+import type { WorkflowRun } from "./run.js";
 import { WorkflowsStore, type WorkflowsStores } from "./store.js";
 import { workflowsUiContribution } from "./ui.js";
-import { promptBodies } from "./native-markdown.js";
-import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 
 /**
- * Workflows as a Plugin Runtime plugin, one instance per project. Its library is the
- * `workflows` store its Host entry declares; the text model comes from the Runtime's model service. Every station, action step and
- * judgment rule is reached through the action directory (`actions:delegate`) as the person or client that started the call, so the
- * authority of each nested call is theirs, never the plugin's own.
+ * Workflows as a Plugin Runtime plugin, one instance per project. Everything a step does goes through the action directory
+ * (`actions:delegate`) as the person or client that started the run, so the authority of each step is theirs, never the plugin's own.
  */
 export function createWorkflowsPlugin(): PluginDefinition {
-  return { manifest: workflowsManifest,
-    syncProjection: (_id, scope) => ({ records: workflowsCollection(scope.projectId) }),
-    prompt_bodies: promptBodies, async start(context) {
-    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
-    const projectId = context.project_id;
+  return { manifest: workflowsManifest, syncProjection: (_id, scope) => ({ records: workflowsCollection(scope.projectId) }), prompt_bodies: promptBodies, async start(context) {
+    const projectId = context.project_id, services = context.services;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Workflows runs only inside a project", { text_key: "common.error.forbidden" });
-    const database = context.services?.database, directory = context.services?.actions?.directory;
-    if (!database) throw new ActionError("actions.unredeemed", "Workflows needs its plugin database", { text_key: "common.error.unavailable" });
-    if (!directory) throw new ActionError("actions.unredeemed", "Workflows needs the action directory", { text_key: "common.error.unavailable" });
-    const stores: WorkflowsStores = createPartitionStores(database, db => new WorkflowsStore(db, projectId), { label: "A workflow" });
-    const model = context.services?.model, ui = context.services?.ui;
-    const ports: WorkflowsActionPorts = { ...stores, fixedVersions: context.services.fixedVersions!,
-      content: caller => createWorkflowContentPorts(delegated(directory, caller)),
-      actions: caller => ({ discover: () => directory.discover(), invoke: (reference, input) => directory.invoke(reference, input, controlOf(caller)),
-        check: (reference, input) => directory.check(reference, input) }),
-      textModel: () => modelAvailabilityOf(model, "No text model service for the handoff"),
-      ...(ui ? { invalidate: target => ui.invalidate(target) } : {}),
-      ...(context.services?.actions ? { report: stepReport(context.services.actions) } : {}),
+    const database = services?.database, directory = services?.actions?.directory, background = services?.background, fixedVersions = services?.fixedVersions;
+    if (!services || !database || !directory || !background || !fixedVersions) throw new ActionError("actions.unredeemed", "Workflows lacks a platform service it declares", { text_key: "common.error.unavailable" });
+    const stores: WorkflowsStores = createPartitionStores(database, db => new WorkflowsStore(db), { label: "A workflow" });
+    const { model, ui } = services;
+    const ports: WorkflowsActionPorts = { ...stores, fixedVersions, background,
+      reach: control => reachThrough(directory, control),
+      textModel: () => modelAvailabilityOf(model, "No text model service for a workflow step"),
+      moved: run => ui.invalidate({ topics: ["self"], subjects: [{ kind: "workflow", id: run.workflow_id }] }),
+      release: work_id => services.actions!.invoke(assistantHandedActions.stop, { work_id }),
+      report: stepReport(services.actions!),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };
     return { views: [workflowsUiContribution], actions: createWorkflowsActionHandlers(projectId, ports), routes: workflowsRoutes(context) };
   } };
 }
 
-/**
- * What a nested call carries of the running one: its stop signal, its checks before an effect (a stopped run is refused there) and its
- * final authority check. The directory adds the original caller's own checks and the installation's grant.
- */
-function controlOf(caller: ActionExecutionContext): PluginExecutionControl {
-  return { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: caller.beforeEffect,
-    ...(caller.assert_authority_current ? { assert_authority_current: caller.assert_authority_current } : {}) };
-}
-
-/**
- * Reports a step as this installation (`observation.report@1`), naming the plugin the step ran under.
- * Awaited so it rides the running call's authority, but never decides the step: a refused, full or failed report leaves it as it was.
- */
-function stepReport(actions: BoundActionClient): WorkflowStepReport {
-  const plugin = { id: workflowsManifest.plugin_uuid };
-  return async fact => {
-    try { await actions.invoke(observationActions.report, { facts: [{ ...fact, conditions: { ...fact.conditions, plugin } }] }); }
-    catch { /* the work record is only lost here; the step it describes has already been written or refused on its own */ }
+/** The directory for one running call: read once, and every call through it carries that call's own stop and checks. */
+function reachThrough(directory: PluginActionDirectory, control: PluginExecutionControl): ActionReach {
+  let views: ReturnType<PluginActionDirectory["discover"]> | undefined;
+  return {
+    discover: () => views ??= directory.discover(),
+    // Asked afresh each time: a run can go on long after its directory was first read, and a plugin may have been turned off since.
+    find: (reference: ActionReference) => directory.discoverOne(reference),
+    invoke: (reference: ActionReference, input) => directory.invoke(reference, input, control),
+    check: (reference, input) => directory.check(reference, input),
   };
 }
 
-/** The directory as the client the content protocol reads: one running call's, so a station is reached with that call's authority. */
-function delegated(directory: PluginActionDirectory, caller: ActionExecutionContext): BoundActionClient {
-  return { discover: () => directory.discover(), discoverOne: reference => directory.discoverOne(reference),
-    invoke: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => directory.invoke<Output>(definition, input, controlOf(caller)) };
+/** Reports a step as this installation (`observation.report@1`); it never decides the step: a refused or failed report leaves it as it was. */
+function stepReport(actions: BoundActionClient): WorkflowsActionPorts["report"] {
+  return async (run: WorkflowRun, index, outcome) => {
+    const step = run.definition[index]!, stands = run.steps[index]!;
+    const fact = { fact: "738c293f-f4f6-4752-9526-2580d65c2ae4.step", outcome, stage: step.type, work: { work_ref: run.run_id },
+      subjects: [{ kind: "workflow_run", id: run.run_id }, { kind: "workflow", id: run.workflow_id }],
+      detail: { step: index + 1, kind: step.type, title: stepTitle(step), ...(step.type === "ability" ? { action: step.action.capability_id, action_provider: step.action.provider_id } : {}),
+        ...(stands.verdict ? { verdict_passed: stands.verdict.passed, ...(stands.verdict.choice ? { verdict_choice: stands.verdict.choice } : {}) } : {}) },
+      conditions: { plugin: { id: WORKFLOWS_PLUGIN_ID } } };
+    try { await actions.invoke(observationActions.report, { facts: [fact] }); }
+    catch { /* the work record is only lost here; the step it describes has already been saved */ }
+  };
 }
 
-/** The routes only translate the request to an action: the project and every operation belong to the Workflows actions. */
+/** The routes only turn the request into an action's input. */
 function workflowsRoutes(context: PluginStartContext) {
   const { route, page } = createPluginRouteBinder(context);
-  const text = (value: unknown) => typeof value === "string" ? value : undefined;
-  const integer = (value: unknown) => value === undefined || value === null || value === "" ? undefined : Number(value);
   const id = (request: PluginRouteRequest) => request.params.id ?? "";
+  const own = (names: readonly string[], body: Record<string, unknown>) => Object.fromEntries(names.filter(name => body[name] !== undefined).map(name => [name, body[name]]));
+  // The body is checked by the action's own schema, which is where its shape is written.
+  const from = <T>(value: unknown) => value as T;
   return [
     route(workflowsActions.list, "workflows.list", request => page(request)),
-    route(workflowsActions.create, "workflows.create", (_, body) => ({ ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
-      ...(body.chain !== undefined ? { chain: body.chain } : {}) })),
+    route(workflowsActions.create, "workflows.create", (_request, body) => from(own(["title", "steps"], body))),
+    route(workflowsActions.abilities, "workflows.abilities", request => page(request)),
+    route(workflowsActions.objects, "workflows.objects", (_request, body) => from(own(["source", "cursor"], body))),
     route(workflowsActions.judgments, "workflows.judgments", request => page(request)),
-    route(workflowsActions.actionSteps, "workflows.step_actions", request => page(request)),
-    route(workflowsActions.stationItems, "workflows.station_items", request => ({ plugin: request.params.plugin ?? "", ...page(request) })),
-    route(workflowsActions.instance, "workflows.instance_get", request => ({ id: id(request) })),
-    route(workflowsActions.preview, "workflows.instance_preview", (request, body) => ({ id: id(request),
-      ...(integer(body.from) !== undefined ? { from: integer(body.from) } : {}) })),
-    route(workflowsActions.continue, "workflows.instance_continue", (request, body) => ({ id: id(request),
-      ...(integer(body.from) !== undefined ? { from: integer(body.from) } : {}),
-      ...(text(body.updated_at) !== undefined ? { updated_at: text(body.updated_at) } : {}),
-      ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
-      ...(text(body.body) !== undefined ? { body: text(body.body) } : {}),
-      ...(body.retry_action === true ? { retry_action: true } : {}) })),
-    route(workflowsActions.stop, "workflows.instance_stop", request => ({ id: id(request) })),
-    route(workflowsActions.retry, "workflows.instance_retry", (request, body) => ({ id: id(request),
-      ...(text(body.updated_at) !== undefined ? { updated_at: text(body.updated_at) } : {}) })),
-    route(workflowsActions.undoStep, "workflows.instance_undo_step", (request, body) => ({ id: id(request), step: Number(body.step), ...(body.retry === true ? { retry: true } : {}) })),
+    route(workflowsActions.run, "workflows.run_get", request => ({ id: id(request) })),
+    route(workflowsActions.answer, "workflows.run_answer", (request, body) => from({ id: id(request), ...own(["step", "answer", "text"], body) })),
+    route(workflowsActions.stop, "workflows.run_stop", request => ({ id: id(request) })),
+    route(workflowsActions.undoStep, "workflows.run_undo_step", (request, body) => from({ id: id(request), ...own(["step", "again"], body) })),
     route(workflowsActions.get, "workflows.get", request => ({ id: id(request) })),
-    route(workflowsActions.instances, "workflows.instances", request => ({ id: id(request), ...page(request) })),
-    route(workflowsActions.update, "workflows.update", (request, body) => ({ id: id(request),
-      ...(body.revision !== undefined ? { revision: Number(body.revision) } : {}),
-      ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
-      ...(body.chain !== undefined ? { chain: body.chain } : {}) })),
+    route(workflowsActions.runs, "workflows.runs", request => ({ id: id(request), ...page(request) })),
+    route(workflowsActions.update, "workflows.update", (request, body) => from({ id: id(request), ...own(["revision", "title", "steps"], body) })),
     route(workflowsActions.delete, "workflows.delete", request => ({ id: id(request) })),
-    route(workflowsActions.start, "workflows.instance_start", (request, body) => ({ id: id(request),
-      ...(text(body.item_id) ? { item_id: text(body.item_id) } : {}),
-      ...(text(body.title) ? { title: text(body.title) } : {}) })),
+    route(workflowsActions.start, "workflows.run_start", request => ({ id: id(request) })),
   ];
 }

@@ -470,3 +470,13 @@ export interface UiViewDeclaration {
   /** The main surfaces mounted with the stage, in order. Defaults to `["workbench"]`; must include it exactly once. */
   readonly stage_surfaces?: readonly string[];
 }
+
+// ── ui-send-card.ts ──
+
+/** One send of the page's plugin that waits for the person: the plugin's own command that sends (`trusted_send`) and the request it answers for. */
+export interface UiSendCardTarget { readonly action: string; readonly request_id: string }
+/**
+ * `decided`: the person pressed Send and the command ran; what came of it, a send nobody confirmed included, is the plugin's own record to read.
+ * `declined`: the person does not want it sent now, and nothing was.
+ */
+export interface UiSendCardOutcome { readonly status: "decided" | "declined" }

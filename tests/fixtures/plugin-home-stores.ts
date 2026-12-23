@@ -110,7 +110,7 @@ export function openCogniaStore(home: string, partition = "personal"): CogniaSto
 }
 export function openWorkflowsStore(home: string, partition: string): WorkflowsStore {
   const { db } = openPartition(home, partition, WORKFLOWS_PLUGIN_ID);
-  return new WorkflowsStore(sqlOf(db), partition, () => db.close());
+  return new WorkflowsStore(sqlOf(db), () => db.close());
 }
 
 /**

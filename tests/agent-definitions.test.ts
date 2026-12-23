@@ -96,8 +96,9 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   assert.equal(delegated[0]!.subagent, true);
   assert.deepEqual(delegated[0]!.prompt_keys, [
     `${ASSISTANT_PLUGIN_ID}/assistant-base`, `${ASSISTANT_PLUGIN_ID}/assistant-delegated`,
-    ...WORK_POLICIES.map(policy => `${policy.owner_id}/${policy.prompt_id}`),
   ]);
+  const codingRole = roles.find(role => role.owner_id === codingManifest.plugin_uuid && !role.subagent)!;
+  for (const policy of WORK_POLICIES) assert.ok(codingRole.prompt_keys.includes(`${policy.owner_id}/${policy.prompt_id}`), "Coding works by the shared policies");
   assert.ok(roles.some(role => role.owner_id === codingManifest.plugin_uuid && role.subagent), "child roles are listed");
   // Every role's prompts are registered, so nothing a role runs with escapes the settings.
   const keys = new Set(prompts.map(prompt => prompt.key));
@@ -112,7 +113,7 @@ const NEXT_KEY = "system:contextual/contextual.next", SURFACE_KEY = "system:cont
 
 test("ADH-12 ADH-13 the base decides where 「记一下」 goes by one judgment, and each judgment the round's materials no longer carry is said once, in one layer", () => {
   const body = (id: string) => ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!.body;
-  const layers = { base: body("assistant-base"), work: body("assistant-work"), delegated: body("assistant-delegated") };
+  const layers = { base: body("assistant-base"), round: body("assistant-round"), work: body("assistant-work"), delegated: body("assistant-delegated") };
   assert.deepEqual(layers.base.split("\n").filter(line => line.includes("note this")),
     ["- For “note this,” “record this,” or “don't forget,” pick the directory capability suited to the item; use the named destination or ask-user if unclear. Keep project work in the current project and personal or private items in personal space."]);
   assert.doesNotMatch(layers.base, /\b(?:calendar|diary|notebook|inspiration|to-do item)\b/i, "no table of kinds: the directory says what each capability is for");

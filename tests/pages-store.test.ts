@@ -461,7 +461,7 @@ test("118-3 without pages:read neither the overview nor a document's name and ti
   assert.deepEqual(f.sql, [], "a refused read never reaches the library");
 });
 
-test("118-3 a document's row on the project home opens that document, and its start makes one and opens it", { timeout: 60_000 }, async t => {
+test("118-3 a document's row on the project home shows it and leads to it, and its start makes one and opens it", { timeout: 60_000 }, async t => {
   const pages = await servePages(t), home = `/projects/${pages.project.project_id}/api/host/surface-home`;
   const first = (await pages.bound.invoke(pagesActions.create, { title: "Plan" })).document;
   type Target = { installation: unknown };
@@ -482,6 +482,9 @@ test("118-3 a document's row on the project home opens that document, and its st
   const [row] = rows;
   assert.deepEqual([row!.subject, row!.read.values], [subject, { title: "Plan", updated_at: first.updated_at }]);
   type Stage = { kind: string; owner_plugin_id: string; item_id: string };
+  // The row itself asks for a look first; the look's own button goes on to the document.
+  const looked = await click<{ kind: string }>({ kind: "peek", subject, installation: row!.installation });
+  assert.equal(looked.kind, "peek");
   const opened = await click<Stage>({ kind: "object", subject, installation: row!.installation });
   assert.deepEqual([opened.kind, opened.owner_plugin_id, opened.item_id], ["stage", PAGES_PLUGIN_ID, first.id]);
 

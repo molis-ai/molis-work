@@ -1,24 +1,12 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { joinClips, saveSettings, showActionComposer, showAdmissionError } from "./admit.js";
+import { joinClips, saveSettings, showAdmissionError } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { closest, post } from "./dom.js";
-import { chosenOption, hiddenActions, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { chosenOption, hiddenActions, items, recipeForAct, renderBar, shortcutFor, wordsFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { expandShelfStage, flushEdit, paintPreview, stopEdit, syncShelfStage } from "./preview.js";
 import { applySnapshot, paintLists } from "./rows.js";
 
 type Handler = (page: ShelfPage, event: Event) => boolean | Promise<boolean>;
-
-/** Opening or closing the dialog for a new action. */
-const composerClick: Handler = async (page, event) => {
-  if (closest(event, "[data-shelf-new-action]")) { await showActionComposer(page); return true; }
-  if (closest(event, "[data-shelf-create-cancel]")) {
-    page.composingAction = false;
-    paintPreview(page);
-    syncShelfStage(page);
-    return true;
-  }
-  return false;
-};
 
 /** Back to the lists: nothing is chosen, the stage folds. */
 const collapseClick: Handler = async (page, event) => {
@@ -40,7 +28,7 @@ const collapseClick: Handler = async (page, event) => {
   }
   const current = page.selected?.item_id ?? page.selClip?.clip_id;
   const child = page.selectedChild?.relative;
-  Object.assign(page, { composingAction: false, selected: null, selection: new Set(), selClip: null, clipSelection: new Set(), selectedChild: null, pending: null, compare: false, editing: false });
+  Object.assign(page, { selected: null, selection: new Set(), selClip: null, clipSelection: new Set(), selectedChild: null, pending: null, compare: false, editing: false });
   expandShelfStage(page, false);
   paintLists(page);
   paintPreview(page);
@@ -136,7 +124,7 @@ const actClick: Handler = async (page, event) => {
       try { await stopEdit(page); }
       catch { page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]")?.focus(); return true; }
     }
-    page.pending = recipe ? { recipe: recipe.recipe, option: chosenOption(page, recipe), shortcut: null } : { recipe: "shortcut", option: null, shortcut };
+    page.pending = recipe ? { recipe: recipe.recipe, option: chosenOption(page, recipe), shortcut: wordsFor(page, recipe.recipe) } : { recipe: "shortcut", option: null, shortcut };
     page.stage.classList.add("is-confirm");
     fillConfirm(page);
     paintLists(page);
@@ -160,7 +148,7 @@ const actClick: Handler = async (page, event) => {
   return true;
 };
 
-const HANDLERS: readonly Handler[] = [composerClick, collapseClick, retryClick, sourceClick, moreClick, hiddenActionClick, pickClick, choiceClick, actClick];
+const HANDLERS: readonly Handler[] = [collapseClick, retryClick, sourceClick, moreClick, hiddenActionClick, pickClick, choiceClick, actClick];
 
 /** Clicks outside the directory run through the handlers in turn; the first that takes it ends the turn. */
 export async function benchClick(page: ShelfPage, event: Event): Promise<void> {

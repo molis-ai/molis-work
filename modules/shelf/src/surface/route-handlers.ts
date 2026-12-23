@@ -278,6 +278,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       try { return await withShelf(await call(definition, jobInput)); }
       catch (error) { return failWithShelf(error); }
     },
+    "shelf.recipe.try": async ({ request }) => ({ status: 200, body: await call<unknown, unknown>(shelfActions.tryRecipe, request.body) }),
     "shelf.job.read": async ({ params }) => {
       await snapshot();
       const tracked = jobs.read(requireJobId(params.job_id));

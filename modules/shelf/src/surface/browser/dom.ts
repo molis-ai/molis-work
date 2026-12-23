@@ -149,7 +149,8 @@ export function deviceChange(current: ShelfDeviceSettings, key: ShelfPreferenceK
   const fields = SHELF_PREFERENCE_FIELDS[key];
   let value: unknown = fields.length === 1 ? next[fields[0]] : Object.fromEntries(fields.map(field => [field, next[field]]));
   if (key === "shelf.action_bar" && patch.shortcuts) {
-    const ids = next.shortcuts.map(action => "shortcut:" + action.id);
+    // Words that stand in for a built-in action use its slot.
+    const ids = next.shortcuts.filter(action => !action.replaces).map(action => "shortcut:" + action.id);
     const retained = (slot: string) => !slot.startsWith("shortcut:") || ids.includes(slot);
     value = { shortcuts: next.shortcuts, action_order: [...new Set([...next.action_order.filter(retained), ...ids])], hidden_actions: next.hidden_actions.filter(retained) };
   }

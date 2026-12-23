@@ -110,7 +110,6 @@ export interface ShelfPage {
   materialTicket: number;
   editWrites: Promise<unknown>;
   multiMode: boolean;
-  composingAction: boolean;
   loadVersion: number;
   wantedId: string | null;
   findTimer: number;
@@ -147,13 +146,15 @@ export const aiLabel = (page: ShelfPage): string => {
 };
 
 const recipeList = (page: ShelfPage) => page.snapshot.recipes || [];
+/** The person's own words for a built-in action, when they wrote some (Settings › Shelf). Running it from here follows them. */
+export const wordsFor = (page: ShelfPage, id: string): Shortcut | null => shortcutActions(page).find((action) => action.replaces === id) || null;
 export function recipeFor(page: ShelfPage, id: string): Recipe | null {
   const recipe = recipeList(page).find(entry => entry.recipe === id);
   if (!recipe) return null;
-  const text = (ref: TextRef) => "key" in ref ? uiText.text(ref.key) : ref.literal;
+  const text = (ref: TextRef) => "key" in ref ? uiText.text(ref.key) : ref.literal, named = wordsFor(page, id)?.name;
   return {
     ...recipe,
-    label: text(recipe.label), short_title: text(recipe.short_title), blurb: text(recipe.blurb),
+    label: named || text(recipe.label), short_title: named || text(recipe.short_title), blurb: text(recipe.blurb),
     choice_label: text(recipe.choice_label), choice_hint: recipe.choice_hint && text(recipe.choice_hint),
     choices: recipe.choices.map(choice => ({ ...choice, title: text(choice.title) })),
   };
@@ -169,7 +170,7 @@ export const actionOrder = (page: ShelfPage): string[] => {
 };
 export const hiddenActions = (page: ShelfPage): Set<string> => new Set(page.snapshot.settings?.hidden_actions || []);
 export const shortcutActions = (page: ShelfPage): readonly Shortcut[] => page.snapshot.settings?.shortcuts || [];
-export const shortcutFor = (page: ShelfPage, slot: string): Shortcut | null => shortcutActions(page).find((action) => "shortcut:" + action.id === slot) || null;
+export const shortcutFor = (page: ShelfPage, slot: string): Shortcut | null => shortcutActions(page).find((action) => !action.replaces && "shortcut:" + action.id === slot) || null;
 
 export function matchesPanelKey(page: ShelfPage, event: KeyboardEvent, slot: "hide" | "paste" | "copy" | "delete"): boolean {
   const chord = page.snapshot.settings?.panel_keys?.[slot];
@@ -178,11 +179,11 @@ export function matchesPanelKey(page: ShelfPage, event: KeyboardEvent, slot: "hi
     && event.altKey === Boolean(chord.alt) && event.shiftKey === Boolean(chord.shift);
 }
 
-/** The recipe the confirmation drawer shows: the pending one, or one made up of a shortcut action's own words. */
+/** The recipe the confirmation drawer shows: the pending built-in one, or one made up of an action of the person's own. */
 export function confirmRecipe(page: ShelfPage): ConfirmRecipe | null {
   const { pending } = page;
   if (!pending) return null;
-  if (pending.shortcut) {
+  if (pending.shortcut && !pending.shortcut.replaces) {
     return {
       recipe: "shortcut", label: pending.shortcut.name, short_title: pending.shortcut.name, blurb: uiText.text("shelf.bar.run-on-a-copy-and"),
       tone: "ochre", accepts: pending.shortcut.kinds || [], output_file: "", needs_network: true, requires_agent: true, minimum_count: 1, choices: [], default_choice: "",
@@ -198,9 +199,6 @@ export const childOf = (item: Item, relative: string): Child | undefined => (ite
 /** What the result last opened here says of one material, for that material's row: opening a result covers the list, so the rows speak once the person is back. */
 export const useOf = (page: ShelfPage, item: Item): ShelfMaterialUse | undefined =>
   itemById(page, page.shownResult)?.material_use?.find((line) => !line.inside && line.item_id === item.item_id);
-/** Why it was left out, or why only part of it was read; nothing for a material used whole. */
-export const useNote = (line: ShelfMaterialUse): string => line.used ? line.reason ?? "" : uiText.text("shelf.use.left-out", { reason: line.reason ?? "" });
-
 export function comparisonSources(page: ShelfPage): Item[] {
   const { selected } = page;
   const ids = selected?.source_item_ids?.length ? selected.source_item_ids : [selected?.source_item_id].filter((id): id is string => Boolean(id));
@@ -228,7 +226,7 @@ function actChip(page: ShelfPage, id: string, label: string, enabled: boolean, t
 
 function moreButton(page: ShelfPage): string {
   return '<span class="shelf-more"><button type="button" class="shelf-act" data-shelf-more title="' + escapeAttr(uiText.text("shelf.bar.manage-actions")) + '" aria-haspopup="menu">' + SHELF_GLYPH.more + '</button><div class="shelf-more-menu" data-shelf-more-menu hidden><button type="button" class="shelf-more-item" role="menuitem" data-shelf-arrange>'
-    + escText(page.arranging ? uiText.text("shelf.bar.done-arranging") : uiText.text("shelf.bar.arrange-actions")) + '</button><button type="button" class="shelf-more-item" role="menuitem" data-shelf-new-action>' + escText(uiText.text("shelf.bar.new-action")) + "</button></div></span>";
+    + escText(page.arranging ? uiText.text("shelf.bar.done-arranging") : uiText.text("shelf.bar.arrange-actions")) + '</button><a class="shelf-more-item" role="menuitem" href="/settings/system.shelf">' + escText(uiText.text("shelf.bar.edit-recipes")) + "</a></div></span>";
 }
 
 function chipTitle(page: ShelfPage, action: Shortcut | null, recipe: Recipe | null, enough: boolean, needsVision: boolean): string {
@@ -253,7 +251,7 @@ function actionChip(page: ShelfPage, slot: string, picked: Item[], hidden: Set<s
   }
   const needsVision = recipe?.recipe === "extract_text" && picked.some((item) => item.kind === "image") && page.snapshot.image_text === false;
   const available = action ? ai(page).available === true : recipe?.available !== false && !needsVision;
-  return actChip(page, spec.id, spec.label, available && enough && !stageBusy(page), chipTitle(page, action, recipe, enough, needsVision), spec.tone, slot, Boolean(action));
+  return actChip(page, spec.id, spec.label, available && enough && !stageBusy(page), chipTitle(page, action, recipe, enough, needsVision), spec.tone, slot, Boolean(action || wordsFor(page, slot)?.name));
 }
 
 function paintHint(page: ShelfPage, kind: BarKind): void {

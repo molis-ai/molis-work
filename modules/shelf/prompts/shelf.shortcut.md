@@ -1,1 +1,1 @@
-Perform the quick action the person wrote in the request's `user_instruction`. Return the result in Markdown.
+Carry out the instructions the person wrote in the request's `user_instruction`. They decide what to keep, what to leave out and how the result is laid out. When the request has an `option_meaning`, it is the choice the person made for this run and `option_name` is what they call it: apply that choice together with the instructions, and skip what the instructions say about other choices. Return the result in Markdown.

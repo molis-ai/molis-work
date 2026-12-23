@@ -16,12 +16,12 @@ import { isStaleJob, noAi, type CatalogFile, type StoredItem } from "./catalog-s
 import type {
   ShelfAdmitFolderInput, ShelfAdmitInput, ShelfAiPorts, ShelfAiStatus, ShelfClipboardRecord,
   ShelfDeviceSettings, ShelfExecutionControl, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord,
-  ShelfMaterialPorts, ShelfRecipeAvailability, ShelfRunJobInput, ShelfSnapshot, ShelfWebsiteReceipt,
+  ShelfMaterialPorts, ShelfRecipeAvailability, ShelfRecipeTrial, ShelfRunJobInput, ShelfSnapshot, ShelfTryRecipeInput, ShelfWebsiteReceipt,
 } from "./contract.js";
 import { sha256 } from "./copy-tree.js";
 import { shelfErrors } from "./errors.js";
 import { clearFormerJobFolders, type ShelfGarbageCollectionResult } from "./file-gc.js";
-import { cancelShelfJob, runShelfJob } from "./jobs.js";
+import { cancelShelfJob, runShelfJob, tryShelfRecipe } from "./jobs.js";
 import { normalizeShelfSettings } from "./settings.js";
 import { createShelfCatalog, shelfHomeReplica, type ShelfSyncOptions } from "./sync.js";
 import { shelfSyncKey } from "./sync-data.js";
@@ -30,11 +30,11 @@ export { CLIPBOARD_LIMIT, initializeShelfFiles } from "./admissions.js";
 export { isEditableShelfItem } from "./item-names.js";
 
 function recipeTable(ai: ShelfAiStatus): readonly ShelfRecipeAvailability[] {
-  return SHELF_BUTTONS.map(({ skill: _skill, instructions: _instructions, ...button }) => ({
-    ...button,
-    available: !button.requires_agent || ai.available,
-    reason: button.requires_agent && !ai.available ? ai.reason : null,
-  }));
+  return SHELF_BUTTONS.map(button => {
+    // What the model is told is not the page's business.
+    const { skill: _skill, instructions: _instructions, method: _method, choice_meanings: _meanings, ...shown } = { method: null, choice_meanings: null, ...button };
+    return { ...shown, available: !shown.requires_agent || ai.available, reason: shown.requires_agent && !ai.available ? ai.reason : null };
+  });
 }
 
 /** The shelf as the Host and the pages see it, backed by a single catalog access and module functions. */
@@ -115,6 +115,7 @@ export class ShelfService {
   writeCopy(itemId: string, text: string, expectedContentHash?: string): Promise<ShelfItemRecord> { return writeShelfCopy(this.access, itemId, text, expectedContentHash); }
 
   runJob(input: ShelfRunJobInput, control?: ShelfExecutionControl): Promise<ShelfJobOutcome> { return runShelfJob(this.access, this.materials, this.ai, input, control); }
+  tryRecipe(input: ShelfTryRecipeInput, control?: ShelfExecutionControl): Promise<ShelfRecipeTrial> { return tryShelfRecipe(this.access, this.materials, this.ai, input, control); }
   cancelJob(jobId: string, control?: ShelfExecutionControl): Promise<ShelfJobRecord> { return cancelShelfJob(this.access, jobId, control); }
 
   addClipboard(body: string, options: ShelfClipboardOptions = {}): Promise<ShelfClipboardRecord | null> { return addClipboardEntry(this.access, body, options); }

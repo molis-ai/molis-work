@@ -55,6 +55,17 @@ test("the settings route refuses a half-written action and takes a good one", ()
   assert.ok(good.ok.shortcuts?.[0]?.id);
 });
 
+test("words for a built-in action keep its name and its kinds, and one action takes only one set", () => {
+  const parsed = parseSettingsWriteBody({ shortcuts: [{ id: "mine", name: "", prompt: "译得口语一点。", kinds: ["image"], replaces: "translate" }] });
+  assert.ok("ok" in parsed);
+  assert.deepEqual(parsed.ok.shortcuts, [{ id: "mine", name: "", prompt: "译得口语一点。", kinds: [], replaces: "translate" }]);
+  for (const shortcuts of [
+    [{ name: "", prompt: "x", replaces: "extract_text" }],
+    [{ name: "", prompt: "x", replaces: "gone" }],
+    [{ name: "", prompt: "x", replaces: "redact" }, { name: "", prompt: "y", replaces: "redact" }],
+  ]) assert.ok("error" in parseSettingsWriteBody({ shortcuts }), JSON.stringify(shortcuts));
+});
+
 test("决定 91: a saved action keeps every action, its whole name and its whole instruction", () => {
   const name = "抽联系人并按公司分组".repeat(10);
   const prompt = `${"把材料里的每个联系人写成一行，列出姓名、公司、电话和邮箱。".repeat(200)}最后一句也在。`;

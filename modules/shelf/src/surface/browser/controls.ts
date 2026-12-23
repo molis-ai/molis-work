@@ -1,6 +1,6 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { admitFiles, copyFiles, saveSettings, showAdmissionError, submitComposer } from "./admit.js";
+import { admitFiles, copyFiles, saveSettings, showAdmissionError } from "./admit.js";
 import { benchClick } from "./bench.js";
 import { bindDragReorder, closest, post, read } from "./dom.js";
 import { actionOrder, clipById, itemById, renderBar, type ShelfPage, type SnapshotAnswer } from "./model.js";
@@ -18,7 +18,6 @@ function repaintSelection(page: ShelfPage): void {
 }
 
 function openSelection(page: ShelfPage): void {
-  page.composingAction = false;
   page.stickyHint = "";
   page.editing = false;
   page.selectedChild = null;
@@ -319,7 +318,6 @@ function typedInEditor(page: ShelfPage, event: Event): void {
 export function installControls(page: ShelfPage): void {
   const { lifetime, bench, preview, fileInput } = page;
   const on = (selector: string) => bench.querySelector(selector);
-  lifetime.listen(preview, "submit", (event) => submitComposer(page, event));
   lifetime.listen(bench, "click", (event) => benchClick(page, event));
   lifetime.listen(on("[data-shelf-run]"), "click", () => runJob(page));
   lifetime.listen(on("[data-shelf-cancel]"), "click", () => cancelJob(page));

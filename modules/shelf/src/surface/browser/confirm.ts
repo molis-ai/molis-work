@@ -17,7 +17,7 @@ function facts(recipe: ConfirmRecipe, count: number) {
 
 function actorLine(page: ShelfPage, recipe: ConfirmRecipe): string {
   if (isLocalRecipe(recipe)) return page.selected?.kind === "image" ? uiText.text("shelf.confirm.on-device-recognition-not-sent") : uiText.text("shelf.confirm.on-device-extraction-not-sent-2");
-  if (ai(page).available) return uiText.text("shelf.confirm.model-processes-the-selected-materials", { model: aiLabel(page) });
+  if (ai(page).available) return uiText.text("shelf.confirm.model-processes-the-selected-materials", { model: aiLabel(page) }) + (page.pending?.shortcut?.replaces ? " " + uiText.text("shelf.confirm.your-words") : "");
   const reason = ai(page).reason;
   return reason || uiText.text("shelf.bar.configure-an-ai-model-first");
 }

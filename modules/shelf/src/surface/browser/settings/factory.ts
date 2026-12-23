@@ -10,7 +10,8 @@ import {
   defaultShelfHotKeys,
 } from "../../../hotkeys.js";
 import type { ShelfHost } from "../model.js";
-import { bindActionRows, bindSample, bindShortcutForm, showPermissions } from "./bind-actions.js";
+import { bindActionRows, bindSample, showPermissions } from "./bind-actions.js";
+import { installRecipeEditor } from "./editor.js";
 import {
   bindDropWheel, bindHotkeys, bindModel, bindPanelKeys, installRecorder,
   markOccupied, refreshSettings, reloadPage, showSettingsLoadError, type SettingsPage,
@@ -23,6 +24,7 @@ export function shelfSettingsClient(host: ShelfHost): void {
   const page: SettingsPage = {
     api: host.pluginRoute(""),
     scope: host.scope,
+    confirm: message => host.confirm(message),
     tables: {
       codes: KEYBOARD_CODE_TO_CARBON,
       names: CARBON_KEY_NAME,
@@ -37,11 +39,11 @@ export function shelfSettingsClient(host: ShelfHost): void {
     preferences: new Map(),
     recording: null,
   };
+  const reload = (): Promise<void> => reloadPage(page, bind, editor.rows);
+  const editor = installRecipeEditor(page, root, reload);
   const bind = (scope: ParentNode): void => {
-    const reload = () => reloadPage(page, bind);
     bindPanelKeys(page, scope);
     bindModel(page, scope, reload);
-    bindShortcutForm(page, scope, reload);
     bindActionRows(page, scope, reload);
     bindSample(page, scope);
     showPermissions(page, scope);

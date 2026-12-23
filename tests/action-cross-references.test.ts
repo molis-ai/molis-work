@@ -294,6 +294,7 @@ test("a query that lists things says where the list is and what tells one item f
   assert.deepEqual(problems(list({ list: "items" })), ["能力 notes.list 的列表位置 items 不在本次输出的合同里"]);
   assert.deepEqual(problems(list({ id: "key", title: "title" })), ["能力 notes.list 的列表 found.items 里，每一项没有写明 key", "能力 notes.list 的列表 found.items 里，每一项没有写明 title"]);
   assert.deepEqual(problems(list({}, item)), ["能力 notes.list 的列表 found.items 里，每一项没有写明 id", "能力 notes.list 的列表 found.items 里，每一项没有写明 note.title"], "one thing is not a list of them");
+  assert.deepEqual(problems(list({ id: "note" })), ["能力 notes.list 的列表 found.items 里，每一项没有写明 note"], "an object tells nothing apart");
   const shape = ["Action notes.list result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item"];
   for (const wrong of ["items", { list: "found.items" }, { list: "found.items[]", id: "id" }]) assert.deepEqual(inspectActionDeclarations([defined("notes.list", "query", { output_schema: output({ type: "array", items: item }), result_items: wrong })], undefined), shape);
   assert.deepEqual(inspectActionDeclarations([defined("notes.list", "command", { output_schema: output({ type: "array", items: item }), result_items: { list: "found.items", id: "id" } })], undefined), shape);

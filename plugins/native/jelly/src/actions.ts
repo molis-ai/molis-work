@@ -176,6 +176,7 @@ const rowDigest = (row: JellyRows[JellyRowKind]) => createHash("sha256").update(
 const undoGuard = (rowKind: "item" | "series", row: JellyItem | JellySeries) => ({ kind: rowKind, id: row.id, digest: rowDigest(row) });
 
 export const jellyActions = {
+  // An occurrence is `series_id@original_date`. Changing "this and later ones" starts a new series, and moving the whole series moves its dates, so those get new ids.
   calendar: withResultItems(define<Page<JellyOccurrence> & { categories: JellyCategory[] }>()("calendar.list", "读取日历",
     "Page through one-off events and recurring occurrences from start to end, inclusive. Dates may be at most 400 days apart. The first page includes all categories. Occurrence IDs use series_id@original_date.", "query", JELLY_ITEM_SUBJECT_KIND,
     object({ start: date, end: date, ...pageRequest }, ["start", "end"]), object({ ...pageFields(occurrenceSchema), categories: array(categorySchema) })), { list: "items", id: "id", title: "title" }),
@@ -187,7 +188,7 @@ export const jellyActions = {
     object({ start: date, end: date, ...pageRequest }, ["start", "end"]), object(pageFields(date))),
   notes: withResultItems(define<Page<Pick<JellyNote, "id" | "title" | "day" | "revision" | "updated_at"> & { name: string; excerpt: string }>>()("note.list", "列出随手记",
     "List note previews by most recent edit. Filter by day, use day=null for undated notes or query for text. Read full notes with jelly.note.get.", "query", JELLY_NOTE_SUBJECT_KIND,
-    notesInput, object(pageFields(noteSummary))), { list: "items", id: "id", title: "title" }),
+    notesInput, object(pageFields(noteSummary))), { list: "items", id: "id", title: "name" }),
   note: define<{ note: JellyNote }>()("note.get", "读取一篇随手记", "Read a note's complete plain text or Markdown and its revision by ID.", "query", JELLY_NOTE_SUBJECT_KIND,
     object({ id }), object({ note: noteSchema })),
   // A new entry can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).

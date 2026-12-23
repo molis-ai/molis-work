@@ -167,7 +167,7 @@ function checkRead({ status, headers }: PluginConnectionResponse) {
 export function serviceAction<const S extends ActionSchema, O>(id: string,
   options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text"> & {
     input: S; output: ActionSchema;
-  } & ({ effect: "read"; finds?: true; account: ActionAccount & { send?: never } }
+  } & ({ effect: "read"; finds?: true; result_items?: NonNullable<ActionMetadata["result_items"]>; account: ActionAccount & { send?: never } }
     | { effect: "external_send"; account: ActionAccount & { post?: never; send: NonNullable<ActionAccount["send"]> } }),
   run: (input: Omit<InferActionInput<ServiceSchema<S>>, "account">, call: ServiceCall) => Promise<O>
 ): { definition: ActionDefinition<InferActionInput<ServiceSchema<S>>, O>; handler: ActionHandlerBinding } {

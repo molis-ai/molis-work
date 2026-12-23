@@ -34,10 +34,11 @@ export function schemaFields(schema: unknown): { properties: string[]; required:
   };
 }
 
-/** Whether `path` leads to a property of one item of the list at `list`. */
-export function listItemPathExists(schema: unknown, list: string, path: string): boolean {
-  return isSchema(schema) && reaches(schema, schema, list.split("."), found => isSchema(found) && [...levelsOf(schema, found, new Map(), true)]
-    .some(({ schema: level }) => isSchema(level.items) && reaches(schema, level.items, path.split("."))));
+/** Whether `path` leads to a single value (not an object or a list) in one item of the list at `list`. */
+export function listItemValueExists(schema: unknown, list: string, path: string): boolean {
+  const levels = (found: unknown) => isSchema(schema) && isSchema(found) ? [...levelsOf(schema, found, new Map(), true)].map(level => level.schema) : [];
+  const single = (found: unknown) => isSchema(found) && levels(found).every(level => ![level.type].flat().some(type => type === "object" || type === "array"));
+  return isSchema(schema) && reaches(schema, schema, list.split("."), found => levels(found).some(level => isSchema(level.items) && reaches(schema, level.items, path.split("."), single)));
 }
 
 /** `holds` asks something of what the path leads to. */
@@ -100,7 +101,7 @@ function isSchema(value: unknown): value is Schema {
 //
 // This is a separate pass from `inspectActionDeclarations`, which reads one definition at a time. A definition or a reference that
 // is incomplete (`inspectActionDeclarations` reports that) is skipped, never reported twice. Problems come in the order of the
-// definitions, then undo, background job, fragment options, subject options, result object, composer source kinds; the work
+// definitions, then undo, background job, fragment options, subject options, result object, composer source kinds, job report, list items; the work
 // executor's set of roles comes last, once for the group. The one thing read here that the shape
 // check does not read at all is `result_subject`, so a value of it that is not an object is reported here.
 
@@ -228,7 +229,7 @@ function resultItemsPathProblems(source: Declared): string[] {
   const items = source.action.result_items;
   if (!isRecord(items) || !isOutputPath(items.list) || !isOutputPath(items.id)) return [];
   if (!schemaPathExists(source.action.output_schema, items.list as string)) return [`能力 ${source.key} 的列表位置 ${items.list} 不在本次输出的合同里`];
-  return [items.id, items.title].filter(path => isOutputPath(path) && !listItemPathExists(source.action.output_schema, items.list as string, path as string))
+  return [items.id, items.title].filter(path => isOutputPath(path) && !listItemValueExists(source.action.output_schema, items.list as string, path as string))
     .map(path => `能力 ${source.key} 的列表 ${items.list} 里，每一项没有写明 ${path}`);
 }
 

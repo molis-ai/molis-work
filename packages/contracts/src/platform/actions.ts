@@ -521,8 +521,8 @@ export interface ActionMetadata {
   readonly result_subject?: { readonly id: string; readonly revision?: string };
   /**
    * On a query that answers with a list of things: `list` is the dot path to that list in this query's output, `id` and `title` the dot paths
-   * inside one item to what tells it from every other and to its name, e.g. `{ list: "items", id: "id", title: "title" }`. The id stays the same
-   * for the same thing in every answer. A caller that handles each thing once (a workflow that does its steps for each) goes by it; without
+   * inside one item to what tells it from every other (a text or a number) and to its name, which may be empty, e.g.
+   * `{ list: "items", id: "id", title: "title" }`. The id stays the same for the same thing in every answer. A caller that handles each thing once (a workflow that does its steps for each) goes by it; without
    * this declaration it cannot tell what was already done.
    */
   readonly result_items?: { readonly list: string; readonly id: string; readonly title?: string };

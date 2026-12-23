@@ -398,7 +398,7 @@ function defineRole<I, O>(station: WorkflowStationSpec & { receive?: boolean }, 
       audiences: role === "pictures" ? ["user", "workflow"] : ["user", "agent", "workflow", "mcp"], subject_kinds: [station.subject_kind],
       permissions: query ? station.read_permissions : station.write_permissions,
       input_schema: WORKFLOW_CONTENT_SCHEMAS[role].input, output_schema: WORKFLOW_CONTENT_SCHEMAS[role].output,
-      ...roleTypes(role), workflow_content: roleStation(station, role), ...(intake ? { intake } : {}),
+      ...roleTypes(role), workflow_content: roleStation(station, role), ...(intake ? { intake } : {}), ...(role === "list" ? { result_items: { list: "items", id: "item_id", title: "title" } } : {}),
     },
   };
 }

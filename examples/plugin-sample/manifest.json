@@ -575,14 +575,14 @@
             "next_cursor"
           ]
         },
+        "scope": "project",
+        "kind": "query",
+        "effect": "read",
         "result_items": {
           "list": "items",
           "id": "id",
           "title": "title"
         },
-        "scope": "project",
-        "kind": "query",
-        "effect": "read",
         "title_text": {
           "key": "notes.action.list.title"
         },

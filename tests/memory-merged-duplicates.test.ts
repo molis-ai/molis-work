@@ -274,6 +274,15 @@ test("one memory whose record cannot be read leaves the recent changes of the ot
   assert.deepEqual((await service.page(person(), { scope: "project" })).items.map(item => item.text), [OLDEST]);
 });
 
+test("a merge whose duplicate cannot be read any more is not offered to be undone", async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+  await f.merge(f.service(), [kept, twin]);
+  const merge = (service: MemoryService) => service.changes(person(), { scope: "project" }).then(changes => changes.find(change => change.kind === "merged")!);
+  assert.equal((await merge(f.service())).undoable, true);
+  const change = await merge(await f.damage("project", "project-a", twin));
+  assert.deepEqual([change.text, change.undoable], [KEPT, false]);
+});
+
 test("the memory log keeps no words of a memory; recent changes read them back from the version each one applied", async t => {
   const f = await fixture(t), first = "Deploys wait for the smoke test", second = "Deploys wait for the full smoke test";
   const said = "Please remember: deploys wait for the smoke test";

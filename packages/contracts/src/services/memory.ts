@@ -133,7 +133,7 @@ export interface MemoryItem {
   plugin_id: string | null;
   created_at: string | null;
   updated_at: string | null;
-  /** The last work it was used in. */
+  /** The last work it was used in, which may be another project's: only the person is told. `null` for anyone else, and when it was not used yet. */
   last_used: MemoryUse | null;
 }
 
@@ -591,7 +591,7 @@ export const memoryActions = {
       omitted: { type: "array", items: { type: "object", properties: { memory_id: text, scope: scopeSchema, reason: { enum: ["budget", "limit", "conflict"] } }, required: ["memory_id", "scope", "reason"] } },
       method: { enum: ["full-text", "unfiltered"] }, receipt_id: text }, required: ["state", "reason", "items", "omitted", "method", "receipt_id"] } } } as ActionDefinition<MemoryRecallRequest, MemoryRecallResponse>,
   list: { capability_id: "memory.list", operation: "query", action: { ...reads, ...notForPlugins, audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_READ_PERMISSION],
-    title: "List memories", description: "List personal and current-project memories with contents, categories, sources, applicable contexts, states and last use. Filter by scope, category, source or state to answer what the system remembers about the person.",
+    title: "List memories", description: "List personal and current-project memories with contents, categories, sources, applicable contexts and states. Filter by scope, category, source or state to answer what the system remembers about the person.",
     input_schema: inputSchemaFor<MemoryListRequest>()({ type: "object", properties: { scope: { enum: ["personal", "project", "character", "all"] }, kinds: { type: "array", maxItems: 4, items: kindSchema },
       sources: { type: "array", maxItems: 6, items: sourceSchema }, states: { type: "array", maxItems: 3, items: stateSchema }, query: { type: "string" } } }),
     output_schema: { type: "object", properties: { items: { type: "array", items: itemSchema },

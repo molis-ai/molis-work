@@ -500,8 +500,13 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       personOnly(caller, "Only the person can import memories");
       const where = placeOf(caller, scope);
       ports.preferences.assertEnabled(caller.actor_id, where);
-      const entries = readPackage(pack);
-      ports.operations.importPackage(caller, scope, where.owner, packageFingerprint(entries));
+      const entries = readPackage(pack), digest = packageFingerprint(entries);
+      ports.operations.importPackage(caller, scope, where.owner, digest);
+      /** Saved by an earlier import of this same package, for this same entry of it. */
+      const savedBefore = (memoryId: string, index: number) => ports.ledger.changesOf(memoryId).some(change => {
+        const [earlier, at] = change.kind === "imported" ? change.operation_id?.split(":import:") ?? [] : [];
+        return earlier !== undefined && earlier !== caller.operation_id && at === String(index) && ports.operations.find({ ...caller, operation_id: earlier }, "import-package")?.input_digest === digest;
+      });
       const written: string[] = [];
       let skipped = 0, refused = 0;
       for (const [index, entry] of entries.entries()) {
@@ -513,8 +518,8 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
           const res = await ports.importEntry(child, scope, entry, origin);
           if (res.memory && entry.state?.disabled) {
             const target = (await located(child, scope, where.owner)).find(one => one.entry.memory_id === res.memory!.memory_id);
-            // One an earlier import saved and stopped before switching off, untouched since, is switched off now.
-            if (target && (res.outcome === "written" || res.outcome === "duplicate" && target.entry.version === 1 && target.meta.source === "imported" && target.meta.state === "active")) {
+            // One that import stopped before switching off, untouched since, is switched off now.
+            if (target && (res.outcome === "written" || res.outcome === "duplicate" && target.entry.version === 1 && target.meta.state === "active" && savedBefore(target.entry.memory_id, index))) {
               const updated = await ports.backend.withCaller(child).disable({ scope, owner: where.owner, memory_id: target.entry.memory_id,
                 ...ports.operations.formal(child, target, "disabled"), reason: entry.state.disabled.reason });
               ports.ledger.transaction(() => {

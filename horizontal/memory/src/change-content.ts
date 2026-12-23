@@ -47,7 +47,7 @@ export async function readChangeContent(ports: { backend: MemoryBackendPort; for
     const quoted = evidence.filter(item => item.kind === (content.reason === "said" ? "said" : "work")).at(-1)?.text;
     return { ...change, ...(own ? { text: own.text } : kept.get(memory_id)?.length ? { text_expired: true as const } : unreadable.has(memory_id) ? { text_unreadable: true as const, undoable: false } : {}),
       ...(content.evidence && evidence.length ? { trigger_evidence: evidence } : {}),
-      ...(merged && gone(merged.memory_id) ? { undoable: false } : {}),
+      ...(merged && (gone(merged.memory_id) || unreadable.has(merged.memory_id)) ? { undoable: false } : {}),
       reason: content.reason === "merged" ? mergedReason(merged && at(merged.memory_id, merged.version)?.text)
         : content.reason && quoted !== undefined ? (content.reason === "said" ? saidReason : basisReason)(quoted) : change.reason };
   });

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
+import { services } from "../plugins/official-integrations/catalog/dist/service-actions.js";
 
 const PARTS = "it reads one thing, and the list is that thing's own parts";
 
@@ -36,4 +38,68 @@ test("what tells the items of a service's list apart is in every item it answers
     return at?.type !== "string" && at?.type !== "integer";
   }).map(path => `${capability_id} ${path}`));
   assert.deepEqual(loose, []);
+});
+
+/** Reads one page as the service answers it. `at` is the position the page before gave. */
+async function read(id: string, input: object, answer: unknown, at: string | null = null, hasNext = false) {
+  const action = [...services.values()].flatMap(service => service.actions).find(({ definition }) => definition.capability_id === id)!;
+  const account = { cursor: { read: () => at, next: (value: string) => value }, request: async () => ({ status: 200, headers: {}, body: JSON.stringify(answer), hasNext }) };
+  return await action.handler.handle({ account } as unknown as ActionExecutionContext, input) as { items: Record<string, unknown>[]; next_cursor: string | null; more?: boolean };
+}
+const rows = (count: number) => Array.from({ length: count }, (_, at) => ({ Id: `r${at}` }));
+
+test("a service's list that stops at the service's own limit says there is more, and one read to its end does not", async () => {
+  const github = (total_count: number, incomplete_results = false) => ({ total_count, incomplete_results, items: [] });
+  const slack = (total: number) => ({ ok: true, messages: { matches: [], paging: { pages: Math.ceil(total / 100), total } } });
+  const box = (offset: number, total_count: number) => ({ entries: [], offset, total_count, limit: 30 });
+  const hubspot = (total: number, after?: string) => ({ total, results: [], ...(after && { paging: { next: { after } } }) });
+  const drive = (incompleteSearch: boolean) => ({ files: [], incompleteSearch });
+  const notion = (type?: string) => ({ results: [], has_more: false, next_cursor: null, ...(type && { request_status: { type } }) });
+  // The last page each service gives: whether it is the end of the list, the position it was read from and what the service answered.
+  const last: [string, object, whole: boolean, at: string | null, answer: unknown][] = [
+    ...["github.issue.search", "github.pull.search"].flatMap(id => [[id, { query: "a" }, false, "=40", github(1001)], [id, { query: "a" }, true, "=40", github(1000)],
+      [id, { query: "a" }, false, null, github(3, true)]] as typeof last),
+    ["slack.message.search", { query: "a" }, false, "100", slack(10_001)], ["slack.message.search", { query: "a" }, true, "100", slack(10_000)],
+    ["box.file.search", { query: "a" }, false, "9990", box(9990, 10_021)], ["box.file.search", { query: "a" }, true, "9990", box(9990, 10_020)],
+    ...["contact", "company", "deal"].flatMap(object => [[`hubspot.${object}.search`, { query: "a" }, false, "9990", hubspot(10_001, "10000")],
+      [`hubspot.${object}.search`, { query: "a" }, true, "9990", hubspot(10_000)]] as typeof last),
+    ["salesforce.record.search", { query: "a", object: "Account" }, false, "2000", { searchRecords: rows(51) }],
+    ["salesforce.record.search", { query: "a", object: "Account" }, false, "1950", { searchRecords: rows(50) }],
+    ["salesforce.record.search", { query: "a", object: "Account" }, false, "200", { searchRecords: rows(50) }],
+    ["salesforce.record.search", { query: "a", object: "Account" }, true, "200", { searchRecords: rows(49) }],
+    ["google-drive.file.search", { query: "a" }, false, null, drive(true)], ["google-drive.file.search", { query: "a" }, true, null, drive(false)],
+    ["notion.data-source.query", { data_source_id: "d" }, false, "p", notion("incomplete")], ["notion.data-source.query", { data_source_id: "d" }, true, "p", notion()],
+  ];
+  for (const [id, input, whole, at, answer] of last) {
+    const page = await read(id, input, answer, at);
+    assert.deepEqual([page.next_cursor, page.more], [null, !whole], `${id} from ${at}: ${JSON.stringify(answer).slice(0, 80)}`);
+  }
+});
+
+test("a search cut short on an earlier page still says so on its last", async () => {
+  const github = (incomplete_results: boolean) => ({ total_count: 30, incomplete_results, items: [] });
+  const drive = (incompleteSearch: boolean, goes: boolean) => ({ files: [], incompleteSearch, ...(goes && { nextPageToken: "2" }) });
+  const pages: Record<string, (cut: boolean, goes: boolean) => unknown> = { "github.issue.search": github, "google-drive.file.search": drive };
+  for (const [id, page] of Object.entries(pages)) for (const cut of [true, false]) {
+    const first = await read(id, { query: "a" }, page(cut, true), null, true);
+    assert.ok(first.next_cursor && first.more, id);
+    const last = await read(id, { query: "a" }, page(false, false), first.next_cursor);
+    assert.deepEqual([last.next_cursor, last.more], [null, cut], id);
+  }
+});
+
+test("a Zoom caption or timeline file, which has no id or status, is listed with the others and told apart by its type and start", async () => {
+  const start = "2026-12-01T08:00:00Z", again = "2026-12-01T09:00:00Z";
+  const { items } = await read("zoom.recording.list", { meetingId: 1 }, { recording_files: [
+    { id: "f1", file_type: "MP4", recording_start: start, status: "completed", download_url: "https://example.org/private" },
+    { file_type: "TIMELINE", recording_start: start, download_url: "https://example.org/private" },
+    { file_type: "CC", recording_start: start }, { file_type: "CC", recording_start: again },
+    { id: "", file_type: "", recording_start: again, recording_end: "", status: "processing" },
+  ] });
+  assert.deepEqual(items, [
+    { key: "f1", id: "f1", file_type: "MP4", recording_start: start, status: "completed" },
+    { key: `TIMELINE ${start}`, file_type: "TIMELINE", recording_start: start },
+    { key: `CC ${start}`, file_type: "CC", recording_start: start }, { key: `CC ${again}`, file_type: "CC", recording_start: again },
+    { key: again, file_type: "", recording_start: again, status: "processing" },
+  ]);
 });

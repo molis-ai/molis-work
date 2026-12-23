@@ -54,14 +54,14 @@ const actions = objects.flatMap(({ object, plural, fields, named, ...words }) =>
       ...words.search, account: { ...read, post }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "properties." + named },
       input: objectSchema({ query: str, cursor }, ["query"]),
       // The search always asks for these fields. HubSpot answers null for an empty one.
-      output: objectSchema({ items: arraySchema(objectSchema({ id: str, properties: objectSchema(Object.fromEntries(fields.map(field => [field, cursor])), []) })), next_cursor: cursor, total, incomplete: { type: "boolean" } }),
+      output: objectSchema({ items: arraySchema(objectSchema({ id: str, properties: objectSchema(Object.fromEntries(fields.map(field => [field, cursor])), []) })), next_cursor: cursor, more: { type: "boolean" }, total }),
     }, async ({ query }, { request, cursor }) => {
       const after = cursor.read();
       const { data } = await request(post.path, { parameters: { query, ...(after && { after }) }, response: page });
       // HubSpot stops paging at 10,000 matches.
-      const next = data.paging?.next.after;
+      const next = data.paging?.next.after, goes = !!next && Number(next) < 10_000;
       return { items: data.results.map(({ id, properties }) => ({ id, properties })), total: data.total,
-        next_cursor: next && Number(next) < 10_000 ? cursor.next(next) : null, incomplete: data.total > 10_000 };
+        next_cursor: goes ? cursor.next(next) : null, more: goes || data.total > 10_000 };
     }),
     serviceAction(prefix + ".read", {
       title: "Read a " + object, description: "Read one HubSpot " + object + " by ID.",

@@ -159,6 +159,7 @@ function frozenActionClient(source: AgentActionClient, validateCharacter: (() =>
       },
     } : {}),
     ...(source.check ? { check: async (ref: ExactActionReference, input: unknown) => { validateCharacter?.(); return source.check!(ref, input); } } : {}),
+    ...(source.skillHandles ? { skillHandles: true as const } : {}),
     ...(source.prepareReview ? { prepareReview: async (view: ActionView, input: unknown, automaticPolicy?: "reversible") => {
       validateCharacter?.(); const held = await source.prepareReview!(view, input, automaticPolicy);
       return { accountSelection: held.accountSelection, reviewedAccount: held.reviewedAccount,

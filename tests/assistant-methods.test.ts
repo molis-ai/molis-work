@@ -95,10 +95,11 @@ test("a method a Plugin offers for business work is declared with business tools
 // turns its Skill on; before 9-2 it was offered only when its plugin had an available action here (expected change, not a looser check).
 test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant; one the person chose goes with that round only, by its SkillSelection, and its use is recorded", { timeout: 120_000 }, async t => {
   const h = await installedPackageHost();
-  const requests: string[] = [];
+  const requests: string[] = [], calls: { name: string; input: unknown }[] = [];
   const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    return reply();
+    const call = calls.shift();
+    return call ? cogniaScriptedResponse(call) : reply();
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-methods-test", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
@@ -166,6 +167,16 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 3 && view.work.state === "completed"; }, "third round");
     const plain = methods(requests.at(-1)!);
     assert.ok(plain === undefined || !methodRows(plain).some(row => row.kind === "skill"), "a round told not to pick Skills is not shown any skill handles");
+
+    // A Skill read of the wrong shape, all the way through the Host: told how to pass the handle, never the contract, and the tools stay as they were.
+    calls.push({ name: "read-capability", input: { provider_id: SKILLS_PROVIDER_ID, capability_id: skillCatalogActions.readBodies.capability_id, input: { refs: [{ handle: listedSkill.handle }] } } });
+    const before = requests.length;
+    await service.send({ text: "按方法整理", request_id: "method-send-shape", work_id: sent.work.work_id }, {});
+    await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 4 && view.work.state === "completed"; }, "fourth round");
+    const [asked, corrected] = requests.slice(before).map(raw => JSON.parse(raw) as { tools: unknown; messages: unknown[] });
+    const told = JSON.stringify(corrected!.messages.at(-1));
+    assert.ok(told.includes("<handle>") && !told.includes("install_id"), told);
+    assert.deepEqual(corrected!.tools, asked!.tools);
 
     // A choice that is no longer in the catalog (an installation that is gone) is refused, never swapped for another Skill.
     const stale: SkillSelection = { ...skill.ref, install_id: "gone-install" };

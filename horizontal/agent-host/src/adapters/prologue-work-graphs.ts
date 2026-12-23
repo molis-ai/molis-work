@@ -336,7 +336,12 @@ export function registerWorkSteps({ runtime, conversationBoards, state }: { read
     const named = typeof call.board === "string" && call.board !== at.board.id ? conversationBoards.owner(call.board) : undefined;
     const elsewhere = named !== undefined && !(named.kind === "conversation" && named.session === session);
     if (elsewhere) return { kind: "allow" };
-    if (toolName === "board-report") return call.node === held.id && call.state !== undefined && call.state !== "running" ? refuse(TOOL_PROMPTS.workEnds) : { kind: "allow" };
+    if (toolName === "board-report") {
+      if (call.node !== held.id) return { kind: "allow" };
+      // The board the person sees leaves the root out, so progress written there would reach nobody. A part is shown.
+      if (held.id === ROOT) return refuse(TOOL_PROMPTS.workNotes);
+      return call.state !== undefined && call.state !== "running" ? refuse(TOOL_PROMPTS.workEnds) : { kind: "allow" };
+    }
     if (toolName === "board-revise") return call.change === "add" ? refuse(TOOL_PROMPTS.workAdd) : { kind: "allow" };
     if (!Array.isArray(call.nodes)) return { kind: "allow" };
     const planned = call.nodes as ReadonlyArray<{ parent?: unknown; assignee?: unknown; session?: unknown } | null>;

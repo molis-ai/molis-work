@@ -205,6 +205,8 @@ export const TOOL_PROMPTS = {
     "You already hold this work's own step for the whole round, so nothing was taken up. To start a step that is already under it, report that step running. Add a new one with board-plan. Report each step succeeded once it is done and checked."),
   workEnds: internalPrompt("system:agent-host", "tool.work-step.ends",
     "This is the work's own step: it ends with the work, not by a report. Nothing changed. Report the steps under it."),
+  workNotes: internalPrompt("system:agent-host", "tool.work-step.notes",
+    "This is the work's own step: it ends with the work, and the person does not see reports on it. Nothing changed. To show where the work stands, add its steps with board-plan and report those as you do them."),
   workFlat: internalPrompt("system:agent-host", "tool.work-step.flat",
     "You can report only the steps directly under the one you hold, so nothing was added. List them side by side without a parent, and use dependsOn for their order."),
   workAdd: internalPrompt("system:agent-host", "tool.work-step.add",

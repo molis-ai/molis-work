@@ -39,13 +39,23 @@ export interface AiStep extends StepBase {
 }
 export const TEST_OPERATORS = ["empty", "not_empty", "equals", "contains", "at_least", "at_most"] as const;
 export type TestOperator = (typeof TEST_OPERATORS)[number];
-/** Decides whether the run goes on: by a published judgment rule and the answers that let it through, or by a plain comparison. */
+/** What a plain comparison answers. */
+export const TEST_ANSWERS = ["yes", "no"] as const;
+/** One way on from a judge step: the answers that take it, and what is done on it before the run goes on below the judge step. */
+export interface JudgePath { readonly path_id: string; readonly when: readonly string[]; readonly steps: readonly WorkflowStep[] }
+/**
+ * Decides how the run goes on, by a published judgment rule or by a plain comparison. Either the answers in `pass` let it through (a comparison
+ * that holds always does), or `paths` says what each answer leads to. An answer with no way on ends the run, or with `otherwise: "show"` stops for
+ * the person to look first.
+ */
 export interface JudgeStep extends StepBase {
   readonly type: "judge";
   readonly uses: readonly StepValue[];
   readonly rule?: ExactActionReference & { readonly title: string };
   readonly pass?: readonly string[];
   readonly test?: { readonly operator: TestOperator; readonly than?: string | number };
+  readonly paths?: readonly JudgePath[];
+  readonly otherwise?: "show";
 }
 /** Stops for the person to read, and change, what a step wrote. Its result is `{ text }`, as the person left it. */
 export interface ReviewStep extends StepBase { readonly type: "review"; readonly uses: readonly StepValue[] }

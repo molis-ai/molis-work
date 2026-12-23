@@ -3,12 +3,14 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { OPEN_RUN_STATES, type RunState, type WorkflowStep } from "./shape.js";
 import type { StepResults } from "./steps.js";
+import { definitionAt, flatSteps } from "./tree.js";
 
 /** One run of a workflow: where each step stands and what it handed on. Pure rules; the store saves what these return. */
 
 export { OPEN_RUN_STATES, RUN_STATES, type RunState } from "./shape.js";
 
-export interface Verdict { readonly passed: boolean; readonly choice?: string; readonly needs_review?: true }
+/** What a judge step decided. `path` is the way it took, when it has several. */
+export interface Verdict { readonly passed: boolean; readonly choice?: string; readonly needs_review?: true; readonly path?: string }
 
 /** What waits for the person before it leaves this computer: the exact action and input. `version` changes with every edit, so a nod is for what was read. */
 export interface PendingSend { readonly action: ExactActionReference; readonly input: Readonly<Record<string, unknown>>; readonly version: number }
@@ -46,6 +48,7 @@ export interface WorkflowRun {
   readonly state: RunState;
   /** The steps as they were when it started; later edits to the workflow do not rewrite it. */
   readonly definition: readonly WorkflowStep[];
+  /** One for every step of the definition, those inside paths too, in the order of `flatSteps`. */
   readonly steps: readonly RunStep[];
   readonly created_at: string;
   /** Changes with every save; a write computed from an older one is refused. */
@@ -68,7 +71,7 @@ export const resultsOf = (run: Pick<WorkflowRun, "steps">): StepResults => id =>
 
 export function newRun(workflow: Pick<Workflow, "workflow_id" | "title" | "steps">, run_id: string, at: string): WorkflowRun {
   return { run_id, workflow_id: workflow.workflow_id, title: workflow.title, state: "running", definition: workflow.steps,
-    steps: workflow.steps.map(step => ({ step_id: step.step_id, state: "queued" })), created_at: at, updated_at: at };
+    steps: flatSteps(workflow.steps).map(step => ({ step_id: step.step_id, state: "queued" })), created_at: at, updated_at: at };
 }
 
 /** The concurrency token a write leaves: `at`, or one millisecond past the token it was computed from when the clock did not move on. */
@@ -96,6 +99,14 @@ export function withStep(run: WorkflowRun, index: number, change: Partial<RunSte
 export function endedAt(run: WorkflowRun, index: number, verdict: Verdict, at: string): WorkflowRun {
   return { ...run, state: "ended", steps: run.steps.map((step, i) => i === index ? { ...step, state: "done", ended_at: at, verdict, output: verdict }
     : i > index ? { ...step, state: "skipped" } : step) };
+}
+
+/** A judge step chose one of its paths: the steps of the others are not done, and the run goes on with those of this one. */
+export function onPath(run: WorkflowRun, index: number, verdict: Verdict, at: string): WorkflowRun {
+  const judge = definitionAt(run, index), aside = new Set(judge.type === "judge" ? (judge.paths ?? []).filter(path => path.path_id !== verdict.path).flatMap(path => flatSteps(path.steps)).map(step => step.step_id) : []);
+  const next = withStep(run, index, { state: "done", ended_at: at, verdict, output: verdict }, ["problem"]);
+  const steps = next.steps.map(step => aside.has(step.step_id) ? { ...step, state: "skipped" as const } : step);
+  return { ...next, steps, state: stateFrom(steps) };
 }
 
 /**
@@ -135,5 +146,5 @@ export function stepToAnswer(run: WorkflowRun, stepId: string, states: readonly 
 
 /** A run as its status query shows it to whoever follows it (`background_job`): its steps by name, without what they handed on. */
 export function jobSteps(run: WorkflowRun, titleOf: (step: WorkflowStep) => string): BackgroundJobStep[] {
-  return run.steps.map((step, index) => ({ id: step.step_id, title: titleOf(run.definition[index]!), state: step.state }));
+  return run.steps.map((step, index) => ({ id: step.step_id, title: titleOf(definitionAt(run, index)), state: step.state }));
 }

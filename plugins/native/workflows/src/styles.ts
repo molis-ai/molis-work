@@ -57,6 +57,21 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-ask:empty::before { content: attr(data-placeholder); color: var(--faint); }
   ${W} .wf-steps[data-locked] .wf-ask { margin-top: 2px; padding: 0; background: none; color: var(--muted); font-size: 13px; }
 
+  /* The ways on from a judge step, each with its own steps inside the step */
+  ${W} .wf-paths { margin-top: 10px; padding-left: 16px; border-left: 1px solid var(--line); }
+  ${W} .wf-path { padding: 9px 0; }
+  ${W} .wf-path + .wf-path { border-top: 1px solid var(--line); }
+  ${W} .wf-path > .wf-steps { margin-top: 8px; }
+  ${W} .wf-path > .wf-steps > .wf-step { padding-bottom: 16px; }
+  ${W} .wf-path > .wf-steps > .wf-step:last-child { padding-bottom: 4px; }
+  ${W} .wf-path .wf-node { width: auto; min-width: 24px; padding: 0 3px; border-radius: 12px; font-size: 11px; }
+  ${W} .wf-path[data-aside] { opacity: 0.45; }
+  ${W} .wf-path[data-aside] .wf-step[data-skipped] :is(.wf-node, .wf-say, .wf-ask) { opacity: 1; }
+  ${W} .wf-split { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; transition: color var(--wf-turn); }
+  ${W} .wf-split:hover, ${W} .wf-split[data-open] { color: var(--ink); }
+  ${W} .wf-split:focus-visible { outline: var(--focus-stroke, 1px solid var(--ink)); outline-offset: 2px; border-radius: 4px; }
+  ${W} .wf-split > svg { flex: none; width: 13px; height: 13px; }
+
   /* What a step did */
   ${W} :is(.wf-note, .wf-box, .wf-card, .wf-problem, .wf-fold) { animation: wf-come var(--wf-come); }
   ${W} .wf-note { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.7; }
@@ -144,8 +159,9 @@ export const WORKFLOWS_STYLES = `
     ${W} .wf-title { font-size: 20px; }
     ${W} .wf-step { column-gap: 11px; }
     ${W} .wf-card { padding: 16px 16px 14px; }
+    ${W} .wf-paths { margin-left: -23px; padding-left: 11px; }
     ${W} .wf-picker[data-inline] .wf-columns, ${W} .wf-columns--flow { grid-template-columns: minmax(0, 1fr); }
   }
-  @media (hover: none) { ${W} :is(.wf-dots, .wf-more) { opacity: 1; } ${W} .wf-between { display: none; } }
+  @media (hover: none) { ${W} .wf-split { min-height: 44px; } ${W} :is(.wf-dots, .wf-more) { opacity: 1; } ${W} .wf-between { display: none; } }
   @media (prefers-reduced-motion: reduce) { ${W} :is(.wf-note, .wf-box, .wf-card, .wf-problem, .wf-fold, .wf-node::after, .wf-writing > span) { animation: none; } }
 `;

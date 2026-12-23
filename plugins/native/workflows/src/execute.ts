@@ -11,8 +11,8 @@ import { assistantHandedActions, type AssistantHandedWork } from "@molis-ai/moli
 import { pluginTextOwner, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { abilityGap, abilityOf, asksPerson, isAbility, ownerOf, unavailableReason, type Ability } from "./catalog.js";
 import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
-import { currentStep, endedAt, resultsOf, withStep, type RunStep, type Verdict, type WorkflowRun } from "./run.js";
-import { asText, brokenValue, fillValue, passesTest, readValue, type AbilityStep, type AiStep, type JudgeStep, type ReviewStep, type StepValue, type WorkflowStep } from "./steps.js";
+import { currentStep, endedAt, onPath, resultsOf, withStep, type RunStep, type Verdict, type WorkflowRun } from "./run.js";
+import { asText, brokenValue, definitionAt, fillValue, flatSteps, numberOf, passesTest, readValue, type AbilityStep, type AiStep, type JudgeStep, type ReviewStep, type StepValue, type WorkflowStep } from "./steps.js";
 import type { WorkflowsStore, WorkflowsStores } from "./store.js";
 
 /**
@@ -90,9 +90,11 @@ export function inputOf(step: AbilityStep, ability: Ability, run: Pick<WorkflowR
 }
 
 /** The gap of a step as a refusal the person can act on. */
-export function assertReady(steps: readonly WorkflowStep[], index: number, ability?: Ability): void {
-  const step = steps[index]!, broken = brokenValue(steps, index);
-  if (broken) say(broken.why === "gone" ? "workflows.ready.value-gone" : "workflows.ready.value-later");
+export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, ability?: Ability): void {
+  const broken = brokenValue(steps, step);
+  if (broken?.why === "gone") say("workflows.ready.value-gone");
+  if (broken?.why === "later") say("workflows.ready.value-later");
+  if (broken?.why === "apart") say("workflows.ready.value-apart");
   if (step.type === "ability") {
     const gap = abilityGap(step, ability);
     if (gap?.why === "gone") say("workflows.error.action-gone", { action: step.title });
@@ -105,7 +107,8 @@ export function assertReady(steps: readonly WorkflowStep[], index: number, abili
   if (step.type === "review" && !step.uses.length) say("workflows.ready.no-review");
   if (step.type === "judge" && !step.uses.length) say("workflows.ready.no-judged");
   if (step.type === "judge" && !step.rule && !step.test) say("workflows.ready.no-judgment");
-  if (step.type === "judge" && step.rule && !step.pass?.length) say("workflows.ready.no-pass");
+  if (step.type === "judge" && step.rule && !step.paths && !step.pass?.length) say("workflows.ready.no-pass");
+  if (step.type === "judge" && step.paths?.some(path => !path.when.length)) say("workflows.ready.path-unset");
 }
 
 /** What writing answers with: a title, the text, and each further piece the person named. */
@@ -117,9 +120,11 @@ const writingOutput = (step: AiStep): PluginModelSchemaOutput => {
 
 /** What a step reads, named by the step it came from. */
 const materialsOf = (run: WorkflowRun, uses: readonly StepValue[], titleOf: ExecutionPorts["titleOf"]) => uses.map(use => {
-  const at = run.definition.findIndex(step => step.step_id === use.step);
-  return { from_step: at + 1, from: titleOf(run.definition[at]!), part: use.path, content: asText(readValue(use, resultsOf(run))) };
+  const from = flatSteps(run.definition).find(step => step.step_id === use.step)!;
+  return { from_step: numberOf(run.definition, use.step)!, from: titleOf(from), part: use.path, content: asText(readValue(use, resultsOf(run))) };
 });
+
+const pathFor = (step: JudgeStep, answer: string) => step.paths?.find(path => path.when.includes(answer))?.path_id;
 
 export function createExecutor(ports: ExecutionPorts) {
   /** One saved change of a run. A stop that came first is kept, and so is what was done meanwhile to a step this change leaves alone (one taken back). */
@@ -147,7 +152,7 @@ export function createExecutor(ports: ExecutionPorts) {
 
   const ability = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: AbilityStep): Promise<Moved> => {
     const view = await reach.find(step.action), known = view && isAbility(view) ? abilityOf(view) : undefined;
-    assertReady(run.definition, index, known);
+    assertReady(run.definition, step, known);
     const input = inputOf(step, known!, run);
     if (asksPerson(view!)) {
       // Nothing leaves this computer from here: the step waits with what it would send, and only `workflows.runs.send` sends it.
@@ -221,16 +226,22 @@ export function createExecutor(ports: ExecutionPorts) {
 
   const judge = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: JudgeStep): Promise<Moved> => {
     let verdict: Verdict;
-    if (step.test) verdict = { passed: passesTest(step.test, readValue(step.uses[0]!, resultsOf(run))) };
+    if (step.test) {
+      const holds = passesTest(step.test, readValue(step.uses[0]!, resultsOf(run))), path = pathFor(step, holds ? "yes" : "no");
+      verdict = step.paths ? { passed: !!path, choice: holds ? "yes" : "no", ...(path ? { path } : {}) } : { passed: holds };
+    }
     else {
       const view = await reach.find(step.rule!);
       if (!view) throw workflowsErrors.not_ready("Judgment rule not found", { key: "workflows.ready.rule-gone" });
       if (unavailableReason(view) !== undefined) throw workflowsErrors.not_ready("Judgment rule is unavailable", { key: "workflows.ready.rule-unavailable" });
       const content = materialsOf(run, step.uses, ports.titleOf).map(item => item.content).filter(Boolean).join("\n\n");
       const answer = await reach.invoke({ capability_id: step.rule!.capability_id, provider_id: step.rule!.provider_id }, { content }) as { status: "ok" | "needs_review"; data?: { choice?: string | null } };
-      const choice = answer.data?.choice ?? undefined;
-      verdict = { passed: answer.status === "ok" && !!choice && step.pass!.includes(choice), ...(choice ? { choice } : {}), ...(answer.status === "needs_review" ? { needs_review: true as const } : {}) };
+      const choice = answer.data?.choice ?? undefined, sure = answer.status === "ok" && !!choice, path = sure ? pathFor(step, choice) : undefined;
+      verdict = { passed: step.paths ? !!path : sure && step.pass!.includes(choice), ...(choice ? { choice } : {}), ...(answer.status === "needs_review" ? { needs_review: true as const } : {}), ...(path ? { path } : {}) };
     }
+    if (verdict.path) return { run: await save(control, run, onPath(run, index, verdict, now())), go: true };
+    // No way on is set for this answer: the person looks before it ends here.
+    if (!verdict.passed && step.otherwise === "show") return { run: await save(control, run, withStep(run, index, { state: "waiting", verdict }, ["problem"])), go: false };
     return verdict.passed ? { run: await save(control, run, finish(run, index, { verdict, output: verdict })), go: true }
       : { run: await save(control, run, endedAt(run, index, verdict, now())), go: false };
   };
@@ -241,9 +252,9 @@ export function createExecutor(ports: ExecutionPorts) {
   };
 
   const step = (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number): Promise<Moved> => {
-    const at = run.definition[index]!;
+    const at = definitionAt(run, index);
     if (at.type === "ability") return ability(control, reach, run, index, at);
-    assertReady(run.definition, index);
+    assertReady(run.definition, at);
     return at.type === "ai" ? at.how === "work" ? work(control, reach, run, index, at) : write(control, reach, run, index, at) : at.type === "judge" ? judge(control, reach, run, index, at) : review(control, run, index, at);
   };
 

@@ -70,7 +70,7 @@ test("a workflow started on its page writes with what an earlier step read, wait
     const [task, ...materials] = call!.user.split("\n"), fenced = extractFencedMaterials(materials.join("\n"));
     assert.deepEqual(JSON.parse(task!), { instructions });
     assert.equal(materials.join("\n"), fenced?.block);
-    assert.partialDeepStrictEqual(fenced!.data, [{ from_step: 1, part: "body", content: markdown }]);
+    assert.partialDeepStrictEqual(fenced!.data, [{ from_step: "1", part: "body", content: markdown }]);
     assert.ok(!boundaries.has(fenced!.boundary)); boundaries.add(fenced!.boundary);
     assert.ok(!raw.includes("PRIVATE_FLOW") && !raw.includes(document.id));
     const uses = register.uses(key), notices = register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).filter(row => row.caller === WORKFLOWS_PLUGIN_ID);
@@ -137,4 +137,38 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   await click("[data-wf=again]");
   for (const end = Date.now() + 15_000; (await runs())[0]!.updated_at === first!.updated_at; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the step is tried again");
   assert.deepEqual((await runs()).map(run => run.run_id), [first!.run_id], "the same run, not a new one");
+});
+
+test("a judge step is split into paths by hand, a step is put on one, and a run shows the path it took and leaves the other alone", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  if (!browser) return;
+  const { origin, projectId, web, navigate, command, sessionId } = browser, base = `/projects/${projectId}/api/plugins`, path = `${base}/${WORKFLOWS_PLUGIN_ID}/workflows`;
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+  const { document } = await web.post<{ document: { id: string } }>(`${base}/${PAGES_PLUGIN_ID}/pages`, { title: "场地通知", markdown: "从东门进场。" });
+  const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "看一眼通知", steps: [
+    { step_id: "step-read1", type: "ability", title: "读取", group: "Pages", action: { capability_id: "pages.content.read", provider_id: PAGES_PLUGIN_ID }, input: { item_id: { value: document.id, label: "场地通知" } } },
+    { step_id: "step-judge", type: "judge", uses: [{ step: "step-read1", path: "body" }], test: { operator: "contains", than: "东门" } }] });
+  const { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID), saved = async () => (await web.get<{ workflow: Workflow }>(`${path}/${workflow.workflow_id}`)).workflow.steps[1] as Extract<Workflow["steps"][number], { type: "judge" }>;
+  await browser.setViewport(390, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  await waitFor("document.querySelector('[data-wf=split]')");
+  await click("[data-wf=split]");
+  await waitFor("document.querySelectorAll('.wf-path').length === 3");
+  await click(".wf-path:nth-child(1) > [data-wf=add]");
+  await waitFor("document.querySelector('[data-wf-pop] [data-wf=choose-own][data-own=review]')");
+  await click("[data-wf-pop] [data-wf=choose-own][data-own=review]");
+  await waitFor("document.querySelector('.wf-path .wf-step')");
+  for (const end = Date.now() + 15_000; !(await saved()).paths?.[0]?.steps.length; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the step on the path is saved");
+  const { paths } = await saved();
+  assert.deepEqual([paths!.map(one => one.when), paths![0]!.steps.map(step => step.type === "review" && step.uses)], [[["yes"], ["no"]], [[{ step: "step-read1", path: "body" }]]], "it reads what ran before the judge step");
+  assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "nothing slides sideways at a phone's width");
+  await click("[data-wf=start]");
+  await waitFor("document.querySelector('.wf-path [data-wf-read]')", 20_000);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.wf-path')].map(one => one.hasAttribute('data-aside'))"), [false, true, true]);
+  assert.equal(await evaluate("document.querySelector('.wf-path .wf-word').matches('[data-locked] *') && !document.querySelector('[data-wf=path-add]')"), true, "nothing is edited while it runs");
+  await click("[data-wf=read]");
+  await waitFor("!document.querySelector('[data-wf-read]')", 20_000);
+  const { items: [last] } = await web.get<{ items: { run_id: string }[] }>(`${path}/${workflow.workflow_id}/runs`);
+  assert.equal((await web.get<RunView>(`${path}/runs/${last!.run_id}`)).run.state, "done");
 });

@@ -13,10 +13,10 @@ import {
 import { abilitiesOf, asksPerson, isAbility, judgeRulesOf, objectSourcesOf, offeredOf, withAccounts, type Ability, type JudgeRule, type ObjectSource } from "./catalog.js";
 import { asCodedError, refusalReason, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { assertReady, createExecutor, type ActionReach, type ExecutionPorts } from "./execute.js";
-import { currentStep, interruptedRun, jobSteps, OPEN_RUN_STATES, stepToAnswer, withStep, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
+import { currentStep, endedAt, interruptedRun, jobSteps, OPEN_RUN_STATES, stepToAnswer, withStep, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
 import { choicePage, pageFields, pageOutput, type RunSummary, type WorkflowSummary, type WorkflowsStore } from "./store.js";
-import { parseSteps, withFreshIds, type WorkflowStep } from "./steps.js";
+import { definitionAt, flatSteps, numberOf, parseSteps, withFreshIds, type WorkflowStep } from "./steps.js";
 
 /** Where the handlers read and write, and how they reach the rest of the directory: always as the running call, never as the plugin itself. */
 export interface WorkflowsActionPorts extends Omit<ExecutionPorts, "titleOf"> {
@@ -71,7 +71,7 @@ export const workflowsActions = {
   judgments: define<Page<JudgeRule>>()("judgments.list", "可用的判断规则", "Page through the judgment rules a judge step can decide by, with the answers each can give.", "query",
     object(pageFields, []), object(pageOutput({ type: "object" })), read),
   create: define<{ workflow: Workflow }>()("create", "新建工作流",
-    "Create a workflow from ordered steps. A step is one of: `ability` ({ action, title, group, subject?, input }), `ai` ({ how: write | work, instructions, uses, role?, parts? }; work has the role do it in a conversation with its tools), `judge` ({ uses, rule and pass, or test }) and `review` ({ uses }). Every step has a `step_id`. A blank in `input` is { value }, { step, path } for something an earlier step handed on, or { text: [...] } mixing words and such values. Creating never runs it.",
+    "Create a workflow from ordered steps. A step is one of: `ability` ({ action, title, group, subject?, input }), `ai` ({ how: write | work, instructions, uses, role?, parts? }; work has the role do it in a conversation with its tools), `judge` ({ uses, rule and pass, or test }) and `review` ({ uses }). To do different things for different answers, give a `judge` step `paths` instead of `pass`: [{ when: [answers], steps: [...] }], each answer on one path, a `test` answering \"yes\" or \"no\"; the path taken is done, then the steps below go on. An answer on no path ends the run, or with `otherwise: \"show\"` stops for the person first. Nothing outside a path can read what a step on it handed on. Every step has a `step_id`. A blank in `input` is { value }, { step, path } for something an earlier step handed on, or { text: [...] } mixing words and such values. Creating never runs it.",
     "local_write", createInput, object({ workflow }), write, workflowWrite),
   update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流",
     "Update the title or steps. The last save wins. Include the revision you read to get the previous workflow back when another save came between.", "local_write", updateInput,
@@ -162,14 +162,14 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   };
   /** The abilities the steps of one workflow use, as they are now. */
   const usedBy = async (reach: ActionReach, definition: readonly WorkflowStep[]): Promise<Ability[]> => {
-    const directory = await reach.discover(), uses = new Set(definition.flatMap(step => step.type === "ability" ? [`${step.action.provider_id}\0${step.action.capability_id}`] : []));
+    const directory = await reach.discover(), uses = new Set(flatSteps(definition).flatMap(step => step.type === "ability" ? [`${step.action.provider_id}\0${step.action.capability_id}`] : []));
     return known(reach, directory, directory.filter(view => isAbility(view) && uses.has(`${view.provider.provider_id}\0${view.capability_id}`)));
   };
 
   /** Every step as it would run now: what it lacks, in words. */
-  const gapsOf = (definition: readonly WorkflowStep[], abilities: readonly Ability[]): StepGaps => Object.fromEntries(definition.flatMap((step, index) => {
+  const gapsOf = (definition: readonly WorkflowStep[], abilities: readonly Ability[]): StepGaps => Object.fromEntries(flatSteps(definition).flatMap(step => {
     const known = step.type === "ability" ? abilities.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined;
-    try { assertReady(definition, index, known); return []; }
+    try { assertReady(definition, step, known); return []; }
     catch (error) { return [[step.step_id, refusalReason(asCodedError(error), "workflows.step.action-unavailable")]]; }
   }));
 
@@ -197,7 +197,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
   return [
     ...workflowPublication.bind(ports.fixedVersions, {
       snapshot: workflowId => ports.read(store => { const { title, steps: definition } = store.get(workflowId); return { title, steps: definition }; }),
-      preview: ({ title, steps: definition }) => ({ media_type: "text/plain", text: [title, ...definition.map(stepTitle)].join("\n") }),
+      preview: ({ title, steps: definition }) => ({ media_type: "text/plain", text: [title, ...flatSteps(definition).map(stepTitle)].join("\n") }),
       save: (definition, _caller, copyId) => ports.write(store => {
         const made = store.create({ title: definition.title, steps: withFreshIds(parseSteps(definition.steps)) }, copyId);
         return { surface: WORKFLOWS_PLUGIN_ID, id: made.workflow_id, title: made.title };
@@ -246,7 +246,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const found = ports.read(store => store.get(input.id));
       if (!found.steps.length) throw workflowsErrors.not_ready("Workflow has no steps", { key: "workflows.run.need-step" });
       const abilities = await usedBy(reach, found.steps);
-      found.steps.forEach((step, index) => assertReady(found.steps, index, step.type === "ability"
+      flatSteps(found.steps).forEach(step => assertReady(found.steps, step, step.type === "ability"
         ? abilities.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined));
       const started = await ports.write(store => store.beginRun(found));
       await carryOn(started);
@@ -257,8 +257,10 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         store.assertOwnRun(input.id);
         const stored = standing(store, input.id), at = new Date().toISOString();
         if (input.answer === "read") {
-          const index = stepToAnswer(stored, input.step, ["waiting"]);
-          if (stored.definition[index]!.type !== "review") throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" });
+          const index = stepToAnswer(stored, input.step, ["waiting"]), asked = definitionAt(stored, index);
+          // Seen: this answer had no way on, so the run ends here, as it would have without stopping to show it.
+          if (asked.type === "judge") return store.saveRun(stored, endedAt(stored, index, stored.steps[index]!.verdict!, at));
+          if (asked.type !== "review") throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" });
           return store.saveRun(stored, withStep(stored, index, { state: "done", ended_at: at, ...(input.text === undefined ? {} : { output: { text: input.text } }) }));
         }
         if (input.answer === "done") return store.saveRun(stored, withStep(stored, stepToAnswer(stored, input.step, ["checking"]), { state: "done", ended_at: at, output: null }, ["attempted_at", "problem", "send"]));
@@ -277,7 +279,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       if (!send) throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" });
       const edited = input.draft?.input, content = edited && typeof edited === "object" && !Array.isArray(edited) ? edited as Record<string, unknown> : send.input;
       return {
-        request: { summary: stepTitle(stored.definition[index]!), requirements: [], approver: { kind: "person" as const }, expires_at: null,
+        request: { summary: stepTitle(definitionAt(stored, index)), requirements: [], approver: { kind: "person" as const }, expires_at: null,
           choices: [{ id: "send", label: { key: "workflows.actions.runs-send.title" }, availability: { available: true as const }, accepts: [], returns: [] }] },
         target: { subject: { kind: "workflow_run", id: runId }, version: `${stepId}:${send.version}` },
         round_id: `${stepId}:${send.version}`,
@@ -291,7 +293,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         throw workflowsErrors.conflict("What waits to be sent changed", { key: "workflows.error.run-changed" });
       const target = await reach.find(send.action);
       // What the action is now counts, not what it was when the step came to it: only a send goes out from here, never a deletion.
-      if (!target?.availability.available || !isAbility(target) || !asksPerson(target)) throw workflowsErrors.unavailable("Sending action is unavailable", { key: "workflows.error.action-unavailable", args: { action: stepTitle(stored.definition[index]!) } });
+      if (!target?.availability.available || !isAbility(target) || !asksPerson(target)) throw workflowsErrors.unavailable("Sending action is unavailable", { key: "workflows.error.action-unavailable", args: { action: stepTitle(definitionAt(stored, index)) } });
       // The input is what the person read last, their own edits included; it is what goes out and what the run keeps.
       const agreed = { ...stored, steps: stored.steps.map((step, at) => at === index ? { ...step, send: { ...send, input: input.input } } : step) };
       // While it is on its way nobody is asked what became of it, and another window cannot send it again.
@@ -324,10 +326,10 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
 
 /** Where a workflow names an action: a step that runs it, or a judge step that decides by it. */
 function usagesOf(flow: Workflow, action: ActionReference): ActionUsage[] {
-  return flow.steps.flatMap((step, index) => {
+  return flatSteps(flow.steps).flatMap(step => {
     const named = step.type === "ability" ? step.action : step.type === "judge" ? step.rule : undefined;
     return named && referencesAction(named, action) ? [{ usage_id: `${flow.workflow_id}:${step.step_id}`, enabled: true, detail: stepTitle(step),
-      title: uiText.text("workflows.usage.step", { workflow: flow.title || uiText.text("workflows.flow.untitled"), step: index + 1 }) }] : [];
+      title: uiText.text("workflows.usage.step", { workflow: flow.title || uiText.text("workflows.flow.untitled"), step: numberOf(flow.steps, step.step_id)! }) }] : [];
   });
 }
 

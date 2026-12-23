@@ -3,11 +3,13 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page as Paged, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { RunView, StepGaps } from "../actions.js";
 import type { Workflow } from "../run.js";
-import { isStepValue, TEST_OPERATORS, type AbilityStep, type JsonValue, type TestOperator, type ValueSource, type WorkflowStep } from "../shape.js";
+import { isStepValue, TEST_OPERATORS, type AbilityStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
+import { changeList, changeOne, changePath, flatSteps, stepsBefore } from "../tree.js";
 import { drawFlow, drawList, isLive, sameSteps } from "./draw.js";
 import { abilityFor, createPage, loadAbilities, loadObjects, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
-import { doingMenu, howMenu, moreMenu, outMenu, passMenu, pickerHtml, pickerRows, stepMenu, valueMenu, whoMenu } from "./picker.js";
+import { answersMenu, doingMenu, howMenu, moreMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, stepMenu, valueMenu, whoMenu } from "./picker.js";
+import { answersOf } from "./words.js";
 
 const PAGE = 50;
 const placeKey = (page: WorkflowsPage) => "molis-workflows:" + page.host.route("/");
@@ -115,25 +117,43 @@ function change(page: WorkflowsPage, next: readonly WorkflowStep[], { undo = tru
   closeMenu(page); draw(page); save(page, { steps: next });
 }
 const changeStep = (page: WorkflowsPage, id: string, next: (step: WorkflowStep) => WorkflowStep) =>
-  change(page, page.ui.flow!.steps.map(step => step.step_id === id ? next(step) : step));
+  change(page, changeOne(page.ui.flow!.steps, id, next));
+const changeJudge = (page: WorkflowsPage, id: string, next: (step: JudgeStep) => JudgeStep) => changeStep(page, id, step => step.type === "judge" ? next(step) : step);
+/** The list a step stands in: the workflow's own, or that of a path. */
+function listOf(steps: readonly WorkflowStep[], id: string): readonly WorkflowStep[] {
+  let found: readonly WorkflowStep[] = [];
+  changeList(steps, id, list => found = list);
+  return found;
+}
+const stepOf = (page: WorkflowsPage, id: string) => flatSteps(page.ui.flow!.steps).find(step => step.step_id === id);
 
 const newId = () => crypto.randomUUID() as string;
 /** What the step before hands on that a new one most likely reads: the first text, else the first thing. */
-function likely(page: WorkflowsPage, index: number): readonly { step: string; path: string }[] {
-  const before = page.ui.flow!.steps[index - 1];
-  if (!before) return [];
-  if (before.type === "ai" || before.type === "review") return [{ step: before.step_id, path: "text" }];
-  if (before.type === "judge") return likely(page, index - 1);
-  const first = abilityFor(page.ui, before)?.gives[0];
-  return first ? [{ step: before.step_id, path: first.path }] : [];
+function likely(page: WorkflowsPage, before: readonly WorkflowStep[]): readonly { step: string; path: string }[] {
+  const last = before.at(-1);
+  if (!last) return [];
+  if (last.type === "judge") return likely(page, before.slice(0, -1));
+  if (last.type === "ai" || last.type === "review") return [{ step: last.step_id, path: "text" }];
+  const first = abilityFor(page.ui, last)?.gives[0];
+  return first ? [{ step: last.step_id, path: first.path }] : [];
 }
 
-function insert(page: WorkflowsPage, make: (index: number) => WorkflowStep): void {
+/** Puts a new step where the open menu stands: in place of a step, after one, at the end of a path, or at the end. `make` is given the steps that surely ran before it. */
+function insert(page: WorkflowsPage, make: (before: readonly WorkflowStep[]) => WorkflowStep): void {
   const { ui } = page, steps = ui.flow!.steps, menu = ui.menu;
-  const replaced = menu?.kind === "swap" ? steps.findIndex(step => step.step_id === menu.step) : -1;
-  const at = replaced >= 0 ? replaced : menu?.kind === "add" && menu.after ? steps.findIndex(step => step.step_id === menu.after) + 1 : steps.length;
-  const made = make(at), step = replaced >= 0 ? { ...made, step_id: steps[replaced]!.step_id } : made;
-  change(page, [...steps.slice(0, at), step, ...steps.slice(replaced >= 0 ? at + 1 : at)]);
+  let step: WorkflowStep;
+  if (menu?.kind === "swap") {
+    step = { ...make(stepsBefore(steps, menu.step) ?? []), step_id: menu.step };
+    change(page, changeOne(steps, menu.step, () => step));
+  } else if (menu?.kind === "add" && menu.path) {
+    const judge = flatSteps(steps).find(one => one.type === "judge" && one.paths?.some(path => path.path_id === menu.path)) as JudgeStep, inside = judge.paths!.find(path => path.path_id === menu.path)!.steps;
+    step = make([...stepsBefore(steps, judge.step_id) ?? [], judge, ...inside]);
+    change(page, changePath(steps, menu.path, list => [...list, step]));
+  } else {
+    const after = menu?.kind === "add" ? menu.after : null;
+    step = make(after ? [...stepsBefore(steps, after) ?? [], stepOf(page, after)!] : steps);
+    change(page, after ? changeList(steps, after, (list, index) => [...list.slice(0, index + 1), step, ...list.slice(index + 1)]) : [...steps, step]);
+  }
   // On to what the step still needs from the person: what AI is asked, then the first blank.
   requestAnimationFrame(() => {
     const row = page.view.querySelector(`[data-wf-step="${CSS.escape(step.step_id)}"]`);
@@ -144,7 +164,7 @@ function insert(page: WorkflowsPage, make: (index: number) => WorkflowStep): voi
 function chooseAbility(page: WorkflowsPage, capability: string, provider: string): void {
   const { ui } = page, ability = ui.abilities?.find(one => one.action.capability_id === capability && one.action.provider_id === provider), object = ui.within?.object;
   if (!ability?.available) return;
-  const menu = ui.menu, before = menu?.kind === "swap" ? ui.flow!.steps.find(step => step.step_id === menu.step) : undefined;
+  const menu = ui.menu, before = menu?.kind === "swap" ? stepOf(page, menu.step) : undefined;
   insert(page, () => {
     const field = ability.fields.find(one => one.subject);
     // Swapping what a step does keeps the blanks the new one also has.
@@ -155,8 +175,8 @@ function chooseAbility(page: WorkflowsPage, capability: string, provider: string
   });
 }
 
-const chooseOwn = (page: WorkflowsPage, kind: string) => insert(page, index => {
-  const uses = likely(page, index), step_id = newId();
+const chooseOwn = (page: WorkflowsPage, kind: string) => insert(page, before => {
+  const uses = likely(page, before), step_id = newId();
   return kind === "ai" ? { step_id, type: "ai", how: "write", instructions: "", uses } : kind === "review" ? { step_id, type: "review", uses } : { step_id, type: "judge", uses, test: { operator: "not_empty" } };
 });
 
@@ -175,16 +195,18 @@ function fill(page: WorkflowsPage, menu: Extract<Menu, { kind: "value" }>, sourc
 // ── Menus ──
 
 function menuHtml(page: WorkflowsPage, menu: Menu): string {
-  const { ui } = page, steps = ui.flow!.steps, step = "step" in menu ? steps.find(one => one.step_id === menu.step) : undefined;
+  const { ui } = page, steps = ui.flow!.steps, step = "step" in menu ? stepOf(page, menu.step) : undefined;
   if (menu.kind === "add" || menu.kind === "swap") return `<div class="wf-picker">${pickerHtml(ui)}</div>`;
   if (!step) return "";
   if (menu.kind === "value") return valueMenu(ui, steps, step, menu.field);
   if (menu.kind === "how") return howMenu(ui, step);
   if (menu.kind === "pass") return passMenu(ui, step);
+  if (menu.kind === "answers") return answersMenu(ui, step, menu.path);
+  if (menu.kind === "otherwise") return otherwiseMenu(step);
   if (menu.kind === "who") return whoMenu(ui, step);
   if (menu.kind === "doing") return doingMenu(step);
   if (menu.kind === "out") return outMenu(step);
-  return menu.kind === "more" ? moreMenu(ui, step) : stepMenu(steps, step);
+  return menu.kind === "more" ? moreMenu(ui, step) : stepMenu(listOf(steps, step.step_id), step);
 }
 
 function openMenu(page: WorkflowsPage, menu: Menu, anchor: HTMLElement): void {
@@ -192,7 +214,7 @@ function openMenu(page: WorkflowsPage, menu: Menu, anchor: HTMLElement): void {
   ui.query = ""; ui.within = null;
   if (menu.kind === "swap") {
     // Changing what a step does starts where it is: among the things its own plugin can do.
-    const step = ui.flow!.steps.find(one => one.step_id === menu.step), ability = step && abilityFor(ui, step);
+    const step = stepOf(page, menu.step), ability = step && abilityFor(ui, step);
     if (ability) ui.within = { owner: ability.owner, group: ability.group };
   }
   ui.menu = menu;
@@ -276,9 +298,14 @@ function goForModel(page: WorkflowsPage): void {
 
 // ── The page ──
 
+/** The presses that change the steps or open a menu that does. */
+const CHANGES: ReadonlySet<string> = new Set(["word", "step-menu", "add", "split", "path-add"]);
+
 function pressed(page: WorkflowsPage, button: HTMLElement): void {
   const { ui } = page, { wf, step = "" } = button.dataset, menu = ui.menu;
   if (button.getAttribute("aria-disabled") === "true") return;
+  // While a run is shown the steps are only read, from the keyboard too.
+  if ((ui.past || isLive(ui)) && CHANGES.has(wf ?? "")) return;
   const run = <T>(work: Promise<T>) => { work.catch(page.failure); };
   if (button.dataset.wfOpen) return run(openFlow(page, button.dataset.wfOpen));
   switch (wf) {
@@ -303,13 +330,18 @@ function pressed(page: WorkflowsPage, button: HTMLElement): void {
     case "undo": if (ui.undo) { const before = ui.undo; ui.undo = null; change(page, before, { undo: false }); } return;
     case "word": {
       const about = button.dataset.about!, field = about.startsWith("value:") ? about.slice("value:".length) : undefined;
+      if (about.startsWith("answers:")) return openMenu(page, { kind: "answers", step, path: about.slice("answers:".length) }, button);
       return openMenu(page, field === undefined ? { kind: about as "swap", step } : { kind: "value", step, field }, button);
     }
     case "step-menu": return openMenu(page, { kind: "step", step }, button);
     case "add": {
+      if (button.dataset.path) return openMenu(page, { kind: "add", after: null, path: button.dataset.path }, button);
       const after = button.dataset.after ?? null, place = page.pop.contains(button) ? page.view.querySelector<HTMLElement>(`[data-wf="step-menu"][data-step="${CSS.escape(after ?? "")}"]`) : button;
       return openMenu(page, { kind: "add", after }, place ?? button);
     }
+    // What went on by itself becomes the first path; the answers that ended the run stay so until they are given one.
+    case "split": return changeJudge(page, step, ({ pass = [], ...judge }) => ({ ...judge, paths: [{ path_id: newId(), when: judge.rule ? pass : ["yes"], steps: [] }, { path_id: newId(), when: free(page, judge, judge.rule ? pass : ["yes"]), steps: [] }] }));
+    case "path-add": return changeJudge(page, step, judge => ({ ...judge, paths: [...judge.paths ?? [], { path_id: newId(), when: free(page, judge, (judge.paths ?? []).flatMap(path => path.when)), steps: [] }] }));
     case "within": ui.within = { owner: button.dataset.owner!, group: button.dataset.group! }; ui.query = ""; return refreshPicker(page);
     case "within-more": ui.within = { owner: "", group: "", more: true }; ui.query = ""; return refreshPicker(page);
     case "within-object": {
@@ -324,32 +356,49 @@ function pressed(page: WorkflowsPage, button: HTMLElement): void {
   }
 }
 
+/** The first answer nothing leads on from yet, for a new path to start with. */
+const free = (page: WorkflowsPage, judge: JudgeStep, taken: readonly string[]) => answersOf(page.ui, judge).filter(answer => !taken.includes(answer)).slice(0, 1);
+
 /** A press inside the menu of one step. */
 function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" }>, button: HTMLElement): void {
-  const { ui } = page, data = button.dataset, steps = ui.flow!.steps, index = steps.findIndex(step => step.step_id === menu.step);
+  const { ui } = page, data = button.dataset, steps = ui.flow!.steps;
   if (data.wf === "take" && menu.kind === "value") return fill(page, menu, { step: data.from!, path: data.path! });
   if (data.wf === "fix" && menu.kind === "value") return fill(page, menu, { value: JSON.parse(data.json!) as JsonValue, ...(data.label ? { label: data.label } : {}) });
   if (data.wf === "also") return changeStep(page, menu.step, step => step.type === "ability" ? { ...step, input: { ...step.input, [data.field!]: { value: "" } } } : step);
-  if (data.wf === "test") return changeStep(page, menu.step, step => step.type === "judge" ? { step_id: step.step_id, type: "judge", uses: step.uses.slice(0, 1), test: { operator: data.operator as TestOperator } } : step);
+  if (data.wf === "test") return changeStep(page, menu.step, step => step.type === "judge" ? decided(step, { uses: step.uses.slice(0, 1), test: { operator: data.operator as TestOperator } }) : step);
   if (data.wf === "rule") {
     const rule = ui.rules?.find(one => one.action.capability_id === data.capability && one.action.provider_id === data.provider);
-    if (rule) changeStep(page, menu.step, step => step.type === "judge" ? { step_id: step.step_id, type: "judge", uses: step.uses, rule: { ...rule.action, title: rule.title }, pass: [] } : step);
+    if (rule) changeStep(page, menu.step, step => step.type === "judge" ? decided(step, { uses: step.uses, rule: { ...rule.action, title: rule.title } }) : step);
     return;
   }
   if (data.wf === "pass") return changeStep(page, menu.step, step => step.type === "judge" && step.rule ? { ...step, pass: step.pass?.includes(data.choice!) ? step.pass.filter(one => one !== data.choice) : [...step.pass ?? [], data.choice!] } : step);
+  if (data.wf === "path-answer" && menu.kind === "answers") return changeJudge(page, menu.step, judge => ({ ...judge, paths: judge.paths!.map(path => {
+    const rest = path.when.filter(one => one !== data.answer);
+    return path.path_id !== menu.path || path.when.includes(data.answer!) ? { ...path, when: rest } : { ...path, when: [...rest, data.answer!] };
+  }) }));
+  if (data.wf === "path-off" && menu.kind === "answers") return changeJudge(page, menu.step, ({ paths = [], ...judge }) => {
+    const left = paths.filter(path => path.path_id !== menu.path);
+    return left.length ? { ...judge, paths: left } : { ...judge, ...(judge.rule ? { pass: [] } : {}) };
+  });
+  if (data.wf === "otherwise") return changeJudge(page, menu.step, ({ otherwise: _otherwise, ...judge }) => data.then === "show" ? { ...judge, otherwise: "show" } : judge);
   if (data.wf === "role") {
     const role = data.role === "" ? undefined : ui.roles[Number(data.role)];
     return changeStep(page, menu.step, step => { if (step.type !== "ai") return step; const { role: _role, ...rest } = step; return role ? { ...rest, role: { ref: role.ref, title: role.title } } : rest; });
   }
   if (data.wf === "doing") return changeStep(page, menu.step, step => step.type === "ai" ? { ...step, how: data.how === "work" ? "work" : "write" } : step);
   if (data.wf === "part-off") return changeStep(page, menu.step, step => step.type === "ai" ? { ...step, parts: step.parts?.filter(part => part.id !== data.part) ?? [] } : step);
-  if (data.wf === "remove") return change(page, steps.filter(step => step.step_id !== menu.step));
-  if (data.wf === "move") {
-    const to = index + Number(data.by), next = [...steps];
-    if (to < 0 || to >= steps.length) return;
-    next.splice(to, 0, ...next.splice(index, 1));
-    change(page, next);
-  }
+  if (data.wf === "remove") return change(page, changeList(steps, menu.step, (list, index) => without(list, index)));
+  if (data.wf === "move") change(page, moved(steps, menu.step, Number(data.by)));
+}
+
+const without = (list: readonly WorkflowStep[], index: number) => list.filter((_, at) => at !== index);
+/** The step moved up or down in its own list; at an end of it, where it was. */
+const moved = (steps: readonly WorkflowStep[], id: string, by: number) => changeList(steps, id, (list, index) => index + by < 0 || index + by >= list.length ? list : [...without(list, index).slice(0, index + by), list[index]!, ...without(list, index).slice(index + by)]);
+
+/** The judge step deciding another way. Its paths stay with their steps; the answers they were for are another's, so each is chosen again, a comparison's as before. */
+function decided(step: JudgeStep, how: Pick<JudgeStep, "uses" | "rule" | "test">): JudgeStep {
+  const kept = !!how.test && !!step.test;
+  return { step_id: step.step_id, type: "judge", ...how, ...(step.paths ? { paths: kept ? step.paths : step.paths.map(path => ({ ...path, when: [] })) } : how.rule ? { pass: [] } : {}), ...(step.otherwise ? { otherwise: step.otherwise } : {}) };
 }
 
 function typed(page: WorkflowsPage, target: HTMLElement): void {
@@ -359,7 +408,7 @@ function typed(page: WorkflowsPage, target: HTMLElement): void {
   const ask = target.dataset.wfAsk;
   if (ask) {
     // The step's own words change where they stand; the rest of the page is drawn again once they are saved.
-    const steps = ui.flow!.steps.map(step => step.step_id === ask && step.type === "ai" ? { ...step, instructions: target.innerText } : step);
+    const steps = changeOne(ui.flow!.steps, ask, step => step.type === "ai" ? { ...step, instructions: target.innerText } : step);
     ui.flow = { ...ui.flow!, steps };
     later(page, () => save(page, { steps }));
     return;
@@ -385,7 +434,7 @@ function wire(page: WorkflowsPage): void {
     }
     if (form.matches("[data-wf-test]") && menu?.kind === "how") {
       const operator = String(data.get("operator")) as TestOperator;
-      if (TEST_OPERATORS.includes(operator)) changeStep(page, menu.step, step => step.type === "judge" ? { step_id: step.step_id, type: "judge", uses: step.uses.slice(0, 1), test: { operator, than: String(data.get("than")) } } : step);
+      if (TEST_OPERATORS.includes(operator)) changeStep(page, menu.step, step => step.type === "judge" ? decided(step, { uses: step.uses.slice(0, 1), test: { operator, than: String(data.get("than")) } }) : step);
     }
   }, { signal });
   root.addEventListener("keydown", event => {
@@ -395,9 +444,7 @@ function wire(page: WorkflowsPage): void {
     const step = target.closest<HTMLElement>("[data-wf-step]")?.dataset.wfStep, by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
     if (event.altKey && by && step && ui.flow && !isLive(ui) && !ui.past) {
       event.preventDefault();
-      const steps = [...ui.flow.steps], index = steps.findIndex(one => one.step_id === step), to = index + by;
-      if (to >= 0 && to < steps.length) { steps.splice(to, 0, ...steps.splice(index, 1)); change(page, steps); }
-      return;
+      return change(page, moved(ui.flow.steps, step, by));
     }
     // The rows of a menu are walked with the arrows, from its search field too.
     if (by && target.closest("[data-wf-pop],.wf-picker") && !target.matches("select")) {

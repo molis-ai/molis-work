@@ -1,8 +1,9 @@
 import { escapeHtml as esc, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Ability, HandedValue, ValueType } from "../catalog.js";
 import { isStepValue, TEST_OPERATORS, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
+import { listsIn, numberOf, stepsBefore } from "../tree.js";
 import { abilityFor, type PickedObject, type Ui } from "./page.js";
-import { handedBy, testWords } from "./words.js";
+import { answersOf, answerWords, handedBy, testWords } from "./words.js";
 
 /** What opens under a word: the same rows everywhere, each a press. */
 
@@ -67,19 +68,22 @@ export const pickerHtml = (ui: Ui, inline = false) => `<input class="mw-input" t
 
 // ── One blank ──
 
+const stepsWithin = (list: readonly WorkflowStep[], id: string): boolean => stepsBefore(list, id) !== undefined;
 /** Whether a value can go into a blank: words take anything that reads as words, any other blank only its own type. */
 const fits = (value: HandedValue, wants: ValueType | undefined) => wants === undefined || wants === value.type || wants === "text" && value.type !== "object";
 const same = (left: ValueSource | undefined, right: StepValue) => !!left && isStepValue(left) && left.step === right.step && left.path === right.path;
 
 export function valueMenu(ui: Ui, steps: readonly WorkflowStep[], step: WorkflowStep, fieldName: string): string {
-  const index = steps.indexOf(step), field = step.type === "ability" ? abilityFor(ui, step)?.fields.find(one => one.name === fieldName) : undefined;
+  const before = stepsBefore(steps, step.step_id) ?? [], field = step.type === "ability" ? abilityFor(ui, step)?.fields.find(one => one.name === fieldName) : undefined;
   const now = step.type === "ability" ? step.input[fieldName] : undefined, chosen = step.type === "ability" ? [] : step.uses;
-  const earlier = steps.slice(0, index).map((from, at) => {
+  const earlier = before.map(from => {
     const values = handedBy(ui, from).filter(value => fits(value, field?.type));
-    return values.length ? group(t.text("workflows.pick.from-step", { step: at + 1 })) + values.map(value => row(value.title, { wf: "take", from: from.step_id, path: value.path },
+    return values.length ? group(t.text("workflows.pick.from-step", { step: numberOf(steps, from.step_id)! })) + values.map(value => row(value.title, { wf: "take", from: from.step_id, path: value.path },
       { now: same(now, { step: from.step_id, path: value.path }) || chosen.some(use => use.step === from.step_id && use.path === value.path) })).join("") : "";
   }).join("");
-  const nothing = earlier ? "" : quiet(t("workflows.pick.nothing-before"));
+  // A path that ends before this step: what was done on it cannot be read here.
+  const apart = before.some(from => listsIn(from).some(list => list.length && !stepsWithin(list, step.step_id))) ? quiet(t("workflows.pick.apart")) : "";
+  const nothing = (earlier ? "" : quiet(t("workflows.pick.nothing-before"))) + apart;
   if (step.type !== "ability") return earlier + nothing;
   const fixed = now && !isStepValue(now) && "value" in now ? now.value : undefined, words = now && "text" in now ? now.text.map(part => typeof part === "string" ? part : "").join("") : typeof fixed === "string" || typeof fixed === "number" ? String(fixed) : "";
   if (field?.choices) return field.choices.map(choice => row(String(choice), { wf: "fix", json: JSON.stringify(choice) }, { now: fixed === choice })).join("") + earlier;
@@ -133,12 +137,25 @@ export function passMenu(ui: Ui, step: WorkflowStep): string {
   return (rule?.choices ?? step.pass ?? []).map(choice => row(choice, { wf: "pass", choice }, { now: step.pass?.includes(choice) ?? false })).join("");
 }
 
+/** Which answers take one path. An answer that is on another comes over from there. */
+export function answersMenu(ui: Ui, step: WorkflowStep, pathId: string): string {
+  if (step.type !== "judge" || !step.paths) return "";
+  const other = (answer: string) => step.paths!.findIndex(path => path.path_id !== pathId && path.when.includes(answer));
+  return group(t.text("workflows.path.choose")) + answersOf(ui, step).map(answer => row(answerWords(step, answer), { wf: "path-answer", answer }, { now: step.paths!.some(path => path.path_id === pathId && path.when.includes(answer)),
+    note: other(answer) >= 0 ? t.text("workflows.path.in-other", { path: other(answer) + 1 }) : "" })).join("") + row(t.text("workflows.path.remove"), { wf: "path-off" }, { glyph: "x" });
+}
+export function otherwiseMenu(step: WorkflowStep): string {
+  if (step.type !== "judge") return "";
+  return row(t.text("workflows.path.end"), { wf: "otherwise", then: "end" }, { now: step.otherwise !== "show" }) + row(t.text("workflows.path.show"), { wf: "otherwise", then: "show" }, { now: step.otherwise === "show" });
+}
+
 /** The blanks an ability can also take: choosing one adds it to the sentence, empty. */
 export function moreMenu(ui: Ui, step: WorkflowStep): string {
   if (step.type !== "ability") return "";
   return (abilityFor(ui, step)?.fields ?? []).filter(field => !field.required && !step.input[field.name] && !(field.subject && step.subject)).map(field => row(field.title, { wf: "also", field: field.name })).join("");
 }
 
+/** `steps` is the list the step stands in: the workflow's own, or that of a path. */
 export function stepMenu(steps: readonly WorkflowStep[], step: WorkflowStep): string {
   const index = steps.indexOf(step);
   return (index > 0 ? row(t.text("workflows.menu.up"), { wf: "move", by: "-1" }, { glyph: "chevron-up" }) : "") + (index < steps.length - 1 ? row(t.text("workflows.menu.down"), { wf: "move", by: "1" }, { glyph: "chevron-down" }) : "")

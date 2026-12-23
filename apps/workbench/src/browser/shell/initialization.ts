@@ -5,7 +5,7 @@ import { readClientPluginDirectory } from "../../client-directory.js";
 import type { Host, Subject } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
 import { mount as mountContext } from "../contextual/entry.js";
-import { takeFirstTask } from "../first-task.js";
+import { forgetFirstTask, readFirstTask } from "../first-task.js";
 import { materialsReader } from "../materials/reader.js";
 import { mountMaterialsStage } from "../materials/reader.js";
 import type { FrameScope } from "../plugin-frame/types.js";
@@ -401,8 +401,8 @@ function mountAssistantAndSurfaces(
     teamComposerDrafts: document.body.hasAttribute("data-team-composer-drafts"),
   });
   // A space that was just set up opens with its first task written in the input. Sending it stays the person's.
-  const firstTask = takeFirstTask(project.project_id);
-  if (firstTask) void refs.assistantIsland?.offer(firstTask);
+  const firstTask = readFirstTask(project.project_id);
+  if (firstTask) void refs.assistantIsland?.offer(firstTask).then((settled) => { if (settled) forgetFirstTask(); });
   mountContext(
     {
       translate: readText,

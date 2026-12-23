@@ -2,7 +2,7 @@ import { renderDialog } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, renderButton, renderComposer, renderMenu, renderMenuItem, renderRadioGroup, renderSelect, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels } from "./assistant-composer-labels.js";
 import { renderContextCard, renderInfoLists, renderInfoTabs } from "./work-line-parts.js";
-import { renderDiscussionBottomStream, renderDiscussionSidePane } from "./discussion-unified.js";
+import { renderDiscussionBottomStream, renderDiscussionCarried, renderDiscussionSidePane } from "./discussion-unified.js";
 
 const MODE_WORD = {
   "read-only": "workbench.authorization.read-only",
@@ -186,6 +186,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
       </section>${renderAssistantPermissions()}${renderReviewPermission()}${renderAutomationRecommendations()}
       <p class="settings-form-error" data-automation-load-error role="alert" hidden></p>
       <div class="assistant-context-strip" data-assistant-context-strip role="group" hidden></div>
+      ${renderDiscussionCarried()}
       <div class="assistant-next-row" data-assistant-next-row hidden></div>
       <div class="assistant-popover assistant-notices" id="assistant-notices" data-assistant-notices role="group" aria-label="${uiText("workbench.assistant-dock.needs-attention")}" hidden></div>
       <div class="assistant-composer" data-assistant-composer data-composer-tools-in-add data-composer-next="${escapeHtml(add)}">

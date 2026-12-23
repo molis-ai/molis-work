@@ -378,6 +378,8 @@ export interface PluginManifest {
   home?: { readonly refresh?: PluginRefreshPolicy };
   mainline?: { readonly refresh?: PluginRefreshPolicy };
   badges?: { readonly refresh?: PluginRefreshPolicy };
+  /** The kinds of notification this plugin sends; the person chooses how each one reaches them (`platform/notifications`). */
+  notifications?: import("./notifications.js").PluginNotificationsDeclaration;
   /** Facts this plugin reports to the observation layer, collected into the coverage plan (specs S22; replaces the registration field). */
   observation?: { readonly coverage?: readonly import("./plugin-registration.js").PluginObservationCoverageDeclaration[] };
   /** Optional file extensions / MIME types this plugin can preview, import, or export (S07). */

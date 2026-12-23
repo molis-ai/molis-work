@@ -328,8 +328,7 @@ export function pluginJudgmentsFor(manifest: PluginManifest, context: PluginStar
     judge: input => {
       const use = useOf(input.use_id);
       return ask(true, async (client, caller) => {
-        const { status, suggested_behavior_ids } = await client.judge(caller, use, checkedReference(input.rule), String(input.content));
-        return { status, suggested_behavior_ids };
+        return client.judge(caller, use, checkedReference(input.rule), String(input.content));
       });
     },
     latest: useId => {
@@ -344,6 +343,7 @@ export function pluginJudgmentsFor(manifest: PluginManifest, context: PluginStar
         function_key: ruleFunctionKey(input.function) ?? input.function.capability_id,
         subject: input.subject, use_id: input.use_id, provenance: input.provenance,
         outcome: input.outcome, suggested_behavior_ids: input.suggested_behavior_ids, error_code: input.error_code, install_id: context.install_id,
+        ...(typeof input.config_hash === "string" ? { function_config_hash: input.config_hash } : {}),
       }));
     },
   });

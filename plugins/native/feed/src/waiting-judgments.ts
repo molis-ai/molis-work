@@ -12,19 +12,24 @@ export const FEED_JUDGMENTS_WAITING_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS feed_judgments_waiting (
       question TEXT NOT NULL,
       subject_id TEXT NOT NULL,
+      rule_id TEXT NOT NULL DEFAULT '',
       ticket TEXT NOT NULL,
       queued_at TEXT NOT NULL,
-      PRIMARY KEY (question, subject_id)
+      PRIMARY KEY (question, subject_id, rule_id)
     );
 `;
 
-/** What came of asking: judged, nothing to ask about this one, nobody here who judges its kind, or no model to ask yet. */
-export type JudgmentAsked = "judged" | "skipped" | "nobody" | "waiting";
-/** `capture`: a message its capture rules judge; `home_*`: the home page's next step; `inbox`: Inbox's. */
+/**
+ * What came of asking: judged, nothing to ask about this one, no rule in use for its kind, not this caller's to ask, no model to ask yet,
+ * or a rule edited while it answered, which is asked again.
+ */
+export type JudgmentAsked = "judged" | "skipped" | "nobody" | "refused" | "waiting" | "again";
+/** `capture`: a message one capture rule judges; `home_*`: the home page's next step; `inbox`: Inbox's. */
 type Question = "capture" | "home_item" | "inbox" | "home_entry";
 const ITEM_QUESTIONS: readonly Question[] = ["capture", "home_item"];
 
-interface Waiting { readonly question: Question; readonly subject_id: string; readonly ticket: string | null }
+/** `rule_id` names the capture rule, and is empty for the other questions. */
+interface Waiting { readonly question: Question; readonly subject_id: string; readonly rule_id: string; readonly ticket: string | null }
 interface EntryReference { readonly project_id: string; readonly owner_plugin_uuid: string; readonly entry_id: string }
 
 export interface FeedJudgmentPorts {
@@ -44,9 +49,12 @@ export interface FeedJudgmentReads {
 
 /** Errors that say this question has lapsed (its rule or its subject changed meanwhile); a message already kept does not fail for them. */
 const LAPSED_CODES: readonly string[] = ["actions.binding_changed", "actions.binding_missing", "actions.binding_invalid", "actions.judgment_incompatible", "actions.judgment_deleted",
-  "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable", "actions.subject_incompatible"];
+  "actions.subject_changed", "actions.subject_unavailable", "actions.subject_incompatible"];
 export const hasLapsed = (error: unknown) => error instanceof ActionError && LAPSED_CODES.includes(error.code);
 const codeOf = (error: unknown) => error instanceof ActionError ? error.code : null;
+/** Errors that may only mean this caller may not ask; whoever queued the question, or a later pull, still might. */
+const CALLER_CODES: readonly string[] = ["actions.forbidden", "actions.judgment_incompatible", "actions.binding_invalid"];
+export const callerMayNot = (error: unknown) => error instanceof ActionError && CALLER_CODES.includes(error.code);
 const isCancelled = (error: unknown): boolean => error instanceof ActionError && (error.kind ?? platformErrorKind(error.code)) === "cancelled";
 const orMissing = <T>(read: () => T): T | null => {
   try { return read(); }
@@ -56,13 +64,15 @@ const orMissing = <T>(read: () => T): T | null => {
 export class WaitingJudgments {
   /** Tickets some call is judging now, so two calls never pay for the same one. */
   private readonly taken = new Set<string>();
+  /** Tickets nobody has tried yet. The first call to try one decides whether it is asked at all; one kept after that is not another caller's to drop. */
+  private readonly untried = new Set<string>();
   /** What the step running now has queued; a step is synchronous. */
   private queued: Set<string> | null = null;
 
   constructor(private readonly sql: FeedSql, private readonly ports: FeedJudgmentPorts, private readonly reads: FeedJudgmentReads) {}
 
   queueItem(item: FeedItemRecord): void {
-    if (this.ports.captureJudgment && this.reads.judgedRuleIds(item).length) this.add("capture", item.item_id);
+    if (this.ports.captureJudgment) for (const rule_id of this.reads.judgedRuleIds(item)) this.add("capture", item.item_id, rule_id);
     if (this.ports.homeJudgment) this.add("home_item", item.item_id);
   }
 
@@ -91,8 +101,8 @@ export class WaitingJudgments {
     let result: T;
     try { result = step(); } finally { this.queued = null; }
     return Promise.resolve().then(async () => {
-      const waiting = this.waiting(), asked = also.flatMap(item => ITEM_QUESTIONS.map((question): Waiting =>
-        waiting.find(row => row.question === question && row.subject_id === item.item_id) ?? { question, subject_id: item.item_id, ticket: null }));
+      const waiting = this.waiting(), asked = also.flatMap(({ item_id }) => this.itemQuestions(item_id).map(({ question, rule_id }): Waiting =>
+        waiting.find(row => row.question === question && row.subject_id === item_id && row.rule_id === rule_id) ?? { question, subject_id: item_id, rule_id, ticket: null }));
       const items = [...asked, ...waiting.filter(row => ITEM_QUESTIONS.includes(row.question) && mine.has(row.ticket!) && !asked.includes(row))];
       const judged = new Set(items.map(row => row.subject_id));
       let missing = false;
@@ -106,20 +116,26 @@ export class WaitingJudgments {
     });
   }
 
+  private itemQuestions(itemId: string): Pick<Waiting, "question" | "rule_id">[] {
+    const item = orMissing(() => this.reads.item(itemId));
+    return [...(item ? this.reads.judgedRuleIds(item) : []).map(rule_id => ({ question: "capture" as const, rule_id })), { question: "home_item", rule_id: "" }];
+  }
+
   private isEntryOf(entryId: string, itemIds: ReadonlySet<string>): boolean {
     const entry = orMissing(() => this.reads.entry(entryId));
     return entry?.subject_type === "feed_item" && itemIds.has(entry.subject_id);
   }
 
-  private add(question: Question, subjectId: string): void {
+  private add(question: Question, subjectId: string, ruleId = ""): void {
     const ticket = randomUUID();
-    this.sql.run(`INSERT INTO feed_judgments_waiting (question, subject_id, ticket, queued_at) VALUES (?, ?, ?, ?)
-      ON CONFLICT(question, subject_id) DO UPDATE SET ticket = excluded.ticket, queued_at = excluded.queued_at`, question, subjectId, ticket, new Date().toISOString());
+    this.sql.run(`INSERT INTO feed_judgments_waiting (question, subject_id, rule_id, ticket, queued_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(question, subject_id, rule_id) DO UPDATE SET ticket = excluded.ticket, queued_at = excluded.queued_at`, question, subjectId, ruleId, ticket, new Date().toISOString());
+    this.untried.add(ticket);
     this.queued?.add(ticket);
   }
 
   private waiting(): (Waiting & { ticket: string })[] {
-    return this.sql.all<Waiting & { ticket: string }>("SELECT question, subject_id, ticket FROM feed_judgments_waiting ORDER BY queued_at, rowid");
+    return this.sql.all<Waiting & { ticket: string }>("SELECT question, subject_id, rule_id, ticket FROM feed_judgments_waiting ORDER BY queued_at, rowid");
   }
 
   private async inOrder(steps: readonly (() => Promise<unknown>)[]): Promise<void> {
@@ -131,13 +147,14 @@ export class WaitingJudgments {
   }
 
   /**
-   * One question at a time. One that was answered, has nothing to ask or failed is taken off; one with no model to ask stays, and so does
-   * everything not reached when the call was cancelled. The first failure is thrown once the rest had their turn. Returns whether a
-   * capture rule had no model to ask.
+   * One question at a time. One that was answered, has nothing to ask or failed is taken off; one with no model to ask or whose rule was
+   * edited while it answered stays, and so does everything not reached when the call was cancelled. One kept from an earlier try stays
+   * too when this caller may not ask it. The first failure is thrown once the rest had their turn. Returns whether a capture rule had no
+   * model to ask.
    */
   private async judge(rows: readonly Waiting[], caller: ActionCallContext | undefined, strict = false): Promise<boolean> {
-    let failed: { error: unknown } | undefined, done: string[] = [];
-    const unanswered = new Set<Question>(), nobody = new Set<Question>();
+    let failed: { error: unknown } | undefined, done: string[] = [], missing = false;
+    const settled = new Map<string, JudgmentAsked>(), first = new Set(rows.filter(row => row.ticket === null || this.untried.delete(row.ticket)));
     const settle = async () => {
       const tickets = done;
       done = [];
@@ -146,32 +163,40 @@ export class WaitingJudgments {
       await (this.ports.commitJudged ? this.ports.commitJudged(remove, caller) : this.sql.transaction(remove));
     };
     for (const row of rows) {
-      // With no model for one of a kind there is none for the next.
-      if (unanswered.has(row.question) || row.ticket !== null && this.taken.has(row.ticket)) continue;
+      if (row.ticket !== null && this.taken.has(row.ticket)) continue;
       if (row.ticket !== null) this.taken.add(row.ticket);
       try {
-        let asked: JudgmentAsked = "judged";
-        // Nobody judges one of a kind for this caller, so nobody the next: a pull of many messages looks once.
-        try { asked = nobody.has(row.question) ? "nobody" : await this.ask(row, caller, strict); }
-        catch (error) { if (isCancelled(error)) throw error; failed ??= { error }; }
-        if (asked === "waiting") { unanswered.add(row.question); continue; }
-        if (asked === "nobody") nobody.add(row.question);
+        // No model, no rule in use or no leave to ask holds for the next one of its kind too: a pull of many messages looks once.
+        const kind = `${row.question}:${row.rule_id}`;
+        let asked = settled.get(kind);
+        if (!asked) {
+          try { asked = await this.ask(row, caller, strict); }
+          catch (error) {
+            if (isCancelled(error)) throw error;
+            if (callerMayNot(error) && !first.has(row)) asked = "refused";
+            else { failed ??= { error }; asked = "judged"; }
+          }
+          if (asked === "waiting" || asked === "nobody" || asked === "refused") settled.set(kind, asked);
+        }
+        if (asked === "waiting") { missing ||= row.question === "capture"; continue; }
+        if (asked === "again" || asked === "refused" && !first.has(row)) continue;
         if (row.ticket !== null) done.push(row.ticket);
         if (asked === "judged") await settle();
       } finally { if (row.ticket !== null) this.taken.delete(row.ticket); }
     }
     await settle();
     if (failed) throw failed.error;
-    return unanswered.has("capture");
+    return missing;
   }
 
-  private async ask({ question, subject_id }: Waiting, caller: ActionCallContext | undefined, strict: boolean): Promise<JudgmentAsked> {
+  private async ask({ question, subject_id, rule_id }: Waiting, caller: ActionCallContext | undefined, strict: boolean): Promise<JudgmentAsked> {
     try {
       if (question === "capture" || question === "home_item") {
         const item = orMissing(() => this.reads.item(subject_id));
         if (!item) return "skipped";
         if (question === "home_item") return await this.ports.homeJudgment?.({ kind: "feed_item", id: item.item_id, project_id: item.project_id }, caller) ?? "judged";
-        return await this.capture(item, caller, strict);
+        if (!this.ports.captureJudgment || !this.reads.judgedRuleIds(item).includes(rule_id)) return "skipped";
+        return await this.ports.captureJudgment({ project_id: item.project_id, item_id: item.item_id, rule_id }, caller) ?? "judged";
       }
       const entry = orMissing(() => this.reads.entry(subject_id));
       if (!entry || entry.status !== "open" && entry.status !== "in_progress") return "skipped";
@@ -179,23 +204,12 @@ export class WaitingJudgments {
         : await this.ports.homeJudgment?.({ kind: "inbox_entry", id: attentionEntryKey(entry), project_id: entry.project_id }, caller)) ?? "judged";
     } catch (error) {
       if (codeOf(error) === "actions.model_required") return "waiting";
+      // The person who asked for these messages is told; a pull goes on.
+      if (strict && question === "capture") throw error;
+      if (codeOf(error) === "actions.provider_changed") return "again";
+      if (codeOf(error) !== "actions.forbidden" && callerMayNot(error)) return "refused";
+      if (hasLapsed(error)) return "skipped";
       throw error;
     }
-  }
-
-  private async capture(item: FeedItemRecord, caller: ActionCallContext | undefined, strict: boolean): Promise<JudgmentAsked> {
-    let asked: JudgmentAsked = "skipped", failed: { error: unknown } | undefined;
-    for (const rule_id of this.ports.captureJudgment ? this.reads.judgedRuleIds(item) : []) {
-      try {
-        const one = await this.ports.captureJudgment!({ project_id: item.project_id, item_id: item.item_id, rule_id }, caller) ?? "judged";
-        if (one === "waiting") return "waiting";
-        if (one === "judged") asked = "judged";
-      } catch (error) {
-        if (isCancelled(error) || codeOf(error) === "actions.model_required") throw error;
-        if (strict || !hasLapsed(error)) failed ??= { error };
-      }
-    }
-    if (failed) throw failed.error;
-    return asked;
   }
 }

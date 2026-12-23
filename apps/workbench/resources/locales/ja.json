@@ -5852,6 +5852,8 @@
     "common.judgment-mismatch.choice_unavailable": "「{choice}」は現在使えません",
     "common.judgment-mismatch.choice_subjects": "「{choice}」はこのルールが扱う内容には使えません",
     "workbench.judgment-rules.error.use-missing": "選んだ用途が見つからないか、アクセスできません。保存していないので、選び直してください。",
+    "workbench.judgment-rules.error.place-changed": "この場所では今、別のルールを使っているため、変更していません。更新して確認してください。",
+    "workbench.judgment-rules.error.stand-in-no-longer-fits": "このルールは同じ名前の付属ルールの代わりに使われていて、この変更をすると代わりに使えなくなるため、保存していません。先に付属のルールへ戻してください。",
     "workbench.judgment-rules.error.use-in-use": "このルールはほかで使用中のため、別の用途には変更できません。",
     "workbench.connection-lines.search-now": "Web 検索は{source}を使います",
     "workbench.connectors-settings.starting-checking-local-program-closing-page-does-not": "このコンピューターのプログラムを起動して検証しています。ページを閉じてもキャンセルされません。あとで開き直すと結果を確認できます。",

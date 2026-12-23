@@ -15,6 +15,8 @@ export interface PluginJudgmentInput {
   readonly outcome: JudgmentRecord["outcome"];
   readonly suggested_behavior_ids: readonly string[];
   readonly error_code: string | null;
+  /** The wording that answered, as `judge` returned it; the rule may have been edited since. */
+  readonly config_hash?: string;
 }
 
 /** A rule the running action's caller can see, and whether it can be used for the use it was asked about. */
@@ -53,7 +55,7 @@ export interface PluginJudgmentsClient {
    * Asks the rule about this content and waits for the answer. Only from a concurrent action; not from a query. With no model to ask it
    * throws `actions.model_required`. What the slot was may have changed meanwhile: read it again before using the answer (`sameSlotRule`).
    */
-  judge(input: { readonly use_id: string; readonly rule: ActionReference; readonly content: string }): Promise<JudgmentUseResult>;
+  judge(input: { readonly use_id: string; readonly rule: ActionReference; readonly content: string }): Promise<JudgmentUseResult & { readonly config_hash?: string }>;
   /** The newest judgment this installation recorded for each subject of one of its uses, in this project. Reads need `judgments:read`. */
   latest(useId: string): readonly JudgmentRecord[];
   /**

@@ -5902,6 +5902,8 @@
     "common.judgment-mismatch.choice_unavailable": "「{choice}」现在用不了",
     "common.judgment-mismatch.choice_subjects": "「{choice}」不适用于这个规则处理的内容",
     "workbench.judgment-rules.error.use-missing": "所选用途不存在或无法访问，这次没有保存。请重新选择。",
+    "workbench.judgment-rules.error.place-changed": "这个位置现在用的是另一条规则，这次没有改动。请刷新后再看。",
+    "workbench.judgment-rules.error.stand-in-no-longer-fits": "这条规则正在代替自带的同名规则，这样改就代替不了了，这次没有保存。请先换回自带的再改。",
     "workbench.judgment-rules.error.use-in-use": "这条规则正用于别处，不能改作其他用途。",
     "workbench.connection-lines.search-now": "网页搜索改用{source}了",
     "workbench.connectors-settings.starting-checking-local-program-closing-page-does-not": "正在启动并验证本机程序。关闭页面不会取消；可以稍后重新打开查看结果。",

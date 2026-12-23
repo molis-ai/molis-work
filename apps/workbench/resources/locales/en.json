@@ -6278,6 +6278,8 @@
     "common.judgment-mismatch.choice_unavailable": "“{choice}” isn’t available right now",
     "common.judgment-mismatch.choice_subjects": "“{choice}” doesn’t apply to what this rule handles",
     "workbench.judgment-rules.error.use-missing": "The selected use is missing or inaccessible. Nothing was saved. Choose another one.",
+    "workbench.judgment-rules.error.place-changed": "This place uses another rule now, so nothing was changed. Refresh and look again.",
+    "workbench.judgment-rules.error.stand-in-no-longer-fits": "This rule is used in place of a built-in one with the same name, and with this change it no longer could be. It was not saved. Switch back to the built-in rule first.",
     "workbench.judgment-rules.error.use-in-use": "This rule is already in use and can’t be reassigned.",
     "workbench.connection-lines.search-now": "Web search now uses {source}",
     "workbench.connectors-settings.starting-checking-local-program-closing-page-does-not": "Starting and verifying the program on this computer. Closing the page won’t cancel it; reopen it later to see the result.",

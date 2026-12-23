@@ -6,7 +6,7 @@ import test from "node:test";
 import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { createFeedSourceHandlers, feedSourceActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import { createFeedSourceHandlers, feedSourceActions, feedManifest, type JudgmentAsked } from "@molis-ai/molis-work-plugin-feed";
 import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication, createLocalFeedSourceService, createLocalFeedConnectorSync } from "./fixtures/feed-library.js";
@@ -156,6 +156,49 @@ test("what a cancelled call judging its own work leaves is not judged by it, and
     await feed.flushPendingJudgments(context("other"));
     assert.deepEqual(calls.splice(0), [`capture ${r} other`, `home ${r} other`, `inbox ${kept.entry_id} other`, `home ${attentionEntryKey(kept)} other`]);
   });
+});
+
+test("124-3a what waits is dropped only by the call that brought it or because nothing is left to ask: a caller who may not ask leaves it, each capture rule waits by itself, and a rule edited meanwhile is asked again", async () => {
+  const home = mkdtempSync(join(tmpdir(), "feed-judgment-waits-")), path = join(home, "project.sqlite");
+  seedDemoBoard(path); const store = new LocalProjectDatabase(path);
+  let answer: Record<string, JudgmentAsked | "forbidden" | "edited"> = {};
+  const asked: string[] = [];
+  const say = (question: string) => async (_subject: unknown, who?: { actor_id: string }): Promise<JudgmentAsked> => {
+    const result = who?.actor_id === "client" ? question === "home" ? "refused" : "forbidden" : answer[question] ?? "judged";
+    if (result === "judged") asked.push(question);
+    if (result === "forbidden") throw new ActionError("actions.forbidden", "not this caller's", { text_key: "" });
+    if (result === "edited") throw new ActionError("actions.provider_changed", "rule edited", { text_key: "" });
+    return result;
+  };
+  const rules = new Map<string, string>();
+  const context = (actor_id: string) => ({ actor_id, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] });
+  try {
+    const feed = createLocalFeedApplication(store.db, { captureJudgment: (event, who) => say(rules.get(event.rule_id)!)(event, who), homeJudgment: say("home"), inboxJudgment: say("inbox") });
+    const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "waits" })).source;
+    for (const name of ["one", "two"]) rules.set(feed.outRules.create(DEMO_PROJECT_ID, { name, match: { source_id: source.source_id }, admission: "suggest", judgment: { capability_id: `fixture.${name}`, provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" } }).rule_id, name);
+    const ingest = (id: string) => feed.ingestItem({ source, externalId: id, title: id, summary: id, occurredAt: new Date().toISOString(), attention: false });
+    const flush = async (who = "owner") => { asked.length = 0; await feed.flushPendingJudgments(context(who)); return [...asked].sort(); };
+    // Only the first rule can be asked; what it answered is not asked again while the second waits for a model.
+    answer = { two: "waiting", home: "waiting" };
+    ingest("a");
+    assert.deepEqual(await flush(), ["one"]);
+    ingest("b");
+    assert.deepEqual(await flush(), ["one"], "a later message's first rule is not held up by the second's missing model");
+    // A client that may pull but not judge neither fails on nor empties what the person's pulls left.
+    assert.deepEqual(await flush("client"), []);
+    answer = { two: "edited" };
+    assert.deepEqual(await flush(), ["home", "home"], "an answer given to a rule edited meanwhile is nobody's, and the question stays");
+    answer = {};
+    assert.deepEqual(await flush(), ["two", "two"]);
+    assert.deepEqual(await flush(), []);
+    // With no rule in use there is nothing to wait for.
+    answer = { home: "waiting" }; ingest("c"); await flush();
+    answer = { home: "nobody" }; await flush();
+    answer = {}; assert.deepEqual(await flush(), []);
+    // What this client brings in itself is not kept for others: nobody may ever judge it.
+    ingest("d"); await assert.rejects(flush("client"), { code: "actions.forbidden" });
+    assert.deepEqual(await flush(), []);
+  } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
 /** The one material a pull the provider completes brings in; the judgments then run on it after the commit. */

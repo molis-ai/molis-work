@@ -237,6 +237,8 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
   try {
     const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "configured", integration_id: "research-library", values: { repository: "fixture/receive", research_source: "queue" } })).source;
     const create = (id: string) => feed.ingestItem({ source, externalId: id, title: id, summary: "材料", occurredAt: new Date().toISOString(), attention: false }).item;
+    // Only a message a capture rule judges is asked about; each rule is a question of its own.
+    for (const contains of ["background", "工作流交来的内容"]) feed.outRules.create(DEMO_PROJECT_ID, { name: `判断 ${contains}`, match: { contains }, admission: "suggest", judgment: { capability_id: "fixture.judge", provider_id: "fixture" } });
     // Another producer (a source sync) has queued a feed item and an Inbox entry; it flushes them itself, under its own authority.
     const background = create("background");
     const admitted = create("background-entry");

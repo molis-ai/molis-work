@@ -203,7 +203,10 @@ function invokeRule(ports: Pick<FunctionsActionPorts, "run" | "validateRecommend
     ...(configHash !== undefined ? { config_hash: configHash } : {}),
     project_id: caller.project_id ?? undefined, signal: caller.signal, record_history: !caller.judgment_use,
     before_evaluate: record => ports.validateRecommendations?.(record, caller),
-    before_result: async record => { await ports.validateRecommendations?.(record, caller); await caller.beforeEffect(); },
+    before_result: async record => {
+      if (caller.judgment_use) service.assertAsAsked(record, caller.project_id ?? undefined);
+      await ports.validateRecommendations?.(record, caller); await caller.beforeEffect();
+    },
   }));
 }
 

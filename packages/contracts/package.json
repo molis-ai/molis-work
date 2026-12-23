@@ -186,10 +186,6 @@
       "types": "./dist/platform/plugin-judgments.d.ts",
       "import": "./dist/platform/plugin-judgments.js"
     },
-    "./platform/plugin-scenes": {
-      "types": "./dist/platform/plugin-scenes.d.ts",
-      "import": "./dist/platform/plugin-scenes.js"
-    },
     "./platform/plugin-trust": {
       "types": "./dist/platform/plugin-trust.d.ts",
       "import": "./dist/platform/plugin-trust.js"

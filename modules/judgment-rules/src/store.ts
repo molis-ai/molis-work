@@ -187,6 +187,7 @@ export function updateRule(db: DatabaseSync, id: string, patch: JudgmentRuleDraf
     if (next === current) return current;
     check?.(current, next);
     updateRuleRow(db, next);
+    if (next.function_key !== current.function_key) db.prepare("UPDATE judgment_rule_replacements SET own_key = ? WHERE own_key = ?").run(next.function_key, current.function_key);
     return requireRule(db, id);
   });
 }
@@ -350,14 +351,16 @@ export function forgetInstallJudgmentsIn(homeDirectory: string, installId: strin
 export interface RuleReplacement { readonly function_key: string; readonly own_id: string; readonly in_use: boolean }
 
 export function listReplacements(db: DatabaseSync): RuleReplacement[] {
-  return (db.prepare("SELECT function_key, own_id, in_use FROM judgment_rule_replacements").all() as Array<{ function_key: string; own_id: string; in_use: number }>)
+  // Kept by the own rule's key, as slots keep theirs: a rule deleted and saved again under it stands in again.
+  return (db.prepare(`SELECT replacement.function_key, own.id AS own_id, replacement.in_use FROM judgment_rule_replacements replacement
+    JOIN judgment_rules own ON own.function_key = replacement.own_key`).all() as Array<{ function_key: string; own_id: string; in_use: number }>)
     .map(row => ({ function_key: row.function_key, own_id: row.own_id, in_use: row.in_use === 1 }));
 }
 
 export function setReplacement(db: DatabaseSync, { function_key, own_id, in_use }: RuleReplacement): void {
-  db.prepare(`INSERT INTO judgment_rule_replacements (function_key, own_id, in_use, updated_at) VALUES (?, ?, ?, ?)
-    ON CONFLICT(function_key) DO UPDATE SET own_id = excluded.own_id, in_use = excluded.in_use, updated_at = excluded.updated_at`)
-    .run(function_key, own_id, in_use ? 1 : 0, new Date().toISOString());
+  db.prepare(`INSERT INTO judgment_rule_replacements (function_key, own_key, in_use, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(function_key) DO UPDATE SET own_key = excluded.own_key, in_use = excluded.in_use, updated_at = excluded.updated_at`)
+    .run(function_key, requireRule(db, own_id).function_key, in_use ? 1 : 0, new Date().toISOString());
 }
 
 /** The answers a rule gives, by what they stand for where the rule is used: its option keys are its own, their targets are shared. */

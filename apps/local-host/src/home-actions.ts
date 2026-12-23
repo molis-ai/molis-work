@@ -6,7 +6,7 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, ActionError, assertWork
 import { judgmentRecommendationKeys, subjectOfferChoices, subjectOfferMismatch, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
-import { canonicalJsonText, compareCodeUnits, createActionDefinition, resolveActionSubject, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { callerDirectory, confirmSubjectOffer, draftReferenceActions, prepareSubjectOffers, type DraftReferences, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
@@ -400,8 +400,8 @@ async function judgeHomeSubject(dock: HomeDockRuntime, caller: ActionExecutionCo
   try { result = await dock.judgments.judge(caller, declaredDock, slot.rule, content); }
   catch (error) {
     caller.signal?.throwIfAborted();
-    // With no model to ask there was no judgment, so nothing is recorded as one.
-    if (error instanceof ActionError && error.code === "actions.model_required") throw error;
+    // With no model to ask, or a rule edited or withdrawn meanwhile, there was no judgment, so nothing is recorded as one.
+    if (judgmentNotAnswered(error)) throw error;
     result = { status: "needs_review", suggested_behavior_ids: [], error_code: error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "actions.judgment_failed" };
   }
   return recordHomeDockJudgment(dock, caller, state, slot, result);

@@ -85,17 +85,16 @@ const FUNCTIONS_STATUS: Readonly<Record<string, number>> = {
   invalid: 400, key_conflict: 400, declared_fixed: 400, would_become_incomplete: 400,
   edit_not_allowed: 403,
   not_found: 404, sample_not_found: 404,
-  conflict: 409, version_conflict: 409, provider_not_configured: 409,
+  conflict: 409, version_conflict: 409,
   // FI-2 (#1283): a plugin declaring a default rule whose key another plugin holds; it came after the mapper, as a conflict.
   rule_key_taken: 409,
-  provider_unauthorized: 502, provider_failed: 502,
-  provider_timeout: 504,
+  provider_failed: 502,
 };
 
 /** The shared dictionary key the Host reads for each status a Functions code answers. */
 const FUNCTIONS_STATUS_WORDS: Readonly<Record<number, string>> = {
   400: "common.error.invalid", 403: "common.error.forbidden", 404: "common.error.not-found", 409: "common.error.conflict",
-  502: "common.error.upstream", 504: "common.error.timeout",
+  502: "common.error.upstream",
 };
 
 async function failingFunctionsEdge(t: TestContext) {
@@ -111,7 +110,7 @@ async function failingFunctionsEdge(t: TestContext) {
   };
 }
 
-test("Functions declares its codes, and every one answers the status the deleted mapper gave it (provider_unauthorized is 502, not 401)", async t => {
+test("Functions declares its codes, and every one answers the status the deleted mapper gave it", async t => {
   const functionsErrors = declared(functionsModule, "functionsErrors");
   assert.deepEqual(Object.keys(functionsErrors).sort(), Object.keys(FUNCTIONS_STATUS).sort(), "functionsErrors declares exactly the codes Functions raises");
   const edge = await failingFunctionsEdge(t);
@@ -140,15 +139,12 @@ test("a platform code answers the status of its table row at the Functions edge,
   assert.deepEqual([driver.status, driver.body.code], [500, "actions.execution_failed"], "a system code is not ours");
 });
 
-test("the Functions edge reads its body inside the answer: too large is 413, not JSON is 400, and choosing no connection is a coded caller's mistake", async t => {
+test("the Functions edge reads its body inside the answer: too large is 413 and not JSON is 400", async t => {
   const edge = await failingFunctionsEdge(t);
   const tooLarge = await edge.post("/api/functions", JSON.stringify({ padding: " ".repeat(1_100_000) }));
   assert.deepEqual([tooLarge.status, tooLarge.body.code], [413, "actions.input_too_large"]);
   const notJson = await edge.post("/api/functions", "{");
   assert.deepEqual([notJson.status, notJson.body.code], [400, "actions.input_invalid"]);
-  const unchosen = await edge.post("/api/functions/settings", JSON.stringify({}));
-  const text_key = "workbench.judgment-rules.error.connection-required";
-  assert.deepEqual([unchosen.status, unchosen.body], [400, { error: pageText("zh")(text_key), code: "functions.invalid", text_key }]);
 });
 
 // ---- 2. The project catalog ------------------------------------------------------------------------------------------

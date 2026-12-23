@@ -8,7 +8,7 @@ import type { FeedHydrate } from "./helpers.js";
 import { feedOutRuleMatches } from "./out-rules.js";
 import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import type { FeedRuleJudgmentSelection } from "./rule-actions.js";
-import { hasLapsed, type JudgmentAsked } from "./waiting-judgments.js";
+import { callerMayNot, hasLapsed, type JudgmentAsked } from "./waiting-judgments.js";
 
 /** Where Feed asks a judgment: a message a capture rule matched. Each capture rule is a slot of its own. */
 export const feedCaptureUse: JudgmentUse = {
@@ -170,12 +170,15 @@ function throughDirectory<Subject extends { project_id: string }>(options: FeedD
     const state = async (): Promise<"ready" | JudgmentAsked> => {
       const views = (await directory.discover()).filter(view => view.capability_id === target.capability_id);
       if (views.some(view => view.availability.available)) return "ready";
-      return views.some(view => !view.availability.available && view.availability.code === "actions.model_required") ? "waiting" : "nobody";
+      const codes = views.map(view => view.availability.available ? null : view.availability.code);
+      // Seen and with no rule in use there is nothing to ask; not seen says only that this caller may not.
+      return codes.includes("actions.model_required") ? "waiting" : codes.includes("actions.binding_required") ? "nobody" : "refused";
     };
     const before = await state();
     if (before !== "ready") return before;
     try { await directory.invoke(target, payloadOf(subject)); return "judged"; }
     catch (error) {
+      if (callerMayNot(error)) return "refused";
       if (hasLapsed(error)) return "skipped";
       const after = await state();
       if (after !== "ready") return after;

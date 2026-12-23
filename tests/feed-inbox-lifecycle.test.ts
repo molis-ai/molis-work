@@ -355,6 +355,7 @@ test("RAC-1214 a scheduled pull that fails judging after it committed spends its
     const feedOptions = { captureJudgment: async () => { throw new ActionError("actions.execution_failed", "判断失败", { text_key: "" }); } };
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now, feedOptions);
     const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
+    service.feed.outRules.create(DEMO_PROJECT_ID, { name: "Judged", match: { source_id: source.source_id }, admission: "suggest", judgment: { capability_id: "fixture.judge", provider_id: "fixture" } });
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
     const pull = () => pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (candidate, key, authority) =>
       await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now, feedOptions)

@@ -278,7 +278,7 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ name: "坏判断", contains: "launch", judgment: published("not_a_published_function") }),
   });
-  assert.equal(unpublished.status, 400);
+  assert.equal(unpublished.status, 404, "a rule no longer in the library is said as deleted");
   const emptyAfterUnpublished = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`);
   assert.equal(((await emptyAfterUnpublished.json()) as { rules: unknown[] }).rules.length, 0);
 

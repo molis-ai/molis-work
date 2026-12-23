@@ -33,7 +33,7 @@ const FUNCTIONS_SCHEMA = `
   );
   CREATE TABLE IF NOT EXISTS judgment_rule_replacements (
     function_key TEXT PRIMARY KEY,
-    own_id TEXT NOT NULL,
+    own_key TEXT NOT NULL,
     in_use INTEGER NOT NULL,
     updated_at TEXT NOT NULL
   );

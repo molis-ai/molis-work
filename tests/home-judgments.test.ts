@@ -310,7 +310,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     judgmentEffect = undefined; result = await evaluate();
     assert.deepEqual((await recommendations()).judgments.map(record => record.judgment_id), [result.judgments[0]!.judgment_id]);
     judgmentEffect = () => repository.save({ ...runtime!.get(installId), grants: [] });
-    const count = history().length; await assert.rejects(evaluate(), { code: "actions.plugin_permission" }); assert.equal(history().length, count, "revoked original reader prevents judgment publication");
+    const count = history().length; await assert.rejects(evaluate(), { code: "actions.binding_invalid" }); assert.equal(history().length, count, "revoked original reader prevents judgment publication");
     assert.deepEqual((await recommendations()).judgments, []);
     judgmentEffect = undefined; repository.save({ ...runtime.get(installId), grants: ["notes:read", "notes:write"] });
     const duplicate = { ...reader, capability_id: "different.notes.reader" };

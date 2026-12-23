@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { DatabaseSync } from "node:sqlite";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import {
@@ -147,6 +148,14 @@ export class FunctionsService {
     });
   }
 
+  /** Whether this rule stands in for a declared one and, saved like this, no longer could. */
+  breaksStandIn(next: JudgmentRuleRecord): boolean {
+    return listReplacements(this.db).some(({ function_key, own_id, in_use }) => {
+      const declared = in_use && own_id === next.id && getRuleByKey(this.db, function_key);
+      return !!declared && !inOwnWords(declared, next);
+    });
+  }
+
   /** Uses the person's own rule wherever the declared one is used, or the declared one again. Nothing that uses it is changed. */
   chooseNamesake(functionKey: string, ownId: string, useOwn: boolean): void {
     const declared = getRuleByKey(this.db, functionKey), own = requireRule(this.db, ownId);
@@ -235,6 +244,13 @@ export class FunctionsService {
       model: result.model, config_hash: current.config_hash, primitive: current.primitive,
       data: invokeData(result), probabilities: result.probabilities, confidence: result.confidence,
     };
+  }
+
+  /** Refuses the answer a rule gave for a use when the rule was edited, swapped or deleted meanwhile (C-09): nobody asked what it says now. */
+  assertAsAsked(asked: JudgmentRuleRecord, projectId?: string): void {
+    const stored = this.getByKey(asked.function_key, projectId);
+    if (!stored) throw new ActionError("actions.judgment_deleted", "Rule deleted while it answered", { text_key: "common.judgment-mismatch.judgment_deleted" });
+    if (this.asAsked(stored).config_hash !== asked.config_hash) throw new ActionError("actions.provider_changed", "Rule changed while it answered", { text_key: "common.error.conflict" });
   }
 
   recordUseJudgment(input: RecordJudgmentInput): JudgmentRecord {

@@ -88,6 +88,9 @@ export class SystemFunctionsActions {
         caller.signal?.throwIfAborted();
       },
       checkSave: async (current, next, caller) => {
+        if (current && isReadyToEvaluate(next) && this.read(service => service.breaksStandIn(next))) {
+          throw new ActionError("actions.judgment_incompatible", "A rule standing in for a declared one must keep fitting its places", { text_key: "workbench.judgment-rules.error.stand-in-no-longer-fits" });
+        }
         const { actions, uses } = context(caller);
         const useOf = (record: JudgmentRuleRecord) => [record.use_id, record.use_owner];
         const bound = current && isReadyToEvaluate(current) && isReadyToEvaluate(next) && !isDeepStrictEqual(

@@ -4,6 +4,7 @@ import type { PluginJudgmentRule } from "@molis-ai/molis-work-contracts/platform
 import { actionSchemaAccepts, judgmentMismatchUnavailable, subjectOfferMismatch, type RegisteredJudgmentUses } from "@molis-ai/molis-work-kernel";
 import { isReadyToEvaluate, ruleFunctionAction, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { resolveActionLibraryWords, type ActionLocaleReaders } from "./action-words.js";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { matchingActions, type HostActionClient } from "./local-host-project-line.js";
 
 /**
@@ -141,7 +142,14 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
     async places(caller: ActionCallContext, registered: readonly RegisteredJudgmentUses[], rule: ActionReference): Promise<JudgmentRulePlace[]> {
       const lists = await matchingActions(actions, caller, definition => judgmentSlotUse(definition, "slots") !== undefined);
       const found = await Promise.all(lists.filter(view => view.availability.available).map(async view => {
-        const { use_id, slots } = await actions.invoke(caller, referenceOf(view), {}) as JudgmentSlots;
+        let listed: Partial<JudgmentSlots> | null;
+        // An owner that cannot list its places leaves the others' standing.
+        try { listed = await actions.invoke(caller, referenceOf(view), {}) as JudgmentSlots | null; } catch (error) {
+          caller.signal?.throwIfAborted();
+          if (actionErrorKind(error) === "cancelled") throw error;
+          return [];
+        }
+        const use_id = listed?.use_id, slots = Array.isArray(listed?.slots) ? listed.slots as JudgmentSlots["slots"] : [];
         const source = registered.find(({ provider }) => provider.provider_id === view.provider.provider_id), use = source?.uses.find(item => item.use_id === use_id);
         if (!source || !use || !slots.length) return [];
         const declared = { use, owner: judgmentUseOwner(source.provider) };
@@ -151,7 +159,7 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
           caller.signal?.throwIfAborted();
           if (error.code !== "actions.model_required") refused = { available: false, code: error.code, reason: error.message, ...(error.text_key ? { text_key: error.text_key } : {}), ...(error.text_args ? { text_args: error.text_args } : {}) } as ActionAvailability;
         }
-        return slots.map((slot): JudgmentRulePlace => ({ use_id, use_title: use.title, provider_id: source.provider.provider_id, provider_title: source.provider.title,
+        return slots.map((slot): JudgmentRulePlace => ({ use_id: use.use_id, use_title: use.title, provider_id: source.provider.provider_id, provider_title: source.provider.title,
           slot_id: slot.slot_id, title: slot.title, ...(slot.href ? { href: slot.href } : {}),
           state: !slot.rule ? "none" : sameReference(slot.rule, rule) ? slot.enabled ? "on" : "off" : slot.enabled ? "other" : "none",
           availability: refused.available ? slot.availability ?? refused : refused }));
@@ -166,6 +174,11 @@ export function createProjectJudgments(ports: JudgmentUsePorts) {
       const listed = list && await actions.invoke(caller, referenceOf(list), {}) as JudgmentSlots | undefined;
       if (!write || !listed?.slots.some(slot => slot.slot_id === change.slot_id)) {
         throw new ActionError("actions.binding_missing", "The place this rule would be used is missing or inaccessible", { text_key: "workbench.judgment-rules.error.binding-missing" });
+      }
+      const current = listed.slots.find(slot => slot.slot_id === change.slot_id)!.rule;
+      // Taking a rule out of use never touches the one that has replaced it meanwhile.
+      if (!change.enabled && !(current && sameReference(current, rule))) {
+        throw new ActionError("actions.binding_changed", "This place uses another rule now", { text_key: "workbench.judgment-rules.error.place-changed" });
       }
       const source = registered.find(({ provider }) => provider.provider_id === change.provider_id), use = source?.uses.find(item => item.use_id === change.use_id);
       if (!source || !use) throw new ActionError("actions.binding_missing", "Nobody declares this judgment use here", { text_key: "workbench.judgment-rules.error.binding-missing" });

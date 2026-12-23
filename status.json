@@ -1,11 +1,11 @@
 {
   "revision": "f22a608bc088f924f859898eb1e1dfa01471e009",
-  "generatedAt": "2026-12-22T22:28:09Z",
+  "generatedAt": "2026-12-23T00:50:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
+    "active": 5,
     "next": 3,
-    "ready": 8,
+    "ready": 7,
     "design": 1,
     "check": 0,
     "paused": 1
@@ -14,6 +14,7 @@
     "active": [
       "117-3",
       "117-10",
+      "119-4",
       "124-3",
       "125-2"
     ],
@@ -27,7 +28,6 @@
       "116-2",
       "118-3",
       "118-4",
-      "119-4",
       "119-5",
       "124-2",
       "132-4"
@@ -6657,8 +6657,8 @@
       "batch": "117",
       "title": "日报与接续工作的技能包",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -6828,15 +6828,19 @@
       "batch": "119",
       "title": "跨窗格拖放与撤销",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3748"
+      ],
+      "openPrs": [
+        "3748"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3748 lane/119-4-drag",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

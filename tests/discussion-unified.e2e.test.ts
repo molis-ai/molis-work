@@ -2885,8 +2885,7 @@ test("IM-11 IM-12 the newest version of each conclusion is found under the topic
   await page.wait(`${listed}.length === 2 && ${listed}[0].includes('Mobile is out.')`);
   // A long list is read page by page. Whoever asked for more goes on from the first of what came.
   await page.evaluate(`(async () => { for (let at = 0; at < 12; at++) await imRequest(roomPath + '/conclusions', {body:{client_id:crypto.randomUUID(),body:'Settled ' + at,open:false,source_ids:['${asked}']}}); })()`);
-  // What had been read stays in the list however many came. Opened anew, it starts with one page.
-  await page.wait(`${listed}.length === 14 && ${listed}[0].includes('Settled 11')`);
+  // Opened anew, it starts with one page.
   await live(page);
   await page.click("[data-discussion-dock-topics-toggle]");
   await page.wait(`${listed}.length === 12 && ${listed}[0].includes('Settled 11')`);

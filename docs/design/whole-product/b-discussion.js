@@ -52,12 +52,25 @@
   }
   /* 正在写的结论。每个话题各留各的，修订某一版的另算一份，收起不丢。 */
   const writing = () => d.page === "stream" && current().writing ? current().notes[current().writing] : null;
+  const asItIs = x => JSON.stringify([x.note, x.sources, !!x.open]);
   function write(key, start) {
     const g = current();
-    g.notes[key] ??= start;
+    if (!g.notes[key]) {
+      // 开始新的一份，上一份的「撤销」就收走，免得盖掉它。
+      $(".toast")?.remove();
+      g.notes[key] = { ...start, first: asItIs(start) };
+    }
     g.writing = key;
+    g.depth = d.trail.length;
     return g.notes[key];
   }
+  /* 离开时只有一条规则：动过字、依据或「还没定」就留着，没动过就不留。 */
+  function setAside(g) {
+    const note = g.notes[g.writing];
+    if (note && (asItIs(note) === note.first || !note.note.trim() && !note.sources.length)) delete g.notes[g.writing];
+    g.writing = null;
+  }
+  const canCite = m => !m.version && !(m.from && text(m.from).version);
   function seed(scene) {
     const solo = scene === "personal";
     d = {
@@ -106,6 +119,7 @@
     if (!scene.startsWith("note")) return;
     // 132-5 只做讨论里的结论。关联事项归 122-2，这几屏不放那个按钮。
     d.alone = true;
+    d.groups.main.unread = 0;
     const first = add("mobile", T("那桌面先走。海报我改成「桌面周五开放」。", "Desktop first, then. I’ll change the poster to “Desktop opens Friday”.", "ではデスクトップを先に。ポスターは「デスクトップは金曜公開」に直します。"), { author: chen, time: "11:06" });
     add("mobile", T("可以。移动端明天下午再测一轮，过了再定时间。", "Agreed. We’ll retest mobile tomorrow afternoon and set a date after that.", "賛成です。モバイルは明日の午後に再テストして、通ったら日程を決めましょう。"), { author: lin, time: "11:09" });
     if (scene === "note") {
@@ -115,7 +129,8 @@
     const v1 = conclude("mobile", verdict, { sources: [start, evidence, first], time: "11:12" });
     if (scene === "note-twin") {
       d.next = "twin";
-      return void write(v1, { previous: v1, sources: [...text(v1).sources], note: T("桌面周五发。移动端周三复测，过了再定。", "Ship desktop on Friday. Retest mobile on Wednesday, then decide.", "デスクトップは金曜公開。モバイルは水曜に再テストして決めます。")() });
+      write(v1, { previous: v1, sources: [...text(v1).sources], note: T("桌面周五发。移动端周三复测，过了再定。", "Ship desktop on Friday. Retest mobile on Wednesday, then decide.", "デスクトップは金曜公開。モバイルは水曜に再テストして決めます。")() }).first = "";
+      return;
     }
     const shared = add("main", text(v1).body, { from: v1, time: "11:13" });
     add("mobile", T("修复版过了，三次都恢复了草稿。", "The fix passed. All three runs kept the draft.", "修正版は合格です。3 回とも下書きが復元されました。"), { author: lin, time: "15:40" });
@@ -254,8 +269,8 @@
     aria-label="${L("作为依据","Use as a source","根拠にする")}：${esc(read(text(id).author))}　${esc(read(text(id).body))}"></label>`;
   function row(id, first) {
     const m = text(id), marked = d.mark === id, mainRoom = d.id === "main", note = writing(), from = m.from && text(m.from);
-    const tools = note ? (m.version || from?.version ? "" : tick(id, note)) :
-      icon("chat",reply,"Reply",id) + (mainRoom ? icon("branch",branch,"Start",id) : m.version ? "" : icon("share",share,"Share",id)) + (m.version || from?.version ? "" : icon("flag",record,"Record",id));
+    const tools = note ? (canCite(m) ? tick(id, note) : "") :
+      icon("chat",reply,"Reply",id) + (mainRoom ? icon("branch",branch,"Start",id) : m.version ? "" : icon("share",share,"Share",id)) + (canCite(m) ? icon("flag",record,"Record",id) : "");
     const version = m.version ? `<p class="b">${kindOf(m)} · ${nth(m.version)}</p>` : "";
     const links = m.sources ? `<details class="im-from" ${isNew(m) ? "open" : ""}><summary class="im-small">${L(`依据 ${m.sources.length} 条`,`${m.sources.length} source${m.sources.length > 1 ? "s" : ""}`,`根拠 ${m.sources.length} 件`)}</summary>${m.sources.map(x => preview(x, "im-one")).join("")}</details>` : "";
     const revise = !note && isNew(m) ? (mine(m) ? control(L("修订","Revise","改訂"),"Revise",id) : "") +
@@ -306,13 +321,13 @@
         ["reload",L("发送成功，刷新失败","Sent, refresh fails","送信済み、再読込失敗")],["twin",L("修订时，另一窗口先存了一版","Another window saves a version first","改訂中に別の画面が先に保存")]].map(([id,t])=>control(t,"Outcome",id,"s",`aria-pressed="${d.next===id}"`)).join("")}</div>`;
     }
     const start = g.rows.length - g.unread;
-    return `${g.source ? `<div class="fx">${preview(g.source)}${writing() ? tick(g.source, writing()) : icon("chat",reply,"Reply",g.source)}</div>`:""}${g.rows.map((id,i) =>
+    return `${g.source ? `<div class="fx">${preview(g.source)}${!writing() ? icon("chat",reply,"Reply",g.source) : canCite(text(g.source)) ? tick(g.source, writing()) : ""}</div>`:""}${g.rows.map((id,i) =>
       `${i===start ? `<div class="im-unread">${unread(g.unread)}</div>` : ""}${row(id,i===start)}`).join("") ||
       (g.source ? "" : `<p>${L("写下第一句话。","Write the first message.","最初のメッセージを書きましょう。")}</p>`)}`;
   }
 
 
-  const canSave = () => writing()?.note.trim() && writing().sources.length && !current().pending;
+  const canSave = () => writing()?.note.trim() && writing().sources.length && !current().pending && !current().offline;
   const canCreate = () => d.heading?.trim() && (d.origin || d.first?.trim());
   const canSend = () => !current().offline && !current().pending && (read(draft().body || "").trim() || draft().extract);
   const sendName = () => L("发给","To","送信先") + " " + scopeName() + " · " + target();
@@ -337,13 +352,15 @@
   }
   function status() {
     const g = current();
-    if (g.pending) return `<div class="im-banner sm" role="status">${g.refresh ? L("已发出，列表未更新。","Sent. List unavailable.","送信済み。表示を更新できません。") :
+    const left = Object.entries(g.notes).filter(([key]) => key !== g.writing).map(([key, x]) => `<div class="im-banner fx"><span class="im-one sp">${x.previous ? L(`没写完的修订：`,`Unfinished revision: `,`書きかけの改訂：`) : L("没写完的结论：","Unfinished decision: ","書きかけの結論：")}${x.note.trim() ? html(x.note) : L(`依据 ${x.sources.length} 条`,`${x.sources.length} source${x.sources.length > 1 ? "s" : ""}`,`根拠 ${x.sources.length} 件`)}</span>${control(L("接着写","Continue","続ける"),"Resume",key)}</div>`).join("");
+    return trouble(g) + (writing() ? "" : left);
+  }
+  function trouble(g) {
+    if (g.pending) return `<div class="im-banner sm" role="status">${g.refresh ? (text(g.pending).version ? L("已保存，列表未更新。","Saved. List unavailable.","保存済み。表示を更新できません。") : L("已发出，列表未更新。","Sent. List unavailable.","送信済み。表示を更新できません。")) :
       L("回执中断，先核对这一条。","Reply lost. Check before resending.","応答なし。送信結果を確認してください。")}
       ${control(g.refresh ? L("重新加载","Reload","再読込"):L("核对发送结果","Check send","送信を確認"),"Check")}
       <p class="im-block">${html(text(g.pending).body || test)}</p></div>`;
-    const kept = writing() ? [] : Object.entries(g.notes).filter(([, x]) => x.note.trim());
-    if (kept.length) return kept.map(([key, x]) => `<div class="im-banner fx"><span class="im-one sp">${x.previous ? L(`没写完的修订：`,`Unfinished revision: `,`書きかけの改訂：`) : L("没写完的结论：","Unfinished decision: ","書きかけの結論：")}${html(x.note)}</span>${control(L("接着写","Continue","続ける"),"Resume",key)}</div>`).join("");
-    return g.offline ? `<div class="im-banner sm" role="status">${writing() ? L("断线了，还没保存。","Offline. Not saved yet.","オフライン。まだ保存されていません。") : L("断线了，草稿未发出。","Offline. Draft not sent.","オフライン。下書きは未送信です。")}${control(L("恢复连接","Reconnect","再接続"),"Online")}</div>` : "";
+    return g.offline ? `<div class="im-banner sm" role="status">${writing() ? L("断线了，还没保存。","Offline. Not saved yet.","オフライン。まだ保存されていません。") : draft().body?.trim?.() || draft().extract || draft().quote ? L("断线了，草稿未发出。","Offline. Draft not sent.","オフライン。下書きは未送信です。") : L("断线了。","Offline.","オフラインです。")}${control(L("恢复连接","Reconnect","再接続"),"Online")}</div>` : "";
   }
   function panel() {
     const stream = d.page==="stream", isBack = d.trail.length || writing() || (!stream && d.page!=="name");
@@ -404,8 +421,9 @@
   function refresh(focus) {
     draw();
     restore();
-    const el = $(focus || ".im-scroll");
-    if (el?.checkVisibility()) el.focus({preventScroll:true});
+    // 要去的地方已经不在，就回到正在写的那一格，不让键盘落空。
+    const el = [...(focus ? [focus,"[data-im-field=note]","#imWrite"] : []),".im-scroll"].map(x=>$(x)).find(x=>x?.checkVisibility());
+    el?.focus({preventScroll:true});
   }
   function screen(page, focus) {
     remember();
@@ -415,7 +433,7 @@
   }
   function navigate(id) {
     remember();
-    current().writing = null;
+    setAside(current());
     d.id = id;
     d.page = "stream";
     d.trail = [];
@@ -439,12 +457,12 @@
     Bottom:()=>show(true), Side:()=>show(false), Close:close,
     Back:()=>{
       if (d.page==="name") return close();
+      if (writing() && d.trail.length <= current().depth) return actions.Leave();
       const previous = d.trail.pop();
       if (previous) {
         Object.assign(d,previous);
         refresh(previous.focus);
-      } else if (writing()) actions.Leave();
-      else if (d.page==="stream") close();
+      } else if (d.page==="stream") close();
       else screen("stream","[data-a=imTopics]");
     },
     Paper:v=>{d.paper=v;refresh(".im-paper button");},
@@ -505,6 +523,8 @@
       draft().extract=d.selection || report;
       d.selection="";
       d.page="stream";
+      // 引用进的是消息草稿，正在写的结论先收起，让人看得见。
+      if (writing()) setAside(current());
       show(d.bottom);
     },
     Options:()=>screen("options","[data-a=imOutcome][aria-pressed=true]"),
@@ -534,40 +554,40 @@
       toast(saved ? L("已核对，结论已保存。","Checked. Decision saved.","結論は保存済みと確認しました。") : L("已核对，消息已发出。","Checked. Message sent.","送信済みと確認しました。"));
     },
     Record:id=>{
-      remember();
-      const note=write("new",{sources:[],note:""});
-      if(!note.sources.includes(id)) note.sources.push(id);
       d.mark="";
+      remember();
+      const note=write("new",{sources:[id],note:""});
+      if(!note.sources.includes(id)) note.sources.push(id);
       refresh("[data-im-field=note]");
       $(`[data-im-id="${id}"]`)?.scrollIntoView({block:"nearest"});
     },
     Revise:id=>{
+      d.mark="";
       remember();
       write(id,{previous:id,sources:[...text(id).sources],note:read(text(id).body),open:text(id).open});
-      d.mark="";
       refresh("[data-im-field=note]");
       $(`[data-im-id="${id}"]`)?.scrollIntoView({block:"nearest"});
     },
-    Resume:key=>{remember();current().writing=key;refresh("[data-im-field=note]");},
+    Resume:key=>{d.mark="";remember();write(key);refresh("[data-im-field=note]");},
     Leave:()=>{
-      const g=current(), key=g.writing;
+      d.mark="";
       remember();
-      if(!g.notes[key].note.trim()) delete g.notes[key];
-      g.writing=null;
+      setAside(current());
       refresh("#imWrite");
     },
     Discard:()=>{
       const g=current(), key=g.writing, note=g.notes[key], from=d;
+      d.mark="";
       remember();
       delete g.notes[key];g.writing=null;
       refresh("#imWrite");
-      if(note.note.trim()) toast(L("没有保存","Discarded","破棄しました"),()=>{
+      if(asItIs(note)!==note.first) toast(L("已放弃","Discarded","破棄しました"),()=>{
         if(!active() || d!==from) return;
         g.notes[key]=note;if(current()===g && d.page==="stream") g.writing=key;
         refresh("[data-im-field=note]");
       });
     },
-    Untick:id=>{const note=writing();remember();note.sources=note.sources.filter(x=>x!==id);refresh("[data-im-field=note]");},
+    Untick:id=>{const note=writing();d.mark="";remember();note.sources=note.sources.filter(x=>x!==id);refresh("[data-im-field=note]");},
     Save:()=>{
       if (!canSave()) return;
       const g=current(), note=writing(), how=d.next;
@@ -617,9 +637,9 @@
     }
     const note=writing(), ticked=el.dataset.imTick;
     if (note && ticked) {
+      d.mark="";
       remember();
       note.sources=el.checked ? [...note.sources,ticked] : note.sources.filter(x=>x!==ticked);
-      d.mark="";
       return refresh(`[data-im-tick="${ticked}"]`);
     }
     if (note && el.matches("[data-im-open]")) note.open=el.checked;

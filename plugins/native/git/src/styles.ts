@@ -92,8 +92,8 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-flat { padding: 0 0 8px; }
 .pr-hint { margin: 0 0 8px; font-size: 12px; line-height: 18px; color: var(--muted); }
 .pr-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 0 0 -12px; }
-:is(.pr-acts, .pr-deploy) > .mw-btn { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
-:is(.pr-acts, .pr-deploy) > .mw-btn:hover { background: var(--nav-hover); color: var(--ink); }
+:is(.pr-acts, .pr-deploy) > .mw-btn:not(.mw-btn--primary) { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+:is(.pr-acts, .pr-deploy) > .mw-btn:not(.mw-btn--primary):hover { background: var(--nav-hover); color: var(--ink); }
 /* Someone else's Markdown, at the size of the page it is quoted in. */
 .pr-rich { font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .pr-rich > :first-child { margin-top: 0; }

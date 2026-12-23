@@ -361,9 +361,13 @@ export function installPulls(page: GitPage): void {
   lifetime.listen(section, "input", event => { const state = held.get(page), field = event.target; if (state && current(page, state) && field instanceof HTMLTextAreaElement) written(writes(page, state), field); });
   lifetime.listen(section, "change", event => { const state = held.get(page), select = (event.target as Element).closest<HTMLSelectElement>("[data-pull-method]"); if (state && select) { state.method = select.value; draw(page); } });
   // The timer that reads running checks again does not run while the page is hidden; what may have finished meanwhile is read on return.
+  // Read once the page has taken up the signal of this visit (`viewSignal`): the last one's has ended, and with it anything asked under it.
   lifetime.whenVisible(() => {
     const state = held.get(page);
-    if (state && current(page, state) && state.open !== null) { if (state.detail?.checks?.running) void readDetail(page, state, state.open); else void readFixes(fixes(page, state)); }
+    queueMicrotask(() => {
+      if (!state || !current(page, state) || state.open === null || !lifetime.visible) return;
+      if (state.detail?.checks?.running) void readDetail(page, state, state.open); else void readFixes(fixes(page, state));
+    });
     return () => { if (state) { clearTimeout(state.timer); clearTimeout(state.fixTimer); } };
   });
 }

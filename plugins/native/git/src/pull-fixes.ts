@@ -14,6 +14,8 @@ import { folder, headCommit, optionalGit, statusWithoutHelpers, type GitPlatform
 type Asked = Pick<PullFix, "kind" | "target">;
 interface Row extends Asked { readonly id: string; readonly request_id: string; readonly head_sha: string; readonly executor: string; /** Files that held changes when it began. */ readonly before: readonly string[] }
 
+/** How long who does it, and in which folder, is taken as read. */
+const TAKER_MS = 30_000;
 const REFUSED: Readonly<Record<FixBlock, string>> = { rules: "git.fix.block.rules", fork: "git.fix.block.fork", taker: "git.fix.block.taker", folder: "git.fix.block.folder", branch: "git.fix.block.branch", merging: "git.fix.block.merging", behind: "git.fix.block.behind" };
 
 // --- What the one who fixes it is given to read. The words of others go without what a reader of the page would not see. ---
@@ -21,7 +23,8 @@ const REFUSED: Readonly<Record<FixBlock, string>> = { rules: "git.fix.block.rule
 const shown = (body: string | null): string => body === null ? "" : visibleText(body).text.trim();
 const said = ({ author, body }: Pick<PullMessage, "author" | "body">): string => `${author ?? "unknown"}: ${shown(body)}`;
 function aboutCheck(check: PullCheck): string {
-  const places = check.places.map(({ path, line, level, title, message }) => `- ${path ? `${path}${line ? `:${line}` : ""} ` : ""}[${level}] ${[title, message].filter(Boolean).map(shown).join("\n  ")}`);
+  // A warning beside a failure is not why it failed, as on the page.
+  const failures = check.places.filter(place => place.level === "failure"), places = (failures.length ? failures : check.places).map(({ path, line, level, title, message }) => `- ${path ? `${path}${line ? `:${line}` : ""} ` : ""}[${level}] ${[title, message].filter(Boolean).map(shown).join("\n  ")}`);
   return [`Check: ${check.name} (failed)`, ...check.failed_steps.map(step => `Failed step: ${step}`), check.title ? `Result: ${shown(check.title)}` : "", ...(places.length ? ["Places:", ...places] : []), ...[check.summary, check.text].map(shown)].filter(Boolean).join("\n");
 }
 const aboutThread = ({ path, line, side, hunk, comments }: PullThread): string => [`Review thread on ${path}${line ? `:${line}` : ""} (${side === "before" ? "old" : "new"} side)`, hunk, ...comments.map(said)].filter(Boolean).join("\n\n");
@@ -46,6 +49,14 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     const { takers } = await directory().invoke<{ takers: ExecutorTaker[] }>(executorHandedActions.takers, {});
     return takers.find(one => one.problem === null) ?? takers[0] ?? null;
   };
+  /** For the page, which asks again every few seconds while something is being fixed; starting asks anew. One that has a problem is asked again each time. */
+  let known: { readonly taker: ExecutorTaker; readonly at: number } | null = null;
+  const knownTaker = async (): Promise<ExecutorTaker | null> => {
+    if (known && Date.now() - known.at < TAKER_MS) return known.taker;
+    const taker = await takerOf();
+    known = taker?.problem === null ? { taker, at: Date.now() } : null;
+    return taker;
+  };
   /** Where the folder stands, and the files in it that hold changes. */
   const localOf = async (workspaceId: string): Promise<{ readonly local: PullFixes["local"]; readonly changed: readonly string[] }> => {
     const client = vcs(), where = folder(workspaceId);
@@ -68,7 +79,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     if (kind === "check") {
       const row = pull.check_rows.find(check => check.name === target && check.state === "failed");
       if (!row) throw gone();
-      const check: PullCheck = row.kind === "run" ? await pulls.check(row.id) : { id: row.id, name: row.name, state: row.state, title: row.note, summary: null, text: null, url: row.url, failed_steps: [], places: [], places_total: 0 };
+      const check: PullCheck = row.kind === "run" ? { ...await pulls.check(row.id), name: row.name } : { id: row.id, name: row.name, state: row.state, title: row.note, summary: null, text: null, url: row.url, failed_steps: [], places: [], places_total: 0 };
       return given(gitSays("git.fix.title-check", { name: row.name }), gitSays("git.fix.task-check", { number, name: row.name }), aboutCheck(check));
     }
     const { threads, comments } = await pulls.talk(workspaceId, number);
@@ -86,7 +97,7 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
   return {
     async list(workspaceId: string, number: number): Promise<PullFixes> {
       const where = await pulls.remote(workspaceId), rows = where ? stores().read(store => store.all(`${where.owner}/${where.repository}`.toLowerCase(), number)) : [];
-      const [taker, { local }, fixes] = await Promise.all([takerOf(), localOf(workspaceId), Promise.all(rows.map(seen))]);
+      const [taker, { local }, fixes] = await Promise.all([knownTaker(), localOf(workspaceId), Promise.all(rows.map(seen))]);
       return { taker: taker && { title: taker.title, problem: taker.problem, here: taker.workspace_id === workspaceId }, local, fixes };
     },
     /** Has it done, in the person's name: `asked` is their press, and the words given are Git's for it. */

@@ -275,8 +275,12 @@ export function frameContext(
   });
   scope.listen(root, "molis:context-tool-invoke", event => send({ type: "context-tool", value: (event as CustomEvent).detail }));
   scope.listen(root, "molis:surface-landing-flash", () => send({ type: "context-flash" }));
-  /** A drag of the person's from this page is under way. */
+  /** A drag of the person's from this page is under way. It ends with the page. */
   let carrying = false;
+  scope.own(() => {
+    if (carrying) root.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: { phase: "cancel" } }));
+    carrying = false;
+  });
   // A drag asks as it moves: only the last question still wants its answer.
   let asked = 0, answer: SurfaceLandingAt["answer"] | undefined;
   scope.own(() => { answer = undefined; });

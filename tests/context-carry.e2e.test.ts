@@ -91,8 +91,11 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   assert.equal(await evaluate("[...document.scripts].some(script => script.src.includes('molis-work-carry'))"), false, "nothing is fetched before the first drag");
 
   // S-30: what a page's own scripts make up is no drag, however it is put together. Only the pointer of the person is.
-  await take(title);
-  await mouse("mouseReleased", 5, 5);
+  await left.evaluate(`(() => {
+    const text = document.createTreeWalker(document.querySelector('[data-assistant-context] h1'), NodeFilter.SHOW_TEXT).nextNode(), from = text.data.search(/\\S/);
+    getSelection().setBaseAndExtent(text, from, text, from + 2);
+  })()`);
+  await waitFor(handy);
   const [away, made] = [await frameAt(goals), await left.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()")];
   await left.evaluate(`(() => {
     const on = document.querySelector('[data-assistant-context] h1'), kind = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, pointerType: 'mouse' };

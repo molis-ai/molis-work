@@ -1,5 +1,5 @@
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import { reportCarry } from "./carry-source.js";
+import type { CarryDetail } from "./carry-source.js";
 import { createContextApi, deliver, type PaneHost, type SelectionOnly } from "./api.js";
 import { anchorFor, coarse, listenToSelection, observeObjects, type MakeToolbar, type ToolbarView } from "./view.js";
 
@@ -74,12 +74,17 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
         key: data.candidate.key, detail: fallback }, location.origin);
     });
   });
-  // How a drag goes on and ends is said also when what was in hand has changed since.
-  let carried = "";
-  reportCarry(step => {
+  // What is dragged here is in a plugin's page inside this one, whose adapter has checked the press and says where the pointer is in this
+  // window. How it goes on and ends is said also when what was in hand has changed since.
+  let carried: string | null = null;
+  const carry = (step: CarryDetail) => {
     if (step.phase === "start") carried = shown?.context_id ?? "";
-    if (carried) parent.postMessage({ type: "workbench-context-carry", context_id: carried, step }, location.origin);
-  });
+    if (carried === null) return;
+    parent.postMessage({ type: "workbench-context-carry", context_id: carried, step }, location.origin);
+    if (step.phase !== "start" && step.phase !== "move") carried = null;
+  };
+  document.addEventListener("molis:context-carry", event => carry((event as CustomEvent<CarryDetail>).detail));
+  window.addEventListener("pagehide", () => carry({ phase: "cancel" }));
   window.addEventListener("pagehide", () => parent.postMessage({ type: "workbench-surface-focus", focus: null }, location.origin));
   return null;
 }

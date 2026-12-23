@@ -6,33 +6,33 @@ import { withFunctionsService, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
-import type { ActionDefinition, ActionProviderRegistration, ActionSceneDefaultRule, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionProviderRegistration, JudgmentUse, JudgmentUseDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import { defineSubjectOffersAction, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
-import { DECLARED_RULE_OPTIONS, declaredRegistration, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
+import { DECLARED_RULE_OPTIONS, declaredRegistration, declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { isReadyToEvaluate } from "@molis-ai/molis-work-module-judgment-rules";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
-const OPTIONS = DECLARED_RULE_OPTIONS, rule = declaredRule, scene = declaredScene, registration = declaredRegistration;
+const OPTIONS = DECLARED_RULE_OPTIONS, rule = declaredRule, use = declaredUse, registration = declaredRegistration;
 
-/** The scenes the shipped plugins declare, from the built-in catalog's public export; the Home dock's is the Host's own and is checked on a started Host. */
-const declared = (): ActionSceneDefinition[] => PAGE_REGISTRATIONS.flatMap(entry => entry.manifest.action_scenes ?? []).filter(candidate => candidate.default_rule);
+/** The judgment uses the shipped plugins declare a rule for, from the built-in catalog's public export; the Home dock's is the Host's own and is checked on a started Host. */
+const declared = (): JudgmentUse[] => PAGE_REGISTRATIONS.flatMap(entry => entry.manifest.judgment_uses ?? []).filter(candidate => candidate.default_rule);
 
-test("RAC-484 the shipped Feed and Inbox scenes declare their rules", () => {
+test("RAC-484 the shipped Feed and Inbox judgment uses declare their rules", () => {
   const keys = declared().map(candidate => candidate.default_rule!.function_key).sort();
   assert.deepEqual(keys, [SYSTEM_INBOX_ADMIT_FUNCTION_KEY, SYSTEM_INBOX_NEXT_FUNCTION_KEY].sort());
 });
 
-test("RAC-484 a Home no scene has been registered into has no rule, and a started Host has the three the shipped scenes declare", async t => {
+test("RAC-484 a Home no judgment use has been registered into has no rule, and a started Host has the three the shipped uses declare", async t => {
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
-  assert.deepEqual(withFunctionsService(home.home, service => service.list(), OPTIONS), [], "nothing is written before a scene registers");
+  assert.deepEqual(withFunctionsService(home.home, service => service.list(), OPTIONS), [], "nothing is written before a use registers");
   const project = await home.createProject("规则", ["feed", "inbox"].map(builtinPluginUuid));
-  // The shipped scenes register as the Host prepares the project's plugins.
+  // The shipped uses register as the Host prepares the project's plugins.
   await home.inspect("owner", project.project_id);
   const keys = withFunctionsService(home.home, service => service.list().map(record => record.function_key), OPTIONS);
   assert.deepEqual([...keys].sort(), [SYSTEM_HOME_DOCK_FUNCTION_KEY, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, SYSTEM_INBOX_NEXT_FUNCTION_KEY].sort());
@@ -45,14 +45,14 @@ test("RAC-484 a Home no scene has been registered into has no rule, and a starte
   }
 });
 
-test("RAC-485 a rule an installed plugin's scene declares is written like a shipped one, with its own words and options", async t => {
+test("RAC-485 a rule an installed plugin's judgment use declares is written like a shipped one, with its own words and options", async t => {
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
   const registry = home.host.actionRegistry();
-  const dispose = registry.registerProvider(registration("9c02db83-9fd2-4388-bb7c-330a04f47e14", [scene("example.pick", rule("example_pick_next"))]));
+  const dispose = registry.registerProvider(registration("9c02db83-9fd2-4388-bb7c-330a04f47e14", [use("example.pick", rule("example_pick_next"))]));
   try {
     const written = withFunctionsService(home.home, service => service.getByKey("example_pick_next"), OPTIONS);
     assert.ok(written, "the installed plugin's rule is in the library");
-    assert.equal(written.scene_id, "example.pick");
+    assert.equal(written.use_id, "example.pick");
     assert.ok(isReadyToEvaluate(written));
     assert.equal(written.name, "挑下一步");
     assert.ok(Array.isArray(written.criteria));
@@ -64,32 +64,32 @@ test("RAC-485 a rule an installed plugin's scene declares is written like a ship
 test("RAC-486 a rule key belongs to the plugin that declared it first: another plugin declaring it is refused, with nothing registered or written", async t => {
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
   const registry = home.host.actionRegistry();
-  const first = registry.registerProvider(registration("e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2", [scene("example.first", rule("example_shared", { name: "先声明的" }))]));
+  const first = registry.registerProvider(registration("e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2", [use("example.first", rule("example_shared", { name: "先声明的" }))]));
   const before = withFunctionsService(home.home, service => service.getByKey("example_shared"), OPTIONS)!;
   try {
     for (const [plugin, name] of [["second", "后声明的"], ["third", "第三个声明的"]] as const) {
-      assert.throws(() => registry.registerProvider(registration(testPluginUuid(`com.example.${plugin}`), [scene(`example.${plugin}`, rule("example_shared", { name, instructions: "另一套说明" }))])),
+      assert.throws(() => registry.registerProvider(registration(testPluginUuid(`com.example.${plugin}`), [use(`example.${plugin}`, rule("example_shared", { name, instructions: "另一套说明" }))])),
         (error: { code?: string }) => error.code === "functions.rule_key_taken", `${plugin} is refused`);
     }
     const kept = withFunctionsService(home.home, service => service.list().filter(record => record.function_key === "example_shared"), OPTIONS);
     assert.equal(kept.length, 1);
     assert.deepEqual(kept[0], before, "the stored rule is untouched");
     assert.equal(kept[0]!.id, "declared:e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2:example_shared", "the row names who declared it");
-    assert.equal(kept[0]!.scene_id, "example.first");
+    assert.equal(kept[0]!.use_id, "example.first");
     // The declarer registering again (its provider restarted) is no conflict.
     first();
-    const again = registry.registerProvider(registration("e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2", [scene("example.first", rule("example_shared", { name: "先声明的" }))]));
+    const again = registry.registerProvider(registration("e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2", [use("example.first", rule("example_shared", { name: "先声明的" }))]));
     again();
     assert.deepEqual(withFunctionsService(home.home, service => service.getByKey("example_shared"), OPTIONS), before);
   } finally { first(); }
 });
 
-test("RAC-501 the keys the Host's own scenes declare are reserved: any other plugin declaring one is refused at registration, and code that is not the key's owner is refused at install", async t => {
-  const reserved = PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.action_scenes ?? []).flatMap(candidate => candidate.default_rule ? [candidate.default_rule.function_key] : []));
+test("RAC-501 the keys the Host's own judgment uses declare are reserved: any other plugin declaring one is refused at registration, and code that is not the key's owner is refused at install", async t => {
+  const reserved = PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.judgment_uses ?? []).flatMap(candidate => candidate.default_rule ? [candidate.default_rule.function_key] : []));
   assert.ok(reserved.includes(SYSTEM_INBOX_NEXT_FUNCTION_KEY));
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
   for (const key of [...reserved, SYSTEM_HOME_DOCK_FUNCTION_KEY]) {
-    assert.throws(() => home.host.actionRegistry().registerProvider(registration("bdb5479f-0b64-439a-a7c7-76a3e10a82bf", [scene("example.squat", rule(key))])),
+    assert.throws(() => home.host.actionRegistry().registerProvider(registration("bdb5479f-0b64-439a-a7c7-76a3e10a82bf", [use("example.squat", rule(key))])),
       (error: { code?: string }) => error.code === "functions.rule_key_taken", key);
   }
   assert.deepEqual(withFunctionsService(home.home, service => service.list(), OPTIONS), [], "a refused registration writes nothing");
@@ -98,7 +98,7 @@ test("RAC-501 the keys the Host's own scenes declare are reserved: any other plu
   const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const base = ownerFilesProbe("reservedkeys", "project").withoutFiles();
   const declaring = (key: string, uuid = base.manifest.plugin_uuid): PluginDefinition => ({ ...base, manifest: { ...base.manifest, plugin_uuid: uuid,
-    permissions: [...base.manifest.permissions, ...["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "Scene fixture" }))], action_scenes: [scene("reservedkeys.pick", rule(key))] } });
+    permissions: [...base.manifest.permissions, ...["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "Judgment fixture" }))], judgment_uses: [use("reservedkeys.pick", rule(key))] } });
   assert.throws(() => runtime.install({ definition: declaring(reserved[0]!), deployment: "local", grants: [] }),
     { code: "plugin.rule_key_reserved", kind: "invalid", text_key: "workbench.plugin-runtime.error.rule-conflict", text_args: { count: 1 } });
   assert.deepEqual(repository.list(), [], "a refused install leaves no record");
@@ -109,25 +109,23 @@ test("RAC-501 the keys the Host's own scenes declare are reserved: any other plu
   assert.equal(repository.list().length, 2, "the key's owner, registered by the Host's own code, installs");
 });
 
-test("RAC-487 a malformed default rule is refused with the scene, and nothing is written", async t => {
-  const bad: Array<[string, ActionSceneDefaultRule]> = [
+test("RAC-487 a malformed default rule is refused with the use, and nothing is written", async t => {
+  const bad: Array<[string, JudgmentUseDefaultRule]> = [
     ["one option", rule("example_one", { options: [{ key: "fixture.first", description: "只有一个" }] })],
     ["a repeated option", rule("example_repeat", { options: [{ key: "fixture.first", description: "a" }, { key: "fixture.first", description: "b" }] })],
     ["a key that is not a function key", rule("Example-Key")],
     ["an empty instruction", rule("example_blank", { instructions: "  " })],
   ];
   for (const [label, candidate] of bad) {
-    assert.notDeepEqual(inspectActionDeclarations([], [scene("example.bad", candidate)]), [], label);
+    assert.notDeepEqual(inspectActionDeclarations([], [use("example.bad", candidate)]), [], label);
   }
-  const labelled: ActionSceneDefinition = { ...scene("example.labelled", rule("example_labelled")), result_type: "molis.behavior-recommendation.v1",
-    recommendation_labels: { "fixture.first": "第一个" }, result_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] },
-      suggested_behavior_ids: { type: "array", items: { enum: ["fixture.first"] } } }, required: ["status", "suggested_behavior_ids"] } };
-  assert.match(inspectActionDeclarations([], [labelled]).join("\n"), /default_rule options must be keys in recommendation_labels/, "an option the scene cannot recommend");
-  assert.match(inspectActionDeclarations([], [scene("example.a", rule("example_twice")), scene("example.b", rule("example_twice"))]).join("\n"), /Duplicate default_rule/);
-  assert.deepEqual(inspectActionDeclarations([], [scene("example.ok", rule("example_fine"))]), []);
+  const labelled: JudgmentUse = { ...use("example.labelled", rule("example_labelled")), options: [{ key: "fixture.first", title: "第一个" }, { key: "fixture.other", title: "别的" }] };
+  assert.match(inspectActionDeclarations([], [labelled]).join("\n"), /default_rule options must be options of the use/, "an option the use does not offer");
+  assert.match(inspectActionDeclarations([], [use("example.a", rule("example_twice")), use("example.b", rule("example_twice"))]).join("\n"), /Duplicate default_rule/);
+  assert.deepEqual(inspectActionDeclarations([], [use("example.ok", rule("example_fine"))]), []);
 
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
-  assert.throws(() => home.host.actionRegistry().registerProvider(registration("50cd2840-b5a9-4aa6-abaa-268755bd3892", [scene("example.bad", bad[0]![1])])), { code: "actions.definition_invalid" });
+  assert.throws(() => home.host.actionRegistry().registerProvider(registration("50cd2840-b5a9-4aa6-abaa-268755bd3892", [use("example.bad", bad[0]![1])])), { code: "actions.definition_invalid" });
   assert.equal(withFunctionsService(home.home, service => service.getByKey("example_one"), OPTIONS), null);
 });
 
@@ -135,8 +133,8 @@ test("BL-531 a subject-offers rule takes its targets from the offers registered 
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
   const registry = home.host.actionRegistry();
   const DONE = "example.done", LATER = "example.later";
-  const dock: ActionSceneDefinition = { ...scene("example.dock", rule("example_dock_pick", { options: [{ key: DONE, description: "做完了" }, { key: LATER, description: "稍后" }] })),
-    recommendation_source: "subject-offers", result_type: "molis.behavior-recommendation.v1" };
+  const { options: _options, ...declaredDock } = use("example.dock", rule("example_dock_pick", { options: [{ key: DONE, description: "做完了" }, { key: LATER, description: "稍后" }] }));
+  const dock: JudgmentUse = { ...declaredDock, option_source: "subject-offers" };
   /** An installed plugin that offers `offerIds` on the rule's subjects, each running its own action. */
   const offering = (pluginId: string, offerIds: readonly string[]): ActionProviderRegistration => {
     const target: ActionDefinition = { capability_id: `${pluginId}.item.handle`, operation: "command", action: { title: "处理", description: "处理这一项", kind: "operation",
@@ -148,7 +146,7 @@ test("BL-531 a subject-offers rule takes its targets from the offers registered 
   };
   const key = (pluginId: string, offer_id: string) => subjectOfferChoiceKey({ capability_id: `${pluginId}.item.offers`, provider_id: pluginId },
     { offer_id, title: offer_id, action: { capability_id: `${pluginId}.item.handle` } });
-  const targets = () => ({ ...withFunctionsService(home.home, service => service.getByKey("example_dock_pick"), OPTIONS)!.scene_map });
+  const targets = () => ({ ...withFunctionsService(home.home, service => service.getByKey("example_dock_pick"), OPTIONS)!.option_map });
   const [first, second] = [testPluginUuid("com.example.first-offers"), testPluginUuid("com.example.second-offers")];
   const disposers = [registry.registerProvider(registration(testPluginUuid("com.example.dock"), [dock]))];
   try {

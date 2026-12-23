@@ -1,7 +1,7 @@
 import { actionRefusalText } from "./permission-words.js";
 import { listArg, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { SCENE_MISMATCH_KEYS, type ActionSceneUsage, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { JudgmentRecord, JudgmentRulePlace } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import { renderCallRow, type CallRowView } from "./settings-call-diagnostics.js";
@@ -21,8 +21,8 @@ export interface CapabilitiesView {
   library_providers?: ReadonlyMap<ActionView, string>;
   selected?: ActionView;
   selection_error?: string;
-  scenes?: readonly ActionSceneView[];
-  usages?: readonly ActionSceneUsage[];
+  /** Where the selected judgment can be used in this scope, and where it is. */
+  places?: readonly JudgmentRulePlace[];
   /** Home event actions that offer this capability. */
   offered_in?: readonly { provider: string; title: string }[];
   /** Saved references reported by their owners (workflow steps, Character scopes, client grants). */
@@ -60,26 +60,21 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
   }
   const AUDIENCE: Record<string, string> = { user: "workbench.capabilities.used-directly-app-home", agent: "workbench.capabilities.built-agent-characters-can-select", workflow: "workbench.capabilities.workflows-can-call", mcp: "workbench.capabilities.external-mcp-clients-can-call-once-granted", plugin: "workbench.capabilities.other-plugins-can-call" };
   const link = (title: string, target?: string) => target?.startsWith("/") && !target.startsWith("//") ? `<a href="${e(target)}">${e(title)}</a>` : e(title);
-  // Scenes that read alike are told apart: another version of the same name gets its version in the title, and a name another plugin
-  // also offers (user decision 94) gets a line saying which plugin it is from.
-  const alikeScenes = (scene: ActionSceneView) => (model.scenes ?? []).filter(other => other !== scene
-    && (other.definition.scene_id === scene.definition.scene_id || other.definition.title === scene.definition.title));
-  const sceneName = (scene: ActionSceneView) => [scene.definition.title,
-    ...(alikeScenes(scene).some(other => other.definition.version !== scene.definition.version) ? [`v${scene.definition.version}`] : [])].join(" · ");
-  const sceneFrom = (scene: ActionSceneView) => alikeScenes(scene).some(other => other.provider.provider_id !== scene.provider.provider_id)
-    ? `<span class="capability-scene-from">${uiText("workbench.scene-choice.from-plugin", { plugin: scene.provider.title })}</span>` : "";
+  // Places of different plugins may read alike (user decision 94): each such place says which plugin it is from.
+  const placeFrom = (place: JudgmentRulePlace) => (model.places ?? []).some(other => other.provider_id !== place.provider_id && (other.use_id === place.use_id || other.use_title === place.use_title))
+    ? `<span class="capability-scene-from">${uiText("workbench.scene-choice.from-plugin", { plugin: place.provider_title })}</span>` : "";
   function uses(action: ActionView): string {
     const available = [
       ...action.action.audiences.filter(audience => AUDIENCE[audience]).map(audience => `<li><strong>${uiText(AUDIENCE[audience]!)}</strong></li>`),
       ...(model.offered_in ?? []).map(offer => `<li><strong>${uiText("workbench.capabilities.home-item")} · ${e(offer.title)}</strong><span>${e(offer.provider)}</span></li>`),
-      ...(action.action.kind === "judgment" ? (model.scenes ?? []).map(scene => `<li><strong>${e(sceneName(scene))}</strong>${sceneFrom(scene)}<span>${e(scene.definition.trigger)}</span><span>${scene.mismatch ? e(uiText.text(SCENE_MISMATCH_KEYS[scene.mismatch.code], { choice: scene.mismatch.choice ?? "" })) : !scene.availability.available ? e(actionRefusalText(scene.availability, uiText.text)) : uiText("workbench.capabilities.compatible-contract")}</span></li>`) : []),
+      ...(model.places ?? []).filter(place => place.state !== "on" && place.state !== "off").map(place => `<li><strong>${link(place.title, place.href)}</strong>${placeFrom(place)}<span>${e(place.use_title)}</span><span>${place.availability.available ? uiText("workbench.capabilities.compatible-contract") : e(actionRefusalText(place.availability, uiText.text))}</span></li>`),
     ];
     const used = [
-      ...(model.usages ?? []).map(usage => `<li><strong>${link(usage.title, usage.href)}</strong><span>${uiText(usage.enabled ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}${!usage.availability.available ? ` · ${e(actionRefusalText(usage.availability, uiText.text))}` : ""}</span></li>`),
+      ...(model.places ?? []).filter(place => place.state === "on" || place.state === "off").map(place => `<li><strong>${link(place.title, place.href)}</strong>${placeFrom(place)}<span>${uiText(place.state === "on" ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}${place.availability.available ? "" : ` · ${e(actionRefusalText(place.availability, uiText.text))}`}</span></li>`),
       ...(model.reported_usages ?? []).map(usage => `<li><strong>${link(usage.title, usage.href)}</strong>${usage.detail ? `<span>${e(usage.detail)}</span>` : ""}<span>${e(usage.reporter)} · ${uiText(usage.enabled ? "workbench.capabilities.enabled" : "workbench.capabilities.switched-off")}</span></li>`),
     ];
-    const noScenes = action.action.kind === "judgment" && !model.scenes?.length ? `<p>${uiText("workbench.capabilities.no-consumer-scenes-registered-scope-choose-project-check")}</p>` : "";
-    return `<section><h3>${uiText("workbench.capabilities.compatible-uses")}</h3>${available.length ? `<ul class="capability-uses">${available.join("")}</ul>` : `<p>${uiText("workbench.capabilities.only-its-own-plugin-uses-capability")}</p>`}${noScenes}`
+    const noPlaces = action.action.kind === "judgment" && !model.places?.length ? `<p>${uiText("workbench.capabilities.no-consumer-scenes-registered-scope-choose-project-check")}</p>` : "";
+    return `<section><h3>${uiText("workbench.capabilities.compatible-uses")}</h3>${available.length ? `<ul class="capability-uses">${available.join("")}</ul>` : `<p>${uiText("workbench.capabilities.only-its-own-plugin-uses-capability")}</p>`}${noPlaces}`
       + `<h3>${uiText("workbench.capabilities.current-uses")}</h3>${used.length ? `<ul class="capability-uses">${used.join("")}</ul>` : `<p>${uiText("workbench.capabilities.nothing-scope-uses-yet")}</p>`}`
       + (model.usage_issues ?? []).map(issue => `<p class="capability-unavailable" role="status">${e(issue)}</p>`).join("") + `</section>`;
   }
@@ -108,7 +103,7 @@ export function createCapabilitiesRenderer(p: SettingsRenderPrimitives, model: C
     const calls = model.calls ?? [];
     const callList = calls.length ? `<div class="capability-history">${calls.map(row => renderCallRow(row, p)).join("")}</div>`
       : `<div class="settings-empty"><strong>${uiText("workbench.capabilities.no-operations-have-run-scope-yet")}</strong><span>${uiText("workbench.capabilities.operations-run-app-home-workflows-agent-mcp-appear")}</span></div>`;
-    const judgments = model.history?.length ? `<div class="capability-history">${model.history.map(row => `<article><header><strong>${e(row.function_key)}</strong><span>${e(row.outcome)}</span></header><p>${e(row.scene_id ?? uiText.text("workbench.capabilities.direct-call"))} · ${e(row.subject.id)}</p><time datetime="${e(row.created_at)}">${e(row.created_at)}</time>${row.error_code ? `<p>${uiText("workbench.capabilities.reason-failure", { code: row.error_code })}</p>` : ""}${row.suggested_behavior_ids.length ? `<p>${uiText("workbench.capabilities.recommendation", { ids: listArg(row.suggested_behavior_ids) })}</p>` : ""}</article>`).join("")}</div>`
+    const judgments = model.history?.length ? `<div class="capability-history">${model.history.map(row => `<article><header><strong>${e(row.function_key)}</strong><span>${e(row.outcome)}</span></header><p>${e(row.use_id ?? uiText.text("workbench.capabilities.direct-call"))} · ${e(row.subject.id)}</p><time datetime="${e(row.created_at)}">${e(row.created_at)}</time>${row.error_code ? `<p>${uiText("workbench.capabilities.reason-failure", { code: row.error_code })}</p>` : ""}${row.suggested_behavior_ids.length ? `<p>${uiText("workbench.capabilities.recommendation", { ids: listArg(row.suggested_behavior_ids) })}</p>` : ""}</article>`).join("")}</div>`
       : `<div class="settings-empty"><strong>${uiText("workbench.capabilities.no-judgment-records-scope")}</strong><span>${uiText("workbench.capabilities.records-appear-here-after-rule-runs-saves-its")}</span></div>`;
     return `<section class="settings-document"><header class="settings-heading"><h1>${uiText("workbench.capabilities.call-history")}</h1><p>${uiText("workbench.capabilities.recent-operations-saved-judgments-only-who-called-what")}</p><p>${uiText("workbench.capabilities.each-record-has-diagnostic-id-copy-look-up", { link: "\uFFF0" }).replace("\uFFF0", `<a href="${e(p.settingsContextHref("/settings/diagnostics", project))}">${uiText("workbench.capabilities.settings-diagnostics")}</a>`)}</p>${scopeForm()}</header>`
       + `${renderSettingsSection({ title: uiText.text("workbench.capabilities.action"), body: callList })}${renderSettingsSection({ title: uiText.text("workbench.capabilities.judgments"), body: judgments })}</section>`;

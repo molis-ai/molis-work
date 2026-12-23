@@ -478,7 +478,7 @@ test("113 P3 C-09 enabling a plugin in a space is the person's agreement to the 
   for (const row of (await service.listGrants(PERSON_READER, { scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
     await service.revoke(me, row.grantId);
   }
-  const scene = { ...caller, scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } };
+  const scene = { ...caller, judgment_use: { use_id: "scene-1" } };
   const before = await client.invoke(caller, getPart, {}) as VersionedPartitionPluginMembership;
   const saved = await client.invoke(scene, setPart, { changes: [{ plugin_id: builtinPluginUuid("feed"), enabled: true }], expected_revision: before.revision }) as VersionedPartitionPluginMembership;
   assert.ok(saved.plugins.includes(builtinPluginUuid("feed")), "the scene's change is saved and returned");

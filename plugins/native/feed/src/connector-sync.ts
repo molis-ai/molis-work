@@ -141,7 +141,7 @@ export class FeedConnectorSync {
         });
         this.recordActionableSourceFault(latest, listenerResult.error_code!, completedAt);
       });
-      await this.feed.flushPendingJudgments();
+      await this.feed.flushPendingJudgments(this.ports.caller);
       throw feedErrors.connector_failed("Account source pull failed", connectorFailureText(failure, source.name), { error_code: listenerResult.error_code! },
         failure === "needs_auth" ? "reconnect" : undefined);
     }
@@ -166,7 +166,7 @@ export class FeedConnectorSync {
       if (mode === "live") resolveSourceFaults(this.feed, this.projectId, source.source_id);
       return durable;
     });
-    await this.feed.flushPendingJudgments();
+    await this.feed.flushPendingJudgments(this.ports.caller);
     return {
       source: durableSource,
       run: this.feed.sources.runByOperationId(this.projectId, operationId)!,

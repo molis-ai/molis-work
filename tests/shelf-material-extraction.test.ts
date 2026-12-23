@@ -131,6 +131,31 @@ test("Shelf preserves all selected PDF/image materials, OCR language and line-le
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
+test("each item says who can read it: a picture needs text recognition here and a format the model takes there, and a sensitive or reference-only one is read by nobody", async () => {
+  const home = await mkdtemp(join(tmpdir(), "shelf-readable-"));
+  try {
+    let ocr = false;
+    const store = openTestShelfStore(home, { extract: extractMaterial, imageTextAvailable: () => ocr });
+    const bytes = Buffer.from("fixture bytes");
+    await store.admit({ filename: "scan.png", bytes });
+    await store.admit({ filename: "IMG_0042.HEIC", bytes });
+    await store.admit({ filename: "logo.svg", bytes, mime: "image/svg+xml" });
+    // The type says it is a picture where the name does not.
+    await store.admit({ filename: "clipboard.v2", bytes, mime: "image/png" });
+    await store.admit({ filename: "main.py", bytes });
+    await store.admit({ filename: "合同.docx", bytes, sensitive: true });
+    await store.admit({ filename: "录屏.mov", reference_only: true, size_bytes: 900_000_000 });
+    const readable = () => Object.fromEntries(store.snapshot().materials.map(item => [item.name, [item.readable.device, item.readable.model]]));
+    assert.deepEqual(readable(), {
+      "scan.png": ["no_ocr", "yes"], "IMG_0042.HEIC": ["no_ocr", "format"], "logo.svg": ["format", "format"], "clipboard.v2": ["no_ocr", "yes"],
+      "main.py": ["yes", "yes"], "合同.docx": ["sensitive", "sensitive"], "录屏.mov": ["reference_only", "reference_only"],
+    });
+    ocr = true;
+    assert.deepEqual(readable()["IMG_0042.HEIC"], ["yes", "format"]);
+    assert.doesNotMatch(readFileSync(join(home, "plugin-files", "system.shelf", "catalog.json"), "utf8"), /"readable"/, "it is this device's answer, never the item's");
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
 test("the packaged Vision catalog offers French and its recognizer reads the selected languages", { skip: process.platform !== "darwin", timeout: 60_000 }, async () => {
   assert.equal(materialImageTextAvailable(), true);
   const home = await mkdtemp(join(tmpdir(), "shelf-vision-languages-"));

@@ -58,4 +58,5 @@ export const SHELF_HOME_ROUTES = [
   { route_id: "shelf.clipboard.delete", method: "POST", path: "/clipboard/:clip_id/delete", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.clipboard.join", method: "POST", path: "/clipboard/:clip_id/material", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.file", method: "GET", path: "/items/:item_id/file" },
+  { route_id: "shelf.text", method: "GET", path: "/items/:item_id/text" },
 ] as const satisfies readonly PluginRouteDeclaration[];

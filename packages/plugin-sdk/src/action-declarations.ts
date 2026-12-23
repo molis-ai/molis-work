@@ -88,14 +88,14 @@ export function actionDelegationDeclarationProblems(key: string, action: Record<
   return [];
 }
 
-// The shape checks for a Manifest's `actions` and `action_scenes`, made when a Manifest is parsed, when a plugin registers its
+// The shape checks for a Manifest's `actions` and `judgment_uses`, made when a Manifest is parsed, when a plugin registers its
 // actions with the Kernel, and when an author calls `defineAction`. Moved here from the contracts package (W3-03): they run code,
 // so they live with the other Manifest rules in the SDK. They return every problem, in the order the checks run, so an author sees
 // the whole contract at once; that order and the wording are part of what an author reads.
 
 /** Cheap manifest shape validation; the execution owner compiles JSON Schemas. */
-export function inspectActionDeclarations(definitions: unknown, scenes: unknown): string[] {
-  return [...definitionListProblems(definitions), ...sceneListProblems(scenes)];
+export function inspectActionDeclarations(definitions: unknown, uses: unknown): string[] {
+  return [...definitionListProblems(definitions), ...judgmentUseListProblems(uses)];
 }
 
 function definitionListProblems(definitions: unknown): string[] {
@@ -207,7 +207,7 @@ function isCompleteBody(a: unknown): a is ActionBody {
   return isRecord(a.input_schema) && (a.output_schema === undefined || isRecord(a.output_schema));
 }
 
-// ---- references to other scenes, views and actions --------------------------------------------------------------------------
+// ---- references to other uses, views and actions --------------------------------------------------------------------------
 
 function validActionTextRef(value: unknown): boolean {
   if (textRefProblems(value).length > 0) return false;
@@ -237,8 +237,8 @@ function referenceProblems(key: string, a: ActionBody): string[] {
       if (choice[field] !== undefined && !validActionTextRef(choice[field])) problems.push(`Action ${key} fragment offer ${field} must be a single-line text reference without args`);
     }
   }
-  if (a.result_scene !== undefined && (!isRecord(a.result_scene) || !isId(a.result_scene.scene_id) || !isVersion(a.result_scene.version) || !isText(a.result_scene.provider_id))) {
-    problems.push(`Action ${key} result_scene reference is invalid`);
+  if (a.result_use !== undefined && (!isRecord(a.result_use) || !isId(a.result_use.use_id) || !isText(a.result_use.owner))) {
+    problems.push(`Action ${key} result_use reference is invalid`);
   }
   if (a.result_view !== undefined && !validActionResultView(a.result_view)) {
     problems.push(`Action ${key} result_view definition is invalid`);
@@ -247,9 +247,6 @@ function referenceProblems(key: string, a: ActionBody): string[] {
     problems.push(`Action ${key} execution policy is invalid`);
   }
   if (a.agent_session !== undefined && a.agent_session !== "arrangement") problems.push(`Action ${key} names no known agent_session`);
-  if (a.required_scene !== undefined && (!isRecord(a.required_scene) || !isId(a.required_scene.scene_id) || !isVersion(a.required_scene.version))) {
-    problems.push(`Action ${key} required_scene dependency is invalid`);
-  }
   if (a.required_actions !== undefined && (!Array.isArray(a.required_actions)
     || a.required_actions.some(ref => !isRecord(ref) || !isId(ref.capability_id)
       || (ref.provider_id !== undefined && !isId(ref.provider_id))))) {
@@ -449,82 +446,61 @@ function operationKindProblems(key: string, operation: unknown, a: ActionBody): 
   return problems;
 }
 
-// ---- consumption scenes -----------------------------------------------------------------------------------------------------
+// ---- judgment uses ----------------------------------------------------------------------------------------------------------
 
-function sceneListProblems(scenes: unknown): string[] {
-  if (scenes === undefined) return [];
-  if (!Array.isArray(scenes)) return ["action_scenes must be an array"];
+function judgmentUseListProblems(uses: unknown): string[] {
+  if (uses === undefined) return [];
+  if (!Array.isArray(uses)) return ["judgment_uses must be an array"];
   const seen = new Set<string>();
   const ruleKeys = new Set<string>();
-  return scenes.flatMap(scene => sceneProblems(scene, seen, ruleKeys));
+  return uses.flatMap(use => judgmentUseProblems(use, seen, ruleKeys));
 }
 
-function sceneProblems(s: unknown, seen: Set<string>, ruleKeys: Set<string>): string[] {
-  if (!isRecord(s) || !isId(s.scene_id) || !isVersion(s.version)) return ["Action scene requires a valid scene_id and version"];
-  const problems = [...sceneContractProblems(s), ...defaultRuleProblems(s, ruleKeys)];
-  const key = `${s.scene_id}@${s.version}`;
-  if (seen.has(key)) problems.push(`Duplicate action scene: ${key}`);
-  seen.add(key);
-  if (!isCompleteScene(s)) problems.push(`Action scene ${key} has incomplete trigger, input/output, or permission definitions`);
-  return problems;
-}
-
-/** What a scene declares about its events and recommendations, in the order those are checked. */
-function sceneContractProblems(s: Record<string, unknown>): string[] {
+function judgmentUseProblems(u: unknown, seen: Set<string>, ruleKeys: Set<string>): string[] {
+  if (!isRecord(u) || !isId(u.use_id)) return ["Judgment use requires a valid use_id"];
   const problems: string[] = [];
-  if (s.title_text !== undefined && !validActionTextRef(s.title_text)) problems.push(`Action scene ${s.scene_id} title_text must be a single-line text reference without args`);
-  if (s.event_schema !== undefined && !isRecord(s.event_schema)) problems.push(`Action scene ${s.scene_id} event_schema is invalid`);
-  if (s.recommendation_source !== undefined && (s.recommendation_source !== "subject-offers" || s.result_type !== "molis.behavior-recommendation.v1")) {
-    problems.push(`Action scene ${s.scene_id} recommendation_source contract is invalid`);
+  if (seen.has(u.use_id)) problems.push(`Duplicate judgment use: ${u.use_id}`);
+  seen.add(u.use_id);
+  if (!isText(u.title) || !isText(u.description) || !isText(u.trigger) || !isStrings(u.subject_kinds)) {
+    problems.push(`Judgment use ${u.use_id} lacks a title, trigger, description or subject kinds`);
   }
-  if (s.recommendation_labels !== undefined) {
-    const schema = s.result_schema as { properties?: { suggested_behavior_ids?: { items?: { enum?: unknown } } } } | undefined;
-    const keys = schema?.properties?.suggested_behavior_ids?.items?.enum;
-    if (!isRecord(s.recommendation_labels) || s.result_type !== "molis.behavior-recommendation.v1" || s.recommendation_source !== undefined || !Array.isArray(keys)
-      || Object.entries(s.recommendation_labels).some(([label, value]) => !keys.includes(label) || !isText(value))) {
-      problems.push(`Action scene ${s.scene_id} recommendation_labels must match options in result_schema`);
-    }
-  }
-  if (s.recommendation_label_texts !== undefined) {
-    const schema = s.result_schema as { properties?: { suggested_behavior_ids?: { items?: { enum?: unknown } } } } | undefined;
-    const keys = schema?.properties?.suggested_behavior_ids?.items?.enum;
-    if (!isRecord(s.recommendation_label_texts) || s.result_type !== "molis.behavior-recommendation.v1" || s.recommendation_source !== undefined || !Array.isArray(keys)
-      || Object.entries(s.recommendation_label_texts).some(([label, value]) => !keys.includes(label) || !validActionTextRef(value))) {
-      problems.push(`Scene ${String(s.scene_id)} recommendation_label_texts must match result enum options with parameterless single-line text refs`);
-    }
-  }
-  return problems;
+  if (u.title_text !== undefined && !validActionTextRef(u.title_text)) problems.push(`Judgment use ${u.use_id} title_text must be a single-line text reference without args`);
+  const optionKeys = judgmentOptionKeys(u);
+  if (!optionKeys) problems.push(`Judgment use ${u.use_id} requires two or more worded options, or the subject-offers source`);
+  return [...problems, ...defaultRuleProblems(u, optionKeys, ruleKeys)];
+}
+
+/** The answers a use takes: its own finite list, or `"any"` when they are the offers plugins declare. Undefined when it says neither, or both. */
+function judgmentOptionKeys(u: Record<string, unknown>): ReadonlySet<string> | "any" | undefined {
+  if (u.option_source !== undefined) return u.option_source === "subject-offers" && u.options === undefined ? "any" : undefined;
+  if (!Array.isArray(u.options) || u.options.length < 2) return undefined;
+  const keys = u.options.map(option => isRecord(option) && typeof option.key === "string" && RULE_OPTION_KEY.test(option.key) && isText(option.title)
+    && (option.title_text === undefined || validActionTextRef(option.title_text)) ? option.key : null);
+  return keys.includes(null) || new Set(keys).size !== keys.length ? undefined : new Set(keys as string[]);
 }
 
 const DEFAULT_RULE_KEY = /^[a-z][a-z0-9_]{1,63}$/;
 
-const DEFAULT_RULE_OPTION_KEY = /^[a-z][a-z0-9_.]{0,63}$/;
+const RULE_OPTION_KEY = /^[a-z][a-z0-9_.]{0,63}$/;
 
-/** The rule a scene ships for itself: a finite choice with its own words, whose options are recommendations the scene can name. */
-function defaultRuleProblems(s: Record<string, unknown>, ruleKeys: Set<string>): string[] {
-  const rule = s.default_rule;
+/** The rule a use ships for itself: a finite choice with its own words, whose options are answers the use takes. */
+function defaultRuleProblems(u: Record<string, unknown>, optionKeys: ReadonlySet<string> | "any" | undefined, ruleKeys: Set<string>): string[] {
+  const rule = u.default_rule;
   if (rule === undefined) return [];
-  const invalid = `Action scene ${s.scene_id} default_rule is invalid`;
+  const invalid = `Judgment use ${u.use_id} default_rule is invalid`;
   if (!isRecord(rule) || typeof rule.function_key !== "string" || !DEFAULT_RULE_KEY.test(rule.function_key) || !isText(rule.name) || rule.name.length > 80
     || (rule.name_text !== undefined && !validActionTextRef(rule.name_text))
     || (rule.description_text !== undefined && !validActionTextRef(rule.description_text))
     || !isText(rule.instructions) || rule.instructions.length > 4000 || !isStrings(rule.subject_kinds)
     || (rule.joins !== undefined && !isStrings(rule.joins)) || !Array.isArray(rule.options)
     || rule.options.length < 2 || rule.options.length > 20) return [invalid];
-  const keys = rule.options.map(option => isRecord(option) && typeof option.key === "string" && DEFAULT_RULE_OPTION_KEY.test(option.key) && isText(option.description) && option.description.length <= 200 ? option.key : null);
+  const keys = rule.options.map(option => isRecord(option) && typeof option.key === "string" && RULE_OPTION_KEY.test(option.key) && isText(option.description) && option.description.length <= 200 ? option.key : null);
   if (keys.includes(null) || new Set(keys).size !== keys.length) return [invalid];
   const problems: string[] = [];
-  const labels = s.recommendation_labels;
-  if (isRecord(labels) && keys.some(key => !(key as string in labels))) problems.push(`Action scene ${s.scene_id} default_rule options must be keys in recommendation_labels`);
+  if (optionKeys instanceof Set && keys.some(key => !optionKeys.has(key as string))) problems.push(`Judgment use ${u.use_id} default_rule options must be options of the use`);
   if (ruleKeys.has(rule.function_key)) problems.push(`Duplicate default_rule: ${rule.function_key}`);
   ruleKeys.add(rule.function_key);
   return problems;
-}
-
-function isCompleteScene(s: Record<string, unknown>): boolean {
-  if (!isText(s.title) || !isText(s.description) || !isText(s.trigger) || !ACTION_SCOPES.includes(String(s.scope))) return false;
-  if (!isStrings(s.permissions) || (s.configuration_permissions !== undefined && !isStrings(s.configuration_permissions))) return false;
-  return isStrings(s.subject_kinds) && isRecord(s.input_schema) && isRecord(s.result_schema);
 }
 
 // ---- small guards -----------------------------------------------------------------------------------------------------------

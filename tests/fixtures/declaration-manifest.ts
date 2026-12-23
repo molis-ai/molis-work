@@ -12,7 +12,7 @@ export const DECLARATION_TEXT_OWNER = pluginTextOwner({ plugin_uuid: DECLARATION
 /**
  * The smallest Manifest that parses, with `parts` laid over it field by field (a part replaces the field it names,
  * it is not merged into it). A test names exactly the declarations it wants checked: `agent`, `methods`, `actions`,
- * `action_scenes`, `ports`, `events`, `routes`, `requires`, `ui`, `permissions`, `artifacts`, `capabilities`.
+ * `judgment_uses`, `ports`, `events`, `routes`, `requires`, `ui`, `permissions`, `artifacts`, `capabilities`.
  */
 export function declarationManifest(parts: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   return {

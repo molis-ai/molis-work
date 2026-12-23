@@ -7,6 +7,7 @@ import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/a
 import { projectDirectoryActions, projectSettingsCapabilities, type ProjectDirectories, type ProjectDirectory, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { characterRoleActions, type CharacterRoleResolution } from "@molis-ai/molis-work-contracts/modules/characters";
+import { createProjectJudgments } from "../../apps/local-host/dist/judgment-uses.js";
 import { typedActionClient } from "./typed-actions.js";
 
 /**
@@ -30,7 +31,8 @@ export function pluginActions(owner: object, project_id: string, settled?: CallS
     denials.set(service, denied);
     projects.set(project_id, service);
   }
-  return { registry: service, client: typedActionClient(service), scenes: service, project_id };
+  const client = typedActionClient(service);
+  return { registry: service, client, judgments: createProjectJudgments({ actions: client }), project_id };
 }
 
 /** The person denies plugins this action in the fixture's space (113 P 0a PW-4): the next plugin call to it is refused before it runs. */

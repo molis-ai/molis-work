@@ -85,7 +85,7 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
       const { entry } = admitToInbox(feed, board, item.item_id, caller.delegated_audience ?? caller.audience);
       // Admission starts the Inbox next-step judgment with this caller's authority, as the Workbench route always did. The
       // action runs beside the project's queue while the model answers, so it judges the exact entry it admitted and no other's.
-      return feed.flushPendingInboxJudgments(retainActionAuthority(caller, feedItemActions.inbox), [entry.entry_id])
+      return feed.flushPendingInboxJudgments([entry.entry_id], retainActionAuthority(caller, feedItemActions.inbox))
         .then(() => ({ item }));
     }),
     bindActionHandler(feedItemActions.disposition, input => ({ item: feed.setDisposition(board, input.item_id, input.disposition) })),

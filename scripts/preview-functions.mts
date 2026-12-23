@@ -17,21 +17,24 @@ import { liveHostJudgmentRuleAuthoringCatalog } from '../apps/local-host/src/rec
 import { renderMolisWorkWorkbenchStylesheet } from '../tests/workbench-renderer-fixture.ts';
 import { renderIconSprite } from '@molis-ai/molis-work-design-system';
 const home = await mkdtemp(join(tmpdir(), 'functions-ux-'));
-const service = createFunctionsService({ home, env: {}, credential: () => 'fixture-only', provider: {
-  async evaluate(_key, record) {
+const service = createFunctionsService({ home, provider: {
+  available: () => true,
+  async evaluate(record) {
     await new Promise(resolve => setTimeout(resolve, 250));
-    return { primitive: record.primitive, choice: record.primitive === 'choice' ? (record.criteria as readonly {key: string}[])[0].key : null, noul: record.primitive === 'noul' ? .8 : null, score: record.primitive === 'score' ? 1 : null, legend: record.primitive === 'score' ? record.criteria as readonly string[] : null, probabilities: record.primitive === 'choice' ? Object.fromEntries((record.criteria as readonly {key:string}[]).map((c, i) => [c.key, i === 0 ? .9 : .1 / ((record.criteria as readonly unknown[]).length - 1)])) : {}, confidence: .9, model: 'jev-1.13.0' };
+    const choices = record.primitive === 'choice' ? record.criteria : [];
+    return { primitive: record.primitive, choice: choices[0]?.key ?? null, holds: record.primitive === 'noul' ? true : null, probability: record.primitive === 'noul' ? .8 : null,
+      score: record.primitive === 'score' ? 1 : null, legend: record.primitive === 'score' ? record.criteria : null,
+      probabilities: Object.fromEntries(choices.map((choice, index) => [choice.key, index === 0 ? .9 : .1 / (choices.length - 1)])), confidence: .9, model: 'fixture' };
   }
 } });
 for (const primitive of ['choice', 'noul', 'score'] as const) service.create({ primitive, name: primitive === 'choice' ? '筛选值得跟进的消息' : primitive === 'noul' ? '材料是否足够' : '评估紧急程度' });
 const registry = new ActionService();
-registry.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true }));
+registry.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), modelAvailable: () => true }));
 const actions = bindActionClient(registry, () => ({ actor_id: "fixture", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] }));
 registry.registerProvider({ provider: { provider_id: "4343d67b-0fcc-4a8b-96fe-3bedd46592cb", title: "Isolated preview", kind: "system" },
-  definitions: [functionContextActions.catalog, functionContextActions.targets, functionContextActions.usages], handlers: [
+  definitions: [functionContextActions.catalog, functionContextActions.places], handlers: [
     { ...functionContextActions.catalog, handle: async caller => ({ catalog: liveHostJudgmentRuleAuthoringCatalog(await registry.discover(caller)) }) },
-    { ...functionContextActions.targets, handle: () => ({ targets: [] }) },
-    { ...functionContextActions.usages, handle: () => ({ usages: [] }) },
+    { ...functionContextActions.places, handle: () => ({ places: [] }) },
   ],
 });
 const routes = new FunctionsHttpRouteTable(createFunctionsRouteHandlers({ actions }));

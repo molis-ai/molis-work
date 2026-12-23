@@ -158,6 +158,8 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   await mouse("mouseReleased", shelf.x, shelf.y);
   await waitFor(said("放上 Shelf 了"));
   assert.ok((await evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))")).some(name => name.startsWith("map") && name.endsWith(".png")));
+  await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
+  await waitFor(`!${said("放上 Shelf 了")}`);
 
   // Without a pointer: the words selected on it.
   await page.evaluate("getSelection().selectAllChildren(document.getElementById('words'))");

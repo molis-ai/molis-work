@@ -141,13 +141,14 @@ export function pointerReader() {
  * `rowAt`: the object the page lists where it was pressed. `origin`: the workbench's, which addresses written without one are at.
  */
 export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null, origin = location.origin) {
-  let pressed: PointerEvent | null = null, moved = false;
+  /** `moved`: this press has been looked at for a row; `followed`: something of it is carried. */
+  let pressed: PointerEvent | null = null, moved = false, followed = false;
   const always = { capture: true, signal };
   // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
   const listen = window.addEventListener.bind(window) as typeof window.addEventListener, where = pointerReader();
   listen("pointerdown", event => {
     pressed = event.isTrusted && event.isPrimary && event.button === 0 && event.pointerType !== "touch" ? event : null;
-    moved = false;
+    moved = followed = false;
   }, always);
   if (rowAt) listen("pointermove", event => {
     if (moved || !event.isTrusted || !pressed || event.pointerId !== pressed.pointerId) return;
@@ -175,7 +176,7 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
     if (!at || from?.closest(OWN_WORDS)) return;
     event.preventDefault();
     // The row it is in was lifted already, with this same press.
-    if (!from && moved) return;
+    if (!from && followed) return;
     follow(pressed!.pointerId, event, at, undefined, link ? { link: link.link } : undefined);
   }, always);
   // On the way back up: the editor has by then said what it drags.
@@ -200,7 +201,7 @@ export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) =>
 
   /** `named`: what is carried when it is not what the page has said is in hand. */
   function follow(pointer: number, start: MouseEvent, from: Element, drag?: OwnDrag, named?: Pick<CarryStep & { readonly phase: "start" }, "row" | "link">) {
-    moved = true;
+    moved = followed = true;
     // One signal, which the outer one ends through `cancel`: WebKit leaves listeners of an `AbortSignal.any` in place, to take the next drag's keys.
     const held = new AbortController(), during = { capture: true, signal: held.signal };
     const root = document.documentElement, { style } = root, was = style.getPropertyValue("-webkit-user-select");

@@ -87,7 +87,11 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     if (!open) return;
     const held = place()?.contains(document.activeElement);
     clear();
-    if (held) focusBox(state);
+    if (!held) return;
+    // The next step back, while there is one, is taken from where the focus is now: in the box, Escape would close the discussion.
+    const back = state.trail.length ? place()?.querySelector<HTMLElement>("[data-discussion-back]") : null;
+    if (back?.checkVisibility()) back.focus({ preventScroll: true });
+    else focusBox(state);
   };
 
   const change = (mine: Open, what: Partial<NoteDraft>) => {
@@ -362,14 +366,17 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     }
     if (shown) ticks(mine);
   };
-  /** The messages have less room now: the one it began from stays in view, also when they were following the newest. */
+  /** The messages have less room now: the one it began from stays in view. While it does so by itself, they go on following the newest. */
   const holdInView = (message: ImMessage) => {
     const row = place()?.querySelector<HTMLElement>('[data-message="' + CSS.escape(message.id) + '"]'),
       stream = row?.parentElement;
     if (!row || !stream) return;
     const box = stream.getBoundingClientRect(),
       at = row.getBoundingClientRect(),
-      room = Math.max(8, stream.clientHeight - at.height - 8);
+      room = Math.max(8, stream.clientHeight - at.height - 8),
+      // Following, they come to stand at their new end.
+      top = at.top - box.top - (stream.dataset.follow === "following" ? stream.scrollHeight - stream.clientHeight - stream.scrollTop : 0);
+    if (top >= 0 && top + at.height <= stream.clientHeight) return;
     actions.hold(message, Math.min(Math.max(at.top - box.top, 8), room));
   };
   const start = (name: string, note: NoteDraft, first: string, message?: ImMessage) => {

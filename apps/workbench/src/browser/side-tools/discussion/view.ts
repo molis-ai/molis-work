@@ -337,7 +337,9 @@ function syncPrimaryYield(): void {
   const yieldPrimary = Boolean(
     document.querySelector<HTMLElement>("[data-work-stack] .work-stack-card .mw-btn--primary")?.checkVisibility(),
   );
-  for (const send of document.querySelectorAll<HTMLButtonElement>("[data-discussion-dock-send], [data-discussion-note-save]")) {
+  for (const which of ["[data-discussion-dock-send]", "[data-discussion-note-save]"]) {
+    const send = document.querySelector<HTMLButtonElement>(which);
+    if (!send) continue;
     send.dataset.primaryYielded = String(yieldPrimary);
     send.classList.toggle("mw-btn--primary", !yieldPrimary);
     send.classList.toggle("mw-btn--secondary", yieldPrimary);
@@ -373,8 +375,11 @@ export function createView(
     state.error = message || "";
     // Something else is said now, or nothing.
     if (state.error !== state.waiting) state.waiting = "";
+    const failed = Boolean(state.retryRefresh);
     state.retryRefresh = retryRefresh;
     paintStatusBars(state);
+    // Whether a conclusion can be saved goes with whether the discussion can be read.
+    if (failed !== Boolean(retryRefresh)) notes().paint();
   };
   const totalUnreadCount = () =>
     Object.values(state.unread || {}).reduce<number>(

@@ -2508,7 +2508,11 @@ test("IM-05 a conclusion whose answer was lost is checked under its own receipt 
   await act(page, agreed, "note");
   await page.wait(`document.querySelector('${rail} ${noteText}')`);
   await page.fill(`${rail} ${noteText}`, "Desktop ships Friday.");
+  // Enter on a tick box is no way to save: a conclusion cannot be deleted.
   await page.evaluate(loseAnswer("/conclusions"));
+  await page.evaluate(`document.querySelector('${rail} ${noteForm} .mw-check-row input').focus()`);
+  await press(page, "Enter");
+  assert.deepEqual(await page.evaluate(`[sentIds, document.querySelector('${noteForm}').getAttribute('aria-busy')]`), [[], "false"]);
   await page.click(`${rail} ${noteSave}`);
   await page.wait(`!document.querySelector('${noteForm}') && ${railNotice}.textContent.includes(t.text('workbench.discussion.conclusion-unconfirmed')) && ${railNotice}.textContent.includes('Desktop ships Friday.')`);
   const [first] = await page.evaluate<string[]>("sentIds");
@@ -2548,6 +2552,7 @@ test("IM-11 a revision is kept beside one saved meanwhile elsewhere, older versi
   assert.equal(await page.evaluate(`document.querySelector('${rail} ${noteText}').value`), "Desktop Friday, mobile Tuesday.", "what arrived meanwhile takes nothing from what is being written");
   await page.click(`${rail} ${noteSave}`);
   await page.wait(`!document.querySelector('${noteForm}') && document.querySelectorAll('${side} [data-discussion-act=later]').length === 2`);
+  await page.wait("[...document.querySelectorAll('.mw-toast')].some(toast => toast.textContent.includes(t.text('workbench.discussion.conclusion-both-kept', {version:2})))");
   const [newest] = await page.evaluate<{ id: string; conclusion: { version: number; revises: { version: number } } }[]>(conclusions);
   assert.deepEqual([newest!.conclusion.version, newest!.conclusion.revises.version], [3, 1]);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${side} [data-discussion-act=revise]')].map(node => node.closest('[data-message]').dataset.message)`), [newest!.id], "only the newest version is revised");
@@ -2702,9 +2707,12 @@ test("IM-02 IM-08 Escape puts the conclusion away before anything else, however 
   await page.click(`${rail} ${noteText}`);
   await press(page, "Escape");
   await page.wait(`!document.querySelector('${noteForm}') && document.querySelector('[data-discussion-dock]').checkVisibility()`);
-  assert.equal(await page.evaluate(`${backTo(rail)}.checkVisibility()`), true, "the way back is the next step");
+  await press(page, "Escape");
+  await page.wait(`${backTo(rail)}.hidden && document.querySelector('[data-discussion-dock]').checkVisibility()`);
 
   // Begun after following something, then back to where that led from: a source still leads away and back.
+  await act(page, quoting, "open-quote");
+  await page.wait(`${highlighted(side)} === '${tested}' && ${backTo(rail)}.checkVisibility()`);
   await page.click(rail + noticeButton);
   await page.wait(`document.querySelector('${rail} ${noteText}')`);
   await page.click(`${rail} [data-discussion-back]`);
@@ -2716,14 +2724,14 @@ test("IM-02 IM-08 Escape puts the conclusion away before anything else, however 
   await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && document.querySelector('${rail} ${noteText}')?.value === 'Desktop ships Friday.'`);
 
   // From the right side to the bottom and back it is the same one.
-  await returnToBottom(page);
+  await page.click("[data-discussion-return-bottom]");
   await page.wait(`document.querySelector('${below} ${noteText}')?.value === 'Desktop ships Friday.' && ${tick(below, asked)}.checked && !document.querySelector('${rail} ${noteText}')`);
   await page.evaluate("molisWorkDiscussion.dockRight()");
   await page.wait(`document.querySelector('${rail} ${noteText}')?.value === 'Desktop ships Friday.'`);
   // An input method's Escape is its own.
   await page.click(`${rail} ${noteText}`);
   await page.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',keyCode:229,isComposing:true,bubbles:true,cancelable:true}))");
-  assert.ok(await page.evaluate(`document.querySelector('${noteForm}') !== null`));
+  assert.ok(await page.evaluate(`document.querySelector('${noteForm}')?.checkVisibility()`), "neither the conclusion nor the discussion goes away");
 });
 
 test("IM-12 a conclusion begun in one project is not in another opened over it, and a discussion that cannot be read says why and saves nothing until it can", { timeout: 150_000 }, async t => {
@@ -2742,6 +2750,56 @@ test("IM-12 a conclusion begun in one project is not in another opened over it, 
   await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/messages')) throw Error('offline'); return imRequest(path, options); }, imRequest); molisWorkDiscussion.openInSide()");
   await page.wait("document.querySelector('[data-discussion-dock-status]').checkVisibility() && document.querySelector('[data-discussion-dock-status] button')");
   assert.deepEqual(await page.evaluate(`[document.querySelector('${noteSave}').disabled, document.querySelector('${rail} ${noteText}').value]`), [true, "Desktop ships Friday."]);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+  await page.click("[data-discussion-dock-status] button");
+  await page.wait(`!document.querySelector('${noteSave}').disabled`);
+  // Live updates that stop say the same at once, and saving is back with them.
+  await page.evaluate("globalThis.molisWorkSubscribeShellEvents = ({ status }) => { globalThis.stream = status; return { close() {} }; }; molisWorkDiscussion.closeEvents(); document.querySelector('[data-discussion-dock-status]').textContent = ''");
+  await page.evaluate(`document.body.dataset.projectId = '${other.project_id}'; molisWorkDiscussion.openInSide()`);
+  await enter(first);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(`globalThis.stream && ${railNotice}.textContent.includes('Desktop ships Friday.')`);
+  await page.click(rail + noticeButton);
+  await page.wait(`document.querySelector('${noteSave}') && !document.querySelector('${noteSave}').disabled`);
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.startsWith('/im/api/rooms/')) throw Error('offline'); return imRequest(path, options); }, imRequest); stream('lost')");
+  await page.wait(`document.querySelector('${noteSave}').disabled && document.querySelector('[data-discussion-dock-status] button')`);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; stream('open')");
+  await page.wait(`!document.querySelector('${noteSave}').disabled && !document.querySelector('[data-discussion-dock-status]').textContent.trim()`);
+});
+
+test("IM-02 IM-11 what others say while a conclusion is written is seen or counted, the message it began from stays in view, and older ones that fail to load hold saving up", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const { topic } = await decided(page, kim);
+  const lines = kim.say(numbered("line", 70), topic);
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${lines.at(-1)}'}}).then(() => molisWorkDiscussion.openInBottom('${topic}')).then(() => molisWorkDiscussion.dockRight())`);
+  const inView = (id: string) => `(box => { const at = ${said(side, id)}.getBoundingClientRect(); return at.top >= box.top - 1 && at.bottom <= box.bottom + 1; })(document.querySelector('${side}').getBoundingClientRect())`;
+  await page.wait(`${said(side, lines[69]!)} && ${inView(lines[69]!)}`);
+  const latest = "document.querySelector('[data-discussion-dock-latest]')";
+  // From the newest one: what comes next is followed.
+  await write(page, lines[69]!, "Desktop ships Friday.");
+  await page.wait(inView(lines[69]!));
+  const [next] = kim.say(["Wait, one more thing."], topic);
+  await page.evaluate("molisWorkDiscussion.ensureReady().then(() => molisWorkDiscussion.openInSide())");
+  await page.wait(`${said(side, next!)} && ${inView(next!)}`);
+  await page.click(`${rail} ${noteForm} .mw-disc-step-head button`);
+  await page.wait(`!document.querySelector('${noteForm}')`);
+  // From one that the form would push out of view: that one stays, and what comes is counted.
+  const top = await page.evaluate<string>(`(box => [...document.querySelectorAll('${side} > [data-message]')].find(row => row.getBoundingClientRect().top >= box.top).dataset.message)(document.querySelector('${side}').getBoundingClientRect())`);
+  await act(page, top, "note");
+  await page.wait(`document.querySelector('${rail} ${noteText}') && ${inView(top)}`);
+  kim.say(["And another."], topic);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`${latest}.checkVisibility() && ${latest}.textContent === t.text('workbench.discussion.unread-count', {count:1})`);
+  assert.equal(await page.evaluate(inView(top)), true);
+  assert.equal(await page.evaluate(`${latest}.getBoundingClientRect().bottom <= document.querySelector('${noteForm}').getBoundingClientRect().top`), true, "above what is being written");
+  await page.click("[data-discussion-dock-latest]");
+  await page.wait(`${latest}.hidden`);
+  // Older ones that do not load say so, and saving waits for them.
+  assert.equal(await page.evaluate(`document.querySelector('${noteSave}').disabled`), false);
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('before=')) throw Error('offline'); return imRequest(path, options); }, imRequest)");
+  await page.evaluate(`document.querySelector('${side}').scrollTop = 0`);
+  await page.wait(`document.querySelector('${noteSave}').disabled && document.querySelector('[data-discussion-dock-status] button')`);
   await page.evaluate("globalThis.molisWorkRequest = imRequest");
   await page.click("[data-discussion-dock-status] button");
   await page.wait(`!document.querySelector('${noteSave}').disabled`);

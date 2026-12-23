@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import dnsPromises from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { EventEmitter } from "node:events";
 import { isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { syncBuiltinESMExports } from "node:module";
@@ -642,6 +643,55 @@ test("C-04 D-19 HTTPS_PROXY tunnels to the vetted address and NO_PROXY keeps the
     if (previous.bypass === undefined) delete process.env.no_proxy; else process.env.no_proxy = previous.bypass;
     t.mock.restoreAll(); syncBuiltinESMExports();
   }
+});
+
+// Real Node agent and sockets against a proxy on this computer: Node leaves a tunnel it is still building open when its request is destroyed.
+for (const stage of ["the CONNECT is unanswered", "the TLS handshake is unanswered"] as const) {
+  test(`behind a proxy that stalls while ${stage}, cancelling a material read rejects it and closes the proxy connection`, { timeout: 15_000 }, async t => {
+    const stalled = Promise.withResolvers<void>(), dropped = Promise.withResolvers<void>();
+    const open = new Set<Socket>(), requested: string[] = [];
+    const proxy = createServer(socket => {
+      open.add(socket);
+      socket.on("error", () => {});
+      socket.once("close", () => { open.delete(socket); dropped.resolve(); });
+      socket.once("data", head => {
+        requested.push(head.toString("latin1").split("\r\n")[0]!);
+        if (stage === "the CONNECT is unanswered") { stalled.resolve(); return; }
+        socket.once("data", () => stalled.resolve());
+        socket.write("HTTP/1.1 200 Connection established\r\n\r\n");
+      });
+    });
+    await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
+    t.after(() => { for (const socket of open) socket.destroy(); proxy.close(); });
+    isolateProxyEnvironment(t, `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+    t.mock.method(dnsPromises, "lookup", async () => [{ address: "1.1.1.1", family: 4 }]);
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    const controller = new AbortController();
+    const failed = assert.rejects(fetchMaterialPublicBytes("https://docs.example/guide", { signal: controller.signal }), refusal("material.source.cancelled"));
+    await stalled.promise;
+    controller.abort();
+    await failed; await dropped.promise;
+    assert.deepEqual(requested, ["CONNECT 1.1.1.1:443 HTTP/1.1"], "the proxy is asked for the checked address, once");
+  });
+}
+
+test("a proxy that refuses the CONNECT keeps its own remedy and its connection is closed", { timeout: 15_000 }, async t => {
+  const dropped = Promise.withResolvers<void>(), open = new Set<Socket>();
+  const proxy = createServer(socket => {
+    open.add(socket);
+    socket.on("error", () => {});
+    socket.once("close", () => dropped.resolve());
+    socket.once("data", () => socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"));
+  });
+  await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(() => { for (const socket of open) socket.destroy(); proxy.close(); });
+  isolateProxyEnvironment(t, `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+  t.mock.method(dnsPromises, "lookup", async () => [{ address: "1.1.1.1", family: 4 }]);
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  await assert.rejects(fetchMaterialPublicBytes("https://docs.example/guide"), { code: "material.source.unavailable", text_key: "workbench.material.error.proxy" });
+  await dropped.promise;
 });
 
 test("C-04 D-19 a SOCKS-only material read returns the proxy remedy before sending a request", async t => {

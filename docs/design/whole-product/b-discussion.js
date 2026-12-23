@@ -360,7 +360,7 @@
       L("回执中断，先核对这一条。","Reply lost. Check before resending.","応答なし。送信結果を確認してください。")}
       ${control(g.refresh ? L("重新加载","Reload","再読込"):L("核对发送结果","Check send","送信を確認"),"Check")}
       <p class="im-block">${html(text(g.pending).body || test)}</p></div>`;
-    return g.offline ? `<div class="im-banner sm" role="status">${writing() ? L("断线了，还没保存。","Offline. Not saved yet.","オフライン。まだ保存されていません。") : draft().body?.trim?.() || draft().extract || draft().quote ? L("断线了，草稿未发出。","Offline. Draft not sent.","オフライン。下書きは未送信です。") : L("断线了。","Offline.","オフラインです。")}${control(L("恢复连接","Reconnect","再接続"),"Online")}</div>` : "";
+    return g.offline ? `<div class="im-banner sm" role="status">${writing() ? L("断线了，还没保存。","Offline. Not saved yet.","オフライン。まだ保存されていません。") : read(draft().body || "").trim() || draft().extract || draft().quote ? L("断线了，草稿未发出。","Offline. Draft not sent.","オフライン。下書きは未送信です。") : L("断线了。","Offline.","オフラインです。")}${control(L("恢复连接","Reconnect","再接続"),"Online")}</div>` : "";
   }
   function panel() {
     const stream = d.page==="stream", isBack = d.trail.length || writing() || (!stream && d.page!=="name");
@@ -583,7 +583,7 @@
       refresh("#imWrite");
       if(asItIs(note)!==note.first) toast(L("已放弃","Discarded","破棄しました"),()=>{
         if(!active() || d!==from) return;
-        g.notes[key]=note;if(current()===g && d.page==="stream") g.writing=key;
+        g.notes[key]=note;if(current()===g && d.page==="stream") {g.writing=key;g.depth=d.trail.length;}
         refresh("[data-im-field=note]");
       });
     },

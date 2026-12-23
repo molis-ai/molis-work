@@ -403,7 +403,7 @@ const gitActionDefinitions = {
   conflict: readingRepository(define<WorkspaceGitResult>()("git.conflict", "读取冲突文件", "Read the current contents of one file left in conflict after a merge or pull, including conflict markers, in the selected or default project folder.", "query", read, conflictInput, { oneOf: [conflictFile, failureResult] })),
   // Writing to GitHub: Git keeps what waits, the platform's card shows it, and the person's press there sends it, once (S-plugin-send-card).
   pullsAsk: forPerson(readingRepository(define<{ send: PullSend }>()("git.pulls.ask", "准备发到 GitHub", "Keep what the person is about to send to a pull request, for the platform's card to show. Nothing goes out.", "operation", ["storage:private"], sendAskInput, sendOutput))),
-  pullsSends: forPerson(readingRepository(define<{ sends: PullSend[] }>()("git.pulls.sends", "读取还没发完的内容", "Read what waits to go out to a pull request, and what may have gone out and is not confirmed.", "query", ["storage:private"], sendsInput, sendsOutput))),
+  pullsSends: forPerson(readingRepository(define<{ sends: PullSend[]; now: string }>()("git.pulls.sends", "读取还没发完的内容", "Read what waits to go out to a pull request, and what may have gone out and is not confirmed.", "query", ["storage:private"], sendsInput, sendsOutput))),
   pullsSendOffer,
   pullsSend: aboutSend(forPerson(define<{ send: PullSend }>()("git.pulls.send", "发出", "Send what the person has just read and approved on the platform's card, once.", "operation", ["storage:private"], sendInput, sendOutput)),
     { requires_trusted_decision: true, trusted_decision_request: { capability_id: pullsSendOffer.capability_id }, trusted_send: { action: "action", input: "input" }, scheduling: "concurrent" }),

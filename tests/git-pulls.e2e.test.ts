@@ -108,13 +108,30 @@ async function writingPage(t: TestContext, through: (respond: OAuthNetworkAnswer
   };
   const type = (text: string) => command("Input.insertText", { text }, sessionId), line = (number: number) => `[data-pull-diff] [data-line-side=after][data-line="${number}"]`;
   await refresh("document.querySelectorAll('.pr-row').length === 3");
-  return { ...ctx, world, command, sessionId, pushed, act, row, refresh, send, type, line };
+  /** Put off, once the card takes the press: one that just moved does not. */
+  const later = async () => {
+    for (let presses = 0; await browser.evaluate<boolean>(`document.querySelector('${CARD}') !== null`); presses++) {
+      assert.ok(presses < 8, "the card is put off");
+      await browser.click(`${CARD} [data-framed-control="later"]`);
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+  };
+  /** Nothing more is being read into the section: what is there now is what a click finds. */
+  const settled = async () => {
+    for (let before = "", same = 0, reads = 0; same < 3; reads++) {
+      assert.ok(reads < 100, "the page settles");
+      const now = await frame.evaluate<string>("document.querySelector('[data-git-pulls]').innerHTML");
+      same = now === before ? same + 1 : 0; before = now;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  };
+  return { ...ctx, world, command, sessionId, pushed, act, row, refresh, send, later, settled, type, line };
 }
 
 // 115-9 ③: what is written goes out from the platform's card, which stands in the page where it was asked for; nothing takes the list's place.
 test("115-9 a reply, a merge that is cut off, a review and a new pull request go out from the card in their place, each once", { timeout: 240_000 }, async t => {
   const ctx = await writingPage(t); if (!ctx) return;
-  const { frame, git, world, pushed, act, row, refresh, send, type, line } = ctx;
+  const { frame, git, world, pushed, act, row, refresh, send, settled, type, line } = ctx;
   await frame.click(row(18));
   await frame.waitFor("document.querySelector('.pr-log')");
   await frame.click('[data-pull-anchor="item:talk"]');
@@ -134,6 +151,7 @@ test("115-9 a reply, a merge that is cut off, a review and a new pull request go
   // A review asked of the person: a note under its line, and everything as one. Cut off, it is looked for, and never sent a second time.
   await frame.click(row(21));
   await frame.waitFor(`document.querySelector('${line(4)}')`);
+  await settled();
   await frame.click(line(4));
   await frame.waitFor("document.activeElement?.matches('[data-pull-jot]')");
   await type("先占好高度。");
@@ -161,14 +179,16 @@ test("115-9 a reply, a merge that is cut off, a review and a new pull request go
 
 test("115-9 what the person writes outlasts the page reading again, a push, a refusal nobody could read and going elsewhere while it goes out", { timeout: 300_000 }, async t => {
   let hold: Promise<void> | null = null;
-  const ctx = await writingPage(t, respond => async (url, init) => { if (hold && init.method === "POST" && url.endsWith("/pulls/21/reviews")) { const waits = hold; hold = null; await waits; } return respond(url, init); });
+  const waits = () => hold !== null;
+  const ctx = await writingPage(t, respond => async (url, init) => { if (hold && init.method === "POST" && url.endsWith("/pulls/21/reviews")) { const until = hold; hold = null; await until; } return respond(url, init); });
   if (!ctx) return;
-  const { browser, frame, world, command, sessionId, act, row, refresh, send, type, line } = ctx, review = world.pulls.find(one => one.number === 21)!;
+  const { browser, frame, world, command, sessionId, act, row, refresh, send, later, settled, type, line } = ctx, review = world.pulls.find(one => one.number === 21)!;
   const value = (selector: string) => frame.evaluate<string>(`document.querySelector('${selector}')?.value`);
 
   // The page reads again while the summary is being written: nothing is drawn under the person's hands, and all of it once they leave the box.
   await frame.click(row(21));
   await frame.waitFor(`document.querySelector('${line(4)}')`);
+  await settled();
   await frame.click("[data-pull-summary]");
   await type("First half");
   review.title = "菜单图片，第二版"; review.updatedAt = "2026-12-23T07:00:00Z";
@@ -188,6 +208,7 @@ test("115-9 what the person writes outlasts the page reading again, a push, a re
   Object.assign(review, { headRefOid: "e".repeat(40), updatedAt: "2026-12-23T08:00:00Z" });
   review.files[0]!.patch = "@@ -30,3 +30,3 @@\n     <li key={item.name}>\n-      <img src={item.photo} />\n+      <img data-src={item.photo} />\n       <span>{item.name}</span>";
   await refresh("document.querySelector('.pr-post [data-moved]')");
+  await settled();
   assert.equal(await frame.evaluate("document.querySelector('[data-pull-do=moved-still]')"), null);
   await frame.click(act("moved-sum", "src/pages/MenuList.tsx:after:4"));
   assert.equal(await value("[data-pull-summary]"), "First half, second half\n\n`src/pages/MenuList.tsx:4` No height here");
@@ -207,7 +228,10 @@ test("115-9 what the person writes outlasts the page reading again, a push, a re
   let release = () => {}; hold = new Promise<void>(resolve => { release = resolve; });
   await frame.click(act("review"));
   await browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled && !document.querySelector('${CARD}').hasAttribute("data-unready")`, 30_000);
-  for (let presses = 0; presses < 5 && hold; presses++) { await browser.click(SEND); await new Promise(resolve => setTimeout(resolve, 400)); }
+  for (let presses = 0; presses < 5 && waits(); presses++) {
+    if (await browser.evaluate(`document.querySelector('${SEND}')?.disabled === false`)) await browser.click(SEND);
+    for (const end = Date.now() + 2_000; waits() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+  }
   await frame.click(row(18));
   await frame.waitFor("document.querySelector('[data-pull-anchor=\"item:files\"]')");
   await frame.click(row(21));
@@ -224,7 +248,10 @@ test("115-9 what the person writes outlasts the page reading again, a push, a re
 
   // A push while a comment on one's own line is written on the card: the card stays, and goes on from the push once it is closed.
   const own = world.pulls[0]!, file = "src/components/OrderPanel.tsx";
+  await settled();
   await frame.click(row(18));
+  await frame.waitFor("document.querySelector('.pr-log')");
+  await settled();
   await frame.click('[data-pull-anchor="item:files"]');
   await frame.click(`[data-pull-anchor="file:${file}"]`);
   await frame.waitFor(`document.querySelector('${line(8)}')`);
@@ -237,8 +264,7 @@ test("115-9 what the person writes outlasts the page reading again, a push, a re
   await frame.waitFor("!document.querySelector('[data-git-refresh]').disabled");
   assert.equal(await browser.evaluate(`document.querySelector('${CARD} [data-send-field]')?.value`), "Three sentences about this line");
   const filesRead = () => world.requests.filter(request => request.kind === "file").length, before = filesRead();
-  await browser.click(`${CARD} [data-framed-control="later"]`);
-  await browser.waitFor(`!document.querySelector('${CARD}')`);
+  await later();
   for (const end = Date.now() + 20_000; filesRead() === before;) { assert.ok(Date.now() < end, "the change is read again at the new commit"); await new Promise(resolve => setTimeout(resolve, 50)); }
   await frame.waitFor(`document.querySelector('${line(8)}')`);
   await frame.click(line(8));
@@ -246,4 +272,37 @@ test("115-9 what the person writes outlasts the page reading again, a push, a re
   await send();
   const last = world.writes.at(-1)!;
   assert.deepEqual([last.body.commit_id, last.body.body], [NEXT, "Three sentences about this line"], "at the commit the line was pressed on last");
+});
+
+test("115-9 what is approved is the commit on screen, and notes changed on a card that was put off stay changed", { timeout: 240_000 }, async t => {
+  const ctx = await writingPage(t); if (!ctx) return;
+  const { browser, frame, world, act, row, send, later, settled, type, line } = ctx, review = world.pulls.find(one => one.number === 21)!, shown = review.headRefOid;
+  await frame.click(row(21));
+  await frame.waitFor(`document.querySelector('${line(4)}')`);
+  await settled();
+  await frame.click(act("verdict", "approve"));
+  await frame.click("[data-pull-summary]");
+  await type("Looks right");
+  Object.assign(review, { headRefOid: "e".repeat(40), updatedAt: "2026-12-23T08:00:00Z" });
+  await frame.evaluate("document.querySelector('[data-git-refresh]').click()");
+  await frame.waitFor("!document.querySelector('[data-git-refresh]').disabled");
+  // Straight from the box to the button: the page has not gone on to the push yet, and neither does the approval.
+  await frame.click(act("review"));
+  await send();
+  assert.deepEqual([world.writes[0]!.body.event, world.writes[0]!.body.commit_id], ["APPROVE", shown]);
+  await frame.waitFor(`document.querySelector('[data-pull-summary]')?.value === '' && document.querySelector('${line(4)}')`);
+  await settled();
+  const note = async (number: number, text: string) => { await frame.click(line(number)); await frame.waitFor("document.activeElement?.matches('[data-pull-jot]')"); await type(text); await frame.click(act("jot-keep")); };
+  await note(4, "No height");
+  await frame.click(act("review"));
+  const texts = `[...document.querySelectorAll('${CARD} textarea[data-send-field]')]`;
+  await browser.waitFor(`${texts}.some(one => one.value === 'No height')`, 30_000);
+  await browser.click(`${CARD} textarea[data-send-field]`);
+  await browser.evaluate(`document.activeElement.setSelectionRange(9, 9)`);
+  await type(", so the list jumps");
+  assert.deepEqual(await browser.evaluate(`${texts}.map(one => one.value)`), ["No height, so the list jumps"]);
+  await later();
+  await note(5, "And this");
+  await frame.click(act("review"));
+  await browser.waitFor(`${texts}.map(one => one.value).filter(Boolean).join('|') === 'No height, so the list jumps|And this'`, 30_000);
 });

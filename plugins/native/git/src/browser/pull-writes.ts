@@ -2,7 +2,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PullDetail, PullTalk } from "../pull-schemas.js";
 import type { PullSend, SendAsk } from "../pull-send-schemas.js";
 import { inFolder, request, type GitPage } from "./page.js";
-import { canPost, folded, lineTarget, NO_REVIEW, notKnown, placeOf, type LinePlace, type ReviewDraft, type Verdict, type WritesState } from "./pull-writes-view.js";
+import { canPost, folded, lineTarget, NO_REVIEW, notKnown, placeOf, reviewOut, type LinePlace, type ReviewDraft, type Verdict, type WritesState } from "./pull-writes-view.js";
 
 /** What the writing needs of the page that reads: the open pull request, and drawing or reading it again. */
 export interface WritingPage {
@@ -23,7 +23,7 @@ export async function loadReview({ page, state, current }: WritingPage): Promise
   if (current() && state.open === open && kept) state.review = kept;
 }
 function keepReview({ page, state }: WritingPage, change: Partial<ReviewDraft>): void {
-  state.review = { ...state.review, ...change, at: Date.now() };
+  state.review = { ...state.review, ...change, at: Date.now() + state.clock };
   if (state.open === null || !page.drafts) return;
   const { summary, notes, jot, verdict } = state.review, empty = !summary && !notes.length && !jot && verdict === NO_REVIEW.verdict;
   page.drafts.edit(draftKey(state.workspace, state.open), empty ? null : state.review);
@@ -34,8 +34,9 @@ export async function readSends(on: WritingPage): Promise<boolean> {
   const { page, state } = on, { open } = state;
   if (open === null) return false;
   try {
-    const { sends } = await request<{ sends: PullSend[] }>(page, inFolder(`/pulls/sends?number=${open}`, state.workspace));
+    const { sends, now } = await request<{ sends: PullSend[]; now: string }>(page, inFolder(`/pulls/sends?number=${open}`, state.workspace));
     if (!on.current() || state.open !== open) return false;
+    state.clock = Date.parse(now) - Date.now();
     state.sends = sends.filter(one => one.state !== "sent");
     state.posted = sends.find(one => one.kind === "review" && one.state === "sent")?.attempted_at ?? null;
     return true;
@@ -52,7 +53,6 @@ async function put(on: WritingPage, what: SendAsk, target = "", inFile = false):
   const { page, state } = on, place = placeOf(what.kind, target);
   if (state.card) return;
   const asking = new AbortController();
-  state.behind = false;
   state.asking.now = asking; state.card = { place, stage: "asked", inFile }; state.trouble = null;
   on.draw();
   let decided = false, sending: PullSend | null = null;
@@ -138,7 +138,7 @@ export function pressLine(on: WritingPage, at: LinePlace): void {
   if (!pull || pull.state !== "open" || state.card) return;
   if (!pull.mine) {
     // What went out with the last review is not known yet: a note now would be taken for part of it.
-    if (state.sends.some(send => send.kind === "review" && send.state !== "waiting")) return;
+    if (reviewOut(state)) return;
     const target = lineTarget(at);
     if (state.review.jot?.commit !== pull.head_sha || lineTarget(state.review.jot) !== target) {
       const { notes } = folded(state.review), kept = notes.find(note => lineTarget(note) === target && note.commit === pull.head_sha);
@@ -153,9 +153,12 @@ export function pressLine(on: WritingPage, at: LinePlace): void {
 }
 
 /** What the person does to write. Answers whether the press was one of these. */
+/** What changes the review being written. */
+const OF_THE_REVIEW = new Set(["review", "verdict", "jot-keep", "jot-close", "note-edit", "note-drop", "moved-still", "moved-drop", "moved-sum"]);
 export function writing(on: WritingPage, name: string, value: string, inFile: boolean): boolean {
   const { state } = on, pull = state.detail;
   if (!pull) return false;
+  if (OF_THE_REVIEW.has(name) && reviewOut(state)) return true;
   const { number, head_sha } = pull, thread = state.talk?.threads.find(one => one.id === value);
   switch (name) {
     case "reply": if (thread?.comment_id) void put(on, { kind: "reply", number, thread_id: thread.id, comment_id: thread.comment_id }, thread.id, inFile); return true;

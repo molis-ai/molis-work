@@ -33,5 +33,6 @@ const send = objectSchema({ id, number: nullableSchema(number), kind: { enum: ["
   state: { enum: ["waiting", "sending", "unknown", "sent"] }, problem: nullableSchema({ enum: ["refused", "signed-out", "busy", "not-sent", "not-there", "soon", "unsure"] }), place_url: text, attempted_at: nullableSchema(text),
   result: nullableSchema(objectSchema({ number: nullableSchema(number), url: nullableSchema(text) })) });
 export const sendOutput = objectSchema({ send });
-export const sendsOutput = objectSchema({ sends: arraySchema(send) });
+/** `now`: by this computer's clock, which `attempted_at` is told by too; the page may be open on another device. */
+export const sendsOutput = objectSchema({ sends: arraySchema(send), now: text });
 export type PullSend = InferActionInput<typeof send>;

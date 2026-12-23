@@ -3,7 +3,7 @@ import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi, visible, type ContextApi, type ContextHost, type InHand, type KnownSurface, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
 import { createBar, createBus, createLanding, tell, type Bar, type Bus, type Landing } from "./bus.js";
-import { filesFromOutside, isCarryStep, reportCarry, stepIn, type CarriedItem, type CarryDetail, type CarryStep } from "./carry-source.js";
+import { filesFromOutside, isCarriedItem, isCarryStep, isDroppedFiles, reportCarry, stepIn, type CarriedItem, type CarryDetail, type CarryStep, type DroppedFiles } from "./carry-source.js";
 import { createCarrying, loadCarry, type CarryClient, type CarryPorts, type Carrying } from "./carry-loader.js";
 import { createCards, createChoices, focusFor, listenToIntake, listenToNew, listenToStarters, type Cards, type Choices } from "./choices.js";
 import { listenToSelection, observeObjects, type MakeToolbar } from "./view.js";
@@ -13,6 +13,7 @@ type FromPane =
   | { type: "workbench-context-action-unhandled"; context_id: string; key: string; detail: InHand }
   | { type: "workbench-context-action-choose"; context_id: string; key: string }
   | { type: "workbench-context-carry"; context_id: string; step: CarryStep }
+  | { type: "workbench-context-files"; dropped: DroppedFiles | null }
   | { type: "workbench-context-new"; id: number; plugin_id?: string; intake_id: string; text?: string; rect?: { left: number; top: number; bottom: number } }
   | { type: "workbench-context-assistant" | "workbench-context-dismiss" | "workbench-context-summon"; context_id: string }
   | { type: "workbench-context-hold"; context_id: string; interacting?: boolean; pinned?: string[]; pointed?: string[] };
@@ -103,12 +104,20 @@ function listenToSideViews(sideFrame: SideFrame, bus: Bus, bar: Bar, choices: Ch
         made: () => tell(frame, { type: "workbench-context-made", id }) } }));
       return;
     }
+    if (data.type === "workbench-context-files") {
+      const { dropped } = data, { left, top } = frame.getBoundingClientRect();
+      if (dropped === null || isDroppedFiles(dropped)) frame.dispatchEvent(new CustomEvent("molis:files", { bubbles: true, detail: dropped && { files: dropped.files, x: dropped.x + left, y: dropped.y + top } }));
+      return;
+    }
     const current = bus.current(), stale = current?.source.frame !== frame || data.context_id !== current.focus.context_id;
     if (data.type === "workbench-context-carry") {
-      // It begins with what is in hand; how it goes on and ends is heard whatever is in hand by then.
-      if (!isCarryStep(data.step) || (data.step.phase === "start" ? stale : dragging !== frame)) return;
-      dragging = data.step.phase === "start" || data.step.phase === "move" ? frame : null;
-      frame.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: stepIn(data.step, frame.getBoundingClientRect()) }));
+      if (!isCarryStep(data.step)) return;
+      const step = stepIn(data.step, frame.getBoundingClientRect()), begins = step.phase === "start", { item } = data.step as { item?: unknown };
+      const named = begins && isCarriedItem(item) ? { item: { plugin: item.plugin, id: item.id, title: item.title } } : null;
+      // It begins with what is in hand, or with a row of its page; how it goes on and ends is heard whatever is in hand by then.
+      if (begins ? stale && !named : dragging !== frame) return;
+      dragging = begins || step.phase === "move" ? frame : null;
+      frame.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: { ...step, ...named } }));
       return;
     }
     if (stale) return;

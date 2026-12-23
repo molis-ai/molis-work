@@ -1,6 +1,6 @@
 /**
- * The hand's side of a drag (119-4). Every document runs it: the page, side tools and plugin frames. It says only where the pointer is;
- * what is being dragged is what that document already reported to be in hand, so nothing new crosses a frame.
+ * The hand's side of a drag (119-4). The page and every plugin frame run it; a side tool hands on what the frame inside it says. It says only
+ * where the pointer is; what is being dragged is what that document already reported to be in hand, so nothing new crosses a frame.
  *
  * A pointer keeps reporting to the document it was pressed in, over other frames and outside the window too. A native drag would not:
  * its events go to whatever document is under it, and none of them can be told what is coming.
@@ -38,6 +38,12 @@ export function filesFromOutside(signal?: AbortSignal): (event: DragEvent) => bo
   // One that was refused never began, and never ends either: it is followed by its pointer instead.
   return event => !(own && !own.defaultPrevented) && !!event.dataTransfer?.types.includes("Files");
 }
+/** Files let go where nothing took them, and where that was. */
+export interface DroppedFiles { readonly files: readonly File[]; readonly x: number; readonly y: number }
+export const isDroppedFiles = (value: unknown): value is DroppedFiles => {
+  const { files, x, y } = (value ?? {}) as Partial<DroppedFiles>;
+  return Number.isFinite(x) && Number.isFinite(y) && Array.isArray(files) && files.length > 0 && files.every(file => file instanceof File);
+};
 /** The kind a folder goes by, as the Shelf writes it. A page is given it as a file with nothing in it. */
 export const FOLDER = "inode/directory";
 /** What was let go, in order. The browser says a folder is one only while the drop is being handled. */
@@ -46,6 +52,11 @@ export const filesOf = (transfer: DataTransfer | null): File[] => [...transfer?.
   return entry?.isDirectory ? [new File([], entry.name, { type: FOLDER })] : file ? [file] : [];
 });
 
+/** What a side tool hands on with the first step of a row: whose page it is, its frame has said. */
+export const isCarriedItem = (value: unknown): value is CarriedItem => {
+  const item = value as Partial<CarriedItem> | null | undefined;
+  return namesRow(item) && typeof (item as Partial<CarriedItem>).plugin === "string" && !!(item as Partial<CarriedItem>).plugin;
+};
 export function isCarryStep(value: unknown): value is CarryStep {
   const step = value as { phase?: unknown; x?: unknown; y?: unknown } | null;
   if (!step || typeof step !== "object") return false;
@@ -66,6 +77,16 @@ const onWords = (target: Element, { clientX: x, clientY: y }: MouseEvent) => !ta
   });
 const LIFT = 6;
 
+/** Where a pointer is and what it holds down, read as the browser says it: what reads them is taken before a plugin's scripts could put their own in its place. */
+function pointerReader() {
+  const named = (name: "clientX" | "clientY" | "buttons") => {
+    const read = typeof MouseEvent === "undefined" ? undefined : Object.getOwnPropertyDescriptor(MouseEvent.prototype, name)?.get;
+    return (event: MouseEvent): number => read ? read.call(event) : event[name];
+  };
+  const [x, y, buttons] = [named("clientX"), named("clientY"), named("buttons")];
+  return (event: MouseEvent) => ({ x: x(event), y: y(event), pressed: (buttons(event) & 1) === 1 });
+}
+
 /**
  * `from`, with the first step: what was pressed. `own` takes over what an editor drags; without it, or when it gives nothing, that drag stays the browser's.
  * `rowAt`: the object the page lists where it was pressed.
@@ -74,13 +95,15 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
   let pressed: PointerEvent | null = null, moved = false;
   const always = { capture: true, signal };
   // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
-  const listen = window.addEventListener.bind(window) as typeof window.addEventListener;
+  const listen = window.addEventListener.bind(window) as typeof window.addEventListener, where = pointerReader();
   listen("pointerdown", event => {
     pressed = event.isTrusted && event.isPrimary && event.button === 0 && event.pointerType !== "touch" ? event : null;
     moved = false;
   }, always);
   if (rowAt) listen("pointermove", event => {
-    if (moved || !event.isTrusted || !pressed || event.pointerId !== pressed.pointerId || !(event.buttons & 1) || Math.hypot(event.clientX - pressed.clientX, event.clientY - pressed.clientY) < LIFT) return;
+    if (moved || !event.isTrusted || !pressed || event.pointerId !== pressed.pointerId) return;
+    const now = where(event), then = where(pressed);
+    if (!now.pressed || Math.hypot(now.x - then.x, now.y - then.y) < LIFT) return;
     moved = true;
     const target = pressed.target instanceof Element && !pressed.target.closest(OWN_DRAG) && !onWords(pressed.target, pressed) ? pressed.target : null, row = target && rowAt(target);
     if (row) follow(pressed.pointerId, pressed, row.element, undefined, { id: row.id, title: row.title });
@@ -144,12 +167,14 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     const cancel = () => finish({ phase: "cancel" });
     try { root.setPointerCapture(pointer); } catch { return; }
     style.setProperty("-webkit-user-select", "none");
-    say({ phase: "start", x: start.clientX, y: start.clientY, ...(row ? { row } : {}) }, from);
+    const { x, y } = where(start);
+    say({ phase: "start", x, y, ...(row ? { row } : {}) }, from);
     listen("pointermove", event => {
       if (!event.isTrusted || event.pointerId !== pointer) return;
-      if (!(event.buttons & 1)) { cancel(); return; }
+      const { x, y, pressed } = where(event);
+      if (!pressed) { cancel(); return; }
       drag?.move(event);
-      tell({ phase: "move", x: event.clientX, y: event.clientY });
+      tell({ phase: "move", x, y });
     }, during);
     listen("pointerup", event => {
       if (!event.isTrusted || event.pointerId !== pointer) return;
@@ -157,7 +182,8 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
       const once = new AbortController();
       window.addEventListener("click", click => { click.preventDefault(); click.stopImmediatePropagation(); once.abort(); }, { capture: true, signal: once.signal });
       setTimeout(() => once.abort());
-      finish({ phase: "drop", x: event.clientX, y: event.clientY }, event);
+      const { x, y } = where(event);
+      finish({ phase: "drop", x, y }, event);
     }, during);
     window.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;

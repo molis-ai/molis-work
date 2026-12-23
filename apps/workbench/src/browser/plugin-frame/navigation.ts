@@ -1,5 +1,5 @@
 import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
-import { filesFromOutside, filesOf, isCarryStep, reportCarry, stepIn, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
+import { filesFromOutside, filesOf, isCarryStep, isDroppedFiles, reportCarry, stepIn, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
@@ -282,8 +282,12 @@ export function frameContext(
   });
   scope.listen(root, "molis:context-tool-invoke", event => send({ type: "context-tool", value: (event as CustomEvent).detail }));
   scope.listen(root, "molis:surface-landing-flash", () => send({ type: "context-flash" }));
-  /** A drag of the person's from this page is under way. */
+  /** A drag of the person's from this page is under way. It ends with the page. */
   let carrying = false;
+  scope.own(() => {
+    if (carrying) root.dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: { phase: "cancel" } }));
+    carrying = false;
+  });
   // A drag asks as it moves: only the last question still wants its answer.
   let asked = 0, answer: SurfaceLandingAt["answer"] | undefined;
   scope.own(() => { answer = undefined; });
@@ -351,7 +355,7 @@ export function frameContext(
     }
     if (message.type === "context-files") {
       const { files, x, y } = message, box = frame.getBoundingClientRect();
-      if (!scope.visible || !Number.isFinite(x) || !Number.isFinite(y) || files !== undefined && !(Array.isArray(files) && files.length && files.every(file => file instanceof File))) return;
+      if (!scope.visible || (files === undefined ? !Number.isFinite(x) || !Number.isFinite(y) : !isDroppedFiles(message))) return;
       root.dispatchEvent(new CustomEvent("molis:files", { bubbles: true, detail: files ? { files, x: x + box.left, y: y + box.top } : null }));
       return;
     }

@@ -252,7 +252,7 @@ This glossary answers "what is the same thing called in this repository". It res
 
 - Definition: a way for the AI to work that a person owns: a title, instructions, an optional built-in tool scope and action scope (used to limit, not to grant), and optional imported rule and Skill snapshots. The original and the project members belong to `modules/characters`. A task stores a stable reference to the original or the member; at the start of each turn, Agent Host reads the latest instructions and tools and keeps them for that turn. A project member's "Way of working" and "What it can use" each follow the original by default, and a section the project changed can go back to following it. A plugin must declare in Manifest `characters.role_ids` which Agent roles accept the person's Characters.
 - Ownership (user decision 2026-10-08, `specs/archive/repository-anti-corruption/spec.md` §1 "Characters 的代码身份" (the code identity of Characters)): Characters is not a plugin but a section of the Host's settings, and the UI is still "Settings › Characters"; the code moves into the Host or a Module (settled on 2026-10-18 as `modules/characters`), and its install record is removed together with its Runtime entry. Docs write it as "a section of Settings"; write "Characters plugin" only about the code from before this landed. (CHR-1 landed on 2026-10-22; old install records go through maintenance, see `docs/releases/CHECKLIST.md`.)
-- Current code (CHR-1, landed 2026-10-22; before that it was `plugins/native/characters`, a plugin assembled through Plugin Runtime): Characters has no package, Manifest, `registration` or supervisor entry of its own. Action declarations, handlers and ownership bindings are in `modules/characters`, with 3 files on the Host side: `apps/local-host/src/characters-host.ts` (registers an action provider for each project and serves the page's 14 addresses), `apps/local-host/src/character-import-discovery.ts` (including plugin import discovery), `apps/local-host/src/character-native-execution.ts`. The action provider is still called `system.characters` (`kind: "plugin"`, title Characters, D1), so action references, MCP tool names and published producers still match; what to call it now that Module exists as a kind is BL-378. Character publications and versioning were retired in Batch 113 A2 (#2645); Characters keep only their latest original and project member content. This is code identity, not a term rename.
+- Current code (CHR-1, landed 2026-10-22; before that it was `plugins/native/characters`, a plugin assembled through Plugin Runtime): Characters has no package, Manifest, `registration` or supervisor entry of its own. Action declarations, handlers and ownership bindings are in `modules/characters`, with 3 files on the Host side: `apps/local-host/src/characters-host.ts` (registers an action provider for each project and serves the page's 14 addresses), `apps/local-host/src/character-import-discovery.ts` (including plugin import discovery), `apps/local-host/src/character-runs.ts`. The action provider is still called `system.characters` (`kind: "plugin"`, title Characters, D1), so action references, MCP tool names and published producers still match; what to call it now that Module exists as a kind is BL-378. Character publications and versioning were retired in Batch 113 A2 (#2645); Characters keep only their latest original and project member content. This is code identity, not a term rename.
 - Code: `CharacterDraft`, `CharacterContent` (`packages/contracts/src/modules/characters.ts`).
 - Note: the Settings "Characters" (角色) page lists both Characters ("My characters" (我的角色)) and Agent roles ("Characters from Molis Work and plugins" (系统与插件带来的角色)). The UI calls both "角色"; docs write them apart: the personal one is a Character, the declared one is an Agent role. Write a bare "role" (角色) only to quote this UI label.
 
@@ -512,8 +512,8 @@ A. Hits that mean a product, an import source or a run environment (by 2.3, a Ru
 | `import-ui.ts:16` | Button "启动原生 Agent" | "启动本地 Runtime" |
 | `import-ui.ts:21` | 再选在 Coding（内置引擎）或本机原生 Agent 里执行 | 再选在 Coding（内置引擎）或本机 Runtime 里执行 |
 | `apps/local-host/src/characters-host.ts:92` | 预览已过期，请重新扫描本地 Agent | 预览已过期，请重新扫描本地 Runtime |
-| `apps/local-host/src/character-native-execution.ts:72` | 此角色没有本地 Agent 来源 | 此角色没有本地 Runtime 来源 |
-| `character-native-execution.ts:87` | 未发现对应 Agent CLI，请安装后重新检查；不会替换为其他引擎 | 未发现对应 Runtime 的命令行，请安装后重新检查；不会替换为其他引擎 |
+| `apps/local-host/src/character-runs.ts` | 此角色没有本地 Agent 来源 | 此角色没有本地 Runtime 来源 |
+| `character-runs.ts` | 未发现对应 Agent CLI，请安装后重新检查；不会替换为其他引擎 | 未发现对应 Runtime 的命令行，请安装后重新检查；不会替换为其他引擎 |
 | `modules/characters/src/action-handlers.ts:121` | 本地 Agent 导入服务尚未接通 | 本地 Runtime 导入服务尚未接通 |
 | `apps/local-host/src/character-import-discovery.ts:75,82`, `packages/contracts/src/modules/character-import.ts:42` | 不支持的 Agent 来源 | 不支持的 Runtime 来源 |
 | `character-import-discovery.ts:83` | 手动目录必须指定对应 Agent | 手动目录必须指定对应 Runtime |
@@ -529,7 +529,7 @@ B. Hits about the worker itself (it does things, uses its own permissions, asks 
 
 | Location | Text at the time | Proposed |
 | --- | --- | --- |
-| `apps/local-host/src/character-native-execution.ts:9` | 原生 Agent 使用自己的登录、模型和权限，仍会读取本机实时规则、插件与 MCP。…… | 外部 Agent 使用自己的登录…… |
+| `apps/local-host/src/character-runs.ts` | 原生 Agent 使用自己的登录、模型和权限，仍会读取本机实时规则、插件与 MCP。…… | 外部 Agent 使用自己的登录…… |
 | `apps/workbench/src/characters/ui.ts:66` | 外部原生 Agent 使用自己的工具与权限 | 外部 Agent 使用自己的工具与权限 |
 | `apps/workbench/src/browser/characters/terminal.ts:31` | 原生 Agent · 授权、提问和操作状态显示在终端中 | 外部 Agent · 授权、提问和操作状态显示在终端中 |
 

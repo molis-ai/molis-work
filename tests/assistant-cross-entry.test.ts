@@ -108,8 +108,8 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   const tool = request.content.find((block: unknown) => isCrossEntryObject(block) && block.type === "tool_use");
   assert.ok(isCrossEntryObject(tool) && tool.name === "change-capability" && typeof tool.id === "string");
   assert.equal(receipt.tool_use_id, tool.id);
-  assert.equal(receipt.content, `HOST_RESPONSE_INVALID: ${subject.missing.code}`);
-  // The model gets the code alone. Check the owner's actual diagnostic and the words shown to the person.
+  assert.equal(receipt.content, `HOST_RESPONSE_INVALID: ${subject.missing.code}: ${subject.missing.kind}`);
+  // The model gets the code and its declared sort alone. Check the owner's actual diagnostic and the words shown to the person.
   const person = await home.host.localPersonContext(project.reference), sent = JSON.stringify(network[3]);
   await assert.rejects(home.host.actionClient(project.reference).invoke(person, subject.delete, { id: "missing" }), error => {
     assert.ok(error instanceof ActionError);

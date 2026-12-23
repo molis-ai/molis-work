@@ -1,0 +1,24 @@
+{
+  "plugin_uuid": "d2e673f9-2677-4066-8adb-057019be3090",
+  "name": "日报与工作接续",
+  "summary": "写日报、周报和阶段回顾，理清手上的事进行到哪、接下来先做哪件。只写查得到的变化，读不到的地方会说明。",
+  "publisher_id": "molis-work",
+  "name_text": {
+    "key": "daily-work.directory.name"
+  },
+  "summary_text": {
+    "key": "daily-work.directory.summary"
+  },
+  "locales": {
+    "default": "zh",
+    "text_prefix": "daily-work",
+    "available": [
+      "zh",
+      "en",
+      "ja"
+    ]
+  },
+  "system": {
+    "default_state": "auto"
+  }
+}

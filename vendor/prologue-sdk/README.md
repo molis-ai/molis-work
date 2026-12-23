@@ -1,12 +1,13 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `14ab7cc818`（2026-12-22，别的程序频繁开关套接字时命令沙箱照常建起）
+## 当前包 · 官方 main `31344d61c8`（2026-12-22，单次 Run 可以自己定旧查询结果留多久）
 
-`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,011,515 字节**，SHA-256 为 `389ebdd800db98da625f4070e1fd63f64a06379e2b2e8584427d538ad82a43b8`。官方提交为 `14ab7cc818b153ad07eae83d4375471da61e5690`，树为 `c4f55e3ccf317a325ec88b072dee0f0f90411965`。用户于 2026-12-22 同意在上游修复并换包。相对 `2578a0a4bd` 只多一个首父提交：
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,012,120 字节**，SHA-256 为 `67fffa9e502e27628a4c53cbf7cafbb9ac887c7be329f5d26c296102f6a9505f`。官方提交为 `31344d61c8c0232d1dbd13a5f13200b059c4f86c`，树为 `e524e422122bed661295f4f38984503ae495f56d`。用户于 2026-12-22 同意合并 #274 并换包（[证据](../../specs/prologue-strategies/evidence/assistant-source-finding-2026-12-22.md)）。相对 `2578a0a4bd` 多两个首父提交：
 
-- [#273](https://github.com/molis-ai/molis-prologue/pull/273)：Linux 命令沙箱要遮住的路径在列出之后、挂载之前被别的程序删掉时，重新列一遍再启动，单独计数，最多六十次。其他原因的失败仍是五次。每次启动都遮住当时存在的全部套接字。
+- [#274](https://github.com/molis-ai/molis-prologue/pull/274)：`startAgentRun` 的 `context.microCompaction` 可以按这一次 Run 设置，派出的子任务跟着它。不给就沿用 Runtime 的配置，行为不变。
+- [#273](https://github.com/molis-ai/molis-prologue/pull/273)：Linux 上探测沙箱时，别的程序的 socket 在挂载前消失，最多重新启动 60 次（原来 5 次），命令不再因此失败。仍然绝不在沙箱外执行。
 
-两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 205 个 Prologue 提交。上一份 `2578a0a4bd` 包（2,011,091 字节）可按 Git blob `28027946f7fa1010a5c27c92606b026a342fbd71` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 206 个 Prologue 提交。上一份 `2578a0a4bd` 包（2,011,091 字节）可按 Git blob `28027946f7fa1010a5c27c92606b026a342fbd71` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
 
 ## 上一份 · 官方 main `2578a0a4bd`（2026-12-22，本人拒绝的就说是本人拒绝的）
 

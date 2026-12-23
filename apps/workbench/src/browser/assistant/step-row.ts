@@ -17,12 +17,15 @@ export const createStepRow = (input: {
   drawn(node: RecordElement, html: string, handlers: InteractionClientHost, key?: string): InteractionClient; view(): View | null; open(): boolean;
   settled(draw: () => void): void;
   other(id: string): void; reply(message: PageMessage): void; take(message: PageMessage): void;
+  /** Words the person can say with one press, in place of the steps while there are any: what is new in their terminal. */
+  hints(): readonly string[]; hint(text: string): void;
 }) => {
   const { row, thread, el, setReviewWord } = input;
   let offer: { message: PageMessage; unconfirmed: boolean } | null, offerNode: HTMLElement | null, unfolded = false, shownWork: string | undefined;
   const visible = dockRow(row, input.settled);
   let stepWords: StepWords[] = [];
   let previous: string | undefined;
+  let hintNodes: HTMLElement[] = [], hinted = "";
   const press = (node: HTMLElement, control: HTMLButtonElement | null | undefined) => { input.jumpTo(node); if (control && !control.disabled) control.click(); };
   // A step's id names the record it leads to (review:, question:, card:, or an outcome's own key), as the conversation keys it.
   const at = (node: HTMLElement | null | undefined, name: string, value: string) => node?.querySelector<HTMLButtonElement>("[data-" + name + '="' + CSS.escape(value) + '"]');
@@ -92,12 +95,26 @@ export const createStepRow = (input: {
     const more = row.querySelector<HTMLElement>('[data-ix-steps-more]');
     if (more) setReviewWord(more, globalThis.t.text('workbench.assistant-view-html.count-more', { count: Number(more.dataset.ixStepsMore) }));
   };
+  const group = () => {
+    let node = row.querySelector<HTMLElement>(".mw-ix-steps");
+    if (!node) { node = el("div", "mw-ix-steps"); node.dataset.overflowFade = ""; node.role = "group"; node.ariaLabel = globalThis.t.text("workbench.assistant-step-row.next"); row.append(node); }
+    return node;
+  };
+  const drawHints = (hints: readonly string[]) => {
+    const key = hints.join("\n");
+    if (hinted !== key) {
+      hinted = key; for (const node of hintNodes) node.remove();
+      hintNodes = hints.map(text => { const step = el("button", "mw-ix-step", text); step.type = "button"; step.dataset.terminalHint = ""; step.addEventListener("click", () => input.hint(text)); return step; });
+    }
+    for (const node of hintNodes) { const place = group(); if (node.parentNode !== place) place.append(node); }
+  };
   const draw = () => {
     const view = input.view(), open = input.open(), work = view?.work.work_id;
     // An outcome's record is drawn whole by its owner; its result buttons open as a reply's do, bound once per drawing.
     for (const node of thread.querySelectorAll<RecordElement>("[data-ix-record]")) if (node.ixBound !== node.firstChild) { input.bindText(node); node.ixBound = node.firstChild; }
     if (work !== shownWork) { shownWork = work; unfolded = false; previous = undefined; }
-    const html = !open && offer ? "" : (unfolded ? view?.next_all_html : view?.next_html) || "";
+    const hints = open ? input.hints() : [];
+    const html = hints.length || !open && offer ? "" : (unfolded ? view?.next_all_html : view?.next_html) || "";
     if (previous !== html) {
       const { key, words } = rowContent(html);
       input.drawn(row, html, { onStep: (_: unknown, button: HTMLElement) => go(button.dataset.ixStepId!) }, key);
@@ -106,11 +123,8 @@ export const createStepRow = (input: {
     }
     retitle();
     // The suggestion keeps its one button while it stands: a new button on every paint (a resize, a poll) would play its entrance again.
-    if (offer) {
-      let group = row.querySelector<HTMLElement>(".mw-ix-steps");
-      if (!group) { group = el("div", "mw-ix-steps"); group.dataset.overflowFade = ""; group.role = "group"; group.ariaLabel = globalThis.t.text("workbench.assistant-step-row.next"); row.append(group); }
-      if (offerNode?.parentNode !== group) group.append(offerNode ||= offerStep());
-    }
+    drawHints(hints);
+    if (offer) { const place = group(); if (offerNode?.parentNode !== place) place.append(offerNode ||= offerStep()); }
     const hasSteps = !!row.querySelector<HTMLElement>(".mw-ix-step");
     visible(hasSteps && (open || !!offer), hasSteps);
   };

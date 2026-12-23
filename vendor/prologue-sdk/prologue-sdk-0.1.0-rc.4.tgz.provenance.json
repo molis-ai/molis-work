@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "14ab7cc818b153ad07eae83d4375471da61e5690",
+    "commit": "31344d61c8c0232d1dbd13a5f13200b059c4f86c",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 14ab7cc818 (Prologue PR #273, tree c4f55e3ccf317a325ec88b072dee0f0f90411965), directly after #272. A Linux command sandbox whose setup failed because a path it hides was removed by another program relaunches with a fresh list up to 60 times; any other setup failure still stops after five. Every launch hides every socket that exists. No local SDK patches."
+    "note": "Official main commit 31344d61c8 (Prologue PR #274, tree e524e422122bed661295f4f38984503ae495f56d), after #273. A single run may set context.microCompaction, which decides when its older read results are cleared; the subagents it dispatches follow it, and nothing changes when it is left out. A Linux sandbox setup that fails because another program's socket vanished is relaunched up to 60 times instead of 5, never without the sandbox. No local SDK patches."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2011515,
-    "sha256": "389ebdd800db98da625f4070e1fd63f64a06379e2b2e8584427d538ad82a43b8",
-    "integrity": "sha512-Ylm49p2sZ/MmXlCbZTji7nDNU+UCBXO9iNCvM/CAedDf1GHZUzkWAvYI2vcVOrhp7TLMM1Af4ZduSjXRKLv8EA=="
+    "bytes": 2012120,
+    "sha256": "67fffa9e502e27628a4c53cbf7cafbb9ac887c7be329f5d26c296102f6a9505f",
+    "integrity": "sha512-6+I6a6N7Z9KogtKvtX3K4enADj0D8GcExs08dWh1uIUqyxptUTs8AFaCC9qs2Dmygw9cGAN+QgfdpkrCxjo/xQ=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 14ab7cc818b153ad07eae83d4375471da61e5690 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive 31344d61c8c0232d1dbd13a5f13200b059c4f86c into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
     "packedOn": "2026-12-22",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2011515 bytes)."
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2012120 bytes)."
   }
 }

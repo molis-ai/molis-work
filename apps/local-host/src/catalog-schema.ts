@@ -11,7 +11,7 @@ import { createSqliteReplica, hasReplicaBodies, initializeReplica, namespacedRep
 import { CATALOG_OWNER, CATALOG_SCHEMA_VERSION, catalogErrors, isOwnedCatalogOwner } from "./catalog-lookup.js";
 import { createModelProviderTables } from "./model-provider-store.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { createPluginTerminalPanelTables } from "./plugin-terminal-service.js";
+import { createTerminalPanelTables } from "./terminal-launch.js";
 import { syncOwnerConnection } from "./sync-owner-connections.js";
 
 export const partitionEnablementJournal = (db: SqliteDatabase) =>
@@ -43,7 +43,7 @@ export function initializeCatalog(storage: LocalSqliteStorage, kind: StorageSpac
   createRuntimeContextBindingTables(db);
   createRuntimeContextSetupRequestTable(db);
   createRuntimeContextSuggestionRejectionTable(db);
-  createPluginTerminalPanelTables(db);
+  createTerminalPanelTables(db);
   createModelProviderTables(db);
   metadata.initialize(CATALOG_OWNER, CATALOG_SCHEMA_VERSION);
 }

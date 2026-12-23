@@ -398,6 +398,9 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 .feed-source-form [data-plugin-record-slot] { display: grid; gap: 8px; }
 .feed-source-form [data-plugin-record-slot] > a { justify-self: start; }
 .feed-source-form [data-feed-connection-status] { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.feed-source-search { display: grid; gap: 6px; color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
+.feed-source-search > p { margin: 0; color: var(--muted); }
+.feed-source-search > a { justify-self: start; }
 .feed-source-save { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 16px 0 0; }
 .feed-source-status { margin: 8px 0 0; color: var(--ink-soft); font-size: 12px; line-height: 1.6; text-align: end; }
 .feed-source-runs { padding-top: 4px; }

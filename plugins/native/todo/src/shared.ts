@@ -18,6 +18,9 @@ export const actionFor = (candidate: TodoCandidate): ApplyAction => (candidate.e
  */
 export const showsText = (text: string): boolean => /[^\s\p{Cf}]/u.test(text);
 
+/** The shape of an address, so that a name or a note is never written to; whether it exists only its mail server knows. */
+export const isMailAddress = (value: string): boolean => /^[^\s@<>,;]+@[^\s@<>,;]+$/u.test(value);
+
 /** One date the quick entry found in a line, as the page shows it: a chip the person can drop before saving. */
 export interface TodoQuickPart {
   /** Which field the words fill. */

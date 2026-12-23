@@ -26,7 +26,7 @@ import { ManagedProjectFiles } from "./managed-project-deletion.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-plugin-scene.js";
 import { ModelProviderStore } from "./model-provider-store.js";
 import { PERSONAL_SPACE_PROJECT_ID, PERSONAL_SPACE_TITLE } from "./personal-space.js";
-import { PluginTerminalPanels } from "./plugin-terminal-service.js";
+import { TerminalPanels } from "./terminal-launch.js";
 import { installationDataRoot, resolveConfiguredHome } from "./product-home.js";
 import { projectDeletedHooksFor } from "./project-deletion-service.js";
 import { notifySessionsDirectoriesChanged } from "./sessions-actions.js";
@@ -236,7 +236,7 @@ export class MolisWorkProjectCatalog {
   private readonly projects: ProjectsModule;
   private readonly runtimeContexts: ReturnType<typeof createRuntimeContextModule>;
   /** The terminals plugins start through `services.terminal`. */
-  readonly terminalPanels: PluginTerminalPanels;
+  readonly terminalPanels: TerminalPanels;
   readonly models: ModelProviderStore;
   readonly commit: CatalogCommit;
   private readonly personalProjects: PersonalProjectProvisioner;
@@ -343,7 +343,7 @@ export class MolisWorkProjectCatalog {
       suppressSyncEcho: run => withoutReplicaEcho(projectCatalogJournal(db), run),
     }, contextBindingValidation, this.commit, projectDeletedHooksFor(homeDirectory), outputsDirectory);
     // A terminal record binds a runtime's work context and journals into the project.
-    this.terminalPanels = new PluginTerminalPanels(db, {
+    this.terminalPanels = new TerminalPanels(db, {
       bind: terminalContextBinder(this.runtimeContexts, homeDirectory),
       appendProjectEvent: (projectId: string, type: string, actorId: string, payload: Record<string, unknown>) => this.projects.lifecycle.appendEvent(projectId, type, actorId, payload),
     });

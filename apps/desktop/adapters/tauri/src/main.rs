@@ -263,7 +263,7 @@ fn host_running_again(app: &tauri::AppHandle) {
     app.state::<WebServiceState>().record_startup_failure(None);
     let runtime = app.state::<runtime::RuntimeState>();
     runtime.host_stopped.store(false, Ordering::Release);
-    set_tray_status_kind(app, TrayStatusKind::Synced);
+    set_tray_status_kind(app, TrayStatusKind::Running);
     let origin = host_port::origin();
     let loaded_pid = match runtime.loaded_host_pid.load(Ordering::Acquire) {
         0 => None,
@@ -1474,6 +1474,9 @@ fn placeholder_finished_script(state: &WebServiceState, home: &std::path::Path) 
 fn show_molis_work_web(app: &tauri::AppHandle, result: Result<(), String>) {
     let home = web_service::molis_work_home();
     let script = apply_startup_result(app.state::<WebServiceState>().inner(), &home, &result);
+    if result.is_ok() {
+        set_tray_status_kind(app, TrayStatusKind::Running);
+    }
     let Some(window) = app.get_webview_window("main") else {
         if let Err(error) = result {
             eprintln!("{error}");
@@ -2285,7 +2288,6 @@ mod tests {
         for kind in [
             super::TrayStatusKind::Loading,
             super::TrayStatusKind::Recovering,
-            super::TrayStatusKind::Synced,
             super::TrayStatusKind::Stopped,
         ] {
             tray.set_status_kind(kind);
@@ -2299,6 +2301,14 @@ mod tests {
             assert_ne!(zh.0, en.0);
             assert_ne!(zh.0, ja.0);
             assert_ne!(en.0, ja.0);
+        }
+        // Running has nothing to tell: no word stays beside the icon after a start or a recovery, only a tooltip.
+        tray.set_status_kind(super::TrayStatusKind::Running);
+        assert_eq!(tray.current_status(), super::TrayStatusKind::Running);
+        for language in [zh_lang, en_lang, ja_lang] {
+            let (title, tooltip) = language.status(super::TrayStatusKind::Running);
+            assert_eq!(title, "");
+            assert!(!tooltip.is_empty());
         }
     }
 

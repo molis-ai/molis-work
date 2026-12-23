@@ -24,12 +24,22 @@ declare global {
   interface Window { molisWorkUiTransport?: UiRequestPorts["intercept"] }
 }
 
+/** A busy computer can leave the first status check unanswered (the desktop proves the Host within 400 ms), so ask again before saying so. */
+const REGISTRATION_RETRY_MS = [300, 1000, 2000];
+
 /** The installation renders editable documents inert until their first account registration succeeds. */
 function accountRegistration(retry: () => Promise<void>) {
   let pending = document.body.hasAttribute("data-account-registering");
-  let dialog: HTMLDialogElement | undefined;
+  let dialog: HTMLDialogElement | undefined, retries = 0;
   return {
     get pending() { return pending; },
+    /** The check got no answer. The page stays inert meanwhile; only checks that keep failing reach the person. */
+    unanswered() {
+      if (!pending) return;
+      const delay = dialog ? undefined : REGISTRATION_RETRY_MS[retries++];
+      if (delay === undefined) { this.failure(); return; }
+      setTimeout(() => { if (pending) void retry(); }, delay);
+    },
     complete() {
       if (!pending) return;
       pending = false;
@@ -355,7 +365,7 @@ const init = () => {
       registration.complete(); menuController.clearLoading();
       if (s.attempt && s.loginWindow?.closed) { await cancelAttempt(); s.loginWindow = null; feedback(uiText.text("workbench.personal-account.login-not-finished")); }
       if (state.offline) feedback(uiText.text("workbench.personal-account.account-offline"));
-    } catch (error) { registration.failure(); if (!menu.hidden) feedback(uiText.text("workbench.personal-account.status-unavailable"), true, error); }
+    } catch (error) { registration.unanswered(); if (!menu.hidden) feedback(uiText.text("workbench.personal-account.status-unavailable"), true, error); }
     finally { s.checking = false; if (s.refreshPending) { s.refreshPending = false; void update(true); } }
   };
   void update();

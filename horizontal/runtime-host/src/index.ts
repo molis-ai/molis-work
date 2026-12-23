@@ -11,6 +11,7 @@ export {
   type NodePty,
   type PtyHostHandlers,
   type PtyProcess,
+  type PtyFollower,
   type PtySpawnRequest,
   type PtySpawnResult,
 } from "./adapters/terminal-pty.js";

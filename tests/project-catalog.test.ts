@@ -874,13 +874,13 @@ test("RAC-2834 RAC-2836 S-103 invalid sessions leave no alias or binding, includ
     const db = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
     try {
       const aliases = [...invalid, prebound].map(session => ({ session,
-        row: db.prepare("SELECT panel_id FROM plugin_terminal_panel_aliases WHERE runtime_id = ? AND stable_work_context_id = ?").get("codex", session) ?? null }));
+        row: db.prepare("SELECT panel_id FROM terminal_panel_aliases WHERE runtime_id = ? AND stable_work_context_id = ?").get("codex", session) ?? null }));
       // One independent expected state reports both illegal alias writes and binding changes on the original input.
       assert.deepEqual({ aliases, observed }, {
         aliases: [...invalid, prebound].map(session => ({ session, row: null })),
         observed: [...invalid.map(session => ({ session, project: null })), { session: prebound, project: projectA }],
       });
-      assert.deepEqual(db.prepare("SELECT panel_id FROM plugin_terminal_panel_aliases WHERE runtime_id = ? AND stable_work_context_id = ?").get("codex", "invalid-session-panel"), { panel_id: "invalid-session-panel" });
+      assert.deepEqual(db.prepare("SELECT panel_id FROM terminal_panel_aliases WHERE runtime_id = ? AND stable_work_context_id = ?").get("codex", "invalid-session-panel"), { panel_id: "invalid-session-panel" });
     } finally { db.close(); }
     const reopened = await openMolisWorkProjectCatalog({ homeDirectory: home });
     try {
@@ -927,7 +927,7 @@ test("RAC-2835 S-103 a legal same session rebinds B after A and preserves the pa
     } finally { catalog.close(); }
     const db = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
     try {
-      assert.deepEqual(db.prepare("SELECT panel_id FROM plugin_terminal_panel_aliases WHERE runtime_id = ? AND stable_work_context_id = ?").get("codex", session), { panel_id: "legal-panel-b" });
+      assert.deepEqual(db.prepare("SELECT panel_id FROM terminal_panel_aliases WHERE runtime_id = ? AND stable_work_context_id = ?").get("codex", session), { panel_id: "legal-panel-b" });
     } finally { db.close(); }
     const reopened = await openMolisWorkProjectCatalog({ homeDirectory: home });
     try {

@@ -63,14 +63,14 @@ test("who it goes to is named as the box names them", t => {
   assert.equal(messageBox(passage, s.ports).name, "合同审查");
 });
 
+interface Drawn { textContent: string; className: string; readonly dataset: Record<string, string>; readonly marks: Set<string>; readonly children: Drawn[] }
 /** The least of a page that a drag needs: one element under the pointer, the message box, and what the drag draws. */
 function drawn(t: TestContext) {
-  type Node = ReturnType<typeof node>;
-  const node = () => { const marks = new Set<string>(), children: Node[] = []; return { textContent: "", className: "", innerHTML: "", hidden: false, style: {}, dataset: {} as Record<string, string>, offsetWidth: 100, offsetHeight: 40, marks, children,
-    get childNodes() { return children; }, append: (...nodes: Node[]) => { children.push(...nodes); }, replaceChildren: (...nodes: Node[]) => { children.splice(0, children.length, ...nodes); }, remove: () => undefined,
+  const node = (): Drawn => { const marks = new Set<string>(), children: Drawn[] = [], made = { textContent: "", className: "", innerHTML: "", hidden: false, style: {}, dataset: {} as Record<string, string>, offsetWidth: 100, offsetHeight: 40, marks, children,
+    get childNodes() { return children; }, append: (...nodes: Drawn[]) => { children.push(...nodes); }, replaceChildren: (...nodes: Drawn[]) => { children.splice(0, children.length, ...nodes); }, remove: () => undefined,
     getBoundingClientRect: () => ({ top: 700 }), closest: () => null, setAttribute: (name: string) => { marks.add(name); }, removeAttribute: (name: string) => { marks.delete(name); },
-    toggleAttribute: (name: string, on: boolean) => { if (on) marks.add(name); else marks.delete(name); } }; };
-  const made: Node[] = [], box = node();
+    toggleAttribute: (name: string, on: boolean) => { if (on) marks.add(name); else marks.delete(name); } }; return made; };
+  const made: Drawn[] = [], box = node();
   const kept = { sheet: globalThis.CSSStyleSheet, cancel: globalThis.cancelAnimationFrame, window: globalThis.window, width: globalThis.innerWidth, height: globalThis.innerHeight };
   t.after(() => { Object.assign(globalThis, { CSSStyleSheet: kept.sheet, cancelAnimationFrame: kept.cancel, window: kept.window, innerWidth: kept.width, innerHeight: kept.height }); });
   Object.assign(globalThis.document, { adoptedStyleSheets: [], documentElement: { classList: { add: () => undefined, remove: () => undefined } }, createElement: () => { const one = node(); made.push(one); return one; },

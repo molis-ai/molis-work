@@ -607,7 +607,7 @@ export const characterRoleActions: {
 } = {
   pluginRoleState: roleAction("characters.plugin_roles.state", "command", "Turn a plugin's role on or off here",
     "Turn a role that a plugin brings on or off in this project only. Existing work retains the content captured at start.", ["user"], CHARACTER_ROLE_SCHEMAS.pluginRoleState),
-  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", "command", "Adopt a bundled role", "Copy a role a plugin brings, as it reads now, into a role of the person's own, added to this project (the personal space keeps it as an original). The copy no longer follows the plugin.", ["user"], {
+  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", "command", "Copy a plugin's role", "Copy a role a plugin brings, as it reads now, into a role of the person's own, added to this project. The copy no longer follows the plugin.", ["user"], {
     input: inputSchemaFor<PluginRoleTemplateRef & { request_id: string }>()(objectSchema({ ...pluginTemplateRef, request_id: observation })), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
   fromTemplate: roleAction("characters.from_template", "command", "Adopt a role template", "Create or reuse a role from the confirmed selection. Repeating the same request returns the original receipt.",
     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),

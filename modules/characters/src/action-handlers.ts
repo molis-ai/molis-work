@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { PERSONAL_SPACE_PROJECT_ID, actionErrorFromAvailability, ActionError, bindActionHandler, referencesAction, requireSynchronous, type ActionAvailability, type ActionCallContext,
+import { actionErrorFromAvailability, ActionError, bindActionHandler, referencesAction, requireSynchronous, type ActionAvailability, type ActionCallContext,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type ActionReference, type ActionUsage,
   type ActionUsagesInput, type ActionView, type EffectClass, type SearchEntriesInput, type SubjectContextRequest } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KitManageLink, KitReport, KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
@@ -186,10 +186,9 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       () => ({ role: roles.setPluginRoleState(requireProject(projectId), { kind: "plugin", plugin_id, role_id }, state) }),
       characterRefKey({ kind: "plugin", plugin_id, role_id }),
     ),
-    // The personal space has no members of its own: a copy made there is one of the person's originals.
     adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {
       const { plugin_id, role_id } = input, { title, instructions } = roles.pluginContent(requireProject(projectId), { kind: "plugin", plugin_id, role_id });
-      const adopted: CharacterTemplateAdoptionInput = { origin: { source: { kind: "package", plugin_id }, part_id: role_id }, layer: projectId === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project", selection: { kind: "create" },
+      const adopted: CharacterTemplateAdoptionInput = { origin: { source: { kind: "package", plugin_id }, part_id: role_id }, layer: "project", selection: { kind: "create" },
         request_id: input.request_id, template: { title: { literal: title }, instructions } };
       if (inspectCharacterTemplateAdoption(adopted).length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       return write(() => {

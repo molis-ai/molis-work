@@ -553,7 +553,7 @@ class RolesPage {
     this.adoptionRequests.set(key, request_id);
     const { role: { current } } = await this.request<CharacterTemplateAdoptionResult>("POST", "/roles/templates/adopt", { plugin_id, role_id, request_id });
     this.adoptionRequests.delete(key);
-    this.flash(current.kind === "project" ? "member:" + current.member_id : "original:" + current.character_id);
+    if (current.kind === "project") this.flash(this.scope === "project" ? "member:" + current.member_id : "original:" + current.original.character_id);
     await this.load();
     this.note(say("workbench.roles.plugin-copied", { name: entry.title }));
   }

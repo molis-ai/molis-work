@@ -22,6 +22,7 @@ import { hostLog, readText } from "@molis-ai/molis-work-host-base";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { attachConversationFile, readConversationAttachment, readMaterialUploads, extractHomeMaterial, readMaterialLocalPage, materialImageTextAvailable, materialOcrLanguages, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile, readMaterialSource } from "@molis-ai/molis-work-service-materials";
 import { homeSiteReaders } from "./material-site-readers.js";
+import { readPartitionReachSync } from "./partition-plugin-scope.js";
 import { pluginMaterialSource } from "./plugin-material-handle.js";
 import { isRoutedMaterialLink } from "./material-entry.js";
 import { manifestWordResolver, pluginDisplayName } from "./ui-text-provider.js";
@@ -271,41 +272,51 @@ export const pluginTitleOf = (role: OfferedRoleView): string => role.source.kind
 
 /**
  * The roles the plugins of one project bring, for Characters (`PluginRoleSource`): one entry per plugin id and role id, read from the
- * declarations and the install rows at every call. A plugin that is installed here and does not run keeps its entry, with the reason; an
- * uninstalled one has none.
+ * declarations, the install rows and the project's own plugin list at every call. A plugin this project has and that does not run keeps its
+ * entry, with the reason; one the project never added, or that was uninstalled, has none. A round already running asks `read` before each
+ * dispatch, and the project may have gone to sleep meanwhile: a plugin that is on here still answers then, one turned off or removed does not.
  */
 export function projectPluginRoles(home: string, project: string, rows: PluginRuntimeRepository, homeRows: () => readonly PluginInstanceRecord[]): PluginRoleSource {
-  const read = () => {
-    const definitions = homeAgentDefinitions(home), found = new Map<string, { role: OfferedRoleView; stopped: boolean; twice: boolean }>();
-    const roles = definitions.offeredRoles(undefined, true);
+  type Found = { role: OfferedRoleView; standing: "running" | "asleep" | "stopped"; twice: boolean };
+  const find = (only?: string) => {
+    const definitions = homeAgentDefinitions(home), found = new Map<string, Found>();
+    const roles = definitions.offeredRoles(undefined, true).filter(role => only === undefined || characterRefKey(refOf(role)) === only);
     if (!roles.length) return { definitions, found };
-    const records = new Map([...homeRows(), ...rows.list()].map(row => [row.install_id, row]));
-    for (const role of roles) {
+    const records = new Map([...homeRows(), ...rows.list()].map(row => [row.install_id, row])), reach = readPartitionReachSync(home, project);
+    const standingOf = (role: OfferedRoleView): Found["standing"] | null => {
       const row = records.get(role.install_id);
-      if (row?.plugin_id !== role.owner_id || row.state === "uninstalled") continue;
-      const key = characterRefKey(refOf(role)), stopped = row.state !== "running" || !role.offered, held = found.get(key);
-      if (!held || held.stopped) found.set(key, { role, stopped, twice: false });
-      else if (!stopped) held.twice = true;
+      if (row?.plugin_id !== role.owner_id || row.state === "uninstalled" || reach === null || reach?.recycled) return null;
+      if (reach?.disabled.has(role.owner_id)) return "stopped";
+      if (row.state === "running") return role.offered ? "running" : "stopped";
+      // Without a catalog (a development run) the rows are the project's own.
+      if (!reach) return "stopped";
+      return reach.reachable.has(role.owner_id) ? row.state === "installed" ? "asleep" : "stopped" : null;
+    };
+    for (const role of roles) {
+      const standing = standingOf(role), key = characterRefKey(refOf(role)), held = found.get(key);
+      if (!standing) continue;
+      if (!held || held.standing !== "running") found.set(key, { role, standing, twice: false });
+      else if (standing === "running") held.twice = true;
     }
     return { definitions, found };
   };
   return {
     project_id: project,
     list() {
-      const { found } = read();
+      const { found } = find();
       if (!found.size) return [];
       const names = new Map(installedPluginDeclarations(home).flatMap(({ manifest }) => manifest ? [[manifest.plugin_uuid, manifest] as const] : []));
-      return [...found.values()].map(({ role, stopped, twice }) => {
+      return [...found.values()].map(({ role, standing, twice }) => {
         const manifest = names.get(role.owner_id);
         return { ref: refOf(role), title: role.name, purpose: role.purpose, plugin_title: manifest ? pluginDisplayName(manifest, null) : pluginTitleOf(role),
-          ...(stopped ? { unavailable: "plugin_stopped" as const } : twice ? { unavailable: "plugin_duplicate" as const } : {}) };
+          ...(standing !== "running" ? { unavailable: "plugin_stopped" as const } : twice ? { unavailable: "plugin_duplicate" as const } : {}) };
       });
     },
     read(ref) {
-      const { definitions, found } = read(), held = found.get(characterRefKey(ref));
-      if (!held || held.stopped) return null;
+      const key = characterRefKey(ref), { definitions, found } = find(key), held = found.get(key);
+      if (!held || held.standing === "stopped") return null;
       if (held.twice) throw characterErrors.conflict("Multiple installations offer the same role", { key: "workbench.plugin-role-offers.error.duplicate" });
-      return { title: held.role.name, instructions: definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id).body };
+      return { title: held.role.name, instructions: definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id, "effective", held.standing === "asleep").body };
     },
   };
 }

@@ -31,7 +31,7 @@ function space(f: Runtime, project: Project) {
   };
   const source = () => f.host.withProject(project.reference, runtime =>
     projectPluginRoles(f.home, project.project_id, pluginInstallRecords(runtime.store.db), () => []));
-  return { client, caller, http,
+  return { client, caller, http, source,
     async install(bundle: ReturnType<typeof codeBundle>) {
       const { preview_id } = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
       await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id, consent: true });
@@ -57,6 +57,9 @@ test("S-character-role-scope G-10 a plugin's role is usable once the plugin is o
   assert.equal(await a.role(), undefined, "nothing before the plugin is installed");
   await a.install(roleBundle("先核对证据。"));
   await addProjectPlugin(f.web, projectB.project_id, PACKAGE_PLUGIN_ID);
+  const never = space(f, await f.project("Never added it"));
+  assert.equal(await never.role(), undefined, "a project that never added the plugin does not hear of its roles");
+  await assert.rejects(never.start(), { code: "characters.disabled", text_key: "common.error.character-removed" });
   for (const at of [a, b]) {
     const catalog = await at.catalog(), entry = await at.role();
     assert.deepEqual(shown(entry), ["审阅角色", "active", { available: true }], "listed without adopting");
@@ -65,6 +68,13 @@ test("S-character-role-scope G-10 a plugin's role is usable once the plugin is o
     const started = await at.start();
     assert.deepEqual([started.instructions, started.host_tools, started.ref], ["先核对证据。", null, REVIEWER]);
   }
+  // A project that sleeps while a round waits keeps the round's role; its own switch and the plugin's still count (`read`).
+  const asleep = await b.source();
+  assert.equal(await f.host.closeProject(projectB.reference), true);
+  assert.equal(asleep.read(REVIEWER)?.instructions, "先核对证据。");
+  assert.equal(asleep.list()[0]?.unavailable, "plugin_stopped", "it is no new choice until the project is open again");
+  assert.deepEqual(shown(await b.role()), ["审阅角色", "active", { available: true }]);
+
   // The person's edit of the prompt is what a round gets.
   homeAgentDefinitions(f.home).prompts.save(`${PACKAGE_PLUGIN_ID}/reviewer`, "按我的办法核对。", { actor_id: "web-user", mayEdit: () => true });
   assert.equal((await a.start()).instructions, "按我的办法核对。");
@@ -98,12 +108,12 @@ test("S-character-role-scope G-10 a plugin's role is usable once the plugin is o
   }
   assert.equal((await a.role())!.state, "disabled");
 
-  // The personal space keeps a copy as an original: it has no members of its own.
+  // In the personal space a copy is offered wherever its roles are.
   const personal = space(f, await f.personal([PACKAGE_PLUGIN_ID]) as Project);
   assert.deepEqual(shown(await personal.role()), ["审阅角色", "active", { available: true }]);
   const mine = await personal.http("POST", "/roles/templates/adopt", { plugin_id: PACKAGE_PLUGIN_ID, role_id: "reviewer", request_id: "copy-mine" });
   assert.equal(mine.status, 200, JSON.stringify(mine.body));
-  assert.deepEqual([(await personal.catalog()).members.length, (await personal.catalog()).originals.map(item => item.title)], [0, ["审阅角色"]]);
+  assert.deepEqual([(await personal.catalog()).members.length, (await personal.catalog()).originals.map(item => item.title)], [1, ["审阅角色"]]);
 
   // Changing its words: a copy of what it says now, the person's own from then on.
   const copied = await a.http("POST", "/roles/templates/adopt", { plugin_id: PACKAGE_PLUGIN_ID, role_id: "reviewer", request_id: "copy-1" });

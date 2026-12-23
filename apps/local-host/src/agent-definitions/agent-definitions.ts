@@ -176,10 +176,11 @@ export class AgentDefinitions {
   /**
    * One installation's role material, never the settings aggregation's: `effective` is what a round is handed (the person's version
    * when they edited it and the prompt is not internal), `package` what the Plugin ships. No use is recorded here.
+   * `asleep` reads the remembered declaration of an installation whose project sleeps; the caller has checked it is still on there.
    */
-  roleMaterial(installId: string, pluginId: string, roleId: string, edition: "effective" | "package" = "effective"): RoleMaterial {
+  roleMaterial(installId: string, pluginId: string, roleId: string, edition: "effective" | "package" = "effective", asleep = false): RoleMaterial {
     const owner = this.scopes.get(pluginId)?.get(installId);
-    const role = owner && offering(owner) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
+    const role = owner && (asleep || offering(owner)) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
     const prompt = role && ownPrompt(owner!, role);
     if (!prompt) throw agentDefinitionsErrors.not_found("Role prompt no longer available", { key: "common.error.character-removed" });
     const current = this.prompts.inForce(pluginId, prompt.prompt_id, prompt);

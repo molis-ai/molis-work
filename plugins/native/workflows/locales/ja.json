@@ -166,7 +166,7 @@
     "workflows.page.past": "実行履歴",
     "workflows.page.pick": "選択",
     "workflows.page.removed-step": "手順を外しました",
-    "workflows.page.send-next": "先に上の 1 件を処理すると、ここに表示されます。",
+    "workflows.page.send-next": "1 件ずつ確認します。もう 1 件の処理が済むと、ここに表示されます。",
     "workflows.page.start": "開始",
     "workflows.page.step-menu": "手順 {step} のその他の操作",
     "workflows.page.stop": "停止",

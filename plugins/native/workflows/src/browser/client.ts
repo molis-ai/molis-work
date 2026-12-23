@@ -372,9 +372,9 @@ const answer = (page: WorkflowsPage, body: Record<string, unknown>) => act(page,
  * page then reads what came of it, or stops the run when they do not want it sent.
  */
 function openSend(page: WorkflowsPage): void {
-  const [place, ...later] = page.view.querySelectorAll<HTMLElement>("[data-wf-send]");
-  // The platform shows one at a time: any other says that it comes next.
-  for (const other of later) other.innerHTML = `<div class="wf-note">${t("workflows.page.send-next")}</div>`;
+  const places = [...page.view.querySelectorAll<HTMLElement>("[data-wf-send]")], place = places.find(one => one === page.sending) ?? places[0];
+  // The platform shows one at a time, and the one the person is at stays: any other says that it comes next.
+  for (const other of places) if (other !== place) other.innerHTML = `<div class="wf-note">${t("workflows.page.send-next")}</div>`;
   if (!place || place === page.sending) return;
   place.textContent = "";
   page.sending = place;

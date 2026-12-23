@@ -166,7 +166,7 @@
     "workflows.page.past": "Past runs",
     "workflows.page.pick": "Choose",
     "workflows.page.removed-step": "Step removed",
-    "workflows.page.send-next": "Decide on the one above first. This one then shows here.",
+    "workflows.page.send-next": "One at a time. This one shows here once you have dealt with the other.",
     "workflows.page.start": "Start",
     "workflows.page.step-menu": "More for step {step}",
     "workflows.page.stop": "Stop",

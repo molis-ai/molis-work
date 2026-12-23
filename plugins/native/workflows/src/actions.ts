@@ -315,6 +315,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
           if (asked.type !== "review") return movedOn();
           return store.mergeRun(stored, withStep(stored, index, { state: "done", ended_at: at, ...(input.text === undefined ? {} : { output: { text: input.text } }) }));
         }
+        // It is still being sent: what came of it is told by the send itself.
+        if (active.has(keyOf(input.id, stored.outer?.step.step_id ?? input.step, stored.outer?.item.id))) return movedOn();
         if (input.answer === "done") return store.mergeRun(stored, withStep(stored, stepToAnswer(stored, input.step, ["checking"]), { state: "done", ended_at: at, output: null }, ["attempted_at", "problem", "send"]));
         const index = stepToAnswer(stored, input.step, ["checking", "held", "failed"]), step = stored.steps[index]!;
         // A send is never repeated from here: it waits for the person's nod again, over what it would send.
@@ -373,7 +375,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       active.set(key, sending);
       let sent: WorkflowRun;
       try {
-        sent = await executor.perform({ ...control, signal: control.signal ? AbortSignal.any([control.signal, sending.signal]) : sending.signal }, reach, agreed, index, target, input.input as Record<string, unknown>);
+        sent = await executor.perform({ ...control, signal: control.signal ? AbortSignal.any([control.signal, sending.signal]) : sending.signal }, reach, agreed, index, target, input.input as Record<string, unknown>, stored);
         await ports.report(sent, index, sent.steps[index]!.state === "done" ? "succeeded" : "failed");
       }
       // Whoever asks from here on finds the run over, standing, or already carried on below: never as cut off.

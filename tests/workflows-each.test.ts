@@ -19,10 +19,10 @@ const define = <I, O>(id: string, effect: "query" | "local_write" | "external_se
 
 interface Signup { readonly id: string; readonly name: string; readonly note: string }
 /** A form whose answers come two at a time, a list that rows are added to, and a letter box that sends. */
-function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (name: string) => void | Promise<void>; add?: (name: string) => void | Promise<void>; knownById?: boolean; /** The input that asks for the next page; null when there is none. */ next?: string | null; /** Its last page names itself as the next one. */ stuck?: boolean; store?: ReturnType<typeof memoryWorkflowsStore> } = {}) {
+function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (name: string) => void | Promise<void>; add?: (name: string) => void | Promise<void>; knownById?: boolean; /** The input that asks for the next page; null when there is none. */ next?: string | null; /** Its last page names itself as the next one. */ stuck?: boolean; heard?: () => Promise<void>; store?: ReturnType<typeof memoryWorkflowsStore> } = {}) {
   const store = options.store ?? memoryWorkflowsStore(), sent: string[] = [], added: string[] = [], reads: unknown[] = [];
   let people: Signup[] = [], failing = Infinity;
-  const { service, settled } = workflowsTestService(store, PROJECT, () => person, { textModel: { available: true }, complete: options.complete
+  const { service, settled } = workflowsTestService(store, PROJECT, () => person, { textModel: { available: true }, ...(options.heard ? { heard: options.heard } : {}), complete: options.complete
     ?? (async prompt => ({ text: "", validateResult() {}, value: { title: "回信", text: `写给${(prompt.materials as { content: string }[])[0]!.content}` } })) });
   const next = options.next === undefined ? "cursor" : options.next, turns = next === null ? {} : { [next]: { type: ["string", "null"] } };
   const plain = define<Record<string, string | null>, { items: Signup[]; next_cursor: string | null }>("form.answers", "query", object({ ...turns, group: text, account: text }, []),
@@ -496,4 +496,20 @@ test("stopped with only one thing left that is done again, the run is done all t
   await s.answer(id, { step: EACH, item: "1", answer: "redo" });
   await s.press({ id, step: told.step_id, version: told.send!.version, action: told.send!.action, input: told.send!.input }); await s.settled();
   assert.deepEqual([main(await s.now(id))[0], main(await s.call(w.stop, { id }))], ["waiting", ["done", ["done", "done", "done"]]]);
+});
+
+test("C-09 whenever the person stops it, nothing that was going on changes the run any more", async () => {
+  const steps = [flow()[0]!, { step_id: EACH, type: "each", all: true, uses: [{ step: READ, path: "items" }], steps: [add(ADD, item("name")), add("step-note-1", { text: ["第二"] })] }, add(AFTER, { text: ["完"] })];
+  const pass = async (ticks: number) => { for (let n = 0; n < ticks; n++) await Promise.resolve(); };
+  for (let ticks = 0; ticks < 240; ticks++) {
+    let stopping = false;
+    const s = world({ heard: () => pass(stopping ? 12 : 1) }); s.people(who("1"), who("2"));
+    const { workflow } = await s.call(w.create, { title: "", steps: steps as never }), id = (await s.call(w.start, { id: workflow.workflow_id })).run.run_id;
+    await pass(ticks);
+    const stands = () => JSON.stringify([s.store.run(id), s.store.items(id, EACH)]), stopRun = s.store.stopRun.bind(s.store);
+    let stopped = "";
+    s.store.stopRun = run => { stopping = true; const over = stopRun(run); stopped = stands(); return over; };
+    await s.call(w.stop, { id }); await s.settled();
+    assert.equal(stands(), stopped, `stopped after ${ticks}`);
+  }
 });

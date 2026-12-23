@@ -148,15 +148,23 @@ const counts = (items: readonly Pick<RunItem, "state">[]) => { const settled = i
 const pathFor = (step: JudgeStep, answer: string) => step.paths?.find(path => path.when.includes(answer))?.path_id;
 
 export function createExecutor(ports: ExecutionPorts) {
+  /**
+   * Before anything is written for a run: it is still going. A stop is written first and tells whoever carries the run on after that, so what was
+   * ready to be written in between is let go here (C-09).
+   */
+  const goingOn = (store: WorkflowsStore, control: PluginExecutionControl, runId: string): void => {
+    control.signal?.throwIfAborted();
+    if (!OPEN_RUN_STATES.includes(store.run(runId).state)) throw workflowsErrors.conflict("Workflow run is over", { key: "workflows.error.run-changed" });
+  };
   /** One saved change of a run. A stop that came first is kept, and so is what was done meanwhile to a step this change leaves alone (one taken back). */
   const save = async (control: PluginExecutionControl, run: WorkflowRun, next: WorkflowRun, check?: () => void): Promise<WorkflowRun> => {
-    const saved = await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); check?.(); return store.mergeRun(run, next); });
+    const saved = await ports.write((store: WorkflowsStore) => { goingOn(store, control, run.run_id); check?.(); return store.mergeRun(run, next); });
     ports.moved(saved);
     return saved;
   };
   /** One change worked out from what is stored at that very moment, for what only the one who carries the run on changes. */
   const update = async (control: PluginExecutionControl, stored: Stored, change: (run: WorkflowRun) => WorkflowRun): Promise<WorkflowRun> => {
-    const saved = await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); const run = stored(store); return store.mergeRun(run, change(run)); });
+    const saved = await ports.write((store: WorkflowsStore) => { const run = stored(store); goingOn(store, control, run.run_id); return store.mergeRun(run, change(run)); });
     ports.moved(saved);
     return saved;
   };
@@ -208,13 +216,13 @@ export function createExecutor(ports: ExecutionPorts) {
     return { run: await perform(control, reach, run, index, view!, input), go: true };
   };
 
-  /** Calls the action and keeps what it answered. What changes something is marked first, so a run cut off here is checked, never done twice. */
-  const perform = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, view: ActionView, given: Record<string, unknown>): Promise<WorkflowRun> => {
+  /** Calls the action and keeps what it answered. `stood` is the run as it was read, when `run` has the person's own words in it already. What changes something is marked first, so a run cut off here is checked, never done twice. */
+  const perform = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, view: ActionView, given: Record<string, unknown>, stood = run): Promise<WorkflowRun> => {
     const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     // A receiver answers the same request with the same object, so doing it again after a cut-off makes no second one.
     const input = view.action.workflow_content?.role === "receive" ? { ...given, request_id: `workflow:${requestOf(run, run.steps[index]!.step_id)}` } : given;
     if (!asksPerson(view)) await reach.check(action, input);
-    const marked = view.action.effect === "read" ? run : await save(control, run, withStep(run, index, { state: "running", attempted_at: now(), changed: true }, ["problem"]));
+    const marked = view.action.effect === "read" ? run : await save(control, stood, withStep(run, index, { state: "running", attempted_at: now(), changed: true }, ["problem"]));
     let output: unknown, answered = false;
     const list = view.action.effect === "read" && !run.outer ? listGoneThrough(run, run.steps[index]!.step_id) : undefined, by = list !== undefined && view.action.result_items?.list === list ? view.action.result_items : undefined;
     try { const answer = await reach.invoke(action, input); answered = true; output = await (list ? wholeList(control, reach, view, input, answer, list) : followed(control, reach, view, answer)); }
@@ -317,7 +325,7 @@ export function createExecutor(ports: ExecutionPorts) {
     const account = from?.type === "ability" ? from.input.account : undefined, known_as = account && "value" in account && typeof account.value === "string" ? `${step.step_id}@${account.value}` : step.step_id;
     const counted = (todo: number) => ({ total: list.length, todo, ...(unknown ? { unknown } : {}) });
     const next = await ports.write((store: WorkflowsStore) => {
-      control.signal?.throwIfAborted();
+      goingOn(store, control, run.run_id);
       const known = store.known(run.workflow_id, known_as), taken = all ? new Set<string>() : store.takenElsewhere(run, step.step_id, known_as), open = [...found.values()].filter(item => all || !known.get(item.id) && !taken.has(item.id));
       // What was there before this list was ever gone through; what an earlier run left is gone on with, without asking.
       const old = all ? [] : open.filter(item => !known.has(item.id)).map(item => item.id);

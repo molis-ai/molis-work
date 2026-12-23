@@ -8100,7 +8100,7 @@
     "workbench.roles.new-caption": "你的角色 · 还没保存",
     "workbench.roles.new-caption-project": "你的角色 · 保存后加入本项目",
     "workbench.roles.new-role": "新角色",
-    "workbench.roles.no-members": "这个项目还没有角色。新任务按上面的默认来做。",
+    "workbench.roles.no-members": "还没有加入你自己的角色。新任务按上面的默认来做。",
     "workbench.roles.not-set": "没设",
     "workbench.roles.off-named": "{name}（已停用）",
     "workbench.roles.one-changed": "改过一节",

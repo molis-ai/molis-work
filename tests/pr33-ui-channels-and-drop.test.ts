@@ -396,6 +396,26 @@ test("P2-24 disabled character rows keep their remaining menu actions (remove fo
   assert.doesNotMatch(personalHtml, /data-roles-act="stop-do"/u, "disabled original hides turn-off action");
 });
 
+test("G-10 the role page offers each plugin's role with its plugin's name and a switch, and says why one cannot be used", () => {
+  const view = browserModule("characters/client", makeRealm({ format: { list: { text: (items: string[]) => items.join(", ") } } }));
+  const role = (role_id: string, state: "active" | "disabled", reason?: string) => ({ ref: { kind: "plugin", plugin_id: "plugin-a", role_id }, title: "角色" + role_id, purpose: "用途",
+    plugin_title: "写作工具", state, host_tools: null, availability: reason ? { available: false, reason } : { available: true } });
+  const gone = { kind: "plugin", plugin_id: "plugin-a", role_id: "gone" } as const;
+  const catalog = { in_project: true, originals: [], members: [], plugin_roles: [role("on", "active"), role("off", "disabled", "disabled"), role("stopped", "active", "plugin_stopped")],
+    defaults: { personal: null, project: gone }, effective: { kind: "assistant", source: "assistant", stopped_project_default: gone } } as unknown as CharacterRoleCatalog;
+  const html = view.projectBody(catalog, { add: false, menu: null, diff: null, flash: null });
+  const row = (id: string) => html.split("data-roles-plugin-row=").find((part: string) => part.startsWith(`"plugin:plugin-a/${id}"`))!;
+  for (const id of ["on", "off", "stopped"]) assert.match(row(id), /写作工具/u);
+  assert.match(row("on"), /role="switch"[^>]*checked/u);
+  assert.match(row("off"), /role="switch"/u);
+  assert.doesNotMatch(row("off"), /role="switch"[^>]*checked/u);
+  assert.match(row("stopped"), /Plugin turned off/u);
+  assert.doesNotMatch(row("stopped"), /role="switch"/u, "a stopped plugin's role is not switched here");
+  assert.match(html, /value="plugin:plugin-a\/on"/u, "it can be the project's default");
+  assert.doesNotMatch(html, /value="plugin:plugin-a\/(?:off|stopped)"/u);
+  assert.match(html, /The default character is no longer here/u, "a default whose plugin left is said, not left blank");
+});
+
 // ============================================================================
 // P1-38: Main-area file drop (no-match toast, multi-handler chooser, L5 cap)
 // ============================================================================

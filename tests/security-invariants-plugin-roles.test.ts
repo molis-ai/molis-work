@@ -52,7 +52,7 @@ function space(f: Runtime, project: Project) {
 }
 const shown = (entry: CharacterPluginRoleEntry | undefined) => entry && [entry.title, entry.state, entry.availability];
 
-test("G-10 a plugin's role is usable once the plugin is on, and turning it off holds in that project alone", sandboxTimeout, async (t: TestContext) => {
+test("S-character-role-scope G-10 a plugin's role is usable once the plugin is on, and turning it off holds in that project alone", sandboxTimeout, async (t: TestContext) => {
   const f = await serveHomeRuntime(t), projectA = await f.project("A"), projectB = await f.project("B"), a = space(f, projectA), b = space(f, projectB);
   assert.equal(await a.role(), undefined, "nothing before the plugin is installed");
   await a.install(roleBundle("先核对证据。"));
@@ -98,6 +98,13 @@ test("G-10 a plugin's role is usable once the plugin is on, and turning it off h
   }
   assert.equal((await a.role())!.state, "disabled");
 
+  // The personal space keeps a copy as an original: it has no members of its own.
+  const personal = space(f, await f.personal([PACKAGE_PLUGIN_ID]) as Project);
+  assert.deepEqual(shown(await personal.role()), ["审阅角色", "active", { available: true }]);
+  const mine = await personal.http("POST", "/roles/templates/adopt", { plugin_id: PACKAGE_PLUGIN_ID, role_id: "reviewer", request_id: "copy-mine" });
+  assert.equal(mine.status, 200, JSON.stringify(mine.body));
+  assert.deepEqual([(await personal.catalog()).members.length, (await personal.catalog()).originals.map(item => item.title)], [0, ["审阅角色"]]);
+
   // Changing its words: a copy of what it says now, the person's own from then on.
   const copied = await a.http("POST", "/roles/templates/adopt", { plugin_id: PACKAGE_PLUGIN_ID, role_id: "reviewer", request_id: "copy-1" });
   assert.equal(copied.status, 200, JSON.stringify(copied.body));
@@ -106,7 +113,7 @@ test("G-10 a plugin's role is usable once the plugin is on, and turning it off h
   assert.equal((await a.http("POST", "/roles/content", { role: { kind: "project", member_id: member!.role.current.member_id } })).body.instructions, "按我的办法核对。");
 });
 
-test("G-10 the role follows its plugin: a new version changes its words, stopping it says why, uninstalling takes it out", sandboxTimeout, async t => {
+test("S-character-role-scope G-10 the role follows its plugin: a new version changes its words, stopping it says why, uninstalling takes it out", sandboxTimeout, async t => {
   const h = await installedPackageHost();
   t.after(() => h.close());
   const catalog = async () => await h.client.invoke(h.person, characters(characterRoleActions.list), {}) as CharacterRoleCatalog;

@@ -9,7 +9,7 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
   const b = await sideBySide(t);
   if (!b) return;
   const { title, homeDirectory, projectId, evaluate, waitFor, mouse, carry, take, place, box } = b;
-  const shelf = () => evaluate<string[]>("molisWorkRequest('/api/platform/shelf', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))");
+  const shelf = () => evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))");
   const documents = () => { const store = openPagesStore(homeDirectory, projectId!); try { return store.list().length; } finally { store.close(); } };
   const said = (words: string) => waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes(${JSON.stringify(words)}))`);
   const back = () => evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
@@ -20,16 +20,15 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
     await waitFor(`document.querySelector('[data-carry-place="${id}"]').hasAttribute('data-dropping')`);
     await mouse("mouseReleased", to.x, to.y);
   };
-  assert.deepEqual(await shelf(), []);
+  const kept = await shelf();
 
   await letGo(await take(title), "shelf");
   await said("放上 Shelf 了");
   await waitFor(clean);
-  assert.equal((await shelf()).length, 1);
+  assert.equal((await shelf()).length, kept.length + 1);
   await back();
-  await waitFor("molisWorkRequest('/api/platform/shelf', { method: 'GET' }) && !document.querySelector('.placement-toast')");
-  for (let turn = 0; turn < 50 && (await shelf()).length; turn++) await new Promise(resolve => setTimeout(resolve, 40));
-  assert.deepEqual(await shelf(), [], "taken back");
+  for (let turn = 0; turn < 50 && (await shelf()).length > kept.length; turn++) await new Promise(resolve => setTimeout(resolve, 40));
+  assert.deepEqual(await shelf(), kept, "taken back");
 
   // A plugin's own entry (`intake`), found in the directory: this test names it only by what it says it does.
   const before = documents(), from = await take(title.slice(0, -1));

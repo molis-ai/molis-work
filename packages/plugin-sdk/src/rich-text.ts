@@ -2,6 +2,7 @@ import { compile } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { BLOCK_TAG_PATTERN, HELD_CR, frameReading } from "./rich-text/reading.js";
 import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-text/parse.js";
+import { settledHtml } from "./rich-text/raw-html.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, mailHref, safeExternalHref } from "./ui/html.js";
 import { citationHtml, citationOf, type CitationSource } from "./ui/citations.js";
@@ -145,7 +146,8 @@ function markdown(value: string, { as_written, links }: { as_written?: boolean; 
   const events = parseEvents(source, extensions);
   if (links) picturesAsLinks(events);
   const html = compile({ allowDangerousHtml: true, allowDangerousProtocol: links, htmlExtensions: [gfmHtml(), TASK_BOXES, WIKI_HTML, richHtml(fencedSources(events, source))] })(events);
-  return links ? html.replace(/<img src="[^"]*" alt="([^"]*)"[^>]*>/g, "$1").replaceAll(HELD_BAR, "|") : html;
+  const whole = links ? html.replace(/<img src="[^"]*" alt="([^"]*)"[^>]*>/g, "$1").replaceAll(HELD_BAR, "|") : html;
+  return events.some(([, token]) => (token.type as string) === "htmlFlow" || (token.type as string) === "htmlText") ? settledHtml(whole) : whole;
 }
 
 /** Raw intermediate Markdown parser used to build the shared unprivileged frame runtime; callers must sanitize its output. */

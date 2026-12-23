@@ -448,8 +448,10 @@ async function readHomeDockRecommendations(dock: HomeDockRuntime, caller: Action
     } catch { caller.signal?.throwIfAborted(); }
   }
   const directory = await dock.services.actions.discover(caller);
-  if (!referenceAvailable(directory, slot.rule)) return { judgments: [] };
-  if (subjectOfferMismatch(directory.find(action => action.capability_id === slot.rule.capability_id)!, directory)) return { judgments: [] };
+  // With no model to ask again, what was judged before still stands.
+  const rule = directory.find(action => sameActionRef(slot.rule, { ...action, provider_id: action.provider.provider_id }));
+  if (!rule || !rule.availability.available && rule.availability.code !== "actions.model_required") return { judgments: [] };
+  if (subjectOfferMismatch(rule, directory)) return { judgments: [] };
   if (!sameSlotRule(dock.slot(), slot.rule) || dock.slot()?.revision !== slot.revision) return { judgments: [] };
   return { judgments: authorized.filter(judgment => referenceAvailable(directory, readers.get(judgment.judgment_id)!)) };
 }

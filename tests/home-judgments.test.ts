@@ -6,26 +6,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, DEMO_PROJECT_ID, cachedMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionSceneBinding, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, JUDGMENT_RESULT_TYPE, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { definePlugin, defineSubjectContextAction, defineWorkEventsAction, defineSubjectOffersAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { liveHostJudgmentRuleAuthoringCatalog } from "@molis-ai/molis-work-app-local-host";
-import { ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
+import { judgeWith } from "./fixtures/judgment-provider.js";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
-import { HOME_DOCK_SCENE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { HOME_DOCK_USE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
-import { homeActions, homeDockScene, homeDockBindingId, HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
+import { homeActions, homeDockSlotId, homeSlotActions, HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
 import { feedHomeJudgmentTrigger } from "@molis-ai/molis-work-plugin-feed";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 
-test("Home scene uses original bindings and history, accepts unknown judgments, and never projects stale recommendations", async () => {
-  const home = await mkdtemp(join(tmpdir(), "home-action-scene-"));
+const CONTENT = { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] };
+
+test("Home keeps which rule it uses and its history, accepts unknown judgments, and never projects stale recommendations", async () => {
+  const home = await mkdtemp(join(tmpdir(), "home-judgments-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
@@ -33,29 +35,24 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
   let effect: (() => void) | undefined;
   let fail = false;
   let calls = 0;
-  const options: FunctionsHostOptions = { provider: {
-    async evaluate(record) {
-      calls++; effect?.();
-      if (fail) throw Object.assign(new Error("private error"), { code: "fixture.failed" });
-      return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null,
-        model: "fixture-model", holds: null, probability: null, score: null, legend: null };
-    },
-  } };
+  const options: FunctionsHostOptions = { provider: judgeWith(() => {
+    calls++; effect?.();
+    if (fail) throw Object.assign(new Error("private error"), { code: "fixture.failed" });
+    return { choice: "inbox.done", probabilities: { "inbox.done": 1 } };
+  }) };
   let denied: string | undefined;
-  let policyReads = 0;
   const policy = (_caller: ActionCallContext, action: ActionView): ActionAvailability => action.capability_id === denied
     ? { available: false, code: "actions.forbidden", reason: "revoked fixture" } : { available: true };
-  const actionAvailability = Object.assign(policy, { snapshotForDiscovery: () => { policyReads++; return policy; } });
+  const actionAvailability = policy;
   const makeHost = () => new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options, actionAvailability });
   let host = makeHost();
   const history = () => withFunctionsService(home, service => service.listJudgments(), options);
   try {
     let runtime = await host.withProject(reference, runtime => runtime);
     let feed = createLocalFeedApplication(runtime.store.db);
-    const source = (await createLocalFeedSourceService(runtime.store.db, reference.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "home-scene" } })).source;
+    const source = (await createLocalFeedSourceService(runtime.store.db, reference.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "home-judgment" } })).source;
     const item = feed.ingestItem({ source, externalId: "home-item", title: "核对材料", summary: "真实首页事件", body: "原始内容", occurredAt: new Date().toISOString(), attention: false }).item;
     const entry = feed.ensureInboxEntryForFeedItem(reference.project_id, item.item_id, "manual").entry;
-    let scenes = host.sceneClient(reference);
     let actions = bindActionClient(host.actionClient(reference), () => caller);
     const choices = (await actions.invoke(homeActions.choices, {})).choices;
     const done = choices.find(choice => choice.offer_id === "inbox.done")!.key;
@@ -63,14 +60,10 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     await actions.invoke(homeActions.writeJudgment, { function_key: "system_pick_home_dock" });
     denied = "inbox.entry.status";
     const currentRule = { capability_id: "functions.rule.system_pick_home_dock", provider_id: "system.functions" };
-    const single = await scenes.discoverScenes(caller, currentRule);
-    assert.equal(single.find(scene => scene.definition.scene_id === HOME_DOCK_SCENE_ID)!.compatible, false);
-    const readsBefore = policyReads;
-    const batch = await scenes.discoverScenesFor(caller, [currentRule, currentRule]);
-    assert.deepEqual(batch, [single, single], "BRC-05 retains the Host's live offer refusal in a batch");
-    assert.equal(policyReads - readsBefore, 1, "BRC-05 shares one live policy directory when offer scenes need it");
-    assert.equal((await scenes.usages(caller)).find(usage => usage.scene_id === HOME_DOCK_SCENE_ID)!.availability.available, false);
-    await assert.rejects(actions.invoke(homeActions.writeJudgment, { function_key: "system_pick_home_dock" }), { code: "actions.scene_incompatible" });
+    const state = async () => await actions.invoke(homeActions.readJudgment, {});
+    assert.ok(!(await state()).functions.some(rule => rule.function_key === "system_pick_home_dock"), "a rule whose choices cannot be carried out now is not offered");
+    assert.deepEqual((await state()).slot?.rule, currentRule, "which rule it uses stays");
+    await assert.rejects(actions.invoke(homeActions.writeJudgment, { function_key: "system_pick_home_dock" }), { code: "actions.judgment_incompatible" });
     await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "inbox_entry", id: attentionEntryKey(entry) }] }), { code: "actions.forbidden" });
     assert.equal(calls, 0, "host policy on a recommended write is checked before model invocation");
     denied = undefined;
@@ -79,8 +72,8 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.equal(calls, 0, "validate all subjects before starting any judgment");
     let result = await actions.invoke(homeActions.evaluate, { subjects });
     assert.equal(result.judgments.length, 1);
-    assert.equal(history().length, 1, "one consumer history per event, no duplicate Functions invocation record");
-    assert.equal(result.judgments[0]!.scene_provenance!.binding_id, homeDockBindingId(reference.project_id));
+    assert.equal(history().length, 1, "one record per event, no duplicate Functions invocation record");
+    assert.equal(result.judgments[0]!.provenance!.slot_id, homeDockSlotId(reference.project_id));
     assert.deepEqual((await actions.invoke(homeActions.recommendations, {})).judgments.map(j => j.judgment_id).sort(), result.judgments.map(j => j.judgment_id).sort());
     assert.equal(feed.getInboxEntry(reference.project_id, entry.entry_id).status, "open");
     const cache = new Map();
@@ -93,7 +86,7 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.deepEqual((await actions.invoke(homeActions.recommendations, {})).judgments, [], "warming the unrelated board cache cannot bypass recommendation authority");
     denied = undefined;
     await actions.invoke(homeActions.writeJudgment, { function_key: "system_pick_home_dock" });
-    assert.deepEqual((await actions.invoke(homeActions.recommendations, {})).judgments, [], "same-function rebind invalidates old recommendations");
+    assert.deepEqual((await actions.invoke(homeActions.recommendations, {})).judgments, [], "saving the choice again invalidates old recommendations");
     result = await actions.invoke(homeActions.evaluate, { subjects });
     assert.equal((await actions.invoke(homeActions.recommendations, {})).judgments.length, 1);
     effect = () => feed.setDisposition(reference.project_id, item.item_id, "saved");
@@ -111,48 +104,46 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
     assert.equal(result.judgments[0]!.error_code, "fixture.failed");
     fail = false;
     await actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] });
-    const current = (await scenes.usages(caller)).find(value => value.scene_id === HOME_DOCK_SCENE_ID)!;
+    const save = (enabled: boolean) => withFunctionsService(home, service => service.saveJudgmentSlot(HOME_DOCK_USE_ID, reference.project_id, { rule: currentRule, enabled }), options);
     // The rule saved again while the model answered, still on and still the same judgment: the answer is kept (decision 70, D-34) ...
-    effect = () => withFunctionsService(home, service => service.saveActionSceneBinding(reference.project_id, current), options);
+    effect = () => save(true);
     const beforeResave = history().length;
     await actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] });
     assert.equal(history().length, beforeResave + 1);
     // ... and turned off while it answered, nothing is recorded (C-09).
-    effect = () => withFunctionsService(home, service => service.saveActionSceneBinding(reference.project_id, { ...current, enabled: false }), options);
+    effect = () => save(false);
     const beforeOff = history().length;
-    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] }), { code: "actions.binding_required" });
+    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] }), { code: "actions.binding_changed" });
     assert.equal(history().length, beforeOff);
     effect = undefined;
     await actions.invoke(homeActions.writeJudgment, { function_key: null });
-    assert.equal((await actions.invoke(homeActions.readJudgment, {})).binding!.enabled, false);
+    assert.equal((await actions.invoke(homeActions.readJudgment, {})).slot!.enabled, false);
     const preserved = history().length;
     await host.close(); host = makeHost(); runtime = await host.withProject(reference, runtime => runtime);
-    feed = createLocalFeedApplication(runtime.store.db); scenes = host.sceneClient(reference); actions = bindActionClient(host.actionClient(reference), () => caller);
-    assert.equal((await actions.invoke(homeActions.readJudgment, {})).binding!.enabled, false);
+    feed = createLocalFeedApplication(runtime.store.db); actions = bindActionClient(host.actionClient(reference), () => caller);
+    assert.equal((await actions.invoke(homeActions.readJudgment, {})).slot!.enabled, false);
     assert.equal(history().length, preserved);
 
     const unknown: ActionDefinition = { capability_id: `fixture.${randomUUID()}.home`, operation: "command", action: {
       title: "自带的首页判断", description: "unknown provider", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [],
-      subject_kinds: ["feed_item", "inbox_entry"], input_schema: homeDockScene.input_schema, output_type: homeDockScene.result_type,
+      subject_kinds: ["feed_item", "inbox_entry"], input_schema: CONTENT, output_type: JUDGMENT_RESULT_TYPE,
       output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: [done, dismiss] } } }, required: ["status", "suggested_behavior_ids"] },
     } };
     let unknownCalls = 0;
     let unknownEffect: (() => void) | undefined;
     const stop = host.actionRegistry(reference).registerProvider({ provider: { provider_id: unknown.capability_id, kind: "plugin", title: "Unknown", project_id: reference.project_id },
       definitions: [unknown], handlers: [{ ...unknown, handle: (_caller, input) => { assert.match((input as { content: string }).content, /原始内容|自动材料/); unknownCalls++; unknownEffect?.(); return { status: "ok", suggested_behavior_ids: [dismiss] }; } }] });
-    const binding: ActionSceneBinding = { ...current, enabled: true, function: { capability_id: unknown.capability_id } };
-    await assert.rejects(scenes.bind({ ...caller, permissions: caller.permissions.filter(p => p !== "home:write") }, binding), { code: "actions.forbidden" });
-    await scenes.bind(caller, binding);
-    assert.equal(withFunctionsService(home, service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, reference.project_id))!.function.provider_id,
-      unknown.capability_id, "binding storage retains the provider selected by the common service");
+    const useRule = (action: ActionDefinition, who = caller) => host.actionClient(reference).invoke(who, homeSlotActions.change, { use_id: HOME_DOCK_USE_ID, slot_id: homeDockSlotId(reference.project_id), rule: { capability_id: action.capability_id, provider_id: action.capability_id }, enabled: true });
+    await assert.rejects(async () => await useRule(unknown, { ...caller, permissions: caller.permissions.filter(p => p !== "home:write") }), { code: "actions.forbidden" });
+    await useRule(unknown);
+    assert.equal(withFunctionsService(home, service => service.judgmentSlot(HOME_DOCK_USE_ID, reference.project_id))!.rule!.provider_id, unknown.capability_id);
     assert.ok((await actions.invoke(homeActions.readJudgment, {})).capabilities.some(action => action.capability_id === unknown.capability_id));
     const inboxOnly: ActionDefinition = { ...unknown, capability_id: `${unknown.capability_id}.inbox-only`, action: { ...unknown.action, subject_kinds: ["inbox_entry"] } };
     const stopInboxOnly = host.actionRegistry(reference).registerProvider({ provider: { provider_id: inboxOnly.capability_id, title: "Inbox only", kind: "plugin", project_id: reference.project_id },
       definitions: [inboxOnly], handlers: [{ ...inboxOnly, handle: () => { throw new Error("must not invoke incompatible subject"); } }] });
-    assert.equal((await scenes.discoverScenes(caller, inboxOnly)).find(scene => scene.definition.scene_id === HOME_DOCK_SCENE_ID)!.compatible, true);
-    await scenes.bind(caller, { ...binding, function: inboxOnly });
+    await useRule(inboxOnly);
     await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "feed_item", id: item.item_id }] }), { code: "actions.subject_incompatible" });
-    await scenes.bind(caller, binding);
+    await useRule(unknown);
     stopInboxOnly();
     // Feed's own trigger, as its runtime assembles it: it asks Home's public action through the directory of whoever brought the item in.
     const directory = host.actionClient(reference);
@@ -188,16 +179,16 @@ test("judgment history keeps insertion order when multiple results share a times
   try {
     withFunctionsService(home, service => {
       const records: JudgmentRecord[] = [];
-      for (let index = 0; index < 30; index++) records.push(service.recordSceneJudgment({ function_key: "fixture",
-        subject: { kind: "feed_item", id: "same", project_id: "board" }, scene_id: HOME_DOCK_SCENE_ID,
+      for (let index = 0; index < 30; index++) records.push(service.recordUseJudgment({ function_key: "fixture",
+        subject: { kind: "feed_item", id: "same", project_id: "board" }, use_id: HOME_DOCK_USE_ID,
         outcome: "ok", suggested_behavior_ids: [String(index)], error_code: null }));
-      assert.equal(service.latestJudgment("feed_item", "same", "board", HOME_DOCK_SCENE_ID)!.judgment_id, records.at(-1)!.judgment_id);
+      assert.equal(service.latestJudgment("feed_item", "same", "board", HOME_DOCK_USE_ID)!.judgment_id, records.at(-1)!.judgment_id);
       assert.deepEqual(service.listJudgments().map(record => record.judgment_id), records.reverse().map(record => record.judgment_id));
-      assert.deepEqual(service.latestSceneJudgments("board", HOME_DOCK_SCENE_ID, null).map(record => record.judgment_id), [records[0]!.judgment_id]);
-      service.recordSceneJudgment({ function_key: "other", subject: { kind: "feed_item", id: "same", project_id: "foreign" },
-        scene_id: HOME_DOCK_SCENE_ID, outcome: "ok", suggested_behavior_ids: [], error_code: null });
-      assert.deepEqual(service.latestSceneJudgments("board", HOME_DOCK_SCENE_ID, null).map(record => record.judgment_id), [records[0]!.judgment_id]);
-      assert.deepEqual(service.latestSceneJudgments("board", "different-scene", null), []);
+      assert.deepEqual(service.latestUseJudgments("board", HOME_DOCK_USE_ID, null).map(record => record.judgment_id), [records[0]!.judgment_id]);
+      service.recordUseJudgment({ function_key: "other", subject: { kind: "feed_item", id: "same", project_id: "foreign" },
+        use_id: HOME_DOCK_USE_ID, outcome: "ok", suggested_behavior_ids: [], error_code: null });
+      assert.deepEqual(service.latestUseJudgments("board", HOME_DOCK_USE_ID, null).map(record => record.judgment_id), [records[0]!.judgment_id]);
+      assert.deepEqual(service.latestUseJudgments("board", "different-use", null), []);
     });
   } finally { await rm(home, { recursive: true, force: true }); }
 });
@@ -207,10 +198,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const options: FunctionsHostOptions = { provider: {
-    async evaluate(record) { return { primitive: "noul", holds: true, probability: 0.9, choice: null, score: null, legend: null,
-      probabilities: {}, confidence: null, model: "fixture-model" }; },
-  } };
+  const options: FunctionsHostOptions = { provider: judgeWith(() => ({ holds: true, probability: 0.9 })) };
   const blockedOffers = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options,
     actionAvailability: (_caller, view) => blockedOffers.has(view.capability_id)
@@ -260,43 +248,44 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     let providerId = plugin.manifest.plugin_uuid;
     const choice = () => subjectOfferChoiceKey({ ...offerQuery, provider_id: providerId }, offerQuery.action.subject_offer_choices![0]!);
     let selectedKey = choice();
-    const authoring = liveHostJudgmentRuleAuthoringCatalog(await host.actionClient(reference).discover(caller), await host.sceneClient(reference).discoverScenes(caller));
-    assert.ok(authoring.destinations.find(destination => destination.destination_id === HOME_DOCK_SCENE_ID)!.option_ids.includes(selectedKey));
+    const authoring = liveHostJudgmentRuleAuthoringCatalog(await host.actionClient(reference).discover(caller), host.judgmentUses(reference));
+    assert.ok(authoring.destinations.find(destination => destination.destination_id === HOME_DOCK_USE_ID)!.option_ids.includes(selectedKey));
     assert.equal(authoring.options.find(option => option.option_id === selectedKey)!.title, "完成笔记");
     const authored = await withFunctionsServiceAsync(home, async service => {
       const draft = service.create({ primitive: "noul", function_key: "unknown_note_decision", name: "笔记完成判断" });
       await service.update(draft.id, { instructions: "依据原文判断是否完成", criteria: { true_description: "已完成", false_description: "待确认完成" },
-        scene_id: HOME_DOCK_SCENE_ID, subject_kinds: [subject.kind], scene_map: { true: selectedKey, false: selectedKey } });
+        use_id: HOME_DOCK_USE_ID, subject_kinds: [subject.kind], option_map: { true: selectedKey, false: selectedKey } });
       await service.preview(draft.id, "插件原始正文");
       return service.get(draft.id);
     }, options);
-    assert.equal((await host.sceneClient(reference).discoverScenes(caller, ruleFunctionAction(authored))).find(scene => scene.definition.scene_id === HOME_DOCK_SCENE_ID)!.compatible, true);
+    assert.ok((await host.actionClient(reference).invoke(caller, homeActions.readJudgment, {}) as { functions: { function_key: string }[] }).functions.some(row => row.function_key === authored.function_key));
     await host.actionClient(reference).invoke(caller, homeActions.writeJudgment, { function_key: authored.function_key });
     const authoredResult = await host.actionClient(reference).invoke(caller, homeActions.evaluate, { subjects: [subject] }) as { judgments: JudgmentRecord[] };
     assert.deepEqual(authoredResult.judgments[0]!.suggested_behavior_ids, [selectedKey], "authored mappings survive storage, publish, registration and real Home consumption");
     let judgmentEffect: (() => void) | undefined, calls = 0;
     let judgment: ActionDefinition = { capability_id: "unknown.subject.judgment", operation: "command", action: {
       title: "笔记下一步", description: "按原始笔记判断", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [],
-      subject_kinds: [subject.kind], input_schema: homeDockScene.input_schema, output_type: homeDockScene.result_type, output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: [selectedKey] } } }, required: ["status", "suggested_behavior_ids"] },
+      subject_kinds: [subject.kind], input_schema: CONTENT, output_type: JUDGMENT_RESULT_TYPE, output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: [selectedKey] } } }, required: ["status", "suggested_behavior_ids"] },
     } };
     const registerJudgment = () => host.actionRegistry(reference).registerProvider({ provider: { provider_id: "unknown-judge", title: "独立判断", kind: "plugin", project_id: reference.project_id },
       definitions: [judgment], handlers: [{ ...judgment, handle: (_caller, input) => { calls++; assert.match((input as { content: string }).content, /插件.*正文/); judgmentEffect?.(); return { status: "ok", suggested_behavior_ids: [selectedKey] }; } }] });
     let stopJudgment = registerJudgment();
-    const binding: ActionSceneBinding = { binding_id: homeDockBindingId(reference.project_id), scene_id: HOME_DOCK_SCENE_ID, scene_version: 1,
-      project_id: reference.project_id, function: judgment, enabled: true, title: "笔记下一步" };
-    const scenes = host.sceneClient(reference), actions = bindActionClient(host.actionClient(reference), () => caller);
+    const actions = bindActionClient(host.actionClient(reference), () => caller);
+    const useJudgment = async (who = caller) => await host.actionClient(reference).invoke(who, homeSlotActions.change, { use_id: HOME_DOCK_USE_ID, slot_id: homeDockSlotId(reference.project_id), rule: { capability_id: judgment.capability_id, provider_id: "unknown-judge" }, enabled: true });
+    const usable = async (who = caller) => (await host.actionClient(reference).invoke(who, homeActions.readJudgment, {}) as { capabilities: ActionView[] }).capabilities.some(action => action.capability_id === judgment.capability_id && action.availability.available);
     const evaluate = () => actions.invoke(homeActions.evaluate, { subjects: [subject] });
     const displayed = async () => (await actions.discover()).find(view => view.capability_id === homeActions.evaluate.capability_id)!.availability;
     const history = () => withFunctionsService(home, service => service.listJudgments().filter(record => record.function_key === "unknown.subject.judgment"));
     const recommendations = () => actions.invoke(homeActions.recommendations, {});
-    await scenes.bind(caller, binding);
+    await useJudgment();
     assert.deepEqual(await displayed(), { available: true });
-    blockedOffers.add(offerQuery.capability_id); blockedOffers.add(write.capability_id);
-    assert.deepEqual(await displayed(), { available: false, code: "actions.forbidden", reason: offerQuery.capability_id }, "a choice checks its exact source first");
-    blockedOffers.delete(offerQuery.capability_id);
-    assert.deepEqual(await displayed(), { available: false, code: "actions.forbidden", reason: write.capability_id }, "the source grants no authority over its command");
-    blockedOffers.clear();
-    assert.ok((await actions.invoke(homeActions.readJudgment, {})).capabilities.some(action => action.capability_id === judgment.capability_id));
+    for (const blocked of [offerQuery, write]) {
+      blockedOffers.add(blocked.capability_id);
+      assert.equal(await usable(), false, `the source grants no authority over its command: ${blocked.capability_id}`);
+      await assert.rejects(evaluate(), (error: { code?: string }) => ["actions.forbidden", "actions.judgment_incompatible"].includes(error.code ?? ""));
+      blockedOffers.clear();
+    }
+    assert.equal(await usable(), true);
     await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [subject, { kind: "feed_item", id: "any" }] }), { code: "actions.subject_incompatible" });
     assert.equal(calls, 0, "reject an incompatible batch before any model calls");
     const before = project.store.eventCursor(reference.project_id);
@@ -307,8 +296,8 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     const range = { from: new Date(Date.parse(now) - 1000).toISOString(), to: new Date(Date.parse(now) + 1000).toISOString(), now };
     assert.deepEqual((await actions.invoke(homeActions.events, range)).events.find(event => event.subject.id === subject.id)?.suggested_behavior_ids, [selectedKey]);
     const noWrite = { ...caller, permissions: caller.permissions.filter(permission => permission !== "notes:write") };
-    assert.equal((await scenes.usages(noWrite))[0]!.availability.available, false);
-    await assert.rejects(scenes.bind(noWrite, binding), { code: "actions.scene_incompatible" });
+    assert.equal(await usable(noWrite), false);
+    await assert.rejects(useJudgment(noWrite), { code: "actions.judgment_incompatible" });
     assert.deepEqual(((await host.actionClient(reference).invoke(noWrite, homeActions.recommendations, {})) as { judgments: JudgmentRecord[] }).judgments, []);
     const noNotes = { ...caller, permissions: caller.permissions.filter(permission => permission !== "notes:read") };
     assert.deepEqual(((await host.actionClient(reference).invoke(noNotes, homeActions.recommendations, {})) as { judgments: JudgmentRecord[] }).judgments, []);
@@ -355,10 +344,10 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     await assert.rejects(evaluate(), { code: "actions.binding_invalid" });
     stopJudgment(); selectedKey = choice();
     judgment = { ...judgment, action: { ...judgment.action, output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: [selectedKey] } } }, required: ["status", "suggested_behavior_ids"] } } };
-    stopJudgment = registerJudgment(); await scenes.bind(caller, binding);
+    stopJudgment = registerJudgment(); await useJudgment();
     result = await evaluate(); assert.notEqual(result.judgments[0]!.judgment_id, prior);
     assert.equal((await recommendations()).judgments.length, 1);
-    const request_id = result.judgments[0]!.scene_provenance!.offer_request_id!;
+    const request_id = result.judgments[0]!.provenance!.offer_request_id!;
     const prepared = await actions.invoke(homeActions.offers, { subject, request_id });
     const offered = prepared.offers.find(offer => offer.recommendation_key === selectedKey)!;
     const { availability: _availability, ...offer } = offered;
@@ -369,19 +358,4 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     project.store.db.prepare("DELETE FROM fixture_home_judgment_notes WHERE id = ?").run(subject.id);
     assert.deepEqual((await recommendations()).judgments, []); assert.ok(history().some(record => record.judgment_id === prior), "missing original objects retain history");
   } finally { if (runtime && installId) await runtime.stop(installId); await host.close(); await rm(home, { recursive: true, force: true }); }
-});
-
-test("saved scene bindings keep exactly the provider identity they were saved with", async () => {
-  const home = await mkdtemp(join(tmpdir(), "home-binding-provider-"));
-  const pinned: ActionSceneBinding = { binding_id: "home.dock:project", scene_id: HOME_DOCK_SCENE_ID, scene_version: 1, project_id: "project",
-    function: { capability_id: "unknown.judge", provider_id: "original-plugin" }, enabled: true, title: "首页规则" };
-  try {
-    const saved = withFunctionsService(home, service => service.saveActionSceneBinding("board", pinned));
-    const read = withFunctionsService(home, service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, "board"))!;
-    assert.deepEqual(read.function, pinned.function); assert.equal(read.revision, saved.revision);
-    assert.equal(read.title, pinned.title); assert.equal(read.enabled, true);
-    withFunctionsService(home, service => service.saveActionSceneBinding("board", { ...pinned, function: { capability_id: "functions.rule.system_pick_home_dock" } }));
-    assert.equal(withFunctionsService(home, service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, "board"))!.function.provider_id, undefined,
-      "an identity is never inferred from the capability name or whatever provider is installed now");
-  } finally { await rm(home, { recursive: true, force: true }); }
 });

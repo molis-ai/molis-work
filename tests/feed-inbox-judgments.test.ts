@@ -45,7 +45,7 @@ function feedJudgments(over: Service & { rules?: () => FeedOutRuleRecord[]; item
   const service = judgmentService(FEED_CAPTURE_USE_ID, over), kept: Array<{ judgment: JudgmentRecord; current: boolean }> = [];
   const feed = { getItem: over.item ?? (() => itemOf(1)), outRules: { list: over.rules ?? (() => [captureRule()]) },
     capture: { recordJudgment: (_item: unknown, _rule: unknown, judgment: JudgmentRecord, current: boolean) => { kept.push({ judgment, current }); } } } as unknown as FeedApplication;
-  return { ...createFeedJudgments({ projectId: PROJECT, feed: () => feed, judgments: service.client, hydrate: item => item as never, commit: async (_caller, body) => body() }), ...service, kept };
+  return { ...createFeedJudgments({ projectId: PROJECT, feed: () => feed, judgments: service.client, hydrate: async item => item, commit: async (_caller, body) => body() }), ...service, kept };
 }
 
 const entry = (over: object = {}) => ({ entry_key: "entry-1", status: "open", reason: "manual", detail: { k: 1 }, subject_type: "manual", subject_id: "entry-1", ...over });
@@ -64,7 +64,7 @@ test("FI-1 RAC-481 Feed recommends only judgments that still hold: the rule, its
   const holds = { outcome: "ok", suggested_behavior_ids: ["feed.open"], subject: { kind: "feed_item", id: "item-1", project_id: PROJECT },
     provenance: { slot_id: "rule-1", slot_revision: "r1", function: RULE, subject_revision: feedCaptureSubjectRevision(item) } } as unknown as JudgmentRecord;
   const from = (over: Partial<NonNullable<JudgmentRecord["provenance"]>>) => ({ ...holds, provenance: { ...holds.provenance!, ...over } });
-  const run = (over: Parameters<typeof feedJudgments>[0]) => feedJudgments({ item: () => item, latest: [holds], ...over }).selection.recommendations(undefined, caller);
+  const run = (over: Parameters<typeof feedJudgments>[0]) => feedJudgments({ item: () => item, latest: [holds], ...over }).selection.recommendations();
   const kept = { recommendations: [{ item_id: "item-1", suggested_behavior_ids: ["feed.open"] }] };
   assert.deepEqual(await run({}), kept);
   assert.deepEqual(await run({ availability: NO_MODEL }), kept, "what was judged before the model went away still stands");
@@ -116,16 +116,16 @@ test("FI-1 RAC-482 Inbox uses only a rule that fits, and turning it off keeps wh
 test("FI-1 RAC-482 Inbox lists only rules that fit, and says why the one it uses is not usable in the reader's language", async () => {
   const read = async (over: Parameters<typeof inboxJudgments>[0], locale: "zh" | "en") => await inInbox(locale, () => inboxJudgments(over).readJudgment(caller));
   const unbound = await read({ slot: null }, "zh");
-  assert.deepEqual([unbound.functions, unbound.function_key, unbound.summary.reason], [[{ function_key: "rule-a", name: "规则 A" }], null, "还没绑定规则"]);
-  assert.equal((await read({ slot: null }, "en")).summary.reason, "No rule connected yet");
+  assert.deepEqual([unbound.functions, unbound.function_key, unbound.summary?.reason], [[{ function_key: "rule-a", name: "规则 A" }], null, "还没绑定规则"]);
+  assert.equal((await read({ slot: null }, "en")).summary?.reason, "No rule connected yet");
   assert.deepEqual((await read({ slot: null, fits: false }, "zh")).functions, []);
-  assert.partialDeepStrictEqual((await read({}, "zh")).summary, { name: "规则 A", enabled: true, available: true, reason: null });
+  assert.partialDeepStrictEqual((await read({}, "zh")).summary!, { name: "规则 A", enabled: true, available: true, reason: null });
   // Another owner's reason is original text, shown as written in either language; one with a key follows the reader.
   const written: ActionAvailability = { available: false, code: "x", reason: "此能力需要已配置的个人服务" };
-  for (const locale of ["zh", "en"] as const) assert.equal((await read({ availability: written }, locale)).summary.reason, "此能力需要已配置的个人服务");
+  for (const locale of ["zh", "en"] as const) assert.equal((await read({ availability: written }, locale)).summary?.reason, "此能力需要已配置的个人服务");
   const mismatch: ActionAvailability = { available: false, code: "actions.judgment_incompatible", reason: "choice_unavailable", text_key: "common.judgment-mismatch.choice_unavailable", text_args: { choice: "归档" } };
-  assert.equal((await read({ availability: mismatch }, "zh")).summary.reason, "「归档」现在用不了");
-  assert.equal((await read({ availability: mismatch }, "en")).summary.reason, "“归档” isn’t available right now");
+  assert.equal((await read({ availability: mismatch }, "zh")).summary?.reason, "「归档」现在用不了");
+  assert.equal((await read({ availability: mismatch }, "en")).summary?.reason, "“归档” isn’t available right now");
 });
 
 test("FI-1 RAC-483 BP inbox judgment kept: Inbox keeps a judgment while its entry is open, marks one whose content changed since, and judges only open entries", async () => {
@@ -231,7 +231,7 @@ test("F-pm3-04 Feed capture content, preview and information plan redact secrets
     "subject revision hashes the whole redacted capture content: a change past the former cap counts",
   );
 
-  await f.selection.preview(RULE, `检查 ${secretBoundary} ${"z".repeat(9000)}`, caller);
+  await f.selection.preview(RULE, `检查 ${secretBoundary} ${"z".repeat(9000)}`);
   assert.ok(f.asked[1]!.endsWith("z".repeat(9000)), "the whole preview text reaches the rule");
   assert.ok(f.asked[1]!.includes("[REDACTED TOKEN]"));
   assert.equal(f.asked[1]!.includes(secretBoundary), false);

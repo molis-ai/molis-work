@@ -3,8 +3,8 @@ import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { scriptRssNetwork } from "./fixtures/source-network.js";
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { fireScheduleDue, scheduledOwnerPlugin } from "./fixtures/schedule-runtime.js";
-import { FEED_ACTION_PERMISSIONS, createFeedCaptureTrigger, feedCaptureScene, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
-import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { FEED_ACTION_PERMISSIONS, feedCaptureUse, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { bindActionClient, JUDGMENT_RESULT_TYPE, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { pageClientScript } from "./fixtures/page-client-script.js";
@@ -17,7 +17,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { scheduledOperationActions, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
-import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxNextScene, inboxSceneBindingId, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxNextUse, type InboxJudgmentState, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
@@ -34,7 +34,11 @@ const rss = `<?xml version="1.0"?><rss version="2.0"><channel><title>Product Sig
 <item><guid>https://example.com/posts/automatic-public</guid><title>公开来源材料</title><link>https://example.com/automatic-public</link>
 <description>需要核查</description><pubDate>Fri, 25 Sep 2026 00:00:00 GMT</pubDate></item></channel></rss>`;
 
-test("HTTP admission, ingestion, workflow and scheduler events use the saved Inbox scene without a second judgment path", { timeout: 60_000 }, async t => {
+/** What a judgment made for `use` takes and answers, for one another plugin provides. */
+const answering = (use: JudgmentUse) => ({ input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] }, output_type: JUDGMENT_RESULT_TYPE,
+  output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: use.options!.map(option => option.key) } } }, required: ["status", "suggested_behavior_ids"] } });
+
+test("HTTP admission, ingestion, workflow and scheduler events judge by the rule Inbox uses, with no second judgment path", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "automatic-inbox-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "自动判断", actor_id: "test" });
@@ -48,7 +52,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
   const inputs: string[] = [];
   let failure = false;
   const functions: FunctionsHostOptions = { provider: {
-    async evaluate(record, input) {
+    async evaluate(_record, input) {
       inputs.push(input);
       if (failure) throw Object.assign(new Error("private-provider-detail"), { code: "fixture.provider_failed" });
       return { primitive: "choice", choice: "inbox.done", holds: null, probability: null, score: null, legend: null,
@@ -109,7 +113,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
 
     const unknown: ActionDefinition = { capability_id: `fixture.${project.project_id}.local-judgment`, operation: "command", action: {
       title: "Local judgment", description: "no remote provider", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: ["inbox_entry"],
-      input_schema: inboxNextScene.input_schema, output_type: inboxNextScene.result_type, output_schema: inboxNextScene.result_schema,
+      ...answering(inboxNextUse),
     } };
     let localCalls = 0, localFailure = false;
     const stop = host.actionRegistry(reference).registerProvider({ provider: { provider_id: unknown.capability_id, kind: "plugin", title: "Unknown fixture" },
@@ -118,20 +122,18 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
         if (localFailure) throw new Error("fixture local judgment failed");
         return { status: "ok", suggested_behavior_ids: ["inbox.verify"] };
       } }] });
-    const scenes = host.sceneClient(reference);
-    await scenes.bind(caller, { binding_id: inboxSceneBindingId(project.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
-      project_id: project.project_id, function: { capability_id: unknown.capability_id }, enabled: true, title: "自动核查" });
+    await host.actionClient(reference).invoke(caller, inboxActions.changeJudgmentSlot, { use_id: inboxNextUse.use_id, slot_id: inboxNextUse.use_id, rule: { capability_id: unknown.capability_id, provider_id: unknown.capability_id }, enabled: true });
     const captureDefinition: ActionDefinition = { ...unknown, capability_id: unknown.capability_id + ".capture", action: { ...unknown.action,
-      subject_kinds: ["feed_item"], input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema } };
+      subject_kinds: ["feed_item"], ...answering(feedCaptureUse) } };
     let captureCalls = 0;
     host.actionRegistry(reference).registerProvider({ provider: { provider_id: captureDefinition.capability_id, kind: "plugin", title: "Feed fixture" }, definitions: [captureDefinition],
       handlers: [{ ...captureDefinition, handle: () => { captureCalls++; return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] });
-    const feedOptions = { captureJudgment: createFeedCaptureTrigger({ scenes, context: () => ({ ...caller, permissions: [...caller.permissions, "feed:read", "feed:write"] }), projectId: runtime.project_id }), inboxJudgment: inboxJudgmentTrigger({ actions: host.actionClient(reference), context: () => caller, projectId: runtime.project_id }) };
+    const feedOptions = { inboxJudgment: inboxJudgmentTrigger({ actions: host.actionClient(reference), context: () => caller, projectId: runtime.project_id }) };
     await assert.rejects(feedOptions.inboxJudgment({ project_id: "other", owner_plugin_uuid: entry.owner_plugin_uuid, entry_id: entry.entry_id }), { code: "actions.scope_mismatch" });
     const automatic = createLocalFeedApplication(runtime.store.db, feedOptions);
     const direct = automatic.ingestItem({ source, externalId: "module-attention", title: "直接带入箱请求的材料", summary: "内容", occurredAt: new Date().toISOString(), attention: { reason: "source_rule" } });
     await automatic.flushPendingJudgments();
-    assert.equal(localCalls, 1, "Attention events emitted inside Feed ingestion also reach the scene");
+    assert.equal(localCalls, 1, "Attention events emitted inside Feed ingestion are also judged");
     const directEntry = automatic.listInboxEntries(runtime.project_id).find(entry => entry.subject_id === direct.item.item_id)!;
     assert.deepEqual(history().find(record => record.subject.id === attentionEntryKey(directEntry))!.suggested_behavior_ids, ["inbox.verify"]);
     assert.throws(() => feedDatabaseOf(runtime.store.db).transaction(() => {
@@ -168,7 +170,7 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     });
 
     let now = new Date("2026-09-25T00:00:00Z");
-    // The pull runs as production runs it: Feed's own `feed.sources.sync` in the Runtime, its capture scene judging the items the action
+    // The pull runs as production runs it: Feed's own `feed.sources.sync` in the Runtime, its capture rule judging the items the action
     // fetched and holds, only the RSS response stood in for.
     const preset = listTestFeedSourceCatalog()[0]!;
     const fetched: string[] = [];
@@ -182,8 +184,8 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     const pulled = await syncPublic();
     assert.equal(pulled.created, 1);
     assert.equal(pulled.run.outcome, "completed", "a failed follow-up judgment does not falsify the source sync result");
-    assert.equal(localCalls, 4, "public source admission uses the same scene");
-    assert.equal(captureCalls, 1, "source collection runs the actual Feed capture scene before creating the Inbox event");
+    assert.equal(localCalls, 4, "public source admission uses the same rule");
+    assert.equal(captureCalls, 1, "source collection asks the actual capture rule before creating the Inbox event");
     const publicItem = publicSources.feed.snapshot(runtime.project_id).feed_items.find(item => item.source_id === publicSource.source_id)!;
     const publicEntry = publicSources.feed.listInboxEntries(runtime.project_id).find(entry => entry.subject_id === publicItem.item_id)!;
     assert.equal(history().find(record => record.subject.id === attentionEntryKey(publicEntry))!.outcome, "needs_review");
@@ -197,14 +199,14 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     assert.equal(await pullLocalDueSource(runtime.store.db, runtime.project_id, publicSource.source_id, async () => {
       throw Object.assign(new Error("fixture auth failure"), { code: "connector.needs_auth" });
     }, () => now, feedOptions), "failed");
-    assert.equal(localCalls, 5, "a source fault of a timed pull also flushes its scene event");
+    assert.equal(localCalls, 5, "a source fault of a timed pull is also judged");
     const faults = publicSources.feed.listInboxEntries(runtime.project_id).filter(entry => entry.subject_type === "source_fault");
     assert.ok(faults.some(entry => history().some(record => record.subject.id === attentionEntryKey(entry))));
 
     stop();
     const unavailable = await admit(addMaterial("提供方已停用"));
     assert.ok(!history().some(record => record.subject.id === attentionEntryKey(unavailable)));
-    assert.equal((await scenes.usages(caller)).find(usage => usage.scene_id === inboxNextScene.scene_id)!.availability.available, false);
+    assert.equal((await host.actionClient(reference).invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState).summary?.available, false);
     assert.equal(localCalls, 5);
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -226,7 +228,7 @@ test("a plugin reminder gets the saved Inbox next step like every other arrival,
   const inputs: string[] = [];
   let failure = false;
   const functions: FunctionsHostOptions = { provider: {
-    async evaluate(record, input) {
+    async evaluate(_record, input) {
       inputs.push(input);
       if (failure) throw new Error("provider down");
       return { primitive: "choice", choice: "inbox.done", holds: null, probability: null, score: null, legend: null,
@@ -610,7 +612,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     action: {
       title: "固定判断", description: "固定返回先核查", kind: "judgment", effect: "local_write",
       scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["fixture:bfp"], subject_kinds: ["inbox_entry"],
-      input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type,
+      ...answering(inboxNextUse),
     },
   };
   const plugin = definePlugin({
@@ -662,7 +664,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     const pRuntime = await projectPluginRuntime(host, reference);
     const installed = pRuntime.install({ definition: plugin, deployment: "local", grants: ["fixture:bfp"] }).install;
     await pRuntime.start(installed.install_id);
-    // A2 / A3: the scene can call the installed judge only after the project enables that UUID.
+    // A2 / A3: Inbox can ask the installed judge only after the project enables that UUID.
     await withCatalog({ homeDirectory: home }, catalog => catalog.addProjectPlugin({
       project_id: project.project_id, plugin_id: plugin.manifest.plugin_uuid, actor_id: "owner",
     }));
@@ -673,11 +675,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
       principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "fixture:bfp"],
     };
     await host.actionClient(reference).invoke(caller, inboxActions.readJudgment, {});
-    await host.sceneClient(reference).bind(caller, {
-      binding_id: inboxSceneBindingId(project.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
-      project_id: project.project_id, enabled: true, function: { capability_id: definition.capability_id },
-      title: "Inbox 下一步", href: `/projects/${project.project_id}/?openPlugin=${INBOX_PLUGIN_ID}`,
-    });
+    await host.actionClient(reference).invoke(caller, inboxActions.changeJudgmentSlot, { use_id: inboxNextUse.use_id, slot_id: inboxNextUse.use_id, rule: { capability_id: definition.capability_id, provider_id: plugin.manifest.plugin_uuid }, enabled: true });
 
     // Read initial stage data from the real Inbox action and render the real server markup.
     const initialStage = await host.actionClient(reference).invoke(caller, inboxActions.stage, {}) as InboxStageData;

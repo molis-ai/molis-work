@@ -13,6 +13,9 @@ const account = { service_id: "slack", methods: ["oauth", "token"] } as const;
 const channel = objectSchema({ id: str, name: str });
 const post = objectSchema({ ts: str, text: { type: "string" }, user: str }, ["ts", "text"]);
 const match = objectSchema({ ...post.properties, channel: objectSchema({ id: str }), permalink: str }, ["ts", "text", "channel", "permalink"]);
+const said = objectSchema({ ...post.properties, channel: match.properties.channel }, ["ts", "text", "channel"]);
+// Slack numbers messages by their time within a channel. A permalink is no use here: it changes with the first reply.
+const byTime = { list: "items", id: ["channel.id", "ts"] } as const;
 const metadata = objectSchema({ next_cursor: { type: "string" } }, []);
 const channelReadScopes = ["channels:read", "groups:read"];
 const historyScopes = ["channels:history", "groups:history"];
@@ -21,7 +24,7 @@ const searchScopes = ["search:read"];
 const search = serviceAction("slack.message.search", {
   title: "Search Slack messages", description: "Search Slack messages using a user token with search access.",
   title_text: { key: "slack.message.search" }, description_text: { key: "slack.message.search.description" },
-  account: { service_id: "slack", methods: ["token"], scopes: searchScopes }, effect: "read", finds: true, result_items: { list: "items", id: "permalink" },
+  account: { service_id: "slack", methods: ["token"], scopes: searchScopes }, effect: "read", finds: true, result_items: { ...byTime, title: "text" },
   input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(match), next_cursor: cursor, omitted: { type: "integer" } }),
 }, async ({ query }, { request, cursor, refuse }) => {
@@ -56,8 +59,8 @@ const channels = serviceAction("slack.channel.list", {
 const history = serviceAction("slack.channel.messages", {
   title: "Read Slack channel messages", description: "Read the message history of a Slack channel.",
   title_text: { key: "slack.channel.messages" }, description_text: { key: "slack.channel.messages.description" },
-  account: { ...account, scopes: historyScopes }, effect: "read",
-  input: objectSchema({ channel: str, cursor }, ["channel"]), output: objectSchema({ items: arraySchema(post), next_cursor: cursor }),
+  account: { ...account, scopes: historyScopes }, effect: "read", result_items: { ...byTime, title: "text" },
+  input: objectSchema({ channel: str, cursor }, ["channel"]), output: objectSchema({ items: arraySchema(said), next_cursor: cursor }),
 }, async ({ channel }, { request, cursor, refuse }) => {
   const params = new URLSearchParams({ channel });
   const position = cursor.read();
@@ -67,7 +70,7 @@ const history = serviceAction("slack.channel.messages", {
   if (!data.ok || !data.messages) return refuse(failures.get(data.error ?? "") ?? "upstream");
   const next = data.response_metadata?.next_cursor;
   if (data.has_more && !next) return refuse("upstream");
-  return { items: data.messages.map(({ ts, text, user }) => ({ ts, text, ...(user && { user }) })), next_cursor: next ? cursor.next(next) : null };
+  return { items: data.messages.map(({ ts, text, user }) => ({ ts, text, ...(user && { user }), channel: { id: channel } })), next_cursor: next ? cursor.next(next) : null };
 });
 
 const send = { method: "POST", path: "/api/chat.postMessage", definite_failures: {

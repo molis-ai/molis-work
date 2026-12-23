@@ -30,11 +30,11 @@ const customers = serviceAction("stripe.customer.list", {
   output: objectSchema({ items: arraySchema(customer), next_cursor: nullable }),
 }, ({ email }, call) => list("/v1/customers", new URLSearchParams(email ? { email } : {}), call, customer.properties));
 
-const invoice = objectSchema({ ...money, customer: nullable, status: nullable, amount_due: amount, amount_paid: amount });
+const invoice = objectSchema({ ...money, number: nullable, customer: nullable, status: nullable, amount_due: amount, amount_paid: amount });
 const invoices = serviceAction("stripe.invoice.list", {
   title: "List invoices", description: "Check Stripe invoices and amounts due, optionally by customer ID.",
   title_text: { key: "stripe.invoice.list" }, description_text: { key: "stripe.invoice.list.description" },
-  account, effect: "read", result_items: { list: "items", id: "id" }, input: filter, output: objectSchema({ items: arraySchema(invoice), next_cursor: nullable }),
+  account, effect: "read", result_items: { list: "items", id: "id", title: "number" }, input: filter, output: objectSchema({ items: arraySchema(invoice), next_cursor: nullable }),
 }, ({ customer }, call) => list("/v1/invoices", new URLSearchParams(customer ? { customer } : {}), call, invoice.properties));
 
 const payment = objectSchema({ ...money, customer: nullable, status: str, amount: amount, amount_received: amount });

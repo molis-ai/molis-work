@@ -1,4 +1,4 @@
-import type { ActionResultPresentation, BackgroundJobStep, DeclaredUndo, EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionMetadata, ActionResultPresentation, BackgroundJobStep, DeclaredUndo, EntityRef, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { OPEN_RUN_STATES, type EachStep, type RunState, type WorkflowStep } from "./shape.js";
@@ -34,7 +34,7 @@ export interface RunStep {
   /** It changed or sent something, or may have: what stands here is not begun again from nothing. */
   readonly changed?: true;
   /** What tells the things in the list it read apart, as its action declared it then (`result_items`). */
-  readonly items_by?: { readonly list: string; readonly id: string; readonly title?: string };
+  readonly items_by?: NonNullable<ActionMetadata["result_items"]>;
   /** For an `EachStep`: how many things it was given, how many of them there were to do, and how many could not be told apart and were left. */
   readonly found?: { readonly total: number; readonly todo: number; readonly unknown?: number };
   /** For an `EachStep` the run is past, while one thing in it is done again: what the run stood at. It is over with that once nothing is done again any more. */

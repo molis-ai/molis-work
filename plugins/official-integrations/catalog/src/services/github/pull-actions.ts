@@ -78,14 +78,15 @@ export const pullList = serviceAction("github.pull.list", {
   title: "GitHub · List pull requests", description: "List a repository's open pull requests, and the ones merged last, with their checks and review state.",
   title_text: { key: "github.pull.list" }, description_text: { key: "github.pull.list.help" },
   account: graphql(LIST, ["owner", "repository"]), effect: "read", result_items: { list: "open", id: "id", title: "title" },
-  input: objectSchema(repo), output: objectSchema({ viewer: str, open: arraySchema(objectSchema(summary)), open_total: count, merged: arraySchema(objectSchema(summary)) }),
+  input: objectSchema(repo), output: objectSchema({ viewer: str, open: arraySchema(objectSchema(summary)), open_total: count, more: flag, merged: arraySchema(objectSchema(summary)) }),
 }, async (variables, { request, refuse }) => {
   const { data } = await request("/graphql", { parameters: variables, response: answer });
   const repository = at(data, "data", "repository"), viewer = said(data, "data", "viewer", "login");
   if (!isObject(repository) || !viewer) return refuse(refusal(data));
   const hidden = unreadable(data, "statusCheckRollup");
   const each = (name: string) => rows(repository, name).map(pull => summarized(pull, at(rows(pull, "commits")[0], "commit", "statusCheckRollup", "contexts"), hidden));
-  return { viewer, open: each("open"), open_total: number(repository, "open", "totalCount"), merged: each("merged") };
+  const open = each("open"), open_total = number(repository, "open", "totalCount");
+  return { viewer, open, open_total, more: open_total > open.length, merged: each("merged") };
 });
 
 const checkRow = objectSchema({ id: str, kind: { type: "string", enum: ["run", "status"] }, name: str, state: { type: "string", enum: ["passed", "failed", "running", "skipped"] }, required: flag, seconds: nullableSchema(count), url: optional, note: optional,

@@ -5,7 +5,9 @@ import { accessFailures, cursor, str } from "../action-helpers.js";
 const id = { ...str, pattern: "^[0-9]+$" };
 const account = { service_id: "x", methods: ["oauth", "token"], scopes: ["tweet.read", "users.read"] } as const;
 const post = objectSchema({ id: str, text: str });
-const wire = objectSchema({ ...post.properties, note_tweet: objectSchema({ text: str }) }, ["id", "text"]);
+const wire = objectSchema({ ...post.properties, note_tweet: objectSchema({ text: str }), edit_history_tweet_ids: arraySchema(str) }, ["id", "text"]);
+// An edit gives a post a new id; the first one stays the same.
+const found = objectSchema({ ...post.properties, first_id: str });
 // X returns only the beginning of a long post in text.
 function whole({ id, text, note_tweet }: InferActionInput<typeof wire>) {
   return { id, text: note_tweet?.text ?? text };
@@ -14,8 +16,8 @@ function whole({ id, text, note_tweet }: InferActionInput<typeof wire>) {
 const search = serviceAction("x.post.search", {
   title: "Search recent posts", description: "Search X posts from the past seven days.",
   title_text: { key: "x.post.search" }, description_text: { key: "x.post.search.description" },
-  account, effect: "read", finds: true, result_items: { list: "items", id: "id" }, input: objectSchema({ query: str, cursor }, ["query"]),
-  output: objectSchema({ items: arraySchema(post), next_cursor: cursor }),
+  account, effect: "read", finds: true, result_items: { list: "items", id: "first_id", title: "text" }, input: objectSchema({ query: str, cursor }, ["query"]),
+  output: objectSchema({ items: arraySchema(found), next_cursor: cursor }),
 }, async ({ query }, { request, cursor, refuse }) => {
   const params = new URLSearchParams({ query, "tweet.fields": "note_tweet" });
   const next = cursor.read();
@@ -26,7 +28,7 @@ const search = serviceAction("x.post.search", {
   });
   const items = data.data ?? [];
   if (items.length !== data.meta.result_count) return refuse("upstream");
-  return { items: items.map(whole), next_cursor: data.meta.next_token ? cursor.next(data.meta.next_token) : null };
+  return { items: items.map(item => ({ ...whole(item), first_id: item.edit_history_tweet_ids?.[0] ?? item.id })), next_cursor: data.meta.next_token ? cursor.next(data.meta.next_token) : null };
 });
 
 const read = serviceAction("x.post.read", {

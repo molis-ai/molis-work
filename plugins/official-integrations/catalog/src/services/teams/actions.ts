@@ -5,13 +5,13 @@ import { cursor, definite_failures, idReceiptSchema as receipt, segment, str } f
 
 const account = { service_id: "teams", methods: ["oauth", "token"] } as const;
 const channel = objectSchema({ id: str, displayName: str });
-const chat = objectSchema({ id: str, chatType: str, webUrl: str });
+const chat = objectSchema({ id: str, chatType: str, webUrl: str, topic: nullableSchema({ type: "string" }) }, ["id", "chatType", "webUrl"]);
 const message = objectSchema({ id: str, createdDateTime: str, body: objectSchema({ contentType: str, content: { type: "string" } }) });
 
-// Graph numbers messages within a channel or chat. Only a channel message also has an address of its own.
-const posted = objectSchema({ ...message.properties, webUrl: nullableSchema(str) }, message.required);
+// Graph numbers messages within a channel or chat, so each says which one it is from.
+const chatMessage = objectSchema({ ...message.properties, chatId: str }), channelMessage = objectSchema({ ...message.properties, channelId: str });
 
-async function list<S extends typeof channel | typeof chat | typeof message | typeof posted>(path: string, item: S, call: ServiceCall) {
+async function list<S extends typeof channel | typeof chat | typeof message>(path: string, item: S, call: ServiceCall) {
   const params = graphQuery(call, {});
   const response = objectSchema({ value: arraySchema(item), "@odata.nextLink": str }, ["value"]);
   const { data } = await call.request(params.size ? path + "?" + params : path, { response });
@@ -28,25 +28,29 @@ const channels = serviceAction("teams.channel.list", {
 const chats = serviceAction("teams.chat.list", {
   title: "List Teams chats", description: "List the Teams chats of the selected account.",
   title_text: { key: "teams.chat.list" }, description_text: { key: "teams.chat.list.description" },
-  account: { ...account, scopes: ["Chat.Read"] }, effect: "read", result_items: { list: "items", id: "id" },
+  account: { ...account, scopes: ["Chat.Read"] }, effect: "read", result_items: { list: "items", id: "id", title: "topic" },
   input: objectSchema({ cursor }, []), output: objectSchema({ items: arraySchema(chat), next_cursor: cursor }),
 }, (_, call) => list("/v1.0/me/chats", chat, call));
 
-const messages = objectSchema({ items: arraySchema(message), next_cursor: cursor });
 const channelMessages = serviceAction("teams.channel.messages", {
   title: "Read Teams channel messages", description: "Read top-level messages in a Teams channel.",
   title_text: { key: "teams.channel.messages" }, description_text: { key: "teams.channel.messages.description" },
-  account: { ...account, scopes: ["ChannelMessage.Read.All"] }, effect: "read", result_items: { list: "items", id: "webUrl" },
-  input: objectSchema({ team_id: segment, channel_id: segment, cursor }, ["team_id", "channel_id"]), output: objectSchema({ items: arraySchema(posted), next_cursor: cursor }),
-}, ({ team_id, channel_id }, call) =>
-  list(`/v1.0/teams/${encodeURIComponent(team_id)}/channels/${encodeURIComponent(channel_id)}/messages`, posted, call));
+  account: { ...account, scopes: ["ChannelMessage.Read.All"] }, effect: "read", result_items: { list: "items", id: ["channelId", "id"] },
+  input: objectSchema({ team_id: segment, channel_id: segment, cursor }, ["team_id", "channel_id"]), output: objectSchema({ items: arraySchema(channelMessage), next_cursor: cursor }),
+}, async ({ team_id, channel_id }, call) => {
+  const page = await list(`/v1.0/teams/${encodeURIComponent(team_id)}/channels/${encodeURIComponent(channel_id)}/messages`, message, call);
+  return { ...page, items: page.items.map(item => ({ ...item, channelId: channel_id })) };
+});
 
 const chatMessages = serviceAction("teams.chat.messages", {
   title: "Read Teams chat messages", description: "Read messages in a Teams chat.",
   title_text: { key: "teams.chat.messages" }, description_text: { key: "teams.chat.messages.description" },
-  account: { ...account, scopes: ["Chat.Read"] }, effect: "read",
-  input: objectSchema({ chat_id: segment, cursor }, ["chat_id"]), output: messages,
-}, ({ chat_id }, call) => list(`/v1.0/chats/${encodeURIComponent(chat_id)}/messages`, message, call));
+  account: { ...account, scopes: ["Chat.Read"] }, effect: "read", result_items: { list: "items", id: ["chatId", "id"] },
+  input: objectSchema({ chat_id: segment, cursor }, ["chat_id"]), output: objectSchema({ items: arraySchema(chatMessage), next_cursor: cursor }),
+}, async ({ chat_id }, call) => {
+  const page = await list(`/v1.0/chats/${encodeURIComponent(chat_id)}/messages`, message, call);
+  return { ...page, items: page.items.map(item => ({ ...item, chatId: chat_id })) };
+});
 
 const writer = { ...account, methods: ["oauth", "token"] } as const;
 const body = { ...objectSchema({ content: str }), additionalProperties: false } as const;

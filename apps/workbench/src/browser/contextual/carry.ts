@@ -96,10 +96,12 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     let heard = false;
     const settle = (next: Answer) => {
       if (mine !== asked) return;
+      const shown = row.shown();
       answer = next;
       answered = mine;
       say();
-      dropped?.(answer);
+      if (dropped) dropped(answer);
+      else if (!shown && row.shown()) over(x, y);
     };
     // A whole object goes into a page as a reference, which no page takes yet: its title alone would pass for its words.
     if (focus.granularity === "object") { settle({ refused: globalThis.t.text("workbench.carry.nowhere") }); return; }

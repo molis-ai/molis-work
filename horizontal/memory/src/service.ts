@@ -116,7 +116,7 @@ export class MemoryService {
       backend: ports.backend, ledger: ports.ledger, operations: this.operations, promotions: this.promotions,
       beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
       scopes: this.scopeCommands, preferences: this.preferences, candidates: this.candidateFacts,
-      timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange,
+      timeZone: ports.timeZone, startedAt: ports.startedAt, now, newId, recordChange, projectExists: ports.projectExists,
       disableMemory: (caller, memoryId) => this.writes.change(caller, { memory_id: memoryId, action: "disable" }),
     });
     const recordRemoved = (caller: MemoryCaller, target: { scope: MemoryScope; owner: string; id: string }): void => {

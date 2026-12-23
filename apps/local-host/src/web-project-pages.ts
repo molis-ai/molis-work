@@ -10,7 +10,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type Act
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
-import { captureWebSessionAuthority, hostLog } from "@molis-ai/molis-work-host-base";
+import { captureWebSessionAuthority, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
 import { sessionReviewModel } from "./configured-text-port.js";
@@ -453,7 +453,7 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
     }, sessions: async (home, projectId, signal) => {
       const project = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(projectId));
       return bindLocalWebProjectAiActions(localHost, molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), [SESSIONS_READ_PERMISSION, SESSIONS_HISTORY_PERMISSION], { signal, ...(accountCurrent ? { assertCurrent: accountCurrent } : {}) });
-    }, consent: (_home, projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled), ...takePorts(ports, localHost, homeDirectory ?? resolveConfiguredHome()), ...arrangingPorts(ports, localHost, accountCurrent), pickFolder: async signal => pickedDirectory(await chooseDirectory(undefined, signal)) }, localHost, accountCurrent)(request, response, url, homeDirectory ?? resolveConfiguredHome())) return true;
+    }, consent: (_home, projectId, enabled) => localHost.recordPersonEnabledConsent(projectId, enabled), ...takePorts(ports, localHost, homeDirectory ?? resolveConfiguredHome()), ...arrangingPorts(ports, localHost, accountCurrent), pickFolder: async signal => pickedDirectory(await chooseDirectory(readWorkbenchText("workbench.arrange.plan.folder-window"), signal)) }, localHost, accountCurrent)(request, response, url, homeDirectory ?? resolveConfiguredHome())) return true;
     if (request.method === "GET" && url.pathname === "/api/onboarding/status") {
       sendJson(response, 200, molisWorkOnboardingStatus(homeDirectory, projectCount));
       return true;

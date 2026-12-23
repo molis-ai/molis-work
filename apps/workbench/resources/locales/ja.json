@@ -6443,6 +6443,8 @@
     "workbench.arrange.plan.folder-to": "{name} に渡します",
     "workbench.arrange.plan.folder-none": "どのプラグインにも渡しません",
     "workbench.arrange.plan.folder-personal": "個人スペースの既定のフォルダーにもなります。",
+    "workbench.arrange.plan.folder-app-data": "ここは Molis Work のデータ用フォルダーです。別のフォルダーを選んでください。",
+    "workbench.arrange.plan.folder-window": "コードを置くフォルダーを選択",
     "workbench.arrange.plan.unread": "{count}は読めませんでした。",
     "workbench.arrange.plan.unread-n": {
       "plural_arg": "n",
@@ -6479,6 +6481,7 @@
     "workbench.arrange.adopt.stopped": "スペースは準備できましたが、資料が入りきりませんでした。",
     "workbench.arrange.adopt.part-failed": "{name} は用意できませんでした。入ってから使えます。",
     "workbench.arrange.adopt.not-taken": "{name} はフォルダを受け取れませんでした。入ってからそこで開けます。",
+    "workbench.arrange.adopt.folder-not-default": "選んだフォルダーを既定にできませんでした。コードは今の既定のフォルダーに入ります。あとで設定から変更できます。",
     "workbench.arrange.adopt.leaving": "了解です。資料を渡したら入ります。",
     "workbench.arrange.adopt.part-way": "途中で止まりました。できた分は残っています。",
     "workbench.arrange.adopt.part-way-sub": "もう一度試すと続きから進みます。スキップして入ることもできます。",

@@ -14,7 +14,7 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, readdir, writeFile, symlink, rm, stat, realpath } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, rename, writeFile, symlink, rm, stat, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -857,14 +857,15 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
 });
 
 test("118-3 the folder the person chose for the code, in the system's own window, becomes the new space's default one and is handed over, whatever is in it", async t => {
-  const dir = await home(t), folder = join(dir, 'site'), base = pagesPorts(dir), [taker] = onboardingTakers('code_root'), handed: string[] = [];
+  const dir = await home(t), base = pagesPorts(dir), [taker] = onboardingTakers('code_root'), handed: string[] = [];
+  const outside = await mkdtemp(join(tmpdir(), 'molis-code-')), folder = join(outside, 'site'); t.after(() => rm(outside, { recursive: true, force: true }));
   await mkdir(folder); await writeFile(join(folder, 'index.html'), '<h1>Cinema</h1>');
   await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
   const ports = { ...base, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id !== taker!.take.capability_id ? base.take(home, project, definition)
     : fakeBoundActionClient({ discover: async () => [], invoke: async (_definition, input) => { handed.push((input as { code_root: { workspace_id: string } }).code_root.workspace_id); return { open: null } as never; } }) };
   const guard = { beforeEffect: async () => {}, assertCurrent: () => {} }, id = randomUUID();
   withContextJourneys(dir, store => store.create(id));
-  assert.equal((await chooseCodeFolder(dir, id, { pickFolder: async () => null }, guard)).code_folder, undefined, 'a closed window changes nothing');
+  assert.equal((await chooseCodeFolder(dir, id, { pickFolder: async () => null }, guard)).code_folder, null, 'a closed window changes nothing');
   await assert.rejects(chooseCodeFolder(dir, id, { pickFolder: async () => folder }, { ...guard, assertCurrent: () => { throw new ActionError('actions.cancelled', 'left', { text_key: 'common.error.cancelled' }); } }), { code: 'actions.cancelled' });
   assert.equal(readContextJourney(dir, id).code_folder, undefined, 'a page that is gone chooses nothing');
   await chooseCodeFolder(dir, id, { pickFolder: async () => folder }, guard);
@@ -874,7 +875,18 @@ test("118-3 the folder the person chose for the code, in the system's own window
   assert.equal(done.phase, 'complete', done.error ?? '');
   const output = await base.withCatalog({ homeDirectory: dir }, catalog => catalog.projectDirectories(done.project_id).directories.find(one => one.default)!);
   assert.deepEqual([output.canonical_path, handed], [await realpath(folder), [output.workspace_id]]);
-  await assert.rejects(chooseCodeFolder(dir, id, { pickFolder: async () => dir }, guard), { code: 'onboarding.context.invalid' });
+  await assert.rejects(chooseCodeFolder(dir, id, { pickFolder: async () => folder }, guard), { code: 'onboarding.context.invalid' }, 'an adopted round keeps its folder');
+
+  // One that cannot be the default by then holds nothing up: the space and what was brought are there, and the page is told.
+  const later = randomUUID(); withContextJourneys(dir, store => store.create(later));
+  await assert.rejects(chooseCodeFolder(dir, later, { pickFolder: async () => dir }, guard), { code: 'onboarding.context.invalid', text_key: 'workbench.arrange.plan.folder-app-data' });
+  selectContextSources(dir, later, { sources: [{ kind: 'files', selected: true, files: [await staged(dir, later, 'brief.md', '# Brief\nLaunch')] }] });
+  await chooseCodeFolder(dir, later, { pickFolder: async () => folder }, guard);
+  startContextJourney(dir, later, ports); await waitContextJourney(dir, later);
+  await rename(folder, folder + '-moved');
+  const without = await adoptContextJourney(dir, later, { adoption_id: await ports.land('Moved away'), take: taker!.plugin_id }, ports);
+  assert.deepEqual([without.phase, without.take_result?.not_taken, handed.length], ['complete', 'not_default', 1], without.error ?? '');
+  const store = openPagesStore(dir, without.project_id); try { assert.equal(store.list().length, 1); } finally { store.close(); }
 });
 
 test("118-3 a ready-made scene picked after a talk with the Assistant does not take over what was said there: the project's introduction, and what is left to go on with", async t => {

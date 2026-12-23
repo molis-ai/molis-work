@@ -192,8 +192,8 @@ export interface ContextJourney {
     documents?: { plugin_id: string };
     take?: { plugin_id: string; surface: string; code_root: string; default_set?: true };
   };
-  /** What that plugin answered: where the person goes on, and how many of the round's materials went with the folder; `not_taken` when nothing was handed (the plugin gone, the output no longer the folder, or the plugin refused). */
-  take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: "unavailable" | "moved" | "refused" };
+  /** What that plugin answered: where the person goes on, and how many of the round's materials went with the folder; `not_taken` when nothing was handed (the folder could not become the space's default one, the plugin gone, the output no longer the folder, or the plugin refused). */
+  take_result?: { open: { item_id: string; title: string } | null; materials: number; of: number; not_taken?: "not_default" | "unavailable" | "moved" | "refused" };
   /** The plugin the person chose to draft from the materials, when more than one can (contract-design §2.5); with one, that one. */
   drafts_taker?: string;
   /**
@@ -230,10 +230,10 @@ export async function timedCall<T>(timing: CallTiming, call: () => Promise<T>): 
   return result;
 }
 
-/** The page still receives strings. Only this projection supplies them, after the saved checkpoint was read. */
 /** What the Assistant proposed, while that is what the round is for: a ready-made scene the person picked says everything itself. */
 export const proposalOf = (journey: Pick<ContextJourney, "arrangement" | "pick">): ArrangementProposal | null => journey.pick ? null : journey.arrangement?.proposal ?? null;
 
+/** The page still receives strings. Only this projection supplies them, after the saved checkpoint was read. */
 export function presentContextJourney(journey: ContextJourney): ContextJourney {
   const words = (failure: ContextFailure) => resolveActionErrorText(failure) ?? readErrorWord("common.error.internal");
   const issues = (items: ContextReadIssue[]) => items.map(item => ({ ...item, reason: item.reason ?? words(item.failure) }));

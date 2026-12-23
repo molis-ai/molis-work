@@ -26,7 +26,7 @@ function openRound(t: test.TestContext, named = "") {
     if (path.endsWith("/library")) return { packs: PACKS };
     if (path.endsWith("/selection")) { host = { ...host, sources: body!.sources as Journey["sources"], wish: body!.wish as string, pick: body!.pick as Journey["pick"], previewed: body!.previewed as boolean }; return host; }
     if (path.endsWith("/start")) return host = { ...host, phase: "arranging", drafts: { plugin_id: null, surface: null, status: "pending", batches: [], total: 0, error: null, timing: { ms: 0, calls: 0 } } };
-    if (path.endsWith("/folder")) return host = picked ? { ...host, code_folder: picked } : host;
+    if (path.endsWith("/folder")) { if (picked) host = { ...host, code_folder: picked }; return { code_folder: picked || null }; }
     if (path.endsWith("/reopen")) return host = { ...host, phase: "selecting" };
     if (path.endsWith("/say")) {
       said.push(body!.text as string);
@@ -34,7 +34,7 @@ function openRound(t: test.TestContext, named = "") {
       talk = { work: { work_id: "work", state: "open" }, rounds: [...talk?.rounds ?? [], { run_id: "run-" + said.length, text: body!.text as string, phase: "completed", turns: [], awaiting_input: [] }] };
       return host = { ...rest, phase: "arranging", arrangement: { target: "new_project", proposal: null, ...host.arrangement, work_id: "work" } };
     }
-    if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
+    if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (PACKS.find(one => one.source.plugin_id === (body!.source as { plugin_id?: string }).plugin_id)?.plugins ?? host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
     if (path.endsWith("/apply")) throw new Error("not now");
     if (path.includes("/draft?")) return { draft: { blueprint: { parts: [{ part_id: "one" }] } } };
     if (path.includes("/assistant/works/")) return talk;
@@ -192,6 +192,16 @@ test("118-3 a plugin taken out of the plan takes no folder, and the plan has no 
   assert.deepEqual(codeGoes(round), { usual: false, named: false, taker: "" });
   choices.take = CODING;
   assert.equal(codeGoes(round).taker, "", "also when the person had handed it over themselves before");
+
+  // Handed over by hand, then kept from the plugin, then the same folder chosen again: chosen is handed over.
+  choices.left.clear(); choices.take = "";
+  assert.deepEqual(codeGoes(round), { usual: true, named: true, taker: "" });
+  await round.folder("/code/小工具");
+  assert.deepEqual(codeGoes(round), HANDED);
+  // Another plan starts from what it says itself, and this one opens nothing that works in a folder.
+  choices.take = CODING;
+  await flow.back(); await flow.choosePack(ASKS); await flow.answer();
+  assert.deepEqual([page.at, codeGoes(round)], ["plan", { usual: false, named: false, taker: "" }]);
 });
 
 test("118-3 a scene the person picked speaks for itself: what the Assistant said of its own plan is not in it", async t => {
@@ -215,12 +225,9 @@ test("118-3 a folder that gives nothing is left behind and the scene goes on, wi
   const round = openRound(t), { flow, page, selection } = round;
   await flow.load();
   for (const state of ["empty", "closed"] as const) {
-    await flow.choosePack(BOTH);
+    await flow.choosePack(BOTH); flow.replies.set(1, { indexes: new Set(), words: "放映站" }); await flow.answer();
     round.dead(state); await flow.withoutFolder();
-    assert.deepEqual([page.at, flow.asking()?.questions.length, selection.picked().length], ["talk", 1, 0], "a question still open is asked again");
-    flow.replies.set(1, { indexes: new Set(), words: "放映站" });
-    round.dead(state); await flow.withoutFolder();
-    assert.deepEqual([page.at, flow.title()], ["plan", "放映站网站"]);
+    assert.deepEqual([page.at, flow.title(), selection.picked().length], ["plan", "放映站网站", 0]);
     await flow.back();
   }
 });

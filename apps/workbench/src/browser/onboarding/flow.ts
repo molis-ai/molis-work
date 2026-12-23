@@ -180,16 +180,8 @@ export function createFlow(host: FlowHost) {
     if (!selection.picked().length) return same ? openPlan() : onward();
     await toMaterials();
   }
-  /** A scene's question comes before its folder is looked at: still open, it is asked again; answered along with the folder, it is kept. */
-  function stillAsking(): boolean {
-    const open = journeyOf().pick && asking()?.questions;
-    if (open?.length && !answersOf(open, replies).length) { page.at = "talk"; return true; }
-    keepAnswer();
-    return false;
-  }
   async function toMaterials() {
     page.folder = null;
-    if (stillAsking()) { await saves.save(); return; }
     for (const source of selection.picked()) if (directory(source) && native && !source.metadata) await host.directories.metadata(source);
     const closed = selection.picked().find(source => directory(source) && source.error), empty = selection.picked().find(source => directory(source) && source.metadata && !source.metadata.files.length);
     if (closed || empty) page.folder = { state: closed ? "closed" : "empty", kind: (closed ?? empty)!.kind, name: folderOf((closed ?? empty)!.kind) };
@@ -211,9 +203,8 @@ export function createFlow(host: FlowHost) {
     for (const source of selection.picked()) if (source.error || source.metadata && !source.metadata.files.length) source.selected = false;
     page.folder = null;
     if (selection.picked().length) return toMaterials();
-    const asked = !stillAsking();
     await saves.save();
-    if (asked) await openPlan();
+    await openPlan();
   }
   /** Past the materials: the model if a sentence has to be understood and there is none, then what was brought, then the conversation. */
   async function onward() {
@@ -264,7 +255,7 @@ export function createFlow(host: FlowHost) {
     applyRequest = crypto.randomUUID();
   }
   async function openPlan() {
-    if (planAt() !== planned) { choices.left.clear(); choices.title = null; choices.firstTask = null; }
+    if (planAt() !== planned) { choices.left.clear(); choices.title = null; choices.firstTask = null; choices.take = null; }
     page.at = "plan"; planned = planAt(); preview = null; render();
     await showPlan();
   }
@@ -475,9 +466,8 @@ export function createFlow(host: FlowHost) {
   }
   /** The folder for the code: from the system's own window, which the Host opens on this computer. Closing it changes nothing. */
   async function chooseFolder() {
-    const { code_folder } = await api<Journey>(requests.endpoint("folder"), {});
-    if (code_folder === journeyOf().code_folder) return;
-    journeyOf().code_folder = code_folder; choices.take = null;
+    const { code_folder } = await api<{ code_folder: string | null }>(requests.endpoint("folder"), {});
+    if (code_folder) { journeyOf().code_folder = code_folder; choices.take = null; }
   }
   async function skipMail() {
     selection.source("mail")!.selected = false;

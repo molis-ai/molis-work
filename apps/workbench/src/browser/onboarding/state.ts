@@ -69,7 +69,7 @@ export interface Timing {
   ms: number;
   calls: number;
 }
-export type NotTaken = "unavailable" | "moved" | "refused";
+export type NotTaken = "not_default" | "unavailable" | "moved" | "refused";
 export interface Journey {
   id: string;
   phase: "selecting" | "reading" | "arranging" | "review" | "failed" | "adopting" | "complete";

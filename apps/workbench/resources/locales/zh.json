@@ -6493,6 +6493,8 @@
     "workbench.arrange.plan.folder-to": "交给 {name}",
     "workbench.arrange.plan.folder-none": "先不交给插件",
     "workbench.arrange.plan.folder-personal": "它也会成为个人空间的默认文件夹。",
+    "workbench.arrange.plan.folder-app-data": "这里是 Molis Work 自己放数据的地方，换一个文件夹。",
+    "workbench.arrange.plan.folder-window": "选一个文件夹放代码",
     "workbench.arrange.plan.unread": "有{count}没读成。",
     "workbench.arrange.plan.unread-n": {
       "plural_arg": "n",
@@ -6529,6 +6531,7 @@
     "workbench.arrange.adopt.stopped": "空间摆好了，资料没放完。",
     "workbench.arrange.adopt.part-failed": "{name}没弄好，进去后可以再打开。",
     "workbench.arrange.adopt.not-taken": "{name}没接手这个文件夹，进去后可以在它那里打开。",
+    "workbench.arrange.adopt.folder-not-default": "没能把你选的文件夹设成默认文件夹，代码先放在原来的那个里。进去后可以在设置里换。",
     "workbench.arrange.adopt.leaving": "好，资料放进去就带你走。",
     "workbench.arrange.adopt.part-way": "摆到一半停了，已经弄好的都留着。",
     "workbench.arrange.adopt.part-way-sub": "再试一次会接着弄，也可以先跳过进去。",

@@ -354,10 +354,10 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
   assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-take-next]")}]`), ["读一遍代码", false, "交给 Coding"]);
   await everyWidth("scene-folder");
   // Out of the plan, the plugin takes no folder; back in it, it does.
-  const coding = await evaluate<string>("[...document.querySelectorAll('#ob-what [data-part]')].find(row => row.textContent.includes('Coding')).id");
-  await evaluate(`document.getElementById(${JSON.stringify(coding)}).click()`); await waitFor(`!${PLAN_WORDS}.includes('放映站')`);
-  await evaluate(`document.getElementById(${JSON.stringify(coding)}).click()`); await waitFor(`${PLAN_WORDS}.includes('放映站')`);
-  await press("Escape"); await waitFor(on("plan"));
+  const coding = `[data-part="${builtinPluginUuid("coding")}"]`;
+  await click("#ob-what-button"); await click(coding); await waitFor(`!${PLAN_WORDS}.includes('放映站')`);
+  await click(coding); await waitFor(`${PLAN_WORDS}.includes('放映站')`);
+  await press("Escape"); await waitFor("!document.querySelector('#ob-what').matches(':popover-open')");
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
   assert.equal(await defaultFolder(page), await realpath(folder));
   await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '读一遍代码')", 20_000);

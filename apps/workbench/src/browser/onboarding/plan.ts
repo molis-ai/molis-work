@@ -144,9 +144,10 @@ function shortfalls(host: PlanHost, preview: BlueprintAdoptionPreviewResult): st
     return [say("workbench.arrange.adopt.part-failed", { name: nameOf(host, part) })];
   }).concat(notTaken(host));
 }
-/** The plugin that was to take the folder did not: the folder is the project's all the same, so it can be handed over from inside. */
+/** The plugin that was to take the folder did not. Mostly the folder is the space's default one all the same, so it can be handed over from inside. */
 function notTaken({ selection }: PlanHost): string[] {
   const { take_result, adoption } = selection.journey!, taker = selection.config.folder_takers?.find(one => one.plugin_id === adoption?.take?.plugin_id);
+  if (take_result?.not_taken === "not_default") return [say("workbench.arrange.adopt.folder-not-default")];
   return take_result?.not_taken ? [say("workbench.arrange.adopt.not-taken", { name: taker?.name ?? say("workbench.arrange.adopt.plugins") })] : [];
 }
 

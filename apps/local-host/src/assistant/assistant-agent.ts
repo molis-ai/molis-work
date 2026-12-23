@@ -35,7 +35,7 @@ export const ASSISTANT_PROMPTS: readonly PromptDefinition[] = [
   prompt("assistant-base", { layer: "base" }),
   // How the materials and directories of a round are read. It is the same in every round and stands with the role: words added to one round
   // and not the next would make a provider that caches by prefix read the tools and the conversation again.
-  { ...internalPrompt("system:assistant", "assistant-round", promptBody("assistant-round")), kind: "agent", reply_language: "follow" },
+  { prompt_id: "assistant-round", kind: "agent", class: "internal", reply_language: "follow", title: { literal: "assistant-round" }, body: promptBody("assistant-round") },
   prompt("assistant-work"),
   prompt("assistant-delegated"),
   prompt("assistant-arrange"),

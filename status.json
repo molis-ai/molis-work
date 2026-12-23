@@ -1,6 +1,6 @@
 {
   "revision": "024c7f442db7823672701bbb0d8fe4ff7a1bd957",
-  "generatedAt": "2026-12-23T15:32:15Z",
+  "generatedAt": "2026-12-23T15:37:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -7802,14 +7802,16 @@
       "group": "active",
       "prs": [
         "3819",
-        "3824"
+        "3824",
+        "3828"
       ],
       "openPrs": [
-        "3824"
+        "3824",
+        "3828"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3824 lane/132-5-service。此前只合共享合同；剩余 ① 服务端、② 记录与修订页面、③ 分享后的「后来改过」和结论列表",
+      "note": "开放 PR：#3824 lane/132-5-service、#3828 lane/132-5-page。此前只合共享合同；剩余 ① 服务端、② 记录与修订页面、③ 分享后的「后来改过」和结论列表",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

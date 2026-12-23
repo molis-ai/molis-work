@@ -278,7 +278,8 @@ const REVIEW_KIND = {
 } satisfies Record<Exclude<AssistantPendingReview["kind"], typeof ASSISTANT_NEXT_STEP_REVIEW | "step-continuation">, readonly [string, string]>;
 
 const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#13;");
-const fixedWord = (ref: OwnedTextRef, words: string) => '<span data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '" translate="no">' + escaped(words) + '</span>';
+/** The page holds only the platform's dictionary. A plugin's word stays as the Host read it: read again there, it would fall back to English. */
+const fixedWord = (ref: OwnedTextRef, words: string) => '<span' + ("key" in ref && ref.owner === "workbench" ? ' data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '"' : "") + ' translate="no">' + escaped(words) + '</span>';
 
 /** The review owns the exact source words and the display role of each field. The browser only retitles fixed spans. */
 export function renderAssistantReviewHtml(review: AssistantPendingReview, ports: AssistantTextPorts, read: UiSayTool["text"], display?: AssistantReviewDisplay): string {

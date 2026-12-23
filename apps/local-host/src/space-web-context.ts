@@ -26,7 +26,7 @@ import { bindManagedAccount } from "./managed-models.js";
 import { bindTeamAi } from "./team-ai.js";
 import { bindTeamCatalogAuthority } from "./team-spaces.js";
 import { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
-import { accountReplicaHome, accountSpace, listTeamSpaces, nextCachedTeam, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked, TeamSeatUnconfirmed } from "./team-spaces.js";
+import { accountDraftOwner, accountReplicaHome, accountSpace, listTeamSpaces, nextCachedTeam, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked, TeamSeatUnconfirmed } from "./team-spaces.js";
 import { localizeActionErrorResponse, readErrorWord, webPageScope, webSurfaceSession, type UpgradeHandler } from "@molis-ai/molis-work-host-base";
 import { requestHost, shouldNotifySync, writeLocalJson, type LocalMutationState } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -225,7 +225,7 @@ function tokenForSpace(state: SpaceState, selected: SelectedSpace): string {
   prepareAccountReplicaHome(state.home, directory);
   const token = bootstrapSpace(directory, space, undefined, () => resolveWebControlToken({ homeDirectory: directory, renew: true }));
   state.credentials.set(space.spaceId, { signal: lease.signal, token });
-  state.options.webSessions?.nameDraftOwner(token, space.spaceId);
+  state.options.webSessions?.nameDraftOwner(token, accountDraftOwner(lease, space));
   return token;
 }
 

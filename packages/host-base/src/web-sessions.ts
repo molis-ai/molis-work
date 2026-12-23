@@ -55,11 +55,11 @@ export class WebSessions {
     this.suffix = createHash("sha256").update(home).digest("hex").slice(0, 16);
   }
   /**
-   * Names the account and space a control token serves, so a page of the next start finds what the person had not sent. The page gets a
-   * one-way name in its proof: like the scope, it separates browser storage and is never accepted as authorization.
+   * Names the person and space a control token serves, so a page of the next start finds what they had not sent. The page gets a one-way
+   * name in its proof: like the scope, it separates browser storage and is never accepted as authorization.
    */
-  nameDraftOwner(control: string, space: string): void {
-    this.draftOwners.set(webPageScope(control), createHash("sha256").update("molis-web-drafts\n" + space).digest("base64url"));
+  nameDraftOwner(control: string, owner: string): void {
+    this.draftOwners.set(webPageScope(control), createHash("sha256").update("molis-web-drafts\n" + owner).digest("base64url"));
   }
   private origin(request: IncomingMessage): string | null {
     const host = loopbackHost(request.headers.host);

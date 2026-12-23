@@ -178,6 +178,8 @@ async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparat
     },
   });
   if (!confirmed) { signal?.throwIfAborted(); transition.resume(); return false; }
+  signal?.throwIfAborted();
+  transition.agree();
   return true;
 }
 

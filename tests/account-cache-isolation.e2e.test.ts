@@ -166,11 +166,13 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     const shellKey = 'molis-work-notebook-selection:board';
     const frameKey = `molis-plugin-page:home:${builtinPluginUuid("pages")}:board:selection`;
     const otherShellKey = 'molis-account-cache:another-lease:' + shellKey;
+    const replyKey = 'mw.composer.draft:home:workbench:external-session:codex%3Asynthetic', readReply = `JSON.parse(localStorage.getItem(${JSON.stringify(replyKey)})??'null')?.text`;
     const readSelections = `[localStorage.getItem(${JSON.stringify(shellKey)}), sessionStorage.getItem(${JSON.stringify(frameKey)})]`;
     await page.evaluate(`(async()=>{
       localStorage.setItem('molis-work-plugin-records:board', JSON.stringify({secret:'account-A-only'}));
       localStorage.setItem(JSON.stringify(['molis-work-events', 'session-a', '/api/events']), 'epoch-a:7');
       sessionStorage.setItem('molis-review-feedback:/api/agent/reviews:synthetic', 'account-A-feedback');
+      localStorage.setItem(${JSON.stringify(replyKey)}, JSON.stringify({text:'account-A-reply',at:1}));
       localStorage.setItem(${JSON.stringify(shellKey)}, 'shell selection');
       sessionStorage.setItem(${JSON.stringify(frameKey)}, 'frame selection');
       localStorage.setItem('molis-work:theme', 'dark');
@@ -206,6 +208,10 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     assert.ok((await (await request('/api/personal/status')).json()).identity,'cancel preserves the current account');
     assert.deepEqual(await page.evaluate(readSelections), ['shell selection', 'frame selection'], 'cancelling keeps both plugin selections');
     assert.equal(await page.evaluate(`sessionStorage.getItem('molis-review-feedback:/api/agent/reviews:synthetic')`),'account-A-feedback');
+    assert.equal(await page.evaluate(readReply),'account-A-reply','cancelling keeps the unsent reply');
+    const draftPrefix = await page.evaluate<string>("'molis-account-cache:'+document.querySelector('meta[name=molis-work-page-session]').content.split('.')[3]+':'");
+    assert.notEqual(draftPrefix, previousPrefix, 'the reply is kept by person and space, not by the page scope');
+    assert.ok(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftPrefix + replyKey)})!==null`));
     assert.equal(await page.evaluate(`(async()=>{const cache=await caches.open('molis-plugin-page:synthetic-account-A:drafts');return await(await cache.match('/.molis-draft/synthetic')).text();})()`),'account-A-draft');
     await page.evaluate(`window.pageConfirmAnswer=()=>{window.draftConfirmations++;return true;};`);
     stage='confirmed logout discards browser-only drafts';
@@ -232,6 +238,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     assert.equal(retained.local,null,'old account record cache must be removed on logout');
     assert.equal(retained.sseCursor,null,'ui-02: old account SSE cursor must be removed on logout');
     assert.equal(retained.session,null,'old account feedback must be removed on logout');
+    assert.ok(!await page.evaluate(`Object.keys(localStorage).some(key=>key.includes('mw.composer.draft:'))`),'an unsent reply the person gave up on leaving is deleted, although the Host revokes the page before its sign-out returns');
     assert.ok(!retained.idbs.some(name=>name.startsWith('molis-account-cache:')&&!name.startsWith('molis-account-cache:another-lease:')),'ui-02: old account onboarding IndexedDB must be deleted on logout');
     assert.ok(!retained.idbs.includes('molis-onboarding-uploads'),'ui-02: unpartitioned onboarding IndexedDB must never be created');
     assert.ok(retained.idbs.includes('molis-account-cache:another-lease:molis-onboarding-uploads'),'ui-02: other account onboarding IndexedDB stays intact');

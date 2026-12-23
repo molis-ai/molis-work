@@ -11,7 +11,7 @@ export interface AccountStorageEntry {
   readonly kind: "draft" | "state";
   readonly match: (key: string) => boolean;
   readonly emptyValue?: string;
-  /** Kept under the account and space instead of the page's scope: it is there again after the product restarts or the person signs in again. */
+  /** Kept under the person and space instead of the page's scope: it is there again after the product restarts or the person signs in again. */
   readonly lasting?: true;
 }
 
@@ -227,11 +227,11 @@ export function installAccountCache(scope: string, draftScope = scope): AccountC
     };
   }
   patchIndexedDbIsolation(prefix, openDbs, () => revoked);
-  const clear = (asked = true) => {
+  const clear = (agreed = true) => {
     // Revoke first: nothing after this line may keep the write fence down or the Storage in place.
     const first = !revoked;
     revoked = true;
-    if (asked) clearStorage(draftScope, true);
+    if (agreed) clearStorage(draftScope, true);
     if (first) tryRetire(scope, true);
     return clearing ??= (async () => {
       clearStorage(scope);
@@ -299,6 +299,8 @@ export interface AccountTransition {
   prepare(purpose: TransitionPurpose): Promise<boolean | "late">;
   hasDrafts(): Promise<boolean>;
   lock(): void;
+  /** The person switches accounts or signs out and was asked about what is not sent yet: leaving takes it too. `resume` takes this back. */
+  agree(): void;
   resume(): void;
   invalidate(clearCache?: boolean): Promise<void>;
 }
@@ -325,8 +327,8 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
   const pageSession = document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content;
   const scope = options && "scope" in options ? options.scope ?? null : pageSessionScope(pageSession);
   const accountCache = accountCacheOwner(scope, owner => installAccountCache(owner, options && "scope" in options ? owner : pageDraftScope(pageSession) ?? owner));
-  // `asked`: this page was prepared for the person switching accounts or signing out, which asks about what is not sent yet.
-  let activePurpose: TransitionPurpose | null = null, asked = false, invalidated = false, disposal = Promise.resolve();
+  // `agreed`: the person was asked about what is not sent yet and chose to leave it.
+  let activePurpose: TransitionPurpose | null = null, agreed = false, invalidated = false, disposal = Promise.resolve();
   // A reload in the same account (a language change) only locks the page: the "switching accounts" notice and its cancel are not shown.
   const lock = (purpose: TransitionPurpose = "switch") => {
     activePurpose = purpose;
@@ -360,12 +362,13 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       }
     },
     lock: () => lock(),
+    agree() { agreed = true; },
     async prepare(purpose) {
       if (invalidated) throw new Error("Account page has expired");
       // The shell's own inputs (composers, Shelf) write their drafts too, asked before the page locks: a draft saved over HTTP starts
       // while requests outside /api/personal/ still go through (personal-account.ts). The caller reads what is still unsaved after this.
       const handed = flushTypedDrafts(document);
-      asked = purpose !== "reload";
+      agreed = false;
       lock(purpose);
       const saved = Promise.all([handed, ...[...pages.values()].map(page => page.flush(purpose))])
         .then(([, ...edited]) => edited.some(value => value === true));
@@ -373,7 +376,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       return await byDeadline(saved);
     },
     resume() {
-      if (invalidated) return; activePurpose = null; asked = false; for (const page of pages.values()) page.resume();
+      if (invalidated) return; activePurpose = null; agreed = false; for (const page of pages.values()) page.resume();
       owned(owners.takeRecords()); owners.disconnect(); for (const [node, value] of inert) node.inert = value; inert.clear(); for (const notice of document.querySelectorAll<HTMLElement>("[data-account-transition-notice]")) notice.hidden = true;
     },
     invalidate(clearCache = true) {
@@ -381,7 +384,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
         // The page cannot prove which account data to clear; do not pretend the account left or changed.
         return Promise.reject(missingAccountCacheScope());
       }
-      const cleanup = clearCache ? accountCache.clear(asked) : Promise.resolve();
+      const cleanup = clearCache ? accountCache.clear(agreed) : Promise.resolve();
       if (!invalidated) {
         lock(); invalidated = true;
         disposal = Promise.all([...pages.values()].map(async page => page.dispose())).then(() => {});

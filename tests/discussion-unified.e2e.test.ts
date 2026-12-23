@@ -248,6 +248,149 @@ test("IM-05 an answer lost at the bottom keeps the message beside the conversati
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "later words");
 });
 
+/** Loses the answer to the next topic or shared reply after the service has taken it. */
+const loseWrite = (ending: string) => `globalThis.wroteIds = []; globalThis.answered = false; globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+  const response = await imRequest(path, options);
+  if (path.endsWith('${ending}') && options?.body) {
+    wroteIds.push(options.body.client_id);
+    if (!globalThis.answered) throw Error('lost acknowledgement');
+  }
+  return response;
+}, imRequest)`;
+const rail = "[data-discussion-dock]", below = "[data-discussion-bottom]", stepTitle = "[data-discussion-topic-title]", stepFirst = "[data-discussion-topic-body]";
+const stepSend = "[data-discussion-step] button[type=submit]", noticeButton = " [data-discussion-notices] button";
+const topicTitles = "imRequest(roomPath).then(r => r.threads.map(t => t.title))";
+
+test("IM-05 IM-07 a topic whose answer was lost is checked under its own receipt after a restart, and stays one topic with its first message", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.fill(railInput, "half a thought");
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`${rail} [data-discussion-new-topic]`);
+  await page.wait(`document.querySelector('${rail} ${stepTitle}')?.checkVisibility() && document.activeElement.matches('${stepTitle}')`);
+  assert.ok(await page.evaluate(`document.querySelector('${rail} ${stepSend}').disabled && !document.querySelector('${side}').checkVisibility()`), "a topic needs a name and its first message");
+  await page.fill(`${rail} ${stepTitle}`, "Same name");
+  assert.ok(await page.evaluate(`document.querySelector('${rail} ${stepSend}').disabled`), "a name alone makes an empty topic");
+  await page.fill(`${rail} ${stepFirst}`, "first line\nsecond line");
+  // Leaving keeps what was typed and makes nothing.
+  await page.evaluate(`document.querySelector('${rail} ${stepFirst}').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',bubbles:true,cancelable:true}))`);
+  await page.wait(`document.querySelector('${side}').checkVisibility() && document.querySelector('${railInput}').value === 'half a thought'`);
+  await reload(page);
+  await page.evaluate(loseWrite("/threads"));
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`${rail} [data-discussion-new-topic]`);
+  await page.wait(`document.querySelector('${rail} ${stepFirst}')?.value === 'first line\\nsecond line'`);
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait(`${railNotice}.checkVisibility() && ${railNotice}.textContent.includes(t.text('workbench.discussion.topic-unconfirmed')) && ${railNotice}.textContent.includes('Same name')`);
+  const [id] = await page.evaluate<string[]>("wroteIds");
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "half a thought");
+
+  await reload(page);
+  await page.wait(`${railNotice}.textContent.includes('Same name')`);
+  // The next topic waits for the last to be settled, and keeps its words.
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`${rail} [data-discussion-new-topic]`);
+  await page.wait(`document.querySelector('${rail} ${stepTitle}')?.value === ''`);
+  await page.fill(`${rail} ${stepTitle}`, "Same name");
+  await page.fill(`${rail} ${stepFirst}`, "another start");
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait("document.querySelector('[data-discussion-dock-status]').textContent === t.text('workbench.discussion.check-first')");
+  assert.deepEqual(await page.evaluate(topicTitles), ["Same name"]);
+  await page.evaluate(loseWrite("/threads") + "; globalThis.answered = true");
+  await page.click(rail + noticeButton);
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.topic-created'))`);
+  assert.deepEqual(await page.evaluate("wroteIds"), [id]);
+  assert.deepEqual(await page.evaluate(topicTitles), ["Same name"]);
+  assert.equal(await page.evaluate("molisWorkDiscussion.target().threadId"), "", "a check does not take the person away from what they are writing");
+  await page.click(rail + noticeButton);
+  await page.wait(`molisWorkDiscussion.target().threadId && document.querySelectorAll('${side} > [data-message]').length === 1`);
+  assert.equal(await page.evaluate(`document.querySelector('${side} .mw-disc-msg-body').textContent`), "first line\nsecond line");
+
+  // The same name again on purpose is another topic, and the words kept for it are still there.
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`${rail} [data-discussion-new-topic]`);
+  await page.wait(`document.querySelector('${rail} ${stepFirst}')?.value === 'another start'`);
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait(`document.querySelector('${side} .mw-disc-msg-body')?.textContent === 'another start'`);
+  assert.deepEqual(await page.evaluate(topicTitles), ["Same name", "Same name"]);
+  assert.ok(await page.evaluate(`document.activeElement.matches('${railInput}')`), "ready to go on writing in the topic");
+});
+
+test("IM-05 IM-07 a reply is looked at before it is shared, and a lost answer is checked without sharing it twice", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  const [topic, reply] = await page.evaluate<string[]>(`(async () => {
+    const post = (route, body) => imRequest(roomPath + route, {body:{client_id:crypto.randomUUID(),...body}});
+    const {message} = await post('/messages', {body:'Do we ship mobile too?'});
+    const {thread} = await post('/threads', {title:'Mobile',source_message_id:message.id});
+    const answer = await post('/threads/' + thread.id + '/messages', {body:'Mobile waits for a retest'});
+    return [thread.id, answer.message.id];
+  })()`);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await returnToBottom(page);
+  const shareIn = (place: string) => `document.querySelector('${place} [data-discussion-act=share]')`;
+  await page.wait(`${shareIn(below)}`);
+  await page.evaluate(`${shareIn(below)}.click()`);
+  await page.wait(`document.querySelector('${below} [data-discussion-step]')?.textContent.includes('Mobile waits for a retest')`);
+  assert.deepEqual(await page.evaluate("readMessages()"), ["Do we ship mobile too?"], "looking shares nothing");
+  await page.evaluate(loseWrite("/share"));
+  await page.click(`${below} ${stepSend}`);
+  await page.wait(`${bottomNotice}.checkVisibility() && ${bottomNotice}.textContent.includes(t.text('workbench.discussion.share-unconfirmed'))`);
+  // Going on in the other place, with new words, while the answer is still open.
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.fill(railInput, "going on");
+  await page.evaluate("globalThis.answered = true");
+  await page.click(rail + noticeButton);
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.shared'))`);
+  assert.equal(new Set(await page.evaluate<string[]>("wroteIds")).size, 1);
+  assert.equal(await page.evaluate("wroteIds.length"), 2);
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "going on");
+  await page.click(rail + noticeButton);
+  await page.wait(`!molisWorkDiscussion.target().threadId && document.querySelector('${side} [data-highlight=true] .mw-disc-msg-share')`);
+  const shared = await page.evaluate<{ message_id: string; thread_id: string }[]>("imRequest(roomPath + '/messages?limit=50').then(r => r.messages.flatMap(m => m.shared_reply ?? []))");
+  assert.deepEqual(shared.map(({ message_id, thread_id }) => [message_id, thread_id]), [[reply, topic]]);
+
+  // Sharing it again on purpose is a new message, and the person sees it land.
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
+  await page.wait(shareIn(rail));
+  await page.evaluate(`${shareIn(rail)}.click()`);
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && document.querySelectorAll('${side} .mw-disc-msg-share').length === 2`);
+});
+
+test("IM-06 IM-12 a refused topic keeps its words and says why, and a late answer opens nothing where the person has gone", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  kim.say(["Do we ship mobile too?"]);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  const act = `document.querySelector('${side} [data-discussion-act=topic]')`;
+  await page.wait(act);
+  await page.evaluate(`globalThis.wroteIds = []; globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path.endsWith('/threads') && options?.body) {
+      wroteIds.push(options.body.client_id);
+      if (wroteIds.length === 1) throw Object.assign(Error('not now'), {status:422});
+      const response = await imRequest(path, options);
+      await new Promise(resolve => { globalThis.releaseTopic = resolve; });
+      return response;
+    }
+    return imRequest(path, options);
+  }, imRequest); ${act}.click()`);
+  await page.wait(`document.querySelector('${rail} ${stepTitle}')`);
+  assert.ok(await page.evaluate(`document.querySelector('${rail} [data-discussion-step]').textContent.includes('Do we ship mobile too?') && !document.querySelector('${rail} ${stepFirst}')`));
+  await page.fill(`${rail} ${stepTitle}`, "Mobile");
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait(`document.querySelector('${rail} [data-discussion-step] [role=status]').textContent.includes('not now')`);
+  assert.equal(await page.evaluate(`document.querySelector('${rail} ${stepTitle}').value`), "Mobile");
+  await page.click(`${rail} ${stepSend}`);
+  await page.wait("!!globalThis.releaseTopic");
+  assert.equal(new Set(await page.evaluate<string[]>("wroteIds")).size, 1, "the same words go under the same receipt");
+  // The person leaves the step and writes on. The answer says so beside the box and moves nothing.
+  await page.click(`${rail} [data-discussion-step] button[type=button]`);
+  await page.fill(railInput, "writing on");
+  await page.evaluate("releaseTopic()");
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.topic-created'))`);
+  assert.deepEqual(await page.evaluate(`[molisWorkDiscussion.target().threadId, document.querySelector('${railInput}').value]`), ["", "writing on"]);
+  assert.deepEqual(await page.evaluate(topicTitles), ["Mobile"]);
+});
+
 test("IM-06 a refused message comes back to the box with what it answers, or waits beside words already begun", { timeout: 90_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
   kim.say(["the question"]);

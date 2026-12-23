@@ -1,5 +1,4 @@
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { ImThread } from "@molis-ai/molis-work-contracts/services/im";
 import { createReading, type Reading } from "./reading.js";
 import { createDrafts, type Drafts } from "./drafts.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
@@ -11,6 +10,7 @@ import {
   type DiscussionState,
   type Room,
 } from "./room.js";
+import { createSteps, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import {
   bindObjectDialog,
@@ -72,9 +72,10 @@ function createBindings(
   room: Room,
   reading: Reading,
   { sendMessage }: Sender,
+  steps: Steps,
 ) {
   const { paintAll, setError, emitState } = view;
-  const { ensureReady, reread, selectTarget } = room;
+  const { ensureReady, selectTarget } = room;
 
   return function bindDom() {
     for (const prefix of ["", "dock-"])
@@ -122,44 +123,10 @@ function createBindings(
         if (state.sourceMessage?.id) void selectTarget("", state.sourceMessage.id);
       });
     }
-    const newTopicBtn = document.querySelector<HTMLElement>("[data-discussion-new-topic]");
-    const newTopicForm = document.querySelector<HTMLFormElement>("[data-discussion-new-topic-form]");
-    if (newTopicBtn && newTopicForm && !newTopicBtn.dataset.bound) {
-      newTopicBtn.dataset.bound = "1";
-      newTopicBtn.addEventListener("click", () => {
-        newTopicForm.hidden = !newTopicForm.hidden;
-        if (!newTopicForm.hidden) newTopicForm.querySelector("input")?.focus();
-      });
-      document.querySelector<HTMLElement>("[data-discussion-topic-cancel]")?.addEventListener("click", () => {
-        newTopicForm.hidden = true;
-      });
-      newTopicForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        if (!(await ensureReady()) || !state.room) return;
-        const title = String(
-          newTopicForm.querySelector<HTMLInputElement>("[data-discussion-topic-title]")?.value || "",
-        ).trim();
-        const body = String(
-          newTopicForm.querySelector<HTMLTextAreaElement>("[data-discussion-topic-body]")?.value || "",
-        ).trim();
-        if (!title) return;
-        const room = state.room.id;
-        try {
-          setError("");
-          const res = await imApi<{ thread: ImThread }>("/rooms/" + encodeURIComponent(room) + "/threads", {
-            client_id: crypto.randomUUID(),
-            title,
-            ...(body ? { body } : {}),
-          });
-          if (state.room?.id !== room) return;
-          newTopicForm.reset();
-          newTopicForm.hidden = true;
-          await reread();
-          if (res.thread?.id && state.room?.id === room) await selectTarget(res.thread.id);
-        } catch (error) {
-          if (state.room?.id === room) setError({ cause: error });
-        }
-      });
+    for (const btn of document.querySelectorAll<HTMLElement>("[data-discussion-new-topic]")) {
+      if (btn.dataset.bound) continue;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", () => void steps.topic());
     }
     for (const prefix of ["", "dock-"]) {
       const selector = "[data-discussion-" + prefix + "search";
@@ -210,17 +177,23 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     state,
     drafts,
     {
-      reread: () => room.reread(),
       selectTarget: (id) => room.selectTarget(id),
       roomPath: () => room.roomPath(),
       settle: () => sender.settle,
+      steps: () => steps,
     },
     reading,
     discussionObjects,
   );
   const room = createRoom(state, drafts, view, reading);
   const sender = createSender(state, drafts, createOutgoing(state), view, reading, room);
-  const bindDom = createBindings(state, drafts, view, room, reading, sender);
+  const steps = createSteps(state, drafts, {
+    submit: sender.submit,
+    ensureReady: room.ensureReady,
+    selectTarget: room.selectTarget,
+    setError: view.setError,
+  });
+  const bindDom = createBindings(state, drafts, view, room, reading, sender, steps);
   const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
   const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount } = view;

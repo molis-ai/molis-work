@@ -1,10 +1,12 @@
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ImMessage, ImSearchPage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
+import type { ImMessage, ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
 import type { DiscussionObjectBridge } from "../../project-position.js";
 import { createAttachedCheck, type Drafts } from "./drafts.js";
+import { paintNotices as drawNotices } from "./notices.js";
 import type { Sender } from "./outgoing.js";
 import type { Reading } from "./reading.js";
-import { el, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
+import { el, formatTime, imApi, projectId, type DiscussionState, type Room } from "./room.js";
+import { focusBox, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 
 export type DiscussionObjects = (container: HTMLElement) => DiscussionObjectBridge | undefined;
@@ -12,14 +14,10 @@ export type DiscussionObjects = (container: HTMLElement) => DiscussionObjectBrid
 type MessageAction = (message: ImMessage) => void;
 interface StreamActions {
   paintAll(): void;
-  setError(message: DiscussionState["error"]): void;
   saveAttached(): void;
-  reread(): Promise<void>;
-  selectTarget(threadId: string): Promise<void>;
+  steps: Steps;
   hold: Reading["hold"];
 }
-
-const formatTime = (iso: string) => (iso ? globalThis.format.date(String(iso), "time") : "");
 
 function renderMessageRow(
   msg: ImMessage,
@@ -99,7 +97,7 @@ function renderMessageRow(
 
 export function paintStream(
   state: DiscussionState,
-  { paintAll, setError, saveAttached, reread, selectTarget, hold }: StreamActions,
+  { paintAll, saveAttached, steps, hold }: StreamActions,
   scrollEl: HTMLElement | null,
   emptyEl: HTMLElement | null,
 ) {
@@ -121,63 +119,14 @@ export function paintStream(
     };
     saveAttached();
     paintAll();
-    const input =
-      scrollEl.closest("[data-discussion-dock]")?.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]") ||
-      document.querySelector<HTMLElement>("[data-assistant-composer] .mw-composer__input");
-    if (input && input.checkVisibility?.()) input.focus();
-  };
-  const onTopic = async (msg: ImMessage) => {
-    if (!state.room) return;
-    const room = state.room.id;
-    // The topic's name is a field of its own the person writes; the message it starts from stays whole and linked (决定 91).
-    const title = String(
-      (await globalThis.molisWorkPagePrompt?.({
-        title: globalThis.t.text("workbench.discussion.topic-title-placeholder"),
-        confirmLabel: globalThis.t.text("workbench.discussion.create-topic"),
-      })) || "",
-    ).trim();
-    if (!title || state.room?.id !== room) return;
-    try {
-      setError("");
-      const res = await imApi<{ thread: ImThread }>("/rooms/" + encodeURIComponent(room) + "/threads", {
-        client_id: crypto.randomUUID(),
-        title,
-        source_message_id: msg.id,
-      });
-      if (state.room?.id !== room) return;
-      await reread();
-      if (res.thread?.id && state.room?.id === room) await selectTarget(res.thread.id);
-    } catch (error) {
-      if (state.room?.id === room) setError({ cause: error });
-    }
-  };
-  const onShare = async (msg: ImMessage) => {
-    if (!state.room || !state.target.threadId) return;
-    const room = state.room.id;
-    try {
-      setError("");
-      await imApi(
-        "/rooms/" +
-          encodeURIComponent(state.room.id) +
-          "/threads/" +
-          encodeURIComponent(state.target.threadId) +
-          "/share",
-        {
-          client_id: crypto.randomUUID(),
-          message_id: msg.id,
-        },
-      );
-      if (state.room?.id === room) await reread();
-    } catch (error) {
-      if (state.room?.id === room) setError({ cause: error });
-    }
+    focusBox(state);
   };
   const keep = new Set(state.messages.map((msg) => msg.id));
   for (const [id, node] of existing) if (!keep.has(id)) node.remove();
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
   for (const msg of state.messages) {
     const old = existing.get(msg.id);
-    const node = old || renderMessageRow(msg, onQuote, onTopic, onShare);
+    const node = old || renderMessageRow(msg, onQuote, (source) => void steps.topic(source), steps.share);
     // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
     const above = node.previousElementSibling;
     if (!old || (above?.matches("[data-discussion-unread]") ? above.previousElementSibling : above) !== prev) {
@@ -302,81 +251,6 @@ function paintSubjectChips(state: DiscussionState, saveAttached: () => void, pai
   }
 }
 
-/** A line above the box with what can be done about it, and the words it is about. */
-function noticeRow(line: string, text: string, actions: [label: string, run: (button: HTMLButtonElement) => void][]) {
-  const row = el("div", "mw-disc-notice"),
-    acts = el("div", "mw-disc-notice-acts");
-  row.append(el("span", "", line));
-  if (text) row.append(el("p", "mw-disc-notice-text", text));
-  for (const [label, run] of actions) {
-    const button = el("button", "mw-btn mw-btn--ghost mw-btn--sm", label);
-    button.type = "button";
-    button.addEventListener("click", () => run(button));
-    acts.append(button);
-  }
-  if (actions.length) row.append(acts);
-  return row;
-}
-const copyAction = (text: () => string): [string, (button: HTMLButtonElement) => void] => [
-  globalThis.t.text("common.control.copy"),
-  (button) => {
-    const say = (words: string) => {
-      button.textContent = words;
-    };
-    Promise.resolve()
-      .then(() => navigator.clipboard.writeText(text()))
-      .then(
-        () => say(globalThis.t.text("common.request-client.copied")),
-        () => say(globalThis.t.text("common.request-client.could-not-copy")),
-      );
-  },
-];
-
-function outgoingRow(settle: Sender["settle"]): HTMLElement | null {
-  const entry = settle.current();
-  if (!entry) {
-    const returned = settle.returned();
-    return returned
-      ? noticeRow(
-          globalThis.t.text("workbench.discussion.not-sent") + (returned.cause ? " " + errorText(returned.cause) : ""),
-          "",
-          [],
-        )
-      : null;
-  }
-  const { text } = entry.draft,
-    reason = entry.cause ? " " + errorText(entry.cause) : "";
-  if (entry.state === "confirmed") return noticeRow(globalThis.t.text("workbench.discussion.checked-sent"), "", []);
-  if (entry.asking || entry.state === "sending") {
-    if (!entry.slow && entry.state === "sending") return null;
-    return noticeRow(
-      entry.state === "unsure"
-        ? globalThis.t.text("workbench.discussion.checking")
-        : globalThis.t.text("workbench.discussion.sending"),
-      text,
-      [],
-    );
-  }
-  const refused = entry.state === "refused";
-  return noticeRow(
-    (refused
-      ? globalThis.t.text("workbench.discussion.not-sent")
-      : globalThis.t.text("workbench.discussion.unconfirmed")) + reason,
-    text,
-    [
-      [
-        refused ? globalThis.t.text("common.control.retry") : globalThis.t.text("workbench.discussion.check-send"),
-        () => void settle.again(),
-      ],
-      copyAction(() => text),
-      [
-        refused ? globalThis.t.text("workbench.discussion.discard") : globalThis.t.text("workbench.discussion.stop-checking"),
-        settle.dismiss,
-      ],
-    ],
-  );
-}
-
 // Amber pending approval card ("轮到你") ALWAYS keeps the page's sole mw-btn--primary over discussion Send.
 function syncPrimaryYield(): void {
   const yieldPrimary = Boolean(
@@ -398,17 +272,17 @@ function syncPrimaryYield(): void {
 }
 
 interface ViewActions {
-  reread(): Promise<void>;
   selectTarget(threadId: string): Promise<void>;
   roomPath(): string;
   settle(): Sender["settle"];
+  steps(): Steps;
 }
 
 /** The bottom and the right side render one conversation. `reading.ts` keeps the one place the person is at in it. */
 export function createView(
   state: DiscussionState,
   drafts: Drafts,
-  { reread, selectTarget, roomPath, settle }: ViewActions,
+  { selectTarget, roomPath, settle, steps }: ViewActions,
   reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
@@ -474,21 +348,7 @@ export function createView(
         globalThis.t.text("workbench.discussion.topic-untitled")
       : globalThis.t.text("workbench.discussion.main-title");
 
-  const paintNotices = () => {
-    for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-notices]")) {
-      const rows = [
-        outgoingRow(settle()),
-        drafts.onlyHere() || settle().onlyHere()
-          ? noticeRow(globalThis.t.text("workbench.discussion.draft-only-here"), "", [
-              [globalThis.t.text("common.control.retry"), settle().saveAgain],
-              copyAction(() => (drafts.onlyHere() ? drafts.text() : settle().current()?.draft.text) || ""),
-            ])
-          : null,
-      ].filter((row) => row !== null);
-      place.replaceChildren(...rows);
-      place.hidden = !rows.length;
-    }
-  };
+  const paintNotices = () => drawNotices(state, drafts, settle());
   const paintAttached = () => {
     paintSourceAndQuote(state, "");
     paintSourceAndQuote(state, "dock-");
@@ -513,10 +373,8 @@ export function createView(
       gate.hidden = !needsName;
     const actions: StreamActions = {
       paintAll,
-      setError,
       saveAttached: drafts.saveAttached,
-      reread,
-      selectTarget,
+      steps: steps(),
       hold: reading.hold,
     };
     paintStream(
@@ -543,6 +401,7 @@ export function createView(
     );
     paintDraft();
     paintStatusBars(state);
+    steps().paint();
     const bottomContainer = document.querySelector<HTMLElement>("[data-discussion-bottom]"),
       bottomScroll = document.querySelector<HTMLElement>("[data-discussion-messages]");
     if (bottomContainer && bottomScroll)

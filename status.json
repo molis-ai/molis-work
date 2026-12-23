@@ -1,6 +1,6 @@
 {
-  "revision": "f651d8cf28fadde72a76d17d4cde7fa89ed58aaa",
-  "generatedAt": "2026-12-23T21:23:55Z",
+  "revision": "5f2bd488f46429c7fa86f3f52dd45950a67497e3",
+  "generatedAt": "2026-12-23T21:29:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8972,7 +8972,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f651d8cf28fadde72a76d17d4cde7fa89ed58aaa/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/5f2bd488f46429c7fa86f3f52dd45950a67497e3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10107,10 +10107,6 @@
       "title": "132-4 复审 ② · 没发出去的在哪儿都看得到，两个窗口说法一致"
     },
     {
-      "number": 3843,
-      "title": "没发出的回复跟着账号走：切换前先问再清，重启后还在"
-    },
-    {
       "number": 3847,
       "title": "模型偏好移出助理，发送核对和默认模型各收成一份"
     },
@@ -10153,6 +10149,10 @@
     {
       "number": 3867,
       "title": "116-2 补修（三）：一条整理不了的记忆不再让每晚整理一直失败"
+    },
+    {
+      "number": 3868,
+      "title": "124-8 · ③ 定时开始：本人点过平台的确认卡，工作流到点自己跑"
     }
   ]
 }

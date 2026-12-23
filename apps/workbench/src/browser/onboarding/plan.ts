@@ -1,7 +1,7 @@
 import type { BlueprintAdoptionPreviewResult, BlueprintApplyStep, BlueprintPreviewPart, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { chip, editable, errorLine, esc, layer, layerHead, layerRow, miniWorkbench, opens, primary, say, secondary, sideCard, spoken, ticks, token, type Attributes, type Step, type Tick } from "./parts.js";
-import { folderName, type AskHost } from "./ask.js";
+import { folderInput, folderName, folderPick, type AskHost } from "./ask.js";
 import { historyOf } from "./talk.js";
 import { directory } from "./selection.js";
 import { failureText, type Choices } from "./state.js";
@@ -21,8 +21,10 @@ export interface PlanHost extends AskHost {
   preview(): BlueprintAdoptionPreviewResult | null;
   adopting(): Adopting;
   firstTask(): string;
-  /** The picked scene starts in a code folder that is still to be chosen, so there is no first task yet. */
+  /** The scene starts in a code folder that is still to be chosen, so there is no first task yet. */
   noFolder(): boolean;
+  /** A new space goes into the person's own one. */
+  personal(): boolean;
   title(): string;
 }
 
@@ -68,13 +70,15 @@ function planText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
   const { choices, selection } = host, plugins = partsOf(preview, "plugin").filter(part => !part.proposal.put_away && possible(part) && !choices.left.has(part.part_id)), roles = partsOf(preview, "role").filter(part => possible(part) && !choices.left.has(part.part_id));
   const absent = (reason: string) => preview.parts.filter(part => part.decision === "skip" && part.reason === reason), missing = [...preview.parts.filter(part => part.decision === "needs_install"), ...absent("not_installed")], connections = partsOf(preview, "connection"), others = preview.parts.filter(part => possible(part) && !choices.left.has(part.part_id) && ["setting", "skill", "content"].includes(part.proposal.kind));
   const gaps = selection.journey!.arrangement?.proposal?.gaps ?? [], list = (items: readonly string[]) => globalThis.format.list([...items]);
-  const name = editable("ob-title-word", host.title(), say("workbench.arrange.plan.name"));
+  // The person's own space has its name already, so only a new project is given one.
+  const place = token(host.personal() ? say("workbench.arrange.plan.personal") : say("workbench.arrange.plan.new-project"), { "data-where": true, title: say("workbench.arrange.press-to-change") });
   const where = selection.existing() ? esc(say("workbench.arrange.plan.into", { name: selection.journey!.project_title ?? "" }))
-    : sentence(say("workbench.arrange.plan.called", { name: FIRST, where: SECOND }), name, token(choices.personal ? say("workbench.arrange.plan.personal") : say("workbench.arrange.plan.new-project"), { "data-where": true, title: say("workbench.arrange.press-to-change") }));
+    : host.personal() ? sentence(say("workbench.arrange.plan.goes", { where: FIRST }), place)
+    : sentence(say("workbench.arrange.plan.called", { name: FIRST, where: SECOND }), editable("ob-title-word", host.title(), say("workbench.arrange.plan.name")), place);
   return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}><p>${where}</p><p>${plugins.length ? `${esc(say("workbench.arrange.plan.plugins", { n: plugins.length }))} ${plugins.map(part => chip({ label: named(host, part, part.proposal.name) })).join(" ")} ${
     token(say("workbench.arrange.plan.what"), opens("ob-what", "dialog"))}` : esc(say("workbench.arrange.plan.no-plugins"))}</p>${roles.length ? `<p>${esc(say("workbench.arrange.plan.roles", { roles: list(roles.map(part => named(host, part, part.proposal.template.title))) }))}</p>` : ""}${
     others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => named(host, part, undefined))) }))}</p>` : ""}${materialsLine(host)}<p>${
-    host.noFolder() ? esc(say("workbench.arrange.plan.first-folder")) : sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>${
+    host.noFolder() ? sentence(say("workbench.arrange.plan.first-folder", { folder: FIRST }), token(say("workbench.arrange.talk.folder-pick"), folderPick)) + folderInput() : sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>${
     connections.length || missing.length || absent("owner_disabled").length || gaps.length ? `<p class="ob-quiet">${[...connections.map(part => say("workbench.arrange.plan.connection", { name: named(host, part, part.proposal.purpose) })),
       ...missing.map(part => say("workbench.arrange.plan.missing", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...absent("owner_disabled").map(part => say("workbench.arrange.plan.switched-off", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...gaps].map(esc).join("<br>")}</p>` : ""}</div>`;
 }
@@ -146,7 +150,7 @@ export function planView(host: PlanHost): Step {
   const actions = state === "done" ? (tidy ? secondary(say("workbench.arrange.adopt.undo"), "undo-tidy") : "") + primary(say(tidy ? "workbench.arrange.adopt.back" : short.length ? "workbench.arrange.adopt.enter-anyway" : "workbench.arrange.adopt.enter"), "land")
     : state === "failed" || state === "stopped" ? primary(say("workbench.arrange.talk.again"), "adopt") : primary(say(tidy ? "workbench.arrange.plan.tidy-go" : "workbench.arrange.plan.go"), "adopt", { disabled: busy || !chosenParts(preview, host.choices).length && !selection.picked().length });
   return { id: "plan", view: state === "idle" ? "plan" : "adopting", back: state === "idle", deco: !tidy, left: before + spoken(esc(heading), sub, body),
-    right: tidy ? beforeAndAfter(host, preview) : miniWorkbench({ tabs: names, title: host.title(), roles, input: host.firstTask(), ...(lit === undefined ? {} : { lit }), ready: state === "done" && !short.length }), actions };
+    right: tidy ? beforeAndAfter(host, preview) : miniWorkbench({ tabs: names, title: host.personal() ? say("workbench.arrange.plan.personal") : host.title(), roles, input: host.firstTask(), ...(lit === undefined ? {} : { lit }), ready: state === "done" && !short.length }), actions };
 }
 
 /* ───────── Tidying a project the person has: what is added, what is put away, what stays ───────── */

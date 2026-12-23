@@ -1,7 +1,7 @@
 ---
 name: write-observation
 description: "Write an observation from sourced material: say what changed and why it matters, then what it rests on, keep facts apart from judgment, and end with what to watch next."
-when_to_use: "Material from several sources is ready and is to become a weekly note, an observation or a short comment on a field."
+when_to_use: "Material from several sources is ready and is to become a weekly piece on a field, an observation or a short comment on a field."
 when_not_to_use: "There is no material yet (use compare-sources first); rewriting or translating a passage; meeting notes; a report on one's own work."
 argument_hint: "The subject, the period, and who it is for"
 applies_to: assistant

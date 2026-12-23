@@ -21,7 +21,9 @@ The result is a set of findings about one field that someone else can write from
 
 Prefer whoever is closest to the facts: the organization itself, regulators and statistics offices, original papers and filings, then reporters who name their sources. A few that are steady and different from each other are worth more than many that repeat one another.
 
-Check that a source can really be read and has published recently before proposing it. For each one, tell the person in a line what it covers and why it is worth following. Add it through the space's own source action, so it keeps coming in and the person can remove it. A source that needs an account or a payment is the person's to decide.
+Check that a source can really be read and has published recently before proposing it. For each one, tell the person in a line what it covers and why it is worth following. A source that needs an account or a payment is the person's to decide.
+
+Add a source to the space only when the person asked for sources to be added, or agreed to this one. A feed is added by its own address, not the page's; a site without a feed can be followed as a web query. A source just added holds nothing: fetch it once before reading its items, and if that fails, say so and choose another. It is fetched again only on request until it has a schedule. Offer one, set it only when the person agrees, and do not say that a source keeps itself up to date before then.
 
 ## Compare
 

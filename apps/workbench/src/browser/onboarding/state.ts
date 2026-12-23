@@ -83,7 +83,7 @@ export interface Journey {
   wish?: string;
   /** `answer`: what they said to the one thing the scene asks; null once they left it, absent while it is still to be asked. */
   pick?: { plugin_id: string; answer?: AgentQuestionAnswer | null };
-  arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null };
+  arrangement?: { target: ArrangementTargetKind; work_id?: string; proposal: ArrangementProposal | null; replaced?: { change_id: string } };
   takers?: Taker[];
   existing?: boolean;
   failure_kind?: string | null;
@@ -151,7 +151,8 @@ export type Scan = {
 export type Grant = { id: SourceKind; path?: string; state: string };
 interface DirectoryCommands {
   context_directory_status: Grant[];
-  context_directory_authorize: Grant;
+  /** Null when the person closed the chooser. */
+  context_directory_authorize: Grant | null;
   context_directory_forget: Grant;
   context_directory_preview: FileMetadata;
   context_directory_stage: { path: string; staged?: string; reason?: string };
@@ -207,7 +208,8 @@ export class Progress {
 export class Choices {
   title: string | null = null;
   firstTask: string | null = null;
-  personal = false;
+  /** Where the person said a new space goes; null while the scene decides. */
+  personal: boolean | null = null;
   left = new Set<string>();
   /** The to-dos found in the materials that are kept; null until the person looks, which keeps them all. */
   drafts: Set<string> | null = null;

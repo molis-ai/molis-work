@@ -16,6 +16,22 @@ export async function feedSourceCatalog(connector: Pick<PluginConnectorSourceCli
     .map(entry => ({ id: entry.integration_id, name: entry.title!, setup: entry.setup, presentation: entry.presentation }));
 }
 
+/**
+ * A feed known only by its address: the catalog's own entry when it has one, so that whoever cannot see the catalog adds the same source
+ * as from it; otherwise the first kind of source that takes an address.
+ */
+async function atAddress({ url, name }: Extract<FeedSourceRegistration, { kind: "address" }>, connector?: PluginConnectorSourceClient): Promise<Extract<FeedSourceRegistration, { kind: "configured" }>> {
+  const takers = (await connector?.catalog() ?? []).flatMap(({ integration_id, setup }) => setup && "url_field" in setup.target ? [{ integration_id, field: setup.target.url_field, presets: setup.presets ?? [] }] : []);
+  const named = name === undefined ? {} : { name };
+  for (const { integration_id, field, presets } of takers) {
+    const preset = presets.find(item => sameHttpsUrl(item.values[field]!, url.trim()));
+    if (preset) return { kind: "configured", integration_id, preset_id: preset.id, values: {}, ...named };
+  }
+  const [taker] = takers;
+  if (!taker) throw feedErrors.source_definition_unavailable("No source kind takes an address", { key: "feed.error.source-unavailable" });
+  return { kind: "configured", integration_id: taker.integration_id, values: { [taker.field]: url }, ...named };
+}
+
 async function normalizeRegistration(input: FeedSourceRegistration, connector?: PluginConnectorSourceClient): Promise<{
   kind: string;
   definitionId: string;
@@ -32,6 +48,7 @@ async function normalizeRegistration(input: FeedSourceRegistration, connector?: 
       description: tryUiText("feed.source.web-query-description") ?? "Fixed public web query; searches again on each manual sync.",
     };
   }
+  if (input.kind === "address") return normalizeRegistration(await atAddress(input, connector), connector);
   const { integration_id, preset_id } = input;
   const entry = (await connector?.catalog())?.find(item => item.integration_id === integration_id);
   if (!connector || !entry?.setup) throw feedErrors.source_definition_unavailable("Source definition is unavailable", { key: "feed.error.source-unavailable" });

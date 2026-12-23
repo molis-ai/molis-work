@@ -3,11 +3,11 @@
   "owner": "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23",
   "locale": "en",
   "messages": {
-    "industry-watch.title": "Following a field and writing",
+    "industry-watch.title": "Field watch and writing",
     "industry-watch.audience": "Anyone who follows one field over time and writes down what they see",
     "industry-watch.work": "Follow one field: find sources, compare what they say, and write an observation.",
     "industry-watch.inputs": "A field you want to follow",
-    "industry-watch.outputs": "Sources that keep coming in, and observations that say what they rest on",
+    "industry-watch.outputs": "Chosen sources, and observations that say what they rest on",
     "industry-watch.first-result": "This week's observation",
     "industry-watch.plugin.feed": "Feed",
     "industry-watch.plugin.pages": "Pages",
@@ -16,7 +16,7 @@
     "industry-watch.step.gather": "Find sources and compare them",
     "industry-watch.step.write": "Write the observation",
     "industry-watch.task.title": "Write the first observation",
-    "industry-watch.task.input": "Choose a field worth following over time, find a few reliable sources for it, and write this week's observation from them.",
+    "industry-watch.task.input": "Choose a field worth following over time, find a few reliable sources for it, add them, and write this week's observation from them.",
     "industry-watch.task.location": "A new document in Pages",
     "industry-watch.ask.prompt": "Which field?",
     "industry-watch.ask.ai": "AI",
@@ -32,7 +32,7 @@
     "industry-watch.skill.compare-sources.argument-hint": "The field, and the period to look at",
     "industry-watch.skill.write-observation.name": "Write an observation",
     "industry-watch.skill.write-observation.description": "Write an observation from sourced material: say what changed and why it matters, then what it rests on, keep facts apart from judgment, and end with what to watch next.",
-    "industry-watch.skill.write-observation.when-to-use": "Material from several sources is ready and is to become a weekly note, an observation or a short comment on a field.",
+    "industry-watch.skill.write-observation.when-to-use": "Material from several sources is ready and is to become a weekly piece on a field, an observation or a short comment on a field.",
     "industry-watch.skill.write-observation.when-not-to-use": "There is no material yet (use Gather and compare sources first); rewriting or translating a passage; meeting notes; a report on one's own work.",
     "industry-watch.skill.write-observation.argument-hint": "The subject, the period, and who it is for"
   }

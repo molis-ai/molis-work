@@ -543,7 +543,7 @@
     "feed.actions.items-promote.title": "Turn into a goal",
     "feed.actions.items-promote.description": "Creates a goal from this item and links it as an input (confirmed right away when you do it, or queued for review when initiated by AI or workflows). Reuses an existing linked goal.",
     "feed.actions.sources-register.title": "Add source",
-    "feed.actions.sources-register.description": "Add a source from the catalog or a web query. If it already exists, return that source.",
+    "feed.actions.sources-register.description": "Add a source by its feed address, as a web query, or from the catalog. If it already exists, return that source. A new source has no items until it is fetched, and updates only on request until a schedule is set.",
     "feed.sources.choose-scope": "Choose a scope offered by this source.",
     "feed.actions.sources-add-account.title": "Add account source",
     "feed.actions.sources-add-account.description": "Adds an account source for a service in the integration catalog. Choose an account in source settings before fetching.",

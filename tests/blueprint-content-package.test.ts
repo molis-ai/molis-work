@@ -191,3 +191,18 @@ test("118-3 a package installed by hand asks and says where it goes just as one 
   assert.deepEqual({ place, said, plugins, in_use }, { place: "personal", plugins: ["9b0f3c1e-52a4-4d0b-8c55-0c6a1f7e2d11"], in_use: undefined,
     said: { prompt: { literal: "记哪个会？" }, options: [{ literal: "周会" }], title: { literal: "{answer}纪要" }, first_task: { literal: "整理一次{answer}" } } });
 });
+
+test("118-3 a sentence said after the answer has to say where the answer goes, in every language, before the package is taken", () => {
+  const ask = { prompt: title, options: [], title: { key: "meeting-skills.ask.title" }, first_task: { key: "meeting-skills.ask.first" } };
+  const read = (titles: { zh: string; en: string }) => {
+    const { manifest, files, parse } = fixture(), rest = { [titleKey]: "Minutes", [alternateKey]: "Steps", "meeting-skills.ask.first": "Write up {answer}" };
+    for (const locale of ["zh", "en"] as const) {
+      files[locale === "zh" ? "blueprint.json" : "blueprint.en.json"] = JSON.stringify({ ...blueprint(locale), ask });
+      files[`locales/${locale}.json`] = JSON.stringify({ format_version: 1, owner: manifest.plugin_uuid, locale, messages: { ...rest, "meeting-skills.ask.title": titles[locale] } });
+    }
+    return parse;
+  };
+  read({ zh: "{answer}纪要", en: "{answer} minutes" })();
+  assert.deepEqual(readProblems(read({ zh: "{answer}纪要", en: "Minutes" })).map(problem => problem.path), ["locales/en.json:meeting-skills.ask.title"]);
+  assert.deepEqual(readProblems(read({ zh: "纪要", en: "Minutes" })).map(problem => problem.path), ["locales/zh.json:meeting-skills.ask.title"]);
+});

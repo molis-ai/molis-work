@@ -46,12 +46,28 @@ async function readList(page: WorkflowsPage, more = false): Promise<void> {
   ui.list = more ? [...ui.list, ...answer.items] : answer.items; ui.listCursor = answer.next_cursor; ui.loaded = true;
 }
 
+const runsPage = (page: WorkflowsPage, id: string, size: number, cursor?: string | null) =>
+  page.api<Paged<RunSummary>>(`/${encodeURIComponent(id)}/runs?page_size=${size}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
 async function readRuns(page: WorkflowsPage, id: string, more = false): Promise<void> {
-  const { ui } = page, answer = await page.api<Paged<RunSummary>>(`/${encodeURIComponent(id)}/runs?page_size=${more ? 20 : Math.max(5, ui.runs.length)}${more && ui.runsCursor ? `&cursor=${encodeURIComponent(ui.runsCursor)}` : ""}`);
+  const { ui, nav } = page, answer = await runsPage(page, id, more ? 20 : Math.max(5, ui.runs.length), more ? ui.runsCursor : null);
+  if (nav !== page.nav) return;
   ui.runs = more ? [...ui.runs, ...answer.items] : answer.items; ui.runsCursor = answer.next_cursor;
 }
 
 const readRun = (page: WorkflowsPage, id: string) => page.api<RunView>(`/runs/${encodeURIComponent(id)}`);
+/** The later of the run shown and the one read: answers may come in another order than they were asked for. */
+function laterRun(shown: RunView | null, read: RunView | null): RunView | null {
+  if (!shown || !read) return shown ?? read;
+  const [now, then] = [read.run, shown.run];
+  return (now.run_id === then.run_id ? now.updated_at >= then.updated_at : now.created_at > then.created_at) ? read : shown;
+}
+
+/** Takes in the runs read and the latest of them, unless the page already shows a later one. A run of before the person is looking at stays. */
+function took(ui: WorkflowsPage["ui"], runs: Paged<RunSummary>, read: RunView | null): void {
+  const run = ui.past ? ui.run : laterRun(ui.run, read);
+  if (ui.past || run === read) Object.assign(ui, { runs: runs.items, runsCursor: runs.next_cursor });
+  ui.run = run;
+}
 
 /** Opens a workflow with its latest run under its steps, where one is under way or the steps have not changed since. */
 async function openFlow(page: WorkflowsPage, id: string): Promise<void> {
@@ -60,21 +76,25 @@ async function openFlow(page: WorkflowsPage, id: string): Promise<void> {
   // What was changed here is stored before it is read again.
   const { saving } = page;
   await saving.catch(() => undefined);
-  const [{ workflow, gaps, ai_available }] = await Promise.all([page.api<{ workflow: Workflow; gaps: StepGaps; ai_available: boolean }>("/" + encodeURIComponent(id)), loadAbilities(page)]);
+  const same = () => ui.flow?.workflow_id === id;
+  const [{ workflow, gaps, ai_available }, runs] = await Promise.all([page.api<{ workflow: Workflow; gaps: StepGaps; ai_available: boolean }>("/" + encodeURIComponent(id)),
+    runsPage(page, id, same() ? Math.max(5, ui.runs.length) : 5), loadAbilities(page)]);
   if (nav !== page.nav) return;
-  const other = ui.flow?.workflow_id !== workflow.workflow_id;
-  if (other) Object.assign(ui, { runs: [], runsCursor: null, run: null, past: false, asked: false, undo: null, folds: {}, query: "", within: null });
+  const last = runs.items[0], read = last ? await readRun(page, last.run_id) : null;
+  if (nav !== page.nav) return;
+  // Everything is read, and the page turns to it at once. Until now the person could still type in what was shown: that is saved where it belongs.
+  flush(page);
+  // Answers still on their way to that one are not shown here (`nav`).
+  if (!same()) { page.nav++; closeMenu(page); Object.assign(ui, { past: false, asked: false, undo: null, folds: {}, query: "", within: null, run: null, runs: [], runsCursor: null, flow: workflow, gaps }); }
   // The page opens the same workflow again while it is already shown: what the person changed since then is newer than what was read.
-  const newer = !other && (saving !== page.saving || !!page.typed);
-  Object.assign(ui, { ...(newer ? {} : { flow: workflow, gaps }), ai: ai_available });
-  await readRuns(page, id);
-  const last = ui.runs[0], run = last && !ui.past ? await readRun(page, last.run_id) : ui.run;
-  if (nav !== page.nav) return;
-  ui.run = run ?? null;
+  else if (saving === page.saving && workflow.revision >= ui.flow!.revision) Object.assign(ui, { flow: workflow, gaps });
+  ui.ai = ai_available;
+  took(ui, runs, read);
   show(page, true); draw(page);
   writeStoredJson(placeKey(page), { workflow: id }, "session");
   if (before) renewRules(page);
-  if (!ui.objects) void loadObjects(page).then(() => { if (nav === page.nav) refreshPicker(page); }, () => undefined);
+  const shown = page.nav;
+  if (!ui.objects) void loadObjects(page).then(() => { if (shown === page.nav) refreshPicker(page); }, () => undefined);
 }
 
 /** The menus that offer what a rule can answer. */
@@ -85,7 +105,8 @@ function renewRules(page: WorkflowsPage): void {
   if (!ui.flow || !flatSteps(ui.flow.steps).some(step => step.type === "judge" && step.rule)) return;
   void loadRules(page).then(changed => {
     if (!changed || nav !== page.nav) return;
-    if (ui.menu && BY_RULE.has(ui.menu.kind)) {
+    // What is being typed to compare with is left alone.
+    if (ui.menu && BY_RULE.has(ui.menu.kind) && ![...page.pop.querySelectorAll("input")].some(input => input.value !== input.defaultValue)) {
       const inside = page.pop.contains(document.activeElement);
       page.pop.innerHTML = menuHtml(page, ui.menu);
       if (inside) focusMenu(page.pop);
@@ -104,16 +125,14 @@ function closeFlow(page: WorkflowsPage): void {
 // ── Changing the steps ──
 
 /** Saves what is on the page. The last thing typed wins; what comes back is only used while nothing newer was typed meanwhile. */
-function save(page: WorkflowsPage, patch: { title?: string; steps?: readonly WorkflowStep[] }): void {
-  const id = page.ui.flow?.workflow_id;
-  if (!id) return;
+function save(page: WorkflowsPage, id: string, patch: { title?: string; steps?: readonly WorkflowStep[] }): void {
   page.saving = page.saving.catch(() => undefined).then(async () => {
     const { workflow } = await page.api<{ workflow: Workflow }>("/" + encodeURIComponent(id), { ...patch });
     const { gaps } = await page.api<{ gaps: StepGaps }>("/" + encodeURIComponent(id));
     const { ui } = page;
-    if (ui.flow?.workflow_id !== id) return;
-    ui.flow = { ...ui.flow, revision: workflow.revision, updated_at: workflow.updated_at }; ui.gaps = gaps;
     ui.list = ui.list.map(row => row.workflow_id === id ? { ...row, title: workflow.title } : row);
+    if (ui.flow?.workflow_id !== id) { drawList(page); return; }
+    ui.flow = { ...ui.flow, revision: workflow.revision, updated_at: workflow.updated_at }; ui.gaps = gaps;
     draw(page);
   });
   page.saving.catch(page.failure);
@@ -140,7 +159,7 @@ function change(page: WorkflowsPage, next: readonly WorkflowStep[], { undo = tru
   ui.flow = { ...flow, steps: next };
   // Until the answer to this save, a step that was fine is not told off by an older one.
   ui.gaps = {};
-  closeMenu(page); draw(page); save(page, { steps: next });
+  closeMenu(page); draw(page); save(page, flow.workflow_id, { steps: next });
   return true;
 }
 const changeStep = (page: WorkflowsPage, id: string, next: (step: WorkflowStep) => WorkflowStep) =>
@@ -279,11 +298,17 @@ async function act(page: WorkflowsPage, run: () => Promise<RunView | undefined>)
     if (isAbort(error)) return;
     page.failure(error);
     // What it says no to may have moved on: the page shows where it stands now.
-    const id = ui.run?.run.run_id;
-    if (id && nav === page.nav) ui.run = await readRun(page, id).catch(() => ui.run);
+    const id = ui.run?.run.run_id, read = id && nav === page.nav ? await readRun(page, id).catch(() => null) : null;
+    if (read && nav === page.nav) ui.run = read;
   } finally {
     ui.busy = false;
-    if (nav === page.nav && ui.flow) { await readRuns(page, ui.flow.workflow_id).catch(() => undefined); await readList(page).catch(() => undefined); draw(page); }
+    if (nav === page.nav && ui.flow) {
+      await Promise.all([readRuns(page, ui.flow.workflow_id).catch(() => undefined), readList(page).catch(() => undefined)]);
+      // The page did not follow the run while this was on its way, so the run may have moved on since the answer was written.
+      const last = nav === page.nav && !ui.past ? ui.runs[0] : undefined;
+      const read = last && (last.run_id !== ui.run?.run.run_id || last.updated_at !== ui.run.run.updated_at) ? await readRun(page, last.run_id).catch(() => null) : null;
+      if (nav === page.nav) { if (!ui.past) ui.run = laterRun(ui.run, read); draw(page); }
+    }
   }
 }
 
@@ -332,7 +357,7 @@ function goForModel(page: WorkflowsPage): void {
 const CHANGES: ReadonlySet<string> = new Set(["word", "step-menu", "add", "split", "path-add"]);
 
 function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
-  const { ui } = page, { wf, step = "" } = button.dataset, menu = ui.menu;
+  const { ui, nav } = page, { wf, step = "" } = button.dataset, menu = ui.menu;
   if (button.getAttribute("aria-disabled") === "true") return;
   // While a run is shown the steps are only read, from the keyboard too.
   if ((ui.past || isLive(ui)) && CHANGES.has(wf ?? "")) return;
@@ -355,7 +380,7 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "ask-assistant": { const flow = ui.flow!; document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: page.host.pluginId, title: t.text("workflows.directory.name") },
       object: { kind: "workflow", id: flow.workflow_id, title: flow.title || t.text("workflows.page.untitled"), version: String(flow.revision) } } })); return; }
     case "fold": ui.folds = { ...ui.folds, [step]: button.getAttribute("aria-expanded") !== "true" }; return drawFlow(page);
-    case "run": return run(readRun(page, button.dataset.run!).then(found => { ui.run = found; ui.past = !isLive({ ...ui, past: false, run: found }); drawFlow(page); page.space.scrollTo({ top: 0 }); }));
+    case "run": return run(readRun(page, button.dataset.run!).then(found => { if (nav !== page.nav) return; ui.run = found; ui.past = !isLive({ ...ui, past: false, run: found }); drawFlow(page); page.space.scrollTo({ top: 0 }); }));
     case "back": ui.past = false; return run(openFlow(page, ui.flow!.workflow_id));
     case "undo": if (ui.undo) { const before = ui.undo; ui.undo = null; change(page, before, { undo: false }); } return;
     case "word": {
@@ -458,12 +483,19 @@ const backIn = <T>(list: readonly T[], item: T, before: readonly T[], idOf: (ite
   withItemBack(list.map(node => ({ id: idOf(node), node })), { id: idOf(item), node: item }, before.map(idOf)).map(one => one.node);
 /** Says what was taken off, with one press to have it back: on the page while the workflow is open, else in what is stored of it by then. */
 function offer(page: WorkflowsPage, words: string, back: (steps: readonly WorkflowStep[]) => readonly WorkflowStep[]): void {
-  const id = page.ui.flow!.workflow_id, put = async () => {
+  const id = page.ui.flow!.workflow_id, at = "/" + encodeURIComponent(id);
+  const here = () => {
     const { ui } = page;
-    if (ui.flow?.workflow_id === id) { ui.undo = null; change(page, back(ui.flow.steps), { undo: false }); return; }
-    // The removal itself may still be on its way.
+    if (ui.flow?.workflow_id !== id) return false;
+    ui.undo = null; change(page, back(ui.flow.steps), { undo: false });
+    return true;
+  };
+  const put = async () => {
+    if (here()) return;
+    // The removal itself may still be on its way, and the person may be back by the time this is read.
     await page.saving.catch(() => undefined);
-    const at = "/" + encodeURIComponent(id), { workflow } = await page.api<{ workflow: Workflow }>(at);
+    const { workflow } = await page.api<{ workflow: Workflow }>(at);
+    if (here()) return;
     await page.api(at, { steps: back(workflow.steps) });
     await readList(page); drawList(page);
   };
@@ -486,13 +518,13 @@ function decided(step: JudgeStep, how: Pick<JudgeStep, "uses" | "rule" | "test">
 function typed(page: WorkflowsPage, target: HTMLElement): void {
   const { ui } = page;
   if (target.matches("[data-wf-query]")) { ui.query = (target as HTMLInputElement).value; refreshPicker(page); return; }
-  if (target.matches("[data-wf-title]")) { const title = target.textContent ?? ""; ui.flow = { ...ui.flow!, title }; drawList(page); later(page, () => save(page, { title })); return; }
+  if (target.matches("[data-wf-title]")) { const title = target.textContent ?? "", flow = ui.flow = { ...ui.flow!, title }; drawList(page); later(page, () => save(page, flow.workflow_id, { title })); return; }
   const ask = target.dataset.wfAsk;
   if (ask) {
     // The step's own words change where they stand; the rest of the page is drawn again once they are saved.
     const steps = changeOne(ui.flow!.steps, ask, step => step.type === "ai" ? { ...step, instructions: target.innerText } : step);
-    ui.flow = { ...ui.flow!, steps };
-    later(page, () => save(page, { steps }));
+    const flow = ui.flow = { ...ui.flow!, steps };
+    later(page, () => save(page, flow.workflow_id, { steps }));
     return;
   }
 }
@@ -558,14 +590,13 @@ function follow(page: WorkflowsPage): void {
     await readList(page); drawList(page);
     const flow = ui.flow, nav = page.nav;
     if (!flow || ui.busy || named && !named.includes(flow.workflow_id)) return;
-    await readRuns(page, flow.workflow_id);
-    const run = ui.past ? ui.run : ui.runs[0] ? await readRun(page, ui.runs[0].run_id) : null;
+    const runs = await runsPage(page, flow.workflow_id, Math.max(5, ui.runs.length)), read = runs.items[0] ? await readRun(page, runs.items[0].run_id) : null;
     // What the person has just changed and is still on its way counts over what is stored.
     const { saving } = page;
     await saving.catch(() => undefined);
     const saved = page.typed || ui.menu ? undefined : await page.api<{ workflow: Workflow; gaps: StepGaps }>("/" + encodeURIComponent(flow.workflow_id));
     if (nav !== page.nav || ui.busy) return;
-    ui.run = run;
+    took(ui, runs, read);
     if (isLive(ui)) closeMenu(page);
     if (saved && saving === page.saving && !page.typed && !ui.menu && saved.workflow.revision >= ui.flow!.revision) { ui.flow = saved.workflow; ui.gaps = saved.gaps; }
     drawRun(page);

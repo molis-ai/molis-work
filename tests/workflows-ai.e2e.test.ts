@@ -164,8 +164,16 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
   const { paths } = await saved();
   assert.deepEqual([paths!.map(one => one.when), paths![0]!.steps.map(step => step.type === "review" && step.uses)], [[["yes"], ["no"]], [[{ step: "step-read1", path: "title" }]]], "it reads what ran before the judge step");
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "nothing slides sideways at a phone's width");
+  // The run is already at the person's step when the answer to Start comes back: the page did not follow it meanwhile, and still shows where it stands.
+  const late = browser.on("Fetch.requestPaused", async event => {
+    for (const end = Date.now() + 15_000; (await web.get<{ items: { state: string }[] }>(`${path}/${workflow.workflow_id}/runs`)).items[0]?.state !== "waiting" && Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50)));
+    await command("Fetch.continueRequest", { requestId: String(event.requestId) }, sessionId);
+  });
+  await command("Fetch.enable", { patterns: [{ urlPattern: `*/workflows/${workflow.workflow_id}/runs`, requestStage: "Response" }] }, sessionId);
   await click("[data-wf=start]");
   await waitFor("document.querySelector('.wf-path [data-wf-read]')", 20_000);
+  late();
+  await command("Fetch.disable", {}, sessionId);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.wf-path')].map(one => one.hasAttribute('data-aside'))"), [false, true]);
   assert.equal(await evaluate("document.querySelector('.wf-path .wf-word').matches('[data-locked] *') && !document.querySelector('[data-wf=add], [data-wf=step-menu]')"), true, "nothing is edited while it runs");
   await click("[data-wf=read]");
@@ -177,7 +185,8 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
   await waitFor("document.querySelector('[data-wf-pop] [data-wf=path-off]')");
   await click("[data-wf-pop] [data-wf=path-off]");
   await waitFor("!document.querySelector('.wf-path .wf-step')");
-  assert.ok(await evaluate("document.activeElement.matches('[data-wf=path-add]')"), "the keyboard stays where the path was");
+  // The keyboard stays where the path was.
+  await waitFor("document.activeElement.matches('[data-wf=path-add]')");
   await browser.waitFor("document.querySelector('[data-toast-action]')");
   await browser.click("[data-toast-action]");
   await waitFor("document.querySelector('.wf-path:nth-child(1) .wf-step')");
@@ -192,4 +201,24 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
   await browser.click("[data-toast-action]");
   for (const end = Date.now() + 15_000; (await saved()).paths?.length !== 2; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "it comes back where it was");
   assert.deepEqual((await saved()).paths, paths);
+  // What is typed while another workflow is still being read belongs to the one on the page.
+  const titles = async () => Promise.all([other, workflow].map(async one => (await web.get<{ workflow: Workflow }>(`${path}/${one.workflow_id}`)).workflow.title));
+  const held: string[] = [], go = (requestId: string) => command("Fetch.continueRequest", { requestId }, sessionId);
+  let holds = true;
+  const off = browser.on("Fetch.requestPaused", event => { if (holds) held.push(String(event.requestId)); else void go(String(event.requestId)); });
+  const asked = async (count = 1) => { for (const end = Date.now() + 15_000; held.length < count; await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < end, "a request is on its way"); };
+  await command("Fetch.enable", { patterns: [{ urlPattern: `*/${WORKFLOWS_PLUGIN_ID}/workflows/*`, requestStage: "Request" }] }, sessionId);
+  await evaluate(`document.querySelector('[data-assistant-context]').dispatchEvent(new CustomEvent("molis-work:select-item", { cancelable: true, detail: { itemId: ${JSON.stringify(workflow.workflow_id)} } }))`);
+  await asked();
+  await evaluate("(() => { const title = document.querySelector('[data-wf-title]'); title.textContent = '另一个，改过'; title.dispatchEvent(new InputEvent('input', { bubbles: true })); })()");
+  // The first answers are in and the last is not: the save of what was typed goes out in between.
+  await Promise.all(held.splice(0).map(go));
+  await asked(2);
+  holds = false;
+  await Promise.all(held.splice(0).map(go));
+  await waitFor("document.querySelector('.wf-path .wf-step') && document.querySelector('[data-wf-title]').textContent === '看一眼通知'", 20_000);
+  for (const end = Date.now() + 15_000; (await titles())[0] !== "另一个，改过"; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "it is saved: " + JSON.stringify(await titles()));
+  assert.deepEqual(await titles(), ["另一个，改过", "看一眼通知"]);
+  off();
+  await command("Fetch.disable", {}, sessionId);
 });

@@ -467,7 +467,7 @@ for (const stop of ["cancel", "revoke"] as const)
     assert.deepEqual({ revisions: ledger.revisions(id), uses: ledger.uses({ memory_id: id }), changes: ledger.changesOf(id) }, before);
     await client.invoke(original, memoryActions.remove, request);
     assert.deepEqual(ledger.revisions(id), []); assert.deepEqual(ledger.uses({ memory_id: id }), []);
-    assert.ok(ledger.changesOf(id).every(change => change.text === ""));
+    assert.ok(ledger.changesOf(id).every(change => change.content === undefined));
   });
 
 for (const stop of ["cancel", "revoke"] as const)

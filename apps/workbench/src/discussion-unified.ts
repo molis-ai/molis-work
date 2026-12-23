@@ -214,8 +214,9 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-topic-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-unread-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 .mw-disc-unread-badge{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-tag,6px);background:var(--accent-soft);color:var(--accent);font-size:var(--type-note-size,12px);font-variant-numeric:tabular-nums;font-weight:600}
-/* A step (a topic's name, a reply about to be shared) takes the place of the messages and, on the right, of the box. */
-[data-stepping]>:is(.mw-disc-source-bar,.mw-disc-scroll,.mw-disc-latest,.mw-disc-notices,.mw-disc-quote-bar,.mw-disc-subjects-bar,.mw-disc-dock-composer,.discussion-display-defaults){display:none}
+/* A step (a topic's name, a reply about to be shared) takes the place of the messages and, on the right, of the box. The bottom's
+   box stays in use, so what goes with its next message and what became of the last stay in view there. */
+[data-stepping]>:is(.mw-disc-source-bar,.mw-disc-scroll,.mw-disc-latest,.mw-disc-dock-composer,.discussion-display-defaults){display:none}
 .mw-disc-step{flex:1 1 auto;min-height:0;overflow:auto;padding:12px}
 .mw-disc-step[hidden]{display:none}
 .mw-disc-step-form{display:flex;flex-direction:column;gap:12px;min-width:0}

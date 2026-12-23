@@ -13220,6 +13220,7 @@
     "workbench.discussion.not-shared": "共有されませんでした。",
     "workbench.discussion.shared": "メイン議論に共有しました。",
     "workbench.discussion.view-shared": "表示",
+    "workbench.discussion.objects-only": "オブジェクトだけのメッセージ",
     "workbench.discussion.create-topic": "作成",
     "workbench.discussion.dock-right": "右サイドに固定",
     "workbench.discussion.empty": "メッセージはまだありません。下から投稿できます。",

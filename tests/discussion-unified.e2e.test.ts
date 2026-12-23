@@ -391,6 +391,48 @@ test("IM-06 IM-12 a refused topic keeps its words and says why, and a late answe
   assert.deepEqual(await page.evaluate(topicTitles), ["Mobile"]);
 });
 
+test("IM-06 IM-12 an answer never takes the box, the caret or the project from someone who has gone on, and the bottom still says what its next message answers", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  const [asked] = kim.say(["Do we ship mobile too?", "And the poster?"]);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await returnToBottom(page);
+  const act = (name: string, row = 0) => page.evaluate(`document.querySelectorAll('${bottom} > [data-message]')[${row}].querySelector('[data-discussion-act=${name}]').click()`);
+  await page.wait(`document.querySelectorAll('${bottom} > [data-message]').length === 2`);
+  await act("quote");
+  await act("topic", 1);
+  await page.wait(`document.querySelector('${below} ${stepTitle}')`);
+  assert.ok(await page.evaluate("document.querySelector('[data-discussion-quote]').checkVisibility()"), "the box below is in use: whom it answers stays in view");
+  await page.fill(`${below} ${stepTitle}`, "Poster");
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    const answer = await imRequest(path, options);
+    if (path.endsWith('/threads') && options?.body) await new Promise(resolve => { globalThis.releaseTopic = resolve; });
+    return answer;
+  }, imRequest)`);
+  await page.click(`${below} ${stepSend}`);
+  await page.wait("!!globalThis.releaseTopic");
+  // They do not wait for it, and write on below.
+  await page.fill(bottomInput, "one more thing");
+  await page.evaluate("releaseTopic()");
+  await page.wait(`${bottomNotice}.checkVisibility() && ${bottomNotice}.textContent.includes(t.text('workbench.discussion.topic-created'))`);
+  assert.deepEqual(await page.evaluate(`[molisWorkDiscussion.target().threadId, document.activeElement.matches('${bottomInput}'), document.querySelector('${bottomInput}').value]`), ["", true, "one more thing"]);
+
+  // A message sent from the box beside an open step is seen among the messages, with what it answers.
+  await act("topic", 1);
+  await page.wait(`document.querySelector('${below} ${stepTitle}')`);
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait(`document.querySelector('${bottom}').checkVisibility() && document.querySelectorAll('${bottom} > [data-message]').length === 3`);
+  assert.equal(await page.evaluate("imRequest(roomPath + '/messages?limit=50').then(r => r.messages.at(-1).quoted_message.id)"), asked);
+
+  // The project changes behind an open step: what was written for one is not made in it under the other's name.
+  await act("topic", 1);
+  await page.fill(`${below} ${stepTitle}`, "Left behind");
+  await page.evaluate("globalThis.project = document.body.dataset.projectId; document.body.dataset.projectId = 'another'");
+  await page.click(`${below} ${stepSend}`);
+  await page.wait(`!document.querySelector('${below} ${stepTitle}')`);
+  await page.evaluate("document.body.dataset.projectId = project");
+  assert.deepEqual(await page.evaluate(topicTitles), ["Poster"]);
+});
+
 test("IM-06 a refused message comes back to the box with what it answers, or waits beside words already begun", { timeout: 90_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
   kim.say(["the question"]);

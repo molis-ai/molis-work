@@ -139,6 +139,12 @@ export function createSender(
         new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
       );
   };
+  /** The next one no longer waits for this one; the row above the box says what became of it. */
+  const stopWaiting = () => {
+    const { t } = globalThis;
+    if ([t.text("workbench.discussion.wait-last"), t.text("workbench.discussion.check-first")].includes(String(state.error)))
+      view.setError("");
+  };
   /** Says it arrived. A message is there to be seen, so that line leaves by itself; the others lead to what they made. */
   const say = (key: string, entry: Outgoing) => {
     entry.state = "confirmed";
@@ -174,8 +180,7 @@ export function createSender(
       if (entry.state === "refused" && asker.refused?.(error)) outgoing.drop(key, entry);
       else outgoing.put(key, entry);
       if (shown()) {
-        // "Still sending" is over; the row above the box says what became of it.
-        if (state.error === globalThis.t.text("workbench.discussion.wait-last")) view.setError("");
+        stopWaiting();
         bringBack();
       }
       // The refusal may be about this message alone. Reading the room says whether access itself has ended.
@@ -187,6 +192,7 @@ export function createSender(
       view.paintNotices();
     }
     outgoing.drop(key, entry);
+    if (shown()) stopWaiting();
     const { thread, message } = answer;
     if (shown() && thread && !state.threads.some(({ id }) => id === thread.id)) state.threads = [...state.threads, thread];
     if (kind === "topic" && thread) entry.made = { threadId: thread.id, messageId: "" };
@@ -287,7 +293,8 @@ export function createSender(
     id: string,
     asker: Asker & { taken(): void },
   ): Promise<SendResult> => {
-    if (!state.room) return failed(globalThis.t.text("workbench.discussion.request-failed"));
+    if (!state.room || state.projectId !== projectId())
+      return failed(globalThis.t.text("workbench.discussion.request-failed"));
     const key = keyOf(ask.kind),
       last = outgoing.get(key);
     if (last) return waitFor(last);
@@ -347,6 +354,7 @@ export function createSender(
       const key = keyOf(entry.ask.kind);
       if (settled.get(key) === entry) settled.delete(key);
       if (!entry.asking) outgoing.drop(key, entry);
+      stopWaiting();
       view.paintNotices();
     },
   };

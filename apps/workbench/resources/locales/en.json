@@ -14300,6 +14300,7 @@
     "workbench.discussion.not-shared": "This wasn’t shared.",
     "workbench.discussion.shared": "Shared to the main discussion.",
     "workbench.discussion.view-shared": "View",
+    "workbench.discussion.objects-only": "This message only carries objects",
     "workbench.discussion.create-topic": "Create",
     "workbench.discussion.dock-right": "Dock to right rail",
     "workbench.discussion.empty": "No messages yet. Write below to start.",

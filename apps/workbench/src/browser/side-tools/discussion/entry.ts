@@ -241,7 +241,12 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       await show();
     },
     closeEvents,
-    send: sender.sendMessage,
+    // The bottom's box stays in use beside a step; what is sent from it is seen among the messages.
+    send: (text: string, taken?: () => void) =>
+      sender.sendMessage(text, () => {
+        steps.leave();
+        taken?.();
+      }),
     activeTitle,
     memberCount: () => state.members.length,
     topics: () => sortTopics(state.threads, state.unread),

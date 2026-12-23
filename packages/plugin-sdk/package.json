@@ -71,6 +71,10 @@
       "types": "./dist/prompt-commands.d.ts",
       "import": "./dist/prompt-commands.js"
     },
+    "./visible-text": {
+      "types": "./dist/visible-text.d.ts",
+      "import": "./dist/visible-text.js"
+    },
     "./whole-units": {
       "types": "./dist/whole-units.d.ts",
       "import": "./dist/whole-units.js"

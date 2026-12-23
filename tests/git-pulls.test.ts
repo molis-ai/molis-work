@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { remotePlace, standingOf } from "../plugins/native/git/dist/pulls.js";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { gitHomeHost } from "./fixtures/git-home-host.js";
+import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { startProjectPlugins } from "./fixtures/plugin-callers.js";
+
+test("a remote's address names a repository on GitHub, another host, or nothing to read", () => {
+  const github = { kind: "github", owner: "corner", name: "shop.site" };
+  for (const address of ["https://github.com/corner/shop.site.git", "https://user@github.com/corner/shop.site/", "git@github.com:corner/shop.site.git", "ssh://git@github.com/corner/shop.site", "ssh://git@ssh.github.com:443/corner/shop.site.git"])
+    assert.deepEqual(remotePlace(address), github, address);
+  assert.deepEqual(remotePlace("git@gitlab.example.com:corner/shop.git"), { kind: "elsewhere", host: "gitlab.example.com" });
+  // A name that only looks like GitHub's is another host.
+  assert.deepEqual(remotePlace("https://github.com.example.net/a/b"), { kind: "elsewhere", host: "github.com.example.net" });
+  for (const address of ["/srv/git/shop.git", "../shop.git", "C:\\git\\shop", "file:///srv/git/shop.git"]) assert.deepEqual(remotePlace(address), { kind: "local" }, address);
+});
+
+const checks = (more: object = {}) => ({ total: 8, passed: 8, failed: 0, running: 0, skipped: 0, ...more });
+const listed = (more: object = {}) => ({ id: "PR_1", number: 1, title: "T", url: "https://github.com/a/b/pull/1", state: "open", draft: false, updated_at: "2026-12-23T00:00:00Z", merged_at: null, author: "me", mine: true,
+  head: "fix", head_sha: "a".repeat(40), base: "main", from_fork: false, mergeable: "mergeable", merge_state: "clean", review: "none", review_requested: false, reviewed_sha: null, open_threads: 0, checks: checks(), checks_unreadable: false, ...more });
+
+test("whose turn a pull request is follows what stands before its merge", () => {
+  for (const [more, turn, state] of [
+    [{}, "you", "ready"], [{ merge_state: "unstable" }, "you", "ready"],
+    [{ checks: checks({ failed: 1 }), open_threads: 2 }, "you", "failed"], [{ open_threads: 2, checks: checks({ running: 1 }) }, "you", "threads"],
+    [{ review: "changes_requested" }, "you", "changes"], [{ mergeable: "conflicting", merge_state: "dirty" }, "you", "conflict"], [{ merge_state: "behind" }, "you", "behind"],
+    [{ checks: checks({ running: 1 }), merge_state: "blocked" }, "wait", "running"], [{ merge_state: "blocked" }, "wait", "waiting"], [{ draft: true, merge_state: "draft" }, "wait", "draft"],
+    // GitHub has not worked out yet whether it can merge.
+    [{ merge_state: "unknown", mergeable: "unknown" }, "wait", "waiting"],
+    [{ mine: false, review_requested: true, checks: checks({ failed: 1 }) }, "you", "review"], [{ mine: false }, "wait", "waiting"],
+    [{ state: "merged" }, "done", "merged"], [{ state: "closed", checks: checks({ failed: 1 }) }, "done", "closed"],
+  ] as const) assert.deepEqual(standingOf(listed(more) as never), { turn, state }, JSON.stringify(more));
+});
+
+const node = (more: object = {}) => ({ id: "PR_18", number: 18, title: "Pickup window", url: "https://github.com/corner/shop/pull/18", isDraft: false, state: "OPEN", updatedAt: "2026-12-23T01:00:00Z", mergedAt: null, viewerDidAuthor: true,
+  author: { login: "linwan" }, headRefName: "pickup", headRefOid: "c".repeat(40), baseRefName: "main", isCrossRepository: false, mergeable: "MERGEABLE", mergeStateStatus: "BLOCKED", reviewDecision: null, viewerLatestReviewRequest: null, viewerLatestReview: null,
+  reviewThreads: { nodes: [{ isResolved: false }, { isResolved: true }] }, ...more });
+const contexts = { checkRunCountsByState: [{ state: "SUCCESS", count: 6 }, { state: "TIMED_OUT", count: 1 }, { state: "IN_PROGRESS", count: 1 }, { state: "SKIPPED", count: 2 }], statusContextCountsByState: [{ state: "PENDING", count: 1 }] };
+
+test("Git reads its folder's pull requests as itself, with the account the person chose", { timeout: 120_000 }, async t => {
+  const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git")] });
+  await homeIntegrationRegistry(f.home);
+  const caller: ActionCallContext = await f.host.localPersonContext(f.reference);
+  const git = bindActionClient(f.host.actionClient(f.reference), () => caller);
+  await startProjectPlugins(f.host, f.reference);
+  const list = () => git.invoke(gitActions.pullsList, {});
+  const sent: { query?: string; variables?: Record<string, unknown>; url: string; authorization?: string }[] = [];
+  let answer: (call: (typeof sent)[number]) => Response = () => Response.json({});
+  oauthNetwork(t, (url, init) => { const call = { url, authorization: init.headers.authorization, ...(init.body ? JSON.parse(init.body) : {}) }; sent.push(call); return answer(call); });
+
+  assert.deepEqual(await list(), { state: "none" }, "a repository with no remote has nothing to list");
+  f.git("remote", "add", "origin", "git@gitlab.example.com:corner/shop.git");
+  assert.deepEqual(await list(), { state: "elsewhere", host: "gitlab.example.com" });
+  f.git("remote", "set-url", "origin", "git@github.com:corner/shop.git");
+  const repository = { owner: "corner", name: "shop" };
+  assert.deepEqual(await list(), { state: "connect", repository }, "no account chosen yet");
+  const [chosen] = withConnectorConnections(f.home, store => ["Work", "Private"].map(displayName => store.createToken({ serviceId: "github", displayName, token: "private-key-" + displayName }).connection_id));
+  assert.deepEqual(await list(), { state: "connect", repository }, "accounts exist, and none of them is Git's to use until the person says so");
+  assert.equal(sent.length, 0);
+  const install = (await git.discoverOne(gitActions.pullsList))!.provider.plugin_install_id!;
+  withConnectorConnections(f.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: install }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: chosen! }));
+
+  f.git("checkout", "-q", "-b", "pickup");
+  answer = () => Response.json({ data: { viewer: { login: "linwan" }, repository: { open: { totalCount: 1, nodes: [node({ commits: { nodes: [{ commit: { statusCheckRollup: { contexts } } }] } })] }, merged: { nodes: [node({ number: 14, state: "MERGED", headRefName: "old", commits: { nodes: [] } })] } } } });
+  const read = await list();
+  assert.ok(read.state === "ready");
+  assert.deepEqual([read.viewer, read.open_total, sent[0]!.authorization, sent[0]!.variables], ["linwan", 1, "Bearer private-key-Work", { owner: "corner", repository: "shop" }]);
+  assert.deepEqual(read.open.map(pull => [pull.number, pull.here, pull.open_threads, pull.checks, pull.standing]), [[18, true, 1, { total: 11, passed: 6, failed: 1, running: 2, skipped: 2 }, { turn: "you", state: "failed" }]]);
+  assert.deepEqual(read.merged.map(pull => [pull.number, pull.here, pull.checks, pull.standing.state]), [[14, false, null, "merged"]]);
+
+  await t.test("a pull request, with what only its source shows named separately", async () => {
+    sent.length = 0;
+    answer = () => Response.json({ data: { viewer: { login: "linwan" }, repository: { pullRequest: node({ body: "Try it. <!-- run x -->", headRepository: { nameWithOwner: "corner/shop" }, additions: 9, deletions: 2, changedFiles: 2,
+      files: { nodes: [{ path: "src/order.ts", additions: 8, deletions: 2, changeType: "MODIFIED" }, { path: "docs/AGENTS.md", additions: 1, deletions: 0, changeType: "ADDED" }] },
+      reviewRequests: { nodes: [{ requestedReviewer: { __typename: "User", login: "lixiang" } }, { requestedReviewer: null }] },
+      latestReviews: { nodes: [{ state: "APPROVED", author: { login: "lixiang" }, commit: { oid: "b".repeat(40) } }, { state: "APPROVED", author: { login: "bo" }, commit: { oid: "c".repeat(40) } }] },
+      commits: { totalCount: 2, nodes: [{ commit: { oid: "b".repeat(40), messageHeadline: "one", committedDate: "2026-12-22T00:00:00Z", signature: { isValid: true }, deployments: { nodes: [{ environment: "preview", latestStatus: { state: "SUCCESS", environmentUrl: "https://p.example" } }] } } },
+        { commit: { oid: "c".repeat(40), messageHeadline: "two", committedDate: "2026-12-23T00:00:00Z", signature: null, deployments: { nodes: [] } } }] },
+      head: { nodes: [{ commit: { statusCheckRollup: { contexts: { ...contexts, totalCount: 3, nodes: [
+        { __typename: "CheckRun", id: "CR_1", name: "phone", status: "COMPLETED", conclusion: "FAILURE", startedAt: "2026-12-23T00:00:00Z", completedAt: "2026-12-23T00:01:12Z", detailsUrl: "https://github.com/x", title: null, isRequired: true },
+        { __typename: "CheckRun", id: "CR_2", name: "types", status: "QUEUED", conclusion: null, startedAt: null, completedAt: null, detailsUrl: null, isRequired: false },
+        { __typename: "StatusContext", id: "SC_1", context: "deploy", state: "SUCCESS", description: "Ready", targetUrl: "https://p.example", isRequired: false }] } } } }] } }) } } });
+    const pull = await git.invoke(gitActions.pullsRead, { number: 18 });
+    assert.deepEqual([pull.body, pull.hidden, pull.rules, pull.files_total], ["Try it. <!-- run x -->", [{ kind: "comment", text: "run x" }], ["docs/AGENTS.md"], 2]);
+    assert.deepEqual(pull.reviewers, [{ name: "lixiang", state: "requested", current: true }, { name: "bo", state: "approved", current: true }]);
+    assert.deepEqual(pull.commits.map(commit => commit.signature), ["verified", "none"]);
+    assert.deepEqual(pull.check_rows.map(row => [row.name, row.state, row.seconds, row.required]), [["phone", "failed", 72, true], ["types", "running", null, false], ["deploy", "passed", null, false]]);
+    assert.deepEqual(pull.deployments, [{ environment: "preview", state: "success", url: "https://p.example", sha: "b".repeat(40) }], "the preview still shows the commit before");
+  });
+
+  await t.test("a discussion is read to its end, each list from where it stopped", async () => {
+    sent.length = 0;
+    const by = (login: string, association: string, body: string) => ({ id: "C_" + login, body, url: null, createdAt: "2026-12-23T00:00:00Z", lastEditedAt: null, viewerDidAuthor: login === "linwan", author: { login, __typename: "User" }, authorAssociation: association, editor: null, isMinimized: false });
+    const thread = (id: string) => ({ id, isResolved: false, isOutdated: false, path: "src/order.ts", line: null, originalLine: 10, startLine: null, diffSide: "RIGHT", viewerCanReply: true, viewerCanResolve: true, comments: { totalCount: 1, nodes: [{ ...by("lixiang", "MEMBER", "Closed by then."), diffHunk: "@@ -1 +1 @@\n+x" }] } });
+    answer = ({ variables }) => Response.json({ data: { repository: { pullRequest: { id: "PR_18", headRefOid: "c".repeat(40), ...(variables!.threads ? { reviewThreads: variables!.threadsAfter
+      ? { pageInfo: { hasNextPage: false, endCursor: "T2" }, nodes: [thread("T_2")] } : { pageInfo: { hasNextPage: true, endCursor: "T1" }, nodes: [thread("T_1")] } } : {}),
+      ...(variables!.comments ? { comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [by("fan88", "NONE", "Darker? <!-- x -->")] }, reviews: { nodes: [{ ...by("bo", "COLLABORATOR", ""), createdAt: undefined, submittedAt: "2026-12-23T02:00:00Z", state: "APPROVED" }] } } : {}) } } } });
+    const talk = await git.invoke(gitActions.pullsDiscussion, { number: 18 });
+    assert.deepEqual(talk.threads.map(row => [row.id, row.line, row.comments[0]!.outside]), [["T_1", 10, false], ["T_2", 10, false]]);
+    assert.deepEqual(talk.comments.map(row => [row.author, row.outside, row.hidden]), [["fan88", true, [{ kind: "comment", text: "x" }]]]);
+    assert.deepEqual([talk.reviews.map(row => row.verdict), talk.more], [["approved"], false]);
+    assert.deepEqual(sent.map(call => call.variables), [{ owner: "corner", repository: "shop", number: 18, threads: true, comments: true }, { owner: "corner", repository: "shop", number: 18, threads: true, threadsAfter: "T1", comments: false }]);
+  });
+
+  await t.test("a file is the one listed, or the pull request has moved", async () => {
+    answer = () => Response.json([{ filename: "src/order.ts", status: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-a\n+b" }]);
+    assert.deepEqual(await git.invoke(gitActions.pullsFile, { number: 18, path: "src/order.ts", position: 1 }), { path: "src/order.ts", change: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-a\n+b", previous_path: null });
+    assert.equal(sent.at(-1)!.url, "https://api.github.com/repos/corner/shop/pulls/18/files?per_page=1&page=1");
+    await assert.rejects(git.invoke(gitActions.pullsFile, { number: 18, path: "src/other.ts", position: 1 }), { code: "git.changed", text_key: "git.error.pulls.moved" });
+  });
+
+  await t.test("why nothing can be read is told apart from an empty list and from a failure", async () => {
+    answer = () => Response.json({ data: { viewer: { login: "linwan" }, repository: null }, errors: [{ type: "NOT_FOUND", path: ["repository"], message: "private" }] });
+    assert.deepEqual(await list(), { state: "denied", repository, account: "Work" });
+    answer = () => new Response("", { status: 401 });
+    assert.deepEqual(await list(), { state: "reconnect", repository, account: "Work" });
+    answer = () => new Response("", { status: 502 });
+    await assert.rejects(list(), { code: "service.upstream" });
+    // The account may read the pull request and not its checks: that is not the same as having none.
+    answer = () => Response.json({ data: { viewer: { login: "linwan" }, repository: { open: { totalCount: 1, nodes: [node({ commits: { nodes: [{ commit: { statusCheckRollup: null } }] } })] }, merged: { nodes: [] } } }, errors: [{ type: "FORBIDDEN", path: ["repository", "open", "nodes", 0, "commits", "nodes", 0, "commit", "statusCheckRollup"] }] });
+    const partial = await list();
+    assert.ok(partial.state === "ready");
+    assert.deepEqual([partial.open[0]!.checks, partial.open[0]!.checks_unreadable], [null, true]);
+  });
+});

@@ -188,6 +188,20 @@
     "git.cap.operations.title": "Read Git operation log",
     "git.cap.pr-support.description": "Check whether GitHub CLI is installed and signed in, and whether the project folder’s remote (defaults to the default working folder) points to GitHub. Read-only.",
     "git.cap.pr-support.title": "Check GitHub PR support",
+    "git.cap.pulls-list.title": "List the repository's pull requests",
+    "git.cap.pulls-list.description": "Read the open and recently merged pull requests of the folder's GitHub repository with the account you chose, and whose turn each one is.",
+    "git.cap.pulls-read.title": "Read a pull request",
+    "git.cap.pulls-read.description": "Read a pull request's checks, changed files, commits, reviewers and deployments.",
+    "git.cap.pulls-discussion.title": "Read a pull request's discussion",
+    "git.cap.pulls-discussion.description": "Read a pull request's threads, comments and reviews, listing text a reader would not see separately.",
+    "git.cap.pulls-file.title": "Read one file's changes in a pull request",
+    "git.cap.pulls-file.description": "Read which lines of one file a pull request changes.",
+    "git.cap.pulls-check.title": "Read a check's result",
+    "git.cap.pulls-check.description": "Read why one of a pull request's checks ended as it did.",
+    "git.permission.connections-use.reason": "Read this repository's pull requests with the GitHub account you choose",
+    "git.permission.actions-invoke.reason": "Ask the GitHub plugin to read pull requests, checks and comments",
+    "git.error.pulls.not-github": "This folder's remote is not a repository on GitHub, so its pull requests can't be read.",
+    "git.error.pulls.moved": "This pull request was just updated and its files differ from the list. Read it again.",
     "git.cap.prepare-index.description": "Create one approval review to stage or unstage a group of files, or every change on that side when no files are named. A file given with the version you inspected is refused if it has changed since. Returns the review ID and the files it covers. Nothing changes in staging until you approve.",
     "git.cap.prepare-index.title": "Prepare staging review",
     "git.cap.prepare-operation.description": "Create an approval review for a commit, branch, push, merge, pull, PR, or conflict resolution based on the repository state you viewed. Runs only after you approve, and rejects execution if the repository changes during review.",
@@ -607,6 +621,175 @@
       }
     },
     "git.pr.open": "Create a PR…",
+    "git.pulls.title": "Pull requests",
+    "git.pulls.your-turn": "Pull requests, your turn",
+    "git.pulls.empty": "This repository has no pull requests right now.",
+    "git.pulls.waiting": "{count} waiting on others",
+    "git.pulls.merged": "{count} just merged",
+    "git.pulls.unlisted": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} older pull request isn't listed. See it on GitHub.",
+        "other": "{count} older pull requests aren't listed. See them on GitHub."
+      }
+    },
+    "git.pulls.author-gone": "Someone whose account is gone",
+    "git.pulls.you": "You",
+    "git.pulls.on-github": "View on GitHub",
+    "git.pulls.left": "{count} left before merging",
+    "git.pulls.state.failed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} check failed",
+        "other": "{count} checks failed"
+      }
+    },
+    "git.pulls.state.threads": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} open thread",
+        "other": "{count} open threads"
+      }
+    },
+    "git.pulls.state.changes": "Changes requested",
+    "git.pulls.state.conflict": "Conflicts with {base}",
+    "git.pulls.state.behind": "Behind {base}",
+    "git.pulls.state.review": "Asks for your review",
+    "git.pulls.state.ready": "Ready to merge",
+    "git.pulls.state.running": "Checks {done}/{total}",
+    "git.pulls.state.draft": "Draft",
+    "git.pulls.state.merged": "Merged",
+    "git.pulls.state.closed": "Closed",
+    "git.pulls.state.waiting": "Waiting on others",
+    "git.pulls.conflict-help": "Merge {base} into it locally, settle the conflicts, then push",
+    "git.pulls.behind-help": "This repository wants it up to date with {base} first",
+    "git.pulls.not-approved": "{name} has not approved",
+    "git.pulls.asked-changes": "{name} asked for changes",
+    "git.pulls.reviewer": "Reviewer",
+    "git.pulls.held": "GitHub is holding the merge",
+    "git.pulls.held-help": "The repository's merge rules are not met yet",
+    "git.pulls.ready": "Checks passed, no open threads, no conflicts with {base}.",
+    "git.pulls.nothing-left": "Nothing here needs you now.",
+    "git.pulls.reading-one": "Reading this pull request…",
+    "git.pulls.detail-failed": "This pull request couldn't be read.",
+    "git.pulls.try-again": "Try again",
+    "git.pulls.read-again": "Read again",
+    "git.pulls.checks-running": "Checks are running",
+    "git.pulls.passed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} check passed",
+        "other": "{count} checks passed"
+      }
+    },
+    "git.pulls.skipped": "Skipped",
+    "git.pulls.all-skipped": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} check, skipped",
+        "other": "{count} checks, all skipped"
+      }
+    },
+    "git.pulls.checks-unreadable": "Checks can't be read",
+    "git.pulls.checks-unreadable-help": "The connected account isn't allowed to read them",
+    "git.pulls.failed-step": "Failed step: {step}",
+    "git.pulls.reading-check": "Reading why…",
+    "git.pulls.check-failed": "The reason couldn't be read.",
+    "git.pulls.check-silent": "This check gives no reason. See its log.",
+    "git.pulls.full-log": "Full log on GitHub",
+    "git.pulls.live": "{environment} is live",
+    "git.pulls.deploying": "{environment} is not on the latest commit yet",
+    "git.pulls.deploy-live": "Live · {sha}",
+    "git.pulls.deploy-older": "Still {sha}, not the latest commit",
+    "git.pulls.deploy-failed": "Deployment failed · {sha}",
+    "git.pulls.deploy-going": "Deploying · {sha}",
+    "git.pulls.open-site": "Open",
+    "git.pulls.talk": "Discussion",
+    "git.pulls.said": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} message",
+        "other": "{count} messages"
+      }
+    },
+    "git.pulls.reading-talk": "Reading the discussion…",
+    "git.pulls.talk-failed": "The discussion couldn't be read.",
+    "git.pulls.talk-hint": "What others write is only shown to you. Nothing runs from it.",
+    "git.pulls.talk-more": "Older ones aren't listed. See them on GitHub.",
+    "git.pulls.nobody-said": "Nobody has commented yet.",
+    "git.pulls.more-replies": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more reply on GitHub.",
+        "other": "{count} more replies on GitHub."
+      }
+    },
+    "git.pulls.resolved": "Resolved",
+    "git.pulls.outdated": "The code has changed since",
+    "git.pulls.edited": "Edited",
+    "git.pulls.bot": "Bot",
+    "git.pulls.outside": "Outside the repo",
+    "git.pulls.verdict.approved": "Approved",
+    "git.pulls.verdict.changes": "Changes requested",
+    "git.pulls.verdict.dismissed": "Review dismissed",
+    "git.pulls.hidden": "It carries text the page doesn't show.",
+    "git.pulls.hidden-open": "See it",
+    "git.pulls.hidden-close": "Hide",
+    "git.pulls.changes": "Changes",
+    "git.pulls.files": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} file",
+        "other": "{count} files"
+      }
+    },
+    "git.pulls.more-files": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more file on GitHub.",
+        "other": "{count} more files on GitHub."
+      }
+    },
+    "git.pulls.only-renamed": "Only renamed, from {from}.",
+    "git.pulls.no-patch": "This file is binary or too large, so GitHub gives no diff.",
+    "git.pulls.file-failed": "This file's changes couldn't be read.",
+    "git.pulls.about": "Description and commits",
+    "git.pulls.commits": "Commits",
+    "git.pulls.no-body": "No description.",
+    "git.pulls.signed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} commit, signed",
+        "other": "{count} commits, all signed"
+      }
+    },
+    "git.pulls.unsigned": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} commit without a valid signature",
+        "other": "{count} commits without a valid signature"
+      }
+    },
+    "git.pulls.commit-signed": "Signed",
+    "git.pulls.commit-unverified": "Signature not verified",
+    "git.pulls.commit-unsigned": "Unsigned",
+    "git.pulls.more-commits": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} earlier commit on GitHub.",
+        "other": "{count} earlier commits on GitHub."
+      }
+    },
+    "git.pulls.rules": "This pull request changes project rules in {files}. Once it is on {base}, AI works by the changed rules, so read them closely.",
+    "git.pulls.connect": "Connect GitHub to see pull requests, checks and comments here.",
+    "git.pulls.connect-do": "Connect GitHub",
+    "git.pulls.reconnect": "Your GitHub sign-in expired or lacks a permission.",
+    "git.pulls.reconnect-do": "Sign in again",
+    "git.pulls.denied": "{account} can't see {repository}. Ask its admin for access, or choose another account in the GitHub connection settings.",
+    "git.pulls.denied-anyone": "The connected account can't see {repository}. Ask its admin for access.",
+    "git.pulls.elsewhere": "This repository is on {host}. Only pull requests on GitHub can be shown.",
+    "git.pulls.failed": "Pull requests couldn't be read. Your changes work as usual.",
+    "git.pulls.stale": "Can't reach GitHub. This was read at {time}.",
     "git.pr.body-hint": "What changed and how to try it",
     "git.pr.check": "Check again",
     "git.stage.clean-body": "Files you change show up here.",

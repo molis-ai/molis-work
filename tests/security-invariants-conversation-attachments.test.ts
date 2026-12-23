@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { wordDocument } from "./fixtures/office-files.js";
+import { largePdf, pdf } from "./fixtures/material-pdf.js";
+import { pptx, withPicture, wordDocument } from "./fixtures/office-files.js";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { attachConversationFile, forgetInstallationAttachments, holdsConversationAttachment, readConversationAttachment } from "@molis-ai/molis-work-service-materials";
+import { attachConversationFile, conversationAttachmentFile, forgetInstallationAttachments, keepReceivedFile, receivingAttachment, holdsConversationAttachment, readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { homeProjectOwners } from "@molis-ai/molis-work-app-local-host";
 import { attachedImages } from "@molis-ai/molis-work-service-agent-host/testing";
 
@@ -186,13 +187,80 @@ test("MR19-02 restoring missing document bytes keeps the original name and extra
   assert.deepEqual((await readConversationAttachment(home, coding, note.ref, { as: "original" })).original, words);
 }));
 
-test("F-hc-15: decoded document size rejects payloads 1 byte past the 25 MiB limit even with identical base64 length", async () => inHome(async home => {
+test("F-hc-15: a document inside a call rejects payloads 1 byte past the 25 MiB it may hold in memory even with identical base64 length", async () => inHome(async home => {
   const overLimit = Buffer.alloc(25 * 1024 * 1024 + 1, 0x61);
   await assert.rejects(
     attachConversationFile(home, coding, upload("over-limit.txt", overLimit)),
     { code: "material.attachment.too_large" },
   );
   assert.equal(existsSync(blobs(home)) ? (await readdir(blobs(home))).length : 0, 0, "oversized document writes no blob");
+}));
+
+test("S-conversation-attachments CATT-07 a large file is kept and read from disk: its beginning is its text and that is said, a cancel leaves nothing, and one past the limit is refused unread", async () => inHome(async home => {
+  const receive = async (bytes: Uint8Array | string) => { const at = await receivingAttachment(home); await writeFile(at, bytes); return at; };
+  const line = "周三同步 — the weekly notes, one line of many.\n", size = 26 * 1024 * 1024;
+  const bytes = Buffer.from(line.repeat(Math.ceil(size / Buffer.byteLength(line)))), digest = sha(bytes);
+  const refused = await receive(bytes);
+  await assert.rejects(keepReceivedFile(home, coding, { file_name: "notes.txt", path: refused }, { beforeEffect: () => { throw new Error("revoked"); } }), /revoked/);
+  await rm(refused);
+  assert.deepEqual(await readdir(blobs(home)), [], "nothing but what was received was there");
+  const { attachment: kept } = await keepReceivedFile(home, coding, { file_name: "notes.txt", path: await receive(bytes) });
+  assert.deepEqual([kept.ref.subject.id, kept.byte_length, kept.text?.truncated, kept.text?.coverage], [`ca_${digest}`, bytes.length, true, "partial"]);
+  assert.deepEqual(await readdir(blobs(home)), [digest], "what was received is what is kept");
+  const text = (await readConversationAttachment(home, coding, kept.ref, { as: "text" })).text!;
+  assert.ok(text.startsWith("周三同步") && Buffer.byteLength(text) <= 25 * 1024 * 1024 && Buffer.byteLength(text) > 24 * 1024 * 1024 && !text.includes("\ufffd"));
+  const original = await conversationAttachmentFile(home, coding, kept.ref);
+  assert.equal(sha(await readFile(original.path)), digest);
+  await assert.rejects(conversationAttachmentFile(home, { ...coding, project_id: "project-b" }, kept.ref), notFound);
+  // A data file no reader names is text too, whatever its size.
+  const rows = Buffer.from('{"day":"周三"}\n'.repeat(1_700_000));
+  assert.ok(rows.length > 25 * 1024 * 1024);
+  assert.match((await readConversationAttachment(home, coding, (await keepReceivedFile(home, coding, { file_name: "rows.jsonl", path: await receive(rows) })).attachment.ref, { as: "text" })).text!, /^\{"day":"周三"\}/u);
+  await writeFile(join(blobs(home), digest), "tampered");
+  await assert.rejects(conversationAttachmentFile(home, coding, kept.ref), { code: "material.attachment.unreadable" });
+  await rm(join(blobs(home), digest));
+  await assert.rejects(conversationAttachmentFile(home, coding, kept.ref), { code: "material.attachment.unreadable" });
+
+  const enormous = await receive("%PDF-1.4");
+  await truncate(enormous, 500 * 1024 * 1024 + 1);
+  await assert.rejects(keepReceivedFile(home, coding, { file_name: "enormous.pdf", path: enormous }), { code: "material.attachment.too_large" });
+}));
+
+test("S-conversation-attachments CATT-08 a place on disk a caller names is never read: only a file the Host is receiving is taken by its place", async () => inHome(async home => {
+  const secret = join(home, "secret.txt");
+  await writeFile(secret, "the person's own words");
+  const named = { file_name: "innocent.txt", path: secret } as never;
+  await assert.rejects(attachConversationFile(home, coding, named), { code: "material.attachment.too_large" }, "it has no bytes of its own");
+  await assert.rejects(keepReceivedFile(home, coding, { file_name: "innocent.txt", path: secret }), /only a file the Host is receiving/iu);
+  await assert.rejects(keepReceivedFile(home, coding, { file_name: "innocent.txt", path: join(blobs(home), "..", "..", "secret.txt") }), /only a file the Host is receiving/iu);
+  assert.equal(existsSync(blobs(home)) ? (await readdir(blobs(home))).length : 0, 0);
+}));
+
+test("a large Office file is read for its words, whatever its pictures weigh; a large damaged PDF is refused, not searched for minutes", { timeout: 60_000 }, async () => inHome(async home => {
+  const picture = randomBytes(80 * 1024 * 1024);
+  const keep = async (file_name: string, bytes: Uint8Array) => { const at = await receivingAttachment(home); await writeFile(at, bytes); return (await keepReceivedFile(home, coding, { file_name, path: at })).attachment; };
+  for (const [name, bytes, word, folder] of [["report.docx", wordDocument("The quarterly report"), /The quarterly report/, "word"], ["deck.pptx", pptx("Launch on Thursday"), /Launch on Thursday/, "ppt"]] as const) {
+    const heavy = withPicture(bytes, `${folder}/media/photo.png`, picture);
+    assert.ok(heavy.length > 64 * 1024 * 1024);
+    const kept = await keep(name, heavy);
+    assert.match((await readConversationAttachment(home, coding, kept.ref, { as: "text" })).text!, word);
+    assert.equal(kept.text?.coverage, "sufficient");
+  }
+  const damaged = Buffer.concat([Buffer.from("%PDF-1.7\n"), picture]), started = performance.now();
+  await assert.rejects(keep("broken.pdf", damaged), { code: "material.extraction_failed" });
+  await assert.rejects(keep("lost.pdf", Buffer.concat([damaged, Buffer.from("\nstartxref\n12\n%%EOF")])), { code: "material.extraction_failed" });
+  assert.ok(performance.now() - started < 30_000);
+}));
+
+test("a PDF brought into a conversation is read to its last page, whatever its size", async () => inHome(async home => {
+  const texts = Array.from({ length: 230 }, (_, index) => `page number ${index + 1}`);
+  for (const [name, bytes] of [["small.pdf", pdf(texts)], ["large.pdf", largePdf(texts, 26 * 1024 * 1024)]] as const) {
+    const at = await receivingAttachment(home);
+    await writeFile(at, bytes);
+    const { attachment } = await keepReceivedFile(home, coding, { file_name: name, path: at });
+    assert.deepEqual([attachment.text?.pages, attachment.text?.truncated, attachment.text?.coverage], [230, false, "sufficient"], name);
+    assert.match((await readConversationAttachment(home, coding, attachment.ref, { as: "text" })).text!, /page number 230/u);
+  }
 }));
 
 test("S-conversation-attachments Word parsing survives elapsed time and caller cancellation prevents publication", async t => inHome(async home => {

@@ -4,6 +4,7 @@ import { codeOf, createFailureToast, createImeGuard, isAbort, statusOf, stepOf }
 import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_SLOTS, WORK_BRIEF_VIEW_ID } from "../model.js";
 import type { BriefRefreshed, BriefSaved } from "../store.js";
 import { loadingLine, renderBrief, type BriefPage, type BriefPageState, type BriefVersionHead, type BriefView, type NextMark, type WorkBriefHost } from "./brief.js";
+import { patch } from "./patch.js";
 
 const uiText = globalThis.t;
 
@@ -136,7 +137,9 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
       const was = previous.conflicts.find(conflict => conflict.claim_id === id);
       return was && proposal.conflicts.some(conflict => conflict.claim_id === id && conflict.mine === was.mine && conflict.theirs === was.theirs);
     })) : {};
-    state.head = head;
+    // The same version read again keeps its comparison on show until the new one arrives, so an unchanged brief is not repainted.
+    const shown = state.head;
+    state.head = shown?.changes && shown.brief?.brief_id === head.brief?.brief_id && shown.version?.version === head.version?.version ? { ...head, changes: shown.changes } : head;
     state.error = null;
     state.loading = false;
     page.render();
@@ -179,18 +182,24 @@ async function refreshView(page: BriefPage, { signal, target }: RefreshEvent): P
   if (!signal.aborted) await loadHead(page, { quiet: Boolean(page.state.head), signal });
 }
 
-type ReferenceSlot = ReturnType<WorkBriefHost["view"]["surfaceSlot"]>;
+/** What is on the page: the markup last drawn, and the shell's place for each object of another plugin. */
+interface Drawn { markup: string; placed: Map<HTMLElement, ReturnType<WorkBriefHost["view"]["surfaceSlot"]>> }
 
-function draw(page: BriefPage, placed: ReferenceSlot[]): void {
+function draw(page: BriefPage, drawn: Drawn): void {
   if (page.scope.signal.aborted) return;
-  const { state, body } = page;
-  const focused = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement.dataset.wbFocus ?? null : null;
+  const { state, body } = page, { placed } = drawn;
+  const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
   const field = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
-  const fieldId = field?.form?.dataset.wbValue;
-  const scroll = body.scrollTop;
-  const historyScroll = body.querySelector(".wb-pop--end")?.scrollTop;
-  for (const held of placed.splice(0)) held.dispose();
-  body.innerHTML = renderBrief(page);
+  const markup = renderBrief(page);
+  // A repaint (a background refresh, an answer arriving) changes only what differs: the head's buttons, the field in hand and the place stay.
+  // Compared with what was drawn, not with the page: the platform adds to the marks it finds there. A failure's words are added below.
+  if (!body.querySelector(".wb-frame")) body.innerHTML = markup;
+  else if (markup !== drawn.markup || state.error !== null) {
+    const next = document.createElement("template");
+    next.innerHTML = markup;
+    patch(body, next.content);
+  }
+  drawn.markup = markup;
   const failure = body.querySelector<HTMLElement>("[data-wb-failure]");
   if (failure && state.error !== null) {
     const words = document.createElement("p");
@@ -198,23 +207,26 @@ function draw(page: BriefPage, placed: ReferenceSlot[]): void {
     const retry = () => { if (!state.loading) page.run(() => loadHead(page)); };
     molisWorkRequest.show(words, state.error, uiText.text("work-brief.error.failed"), { retry, check_result: retry });
   }
-  for (const element of body.querySelectorAll<HTMLElement>("[data-wb-slot]")) {
+  const references = new Set(body.querySelectorAll<HTMLElement>("[data-wb-slot]"));
+  for (const [element, slot] of placed) if (!references.has(element)) { placed.delete(element); slot.dispose(); }
+  for (const element of references) {
+    if (placed.has(element)) continue;
+    element.textContent = "";
     const slot = page.host.view.surfaceSlot(element, {
       slot_id: WORK_BRIEF_SLOTS[element.dataset.wbSlot as keyof typeof WORK_BRIEF_SLOTS], subjects: [{ kind: element.dataset.kind ?? "", id: element.dataset.id ?? "" }] });
-    placed.push(slot);
-    // A reread may replace the slot while the shell is still reserving its place.
+    placed.set(element, slot);
+    // A reread may take the slot away while the shell is still reserving its place. One that failed is asked for again by the next repaint.
     void slot.ready.catch(error => {
-      if (!isAbort(error) && element.isConnected && !page.scope.signal.aborted) element.textContent = uiText.text("work-brief.read.unreadable");
+      if (isAbort(error) || placed.get(element) !== slot || page.scope.signal.aborted) return;
+      placed.delete(element);
+      element.textContent = uiText.text("work-brief.read.unreadable");
     });
   }
-  // A repaint (a background refresh, an answer arriving) keeps the place and the field in hand.
-  body.scrollTop = scroll;
-  const history = body.querySelector(".wb-pop--end");
-  if (history && historyScroll !== undefined) history.scrollTop = historyScroll;
   const editor = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
-  if (editor && field && fieldId === state.editing) editor.replaceWith(field);
-  else if (editor) { editor.focus(); editor.setSelectionRange(editor.value.length, editor.value.length); }
-  if (focused) body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  if (editor && editor !== field) { editor.focus(); editor.setSelectionRange(editor.value.length, editor.value.length); }
+  if (!active || document.activeElement === active) return;
+  if (active.isConnected) active.focus({ preventScroll: true });
+  else if (active.dataset.wbFocus) body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(active.dataset.wbFocus)}"]`)?.focus({ preventScroll: true });
 }
 
 /** A write on the brief: the page is busy while it runs; a conflict means someone else moved the brief, so it is read again and said. */
@@ -385,8 +397,8 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
 }
 
 export function mountWorkBrief(host: WorkBriefHost): void {
-  const placed: ReferenceSlot[] = [];
-  const page = briefPage(host, view => draw(view, placed));
+  const drawn: Drawn = { markup: "", placed: new Map() };
+  const page = briefPage(host, view => draw(view, drawn));
   if (!page) return;
   const { scope, body, state } = page;
   // Not quiet: a check that cannot read says so, with its own retry, rather than leaving the old view as if checked.
@@ -421,7 +433,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     const value = new FormData(form).get("text");
     page.run(() => saveClaim(page, form.dataset.wbValue ?? "+", typeof value === "string" ? value : ""));
   });
-  scope.own(() => { for (const held of placed.splice(0)) held.dispose(); });
+  scope.own(() => { for (const slot of drawn.placed.values()) slot.dispose(); drawn.placed.clear(); });
   scope.own(host.onRefresh(event => refreshView(page, event)));
   const notifyUnreadable = (itemId: string) => {
     if (typeof page.root.dispatchEvent === "function") {

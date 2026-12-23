@@ -81,7 +81,7 @@
 | ASC-55 | 默认切换只影响后续请求，在途查询保留原账号。拒绝密钥的回复由连接 owner 投影为需处理状态。查询取消、账号移除或重授权后，旧结果不会写入最近使用 | `tests/web-search-default-source.test.ts`；[隔离 Home 复验](../../specs/archive/batch-61-audit-fixes/spec.md) |
 | BL-692 | 已交：撞 ID 起不来的插件写明被哪个插件占用、能怎么办 | `tests/integration-registry.test.ts`、`tests/security-invariants-package-install-sheet.e2e.test.ts` |
 | BL-693 | Home 沙箱实例已接入。真实来源的一轮用量、条数和超时待测 | [缺口 G-05](#g-05) |
-| BL-694 | 未交：沙箱集成包的 `document_import` 等 W5-11 把文档读取变成插件操作 | [缺口 G-03](#g-03) |
+| BL-694 | 已交：外装的集成包可以声明 `document_import` 和 `web_search`，由它自己的隔离进程回答 | `tests/integration-registry.test.ts`；[G-03](#g-03) |
 | BL-917 | Feed 新建候选与 `feed.sources.add_account@1` 用同一平台目录判断来源是否可拉取。本人按来源绑定账号，拉取使用这条绑定。外部连接每行的一句话只说声明里有的能力 | `tests/feed-runtime-plugin.test.ts`、`tests/feed-native-plugin.test.ts`、`tests/security-invariants-connection-card.e2e.test.ts`「ASC-70 BL-917」；[G-02](#g-02) |
 
 <a id="gaps-for-62"></a>
@@ -94,7 +94,7 @@
 | --- | --- | --- | --- |
 | <a id="g-01"></a>G-01 | 已收：Feed 的网页查询经宿主的 `runWebSearch` 跟着默认来源走（`apps/local-host/src/web-search-actions.ts`），来源设置里写明上次搜索用的是哪个 | — | [`124-2`](../../specs/post-anticorruption-roadmap/reference/batches/124.md#batch-124-item-2) |
 | <a id="g-02"></a>G-02 | 本批统一目录、Feed 候选与添加校验。可绑定的服务仍受平台连接槽的服务表与 Feed Manifest 约束 | `plugins/official-integrations/catalog/src/request-profiles.ts`、`plugins/native/feed/src/manifest.ts`、`horizontal/connectors/src/access.ts` | 第 62 批逐服务用真实账号闭环。新沙箱服务要支持按来源选账号时，需一并验证槽、出站与凭据约束 |
-| <a id="g-03"></a>G-03 | 沙箱集成包不能声明 `document_import`、`web_search`（BL-694） | SDK：沙箱集成第一版只收 `source`；文档读取还在宿主的提供方里 | 在 [`69-2`](../../specs/post-anticorruption-roadmap/reference/batches/69.md#batch-69-item-2)（现 [`119-5`](../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5)，决定 73） 随 `W5-11` 文档读取操作化，为沙箱集成包补齐 `document_import` 与 `web_search` 的平台操作和拒绝测试 |
+| <a id="g-03"></a>G-03 | 已收：外装的集成包声明的 `document_import`、`web_search` 由 `apps/local-host/src/installed-code-definition.ts` 接到它自己的隔离进程，声明了没实现或实现了没声明都会被拒绝（`tests/integration-registry.test.ts`） | — | [`119-5`](../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5) |
 | <a id="g-04"></a>G-04 | 已收（`124-2`）：占用方由登记的同一条规则当场算出，拒绝的话和插件页都写出它的名字 | — | — |
 | <a id="g-05"></a>G-05 | 外部集成一轮拉取的用量与超时没实测（BL-693） | Home 已从 `apps/local-host/src/installed-plugin-host.ts` 接入沙箱来源。限额仍由 `DEFAULT_SANDBOX_LIMITS` 与一次 200 条约束 | 用真实来源实测，再按结果决定是否调整 `SandboxCallControl.limits` |
 | <a id="g-06"></a>G-06 | 逐服务真实账号验收（ASC-50）：连接、断线、撤权、恢复 | 外部资格：API OAuth 要产品在各服务注册应用；只有 MCP 登录与贴密钥在新 Home 里可走 | 按上表逐行走真实账号；缺产品应用的服务只挡它自己那一行 |

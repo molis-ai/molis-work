@@ -29,6 +29,7 @@ import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/
 import { functionContextActions, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import { wordDocument } from "./fixtures/office-files.js";
 import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
 import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -198,7 +199,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   const sample = { definition, localePacks: () => words };
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [sample] } } });
   const project = await home.createProject("Sample standing");
-  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private"] };
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private", "materials:read"] };
   const views = await home.host.inspectActions(person, project.reference);
   const own = views.filter(view => view.provider.plugin_id === PLUGIN && view.availability.available);
   const view = (name: string) => own.find(item => item.capability_id === id(name))!;
@@ -222,6 +223,13 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.deepEqual(await call("attach.list", { subject: doc }), { targets: [note] });
   assert.deepEqual(await call("attach.bind", { subject: doc, target: note, read: { title: "A document" } }), bound, "a repeated attach adds none");
   assert.deepEqual(await call("attach.candidates", { subject: doc }), { items: [{ subject: note, current: true }], next_cursor: null });
+  // A plugin reads a person's file with the platform's readers (`services.materials.extract`), Office included, and says no by name beforehand.
+  const file = (file_name: string, bytes: Uint8Array) => call<{ note: { id: string; title: string }; partial: boolean }>("notes.from-file", { file_name, data_base64: Buffer.from(bytes).toString("base64") });
+  const fromFile = await file("Quote.docx", wordDocument("120 chairs by Friday"));
+  assert.deepEqual([fromFile.note.title, fromFile.partial], ["Quote.docx", false]);
+  assert.match((await call<{ content: string }>("notes.read", { subject_id: fromFile.note.id })).content, /120 chairs by Friday/u);
+  await assert.rejects(file("Rehearsal.mp4", Buffer.from("not a movie")), { code: "notes.file_unsupported", text_key: "notes.error.file-unsupported", text_args: { name: "Rehearsal.mp4" } });
+  await assert.rejects(file("Archive.zip", Buffer.from("PK")), { code: "notes.file_unsupported" }, "a ZIP is for readDocuments, not extract");
   const settings = await call<{ values: { key: string; value: unknown; source: string }[] }>("settings.read", { keys: ["greeting"] });
   assert.deepEqual(settings.values.map(({ key, value, source }) => ({ key, value, source })), [{ key: "greeting", value: "Hello", source: "provider_default" }]);
   // The write behind a trusted decision is refused when the person's own call carries no decision.

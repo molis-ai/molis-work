@@ -38,6 +38,8 @@ interface TrackedJob {
 }
 
 const MAX_SETTLED_JOBS = 64;
+/** R8 product preset: the page shows the start of a document, as much as a PDF keeps for its preview. */
+const DOCUMENT_PREVIEW = 20_000;
 
 function cancelEntry(entry: TrackedJob) {
   const failure = shelfErrors.cancelled("Shelf job cancelled", { key: "workbench.shelf.error.job-cancelled" });
@@ -313,6 +315,11 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       const child = request.query.get("child")?.trim();
       const file = await call(shelfActions.file, { item_id, ...(child ? { child } : {}) });
       return { status: 200, bytes: Buffer.from(file.bytes_base64, "base64"), filename: file.name, mime: file.mime };
+    },
+    // What a Word or Excel file says, for the page to show: read when it is opened and never kept on the item, whose readers may not read documents.
+    "shelf.text": async ({ params }) => {
+      const { content, truncated } = await call(shelfActions.readDocument, { subject_id: requireItemId(params.item_id), page_size: DOCUMENT_PREVIEW });
+      return { status: 200, body: { text: content, truncated } };
     },
   };
 }

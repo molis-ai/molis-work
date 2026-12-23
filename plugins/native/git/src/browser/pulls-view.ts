@@ -208,7 +208,7 @@ function excerpt(thread: PullThread): string {
 export function threadHtml(state: PullsState, thread: PullThread, inFile = false): string {
   const [first, ...replies] = thread.comments;
   if (!first) return "";
-  const fix = state.detail && !thread.resolved ? fixPart(state, state.detail, "thread", thread.id) : { act: "", below: "" };
+  const fix = state.detail && !thread.resolved ? fixPart(state, state.detail, "thread", thread.id, inFile) : { act: "", below: "" };
   const place = inFile ? "" : `<button type="button" class="pr-at" data-pull-do="line" data-value="${esc(thread.id)}" title="${esc(thread.path)}" translate="no">${esc(baseName(thread.path))}${thread.line ? ":" + thread.line : ""}</button>${thread.outdated ? `<small>${uiText("git.pulls.outdated")}</small>` : ""}`;
   return `<article class="pr-talk"${thread.resolved ? " data-done" : ""}>${heading(first, place)}${inFile ? "" : excerpt(thread)}${words(state, first)}${replies.map(reply => `<div class="pr-re">${face(reply)}<div><strong>${nameOf(reply)}</strong>${words(state, reply)}</div></div>`).join("")}${
     thread.comments_total > thread.comments.length ? `<p class="pr-hint">${uiText("git.pulls.more-replies", { count: thread.comments_total - thread.comments.length })}</p>` : ""}${thread.resolved ? `<p class="pr-hint">${uiText("git.pulls.resolved")}</p>` : ""}${threadActs(state, thread, inFile, fix.act)}${fix.below}</article>`;

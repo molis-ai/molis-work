@@ -14,6 +14,8 @@ import { folder, headCommit, optionalGit, statusWithoutHelpers, type GitPlatform
 type Asked = Pick<PullFix, "kind" | "target">;
 interface Row extends Asked { readonly id: string; readonly request_id: string; readonly head_sha: string; readonly executor: string; /** Files that held changes when it began. */ readonly before: readonly string[] }
 
+interface Folder { readonly local: PullFixes["local"]; readonly changed: readonly string[]; readonly pushed: boolean }
+
 /** How long who does it, and in which folder, is taken as read. */
 const TAKER_MS = 30_000;
 const REFUSED: Readonly<Record<FixBlock, string>> = { rules: "git.fix.block.rules", fork: "git.fix.block.fork", taker: "git.fix.block.taker", folder: "git.fix.block.folder", branch: "git.fix.block.branch", merging: "git.fix.block.merging", behind: "git.fix.block.behind" };
@@ -57,19 +59,22 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
     known = taker?.problem === null ? { taker, at: Date.now() } : null;
     return taker;
   };
-  /** Where the folder stands, and the files in it that hold changes. */
-  const localOf = async (workspaceId: string): Promise<{ readonly local: PullFixes["local"]; readonly changed: readonly string[] }> => {
+  /** Where the folder stands, the files in it that hold changes, and whether everything committed here is on the remote. */
+  const localOf = async (workspaceId: string, remote: string | null): Promise<Folder> => {
     const client = vcs(), where = folder(workspaceId);
     const status = parsePorcelainStatus({ stdout: await statusWithoutHelpers(client, workspaceId, ["--porcelain=v1", "-z", "--branch", "--untracked-files=all"]) });
     const [head, merging, upstream] = await Promise.all([headCommit(client, workspaceId), optionalGit(client, where, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"], 1),
       status.upstream ? optionalGit(client, where, ["rev-parse", "-q", "--verify", "--end-of-options", `refs/remotes/${status.upstream.name}`], 1) : null]);
-    return { local: { head, upstream: upstream?.trim() ?? null, behind: status.upstream?.behind ?? 0, merging: merging !== null },
+    return { local: { head, upstream: upstream?.trim() ?? null, behind: status.upstream?.behind ?? 0, merging: merging !== null, remote }, pushed: status.upstream?.ahead === 0,
       changed: [...new Set([...status.staged, ...status.unstaged, ...status.untracked, ...status.conflicted].map(change => change.path.join("/")))] };
   };
-  const seen = async (row: Row): Promise<PullFix> => {
+  /** Whether a commit since the one it began at holds what it wrote. */
+  const committed = async (workspaceId: string, { head_sha }: Row, files: readonly string[]): Promise<boolean> => (await optionalGit(vcs(), folder(workspaceId), ["diff", "--raw", "-z", "--end-of-options", head_sha, "HEAD", "--", ...files], 128)) !== "";
+  const seen = async (row: Row, workspaceId: string, { local, changed, pushed }: Folder): Promise<PullFix> => {
     const { id, kind, target, head_sha, executor, before } = row, { state, doing, files, session } = await directory().invoke<ExecutorHandedWork>(executorHandedActions.read, { request_id: row.request_id });
-    const wrote = files.map(file => file.path);
-    return { id, kind, target, head_sha, executor, state, doing, files: wrote, mixed: wrote.filter(path => before.includes(path)), session };
+    const wrote = files.map(file => file.path), left = wrote.filter(path => changed.includes(path));
+    return { id, kind, target, head_sha, executor, state, doing, files: wrote, mixed: wrote.filter(path => before.includes(path)), session, left,
+      commit: wrote.length && !left.length && local.head && await committed(workspaceId, row, wrote) ? { id: local.head, pushed } : null };
   };
 
   /** What it is about, as GitHub has it now: something settled meanwhile is not worked on. */
@@ -96,28 +101,28 @@ export function gitPullFixes(platform: GitPlatform, pulls: ReturnType<typeof git
 
   return {
     async list(workspaceId: string, number: number): Promise<PullFixes> {
-      const where = await pulls.remote(workspaceId), rows = where ? stores().read(store => store.all(`${where.owner}/${where.repository}`.toLowerCase(), number)) : [];
-      const [taker, { local }, fixes] = await Promise.all([knownTaker(), localOf(workspaceId), Promise.all(rows.map(seen))]);
-      return { taker: taker && { title: taker.title, problem: taker.problem, here: taker.workspace_id === workspaceId }, local, fixes };
+      const found = await pulls.remote(workspaceId), rows = found ? stores().read(store => store.all(`${found.where.owner}/${found.where.repository}`.toLowerCase(), number)) : [];
+      const [taker, now] = await Promise.all([knownTaker(), localOf(workspaceId, found?.remote ?? null)]);
+      return { taker: taker && { title: taker.title, problem: taker.problem, here: taker.workspace_id === workspaceId }, local: now.local, fixes: await Promise.all(rows.map(row => seen(row, workspaceId, now))) };
     },
     /** Has it done, in the person's name: `asked` is their press, and the words given are Git's for it. */
     async start(workspaceId: string, number: number, asked: Asked, beforeWrite: () => Promise<void>): Promise<PullFix> {
-      const where = await pulls.repository(workspaceId), repository = `${where.owner}/${where.repository}`.toLowerCase();
+      const { where, remote } = await pulls.repository(workspaceId), repository = `${where.owner}/${where.repository}`.toLowerCase();
       const [taker, pull] = await Promise.all([takerOf(), pulls.read(workspaceId, number)]);
       if (!taker) throw gitRefusal("No plugin here works on the project's files", { key: "git.fix.error.nobody" });
-      const { local, changed } = await localOf(workspaceId), block = fixBlock(pull, { taker: { title: taker.title, problem: taker.problem, here: taker.workspace_id === workspaceId }, local });
+      const now = await localOf(workspaceId, remote), { local, changed } = now, block = fixBlock(pull, { taker: { title: taker.title, problem: taker.problem, here: taker.workspace_id === workspaceId }, local });
       if (block || !pull.mine || pull.state !== "open") throw gitRefusal("The pull request cannot be worked on from this folder now", { key: block ? REFUSED[block] : "git.fix.error.gone", args: { executor: taker.title, problem: taker.problem ?? "", branch: pull.head } }, gitErrors.changed);
-      const id = createHash("sha256").update(JSON.stringify([repository, number, asked.kind, asked.target])).digest("hex").slice(0, 40), last = stores().read(store => store.find(id)), going = last && await seen(last);
+      const id = createHash("sha256").update(JSON.stringify([repository, number, asked.kind, asked.target])).digest("hex").slice(0, 40), last = stores().read(store => store.find(id)), going = last && await seen(last, workspaceId, now);
       if (going && (going.state === "running" || going.state === "waiting")) return going;
       const { task, title, text } = await materialOf(workspaceId, pull, asked);
       // What an earlier fix here wrote is not the person's own change, and one fix can go on from another.
-      const ours = new Set((await Promise.all(stores().read(store => store.all(repository, number)).map(seen))).flatMap(fix => fix.files.filter(path => !fix.mixed.includes(path))));
+      const ours = new Set((await Promise.all(stores().read(store => store.all(repository, number)).map(row => seen(row, workspaceId, now)))).flatMap(fix => fix.files.filter(path => !fix.mixed.includes(path))));
       const row: Row = { ...asked, id, request_id: randomUUID(), head_sha: pull.head_sha, executor: taker.title, before: changed.filter(path => !ours.has(path)) };
       await beforeWrite();
       // Kept before it is handed over, so one that began is never lost sight of; one that was refused reads as gone.
       await stores().write(store => store.save(row, repository, number));
       await directory().invoke(executorHandedActions.run, { request_id: row.request_id, plugin_id: taker.plugin_id, workspace_id: workspaceId, title, text: task, material: { title, text } });
-      return seen(row);
+      return seen(row, workspaceId, now);
     },
     async stop(id: string): Promise<{ stopped: true }> {
       const row = stores().read(store => store.find(id));

@@ -17,9 +17,9 @@ interface Held extends PullsState { workspace: string; readAt: number; ticket: n
   /** The thread the person asked to see at its line, until its file is there to show it. */
   seek: { readonly path: string; readonly anchor: string } | null; connection: AbortController | null;
   /** The element the platform draws its card over, carried from one drawing to the next, and what takes the card away. */
-  readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } }
+  readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null }; shipping: FixingPage["state"]["shipping"] }
 const held = new WeakMap<GitPage, Held>();
-const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, fixTimer: undefined, fixes: null, starting: null, fixTrouble: null, switchable: false, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
+const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, fixTimer: undefined, fixes: null, starting: null, fixTrouble: null, messages: new Map(), waits: null, shipping: null, switchable: false, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
   detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, review: NO_REVIEW, posted: null, clock: 0, behind: false, method: null, cardElement: { now: null }, asking: { now: null } });
 /** The state of the folder on show. Another folder starts anew. */
 function stateOf(page: GitPage): Held {
@@ -27,6 +27,7 @@ function stateOf(page: GitPage): Held {
   if (now?.workspace === page.workspace) return now;
   now?.connection?.abort();
   if (now) putAway(now);
+  page.inPlace = null;
   if (now) { clearTimeout(now.timer); clearTimeout(now.fixTimer); }
   const next = fresh(page.workspace);
   held.set(page, next);
@@ -71,10 +72,13 @@ function draw(page: GitPage, at?: string, atOnce = false): void {
   const hold = at ?? focused, before = hold === undefined ? undefined : anchored(page, hold)?.getBoundingClientRect().top;
   // The connection card is the platform's, over a place in this section: drawing it again would take the place away from under it.
   if (state.connecting) return;
+  state.waits = waitsOf(page, state);
   section.innerHTML = sectionHtml(state);
   section.hidden = !section.innerHTML;
   hang(section, state);
   carryCard(state, section);
+  // The card gone with its place, the review waits as any other does.
+  if (!state.card) page.inPlace = null;
   sayTrouble(section, state);
   section.querySelectorAll<HTMLTextAreaElement>("textarea[data-fit]").forEach(field => window.molisFit?.(field));
   page.home.toggleAttribute("data-pull-open", state.open !== null || state.connecting);
@@ -84,6 +88,13 @@ function draw(page: GitPage, at?: string, atOnce = false): void {
   if (before === undefined) return;
   const now = anchored(page, hold!)?.getBoundingClientRect().top;
   if (now !== undefined) page.home.scrollTop += now - before;
+}
+
+const waitsOf = (page: GitPage, state: Held): string | null => !page.waiting ? null : page.waiting.reviewId === state.shipping?.review ? state.shipping.fix : "other";
+/** What waits for approval changed: an open pull request may offer to commit a fix, and only one review waits at a time. */
+export function paintWaiting(page: GitPage): void {
+  const state = held.get(page);
+  if (state && current(page, state) && state.open !== null && state.fixes?.fixes.length && state.waits !== waitsOf(page, state)) draw(page);
 }
 
 /** Goes to what stands under a line once its file is read; to the file itself when the change on show no longer has that line. */
@@ -292,7 +303,7 @@ export async function showPull(page: GitPage, number: number): Promise<void> {
 const writes = (page: GitPage, state: Held): WritingPage => ({ page, state, current: () => current(page, state), draw: atOnce => draw(page, undefined, atOnce), reveal: name => reveal(page, name),
   again: () => readPulls(page, true) });
 
-const fixes = (page: GitPage, state: Held): FixingPage => ({ page, state, current: () => current(page, state), draw: () => draw(page), reveal: name => reveal(page, name) });
+const fixes = (page: GitPage, state: Held): FixingPage => ({ page, state, current: () => current(page, state), draw: atOnce => draw(page, undefined, atOnce), reveal: name => reveal(page, name), again: () => readPulls(page, true) });
 
 // --- What the person does ---
 
@@ -300,7 +311,7 @@ const toggle = (set: Set<string>, value: string) => { if (!set.delete(value)) se
 
 function act(page: GitPage, name: string, value: string, inFile: boolean): void {
   const state = stateOf(page);
-  if (writing(writes(page, state), name, value, inFile) || fixing(fixes(page, state), name, value)) return;
+  if (writing(writes(page, state), name, value, inFile) || fixing(fixes(page, state), name, value, inFile)) return;
   switch (name) {
     case "open": {
       const number = Number(value), again = state.open === number;
@@ -358,7 +369,7 @@ export function installPulls(page: GitPage): void {
     event.preventDefault();
     void globalThis.molisWorkOpenExternalUrl(link.href);
   });
-  lifetime.listen(section, "input", event => { const state = held.get(page), field = event.target; if (state && current(page, state) && field instanceof HTMLTextAreaElement) written(writes(page, state), field); });
+  lifetime.listen(section, "input", event => { const state = held.get(page), field = event.target; if (state && current(page, state) && field instanceof HTMLTextAreaElement) { if (field.dataset.fixMessage) state.messages.set(field.dataset.fixMessage, field.value); else written(writes(page, state), field); } });
   lifetime.listen(section, "change", event => { const state = held.get(page), select = (event.target as Element).closest<HTMLSelectElement>("[data-pull-method]"); if (state && select) { state.method = select.value; draw(page); } });
   // The timer that reads running checks again does not run while the page is hidden; what may have finished meanwhile is read on return.
   // Read once the page has taken up the signal of this visit (`viewSignal`): the last one's has ended, and with it anything asked under it.
@@ -367,6 +378,8 @@ export function installPulls(page: GitPage): void {
     queueMicrotask(() => {
       if (!state || !current(page, state) || state.open === null || !lifetime.visible) return;
       if (state.detail?.checks?.running) void readDetail(page, state, state.open); else void readFixes(fixes(page, state));
+      // The card went with the last visit; what it asks still waits.
+      if (state.card?.stage === "shown") void page.inPlace?.show();
     });
     return () => { if (state) { clearTimeout(state.timer); clearTimeout(state.fixTimer); } };
   });

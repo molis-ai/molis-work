@@ -1,6 +1,6 @@
 # Git 插件的 PR、检查、评论和提交签名（第 115-9 步）
 
-状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看、② 签名、③ 写 已经合入；④ 修 分两次做，先做「去修复」，再做「提交并推送一张卡」；⑤ 还没开工。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
+状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看、② 签名、③ 写 已经合入；④ 修 已做「去修复」和「提交并推送一张卡」，Coding 对话里那一条另做；⑤ 还没开工。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
 
 ## 1. 做完是什么样
 
@@ -40,7 +40,7 @@ PR 建好以后不用再去 GitHub 网页，也不用在 Git 里换页：PR 在�
 
 **去修复（④ 已做）。** 本人点一下，Git 把一条检查、讨论或评论连同提交编号交给能改项目文件的插件：按平台的接活协议找，不点名 Coding；用平台的 `executors.handed.*`，和工作流把事情交给角色是同一套规矩（只认本人发起，见 `S-executor-handed`）。材料先清洗、再按外来内容围起来，和要它做的话分开放。接活的插件照它自己的设置和审批去做，等于本人在它那里开了一段新对话。Git 只读得到做到哪一步、改了哪些文件、对话在哪，画在那一条下面，不搬对话内容。没有能接活的插件时，不显示「去修复」，其余照常。接活协议现在只会在项目默认文件夹里做，也不能指定规则从哪个分支读，所以先带两条限制：PR 的分支不是默认文件夹的当前分支时先切过去；PR 改了 `AGENTS.md`、`CLAUDE.md`、`.mcp.json`、`.molis/` 时不给修。115-2A-3 补上以后再放开，独立工作树也在那时接。
 
-**只提交这次的修复。** 提交用临时暂存区，只放 AI 这次的改动，不碰本人已经暂存的内容。要改的文件里本来就有没提交的修改时，先说明，再到独立工作树里修，不和本人的修改混在一起。
+**只提交这次的修复（④ 已做）。** 提交用临时暂存区，只放 AI 这次的改动，不碰本人已经暂存的内容；一张卡里列出每个文件，批准一次就提交并推送。平台只在临时暂存区恰好等于「上次提交加上卡上这几个文件」时才放行。要改的文件里本来就有没提交的修改时说明白，不给「提交并推送」，由本人自己暂存、提交；到独立工作树里修，要等接活协议能指定工作树（115-2A-3）。
 
 **只认目标分支的规则。** 处理 PR 时，`AGENTS.md`、`.molis/`、`.mcp.json` 从目标分支读，PR 里的版本只当内容。由宿主判断，插件和模型说了不算。以后 115-3 的 Hooks 用同一个读取口。
 
@@ -82,7 +82,7 @@ PR 建好以后不用再去 GitHub 网页，也不用在 Git 里换页：PR 在�
 - 安全用例：原有断言不放宽，下面几处是已知会碰到的，动手前先把「原来拒绝、以后放行」的逐条列给用户看：
   - `S-47`：`tests/plugin-page-reviews.e2e.test.ts` 要求 Git 的批准必须经过平台自己的确认框。③ 已改（用户 2026-12-23 同意）：卡一直完整露出、没被盖住、停稳半秒以上，并且是本人真的点了，这一下就是批准；有一样不满足，或者同时要「以后都允许」，或者一轮里几条一起提交，或者卡在侧栏里（侧栏是另一个文档，看不见外面有什么盖着它），仍在平台自己的确认框里再问一次。页面能动的手脚（临按前才露出、裁掉、挪动、拿平台别的块盖住、用自己的长提示条盖住）各有一条用例和对照，在 `tests/security-invariants-review-press.e2e.test.ts`。
   - `S-53`（② 已做）：提交、合并、拉取的审批可以写明用 ssh-agent 里的哪把密钥签、不签、用哪个姓名和邮箱。这几样只能在发起审批时说，由平台写到卡上、照卡执行，执行命令时改不了。密钥只认公钥，发起和执行前各向 ssh-agent 核对一次，不在就不执行。插件还能读到 3 项签名设置、Git 会记下的姓名和邮箱，以及 ssh-agent 里各把密钥的公钥。去掉 `gh` 的说明 ③ 已改。
-  - `S-git-plugin-command-scope`：去掉 `gh` 是收紧（③ 已做）；「用临时暂存区提交」是放行一种现在会拒绝的用法。
+  - `S-git-plugin-command-scope`：去掉 `gh` 是收紧（③ 已做）；「用临时暂存区提交」是放行一种原来会拒绝的用法（④ 已做，用户 2026-12-23 同意）：只在 `file-changes` 审批执行时，且临时暂存区恰好是上次提交加上卡上的文件；多一个文件、少一个文件、内容或权限不一样、正在合并或拣选，都照旧拒绝。
   - `S-irreversible-callers`、`S-plugin-send-card`（③ 已做）：Git 是第二个走发送卡的插件。卡上批准过的那一次发送，可以用本人给 Git 选好的那个账号；没有这份批准时照旧拒绝。
   - 清洗、目标分支规则、留话只认本人各加一条。
 

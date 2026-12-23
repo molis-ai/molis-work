@@ -95,6 +95,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 :is(.pr-acts, .pr-deploy) > .mw-btn:not(.mw-btn--primary) { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
 :is(.pr-acts, .pr-deploy) > .mw-btn:not(.mw-btn--primary):hover { background: var(--nav-hover); color: var(--ink); }
 .pr-acts > .mw-btn--primary:first-child { margin-left: 12px; }
+.pr-work > .pr-acts:has(> .mw-btn--primary) { margin-top: 8px; }
 /* Someone else's Markdown, at the size of the page it is quoted in. */
 .pr-rich { font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .pr-rich > :first-child { margin-top: 0; }
@@ -170,6 +171,8 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .pr-work > p > span { min-width: 0; overflow-wrap: anywhere; }
 .pr-work > .pr-quiet { margin: 4px 0 0; }
 .pr-work > .pr-acts { margin-top: 4px; }
+.pr-work > textarea { display: block; width: 100%; min-height: 0; margin-top: 8px; font-size: 13px; line-height: 20px; }
+.pr-work > .pr-card { margin-top: 8px; }
 .pr-hid { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0; font-size: 12px; line-height: 18px; color: var(--muted); }
 .pr-hid > svg { width: 14px; height: 14px; }
 .pr-hid > button { padding: 0 2px; border: 0; background: none; color: var(--ink-soft); font: inherit; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; cursor: pointer; }

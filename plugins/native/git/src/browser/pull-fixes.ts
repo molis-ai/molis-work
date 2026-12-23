@@ -2,7 +2,8 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PullFix, PullFixes } from "../pull-fix-schemas.js";
 import type { PullDetail } from "../pull-schemas.js";
 import { inFolder, request, type GitPage } from "./page.js";
-import { fixPlace, goes, type FixState } from "./pull-fix-view.js";
+import { fixPlace, goes, messageOf, shipPlace, type FixState } from "./pull-fix-view.js";
+import type { WritesState } from "./pull-writes-view.js";
 
 const uiText = globalThis.t;
 /** While something is being fixed, how often the page asks how it goes. */
@@ -11,10 +12,13 @@ const GOING_MS = 3_000;
 /** What the fixing needs of the page that reads. */
 export interface FixingPage {
   readonly page: GitPage;
-  readonly state: FixState & { readonly workspace: string; readonly open: number | null; readonly detail: PullDetail | null; fixTimer: ReturnType<typeof setTimeout> | undefined };
+  readonly state: FixState & { readonly workspace: string; readonly open: number | null; readonly detail: PullDetail | null; fixTimer: ReturnType<typeof setTimeout> | undefined; card: WritesState["card"];
+    readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null }; /** The review that commits a fix, while it may wait. */ shipping: { readonly fix: string; readonly review: string } | null };
   current(): boolean;
-  draw(): void;
+  draw(atOnce?: boolean): void;
   reveal(name: string): void;
+  /** Reads the pull requests again. */
+  again(): Promise<void>;
 }
 
 /** Reads how the fixes go, and again while one does. The files are read again when one ends: what it changed is in the list below. */
@@ -58,11 +62,62 @@ async function stop(on: FixingPage, fix: PullFix): Promise<void> {
   if (on.current()) await readFixes(on);
 }
 
+/** Has the platform show the review here, over the place under the fix, and says there what became of it. */
+function inPlace(on: FixingPage, fix: PullFix, inFile: boolean): NonNullable<GitPage["inPlace"]> {
+  const { page, state } = on, { open } = state, place = shipPlace(fix), mine = () => on.current() && state.open === open;
+  const away = () => { state.asking.now?.abort(); state.asking.now = null; state.card = null; state.cardElement.now = null; };
+  return {
+    async show() {
+      if (!mine()) return;
+      if (page.asked) state.shipping = { fix: fix.id, review: page.asked.reviewId };
+      const showing = new AbortController(), signal = AbortSignal.any([showing.signal, ...(page.viewSignal ? [page.viewSignal] : [])]);
+      state.asking.now?.abort(); state.asking.now = showing;
+      state.card = { place, stage: "shown", inFile };
+      on.draw(true);
+      const element = state.cardElement.now;
+      if (!element) return;
+      // The platform gives the place its height once the card is drawn.
+      const whole = new ResizeObserver(() => on.reveal("card"));
+      whole.observe(element);
+      signal.addEventListener("abort", () => whole.disconnect(), { once: true });
+      try { await page.host.showReviews(element, state.workspace, signal); }
+      catch (error) { if (mine() && !isAbort(error)) { away(); state.fixTrouble = { place: fixPlace(fix), error }; on.draw(); } }
+    },
+    refused(error) { if (!mine()) return; away(); state.fixTrouble = { place: fixPlace(fix), error }; on.draw(); on.reveal(`fix:${fixPlace(fix)}`); },
+    async settled(words, done) {
+      state.shipping = null;
+      if (!mine()) return;
+      away();
+      // Until what was pushed is read back, the place says that it went out.
+      const sent = done ? { place, stage: "sent" as const, inFile } : null;
+      state.card = sent;
+      if (!done && words) state.fixTrouble = { place: fixPlace(fix), said: words };
+      on.draw(true);
+      await on.again();
+      await readFixes(on);
+      if (sent && state.card === sent) { state.card = null; if (on.current()) on.draw(); }
+    },
+  };
+}
+/** Asks to commit what the fix changed, with the message as it is written here, and to push it. */
+async function ship(on: FixingPage, fix: PullFix, inFile: boolean): Promise<void> {
+  const { page, state } = on, message = messageOf(state, fix), remote = state.fixes?.local.remote, { open } = state;
+  if (state.card || state.waits !== null || page.busy || !remote || !message.trim()) return;
+  const asked = page.inPlace = inPlace(on, fix, inFile);
+  state.card = { place: shipPlace(fix), stage: "asked", inFile }; state.fixTrouble = null;
+  on.draw(true);
+  await page.hooks.prepare({ action: "commit-push", paths: fix.left, message, remote }, uiText.text("git.fix.ship-title", { number: open! }));
+  // It could not be asked now, or the person went elsewhere meanwhile: nothing is left standing here.
+  if (page.inPlace === asked && state.card?.stage === "asked") { page.inPlace = null; state.card = null; if (on.current()) on.draw(); }
+}
+
 /** Answers whether the press was one of these. */
-export function fixing(on: FixingPage, name: string, value: string): boolean {
+export function fixing(on: FixingPage, name: string, value: string, inFile: boolean): boolean {
   const { page, state } = on, fix = state.fixes?.fixes.find(one => one.id === value);
   switch (name) {
     case "fix": void start(on, value); return true;
+    case "fix-ship": if (fix) void ship(on, fix, inFile); return true;
+    case "fix-card": if (fix && !state.card) void (page.inPlace = inPlace(on, fix, inFile)).show(); return true;
     case "fix-stop": if (fix) void stop(on, fix); return true;
     // Beside this page, not in its place.
     case "fix-open": { const surface = fix?.session && page.host.surfaceFor(fix.session.kind); if (surface) page.host.openBeside(surface, fix!.session!.id); return true; }
@@ -74,5 +129,6 @@ export function fixing(on: FixingPage, name: string, value: string): boolean {
 /** Why the last press came to nothing, in the words of whoever refused it. */
 export function sayTrouble(section: HTMLElement, { fixTrouble }: FixState): void {
   const place = fixTrouble && section.querySelector<HTMLElement>("[data-fix-trouble]");
-  if (place) molisWorkRequest.show(place, fixTrouble.error, uiText.text("git.fix.not-started"));
+  if (place && fixTrouble.said) place.textContent = fixTrouble.said;
+  else if (place) molisWorkRequest.show(place, fixTrouble.error, uiText.text("git.error.command-failed"));
 }

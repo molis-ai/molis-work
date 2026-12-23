@@ -10,7 +10,7 @@ type Identity = NonNullable<SigningView["identity"]>;
 /** What the box shows: the project's choice, whether GitHub lists the chosen key (`undefined` while it is asked), and what is typed but not saved. */
 export interface Shown { readonly view: SigningView; known: boolean | null | undefined; typed?: Identity }
 const shown = new WeakMap<GitPage, Shown>();
-const COMMITS = new Set(["commit", "merge", "pull"]), COMMIT_TOOLS = new Set(["git-commit", "git-merge", "git-pull"]);
+const COMMITS = new Set(["commit", "commit-push", "merge", "pull"]), COMMIT_TOOLS = new Set(["git-commit", "git-commit-push", "git-merge", "git-pull"]);
 /** Whether what waits makes a commit, and can be asked again with another signature. */
 const canResign = (page: GitPage): boolean => page.waiting?.outcome === "pending" && page.asked?.reviewId === page.waiting.reviewId && COMMITS.has(page.asked.operation.action);
 

@@ -244,8 +244,14 @@ export async function ask(...[page, operation, title, source, revision = page.su
     paintSource(page);
     end();
   }
-  if (shown) await openReview(page, source, back);
+  if (shown) await (page.inPlace ? page.inPlace.show() : openReview(page, source, back));
   if (shown || !refused) return null;
+  if (page.inPlace) {
+    page.inPlace.refused(refused.error);
+    page.inPlace = null;
+    if (stillShowing()) await loadSource(page, page.generation);
+    return refused;
+  }
   if (!stillShowing()) { if (page.workspace === workspace && page.lifetime.alive && !isAbort(refused.error)) refusedElsewhere(page, title, refused.error); return refused; }
   await loadSource(page, page.generation);
   if (!stillShowing()) return refused;
@@ -291,6 +297,13 @@ export async function afterDecision(page: GitPage, workspaceId: string): Promise
 function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here: boolean): void {
   const { action, title, back } = prepared, words = recordWords(record), staging = action === "stage" || action === "unstage";
   if (record.outcome === "unknown") { tell(page, uiText.text("git.decision.uncertain", { op: title })); return; }
+  const { inPlace } = page;
+  if (inPlace) {
+    page.inPlace = null;
+    tell(page, record.outcome === "succeeded" ? words : uiText.text(record.outcome === "failed" ? "git.op.failed" : "git.op.rejected", { op: title }), true);
+    void inPlace.settled(record.outcome === "failed" ? words : "", record.outcome === "succeeded");
+    return;
+  }
   if (record.outcome !== "succeeded") {
     void (here ? openPlace(page, back) : Promise.resolve()).then(() => {
       if (record.outcome === "failed") fail(page, uiText.text("git.op.failed", { op: title }), target => { target.textContent = words; });

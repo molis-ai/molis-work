@@ -1,42 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import test from "node:test";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
-import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { CODER, coder } from "./fixtures/coder-plugin.js";
-import { fakeGithub, NEXT } from "./fixtures/github-pulls.js";
-import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { pullShop as shop } from "./fixtures/git-pull-shop.js";
+import { NEXT } from "./fixtures/github-pulls.js";
 
 // 115-9 ④: "fix it" on one's own pull request. Git says what is to be fixed and gives it to read; the plugin that changes files does it, as a
 // conversation of its own; Git is told how it goes. GitHub and that plugin are stand-ins; everything between them is the product's.
-async function shop(t: TestContext) {
-  const { world: coding, definition } = coder(), s = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } }), git = builtinPluginUuid("git");
-  await homeIntegrationRegistry(s.home);
-  const project = await s.createProject("Shop", [git, CODER]), root = join(s.home, "shop"), { world, respond } = fakeGithub();
-  await mkdir(root);
-  const run = (...args: string[]) => execFileSync("git", ["-c", "user.name=F", "-c", "user.email=f@example.test", "-c", "commit.gpgsign=false", ...args], { cwd: root, encoding: "utf8" }).trim();
-  run("init", "-q", "-b", "main");
-  await writeFile(join(root, "order.ts"), "one\n");
-  run("add", "."); run("commit", "-q", "-m", "init"); run("switch", "-q", "-c", "feature/pickup"); run("remote", "add", "origin", "git@github.com:corner-coffee/shop-site.git");
-  oauthNetwork(t, respond);
-  const { workspace_id: folder } = await setProjectDefaultFolder(s.web, project.project_id, root);
-  const caller = { ...await s.host.localPersonContext(project.reference), locale: "zh" }, actions = bindActionClient(s.host.actionClient(project.reference), () => caller);
-  const install = (await actions.discoverOne(gitActions.pullsAsk))!.provider.plugin_install_id!;
-  withConnectorConnections(s.home, store => { const { connection_id } = store.createToken({ serviceId: "github", displayName: "linwan", token: "fixture-token-not-real" }); store.bind({ scopeId: pluginBindingScope({ install_id: install }), pluginId: git, slotId: "github", serviceId: "github", connectionId: connection_id }); });
-  const mine = world.pulls[0]!;
-  mine.headRefOid = run("rev-parse", "HEAD");
-  coding.workspace_id = folder;
-  const list = () => actions.invoke(gitActions.pullsFixes, { number: 18 }), fix = async (kind: "check" | "thread" | "comment", target: string) => (await actions.invoke(gitActions.pullsFix, { number: 18, kind, target })).fix;
-  return { s, coding, world, mine, root, run, folder, actions, list, fix };
-}
 const refused = (text_key: string) => (error: unknown) => (error as { text_key?: string }).text_key === text_key;
 
 test("a failed check and a thread are handed over with what they say, cleaned, and only how it goes comes back", { timeout: 180_000 }, async t => {
@@ -55,7 +26,7 @@ test("a failed check and a thread are handed over with what they say, cleaned, a
   s.coding.runs = s.coding.runs.map(run => ({ ...run, phase: "completed", turns: [{ kind: "assistant", text: "SECRET" }], turn_changes: [{ turn: 0, sequence: 0, at: null, files: [{ path: "fixed.ts", digest: "1", byte_length: 1, checkpoint_id: "c" }] }] }));
   await writeFile(join(s.root, "fixed.ts"), "fixed\n");
   const [done] = (await s.list()).fixes;
-  assert.deepEqual([done!.state, done!.files, done!.mixed], ["succeeded", ["fixed.ts"], []]);
+  assert.deepEqual([done!.state, done!.files, done!.mixed, done!.left, done!.commit], ["succeeded", ["fixed.ts"], [], ["fixed.ts"], null]);
   assert.doesNotMatch(JSON.stringify(done), /SECRET/u);
 
   // A stranger's comment goes without what a reader would not see, and as something to read.
@@ -67,6 +38,15 @@ test("a failed check and a thread are handed over with what they say, cleaned, a
   assert.ok(given.material.material_notice_offsets.length, "marked as somebody else's words");
   s.coding.runs = s.coding.runs.map(run => ({ ...run, phase: "completed", turn_changes: [{ turn: 0, sequence: 0, at: null, files: ["order.ts", "fixed.ts"].map(path => ({ path, digest: "2", byte_length: 1, checkpoint_id: "c" })) }] }));
   assert.deepEqual((await s.list()).fixes.find(one => one.id === comment.id)!.mixed, ["order.ts"], "the file the other fix wrote is not the person's own change");
+
+  // Committed, by whoever: it says in which commit, and whether that is on the remote.
+  s.run("add", "fixed.ts"); s.run("commit", "-q", "-m", "fixed");
+  const kept = async () => { const { left, commit } = (await s.list()).fixes.find(one => one.id === comment.id)!; return [left, commit]; };
+  s.coding.runs = s.coding.runs.map(run => ({ ...run, phase: "completed", turn_changes: [{ turn: 0, sequence: 0, at: null, files: [{ path: "fixed.ts", digest: "1", byte_length: 1, checkpoint_id: "c" }] }] }));
+  assert.deepEqual(await kept(), [[], { id: s.run("rev-parse", "HEAD"), pushed: false }]);
+  s.run("push", "-q", "origin", "feature/pickup");
+  assert.deepEqual(await kept(), [[], { id: s.run("rev-parse", "HEAD"), pushed: true }]);
+  s.mine.headRefOid = s.run("rev-parse", "HEAD");
 
   const thread = await s.fix("thread", "t1");
   assert.match(s.coding.given[2]!.material.text, /OrderPanel\.tsx:8[\s\S]*lixiang: 店里打烊前半小时/u);

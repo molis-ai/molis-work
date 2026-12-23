@@ -2,7 +2,7 @@ import { escapeHtml as esc, icon, renderStateRing, type StateRingState } from "@
 import { fixBlock, type FixBlock } from "../pull-fix-block.js";
 import type { PullFix, PullFixes } from "../pull-fix-schemas.js";
 import type { PullDetail } from "../pull-schemas.js";
-import { baseName } from "./pull-writes-view.js";
+import { baseName, type WritesState } from "./pull-writes-view.js";
 
 const uiText = globalThis.t, format = globalThis.format;
 
@@ -12,12 +12,19 @@ export interface FixState {
   fixes: PullFixes | null;
   /** Being handed over, by its place. */
   starting: string | null;
-  /** It was refused, or could not be stopped: told at its place until the next try. */
-  fixTrouble: { readonly place: string; readonly error: unknown } | null;
+  /** It was refused, could not be stopped, or came to nothing once approved (`said`: in the words of its record): told at its place until the next try. */
+  fixTrouble: { readonly place: string; readonly error?: unknown; readonly said?: string } | null;
+  /** The commit messages written here, by the fix. */
+  readonly messages: Map<string, string>;
+  /** What waits for the person's approval in this folder: the fix it commits, or `other`. */
+  waits: string | null;
+  card: WritesState["card"];
   /** The pull request's branch is in the folder's repository, so it can be switched to. */
   switchable: boolean;
 }
 export const fixPlace = ({ kind, target }: Pick<PullFix, "kind" | "target">): string => `${kind}:${target}`;
+/** Where the card that commits a fix stands. */
+export const shipPlace = (fix: Pick<PullFix, "id">): string => `ship:${fix.id}`;
 export const goes = (fix: Pick<PullFix, "state">): boolean => fix.state === "running" || fix.state === "waiting";
 
 const button = (name: string, label: string, value: string, look: "ghost" | "secondary" | "primary" = "ghost", disabled = false) =>
@@ -36,26 +43,46 @@ export function fixNote(state: FixState, pull: PullDetail): string {
 }
 
 const RINGS: Readonly<Record<PullFix["state"], StateRingState>> = { running: "running", waiting: "answer", succeeded: "done", failed: "failed", gone: "cancelled" };
-function told({ executor, state, doing, files }: PullFix): string {
+function told({ executor, state, doing, files, left, commit }: PullFix): string {
   if (state === "waiting") return uiText("git.fix.waiting", { executor });
   if (state === "failed") return uiText("git.fix.failed", { executor });
-  if (state === "succeeded") return files.length ? uiText("git.fix.done", { executor, count: files.length }) : uiText("git.fix.nothing", { executor });
+  if (state === "succeeded" && commit) return uiText(commit.pushed ? "git.fix.pushed" : "git.fix.committed", { executor, commit: commit.id.slice(0, 8) });
+  if (state === "succeeded") return !files.length ? uiText("git.fix.nothing", { executor }) : uiText(left.length ? "git.fix.done" : "git.fix.undone", { executor, count: files.length });
   const file = doing?.file ? baseName(doing.file) : "";
   return doing?.kind === "change" && file ? uiText("git.fix.changing", { executor, file }) : doing?.kind === "read" && file ? uiText("git.fix.reading", { executor, file }) : doing?.kind === "command" ? uiText("git.fix.command", { executor }) : uiText("git.fix.running", { executor });
 }
 
+/** What a commit of a fix is called until the person says otherwise. */
+const messageFor = ({ kind, target, files }: PullFix): string => kind === "check" ? uiText.text("git.fix.message-check", { name: target }) : uiText.text("git.fix.message-talk", { files: format.list.text(files.map(baseName)) });
+export const messageOf = (state: FixState, fix: PullFix): string => state.messages.get(fix.id) ?? messageFor(fix);
+
+/**
+ * Committing what was changed and pushing it, once it is done: the message with its button, and then the platform's card in the same place. A fix
+ * that wrote over the person's own changes is theirs to commit.
+ */
+function shipPart(state: FixState, fix: PullFix, inFile: boolean): { readonly above: string; readonly act: string } {
+  const { card } = state, nothing = { above: "", act: "" };
+  if (fix.state !== "succeeded" || !fix.left.length || fix.mixed.length || !state.fixes?.local.remote) return nothing;
+  if (card?.place === shipPlace(fix)) return card.stage === "sent" || (card.inFile ?? false) !== inFile ? nothing
+    : { above: card.stage === "shown" ? `<div class="pr-card" data-pull-card data-pull-anchor="card"></div>` : `<p class="pr-hint" data-pull-anchor="card" role="status">${uiText("git.fix.preparing")}</p>`, act: "" };
+  if (state.waits === fix.id) return { above: "", act: button("fix-card", uiText("git.fix.card"), fix.id, "primary", card !== null) };
+  return { above: `<textarea class="mw-textarea" rows="1" data-fit data-fix-message="${esc(fix.id)}" data-pull-anchor="message:${esc(fix.id)}" aria-label="${uiText("git.review.field.message")}">${esc(messageOf(state, fix))}</textarea>${
+    state.waits === null ? "" : `<p class="pr-hint">${uiText("git.review.first")}</p>`}`, act: button("fix-ship", uiText("git.fix.ship"), fix.id, "primary", card !== null || state.waits !== null) };
+}
+
 /** The button that has it fixed, and under the thing itself how that goes. */
-export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"], target: string): { readonly act: string; readonly below: string } {
+export function fixPart(state: FixState, pull: PullDetail, kind: PullFix["kind"], target: string, inFile = false): { readonly act: string; readonly below: string } {
   const with_ = offered(state, pull), place = fixPlace({ kind, target });
   if (!with_) return { act: "", below: "" };
   // A check is one of a commit: what was done about it on an earlier one is not told of this one.
   const fix = with_.fixes.find(one => fixPlace(one) === place && one.state !== "gone" && (kind !== "check" || one.head_sha === pull.head_sha)), starting = state.starting === place;
-  const act = !fix || !goes(fix) ? fixBlock(pull, with_) === null && !starting ? button("fix", uiText(fix ? "git.fix.again" : "git.fix.start"), place, !fix && kind === "check" ? "primary" : "secondary", state.starting !== null) : "" : "";
+  const act = !fix || !goes(fix) ? fixBlock(pull, with_) === null && !starting && !(fix && state.card?.place === shipPlace(fix)) ? button("fix", uiText(fix ? "git.fix.again" : "git.fix.start"), place, !fix && kind === "check" ? "primary" : fix ? "ghost" : "secondary", state.starting !== null) : "" : "";
   const trouble = state.fixTrouble?.place === place ? `<p class="pr-hint" role="alert" data-fix-trouble></p>` : "";
   if (starting) return { act, below: `<p class="pr-hint" role="status" data-pull-anchor="fix:${esc(place)}">${uiText("git.fix.starting", { executor: with_.taker.title })}</p>` };
   if (!fix) return { act, below: trouble };
   const files = fix.files.length && !goes(fix) ? `<ul class="pr-quiet">${fix.files.map(path => `<li>${icon("git-compare")}<button type="button" class="pr-at" data-pull-do="fix-file" data-value="${esc(path)}" title="${esc(path)}" translate="no">${esc(baseName(path))}</button></li>`).join("")}</ul>` : "";
   const mixed = fix.mixed.length && !goes(fix) ? `<p class="pr-hint">${uiText("git.fix.mixed", { files: format.list.text(fix.mixed.map(baseName)) })}</p>` : "";
-  return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${told(fix)}</span></p>${files}${mixed}<div class="pr-acts">${
+  const ship = shipPart(state, fix, inFile), sent = state.card?.place === shipPlace(fix) && state.card.stage === "sent";
+  return { act, below: `<div class="pr-work" data-pull-anchor="fix:${esc(place)}"><p role="status">${renderStateRing({ state: RINGS[fix.state], size: 16 })}<span>${sent ? uiText("git.fix.shipped") : told(fix)}</span></p>${files}${mixed}${ship.above}<div class="pr-acts">${ship.act}${
     goes(fix) ? button("fix-stop", uiText("git.fix.stop"), fix.id) : ""}${fix.session ? button("fix-open", uiText(fix.state === "waiting" ? "git.fix.answer" : "git.fix.open"), fix.id, fix.state === "waiting" ? "secondary" : "ghost") : ""}</div>${trouble}</div>` };
 }

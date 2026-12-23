@@ -21,16 +21,16 @@ export function remotePlace(address: string): RemotePlace {
   return { kind: "github", owner: named[1]!, name: named[2]! };
 }
 
-interface FolderPlace { readonly place: RemotePlace | null; readonly branch: string | null }
+interface FolderPlace { readonly place: RemotePlace | null; readonly branch: string | null; /** What Git calls that remote here. */ readonly name: string | null }
 /** The repository a folder's pull requests are in: `upstream` when it has one (a fork's own remote is `origin`), else the remote its branch follows, else `origin`, else the first. */
 async function folderPlace(vcs: PluginVcsClient, workspaceId: string): Promise<FolderPlace> {
   const [listed, head] = await Promise.all([runGit(vcs, folder(workspaceId), ["remote"]), currentBranch(vcs, workspaceId)]);
   const names = listed.split("\n").filter(Boolean), branch = head.startsWith("refs/heads/") ? head.slice("refs/heads/".length) : null;
   const follows = branch === null ? "" : (await optionalGit(vcs, folder(workspaceId), ["config", "--get-all", `branch.${branch}.remote`], 1))?.trim() ?? "";
   const name = ["upstream", follows, "origin"].find(wanted => names.includes(wanted)) ?? names[0];
-  if (name === undefined) return { place: null, branch };
+  if (name === undefined) return { place: null, branch, name: null };
   const address = (await runGit(vcs, folder(workspaceId), ["remote", "get-url", "--", name])).split("\n")[0]!;
-  return { place: remotePlace(address), branch };
+  return { place: remotePlace(address), branch, name };
 }
 
 /** GitHub's own word on whether it would merge now. `unstable`: only checks that are not required did not pass; `has_hooks`: it can merge, and the server runs hooks. */
@@ -86,15 +86,15 @@ export function gitPulls(platform: GitPlatform) {
     return actions.invoke<T>({ capability_id: action }, input);
   };
   const place = async (workspaceId: string): Promise<FolderPlace> => {
-    const vcs = platform.vcs(), none = { place: null, branch: null };
+    const vcs = platform.vcs(), none = { place: null, branch: null, name: null };
     // A folder that is not made yet, or holds no repository, has no pull requests.
     if ((await platform.folderOf(workspaceId))?.state !== "ok" || !vcs || !await vcs.available("git")) return none;
     try { return await folderPlace(vcs, workspaceId); }
     catch (error) { if (notRepository(error)) return none; throw error; }
   };
   const remote = async (workspaceId: string) => {
-    const { place: found, branch } = await place(workspaceId);
-    return found?.kind === "github" ? { owner: found.owner, repository: found.name, branch } : null;
+    const { place: found, branch, name } = await place(workspaceId);
+    return found?.kind === "github" ? { where: { owner: found.owner, repository: found.name } satisfies Where, branch, remote: name } : null;
   };
   const repository = async (workspaceId: string) => {
     const found = await remote(workspaceId);
@@ -159,11 +159,11 @@ export function gitPulls(platform: GitPlatform) {
       const rows = yours.get(workspaceId) ?? [];
       return rows.length ? [{ title_text: { key: "git.pulls.your-turn" }, rows }] : [];
     },
-    async read(workspaceId: string, number: number): Promise<PullDetail> { const { branch, ...where } = await repository(workspaceId); return readAt(where, number, branch); },
-    async talk(workspaceId: string, number: number): Promise<PullTalk> { const { branch: _branch, ...where } = await repository(workspaceId); return talkAt(where, number); },
+    async read(workspaceId: string, number: number): Promise<PullDetail> { const { branch, where } = await repository(workspaceId); return readAt(where, number, branch); },
+    async talk(workspaceId: string, number: number): Promise<PullTalk> { const { where } = await repository(workspaceId); return talkAt(where, number); },
     handle: handled.mark,
     async file(workspaceId: string, number: number, path: string, position: number): Promise<PullFile> {
-      const { branch: _branch, ...where } = await repository(workspaceId);
+      const { where } = await repository(workspaceId);
       try { return await github<PullFile>("github.pull.file", { ...where, number, path, position }); }
       catch (error) {
         // The list was read before the pull request moved: another file stands at this place now.

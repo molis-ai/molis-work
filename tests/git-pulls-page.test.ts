@@ -19,7 +19,7 @@ const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", b
 const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, original_line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
 const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, read_at: null, threads: [thread()], comments: [], reviews: [], more: false, ...more });
 const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary()], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" }, failed: false, reading: false, connecting: false, rest: false, open: 18, detail: detail(), talk: talk(), detailFailed: false, talkFailed: false,
-  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, fixes: null, starting: null, fixTrouble: null, switchable: true, ...more });
+  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, fixes: null, starting: null, fixTrouble: null, messages: new Map(), waits: null, switchable: true, ...more });
 const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
 const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
 
@@ -151,7 +151,7 @@ test("a review asked of the person goes out only with something in it", () => {
 });
 
 test("what can be fixed is offered on one's own pull request where it can be done, and how it goes stands under it", () => {
-  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: 0, merging: false }, fixes = (more: Partial<NonNullable<State["fixes"]>> = {}) => ({ taker, local, fixes: [], ...more });
+  const taker = { title: "Coder", problem: null, here: true }, local = { head: HEAD, upstream: HEAD, behind: 0, merging: false, remote: "origin" }, fixes = (more: Partial<NonNullable<State["fixes"]>> = {}) => ({ taker, local, fixes: [], ...more });
   const open: Partial<State> = { items: new Set(["checks", "talk"]), detail: detail({ here: true }) }, starts = (more: Partial<State>) => offered({ ...open, ...more }, "fix").map(([, value, on]) => [value, on]);
   assert.deepEqual(starts({ fixes: fixes() }), [["check:phone", true], ["thread:t1", true]]);
   // Nobody who changes files is on, GitHub was not asked yet, or it is somebody else's: nothing of it is shown.
@@ -161,12 +161,25 @@ test("what can be fixed is offered on one's own pull request where it can be don
     assert.deepEqual(starts({ fixes: fixes(), ...more }), []);
     assert.match(words(drawn({ ...open, fixes: fixes(), ...more })), said);
   }
-  const fix = { id: "f1", kind: "check" as const, target: "phone", head_sha: HEAD, executor: "Coder", state: "running" as const, doing: { kind: "change" as const, file: "src/<b>.ts" }, files: [], mixed: [], session: { kind: "coding_session", id: "s1" } };
+  const fix = { id: "f1", kind: "check" as const, target: "phone", head_sha: HEAD, executor: "Coder", state: "running" as const, doing: { kind: "change" as const, file: "src/<b>.ts" }, files: [], mixed: [], left: [], commit: null, session: { kind: "coding_session", id: "s1" } };
   const going = drawn({ ...open, fixes: fixes({ fixes: [fix] }) });
   assert.match(going, /Coder 在修 · 在改 &lt;b&gt;\.ts/u);
   assert.deepEqual([starts({ fixes: fixes({ fixes: [fix] }) }), offers(going).filter(([name]) => name!.startsWith("fix-")).map(([name]) => name)], [[["thread:t1", true]], ["fix-stop", "fix-open"]]);
-  const done = { ...fix, state: "succeeded" as const, doing: null, files: ["src/a.ts"], mixed: ["src/a.ts"] };
-  assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [done] }) })), /Coder 改了 1 个文件.*a\.ts.*a\.ts 里原来就有你没提交的修改/u);
+  const done = { ...fix, state: "succeeded" as const, doing: null, files: ["src/a.ts"], left: ["src/a.ts"] };
+  const mixed = drawn({ ...open, fixes: fixes({ fixes: [{ ...done, mixed: ["src/a.ts"] }] }) });
+  assert.match(words(mixed), /Coder 改了 1 个文件.*a\.ts.*a\.ts 里原来就有你没提交的修改/u);
+  assert.doesNotMatch(mixed, /fix-ship/u, "what is the person's own is not committed as the fix");
+  // Done: one press more commits and pushes it, with a message that is the person's to change; then the platform's card takes that place.
+  const ships = (more: Partial<State>, one: object = {}) => { const html = drawn({ ...open, fixes: fixes({ fixes: [{ ...done, ...one }] }), ...more }); return [offers(html).filter(([name]) => name === "fix-ship" || name === "fix-card").map(([name, , on]) => [name, on]), /data-fix-message="f1"[^>]*>([^<]*)</u.exec(html)?.[1] ?? null, html.includes("data-pull-card")]; };
+  assert.deepEqual(ships({}), [[["fix-ship", true]], "修好「phone」", false]);
+  assert.deepEqual(ships({ messages: new Map([["f1", "Wider <button>"]]) }), [[["fix-ship", true]], "Wider &lt;button&gt;", false]);
+  assert.deepEqual(ships({ waits: "other" }), [[["fix-ship", false]], "修好「phone」", false], "one review at a time");
+  assert.deepEqual(ships({ waits: "f1" }), [[["fix-card", true]], null, false], "its own card was put away and still waits");
+  assert.deepEqual(ships({ waits: "f1", card: { place: "ship:f1", stage: "shown" } }), [[], null, true]);
+  assert.deepEqual(ships({}, { left: [], commit: { id: "c".repeat(40), pushed: true } }), [[], null, false]);
+  for (const [one, said] of [[{ left: [], commit: { id: "c".repeat(40), pushed: false } }, /已经提交（cccccccc），还没推上去/u], [{ left: [], commit: { id: "c".repeat(40), pushed: true } }, /已经提交并推上去了（cccccccc）/u], [{ left: [] }, /已经不在文件夹里了/u]] as const) {
+    assert.match(words(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, ...one }] }) })), said);
+  }
   // A check is one of a commit: after a push, what was done about the last one is not told of this one.
   assert.doesNotMatch(drawn({ ...open, fixes: fixes({ fixes: [{ ...done, head_sha: "b".repeat(40) }] }) }), /Coder 改了/u);
 });

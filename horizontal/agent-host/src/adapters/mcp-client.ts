@@ -1,6 +1,6 @@
 import { mkdir, realpath, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import type { HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { join } from "node:path";
+import { homeKey, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import {
   type McpClient, McpClientError, type McpLocalProgram, type McpRemoteServer, type McpSession, type McpSessionOptions,
@@ -196,8 +196,8 @@ async function openProgram(programs: ReturnType<typeof programsOf>, program: Mcp
 export function createMcpClient(options: { readonly privatePaths: (home: string) => readonly string[] }): McpClient {
   const homes = new Map<string, ReturnType<typeof programsOf>>();
   const programs = (home: string) => {
-    let held = homes.get(resolve(home));
-    if (!held) homes.set(resolve(home), held = programsOf(home, () => options.privatePaths(home)));
+    let held = homes.get(homeKey(home));
+    if (!held) homes.set(homeKey(home), held = programsOf(home, () => options.privatePaths(home)));
     return held;
   };
   return {
@@ -205,8 +205,8 @@ export function createMcpClient(options: { readonly privatePaths: (home: string)
     openProgram: (home, program) => openProgram(programs(home), program),
     forgetProgram: (home, folder) => programs(home).forget(folder),
     async closeHome(home) {
-      const held = homes.get(resolve(home));
-      homes.delete(resolve(home));
+      const held = homes.get(homeKey(home));
+      homes.delete(homeKey(home));
       await held?.close();
     },
   };

@@ -305,6 +305,8 @@ export async function sayToArrangement(home: string, id: string, said: { text: s
     const now = store.get(id);
     now.arrangement ??= { target: now.existing ? "project" : "new_project", proposal: null };
     now.phase = "arranging"; now.failure = undefined; now.failure_kind = null;
+    // The person says it in their own words now, so the scene they had picked is no longer what the round is about.
+    delete now.pick;
     return store.save(now);
   });
   const { work_id } = await ports.converse(home, { arrangement: id, project_id: draftPartition(open), ...(open.arrangement!.work_id ? { work_id: open.arrangement!.work_id } : {}),

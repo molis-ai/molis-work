@@ -69,7 +69,7 @@ function sceneOf(input: ArrangementProposeInput, plugins: ReadonlyMap<string, Ar
   parts.push(...putAway.map((plugin): BlueprintPart => ({ part_id: `away-${plugin.plugin_uuid}`, ...project,
     proposal: { kind: "plugin", plugin_uuid: plugin.plugin_uuid, name: said(plugin.name), put_away: true } })));
   const first = parts[0];
-  if (!first) throw new ActionError("actions.input_invalid", "None of the proposed plugins is on this computer. Choose plugin_uuid values from available_plugins.", { text_key: "common.error.invalid" });
+  if (!first) throw new ActionError("actions.input_invalid", "None of the proposed plugins is on this computer. Choose plugin_uuid values from available_plugins, or name a ready-made one with scene.", { text_key: "common.error.invalid" });
   const task = said(input.first_task), step = "start";
   return {
     title: said(input.title), parts,

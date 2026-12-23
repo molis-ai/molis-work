@@ -10,6 +10,10 @@ export interface AskHost { selection: Selection; page: Page; progress: Progress;
 export const picker = (kind: "directory" | "files" | "chat") =>
   `<input id="ob-pick-${kind}" class="mw-sr-only" type="file" multiple tabindex="-1" aria-hidden="true" data-upload="${kind}"${kind === "directory" ? " webkitdirectory directory" : ""}>`;
 
+/** A press that opens a folder and goes on with it, from any step. In a web page it needs the chooser beside it. */
+export const folderPick = { "data-open-folder": true, ...(native ? { "data-bring": "custom" } : { "data-choose": "directory" }) };
+export const folderInput = () => native ? "" : picker("directory");
+
 export function folderName(selection: Selection, source: Source): string {
   if (!directory(source)) return (source.metadata?.files[0]?.path ?? "").split("/")[0] || sourceName(source.kind);
   const path = selection.grants[source.kind]?.path ?? source.path ?? "";

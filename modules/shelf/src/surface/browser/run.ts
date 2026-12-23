@@ -35,6 +35,9 @@ function runLine(page: ShelfPage, recipe: ConfirmRecipe, progress?: ShelfRunProg
   return uiText.text("shelf.run.agent-is-running-recipe-on", { agent: aiLabel(page), recipe: recipe.short_title || recipe.label });
 }
 
+/** The Host's answers to a request it has already taken: the browser may send one again by itself when a connection breaks. */
+const ALREADY_SENT: readonly string[] = ["request.in_flight", "actions.conflict"];
+
 /** The job could not be done: the stage says why, or goes back when the person cancelled it. */
 function showRunFailure(page: ShelfPage, error: unknown, line: HTMLElement | null, tracking?: string): void {
   const snapshot = failureSnapshot(error);
@@ -47,18 +50,19 @@ function showRunFailure(page: ShelfPage, error: unknown, line: HTMLElement | nul
   }
   page.stage.classList.remove("is-run");
   page.stage.classList.add("is-fail");
-  const lookUp = () => { if (!page.runningJob) void runJob(page, tracking); };
+  // A run under way is looked up, whatever kept its state from being read.
+  if (tracking) Object.assign(error as object, { recovery: "check_result" });
   if (line) {
     line.hidden = false;
     const back = page.bench.querySelector<HTMLElement>("[data-shelf-back]");
     if (back) back.hidden = stepOf(error) === "adjust_materials";
     molisWorkRequest.show(line, error, uiText.text("shelf.panes.the-job-failed"), {
       adjust_materials: () => back?.click(),
-      ...(tracking ? { check_result: lookUp, retry: lookUp } : {}),
+      check_result: tracking ? () => { if (!page.runningJob) void runJob(page, tracking); } : undefined,
     });
   }
-  // Only a run known to have ended may be started again: one whose answer got lost, or that is still under way, would be paid for twice.
-  page.stage.classList.toggle("can-retry", !tracking && stepOf(error) !== "check_result");
+  // Only a run known to have ended may be started again: one still under way, one whose answer got lost, or one the Host says it already has would be paid for twice.
+  page.stage.classList.toggle("can-retry", stepOf(error) !== "check_result" && !ALREADY_SENT.includes(failureCode(error)));
   setText(page.bench, "[data-shelf-run]", uiText.text("shelf.panes.try-again"));
   setText(page.bench, "[data-shelf-back]", uiText.text("shelf.panes.another-action"));
   paintLists(page);
@@ -219,7 +223,8 @@ export async function runJob(page: ShelfPage, tracking?: string): Promise<void> 
     applySnapshot(page, settled.snapshot, stayed ? settled.result?.item_id : undefined);
   } catch (error) {
     if (!page.lifetime.alive) return;
-    showRunFailure(page, error, line, tracking);
+    // The Host no longer knows this run: it ended with an earlier Host, and there is nothing left to look up.
+    showRunFailure(page, error, line, failureCode(error) === "shelf.item_not_found" ? undefined : tracking);
   } finally {
     page.runningJob = null;
     if (cancel) cancel.hidden = true;

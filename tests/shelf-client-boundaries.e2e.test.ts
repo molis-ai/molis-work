@@ -57,9 +57,9 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
   let delayNextFile: (() => Promise<void>) | undefined;
-  /** The next request to this method and path is handled, and its answer never arrives. */
-  let lostAnswer: string | undefined;
-  const loseAnswer = (request: string) => { lostAnswer = request; };
+  /** The next request to this method and path is handled and its answer breaks off, or is `instead`. Broken before its head, Chrome would send the request again. */
+  let lostAnswer: { request: string; instead?: { status: number; body: unknown } } | undefined;
+  const loseAnswer = (request: string, instead?: { status: number; body: unknown }) => { lostAnswer = { request, ...(instead ? { instead } : {}) }; };
   const delaySnapshot = () => {
     let ready!: () => void, release!: () => void;
     const started = new Promise<void>(resolve => { ready = resolve; });
@@ -100,7 +100,13 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
       const bytes = Buffer.concat(chunks);
       const result = await routes.handle({ method: request.method === "POST" ? "POST" : "GET", pathname: url.pathname, query: url.searchParams, body: bytes.length ? JSON.parse(bytes.toString("utf8")) : {} });
       if (!result) { response.writeHead(404); response.end(); return; }
-      if (lostAnswer && `${request.method} ${url.pathname}`.startsWith(lostAnswer)) { lostAnswer = undefined; response.destroy(); return; }
+      if (lostAnswer && `${request.method} ${url.pathname}`.startsWith(lostAnswer.request)) {
+        const { instead } = lostAnswer;
+        lostAnswer = undefined;
+        if (instead) { response.writeHead(instead.status, { "content-type": "application/json" }); response.end(JSON.stringify(instead.body)); }
+        else { response.writeHead(result.status, { "content-type": "application/json", "content-length": "1000" }); response.write("{", () => response.destroy()); }
+        return;
+      }
       if (request.method === "GET" && url.pathname === "/api/platform/shelf/" && delayNextRead) { const wait = delayNextRead; delayNextRead = undefined; await wait(); }
       if (request.method === "GET" && url.pathname.endsWith("/file") && delayNextFile) { const wait = delayNextFile; delayNextFile = undefined; await wait(); }
       const file = result.bytes === undefined ? undefined : Buffer.from(result.bytes);
@@ -509,6 +515,12 @@ test("a run whose answer is lost is never offered as a new one: a run under way 
   await waitFor(failed);
   assert.equal(await evaluate(retryable), false, "nobody knows whether it started: no button that might pay twice");
   assert.equal(starts(), 2);
+  await evaluate("document.querySelector('[data-shelf-back]').click()");
+  // The browser sent it again by itself, and the Host answers that it already has this one.
+  loseAnswer("POST /api/platform/shelf/jobs", { status: 409, body: { error: "already submitted", code: "request.in_flight" } });
+  await start();
+  await waitFor(`${failed} && document.querySelector('[data-shelf-run-line]').textContent.includes('already submitted')`);
+  assert.equal(await evaluate(retryable), false);
 });
 
 test("with no model only what this machine does alone is offered, with a way to choose one; an empty shelf lists the ways in", { timeout: 60_000 }, async t => {

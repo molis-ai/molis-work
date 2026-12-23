@@ -435,9 +435,12 @@ async function bootRoom(
     here = () => mine() && projectId() === pid;
   const booting = (async () => {
     try {
-      await molisWorkRequest("/projects/" + encodeURIComponent(pid) + "/api/im/connect", { body: {} }).catch(
-        () => null,
-      );
+      // It says who the person is here. Unanswered, they are not known yet, which is not the same as being new.
+      await molisWorkRequest("/projects/" + encodeURIComponent(pid) + "/api/im/connect", {
+        body: {},
+        readOnly: true,
+        fallback: globalThis.t.text("workbench.discussion.read-failed"),
+      });
       const sess = await imApi<{ member: ImMember | null }>("/session");
       if (!here()) return false;
       state.member = sess?.member || null;

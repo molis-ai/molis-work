@@ -480,7 +480,11 @@ export function prologueActionGateway(
         const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => gateway.client.offer!(offer, signal))
           .catch(error => { throw actionClientFailure(view, error); });
         return JSON.stringify({ offered: recorded.offer_id, note: feedback("offered") });
-      } catch (error) { throw await inputRefusal(feedback, error, view, fitsContract(gateway.client, view, parsed)); }
+      } catch (error) {
+        const refused = await inputRefusal(feedback, error, view, fitsContract(gateway.client, view, parsed));
+        if (refused !== error) declared.declare(view);
+        throw refused;
+      }
     }),
     ...delegationExecutors(gateway.client.delegate, guarded, feedback),
     ...deliveryExecutors(gateway.client.deliver, guarded, feedback),

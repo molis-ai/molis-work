@@ -15,6 +15,7 @@ import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillReadFacts } from "../start-materials.js";
 import { isDeepStrictEqual } from "node:util";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ROUND_TEXT_READER, readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -104,12 +105,12 @@ type Tool = "read-capability" | "change-capability" | "change-reversible" | "sug
  * before any review. Found ones belong to this round: a new round, or the Host after a restart, starts with none.
  *
  * The tools go out ahead of the conversation, so a provider that caches by prefix reads the whole conversation again whenever one of them
- * changes. Only what the model lacked may change them: a lookup's answer, or an input refused for its shape. A capability it already
- * called as it should is only met (`meet`), and one already declared stays where it is.
+ * changes. Only what the model lacked may change them: a lookup's answer, or an input refused for its shape. Using a capability it already
+ * calls as it should (`meet`) adds none, and the same ones found or used in another order go out as they were.
  */
 export function declaredCapabilities(gateway: Gateway) {
-  const found = new Map<string, { view: ActionView; direct: boolean }>(), met = new Map<string, ActionView>(), shown = new Set<string>();
-  let answer: ReadonlyMap<Tool, readonly Record<string, unknown>[]> | undefined;
+  const found = new Map<string, { view: ActionView; direct: boolean }>(), met = new Map<string, ActionView>();
+  let answer: ReadonlyMap<Tool, readonly Record<string, unknown>[]> = new Map(), stale = false;
   const fits = (tool: Tool, row: { view: ActionView; direct: boolean }) => {
     const reads = actionReads(row.view);
     if (tool === "read-capability") return reads;
@@ -123,14 +124,14 @@ export function declaredCapabilities(gateway: Gateway) {
   const effects = new Map<string, OwnedPrompt>();
   if (report) effects.set(ROUND_REPORT_TOOL, report);
   const allocate = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
-    effects.clear(); shown.clear();
+    effects.clear();
     if (report) effects.set(ROUND_REPORT_TOOL, report);
     const tools: Tool[] = ["read-capability", "change-capability", "change-reversible", "suggest-action"];
     const per = new Map(tools.map(tool => [tool, [] as Record<string, unknown>[]] as const));
     // Keep the newest suffix that fits all declaring tools. Project a given schema only once,
     // including when a large catalog would previously have rebuilt it on every eviction.
     let remaining = PER_REQUEST;
-    for (const [key, row] of [...found].reverse()) {
+    for (const row of [...found.values()].reverse()) {
       const destinations = tools.filter(tool => per.get(tool)!.length < PER_TOOL && fits(tool, row));
       if (!destinations.length) continue;
       const { view } = row;
@@ -142,33 +143,39 @@ export function declaredCapabilities(gateway: Gateway) {
       if (cost > remaining) break;
       remaining -= cost;
       for (const tool of destinations) per.get(tool)!.unshift(branch);
-      shown.add(key);
       effects.set(description, actionEffect(view));
     }
     return per;
   };
   const keep = (rows: Map<string, unknown>) => { while (rows.size > KEPT) rows.delete(rows.keys().next().value!); };
-  /** One this round found or used, for scheduling its next call. Nothing the model is sent changes. */
+  const put = (view: ActionView): boolean => {
+    const key = offeredKey(view), before = found.get(key), usable = view.availability.available, direct = mayRunDirect(view, gateway.client.direct?.(view));
+    // The newest last: one found or attempted again is current context, and must not stay evicted by an older lookup.
+    for (const rows of [met, found]) rows.delete(key);
+    if (usable) { met.set(key, view); found.set(key, { view, direct }); }
+    keep(met); keep(found);
+    return !before || !usable || before.direct !== direct || !isDeepStrictEqual(before.view.action, view.action);
+  };
+  /** Found by find-capabilities, or called with an input of the wrong shape, and usable now (one that cannot run has no schema to call it with). */
+  const declare = (view: ActionView): void => { put(view); stale = true; };
+  /** One this round used as it should. It is known for scheduling and counts as recent at the next lookup; only a changed definition is sent. */
   const meet = (view: ActionView): void => {
     const key = offeredKey(view);
+    if (found.has(key)) { if (put(view)) stale = true; return; }
     met.delete(key);
     if (view.availability.available) met.set(key, view);
     keep(met);
   };
-  /** Found by find-capabilities, or called with an input of the wrong shape, and usable now (one that cannot run has no schema to call it with). */
-  const declare = (view: ActionView): void => {
-    const key = offeredKey(view);
-    meet(view);
-    if (view.availability.available && shown.has(key) && isDeepStrictEqual(found.get(key)?.view.action.input_schema, view.action.input_schema)) return;
-    // Not on the tools now, or its owner changed the shape: it must not stay evicted by an older lookup, or stale.
-    found.delete(key);
-    if (view.availability.available) found.set(key, { view, direct: mayRunDirect(view, gateway.client.direct?.(view)) });
-    keep(found);
-    answer = undefined;
+  const branches = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
+    if (!stale) return answer;
+    stale = false;
+    const next = allocate(), listed = (rows: readonly Record<string, unknown>[]) => rows.map(row => JSON.stringify(row)).sort(compareCodeUnits);
+    // The same capabilities in another order say nothing new: what was sent before goes out again as it was.
+    if (![...next].every(([tool, rows]) => isDeepStrictEqual(listed(rows), listed(answer.get(tool) ?? [])))) answer = next;
+    return answer;
   };
   const parameterBranches: RoundParameterBranches = tool => {
-    answer ??= allocate();
-    const list = answer.get(tool as Tool);
+    const list = branches().get(tool as Tool);
     return list?.length ? { input: list } : undefined;
   };
   // Scheduling precedes validation. Unknown or evicted targets wait their turn. Dispatch still rechecks the live action.

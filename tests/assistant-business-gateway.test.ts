@@ -3025,11 +3025,53 @@ test("using a capability, or finding it again, leaves the tools the model is sen
   assert.equal(sent(), found, "used and found again, it stays where it was");
 
   assert.equal((await gatewayProblem(gateway, "read-capability", call(known, ["2026-12-26"])))?.code, "actions.input_invalid");
-  assert.deepEqual(titles(), [first.capability_id, second.capability_id, known.capability_id], "called with the wrong shape, its own is given after the others");
+  assert.deepEqual(titles().sort(), [first, known, second].map(one => one.capability_id), "called with the wrong shape, its own is given beside the others");
 
   const changed = { ...first, action: { ...first.action, input_schema: { type: "object", properties: { month: { type: "string" } } } } } as ActionView;
   round.declare(changed);
   assert.ok(sent().includes('"month"'), "an owner that changed the shape mid-round is given as it is now");
+  round.declare({ ...changed, availability: { available: false, code: "actions.unavailable", reason: "off" } } as ActionView);
+  assert.ok(!titles().includes(first.capability_id), "one that can no longer run is not offered");
+});
+
+test("a lookup past the limits, made again, sends the same tools; what was used lasts longest, and the person's own switch moves a change to the right tool", async () => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff", provider = { provider_id, kind: "plugin" as const, title: "Notes" };
+  const view = (name: string, over: Partial<ActionView["action"]> = {}, operation = "query"): ActionView => ({ capability_id: `fixture.notes.${name}`, operation, provider,
+    action: { ...count.action, title: name, input_schema: { type: "object", properties: { [name]: { type: "string" } } }, ...over }, availability: { available: true } }) as ActionView;
+  const page = Array.from({ length: 30 }, (_, index) => view(`r${String(index).padStart(2, "0")}`));
+  const change = view("edit", { ...write.action, undo: { capability_id: "fixture.notes.undo", input: { id: "note.id" } } } as never, "command");
+  let direct = true, shape = true;
+  const client = { discover: async () => [...page, change], invoke: async () => 0, direct: () => direct, offer: async () => { if (!shape) throw new ActionError("actions.input_invalid", "wrong shape", { text_key: "common.error.invalid" }); return { offer_id: "o" }; },
+    check: async () => { if (!shape) throw new ActionError("actions.input_invalid", "wrong shape", { text_key: "common.error.invalid" }); } };
+  const round = prologueActionGateway({ client, operate: true } as never);
+  const sent = () => JSON.stringify(["read-capability", "change-capability", "change-reversible", "suggest-action"].map(tool => round.parameterBranches(tool) ?? null));
+  const on = (tool: string) => ((round.parameterBranches(tool)?.input ?? []) as Array<{ title: string }>).map(one => one.title.slice("fixture.notes.".length));
+  const find = (views: readonly ActionView[]) => { for (const one of views) round.declare(one); return sent(); };
+
+  const first = find(page);
+  assert.equal(on("read-capability").length, 12);
+  assert.deepEqual([find(page), find(page)], [first, first], "the same page, found again");
+  round.meet(page[0]!);
+  assert.equal(sent(), first, "used from the page's text while its shape was not on the tool: nothing new to send");
+
+  round.meet(page[18]!);
+  find([view("later-1"), view("later-2")]);
+  assert.ok(on("read-capability").includes("r18") && !on("read-capability").includes("r19"), "the one just used outlasts those only found");
+
+  find([change]); find(page.slice(0, 12));
+  assert.ok(on("change-capability").includes("edit") && !on("suggest-action").includes("edit"));
+  find([change]);
+  assert.ok(on("suggest-action").includes("edit"), "found again to be offered, it is on that tool too");
+  assert.ok(on("change-reversible").includes("edit"));
+  direct = false;
+  find([change]);
+  assert.deepEqual([on("change-reversible").includes("edit"), on("change-capability").includes("edit")], [false, true], "the person asks to confirm each time");
+
+  shape = false;
+  const other = page[20]!, before = sent();
+  assert.ok(!on("suggest-action").includes("r20"));
+  await assert.rejects(async () => round.executors["suggest-action"]!({ args: { title: "t", summary: "s", capability_id: other.capability_id, provider_id, input: [1] } } as never));
+  assert.ok(sent() !== before && on("suggest-action").includes("r20"), "a button offered with the wrong shape gets it as well");
 });
 
 test("A direct write refusal and a withdrawn provider reach only their actual SDK continuations", { timeout: 60_000 }, async t => {

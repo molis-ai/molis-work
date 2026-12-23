@@ -271,23 +271,31 @@ export class EvaluationRounds {
   }
 
   /**
-   * The revisions the fixed checks of these runs were scored by. A question nobody answered was scored by none, and a run that cannot be read
-   * says nothing here: it must not keep the page from opening.
+   * What these runs were scored by: each fixed check's revision and the judge's instructions. A question nobody answered was scored by none,
+   * and a run that cannot be read says nothing here: it must not keep the page from opening.
    */
-  private checkRevisions(run_ids: readonly string[]): ReadonlySet<string> {
-    return new Set(run_ids.flatMap(run_id => {
+  private scoredBy(run_ids: readonly string[]): ReadonlyMap<string, ReadonlySet<string>> {
+    const by = new Map<string, Set<string>>(), add = (key: string, revision: string) => by.set(key, (by.get(key) ?? new Set()).add(revision));
+    for (const run_id of run_ids) {
       let run: EvaluationRunView | null;
       try { run = this.options.store.getRun(run_id); }
-      catch (error) { if ((error as { code?: unknown }).code === "evaluation.record_unreadable") return []; throw error; }
-      return run?.expectation_results.flatMap(result => result.source === "deterministic" && !result.unknown_reasons.includes("not_answered") ? [`${result.rule_id}@${result.rule_version}`] : []) ?? [];
-    }));
+      catch (error) { if ((error as { code?: unknown }).code === "evaluation.record_unreadable") continue; throw error; }
+      for (const result of run?.expectation_results ?? []) {
+        if (result.source === "deterministic" && !result.unknown_reasons.includes("not_answered")) add(result.rule_id, result.rule_version);
+        if (result.judge) add("judge", result.judge.prompt_hash);
+      }
+    }
+    return by;
   }
 
-  /** Whether a question both rounds did was scored by another revision of a fixed check: its verdict may then differ though the Assistant did the same. */
+  /** Whether a question both rounds did was scored by another revision of a fixed check or of the judge's instructions: its verdict may then differ though the Assistant did the same. */
   private rulesChanged(pairs: readonly (readonly [EvaluationRoundQuestion, EvaluationRoundQuestion])[]): boolean {
     return pairs.some(([after, was]) => {
-      const now = this.checkRevisions(after.run_ids), before = this.checkRevisions(was.run_ids);
-      return now.size > 0 && before.size > 0 && (now.size !== before.size || [...now].some(check => !before.has(check)));
+      const before = this.scoredBy(was.run_ids);
+      return [...this.scoredBy(after.run_ids)].some(([key, now]) => {
+        const then = before.get(key);
+        return then !== undefined && (then.size !== now.size || [...now].some(revision => !then.has(revision)));
+      });
     });
   }
 

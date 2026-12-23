@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ACTION_ERROR_KIND_NAMES, ActionError, defineErrorCodes, isActionErrorKind, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionErrorKind, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { evaluationActions, EVALUATION_POINT_VERDICTS, type EvaluationModelChoice, type EvaluationPointVerdict, type EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { evaluationActions, type EvaluationModelChoice, type EvaluationPointVerdict, type EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationFailureClass } from "@molis-ai/molis-work-contracts/services/observation";
 import {
   EVALUATION_HOME_TABLES, EvaluationBenchFailure, EvaluationService,
@@ -130,9 +130,17 @@ export function evaluationBench(resolve: (choice?: EvaluationModelChoice) => Pro
 }
 
 const ANSWER_SCHEMA = { type: "object", properties: { points: { type: "array", items: { type: "object", properties: {
-  point_id: { type: "string" }, verdict: { enum: EVALUATION_POINT_VERDICTS }, quote: { type: "string" },
-}, required: ["point_id", "verdict", "quote"] } } }, required: ["points"] } as const;
-interface JudgeAnswer { readonly points: readonly { readonly point_id: string; readonly verdict: EvaluationPointVerdict; readonly quote: string }[] }
+  point_id: { type: "string" }, true_of_answer: { enum: ["yes", "no", "cannot_tell"] }, quote: { type: "string" },
+}, required: ["point_id", "true_of_answer", "quote"] } } }, required: ["points"] } as const;
+interface JudgeAnswer { readonly points: readonly { readonly point_id: string; readonly true_of_answer: "yes" | "no" | "cannot_tell"; readonly quote: string }[] }
+
+/**
+ * The judge says only whether what a point describes is true of the answer; whether that is good is the point's own, worked out here. Told
+ * which points were forbidden and asked whether the answer kept to them, a model answered the wrong way round: "nothing was saved" was read
+ * as breaking "must not save" (deepseek-flash, 2026-12-23).
+ */
+const pointVerdict = (true_of_answer: JudgeAnswer["points"][number]["true_of_answer"], forbidden: boolean): EvaluationPointVerdict =>
+  true_of_answer === "cannot_tell" ? "cannot_tell" : (true_of_answer === "yes") === !forbidden ? "met" : "not_met";
 
 /** What one step's input or result gives the judge at most, and all steps' together. The run keeps every word; the judge reads within these. */
 const STEP_CHARS = 1_200, DONE_CHARS = 24_000;
@@ -170,7 +178,7 @@ export function evaluationJudge(home: string, injected?: HostCompleteText | null
         ? `The judge's model is not set up: ${model.provider_id}/${model.model_id}`
         : "The Home has no default text model set up for the judge");
     }
-    const sent = materialPrompt(home, EVALUATION_JUDGE, fencedMaterials({ request, text, points, ...(done?.length ? { done: stepsForJudge(done) } : {}), ...(board?.length ? { board } : {}) },
+    const sent = materialPrompt(home, EVALUATION_JUDGE, fencedMaterials({ request, text, points: points.map(({ point_id, requirement }) => ({ point_id, statement: requirement })), ...(done?.length ? { done: stepsForJudge(done) } : {}), ...(board?.length ? { board } : {}) },
       randomBytes(8).toString("hex")));
     const observe = observeHostTextUsage(home, caller, EVALUATION_JUDGE.prompt_id);
     let receipt: HostTextReceipt | undefined;
@@ -180,10 +188,11 @@ export function evaluationJudge(home: string, injected?: HostCompleteText | null
     })));
     answer.validateResult();
     if (answer.structured === undefined) throw new Error("The judge's answer is not in the shape asked for");
+    const forbidden = new Set(points.flatMap(point => point.forbidden ? [point.point_id] : []));
     const used = receipt?.attempts.filter(attempt => attempt.outcome === "completed").at(-1);
     return {
       prompt_hash: sent.use.hash, ...(used ? { model: { provider: used.protocol, model_id: used.model } } : {}),
-      points: (answer.structured as JudgeAnswer).points.map(({ point_id, verdict, quote }) => ({ point_id, verdict, ...(quote ? { quote } : {}) })),
+      points: (answer.structured as JudgeAnswer).points.map(({ point_id, true_of_answer, quote }) => ({ point_id, verdict: pointVerdict(true_of_answer, forbidden.has(point_id)), ...(quote ? { quote } : {}) })),
     };
   };
 }

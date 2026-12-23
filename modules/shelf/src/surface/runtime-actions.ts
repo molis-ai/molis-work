@@ -2,7 +2,7 @@ import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type Ac
 import { ARTIFACT_REFERENCE_SCHEMA as reference, type ArtifactReference, type FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { actionReferenceOf, objectSchema as object, createActionDefinition, bindOwnerPluginAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, objectSchema as object, createActionDefinition, bindOwnerPluginAction, withResultItems, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { ShelfArtifactPreview, ShelfItemRecord, ShelfSnapshot } from "../contract.js";
 import { sha256 } from "../copy-tree.js";
 import { shelfErrors, type ShelfService } from "../index.js";
@@ -67,9 +67,9 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
 
 /** Results of the caller's project offered to Shelf (those their producers mark `copy_out`): read for the project each call is for (44B). */
 export const shelfRuntimeActions = {
-  results: define<{ results: { reference: ArtifactReference; version: number; title: string }[] }>()("results.list", "可接收的项目成果",
+  results: withResultItems(define<{ results: { reference: ArtifactReference; version: number; title: string }[] }>()("results.list", "可接收的项目成果",
     "List project artifacts and intermediate results that can be added to the Shelf.", "query", object({}),
-    object({ results: { type: "array", items: object({ reference, version: { type: "integer", minimum: 1 }, title: text }) } }), ["artifact:read"]),
+    object({ results: { type: "array", items: object({ reference, version: { type: "integer", minimum: 1 }, title: text }) } }), ["artifact:read"]), { list: "results", id: "reference.version_uuid", title: "title" }),
   preview: define<ShelfArtifactPreview>()("results.preview", "预览项目成果", "Preview the text and fingerprint of a pinned artifact version before copying it to the Shelf.",
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.

@@ -9,7 +9,7 @@ const message = objectSchema({ id: str, author: objectSchema({ username: str }),
 const channels = serviceAction("discord.channel.list", {
   title: "List Discord channels", description: "List the channels in a Discord server using a bot account.",
   title_text: { key: "discord.channel.list" }, description_text: { key: "discord.channel.list.description" },
-  account, effect: "read", input: objectSchema({ guild_id: segment }), output: objectSchema({ items: arraySchema(channel) }),
+  account, effect: "read", result_items: { list: "items", id: "id", title: "name" }, input: objectSchema({ guild_id: segment }), output: objectSchema({ items: arraySchema(channel) }),
 }, async ({ guild_id }, { request }) => {
   const { data } = await request(`/api/v10/guilds/${encodeURIComponent(guild_id)}/channels`, { response: arraySchema(channel) });
   return { items: data.map(({ id, name, type }) => ({ id, name, type })) };
@@ -18,7 +18,7 @@ const channels = serviceAction("discord.channel.list", {
 const history = serviceAction("discord.channel.messages", {
   title: "Read Discord channel messages", description: "Read Discord channel history. The bot needs message history permission and the Message Content intent for text.",
   title_text: { key: "discord.channel.messages" }, description_text: { key: "discord.channel.messages.description" },
-  account, effect: "read", input: objectSchema({ channel_id: segment, cursor }, ["channel_id"]),
+  account, effect: "read", result_items: { list: "items", id: "id" }, input: objectSchema({ channel_id: segment, cursor }, ["channel_id"]),
   output: objectSchema({ items: arraySchema(message), next_cursor: cursor }),
 }, async ({ channel_id }, { request, cursor }) => {
   const before = cursor.read();

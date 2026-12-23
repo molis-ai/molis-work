@@ -1,4 +1,4 @@
-import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { objectSchema as object, createActionDefinition, withResultItems, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
@@ -18,6 +18,7 @@ const text = { type: "string" } as const;
 const record = (required: readonly string[]) => ({ type: "object", required });
 const item = record(["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"]);
 const job = record(["job_id", "recipe", "status", "item_ids", "created_at"]);
+const listed = { ...item, properties: { item_id: id, name: text } };
 const itemId = object({ item_id: id });
 // A write reads the shelf it changes; the files service asks each action for the permission of what it does.
 const read = ["shelf:read"], write = [...read, "shelf:write"];
@@ -78,9 +79,9 @@ export interface ShelfTextView { item_id: string; title: string; text: string; c
 export const shelfActions = {
   snapshot: define<ShelfSnapshot>()("snapshot", "读取置物架面板",
     "读取置物架全部状态，含剪贴板历史、设备设置与本机目录，仅供本机界面使用", "query", object({}), { type: "object", required: ["materials", "results", "clipboard"] }, read, LOCAL),
-  list: define<{ materials: ShelfItemRecord[]; results: ShelfItemRecord[]; running_jobs: ShelfJobRecord[] }>()("items.list", "Shelf 材料列表",
+  list: withResultItems(define<{ materials: ShelfItemRecord[]; results: ShelfItemRecord[]; running_jobs: ShelfJobRecord[] }>()("items.list", "Shelf 材料列表",
     "List materials, results and running Shelf jobs, excluding clipboard history and device settings.", "query", object({}),
-    object({ materials: { type: "array", items: item }, results: { type: "array", items: item }, running_jobs: { type: "array", items: job } }), read, SHARED),
+    object({ materials: { type: "array", items: listed }, results: { type: "array", items: listed }, running_jobs: { type: "array", items: job } }), read, SHARED), { list: "materials", id: "item_id", title: "name" }),
   readText: define<ShelfTextView>()("items.read", "读取 Shelf 文字",
     "Read the full current text of one material. Extract text first for images, PDFs and other non-text documents.", "query", itemId,
     object({ item_id: id, title: text, text, content_hash: text, fingerprint: text }), read, SHARED),

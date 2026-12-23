@@ -2,7 +2,7 @@ import { pickedTextMaterial, promptBody, type PromptMaterial, SKILL_BINDINGS } f
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { choosableRoles, roleKey, readWorkSubject, whereNow, workPartition, workReference, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
-import { zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
+import { firstDayOfWeek, localDate, zonedTimestamp, questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
 import { methodKey, roundDirectory, roundMaterialId, type MethodHandoff, landingMaterials, formatPageContextLines, formatSentMaterialBlock, isExternalSessionObject, type ReadMaterial, chunked } from "./assistant-external-sessions.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { agentTextMaterialContent, planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -26,6 +26,8 @@ import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-actions.js";
 import type { SpacePlugins } from "../plugin-directory.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
+import { webLanguage, type WebLocale } from "../web-locale.js";
+import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -149,14 +151,15 @@ function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: r
   });
   const methodRows: object[] = [];
   const skillHandles = new Map<string, SkillSelection>();
-  let needsBindings = hasBindings;
+  let needsBindings = hasBindings, counted = 0;
   for (const method of methods) {
+    // Counted before any is left out: a list from an earlier round is still in the conversation, and leaving one out must not move the others' numbers.
+    const handle = method.kind === "skill" ? `s${++counted}` : "";
     const named = chosen.get(methodKey(method));
     if (named ? method.kind !== "skill" || !method.skill.resources.length
       : method.kind === "skill" && (!autoSkills || method.skill.state !== "auto")) continue;
     if (method.kind === "skill") {
       const { ref: _ref, ...choice } = skillChoiceRow(method.skill);
-      const handle = `s${skillHandles.size + 1}`;
       skillHandles.set(handle, structuredClone(method.skill.ref));
       needsBindings ||= Boolean(choice.resources || method.skill.connector_categories.length);
       methodRows.push({ kind: "skill", handle, ...choice, provider_id: method.skill.pack.plugin_id,
@@ -167,6 +170,14 @@ function buildMethodsDirectory(methods: readonly AssistantMethod[], materials: r
   }
   const methodsEntry = methodRows.length ? roundDirectory("methods", `${methodsHeader}\n${JSON.stringify(methodRows)}`) : undefined;
   return { skillHandles, needsBindings, methodsEntry };
+}
+
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+
+/** The day of the week in the round's zone, and the day the person's language starts its week on (unknown without one). */
+function dayOfWeek(now: Date, zone: string, locale: WebLocale | undefined): { weekday: string; week_starts_on?: string } {
+  const today = new Date(`${localDate(now, zone)}T00:00:00Z`).getUTCDay() || 7;
+  return { weekday: WEEKDAYS[today - 1]!, ...(locale ? { week_starts_on: WEEKDAYS[firstDayOfWeek(webLanguage(locale)?.intl ?? locale) - 1]! } : {}) };
 }
 
 type AssistantRoundMaterialsLinks = Pick<AssistantWorkReads, "workObjects" | "related" | "methods" | "readRole" | "readSkills"> & Pick<AssistantMemoryBridge, "memoryTools"> & { jobs: Pick<AssistantJobs, "material">; delegations: Pick<AssistantDelegations, "material"> };
@@ -202,7 +213,8 @@ export class AssistantRoundMaterials {
     // Pictures are only visible in the round they were attached to.
     const history = this.store.rounds(work.work_id);
     const pictured = [...new Set(history.flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
-    const situation = { timestamp, zone, work: title, scope: where, page: work.delegated_by ? undefined : work.origin?.title ?? work.origin?.surface,
+    // The day and where the week starts are said, not worked out: a model that counts them wrong reports on the wrong week.
+    const situation = { timestamp, zone, ...dayOfWeek(now, zone, this.ports.lastLocale?.()), work: title, scope: where, page: work.delegated_by ? undefined : work.origin?.title ?? work.origin?.surface,
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
@@ -461,22 +473,34 @@ export interface AssistantRoundFactPorts {
   knowledgeCatalog?(projectId: string, views: readonly ActionView[], words: string): Promise<PreparedKnowledgeCatalog | null>;
   /** The plugins on in the space and the ones the person could add, each with its author's one-line summary. */
   spacePlugins?(projectId: string): SpacePlugins;
+  /** The services the person has a working account of, by service id. */
+  connectedServices?(): ReadonlySet<string>;
 }
 
 /**
- * 「What this space has」, as data: what each plugin is for, and the provider id that lists its exact actions, for the plugins and for the
- * platform's own services. With the id one lookup is enough; without it the model pages the whole capability directory to find one action.
- * None when no plugin is on or could be added. One that cannot be read now costs this list, not the round: the capability directory still
+ * 「What this space has」, as data: what each plugin is for, and the provider id that lists its exact actions, for the plugins, for whatever
+ * else is here without a page of its own (a service the person connected, a plugin that only offers actions), and for the platform's own services.
+ * A service with no connected account is left out: its actions are in the directory, and naming it here would say it is connected.
+ * With the id one lookup is enough; without it the model pages the whole capability directory to find one action, and what a list that
+ * reads as complete leaves out is taken for missing. None when nothing is on or could be added. One that cannot be read now costs this list, not the round: the capability directory still
  * names what works.
  */
 export function spaceText(ports: AssistantRoundFactPorts, projectId: PartitionId, offered: readonly ActionView[]): string | undefined {
   try {
     const space = ports.spacePlugins?.(projectId);
-    if (!space || !(space.in_use.length || space.can_be_added.length)) return;
-    const providers = new Map(offered.map(({ provider }) => [provider.plugin_id, provider.provider_id]));
+    if (!space) return;
+    const providers = new Map(offered.map(({ provider }) => [provider.plugin_id, provider.provider_id])), listed = new Set(space.in_use.map(row => row.plugin_id));
+    // A service the person connected in settings is registered by the platform, under the name they gave it.
+    const own = ({ kind, provider_id }: ActionView["provider"]) => kind === "system" && !provider_id.startsWith(CONNECTOR_MCP_PROVIDER_PREFIX);
+    let connected: ReadonlySet<string> | undefined;
+    const usable = ({ action: { account } }: ActionView) => !account || (connected ??= ports.connectedServices?.() ?? new Set()).has(account.service_id);
+    const others = new Map(offered.flatMap(view => own(view.provider) || view.provider.plugin_id && listed.has(view.provider.plugin_id) || !usable(view) ? []
+      : [[view.provider.provider_id, view.provider.title] as const]));
+    if (!(space.in_use.length || others.size || space.can_be_added.length)) return;
     return JSON.stringify({ in_use: space.in_use.map(({ plugin_id, name, summary }) => ({ name, summary, provider_id: providers.get(plugin_id) })),
+      ...(others.size ? { also_here: [...others].sort(([a], [b]) => compareCodeUnits(a, b)).map(([provider_id, name]) => ({ name, provider_id })) } : {}),
       can_be_added: space.can_be_added.map(({ name, summary }) => ({ name, summary })),
-      platform: [...new Set(offered.flatMap(({ provider }) => provider.kind === "system" ? [provider.provider_id] : []))].sort(compareCodeUnits) });
+      platform: [...new Set(offered.flatMap(({ provider }) => own(provider) ? [provider.provider_id] : []))].sort(compareCodeUnits) });
   } catch (error) { hostLog.warn("assistant", "space_plugins_unreadable", error, { project_id: projectId }); return; }
 }
 

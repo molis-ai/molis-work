@@ -41,7 +41,7 @@ const event = objectSchema({ id: str, subject: text, start: time, end: time });
 const list = serviceAction("outlook.event.list", {
   title: "List Outlook events", description: "List Outlook events in the default calendar between two timestamps with offsets.",
   title_text: { key: "outlook.event.list" }, description_text: { key: "outlook.event.list.description" },
-  account: { ...account, scopes: ["Calendars.ReadBasic"] }, effect: "read",
+  account: { ...account, scopes: ["Calendars.ReadBasic"] }, effect: "read", result_items: { list: "items", id: "id", title: "subject" },
   input: objectSchema({ startDateTime: timestamp, endDateTime: timestamp, cursor }, ["startDateTime", "endDateTime"]),
   output: objectSchema({ items: arraySchema(event), next_cursor: cursor }),
 }, async ({ startDateTime, endDateTime }, call) => {

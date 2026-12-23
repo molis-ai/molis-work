@@ -29,7 +29,7 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   assert.equal((await http(prefix + "/")).status, 200);
   // H13 removed the eight-object cap. Every reference still needs current authority and keeps its original position.
   const names = Array.from({ length: 9 }, (_, index) => "Discussion object " + index);
-  const subjects = [];
+  const subjects: { kind: string; id: string }[] = [];
   for (const title of names) {
     const { goal } = await json<{ goal: { goal_id: string } }>(await http(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals",
       { method: "POST", body: { title, outcome: title, idempotency_key: randomUUID() } }), 201);

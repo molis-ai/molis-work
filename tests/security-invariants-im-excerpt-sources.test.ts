@@ -42,7 +42,7 @@ test("IM-05 where quoted words came from is proved when they are sent and told o
   const { goal } = await json<{ goal: { goal_id: string } }>(await post(prefix + `/api/plugins/${goals}/goals`, { title: "secret-goal", outcome: "拆台", idempotency_key: randomUUID() }), 201);
   const { item } = await json<{ item: { item_id: string } }>(await post("/api/platform/shelf/items", { text: "嘉宾名单：第一位", title: "secret-shelf" }));
   const from = { goal: { kind: "goal", id: goal.goal_id }, shelf: { kind: "shelf_item", id: item.item_id }, file: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace_id, ["secret-plan.md"]) } };
-  const secrets = new RegExp(["secret-", ...Object.values(from).map(subject => RegExp.escape(subject.id))].join("|"), "u");
+  const named = (text: string, what: readonly string[]) => what.filter(secret => text.includes(secret)), secrets = ["secret-", ...Object.values(from).map(subject => subject.id)];
   const ask = async (body: unknown) => (await json<{ sources: ImExcerptOrigin[] }>(await post(surfaces, body))).sources;
   const read = (subject: { kind: string; id: string }, title: string) => ({ state: "read", subject, title });
 
@@ -68,7 +68,7 @@ test("IM-05 where quoted words came from is proved when they are sent and told o
   const share = (await json<{ message: ImMessage }>(await post(`${base}/threads/${thread.id}/share`, { client_id: randomUUID(), message_id: reply!.id }))).message;
   const everyone = await json<ImMessagePage>(await f.request(messages, { headers: { cookie: guest.cookie }, authorized: false }));
   assert.deepEqual(everyone.messages[0]!.excerpts, [{ text: "原话 0" }, { text: "原话 1" }, { text: "原话 2" }, { text: "助理说可以。", source: "assistant" }, { text: "一行差异" }]);
-  assert.doesNotMatch(JSON.stringify([message, quote, thread, reply, share, everyone]), secrets);
+  assert.deepEqual(named(JSON.stringify([message, quote, thread, reply, share, everyone]), secrets), []);
 
   const at = (id: string, part: string, ...places: number[]) => places.map(excerpt => ({ message_id: id, part, excerpt }));
   const asked = { excerpts: [...at(message.id, "message", 0, 1, 2, 3, 4), ...at(quote.id, "quote", 1), ...at(share.id, "share", 0)] };
@@ -87,7 +87,7 @@ test("IM-05 where quoted words came from is proved when they are sent and told o
   await json(await post(`/api/platform/shelf/items/${item.item_id}/delete`, {}));
   const after = await post(surfaces, asked), text = await after.clone().text();
   assert.deepEqual((await json<{ sources: ImExcerptOrigin[] }>(after)).sources, told.map(answer => "subject" in answer && answer.subject === from.shelf ? { state: "gone" } : answer));
-  assert.doesNotMatch(text, new RegExp("secret-shelf|" + RegExp.escape(item.item_id), "u"));
+  assert.deepEqual(named(text, ["secret-shelf", item.item_id]), []);
   const kept = count();
   assert.ok(!(await post(messages, { client_id: randomUUID(), body: "再发一次", excerpts: [words[1]] })).ok);
   assert.equal(count(), kept);
@@ -107,7 +107,7 @@ test("IM-05 where quoted words came from is proved when they are sent and told o
     withdrawn = false;
     const refused = await attempt();
     assert.ok(withdrawn && !refused.ok);
-    assert.doesNotMatch(await refused.text(), secrets);
+    assert.deepEqual(named(await refused.text(), secrets), []);
     db.prepare("INSERT INTO mw_access VALUES (?,?,'owner')").run(project.project_id, owner.id);
   }
   assert.equal(count(), kept);

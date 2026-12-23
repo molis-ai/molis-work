@@ -494,7 +494,7 @@ async function excerptFixture() {
   const asked: Parameters<NonNullable<ImRequest["authorizeSubjects"]>>[2][] = [], denied = new Set<string>();
   const authorize: ImRequest["authorizeSubjects"] = async (_project, _session, carried) => {
     asked.push(carried);
-    const check = () => { if (carried.sources.some(source => denied.has(source.id))) throw new ActionError("actions.subject_unavailable", "Source not readable"); };
+    const check = () => { if (carried.sources.some(source => denied.has(source.id))) throw new ActionError("actions.subject_unavailable", "Source not readable", { text_key: "common.error.subject-unavailable" }); };
     check();
     return check;
   };

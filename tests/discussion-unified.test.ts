@@ -120,6 +120,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
   });
   const page = {
     document, window, t, CustomEvent, AbortController, Blob,
+    format: { date: (at: string, style: string) => style + " " + at },
     CSS: { escape: (id: string) => id },
     ResizeObserver: class { observe() {} },
     Notification: class { constructor() { assert.fail("the discussion never requests an OS notification"); } },

@@ -58,6 +58,11 @@ export const IM_SCHEMA_SQL = `
       message_id TEXT NOT NULL REFERENCES im_conclusions(message_id), source_id TEXT NOT NULL REFERENCES im_messages(id),
       position INTEGER NOT NULL, PRIMARY KEY(message_id, source_id)
     );
+    CREATE TABLE IF NOT EXISTS im_message_excerpts (
+      message_id TEXT NOT NULL REFERENCES im_messages(id), position INTEGER NOT NULL, text TEXT NOT NULL,
+      source TEXT NOT NULL CHECK(source IN ('object','assistant','none')), subject_kind TEXT, subject_id TEXT,
+      CHECK((source='object')=(subject_kind IS NOT NULL AND subject_id IS NOT NULL)), PRIMARY KEY(message_id, position)
+    );
     CREATE TABLE IF NOT EXISTS im_receipts (
       session_id TEXT NOT NULL REFERENCES mw_sessions(id), client_id TEXT NOT NULL,
       fingerprint TEXT NOT NULL, result_json TEXT NOT NULL,

@@ -1,14 +1,15 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { captureWebSessionAuthority, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import {
   createLocalCollabService, createServerRequestHandler, ImError,
-  type ContinuityService, type Identity, type ImDomain, type ImRequest, type ImSession, type ServerOptions,
+  type ContinuityService, type DiscussionMessagePart, type Identity, type ImDomain, type ImRequest, type ImSession, type ServerOptions,
 } from "@molis-ai/molis-work-module-local-collab";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, actionHttpStatus, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { CloudImClient } from "./cloud-im-client.js";
 import { cloudImHttp } from "./cloud-im-http.js";
 import { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
@@ -27,6 +28,8 @@ export { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
 
 export type DiscussionProjectLookup = (id: string) => Promise<{ id: string; title: string; reference?: LocalHostProjectReference } | null>;
 type DiscussionParts = { message_id: string; part: "message" | "quote" | "share"; expanded?: true };
+/** Whose words: some of a message, or ones not sent yet, by the object they came from. */
+type DiscussionSources = { excerpts: (DiscussionMessagePart & { excerpt: number })[] } | { subjects: ActionSubject[] };
 type DiscussionIntent = {
   views: DiscussionParts[];
   click?: { owner_plugin_id: string; target: Record<string, unknown> };
@@ -49,9 +52,7 @@ function discussionInputOf(body: Record<string, unknown>): DiscussionIntent {
   if (Object.keys(body).some(key => !["views", "click", "offer", "correct", "recovery"].includes(key)) || !Array.isArray(views) || !views.length || views.length > 6
     || (offer || correction || recovery) && views.length !== 1 || [click, offer ?? undefined, correction ?? undefined, recovery].filter(value => value !== undefined).length > 1) throw discussionInvalid();
   const selected = views.map((view): DiscussionParts => {
-    if (!isRecord(view) || typeof view.message_id !== "string" || !DISCUSSION_ID.test(view.message_id)
-      || view.part !== "message" && view.part !== "quote" && view.part !== "share"
-      || view.expanded !== undefined && view.expanded !== true
+    if (!discussionPart(view) || view.expanded !== undefined && view.expanded !== true
       || Object.keys(view).some(key => key !== "message_id" && key !== "part" && key !== "expanded")) throw discussionInvalid();
     return { message_id: view.message_id, part: view.part, ...(view.expanded ? { expanded: true } : {}) };
   });
@@ -61,6 +62,36 @@ function discussionInputOf(body: Record<string, unknown>): DiscussionIntent {
     || typeof click.owner_plugin_id !== "string" || !isRecord(click.target)) throw discussionInvalid();
   return { views: selected, click: { owner_plugin_id: click.owner_plugin_id, target: click.target } };
 }
+
+const discussionPart = (view: unknown): view is Record<string, unknown> & Pick<DiscussionParts, "message_id" | "part"> => isRecord(view)
+  && typeof view.message_id === "string" && DISCUSSION_ID.test(view.message_id) && (view.part === "message" || view.part === "quote" || view.part === "share");
+
+/** As many as fit the request: a draft has no limit of its own. */
+function askedSubjects(asked: unknown): ActionSubject[] {
+  if (!Array.isArray(asked) || !asked.length) throw discussionInvalid();
+  return asked.map(subject => {
+    if (!isRecord(subject) || Object.keys(subject).length !== 2 || typeof subject.kind !== "string" || !subject.kind || subject.kind.length > 200
+      || typeof subject.id !== "string" || !subject.id || subject.id.length > 512) throw discussionInvalid();
+    return { kind: subject.kind, id: subject.id };
+  });
+}
+
+/** Where quoted words came from is asked alone, never beside the objects of a message. */
+function discussionSourcesOf(body: Record<string, unknown>): DiscussionSources | undefined {
+  if (body.excerpts === undefined && body.sources === undefined) return undefined;
+  if (Object.keys(body).length !== 1) throw discussionInvalid();
+  if (body.sources !== undefined) return { subjects: askedSubjects(body.sources) };
+  const asked = body.excerpts;
+  if (!Array.isArray(asked) || !asked.length) throw discussionInvalid();
+  return { excerpts: asked.map(view => {
+    if (!discussionPart(view) || Object.keys(view).length !== 3 || !Number.isSafeInteger(view.excerpt) || Number(view.excerpt) < 0) throw discussionInvalid();
+    return { message_id: view.message_id, part: view.part, excerpt: Number(view.excerpt) };
+  }) };
+}
+
+/** All this is asked before a message is written: whatever fails here, it did not go out and can be sent again, which is said as such. */
+const notSent = (error: unknown) => error instanceof ImError || error instanceof ActionError && (error.recovery || actionHttpStatus(error) < 500) ? error
+  : new ActionError(error instanceof ActionError ? error.code : "actions.execution_failed", "What the message brings along was not read", { kind: actionErrorKind(error), text_key: "workbench.im.error.brought-unread", recovery: "retry", cause: error });
 
 export function discussionSurfaces(
   host: HostHomeParts,
@@ -102,19 +133,33 @@ export function discussionSurfaces(
   };
   const match = /^\/im\/api\/rooms\/([A-Za-z0-9_-]{1,128})\/surfaces$/u.exec(url.pathname);
   if (!match) {
-    const authorizeSubjects: ImRequest["authorizeSubjects"] = (projectId, session, subjects, assertRoom) => waited(async signal => {
-      const current = () => {
-        signal.throwIfAborted();
-        if (request.aborted || response.destroyed) throw new ActionError("actions.cancelled", "Discussion request ended", { text_key: "common.error.cancelled" });
-        ownerCurrent(projectId, session); assertRoom();
-      };
-      const reference = await referenceFor(projectId, current);
-      const groups = [{ subjects, expanded: true as const }];
-      const proved = await host.surfacePosition(reference, discussionSurfaceRequest(groups), "", signal, current,
-        position => position.assertReadable(subjects), groups);
-      if (!proved) throw discussionDenied();
-      proved();
-      return proved;
+    const authorizeSubjects: ImRequest["authorizeSubjects"] = (projectId, session, { subjects, sources }, assertRoom) => waited(async signal => {
+      try {
+        const current = () => {
+          signal.throwIfAborted();
+          if (request.aborted || response.destroyed) throw new ActionError("actions.cancelled", "Discussion request ended", { text_key: "common.error.cancelled" });
+          ownerCurrent(projectId, session); assertRoom();
+        };
+        const reference = await referenceFor(projectId, current);
+        const proofs = [current];
+        if (subjects.length) {
+          const groups = [{ subjects, expanded: true as const }];
+          const proved = await host.surfacePosition(reference, discussionSurfaceRequest(groups), "", signal, current,
+            position => position.assertReadable(subjects), groups);
+          if (!proved) throw discussionDenied();
+          proofs.push(proved);
+        }
+        if (sources.length) {
+          const read = await host.surfaceSources(reference, sources, signal, current);
+          if (!read) throw discussionDenied();
+          if (read.sources.some(({ state }) => state === "gone" || state === "none")) throw new ActionError("actions.subject_unavailable", "Where the quoted words came from cannot be read", { text_key: "workbench.im.error.excerpt-source" });
+          if (read.sources.some(({ state }) => state !== "read")) throw new ActionError("actions.timeout", "Where the quoted words came from was not read in time", { text_key: "workbench.im.error.brought-unread", recovery: "retry" });
+          proofs.push(read.current);
+        }
+        const proved = () => { for (const proof of proofs) proof(); };
+        proved();
+        return proved;
+      } catch (error) { throw notSent(error); }
     });
     return im.handleImRequest({ ...input, ...(authenticated() && !pluginPageRequest(request) ? { authorizeSubjects } : {}) });
   }
@@ -138,6 +183,33 @@ export function discussionSurfaces(
         roomCurrent();
         if (!items) throw discussionDenied();
         sendLocalWebJson(response, 200, { items });
+        return true;
+      }
+      // What a draft brings along, or is about to: the same proof as sending it, and what each is called now.
+      if (body.objects !== undefined) {
+        if (Object.keys(body).length !== 1) throw discussionInvalid();
+        const subjects = askedSubjects(body.objects), reference = await referenceFor(project, roomCurrent);
+        const items = await host.surfaceNames(reference, subjects, signal, roomCurrent);
+        roomCurrent();
+        if (!items) throw discussionDenied();
+        sendLocalWebJson(response, 200, { items });
+        return true;
+      }
+      const words = discussionSourcesOf(body);
+      if (words) {
+        const reference = await referenceFor(project, roomCurrent);
+        const held = "excerpts" in words ? im.discussionReferences(project, room, session, words.excerpts) : null;
+        const subjects = held?.subjects.map(([subject]) => subject) ?? ("subjects" in words ? words.subjects : []);
+        const read = await host.surfaceSources(reference, subjects.flatMap(subject => subject ?? []), signal, () => { roomCurrent(); held?.assertCurrent(); });
+        if (!read) throw discussionDenied();
+        read.current();
+        const answers = read.sources.values();
+        // A kind nobody reads any more is still a source that was named.
+        const sources = subjects.map((subject): ImExcerptOrigin => {
+          const answer = subject && answers.next().value;
+          return !answer ? { state: "none" } : held && answer.state === "none" ? { state: "gone" } : answer;
+        });
+        sendLocalWebJson(response, 200, { sources });
         return true;
       }
       const intent = discussionInputOf(body);

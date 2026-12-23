@@ -215,7 +215,29 @@ export function projectSurfacePosition(context: ReturnType<typeof projectSurface
     }, retained);
 }
 
-/** Search candidates are proved by the same retained compose and final owner values before a discussion offers them. */
+/** What each of these is called now, for those a discussion can bring along: proved by the same retained compose and final owner values. */
+async function namedObjects(context: SurfaceProjectContext, groups: DiscussionViews, deadline: ReturnType<typeof startSurfaceRead>, signal: AbortSignal) {
+  const { caller, client, transport } = context;
+  const sample = await composeSurface(context, discussionSurfaceRequest(groups), deadline, groups);
+  const display = await projectPositionDisplay(sample, sample.discussionGroups ?? [], signal, displayValues(sample, client, caller, transport));
+  requireSynchronous(transport.assert_authority_current?.()); sample.assertCurrent();
+  return display.display.rows.flatMap(row => {
+    const title = "values" in row.read ? row.read.values?.[row.declaration.fields.find(field => field.role === "title")?.key ?? ""] : undefined;
+    return row.read.state === "ok" && typeof title === "string" ? [{ ...row.subject, label: title, owner: display.display.owners[row.owner]?.name }] : [];
+  });
+}
+
+/** Objects the person already has in hand, or in a draft: each for itself, also when one was made from another. */
+export function projectSurfaceNames(project: ReturnType<typeof projectSurfaceContext>) {
+  return (reference: LocalHostProjectReference, subjects: readonly ActionSubject[], signal: AbortSignal, assertSource: () => void) =>
+    project(reference, signal, assertSource, async context => {
+      const deadline = startSurfaceRead(signal);
+      try { return await namedObjects(context, subjects.map(subject => ({ subjects: [subject], expanded: true as const })), deadline, signal); }
+      finally { deadline.dispose(); }
+    });
+}
+
+/** Search candidates are proved before a discussion offers them. */
 export function projectSurfaceSearch(project: ReturnType<typeof projectSurfaceContext>) {
   return (reference: LocalHostProjectReference, query: string, signal: AbortSignal, assertSource: () => void) =>
     project(reference, signal, assertSource, async context => {
@@ -228,15 +250,7 @@ export function projectSurfaceSearch(project: ReturnType<typeof projectSurfaceCo
           { query, limit: 8, scope: "project" }, { ...transport, signal: deadline.signal }));
         current();
         if (!found) throw new ActionError("actions.timeout", "Reference search timed out", { text_key: "workbench.surfaces.error.search-timeout" });
-        const subjects = found.hits.map(hit => hit.subject);
-        const groups = [{ subjects, expanded: true as const }];
-        const sample = await composeSurface(context, discussionSurfaceRequest(groups), deadline, groups);
-        const display = await projectPositionDisplay(sample, sample.discussionGroups ?? [], signal, displayValues(sample, client, caller, transport));
-        current(); sample.assertCurrent();
-        return display.display.rows.flatMap(row => {
-          const title = "values" in row.read ? row.read.values?.[row.declaration.fields.find(field => field.role === "title")?.key ?? ""] : undefined;
-          return row.read.state === "ok" && typeof title === "string" ? [{ ...row.subject, label: title, owner: display.display.owners[row.owner]?.name }] : [];
-        });
+        return await namedObjects(context, [{ subjects: found.hits.map(hit => hit.subject), expanded: true as const }], deadline, signal);
       } finally { deadline.dispose(); }
     });
 }

@@ -32,6 +32,13 @@ function excerpt(body: string, text: string): string {
   return at > 60 ? "…" + cutTail(body, body.length - at + 30) : body;
 }
 
+/** Where the words were found. Those that someone quoted are shown, as that, where the message's own do not hold them. */
+function foundIn(message: ImMessage, text: string): string {
+  const holds = (words: string) => words.toLowerCase().includes(text.toLowerCase()),
+    quoted = holds(message.body) ? undefined : message.excerpts?.find((one) => holds(one.text));
+  return quoted ? globalThis.t.text("workbench.discussion.excerpt-only", { text: excerpt(quoted.text, text) }) : excerpt(wordsOf(message), text);
+}
+
 /**
  * Looking for a message and following one to where it came from. Every step away can be taken back: from the message to the
  * results it was opened from, and from there to where the person was reading.
@@ -189,7 +196,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
         "mw-disc-msg-time",
         [titleOf(state, message.thread_id || ""), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")].filter(Boolean).join(" · "),
       ),
-      el("span", "mw-disc-result-text", excerpt(wordsOf(message), search.text)),
+      el("span", "mw-disc-result-text", foundIn(message, search.text)),
     );
     row.addEventListener("click", () => openResult(message));
     return row;

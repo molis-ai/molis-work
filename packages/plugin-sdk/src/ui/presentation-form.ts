@@ -14,6 +14,7 @@ import { ownerFormatLocale, say } from "./text.js";
 import { tryOwnedTextRef } from "./text-lookup.js";
 import { sentTextOwner } from "./text-lookup.js";
 import { isRecord } from "../json-value.js";
+import { localDate } from "../local-date.js";
 
 interface PresentationControl {
   /** A key local to this rendering position, carrying no authority to execute. */
@@ -59,6 +60,7 @@ const STATE_KEYS = {
   answer: "common.presentation.state.answer",
   archived: "common.presentation.state.archived",
   blocked: "common.presentation.state.blocked",
+  cancelled: "common.presentation.state.cancelled",
   connected: "common.presentation.state.connected",
   disconnected: "common.presentation.state.disconnected",
   failed: "common.presentation.state.failed",
@@ -146,6 +148,12 @@ function isToday(at: string): boolean {
   return then.getFullYear() === now.getFullYear() && then.getMonth() === now.getMonth() && then.getDate() === now.getDate();
 }
 
+/** The day a thing is due, where the reader is: how far off it is counts days, so an hour late in it does not make it one more. */
+function dueDay(at: string): string {
+  const moment = new Date(at.includes("T") ? at : `${at}T00:00`);
+  return Number.isNaN(moment.getTime()) ? at : localDate(moment);
+}
+
 function statusMark(object: OwnedPresentationObject, raw: unknown, text: DisplayContext): string {
   const mapping = typeof raw === "string" && object.status && Object.hasOwn(object.status.map, raw)
     ? object.status.map[raw]
@@ -154,7 +162,8 @@ function statusMark(object: OwnedPresentationObject, raw: unknown, text: Display
   const ring = mapping?.ring;
   const family = ring ? stateRingFamily(ring) : undefined;
   // The owner's own word for the state first (decision 97), so it reads as on the plugin's page; the ring and the mark's tone stay.
-  const label = mapping?.label !== undefined ? text.owned(mapping.label) : attention ? text.word(attention.word) : family ? text.word(STATE_KEYS[family])
+  // A cancelled ring is drawn like a paused one, but it is not going on again.
+  const label = mapping?.label !== undefined ? text.owned(mapping.label) : attention ? text.word(attention.word) : family ? text.word(STATE_KEYS[ring === "cancelled" ? ring : family])
     : typeof raw === "string" ? raw : isRecord(raw) ? text.owned(raw) : "";
   return label ? renderStatusMark({ label, state: ring, tone: attention?.tone }) : "";
 }
@@ -182,7 +191,7 @@ function fieldContent(field: PresentationField, value: unknown, label: string, t
     case "updated_at": {
       if (typeof value !== "string") return "";
       const style: TextDateStyle = field.role === "due_at" ? text.compactTime ? "relative" : "date" : !text.compactTime || !isReadTime(value) ? "datetime" : isToday(value) ? "time" : "relative";
-      return `<time${isReadTime(value) ? ` datetime="${escapeHtml(value)}"` : ""}>${escapeHtml(formatDate(value, style, text.locale ?? undefined))}</time>`;
+      return `<time${isReadTime(value) ? ` datetime="${escapeHtml(value)}"` : ""}>${escapeHtml(formatDate(style === "relative" && field.role === "due_at" ? dueDay(value) : value, style, text.locale ?? undefined))}</time>`;
     }
     case "children": {
       if (!Array.isArray(value)) return escapeHtml(scalar(value, text.locale));

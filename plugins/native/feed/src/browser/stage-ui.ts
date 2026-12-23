@@ -1,10 +1,12 @@
 import { nextPullAt } from "../source-plan.js";
 import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
 import { renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { feedRunHttpStatus } from "../constants.js";
 import { feedDisplayTitle, feedItemBody, feedSourceUiKind, pullFrequencyText } from "../helpers.js";
-import type { FeedItemRecord, FeedItemType, FeedSourceRecord } from "../projection.js";
+import type { FeedItemRecord, FeedItemType, FeedSourceRecord, FeedSourceRunRecord } from "../projection.js";
 import type { FeedStageData, FeedReaderData } from "../query-actions.js";
 import type { FeedUiEntry, FeedUiItem, FeedUiModel, FeedUiPrimitives, FeedUiSource, PersistedFeedDetailModel } from "../ui.js";
 
@@ -128,6 +130,12 @@ const CONDITIONAL_REQUEST_KEYS = {
   "not-fetched": "feed.stage-ui.validate-the-feed-and-record-conditional-requests",
 } as const;
 
+/** The search as Settings names it: the built-in one has no service name of its own. */
+function searchedWith(source: FeedSourceRecord, runs: readonly FeedSourceRunRecord[]): string | null {
+  const search = runs.find(run => run.completed_at !== null && run.completed_at === source.last_sync_at)?.receipt?.search as SourcePullResult["search"] | null;
+  return search ? search.source_id === WEB_SEARCH_BUILTIN_SOURCE ? uiText.text("feed.stage-ui.builtin-search") : search.title : null;
+}
+
 function sourceModel(source: FeedSourceRecord, view: FeedStageView, ui: FeedUiPrimitives): FeedUiSource {
   const runs = view.data.snapshot.runs.filter((run) => run.source_id === source.source_id);
   const uiKind = feedSourceUiKind(source);
@@ -188,6 +196,7 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, ui: FeedUiPr
       ? ui.text(CONDITIONAL_REQUEST_KEYS[presentation.conditional_request])
       : null,
     home_url: presentation?.home_url ?? null,
+    searched_with: source.kind === "web_query" ? searchedWith(source, runs) : null,
     fields: entry?.setup?.fields.map(field => ({ ...field, value: values?.[field.key] ?? "", editable: Boolean(field.editable && !source.config.preset_id) })),
     messages: [...(view.data.source_messages[source.source_id] ?? [])],
     runs_next_cursor: view.data.snapshot.run_cursors[source.source_id] ?? null,

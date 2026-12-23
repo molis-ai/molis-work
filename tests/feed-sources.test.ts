@@ -16,7 +16,7 @@ const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_I
 import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, installHostUiText, pluginPackageText, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -24,7 +24,10 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createLocalFeedSourceService, createLocalFeedApplication, pullLocalDueSource } from "./fixtures/feed-library.js";
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
-import { feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
+import { buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
+import { feedManifest, feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
+import type { SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 test("public Feed sources register offline, replay terminal sync, and roll back failed commits", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-source-"));
@@ -163,6 +166,42 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     failure = undefined;
     assert.equal((await syncWeb()).run.recovery_count, 1);
     assert.deepEqual(queries, ["水", "水"]);
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("a web query source says which search its last successful pull used, and nothing before one", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "feed-web-search-used-")), databasePath = join(directory, "project.sqlite");
+  seedDemoBoard(databasePath);
+  const store = new LocalProjectDatabase(databasePath);
+  try {
+    let search: SourcePullResult["search"] = { source_id: "builtin:anysearch", title: "AnySearch" };
+    const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => {
+      const client = createTestSourcePull();
+      return withMaterials(client, async (request, options) => {
+        const result = await completedSourcePull(client, request, options);
+        return search ? { ...result, search } : { ...result, outcome: "failed", requirement_met: false, receipts: [{ step: "search", errorCode: "connector.web_search.source_unusable" }] };
+      });
+    });
+    const { source_id } = (await service.register({ kind: "web_query", query: "tides" })).source;
+    installHostUiText();
+    const model = () => buildFeedStageUiModel({ data: {
+      snapshot: { ...service.feed.directory(DEMO_PROJECT_ID, { limit: 1, offset: 0 }), facets: [] }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
+      connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false,
+    } }, "/projects/demo");
+    const inEnglish = <T>(read: () => T) => runWithLocale("en", () => runWithRegisteredText(pluginPackageText(feedManifest)!, read));
+    const shown = () => inEnglish(() => model().sources.find(source => source.source_id === source_id)!.searched_with);
+    const line = () => inEnglish(() => /<div class="feed-source-search".*?<\/div>/su.exec(renderSourceWorkbench(model()))?.[0] ?? "");
+    assert.equal(shown(), null);
+    assert.match(line(), /href="\/settings\/connectors\?project=demo"/u, "before the first pull the source already leads to where the search is chosen");
+    await service.sync(source_id, { idempotencyKey: "built-in" });
+    assert.equal(shown(), "the built-in search", "the built-in search is named as Settings names it");
+    search = { source_id: "connection-1", title: "Tavily" };
+    await service.sync(source_id, { idempotencyKey: "tavily" });
+    assert.equal(shown(), "Tavily");
+    assert.match(line(), /Tavily/u);
+    search = undefined;
+    await service.sync(source_id, { idempotencyKey: "stopped" });
+    assert.equal(shown(), "Tavily", "a pull no search answered leaves the last one that did");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 

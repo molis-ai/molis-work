@@ -1,7 +1,7 @@
 import type { ActionRecovery } from "../platform/action-errors-and-client.js";
 import type { RecurrenceTiming } from "../platform/recurrence.js";
 import type { Page } from "../platform/refresh.js";
-import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview } from "./assistant-parts.js";
+import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview, AssistantRoundResult } from "./assistant-parts.js";
 import type { CharacterChoiceRef, CharacterRoleRef } from "../modules/characters.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
@@ -19,7 +19,7 @@ export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-par
 export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
 export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-parts.js";
 export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-parts.js";
-export { assistantChildActivity, type AssistantActivity, type AssistantActivityFailure } from "./assistant-parts.js";
+export { assistantChildActivity, type AssistantActivity, type AssistantActivityFailure, type AssistantRoundResult } from "./assistant-parts.js";
 /** An effect held for the person's decision in this work, exactly as the Runtime will execute it. */
 export { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "./assistant-parts.js";
 export type { AssistantRecovery } from "./assistant-parts.js";
@@ -382,6 +382,8 @@ export interface AssistantRound {
   phase: AgentRunPhase | "unknown";
   turns: AgentTurnView[];
   activity: AssistantActivity[];
+  /** What this round created or changed. A result of the work that no round names has no known round: it is shown as the work's, never put under a round by its time, title or place. */
+  made?: AssistantRoundResult[];
   awaiting_input: readonly (AgentPendingQuestion & { delegated_from?: { work_id: string; run_id: string } })[];
   usage?: AgentRunUsage;
   /**

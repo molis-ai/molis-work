@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
 import { BrowserHost } from "@molis-ai/molis-work-service-browser";
-import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { clean, handy, sideBySide, taken } from "./fixtures/carry-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openSideTool } from "./fixtures/workbench-bar.js";
 
@@ -66,16 +66,17 @@ test("a link in a page goes by itself: to the message box with its address, into
   await waitFor(`${taken} === 1`);
   await undo();
 
-  // A click is still a click, and a link of the document being edited goes as one when its words are selected.
-  await right.evaluate("(() => { const link = document.querySelector('.ProseMirror p a'), words = document.createTreeWalker(link, NodeFilter.SHOW_TEXT).nextNode(); document.querySelector('.ProseMirror').focus(); getSelection().setBaseAndExtent(words, 0, words, words.data.length); })()");
-  await right.waitFor("getSelection().toString() === '报名说明'");
-  await new Promise(resolve => setTimeout(resolve, 300));
-  const chosen = await right.evaluate<Point>("(() => { const r = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()"), from = { x: frame.left + chosen.x, y: frame.top + chosen.y };
+  // In the document being edited a link's words are selected first, all of them: lifted, they are that link and not only its words.
+  const chosen = await right.evaluate<Point>("(() => { const link = document.querySelector('.ProseMirror p a'), words = document.createTreeWalker(link, NodeFilter.SHOW_TEXT).nextNode(); document.querySelector('.ProseMirror').focus(); getSelection().setBaseAndExtent(words, 0, words, words.data.length); const r = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()", undefined, "person");
+  await waitFor(handy);
+  const now = await frameAt(pages), from = { x: now.left + chosen.x, y: now.top + chosen.y };
   await mouse("mousePressed", from.x, from.y);
   await carry(from, box);
+  await chip("报名说明");
+  await place("shelf");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
-  assert.match((await evaluate<string[]>(strip))[0]!, /报名说明/);
+  assert.doesNotMatch((await evaluate<string[]>(strip))[0]!, /选中/, "named as the link it is");
 });
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");

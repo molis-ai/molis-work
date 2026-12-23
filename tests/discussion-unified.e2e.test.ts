@@ -2483,7 +2483,7 @@ test("IM-11 a conclusion is written under the messages it rests on, waits when i
   await page.click(rail + noticeButton);
   await page.wait(`document.querySelector('${rail} ${noteText}')?.value === ${JSON.stringify(words)} && document.querySelectorAll('${rail} .mw-disc-note-source button:first-child:not(:disabled)').length === 2`);
   assert.match(await page.evaluate<string>(`document.querySelector('${rail} .mw-disc-note-sources').textContent`), /Desktop first, then\.[^]*ship mobile too/, "read again, in the order they were chosen");
-  await page.evaluate(`document.querySelector('${rail} [data-discussion-note] .mw-check-row input').click()`);
+  await page.evaluate(`document.querySelector('${rail} [data-discussion-note] .mw-disc-note-foot input').click()`);
   await page.click(`${rail} ${noteSave}`);
   await page.wait(`document.querySelector('${side} > [data-highlight=true] .mw-disc-conclusion-kind')?.checkVisibility() && !document.querySelector('${noteForm}')`);
   const [saved] = await page.evaluate<{ id: string; body: string; thread_id: string; conclusion: { open: boolean; version: number; sources: { id: string }[] } }[]>(conclusions);

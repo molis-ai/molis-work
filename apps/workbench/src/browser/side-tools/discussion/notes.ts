@@ -58,7 +58,7 @@ export function conclusionParts(message: ImMessage, follow: Follow): { above: HT
     below: HTMLElement[] = [next];
   next.dataset.conclusionNext = "";
   if (conclusion) {
-    const sources = el("details", "mw-disc-conclusion-sources");
+    const sources = el("details", "mw-disclosure mw-disc-conclusion-sources");
     sources.open = true;
     sources.append(
       el("summary", "", globalThis.t.text("workbench.discussion.conclusion-sources", { count: conclusion.sources.length })),
@@ -89,8 +89,8 @@ export function paintNext(
     drawn = later ? String(later.version) : head ? "newest" : "";
   if (host.dataset.conclusionNext === drawn && host.childElementCount) return;
   const held = host.contains(document.activeElement);
-  // A version that was already an older one when it came into view has what it rested on folded away.
-  if (later && host.dataset.conclusionNext === "") row.querySelector("details")?.removeAttribute("open");
+  // An older version keeps its words. What it rested on is folded away, one press from being read.
+  if (later) row.querySelector("details")?.removeAttribute("open");
   host.dataset.conclusionNext = drawn;
   const parts: HTMLElement[] = [];
   if (later) {

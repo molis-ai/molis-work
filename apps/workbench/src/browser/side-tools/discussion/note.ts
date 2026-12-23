@@ -4,7 +4,7 @@ import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage, ImMessagePage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts, NoteDraft, NoteSource } from "./drafts.js";
 import { canCite, sourceLine, sourceOf, type NoteActions, type Recorder } from "./notes.js";
-import { conversationKey, el, imApi, showError, smallButton, type DiscussionState } from "./room.js";
+import { conversationKey, el, imApi, showError, type DiscussionState } from "./room.js";
 import { focusBox, uncover } from "./steps.js";
 
 const PLACES = ["[data-discussion-dock]", "[data-discussion-bottom]"] as const;
@@ -192,13 +192,14 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       form = el("form", "mw-disc-note"),
       head = el("div", "mw-disc-step-head"),
       text = el("textarea", "mw-textarea"),
-      sources = el("details", "mw-disc-conclusion-sources"),
+      sources = el("details", "mw-disclosure mw-disc-conclusion-sources"),
       fold = el("summary", ""),
       count = el("span", ""),
       list = el("div", "mw-disc-note-sources"),
       unsettled = el("label", "mw-check-row"),
       box = el("input", "mw-check"),
       status = el("p", "mw-disc-step-status"),
+      foot = el("div", "mw-disc-note-foot"),
       acts = el("div", "mw-disc-step-acts"),
       title = note.revises
         ? t.text("workbench.discussion.conclusion-revising", { version: note.revises.version })
@@ -231,10 +232,12 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     unsettled.append(box, el("span", "", t.text("workbench.discussion.conclusion-unsettled")));
     status.setAttribute("role", "status");
     const drop = button(t.text("workbench.discussion.conclusion-discard"), "ghost", {}),
-      send = button(t.text("workbench.discussion.conclusion-save"), "primary", { "data-discussion-note-save": "", type: "submit" });
+      send = button(t.text("workbench.discussion.conclusion-save"), "primary", { "data-discussion-note-save": "" });
+    send.type = "submit";
     drop.addEventListener("click", () => discard(mine));
     acts.append(drop, send);
-    form.append(head, text, sources, unsettled, status, acts);
+    foot.append(unsettled, acts);
+    form.append(head, text, sources, status, foot);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       void save(mine);
@@ -266,18 +269,21 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       list.replaceChildren(
         ...rows.map(({ source, message }) => {
           const row = el("div", "mw-disc-note-source"),
-            words = smallButton(
+            words = el(
+              "button",
+              "mw-disc-quote-copy",
               message
                 ? sourceLine(message)
                 : message === null
                   ? t.text("workbench.discussion.message-unavailable")
                   : t.text("workbench.discussion.quote-loading"),
-              () => {
-                // Beside the form already: gone to without a way back to keep.
-                if (source.threadId === state.target.threadId) void actions.selectTarget(source.threadId, source.id, true);
-                else actions.follow(source.threadId, source.id, { message: "", act: "note-source-" + source.id });
-              },
             );
+          words.type = "button";
+          words.addEventListener("click", () => {
+            // Beside the form already: gone to without a way back to keep.
+            if (source.threadId === state.target.threadId) void actions.selectTarget(source.threadId, source.id, true);
+            else actions.follow(source.threadId, source.id, { message: "", act: "note-source-" + source.id });
+          });
           words.dataset.discussionAct = "note-source-" + source.id;
           words.disabled = !message;
           row.append(words);

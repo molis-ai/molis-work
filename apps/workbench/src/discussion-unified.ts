@@ -245,15 +245,21 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-note{display:flex;flex-direction:column;gap:8px;min-width:0}
 .mw-disc-note>textarea{min-height:52px;max-height:140px;resize:none}
 .mw-disc-note>.mw-disc-step-head{justify-content:space-between}
-.mw-disc-note>.mw-check-row{display:flex;align-items:center;gap:8px;font-size:var(--type-control-size,13px);cursor:pointer}
+.mw-disc-note-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px}
+.mw-disc-note-foot>.mw-check-row{display:flex;align-items:center;gap:8px;font-size:var(--type-control-size,13px);cursor:pointer}
+.mw-disc-note-foot>.mw-disc-step-acts{margin-left:auto}
+:is(.mw-disc-tick,.mw-disc-note-foot>.mw-check-row)>.mw-check{margin:0}
 .mw-disc-note-sources{display:flex;flex-direction:column;max-height:96px;overflow:auto}
-.mw-disc-note-source{display:flex;align-items:center;gap:4px;flex:none;border-left:2px solid var(--line-strong)}
-.mw-disc-note-source>button:first-child{flex:1 1 auto;min-width:0;display:block;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-soft)}
-.mw-disc-tick{display:inline-grid;place-items:center;margin-left:auto;width:28px;height:28px;cursor:pointer;flex:none}
+.mw-disc-note-source{display:flex;align-items:center;gap:4px;flex:none;padding-left:8px;border-left:2px solid var(--line-strong);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
+.mw-disc-note-source>button:first-child{flex:1 1 auto}
+.mw-disc-tick{display:inline-grid;place-items:center;align-self:center;margin:-2px 0 -2px auto;width:28px;height:28px;cursor:pointer;flex:none}
 [data-recording] :is(.mw-disc-msg-acts,.mw-disc-source-bar>button,.mw-disc-conclusion-next>.mw-btn){display:none}
+[data-recording]>.mw-disc-latest{display:none}
 [data-recording]>.mw-disc-dock-composer{border-top:0}
 [data-recording]>.mw-disc-dock-composer:has(>[data-discussion-notices][hidden]){display:none}
 [data-recording]>.mw-disc-dock-composer>:not([data-discussion-notices]){display:none}
+/* The bottom's box is away, so the room it had goes to the messages. */
+body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-recording]){max-height:min(62dvh + 96px,656px,var(--assistant-room-y))}
 [data-recording] .mw-disc-msg:has(.mw-disc-tick :checked){background:var(--accent-soft)}
 [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-recording])>:is([data-assistant-composer],[data-discussion-carried]){display:none}
 .mw-disc-conclusion-kind{margin:0;font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink)}
@@ -279,7 +285,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
 @media(pointer:coarse){
-  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side,.mw-disc-object-dialog) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input,.mw-disc-tick,.mw-disc-conclusion-lead,.mw-disc-conclusion-sources>summary,.mw-disc-note>.mw-check-row){min-height:44px;min-width:44px}
+  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side,.mw-disc-object-dialog) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input,.mw-disc-tick,.mw-disc-conclusion-lead,.mw-disc-conclusion-sources>summary,.mw-disc-note-foot>.mw-check-row){min-height:44px;min-width:44px}
 }
 .mw-dialog.mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:0;border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink);box-shadow:var(--lift-3)}
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}

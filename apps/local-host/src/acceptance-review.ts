@@ -1,7 +1,7 @@
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import { createHash } from "node:crypto";
 import {
-  ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, findSubjectReader, isSubjectReader, requireSynchronous,
+  ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, findSubjectReader, isSubjectReader, pinActionSubject, requireSynchronous,
   type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -11,6 +11,7 @@ import {
   ACCEPTANCE_PROVIDER_ID, acceptanceActions, acceptanceErrors, acceptanceRequestId, parseAcceptanceRequestId,
   type AcceptanceCheck, type AcceptanceDecideRequest, type AcceptanceReviewRequest, type AcceptanceSubject, type AcceptanceView,
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ProjectTrustedDecision, TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { openAcceptance, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
@@ -141,7 +142,7 @@ export function acceptanceStateDigest(view: AcceptanceView): string {
     view.requirements.map(item => [
       item.id, item.version, item.statement, item.expected, item.part, item.requires_person,
       item.stands_on, item.carried, item.recheck, item.verified, item.gap, item.person,
-      item.decision?.decision_id ?? null, item.check, item.hands_on,
+      item.decision?.decision_id ?? null, item.check, item.hands_on, item.attached.map(one => one.evidence_id),
     ]),
   ]);
 }
@@ -363,6 +364,11 @@ function callerOf(caller: ActionCallContext): AcceptanceCaller {
     session: hostBoundSession(caller) ?? null };
 }
 
+/** Refused before anything is fixed or read for it; the record refuses it again. */
+function personEvidence(caller: AcceptanceCaller): void {
+  if (!caller.person) throw acceptanceErrors.person_only("Only the person may attach evidence", { key: "workbench.acceptance.error.person-evidence" });
+}
+
 const checkAuthority = (caller: ActionCallContext) => () => {
   caller.signal?.throwIfAborted();
   requireSynchronous(caller.assert_authority_current?.());
@@ -393,7 +399,7 @@ function evidencePorts(caller: ActionExecutionContext, client: ActionClient): Ac
  * decisions and the immutable `ProjectTrustedDecision` commit in one transaction of that library (APR-15, APR-16).
  *
  * Who may write (`S-acceptance-subject-owner`): `set` only the object's own side — its provider plugin, the Host acting for it, the
- * person; `deliver` and `report` also anyone who can read that very object through its owner's reader; `read` and `review` the same,
+ * person; `attach` and `withdraw` the person alone; `deliver` and `report` also anyone who can read that very object through its owner's reader; `read` and `review` the same,
  * the person reading wherever the owner declares no reader. Refused calls write nothing.
  */
 export function acceptanceProvider(
@@ -423,7 +429,7 @@ export function acceptanceProvider(
   const A = acceptanceActions;
   return {
     provider: { provider_id: ACCEPTANCE_PROVIDER_ID, title: "要求、证据与认可", title_text: { owner: "workbench", key: "workbench.provider.acceptance" }, kind: "system" },
-    definitions: [A.set, A.deliver, A.report, A.read, A.review, A.decide],
+    definitions: [A.set, A.deliver, A.report, A.attach, A.withdraw, A.read, A.review, A.decide],
     handlers: [
       bindActionHandler(A.set, async (input, caller) => {
         const check = checkAuthority(caller);
@@ -447,6 +453,31 @@ export function acceptanceProvider(
         await admit(caller, [input.subject], "or_readers");
         check();
         return run(caller, service => service.report(callerOf(caller), input, evidencePorts(caller, clientFor(caller))));
+      }),
+      // The person's own evidence (user, 2026-12-23): one exact version, so what they look at when deciding does not change under them.
+      bindActionHandler(A.attach, async (input, caller) => {
+        const check = checkAuthority(caller), person = callerOf(caller);
+        check();
+        personEvidence(person);
+        await admit(caller, [input.subject], "or_readers");
+        const stands = await run(caller, service => service.read(person, { subjects: [input.subject] }).views[0]!.requirements.some(item => item.id === input.requirement.id && item.version === input.requirement.version));
+        if (!stands) throw acceptanceErrors.selection_changed("Requirement changed since it was shown", { key: "workbench.acceptance.error.requirement-changed" }, { requirement_id: input.requirement.id });
+        const client = clientFor(caller);
+        const reference = input.object.kind === ARTIFACT_SUBJECT_KIND ? parseArtifactSubjectId(input.object.id) : (await pinActionSubject(client, caller, input.object)).artifact;
+        const found = reference && (await client.invoke(caller, READ_ARTIFACT, { reference: { version_uuid: reference.version_uuid } }) as { selected: { title: string } | null }).selected;
+        if (!reference || !found) throw acceptanceErrors.evidence_unknown("Evidence version unavailable", { key: "workbench.acceptance.error.evidence-missing" });
+        await caller.beforeEffect();
+        check();
+        return run(caller, service => service.attach(person, { subject: input.subject, requirement: input.requirement, evidence_id: input.evidence_id, version_uuid: reference.version_uuid, title: found.title }, check));
+      }),
+      bindActionHandler(A.withdraw, async (input, caller) => {
+        const check = checkAuthority(caller), person = callerOf(caller);
+        check();
+        personEvidence(person);
+        await admit(caller, [input.subject], "or_readers");
+        await caller.beforeEffect();
+        check();
+        return run(caller, service => service.withdraw(person, input, check));
       }),
       bindActionHandler(A.read, async (input, caller) => { await admit(caller, input.subjects, "or_readers"); return run(caller, service => service.read(callerOf(caller), input)); }),
       bindActionHandler(A.review, async (input, caller) => {

@@ -555,7 +555,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   }
 });
 
-async function assistantJourney(t: import("node:test").TestContext, script: Array<() => Response | Promise<Response>>, requests: any[] = []) {
+async function assistantJourney(t: import("node:test").TestContext, script: Array<() => Response | Promise<Response>>, requests: any[] = [], inDefault = false) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-folder-")));
   const root = join(home, "Venue");
   await mkdir(root);
@@ -572,7 +572,9 @@ async function assistantJourney(t: import("node:test").TestContext, script: Arra
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const defaultFolder = (partition: string) => { const held = holdRoundFolder(() => [{ workspace_id: "own", name: "Own", access: "read_write", canonical_path: root }], partition, "own"); return { ...held, folder: { ...held.folder, default: true as const } }; };
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目",
+    ...(inDefault ? { defaultFolder } : {}) }, "web-user");
   const completed = (id: string) => until(async () => {
     const view = await service.read(id);
     if (view.work.state === "failed") throw new Error(JSON.stringify(view.problem ?? view.rounds.at(-1)?.stop_reason));
@@ -632,6 +634,31 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
   assert.ok(!preview.facts.some(fact => fact.text.includes("Venue")), "a folder choice is not a decision for the successor");
   assert.ok(JSON.stringify(requests[6].messages).includes("available-seat-83"));
   await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller), { code: "assistant.stale" });
+});
+
+test("the default folder is for what the person sends and what the Host goes on with of it; a page's words, a chosen folder's next step and a report take none", { timeout: 60_000 }, async t => {
+  const gate = Promise.withResolvers<void>();
+  t.after(() => gate.resolve());
+  const { service, store, root, project, completed } = await assistantJourney(t, [async () => { await gate.promise; return reply(undefined, "好的。"); }], [], true);
+  const caller = { project_ref: project, holdFolder: (partition: string, id: string) => holdRoundFolder(() => [{ workspace_id: "venue", name: "Venue", access: "read", canonical_path: root }], partition, id) };
+  const send = (request_id: string, more: { workspace_id?: string; work_id?: string } = {}) => service.send({ text: "搭好页面", request_id, ...more }, { ...caller, original_input: {
+    input_id: request_id, text: "搭好页面", written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
+  const goesOn = async (id: string, report_only?: true) => {
+    await service.dispatcher.dispatch(store.get("web-user", id), "", [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, event: { source: "handback", results: ["好了"], pending: 0 }, ...(report_only ? { report_only } : {}) });
+    return (await completed(id)).rounds.at(-1)?.folder;
+  };
+  const own = { workspace_id: "own", name: "Own", access: "read_write", default: true };
+  const begun = await send("req-own-1"), mine = begun.work.work_id;
+  const more = await send("req-own-more", { work_id: mine });
+  assert.deepEqual([more.run_id, more.outcome === "started"], [begun.run_id, false], "more words while it runs join that round, folder or not");
+  gate.resolve();
+  assert.deepEqual([(await completed(mine)).rounds[0]?.folder, await goesOn(mine)], [own, own]);
+  const chosen = (await send("req-own-2", { workspace_id: "venue" })).work.work_id;
+  assert.deepEqual([(await completed(chosen)).rounds[0]?.folder?.workspace_id, await goesOn(chosen)], ["venue", undefined]);
+  await send("req-own-3", { work_id: chosen });
+  assert.deepEqual((await completed(chosen)).rounds.at(-1)?.folder, own);
+  const page = (await service.send({ text: "搭好页面", request_id: "req-own-4", written_by: "page" }, { project_ref: project })).work.work_id;
+  assert.deepEqual([(await completed(page)).rounds[0]?.folder, await goesOn(page)], [undefined, undefined]);
 });
 
 test("a folder answer returns before completion and another question leaves the folder unused", { timeout: 30_000 }, async t => {

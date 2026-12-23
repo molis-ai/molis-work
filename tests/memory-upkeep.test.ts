@@ -745,6 +745,24 @@ test("a full pending upkeep slot refuses another scope without ledger or SDK wri
   assert.equal((await memory.list(person(null))).items.find(item => item.memory_id === personal.memory_id)!.state, "active");
 });
 
+test("a step cut short where memory is switched off since holds up no other space, and is finished once it is on again", { timeout: 60_000 }, async t => {
+  const clock = { now: new Date("2026-09-30T08:00:00.000Z") }, after = (days: number) => new Date(Date.parse("2026-09-30T08:00:00.000Z") + days * 86_400_000);
+  const env = await memoryHome(t, clock), memory = await env.open(), nightly = () => memory.upkeep(person(), { projects: ["project-a"] });
+  const lapsing = async (scope: "project" | "personal", days: number) => (await memory.write(person(scope === "project" ? "project-a" : null), { scope, text: `${scope} until launch`, kind: "fact", expires_at: after(days).toISOString() })).memory!.memory_id;
+  const there = await lapsing("project", 1), here = await lapsing("personal", 3), save = env.ledger().saveChange.bind(env.ledger());
+  const fault = t.mock.method(env.ledger(), "saveChange", (record: Parameters<typeof save>[0]) => { if (record.kind === "auto_disabled") throw new Error("stopped"); return save(record); });
+  clock.now = after(2);
+  await assert.rejects(nightly(), /stopped/); fault.mock.restore();
+  memory.savePrefs(person(), "project", { enabled: false });
+  clock.now = after(4);
+  assert.equal((await nightly()).expired, 1);
+  assert.equal(memory.lastUpkeep(LOCAL_PERSON_ACTOR_ID)!.at, clock.now.toISOString());
+  assert.deepEqual(env.ledger().changesOf(here).map(change => change.kind).sort(), ["auto_disabled", "kept"]);
+  memory.savePrefs(person(), "project", { enabled: true });
+  await nightly();
+  assert.deepEqual([env.ledger().changesOf(there).map(change => change.kind).sort(), env.ledger().tasks("upkeep-step", LOCAL_PERSON_ACTOR_ID, { state: "pending" })], [["auto_disabled", "kept"], []]);
+});
+
 for (const later of ["edit", "forget"] as const) test(`merge undo after an interrupted final receipt preserves a later ${later}`, { timeout: 60_000 }, async t => {
   const clock = { now: new Date("2026-09-30T08:00:00.000Z") };
   const env = await memoryHome(t, clock);

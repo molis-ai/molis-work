@@ -484,7 +484,8 @@ async function workspaceReader(access: KnowledgeAccess, origin: Origin, target: 
   const files = availableView(views, workspaceReadActions.file), get = availableView(views, projectDirectoryActions.get);
   if (!files || !get) throw knowledgeErrors.unreadable("Workspace file read not authorized", { key: "workbench.knowledge.error.workspace-denied" });
   const directories = await access.client.invoke(caller, get, {}) as ProjectDirectories;
-  const usable = directories.directories.filter(item => item.state === "ok" && item.realpath_verified);
+  // A default location not made yet reads as an empty folder (SSC-24): nothing is found in it, and nobody is told to link one.
+  const usable = directories.directories.filter(item => item.state !== "missing" && item.realpath_verified);
   let workspaceId = typeof target === "string" ? target : undefined;
   if (typeof target === "object") {
     const resolved = resolveWorkspaceFileSubject(subject!, directories);

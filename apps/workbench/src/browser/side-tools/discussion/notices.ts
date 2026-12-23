@@ -1,6 +1,6 @@
 import type { Drafts, NoteDraft } from "./drafts.js";
 import type { Outgoing, Sender } from "./outgoing.js";
-import { el, replaceChanged, showError, smallButton, titleOf, wordsOf, type DiscussionState } from "./room.js";
+import { el, replaceChanged, saidIn, showError, smallButton, titleOf, wordsOf, type DiscussionState } from "./room.js";
 import { focusBox } from "./steps.js";
 
 type Action = [label: string, run: (button: HTMLButtonElement) => void];
@@ -62,7 +62,7 @@ function wordsFor({ ask }: Outgoing) {
 }
 /** The person's own words as they wrote them; a shared reply is someone's message, shown only while it can be read here. */
 function wordsIn({ ask }: Outgoing, state: DiscussionState): string {
-  if (ask.kind === "message") return ask.draft.text;
+  if (ask.kind === "message") return ask.draft.text || ask.draft.excerpts.map(({ text }) => text).join("\n");
   if (ask.kind === "topic") return ask.topic.title + (ask.topic.text ? "\n" + ask.topic.text : "");
   if (ask.kind === "conclusion") return ask.note.text;
   const reply = state.messages.find((message) => message.id === ask.reply);
@@ -73,7 +73,7 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
   const words = wordsFor(entry),
     own = wordsIn(entry, state),
     { t } = globalThis,
-    text = own || (entry.ask.kind === "message" ? t.text("workbench.discussion.objects-only") : "");
+    text = entry.ask.kind === "message" ? saidIn({ body: entry.ask.draft.text, excerpts: entry.ask.draft.excerpts.map(({ text }) => ({ text })) }) || t.text("workbench.discussion.objects-only") : own;
   if (entry.state === "confirmed")
     return noticeRow(
       words.confirmed,

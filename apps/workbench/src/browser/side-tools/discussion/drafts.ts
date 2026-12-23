@@ -1,12 +1,25 @@
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imApi, projectId, wordsOf, type DiscussionState, type Quote } from "./room.js";
-import type { ImMessagePage } from "@molis-ai/molis-work-contracts/services/im";
+import type { ImExcerptInput, ImExcerptOrigin, ImMessagePage } from "@molis-ai/molis-work-contracts/services/im";
 
 type Range = [start: number, end: number, direction: "forward" | "backward" | "none"];
+
+/** Words from outside the chat, as they were taken, and where they came from; what that is called is read again before it is shown. `id` tells them apart here only. */
+export interface DraftExcerpt extends ImExcerptInput {
+  id: string;
+}
+export const isExcerpt = (value: unknown): value is DraftExcerpt => {
+  const { id, text, source } = (value ?? {}) as Partial<DraftExcerpt>;
+  if (typeof id !== "string" || typeof text !== "string") return false;
+  if (source?.kind === "object") return typeof source.subject?.kind === "string" && typeof source.subject.id === "string";
+  return source?.kind === "assistant" || source?.kind === "none";
+};
 
 /** What the person is writing in one conversation. The quote is kept by identity and read again; its words are not stored. */
 export interface Draft {
   text: string;
   subjects: DiscussionState["subjects"];
+  excerpts: DraftExcerpt[];
   quote: { id: string; sequence: number } | null;
   range: Range | null;
   /** The send these very contents were refused under. Any change drops it; sending them unchanged goes under it again. */
@@ -48,7 +61,7 @@ export const isNote = (value: unknown): value is NoteDraft => {
 
 /** Everything that is written and not sent, or sent and not settled, is kept under names that begin so. */
 export const DRAFTS = "molis.discussion.draft:";
-const EMPTY: Draft = { text: "", subjects: [], quote: null, range: null, sent: "" };
+const EMPTY: Draft = { text: "", subjects: [], excerpts: [], quote: null, range: null, sent: "" };
 
 function parse(raw: string | null): Draft {
   try {
@@ -63,6 +76,7 @@ function parse(raw: string | null): Draft {
     return {
       text: value.text,
       subjects,
+      excerpts: Array.isArray(value.excerpts) ? value.excerpts.filter(isExcerpt) : [],
       quote: typeof quote?.id === "string" && Number.isFinite(quote.sequence) ? quote : null,
       range: Array.isArray(range) && range.length === 3 ? range : null,
       sent: typeof value.sent === "string" ? value.sent : "",
@@ -137,11 +151,11 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   const save = (key: string, change: Partial<Draft>) => {
     const before = readDraft(key),
       next = { ...before, ...change };
-    const content = (draft: Draft) => JSON.stringify([draft.text, draft.quote?.id, draft.subjects.map((s) => [s.kind, s.id])]);
+    const content = (draft: Draft) => JSON.stringify([draft.text, draft.quote?.id, draft.subjects.map((s) => [s.kind, s.id]), draft.excerpts.map((e) => e.id)]);
     if (change.sent === undefined && content(before) !== content(next)) next.sent = "";
     const was = store.onlyHere(key),
       worded = Boolean(before.text) !== Boolean(next.text);
-    store.write(key, next.text || next.quote || next.subjects.length ? JSON.stringify(next) : "");
+    store.write(key, next.text || next.quote || next.subjects.length || next.excerpts.length ? JSON.stringify(next) : "");
     showKept(key);
     // What is only in this window can be copied away once there are words to copy.
     if (was !== store.onlyHere(key) || before.sent !== next.sent || (was && worded)) changed();
@@ -171,18 +185,26 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   };
   /** Takes up what was attached to the open conversation's draft. */
   const load = () => {
-    const { subjects, quote } = readDraft();
+    const { subjects, excerpts, quote } = readDraft();
     state.subjects = subjects.slice();
+    state.excerpts = excerpts;
     state.quote = quote;
   };
   const saveAttached = () => {
     const quote = state.quote && { id: state.quote.id, sequence: state.quote.sequence };
-    save(draftKey(), { subjects: state.subjects, quote });
+    save(draftKey(), { subjects: state.subjects, excerpts: state.excerpts, quote });
+  };
+  /** What goes along with a conversation's words, whether it is the open one or not. */
+  const attach = (key: string, { subjects, excerpts }: Pick<Draft, "subjects" | "excerpts">) => {
+    save(key, { subjects, excerpts });
+    if (key !== draftKey()) return;
+    state.subjects = subjects.slice();
+    state.excerpts = excerpts;
   };
   /** The draft has gone out under its own receipt: the box is free for the next one, unless it already holds other words. */
   const clear = (key: string, text: string) => {
     const kept = readDraft(key).text;
-    save(key, kept.trim() === text.trim() ? EMPTY : { quote: null, subjects: [] });
+    save(key, kept.trim() === text.trim() ? EMPTY : { quote: null, subjects: [], excerpts: [] });
     if (key === draftKey()) load();
     const dock = dockField();
     if (dock?.dataset.draftFor === key && dock.value === text) show(dock, EMPTY);
@@ -191,7 +213,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   const giveBack = (key: string, draft: Draft): boolean => {
     const now = readDraft(key),
       field = fieldFor(key);
-    if (now.text.trim() || now.quote || now.subjects.length || field?.value.trim()) return false;
+    if (now.text.trim() || now.quote || now.subjects.length || now.excerpts.length || field?.value.trim()) return false;
     save(key, draft);
     if (key === draftKey()) load();
     const dock = dockField();
@@ -300,6 +322,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     showInDock,
     load,
     saveAttached,
+    attach,
     clear,
     giveBack,
     /** The open conversation's words will not outlive this window. */
@@ -316,13 +339,20 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
 }
 export type Drafts = ReturnType<typeof createDrafts>;
 
-type Search = (query: string) => Promise<{ items: { kind: string; id: string; label: string }[] } | undefined>;
+/** What the workbench may be asked about the open room's objects; undefined while no room is open. */
+interface Objects {
+  named(subjects: readonly ActionSubject[]): Promise<{ items: (ActionSubject & { label: string })[] }> | undefined;
+  sources(subjects: readonly ActionSubject[]): Promise<{ sources: ImExcerptOrigin[] }> | undefined;
+}
+export const subjectKey = ({ kind, id }: ActionSubject) => kind + ":" + id;
+/** Each once, and nothing but which one it is. */
+const apart = (subjects: readonly ActionSubject[]): ActionSubject[] => [...new Map(subjects.map(({ kind, id }) => [subjectKey({ kind, id }), { kind, id }])).values()];
 
 /**
  * What a restored draft refers to is read again with today's access before any of it is shown: the quoted message by its place
- * in the conversation, an object through the same search it was picked from.
+ * in the conversation, an object and where words were taken from by asking whoever owns them. The words themselves are the person's copy.
  */
-export function createAttachedCheck(state: DiscussionState, roomPath: () => string, search: Search, paint: () => void) {
+export function createAttachedCheck(state: DiscussionState, roomPath: () => string, ask: Objects, paint: () => void) {
   const asking = new Set<unknown>();
   const once = async (what: object, run: () => Promise<void>) => {
     if (asking.has(what)) return;
@@ -350,15 +380,22 @@ export function createAttachedCheck(state: DiscussionState, roomPath: () => stri
   return () => {
     const { quote } = state;
     if (quote && !quote.state) void once(quote, () => readQuote(quote));
-    for (const subject of state.subjects) {
-      const key = subject.kind + ":" + subject.id;
-      if (!state.checked.get(key))
-        void once(subject, async () => {
-          const { checked } = state,
-            answer = await search(subject.label);
-          // Access that ended meanwhile took the names with it.
-          if (answer && checked === state.checked) state.checked.set(key, answer.items.find((s) => s.kind + ":" + s.id === key)?.label ?? "");
-        });
-    }
+    const { checked, origins } = state;
+    const objects = apart(state.subjects).filter((subject) => !checked.get(subjectKey(subject)));
+    if (objects.length)
+      void once(state.subjects, async () => {
+        const answer = await ask.named(objects);
+        // Access that ended meanwhile took the names with it.
+        if (!answer || checked !== state.checked) return;
+        const names = new Map(answer.items.map((item) => [subjectKey(item), item.label || item.id]));
+        for (const subject of objects) checked.set(subjectKey(subject), names.get(subjectKey(subject)) ?? "");
+      });
+    const sources = apart(state.excerpts.flatMap(({ source }) => (source.kind === "object" ? [source.subject] : []))).filter((subject) => origins.get(subjectKey(subject))?.state !== "read");
+    if (sources.length)
+      void once(state.excerpts, async () => {
+        // What failed is said to be unread, with the way to ask again.
+        const answers = await ask.sources(sources)?.then(({ sources }) => sources, () => sources.map(() => ({ state: "unread" as const })));
+        if (answers && origins === state.origins) sources.forEach((subject, index) => origins.set(subjectKey(subject), answers[index]!));
+      });
   };
 }

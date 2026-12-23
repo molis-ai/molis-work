@@ -1,15 +1,15 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ImMessage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
-import { DRAFTS, createStore, isNote, type Draft, type Drafts, type NoteDraft, type TopicDraft } from "./drafts.js";
+import { DRAFTS, createStore, isExcerpt, isNote, type Draft, type Drafts, type NoteDraft, type TopicDraft } from "./drafts.js";
 import type { Reading } from "./reading.js";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { accessEnded, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
 import { askName, showMessages } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
-/** What is asked of the service. Someone else's words are kept by identity only. */
+/** What is asked of the service. A message of someone else is kept by identity only; words quoted from outside, and where from, are what is sent. */
 export type Ask =
-  | { kind: "message"; draft: Pick<Draft, "text" | "quote" | "subjects"> }
+  | { kind: "message"; draft: Pick<Draft, "text" | "quote" | "subjects" | "excerpts"> }
   | { kind: "topic"; topic: Pick<TopicDraft, "title" | "text"> & { source: string } }
   | { kind: "share"; reply: string }
   | { kind: "conclusion"; note: Omit<NoteDraft, "sent"> };
@@ -56,14 +56,20 @@ const isSubject = (value: unknown): value is ActionSubject & { label: string } =
 
 const isAsk = (ask: Ask | undefined) => {
   if (ask?.kind === "message")
-    return typeof ask.draft?.text === "string" && Array.isArray(ask.draft.subjects) && ask.draft.subjects.every(isSubject);
+    return (
+      typeof ask.draft?.text === "string" &&
+      Array.isArray(ask.draft.subjects) &&
+      ask.draft.subjects.every(isSubject) &&
+      Array.isArray(ask.draft.excerpts) &&
+      ask.draft.excerpts.every(isExcerpt)
+    );
   if (ask?.kind === "topic")
     return [ask.topic?.title, ask.topic?.text, ask.topic?.source].every((part) => typeof part === "string");
   if (ask?.kind === "conclusion") return isNote(ask.note);
   return ask?.kind === "share" && typeof ask.reply === "string";
 };
 /** The same request every time it is asked, so the service can tell it by its receipt. */
-function requestOf(ask: Ask): Record<string, unknown> {
+export function requestOf(ask: Ask): Record<string, unknown> {
   if (ask.kind === "share") return { message_id: ask.reply };
   if (ask.kind === "topic") {
     const { title, text, source } = ask.topic;
@@ -73,11 +79,12 @@ function requestOf(ask: Ask): Record<string, unknown> {
     const { text, open, sources, revises } = ask.note;
     return { body: text.trim(), open, source_ids: sources.map(({ id }) => id), ...(revises ? { revises_id: revises.id } : {}) };
   }
-  const { text, quote, subjects } = ask.draft;
+  const { text, quote, subjects, excerpts } = ask.draft;
   return {
     body: text.trim(),
     ...(quote ? { quote_id: quote.id } : {}),
     ...(subjects.length ? { subjects: subjects.map(({ kind, id }) => ({ kind, id })) } : {}),
+    ...(excerpts.length ? { excerpts: excerpts.map(({ text, source }) => ({ text, source })) } : {}),
   };
 }
 
@@ -271,6 +278,9 @@ export function createSender(
         if (!drafts.giveBack(draftKey, { ...draft, range: null, sent: entry.id })) return false;
         reasons.set(entry.id, error);
         if (shown()) {
+          // What it brings along may be why: each is asked about again, so the one that can no longer be seen says so.
+          state.checked = new Map();
+          state.origins = new Map();
           view.paintAll();
           view.checkAttached();
         }
@@ -301,8 +311,9 @@ export function createSender(
     // Opening the room takes up what was saved with the draft; from there on this message is what it is now.
     const opening = room.ensureReady(),
       { quote } = state,
+      { excerpts } = state,
       subjects = state.subjects.slice();
-    if (!text.trim() && !subjects.length) return failed(globalThis.t.text("workbench.discussion.write-placeholder"));
+    if (!text.trim() && !subjects.length && !excerpts.length) return failed(globalThis.t.text("workbench.discussion.write-placeholder"));
     if (!(await opening) || !state.room) {
       if (await askName(state, view.setError)) return { ...failed(globalThis.t.text("workbench.discussion.name-first")), feedback: "page" };
       return failed(
@@ -318,7 +329,7 @@ export function createSender(
       last = outgoing.get(key);
     if (last) return waitFor(key, last);
     const before = drafts.readDraft(draftKey),
-      draft = { text, quote: quote && { id: quote.id, sequence: quote.sequence }, subjects };
+      draft = { text, quote: quote && { id: quote.id, sequence: quote.sequence }, subjects, excerpts };
     const entry: Outgoing = {
       id: (before.text === text && before.sent) || crypto.randomUUID(),
       path: room.roomPath() + "/messages",

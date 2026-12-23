@@ -1,4 +1,5 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
 import type { SurfaceDisplayCorrection, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as e, renderButton, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -312,9 +313,14 @@ function paintPositionError(
 
 // ---- discussion object-chip bridge (BLIND-25) --------------------------------------------------------------------------------------
 
+type NamedObjects = { items: Array<ActionSubject & { label: string; owner?: string }> };
 export interface DiscussionObjectBridge {
   /** `more`: not everything that matches is among them. */
   search(room: string, query: string, signal: AbortSignal): Promise<{ items: Array<ActionSubject & { label: string; owner?: string; updated_at?: string }>; more: boolean }>;
+  /** What these are called now, for those that can go into a message. */
+  named(room: string, objects: readonly ActionSubject[], signal: AbortSignal): Promise<NamedObjects>;
+  /** Where words taken from these come from, one answer for each. */
+  sources(room: string, subjects: readonly ActionSubject[], signal: AbortSignal): Promise<{ sources: ImExcerptOrigin[] }>;
   update(room: string, stream: HTMLElement, shown: boolean): void;
   clear(): void;
 }
@@ -396,8 +402,58 @@ async function runDiscussionBatches(
   }
 }
 
+/** So many fit one request, whatever their ids. */
+const SOURCES_AT_ONCE = 50;
+
+/** Under words quoted from outside: where they came from, as far as it may be read now. Nothing at all when there was nowhere to look. */
+function excerptSources(api: DiscussionApi, open: (subject: ActionSubject) => void) {
+  const LINE = "[data-discussion-excerpt]";
+  let request: AbortController | undefined;
+  const said = (line: HTMLElement, text: string, run?: () => void) => {
+    const node = line.ownerDocument.createElement(run ? "button" : "span");
+    node.textContent = node.title = text;
+    if (run) { (node as HTMLButtonElement).type = "button"; node.addEventListener("click", run); }
+    const held = line.contains(line.ownerDocument.activeElement);
+    line.hidden = !text;
+    line.replaceChildren(node);
+    if (held) node.focus({ preventScroll: true });
+  };
+  const forget = (line: HTMLElement) => { delete line.dataset.read; line.hidden = false; line.replaceChildren(); };
+  const linesIn = (rows: Iterable<HTMLElement>) => [...rows].flatMap(row => [...row.querySelectorAll<HTMLElement>(LINE)]);
+  const read = async (room: string, lines: readonly HTMLElement[]) => {
+    const { signal } = request ??= new AbortController(), unread = (line: HTMLElement) => said(line, uiText.text("workbench.discussion.excerpt-unread"), () => void read(room, [line]));
+    for (const line of lines) line.dataset.read = "";
+    try {
+      const { sources } = await api<{ sources: ImExcerptOrigin[] }>(discussionSurfacePath(room), { excerpts: lines.map(line =>
+        ({ message_id: line.closest<HTMLElement>("[data-message]")!.dataset.message, part: "message", excerpt: Number(line.dataset.discussionExcerpt) })) }, signal);
+      if (signal.aborted) return;
+      lines.forEach((line, index) => {
+        const source = sources[index]!;
+        if (source.state === "unread") unread(line);
+        else if (source.state !== "read") said(line, source.state === "gone" ? uiText.text("workbench.discussion.excerpt-gone") : "");
+        else said(line, source.title ? uiText.text("workbench.discussion.excerpt-from", { title: source.title }) : uiText.text("workbench.discussion.excerpt-unnamed"), () => open(source.subject));
+      });
+    } catch {
+      if (!signal.aborted) lines.forEach(unread);
+    }
+  };
+  return {
+    read(room: string, rows: Iterable<HTMLElement>) {
+      const waiting = linesIn(rows).filter(line => line.dataset.read === undefined);
+      for (let at = 0; at < waiting.length; at += SOURCES_AT_ONCE) void read(room, waiting.slice(at, at + SOURCES_AT_ONCE));
+    },
+    /** What is in sight keeps what it says until it is read again; anything else says nothing until it comes into sight. */
+    stale(rows: Iterable<HTMLElement>, inSight: (row: HTMLElement) => boolean) {
+      request?.abort(); request = undefined;
+      for (const row of rows) for (const line of linesIn([row])) { if (inSight(row)) delete line.dataset.read; else forget(line); }
+    },
+    clear(rows: Iterable<HTMLElement>) { request?.abort(); request = undefined; for (const line of linesIn(rows)) forget(line); },
+  };
+}
+
 /** Translate visible, actual message parts into bounded reads; the shared view owns rendering and navigation. */
-export function mountDiscussionObjects(container: HTMLElement, api: DiscussionApi, mount: PositionMount, visible: (root: HTMLElement) => boolean) {
+export function mountDiscussionObjects(container: HTMLElement, api: DiscussionApi, mount: PositionMount, visible: (root: HTMLElement) => boolean, open: (subject: ActionSubject) => void = () => undefined) {
+  const quoted = excerptSources(api, open);
   const entries = new Map<HTMLElement, DiscussionPartEntry[]>();
   const st: DiscussionState = ["", null, undefined, undefined];
   let frameId = 0, scroller: HTMLElement | null = null;
@@ -408,6 +464,7 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
     scroller?.removeEventListener("scroll", schedule); scroller = null;
     for (const parts of entries.values()) for (const entry of parts) { entry[3].destroy(); entry[2].remove(); }
     st[3]?.[1].destroy(); st[3]?.[0].remove(); st[3] = undefined;
+    quoted.clear(entries.keys());
     entries.clear(); st[1] = null;
   };
   const inViewport = (row: HTMLElement) => {
@@ -433,6 +490,7 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
       }
       waiting.push(...parts.filter(entry => !entry[4] && !entry[6]).map(entry => [row, entry] as [HTMLElement, DiscussionPartEntry]));
     }
+    quoted.read(st[0], rows.filter(inViewport));
     if (!waiting.length) return;
     st[2]?.abort(); const request = st[2] = new AbortController();
     void runDiscussionBatches(waiting, st[0], request, st, inViewport, visible, api, mount, refresh);
@@ -440,6 +498,8 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
   if (container instanceof HTMLIFrameElement) container.contentWindow?.addEventListener("pagehide", clear, { once: true });
   const bridge: DiscussionObjectBridge = {
     search(roomId, query, signal) { return api(discussionSurfacePath(roomId), { query }, signal); },
+    named(roomId, objects, signal) { return api(discussionSurfacePath(roomId), { objects }, signal); },
+    sources(roomId, sources, signal) { return api(discussionSurfacePath(roomId), { sources }, signal); },
     update(id, node, shown) {
       if (!shown || docOf() !== node.ownerDocument) { clear(); return; }
       if (st[0] !== id || st[1] !== node) {
@@ -451,6 +511,7 @@ export function mountDiscussionObjects(container: HTMLElement, api: DiscussionAp
     clear,
   };
   return { bridge, clear, invalidate() {
+    quoted.stale(entries.keys(), inViewport);
     st[3]?.[1].suspend();
     for (const [row, parts] of entries) for (const entry of parts) {
       if (inViewport(row)) entry[3].suspend(); else { entry[3].clear(); entry[5] = false; }
@@ -476,7 +537,7 @@ export interface PositionHost {
 }
 
 /** `shown`: whether the page holding the positions is shown, as its own lifetime says, so nothing here reads the page around it. */
-export function createPositionViews(host: PositionHost & { shown(): boolean }) {
+export function createPositionViews(host: PositionHost & { shown(): boolean; openObject?(subject: ActionSubject): unknown }) {
   const visible = (root: HTMLElement) => root.isConnected && !root.closest("[hidden]") && host.shown();
   const mounts = new Set<ReturnType<typeof mount>>();
   const discussionObjects = new Map<HTMLElement, ReturnType<typeof mountDiscussionObjects>>();
@@ -567,7 +628,7 @@ export function createPositionViews(host: PositionHost & { shown(): boolean }) {
   }
   function discussion(container: HTMLElement, api: DiscussionApi) {
     discussionObjects.get(container)?.clear();
-    const mounted = mountDiscussionObjects(container, api, mount, visible);
+    const mounted = mountDiscussionObjects(container, api, mount, visible, subject => void host.openObject?.(subject));
     discussionObjects.set(container, mounted);
     return mounted.bridge;
   }

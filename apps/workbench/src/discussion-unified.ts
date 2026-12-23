@@ -45,6 +45,7 @@ export function renderDiscussionCarried(): string {
           <button type="button" class="mw-disc-quote-copy" data-discussion-quote-copy data-discussion-act="draft-quote" title="${uiText("workbench.discussion.view-original")}"></button>
           ${renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: uiText.text("common.control.close"), attrs: { "data-discussion-quote-clear": "" } })}
         </div>
+        <div class="mw-disc-excerpts" data-discussion-excerpts hidden></div>
         <div class="mw-disc-subjects-bar" data-discussion-subjects hidden></div>
       </div>`;
 }
@@ -128,6 +129,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
         <button type="button" class="mw-disc-quote-copy" data-discussion-dock-quote-copy data-discussion-act="draft-quote" title="${uiText("workbench.discussion.view-original")}"></button>
         <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-quote-clear aria-label="${uiText("common.control.close")}">${glyph("x")}</button>
       </div>
+      <div class="mw-disc-excerpts" data-discussion-excerpts hidden></div>
       <div class="mw-disc-subjects-bar" data-im-draft-objects hidden></div>
       <div class="mw-disc-dock-input-row">
         <textarea class="mw-textarea mw-disc-dock-input" rows="1" data-fit data-discussion-dock-input placeholder="${uiText("workbench.discussion.write-placeholder")}" aria-label="${uiText("workbench.discussion.write-placeholder")}"></textarea>
@@ -210,10 +212,23 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-notice>span{overflow-wrap:anywhere}
 .mw-disc-notice-acts{display:flex;flex-wrap:wrap;gap:6px}
 .mw-disc-notice-text{margin:0;max-height:6em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);user-select:text}
+/* Words from outside the chat, in a message and in its draft: theirs, not the person's own, so they never look like the body. */
+.mw-disc-excerpt{position:relative;margin:0;padding:4px 8px;border-left:2px solid var(--line-strong);border-radius:var(--r-tag,6px);background:var(--surface);font-size:var(--type-control-size,13px);color:var(--ink-soft)}
+.mw-disc-excerpt>p{margin:0;max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.mw-disc-excerpt-from{min-height:18px;overflow:hidden;font-size:var(--type-note-size,12px);line-height:18px;color:var(--muted);text-overflow:ellipsis;white-space:nowrap}
+.mw-disc-excerpt-from[hidden],.mw-disc-excerpt-from:empty:not([data-discussion-excerpt]){display:none}
+.mw-disc-excerpt-from>button{max-width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.mw-disc-excerpt-from>button:hover{color:var(--accent)}
+.mw-disc-excerpts{display:flex;max-height:30vh;flex-direction:column;gap:6px;overflow:auto;padding:4px 10px}
+.mw-disc-excerpts[hidden]{display:none}
+.mw-disc-excerpts>.mw-disc-excerpt{flex:none;padding-right:32px}
+.mw-disc-excerpts>.mw-disc-excerpt>p{max-height:4.5em}
+.mw-disc-excerpts>.mw-disc-excerpt>button{position:absolute;top:2px;right:2px}
 .mw-disc-subjects-bar{display:flex;flex-wrap:wrap;gap:6px;padding:4px 10px;max-height:min(22dvh,136px);overflow:auto}
 .mw-disc-subjects-bar[hidden]{display:none}
 [data-assistant-island]:not([data-receiver=discussion])>.mw-disc-carried{display:none}
-.mw-disc-carried{min-width:0}
+/* However much goes along, the messages it goes to stay in view. */
+.mw-disc-carried{min-width:0;max-height:min(36dvh,260px);overflow:auto}
 .mw-disc-carried>.mw-disc-quote-bar{border:0;border-radius:var(--r-row,8px)}
 .mw-disc-chip>span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .mw-disc-chip{display:inline-flex;max-width:100%;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface);border:1px solid var(--line);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
@@ -299,7 +314,9 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
 @media(pointer:coarse){
-  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side,.mw-disc-object-dialog,.mw-disc-carried) :is(.mw-btn,.mw-disc-quote-copy,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input,.mw-disc-tick,.mw-disc-conclusion-lead,.mw-disc-conclusion-sources>summary,.mw-disc-note-foot>.mw-check-row){min-height:44px;min-width:44px}
+  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-carried,.mw-disc-side,.mw-disc-object-dialog) :is(.mw-btn,.mw-disc-quote-copy,.mw-disc-topic-item,.mw-disc-dock-input,.mw-disc-step-field>input,.mw-disc-tick,.mw-disc-conclusion-lead,.mw-disc-conclusion-sources>summary,.mw-disc-note-foot>.mw-check-row,.mw-disc-excerpt-from>button){min-height:44px;min-width:44px}
+  .mw-disc-excerpt-from[data-discussion-excerpt]{min-height:44px}
+  .mw-disc-excerpts>.mw-disc-excerpt{padding-right:48px}
 }
 .mw-dialog.mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:0;border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink);box-shadow:var(--lift-3)}
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}

@@ -1,14 +1,14 @@
 {
-  "revision": "b7c29184ac285d5d260f5c7dae16708e9d018b97",
-  "generatedAt": "2026-12-23T13:37:48Z",
+  "revision": "36080233b7c01683549f505a95d902e04a921ed1",
+  "generatedAt": "2026-12-23T13:46:32Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
     "next": 0,
-    "ready": 13,
+    "ready": 12,
     "design": 1,
     "check": 0,
-    "paused": 2
+    "paused": 3
   },
   "groups": {
     "active": [
@@ -27,7 +27,6 @@
       "124-6",
       "124-8",
       "125-3",
-      "126-2",
       "132-5"
     ],
     "design": [
@@ -36,6 +35,7 @@
     "check": [],
     "paused": [
       "123-5",
+      "126-2",
       "130-1"
     ]
   },
@@ -6746,12 +6746,15 @@
         "3776",
         "3768",
         "3777",
-        "3803"
+        "3803",
+        "3812"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3812"
+      ],
       "parts": [],
       "who": "",
-      "note": "118-3 合入后的后续修补：助理自己摆的方案也问代码文件夹。",
+      "note": "118-3 合入后的后续修补：助理自己摆的方案也问代码文件夹。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7312,18 +7315,19 @@
       "batch": "126",
       "title": "定制外观、改进可读性、助理制作皮肤",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
+      "status": "暂停",
+      "progressText": "暂停",
+      "condition": "",
+      "group": "paused",
       "prs": [],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "",
+      "note": "2026-12-23 按用户要求本期不做（决定 117）。方案、评审结果和样稿已备好，未写产品代码。不阻塞 73-B、SRV-8-B、76、126-3 和 90。",
       "waiting": [],
       "partial": [],
-      "externalPrereqs": []
+      "externalPrereqs": [],
+      "scope": "本期暂停，恢复后再派发。方案、评审结果和样稿在 specs/custom-appearance。"
     },
     "127-3": {
       "code": "127-3",
@@ -8598,7 +8602,7 @@
       "kind": "实现",
       "status": "部分合入",
       "progressText": "部分合入",
-      "condition": "等 126-2、114-4",
+      "condition": "等 114-4",
       "group": "local",
       "prs": [
         "2150",
@@ -8609,7 +8613,6 @@
       "who": "",
       "note": "前置切片 #2150 知识卡恢复、#2171 umask 已合入；U7 整份 Home 导出导入与回读未做",
       "waiting": [
-        "126-2",
         "114-4"
       ],
       "partial": [],
@@ -8923,7 +8926,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b7c29184ac285d5d260f5c7dae16708e9d018b97/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/36080233b7c01683549f505a95d902e04a921ed1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9207,7 +9210,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 116-2、116-3 等 14 项",
+      "condition": "等 116-2、116-3 等 13 项",
       "group": "proactive",
       "prs": [],
       "openPrs": [],
@@ -9227,8 +9230,7 @@
         "120-4",
         "121-3",
         "122-3",
-        "115-13",
-        "126-2"
+        "115-13"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9349,7 +9351,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 126-2、114-4 等 13 项",
+      "condition": "等 114-4、115-15 等 12 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9357,7 +9359,6 @@
       "who": "",
       "note": "",
       "waiting": [
-        "126-2",
         "114-4",
         "115-15",
         "116-5",
@@ -9382,7 +9383,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 68 项",
+      "condition": "等 57、73-B 等 67 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9454,7 +9455,6 @@
         "124-7",
         "125-3",
         "125-5",
-        "126-2",
         "126-3",
         "132-5",
         "132-6"
@@ -10054,10 +10054,6 @@
     {
       "number": 3804,
       "title": "115-9 ① · Git 首页能看 PR：检查、讨论、改动在原处展开"
-    },
-    {
-      "number": 3809,
-      "title": "docs(roadmap): 126-2 自定义外观本期暂停，后续批次不再等它（决定 117）"
     },
     {
       "number": 3810,

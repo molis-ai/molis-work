@@ -50,11 +50,11 @@ async function shop(t: TestContext, through: (respond: OAuthNetworkAnswer) => OA
     return card({ operation: "send", action: "git.pulls.send", request_id, sends: shown.sends, input: { ...change(shown.input), account: shown.accounts[0].account }, request_key: randomUUID() });
   };
   const waiting = async (number?: number) => (await actions.invoke(gitActions.pullsSends, number === undefined ? {} : { number })).sends;
-  /** Looked for once nothing can still be on its way, unless `early`. */
-  const check = async (id: string, { early, ...more }: { absent?: true; early?: true } = {}) => {
-    if (!early) {
-      const kept = new DatabaseSync(sends(), { timeout: 10_000 }), { attempted_at, moved_at } = kept.prepare("SELECT attempted_at, moved_at FROM git_pull_sends WHERE send_id = ?").get(id)!, before = (at: unknown) => new Date(Date.parse(String(at)) - 20_000).toISOString();
-      kept.prepare("UPDATE git_pull_sends SET attempted_at = ?, moved_at = ? WHERE send_id = ?").run(before(attempted_at), before(moved_at), id);
+  /** Looked for once nothing can still be on its way, or `after` some seconds. */
+  const check = async (id: string, { after = 20, ...more }: { absent?: true; after?: number } = {}) => {
+    if (after) {
+      const kept = new DatabaseSync(sends(), { timeout: 10_000 }), times = ["attempted_at", "lost_at", "moved_at"] as const, row = kept.prepare("SELECT attempted_at, lost_at, moved_at FROM git_pull_sends WHERE send_id = ?").get(id)!;
+      kept.prepare("UPDATE git_pull_sends SET attempted_at = ?, lost_at = ?, moved_at = ? WHERE send_id = ?").run(...times.map(name => row[name] === null ? null : new Date(Date.parse(String(row[name])) - after * 1000).toISOString()), id);
       kept.close();
     }
     const { send } = await actions.invoke(gitActions.pullsCheckSend, { id, ...more });
@@ -105,8 +105,8 @@ test("a refused send waits again with its reason, and one cut off is looked for 
   await s.press(id);
   assert.equal((await s.waiting(18))[0]!.state, "unknown");
   await assert.rejects(s.ask(comment), { code: "git.changed", text_key: "git.error.sends.unsettled" });
-  assert.deepEqual(await s.check(id, { early: true }), ["unknown", "soon"], "GitHub may still be at it");
-  assert.deepEqual(await s.check(id, { early: true, absent: true }), ["unknown", "soon"], "whoever looked");
+  assert.deepEqual(await s.check(id, { after: 0 }), ["unknown", "soon"], "GitHub may still be at it");
+  assert.deepEqual(await s.check(id, { after: 0, absent: true }), ["unknown", "soon"], "whoever looked");
   assert.deepEqual(await s.check(id), ["waiting", "not-there"]);
   await s.ask(comment);
   // It drops after it arrived: found there, it is not sent again.
@@ -145,6 +145,7 @@ test("what was changed on the card stays when it is asked for again, and what th
   await s.press(asked.id);
   const [posted] = await s.waiting(21);
   assert.deepEqual([posted!.state, typeof posted!.attempted_at], ["sent", "string"], "the page is told, to clear a draft it still holds");
+  assert.deepEqual(posted!.wrote, { summary: "Two things", notes: [note, { ...note, line: 5, text: "And this" }] }, "by what the page gave, not by what was changed on the card");
 });
 
 test("S-irreversible-callers a send that was cut off goes again only when everything was looked at and it is not there; otherwise the person looks", { timeout: 240_000 }, async t => {
@@ -164,9 +165,11 @@ test("S-irreversible-callers a send that was cut off goes again only when everyt
   await t.test("the discussion is longer than is read, and the person says what they saw", async () => {
     const id = await cut(comment, "In a long discussion", "lost-before");
     s.world.endless = true;
-    assert.deepEqual(await s.check(id), ["unknown", "unsure"]);
+    assert.deepEqual(await s.check(id, { after: 0, absent: true }), ["unknown", "soon"], "told why it does not end yet");
+    // Looking does not start the wait again: sixteen seconds after it was lost, and six after it was looked for, what they say stands.
+    assert.deepEqual(await s.check(id, { after: 10 }), ["unknown", "unsure"]);
     assert.match((await s.waiting(18))[0]!.place_url, /^https:\/\/github\.com\/corner-coffee\/shop-site\/pull\/18$/u);
-    assert.deepEqual(await s.check(id, { absent: true }), ["waiting", null]);
+    assert.deepEqual(await s.check(id, { after: 6, absent: true }), ["waiting", null]);
     s.world.endless = false;
     await s.ask(comment);
     assert.equal((await s.read(id)).input.body, "In a long discussion");
@@ -225,8 +228,8 @@ test("while GitHub is slow to take a send, nobody looks for it yet, and the fold
   const s = await shop(t, respond => async (url, init) => { if (init.method === "POST" && url.endsWith("/issues/18/comments")) { reached(); await held; } return respond(url, init); });
   const { id } = await s.ask({ kind: "comment", number: 18 }), pressed = s.press(id, input => ({ ...input, body: "Thanks" }));
   await there;
-  assert.deepEqual(await s.check(id, { early: true }), ["sending", null], "a second window asks");
-  assert.deepEqual(await s.check(id, { early: true, absent: true }), ["sending", null]);
+  assert.deepEqual(await s.check(id, { after: 0 }), ["sending", null], "a second window asks");
+  assert.deepEqual(await s.check(id, { after: 0, absent: true }), ["sending", null]);
   assert.deepEqual(await s.actions.invoke(gitActions.pullsHandle, { comment_id: "c2", handled: true }), { handled: true });
   // GitHub does not answer at all: it is not there, and this computer still waits, so only the person can say so.
   assert.deepEqual(await s.check(id), ["unknown", "unsure"]);
@@ -245,8 +248,9 @@ test("S-irreversible-callers a send the person ended is cut off before another g
   });
   const comment = { kind: "comment", number: 18 } as const, { id } = await s.ask(comment), first = s.press(id, input => ({ ...input, body: "Thanks" }));
   await there;
-  assert.deepEqual(await s.check(id), ["unknown", "unsure"]);
-  assert.deepEqual(await s.check(id, { absent: true }), ["waiting", null]);
+  // GitHub never answers. The person looks at the pace a person does, and is not put off again each time.
+  assert.deepEqual(await s.check(id, { after: 17 }), ["unknown", "unsure"]);
+  assert.deepEqual(await s.check(id, { after: 0, absent: true }), ["waiting", null]);
   await s.ask(comment);
   assert.deepEqual(await s.press(id), { decided: true });
   release();

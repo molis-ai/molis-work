@@ -2,7 +2,7 @@ import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PullDetail, PullTalk } from "../pull-schemas.js";
 import type { PullSend, SendAsk } from "../pull-send-schemas.js";
 import { inFolder, request, type GitPage } from "./page.js";
-import { canPost, folded, lineTarget, NO_REVIEW, notKnown, placeOf, reviewOut, type LinePlace, type ReviewDraft, type Verdict, type WritesState } from "./pull-writes-view.js";
+import { canPost, folded, lineTarget, NO_REVIEW, notKnown, placeOf, reviewOut, type LinePlace, type Note, type ReviewDraft, type Verdict, type WritesState } from "./pull-writes-view.js";
 
 /** What the writing needs of the page that reads: the open pull request, and drawing or reading it again. */
 export interface WritingPage {
@@ -38,14 +38,21 @@ export async function readSends(on: WritingPage): Promise<boolean> {
     if (!on.current() || state.open !== open) return false;
     state.clock = Date.parse(now) - Date.now();
     state.sends = sends.filter(one => one.state !== "sent");
-    state.posted = sends.find(one => one.kind === "review" && one.state === "sent")?.attempted_at ?? null;
+    state.posted = sends.find(one => one.kind === "review" && one.state === "sent") ?? null;
     return true;
   } catch { return false; }
 }
-/** A review that went out while the person was elsewhere is not a draft any more. One they wrote since is. */
+/**
+ * A review that went out while the person was elsewhere is not a draft any more. What they wrote since is, and so is what only this window has:
+ * the one that went out may have been written in another.
+ */
 export function clearPosted(on: WritingPage): void {
   const { posted, review } = on.state;
-  if (posted !== null && review.at !== undefined && review.at <= Date.parse(posted)) keepReview(on, NO_REVIEW);
+  if (!posted?.wrote || review.at === undefined || review.at > Date.parse(posted.attempted_at!)) return;
+  const gone = posted.wrote, out = (note: Note) => gone.notes.some(one => lineTarget(one) === lineTarget(note) && one.text === note.text.trim());
+  const notes = review.notes.filter(note => !out(note)), summary = review.summary.trim() === gone.summary ? "" : review.summary;
+  const jot = review.jot && (out(review.jot) || !review.jot.text.trim() && !review.jot.was) ? null : review.jot;
+  keepReview(on, notes.length || summary || jot ? { notes, summary, jot } : NO_REVIEW);
 }
 
 /** Puts what is about to go out on the platform's card at its place, and reads GitHub again once the person has decided. */

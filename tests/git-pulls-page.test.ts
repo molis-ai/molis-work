@@ -122,6 +122,8 @@ test("what can be written stands where it goes, one at a time, and not where the
   // Nothing was written to settle a thread, and a comment on a line is told of though its file is closed.
   assert.match(words(drawn({ ...talking, sends: [{ ...send, kind: "settle" as const, state: "waiting" as const, problem: "refused" as const }] })), /GitHub 没有接受，什么都没变/u);
   assert.match(words(drawn({ ...talking, sends: [{ ...send, kind: "line" as const, target: "src/order.ts:after:8", state: "unknown" as const }] })), /order\.ts:8.*还不知道发出去没有/u);
+  // While its card is open under the line, the discussion makes no second place for it.
+  assert.doesNotMatch(drawn({ ...talking, card: { place: "line:src/order.ts:after:8", stage: "shown" }, sends: [{ ...send, kind: "line" as const, target: "src/order.ts:after:8", state: "sending" as const }] }), /data-pull-card/u);
   // A plain comment has no such state on GitHub: it is noted here, said so, and can be taken back. One's own needs no settling.
   const said = (handled: boolean) => drawn({ ...talking, talk: talk({ comments: [{ ...message({ id: "c1" }), handled }, { ...message({ id: "c2", mine: true }), handled: false }] }) });
   assert.deepEqual([false, true].map(handled => offers(said(handled)).filter(([name]) => name === "handle")), [[["handle", "c1", true]], [["handle", "c1", true]]]);
@@ -150,7 +152,7 @@ test("a review asked of the person goes out only with something in it", () => {
 
 test("a note for a review is never dropped by writing another, by leaving it as it was, or by posting", async () => {
   Object.assign(globalThis, { ResizeObserver: class { observe() {} disconnect() {} } });
-  const { pressLine, writing } = await import("../plugins/native/git/src/browser/pull-writes.js");
+  const { clearPosted, pressLine, writing } = await import("../plugins/native/git/src/browser/pull-writes.js");
   const page = (review: Partial<State["review"]> = {}, sends: State["sends"] = []) => {
     const asked: { what?: { notes: unknown } }[] = [], held = { workspace: "w", open: 21, detail: detail({ number: 21, mine: false }), talk: null, card: null, sends, checking: null, trouble: null, posted: null, clock: 0, behind: false, method: null, review: { ...NO_REVIEW, ...review }, cardElement: { now: {} }, asking: { now: null } };
     const signal = new AbortController().signal, shown = { drafts: null, heard: {}, viewSignal: signal, lifetime: { signal, alive: true, visible: true, assertCurrent() {} }, q: () => ({ querySelector: () => null }),
@@ -174,6 +176,15 @@ test("a note for a review is never dropped by writing another, by leaving it as 
   writing(posted.on, "review", "", false);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(posted.asked[0]?.what?.notes, [{ ...at(4), text: "Kept" }, { ...at(9), text: "Leaks a handle" }]);
+
+  // Another window posted: what went out leaves this one's draft, and what only this one has stays. What was written since stays whole.
+  const sent = { id: "s", kind: "review", target: "", state: "sent", problem: null, attempted_at: "2026-12-23T08:00:00.000Z", wrote: { summary: "Two things", notes: [{ ...at(4), text: "Kept" }] } } as unknown as State["posted"];
+  const elsewhere = (when: string, more: Partial<State["review"]> = {}) => { const one = page({ verdict: "changes", summary: "Two things ", notes: [kept, { ...kept, line: 6, text: "Only here" }], at: Date.parse(when), ...more }); one.held.posted = sent as never; clearPosted(one.on); return one.held.review; };
+  const { at: _at, ...left } = elsewhere("2026-12-23T07:00:00Z");
+  assert.deepEqual(left, { verdict: "changes", summary: "", notes: [{ ...kept, line: 6, text: "Only here" }], jot: null });
+  assert.deepEqual(elsewhere("2026-12-23T07:00:00Z", { notes: [], jot: { ...kept, text: "Kept " } }).verdict, "comment", "all of it went out");
+  assert.equal(elsewhere("2026-12-23T07:00:00Z", { notes: [], jot: { ...kept, text: "Half a" } }).jot?.text, "Half a");
+  assert.equal(elsewhere("2026-12-23T09:00:00Z").notes.length, 2);
 
   const moved = page({ notes: [{ ...kept, commit: "b".repeat(40) }] });
   writing(moved.on, "review", "", false);

@@ -12,8 +12,8 @@ import type { GitPlatform } from "./vcs.js";
 
 type Pulls = ReturnType<typeof gitPulls>;
 type Fields = Record<string, unknown>;
-interface Row extends Omit<PullSend, "place_url"> { readonly version: number; readonly repository: string; readonly action: string; readonly asked: Fields; readonly input: Fields; /** When the row was last written: for one that is unknown, when its answer was lost. */ readonly moved_at: string }
-type Moved = Partial<Pick<Row, "version" | "state" | "problem" | "result" | "input" | "attempted_at">>;
+interface Row extends Omit<PullSend, "place_url"> { readonly version: number; readonly repository: string; readonly action: string; readonly asked: Fields; readonly input: Fields; /** When its answer was lost, however often it is looked for afterwards. */ readonly lost_at: string | null }
+type Moved = Partial<Pick<Row, "version" | "state" | "problem" | "result" | "input" | "attempted_at" | "lost_at">>;
 
 class SendStore {
   readonly #db: PluginDatabaseTransaction;
@@ -21,7 +21,7 @@ class SendStore {
   #row(row: Record<string, unknown>): Row {
     const read = <T>(value: unknown): T | null => value === null ? null : JSON.parse(String(value)) as T;
     return { id: String(row.send_id), version: Number(row.version), repository: String(row.repository), number: row.number === null ? null : Number(row.number), kind: row.kind as Row["kind"], target: String(row.target), action: String(row.action),
-      asked: JSON.parse(String(row.asked)) as Fields, input: JSON.parse(String(row.input)) as Fields, state: row.state as Row["state"], problem: row.problem as Row["problem"], result: read(row.result), attempted_at: row.attempted_at === null ? null : String(row.attempted_at), moved_at: String(row.moved_at) };
+      asked: JSON.parse(String(row.asked)) as Fields, input: JSON.parse(String(row.input)) as Fields, state: row.state as Row["state"], problem: row.problem as Row["problem"], result: read(row.result), attempted_at: row.attempted_at === null ? null : String(row.attempted_at), lost_at: row.lost_at === null ? null : String(row.lost_at) };
   }
   find(id: string): Row | null { const row = this.#db.get("SELECT * FROM git_pull_sends WHERE send_id = ?", [id]); return row ? this.#row(row) : null; }
   must(id: string): Row {
@@ -33,11 +33,10 @@ class SendStore {
   open(repository: string, number: number | null): Row[] {
     return this.#db.all("SELECT * FROM git_pull_sends WHERE repository = ? AND number IS ? AND (state != 'sent' OR kind = 'review') ORDER BY moved_at", [repository, number]).map(row => this.#row(row));
   }
-  save(given: Omit<Row, "moved_at">): Row {
-    const row: Row = { ...given, moved_at: new Date().toISOString() };
-    this.#db.run(`INSERT INTO git_pull_sends (send_id, version, repository, number, kind, target, action, asked, input, state, problem, result, attempted_at, moved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (send_id) DO UPDATE SET version = excluded.version, action = excluded.action, asked = excluded.asked, input = excluded.input, state = excluded.state, problem = excluded.problem, result = excluded.result, attempted_at = excluded.attempted_at, moved_at = excluded.moved_at`,
-    [row.id, row.version, row.repository, row.number, row.kind, row.target, row.action, JSON.stringify(row.asked), JSON.stringify(row.input), row.state, row.problem, row.result && JSON.stringify(row.result), row.attempted_at, row.moved_at]);
+  save(row: Row): Row {
+    this.#db.run(`INSERT INTO git_pull_sends (send_id, version, repository, number, kind, target, action, asked, input, state, problem, result, attempted_at, lost_at, moved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (send_id) DO UPDATE SET version = excluded.version, action = excluded.action, asked = excluded.asked, input = excluded.input, state = excluded.state, problem = excluded.problem, result = excluded.result, attempted_at = excluded.attempted_at, lost_at = excluded.lost_at, moved_at = excluded.moved_at`,
+    [row.id, row.version, row.repository, row.number, row.kind, row.target, row.action, JSON.stringify(row.asked), JSON.stringify(row.input), row.state, row.problem, row.result && JSON.stringify(row.result), row.attempted_at, row.lost_at, new Date().toISOString()]);
     return row;
   }
 }
@@ -75,15 +74,17 @@ const PROBLEMS: Readonly<Record<string, NonNullable<PullSend["problem"]>>> = { "
 const problemOf = (error: unknown) => PROBLEMS[String((error as { code?: unknown }).code)] ?? "not-sent";
 
 export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
-  const stores: PartitionStores<SendStore> = createPartitionStores(platform.services.database!, db => new SendStore(db), { label: "a send to GitHub" });
+  const stores = (): PartitionStores<SendStore> => createPartitionStores(platform.services.database!, db => new SendStore(db), { label: "a send to GitHub" });
   const directory = () => {
     const found = platform.services.actions?.directory;
     if (!found) throw new ActionError("actions.unavailable", "Git cannot reach the action directory", { text_key: "common.error.unavailable" });
     return found;
   };
-  const shown = ({ version: _version, repository, action: _action, asked: _asked, input: _input, moved_at: _moved, ...send }: Row): PullSend => ({ ...send, place_url: `https://github.com/${repository}/${send.number === null ? "pulls" : `pull/${send.number}`}` });
+  /** A review as the page gave it, read back from what was made of it. */
+  const wrote = (asked: Fields): NonNullable<PullSend["wrote"]> => ({ summary: String(asked.body ?? ""), notes: (asked.comments as { path: string; line: number; side: string; body: string }[] | undefined ?? []).map(({ side, body, ...at }) => ({ ...at, side: side === SIDES.before ? "before" : "after", text: body })) });
+  const shown = ({ version: _version, repository, action: _action, asked, input: _input, lost_at: _lost, ...send }: Row): PullSend => ({ ...send, ...(send.kind === "review" && send.state === "sent" ? { wrote: wrote(asked) } : {}), place_url: `https://github.com/${repository}/${send.number === null ? "pulls" : `pull/${send.number}`}` });
   /** Settles the attempt that was read, and leaves a row that is settled since then as it is: every one that goes back to wait counts up. */
-  const move = (row: Row, more: Moved) => stores.write(store => {
+  const move = (row: Row, more: Moved) => stores().write(store => {
     const now = store.must(row.id);
     return now.version === row.version && (now.state === "sending" || now.state === "unknown") ? store.save({ ...now, ...more }) : now;
   });
@@ -152,22 +153,22 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
       const { branch: _branch, ...where } = await pulls.repository(workspaceId), repository = `${where.owner}/${where.repository}`.toLowerCase(), number = "number" in what ? what.number : null;
       const head = what.kind === "create" ? await pushedHead(workspaceId, where, what.base) : null;
       const { action, target, input: asked } = made(what, where, head), id = createHash("sha256").update(JSON.stringify([repository, number, what.kind, target])).digest("hex").slice(0, 40);
-      return shown(await stores.write(store => {
+      return shown(await stores().write(store => {
         const now = store.find(id);
         if (now?.state === "sending" || now?.state === "unknown") throw gitRefusal("The last one sent here is not settled", { key: "git.error.sends.unsettled" }, gitErrors.changed);
         // Asked again for what has not gone out: the card goes on from what the person had written on it.
         const input = now?.state === "waiting" && now.action === action ? withKeptEdits({ from: now.asked, input: now.input }, asked) : asked;
         if (now?.state === "waiting" && now.action === action && same(now.input, input)) return store.save({ ...now, asked, problem: null });
-        return store.save({ id, version: (now?.version ?? 0) + 1, repository, number, kind: what.kind, target, action, asked, input, state: "waiting", problem: null, result: null, attempted_at: null });
+        return store.save({ id, version: (now?.version ?? 0) + 1, repository, number, kind: what.kind, target, action, asked, input, state: "waiting", problem: null, result: null, attempted_at: null, lost_at: null });
       }));
     },
     async list(workspaceId: string, number: number | null): Promise<PullSend[]> {
       const where = await pulls.remote(workspaceId);
-      return where ? stores.read(store => store.open(`${where.owner}/${where.repository}`.toLowerCase(), number)).map(shown) : [];
+      return where ? stores().read(store => store.open(`${where.owner}/${where.repository}`.toLowerCase(), number)).map(shown) : [];
     },
     /** What the platform's card shows and the person decides on: this one send, with their own changes to it. */
     async offer(requestId: string, draft: { readonly input?: unknown } | undefined): Promise<TrustedReviewOffer> {
-      const row = stores.read(store => store.must(requestId));
+      const row = stores().read(store => store.must(requestId));
       if (row.state !== "waiting") throw gitRefusal("Nothing waits to be sent here", { key: "git.error.sends.gone" }, gitErrors.changed);
       const view = await directory().discoverOne({ capability_id: row.action });
       if (!view) throw gitRefusal("The GitHub plugin does not send now", { key: "git.error.sends.unavailable" }, gitErrors.changed);
@@ -182,11 +183,11 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
     async send(asked: { readonly id: string; readonly version: number; readonly action: ActionReference; readonly input: Fields }, beforeWrite: () => Promise<void>): Promise<PullSend> {
       // What GitHub's action would not take is refused here, and the card stays open on it.
       await directory().check(asked.action, asked.input);
-      const sending = await stores.write(store => {
+      const sending = await stores().write(store => {
         const row = store.must(asked.id);
         if (row.state !== "waiting" || row.version !== asked.version || row.action !== asked.action.capability_id) throw gitRefusal("What waits to be sent changed", { key: "git.error.sends.gone" }, gitErrors.changed);
         const { account: _account, ...input } = asked.input;
-        return store.save({ ...row, input, state: "sending", problem: null, attempted_at: new Date().toISOString() });
+        return store.save({ ...row, input, state: "sending", problem: null, attempted_at: new Date().toISOString(), lost_at: null });
       });
       const ends = new AbortController();
       underway.set(sending.id, ends);
@@ -195,23 +196,21 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
         return shown(await move(sending, { state: "sent", result: { number: answer.number ?? null, url: answer.url ?? null } }));
       } catch (error) {
         // Known to have gone nowhere, it waits again as it was written; otherwise nobody sends it a second time before it is looked for.
-        return shown(await move(sending, surelyNotSent(error) ? { state: "waiting", version: sending.version + 1, problem: problemOf(error) } : { state: "unknown" }));
+        return shown(await move(sending, surelyNotSent(error) ? { state: "waiting", version: sending.version + 1, problem: problemOf(error) } : { state: "unknown", lost_at: new Date().toISOString() }));
       } finally { if (underway.get(sending.id) === ends) underway.delete(sending.id); }
     },
     /** Looks for what may have gone out. `absent`: the person looked themselves, and what they say of it stands. */
     async check(id: string, absent: boolean): Promise<PullSend> {
-      const row = stores.read(store => store.must(id)), early = Date.now() - Date.parse(row.state === "sending" ? row.attempted_at! : row.moved_at) < SETTLING_MS;
+      const row = stores().read(store => store.must(id)), lost_at = row.lost_at ?? row.attempted_at!, early = Date.now() - Date.parse(lost_at) < SETTLING_MS;
       if (row.state !== "unknown" && row.state !== "sending" || row.state === "sending" && early) return shown(row);
-      // One GitHub never answered is ended before another can go: it would arrive beside it.
+      // One GitHub never answered is ended before another can go. What has left this computer already is not taken back by that.
       if (absent && !early) underway.get(id)?.abort();
       if (absent && !early) return shown(await move(row, { state: "waiting", version: row.version + 1, problem: null }));
       const found = await arrived(row);
       if (found.state === "there") return shown(await move(row, { state: "sent", problem: null, result: found.result }));
       // Not there: that settles it once nothing can arrive any more, and nobody here still waits for GitHub's answer.
       if (found.state === "absent" && !early && !underway.has(id)) return shown(await move(row, { state: "waiting", version: row.version + 1, problem: "not-there" }));
-      const problem = found.state === "absent" && early ? "soon" : "unsure";
-      // Said again, it is not lost again: the time it was lost stays.
-      return shown(row.state === "unknown" && row.problem === problem ? row : await move(row, { state: "unknown", problem }));
+      return shown(await move(row, { state: "unknown", problem: early && (absent || found.state === "absent") ? "soon" : "unsure", lost_at }));
     },
   };
 }

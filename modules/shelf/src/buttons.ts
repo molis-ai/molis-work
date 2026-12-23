@@ -1,16 +1,24 @@
 import type { PromptReplyLanguage } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { SHELF_PLUGIN_ID, type ShelfItemKind, type ShelfRecipeAvailability, type ShelfRecipeId } from "./contract.js";
+import { SHELF_PLUGIN_ID, type ShelfItemKind, type ShelfMethodRecipe, type ShelfRecipeAvailability } from "./contract.js";
 
 interface ButtonInstruction {
   readonly prompt_id: string;
   readonly reply_language: PromptReplyLanguage;
   readonly options?: readonly string[];
-  readonly title?: { readonly key: string };
 }
 
 export type ShelfButton = Omit<ShelfRecipeAvailability<{ readonly key: string }>, "available" | "reason" | "recipe" | "requires_agent"> & (
-  | { recipe: Exclude<ShelfRecipeId, "extract_text" | "shortcut">; requires_agent: true; skill: SkillRef; instructions: readonly ButtonInstruction[] }
+  | {
+    recipe: ShelfMethodRecipe; requires_agent: true; skill: SkillRef; instructions: readonly ButtonInstruction[];
+    /**
+     * The whole of `methods/<skill_id>.md` in the reader's language: what the person starts from when they change the action. Change the
+     * two together.
+     */
+    method: { readonly key: string };
+    /** What each choice asks for, told to the model beside the person's own words, which may not say it. */
+    choice_meanings: Readonly<Record<string, string>>;
+  }
   | { recipe: "extract_text"; requires_agent: false; skill: null; instructions: readonly [] }
 );
 
@@ -24,6 +32,13 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     recipe: "summarize",
     skill: { source, skill_id: "summarize" },
     instructions: [{ prompt_id: "shelf.summarize", reply_language: "follow" }],
+    method: { key: "shelf.recipe.summarize.method" },
+    choice_meanings: {
+      short: "One brief paragraph.",
+      medium: "A few short paragraphs.",
+      long: "A detailed summary with a section for each main theme.",
+      outline: "An outline only, without paragraphs.",
+    },
     label: { key: "shelf.recipe.summarize.title" },
     short_title: { key: "shelf.recipe.summarize.short-title" },
     blurb: { key: "shelf.recipe.summarize.description" },
@@ -46,9 +61,16 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     recipe: "extract_structure",
     skill: { source, skill_id: "extract-structure" },
     instructions: [
-      { prompt_id: "shelf.extract-structure", reply_language: "follow", options: ["points", "todos"], title: { key: "shelf.recipe.extract-structure.notes" } },
-      { prompt_id: "shelf.extract-structure.source", reply_language: "none", options: ["quotes", "json"], title: { key: "shelf.recipe.extract-structure.source" } },
+      { prompt_id: "shelf.extract-structure", reply_language: "follow", options: ["points", "todos"] },
+      { prompt_id: "shelf.extract-structure.source", reply_language: "none", options: ["quotes", "json"] },
     ],
+    method: { key: "shelf.recipe.extract-structure.method" },
+    choice_meanings: {
+      points: "The main points, as a Markdown list.",
+      todos: "The action items, as a Markdown list.",
+      quotes: "Quotations and figures in their original wording, in Markdown.",
+      json: "The facts, as one JSON object.",
+    },
     label: { key: "shelf.recipe.extract-structure.title" },
     short_title: { key: "shelf.recipe.extract-structure.short-title" },
     blurb: { key: "shelf.recipe.extract-structure.description" },
@@ -89,6 +111,13 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     recipe: "translate",
     skill: { source, skill_id: "translate" },
     instructions: [{ prompt_id: "shelf.translate", reply_language: "none" }],
+    method: { key: "shelf.recipe.translate.method" },
+    choice_meanings: {
+      zh: "Translate into Simplified Chinese.",
+      en: "Translate into English.",
+      ja: "Translate into Japanese.",
+      ko: "Translate into Korean.",
+    },
     label: { key: "shelf.recipe.translate.title" },
     short_title: { key: "shelf.recipe.translate.short-title" },
     blurb: { key: "shelf.recipe.translate.description" },
@@ -113,10 +142,16 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     skill: { source, skill_id: "redact" },
     // One instruction per scope: the model gets only the scope the person chose, never the other two to pick from.
     instructions: [
-      { prompt_id: "shelf.redact.contact", reply_language: "none", options: ["contact"], title: { key: "shelf.recipe.redact.choice.contact" } },
-      { prompt_id: "shelf.redact.ids", reply_language: "none", options: ["ids"], title: { key: "shelf.recipe.redact.choice.ids" } },
-      { prompt_id: "shelf.redact.all", reply_language: "none", options: ["all"], title: { key: "shelf.recipe.redact.choice.all" } },
+      { prompt_id: "shelf.redact.contact", reply_language: "none", options: ["contact"] },
+      { prompt_id: "shelf.redact.ids", reply_language: "none", options: ["ids"] },
+      { prompt_id: "shelf.redact.all", reply_language: "none", options: ["all"] },
     ],
+    method: { key: "shelf.recipe.redact.method" },
+    choice_meanings: {
+      contact: "Redact contact details only: phone numbers, email addresses and postal addresses.",
+      ids: "Redact only sums of money, identity document numbers, account numbers and similar identifiers. Times, dates, headcounts and numbers of things are not in the scope.",
+      all: "Redact sensitive names, phone numbers, email addresses, secrets and sums of money. Times, dates, headcounts and numbers of things are not in the scope.",
+    },
     label: { key: "shelf.recipe.redact.title" },
     short_title: { key: "shelf.recipe.redact.short-title" },
     blurb: { key: "shelf.recipe.redact.description" },
@@ -138,6 +173,12 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     recipe: "to_markdown",
     skill: { source, skill_id: "to-markdown" },
     instructions: [{ prompt_id: "shelf.to-markdown", reply_language: "none" }],
+    method: { key: "shelf.recipe.to-markdown.method" },
+    choice_meanings: {
+      structure: "Preserve the original structure.",
+      body: "Convert only the body, without navigation, headers and footers.",
+      toc: "Organize the content with clear headings and include a table of contents.",
+    },
     label: { key: "shelf.recipe.to-markdown.title" },
     short_title: { key: "shelf.recipe.to-markdown.short-title" },
     blurb: { key: "shelf.recipe.to-markdown.description" },
@@ -159,6 +200,11 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     recipe: "combine",
     skill: { source, skill_id: "combine" },
     instructions: [{ prompt_id: "shelf.combine", reply_language: "follow" }],
+    method: { key: "shelf.recipe.combine.method" },
+    choice_meanings: {
+      page: "About one page.",
+      full: "A complete document with the relevant content of every source.",
+    },
     label: { key: "shelf.recipe.combine.title" },
     short_title: { key: "shelf.recipe.combine.short-title" },
     blurb: { key: "shelf.recipe.combine.description" },

@@ -332,10 +332,11 @@ export type ConnectorConnectionView = Pick<ConnectorConnectionRecord,
     readonly confirmation?: { readonly revision: string; readonly generation: string; readonly previous: ConnectorAddressFacts | null; readonly current: ConnectorAddressFacts };
     readonly mcp_endpoint?: string;
     readonly mcp_authentication?: "oauth" | "bearer" | "none";
-    readonly mcp_transport?: "http" | "sse";
     /** The name of the header the sign-in goes out in, never its value. */
     readonly mcp_sign_in_header?: string;
     readonly mcp_waits?: McpWaits;
+    /** A program on this machine; the person can let one run outside the isolation. */
+    readonly local_program?: { readonly isolated: boolean };
     readonly agent_available?: boolean;
   };
 

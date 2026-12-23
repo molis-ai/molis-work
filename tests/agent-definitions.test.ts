@@ -43,9 +43,9 @@ import { shippedQuestions } from "./fixtures/contextual-prompts.js";
 import { fragmentCandidates } from "../apps/local-host/dist/contextual/ranking.js";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
-import { SHELF_BUTTONS } from "@molis-ai/molis-work-module-shelf";
 import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
+import { bindAgentDisplayWords } from "../apps/local-host/dist/agent-definitions/display-words.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
 import { bindPrologueInference, HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host";
@@ -575,41 +575,37 @@ test("an internal role prompt refuses edits, and English display words cover all
   }
 });
 
-test("CPK-13: the Shelf shows each recipe's usage place in the reader's language and retains it without a bound reader", async t => {
+test("CPK-13: a usage place that names one of its owner's words is shown in the reader's language and retained without a bound reader", async t => {
   const reader = pluginPackageText(shelfManifest);
   assert.ok(reader, "Shelf built-in locale packs are registered");
-  const registration = pluginAgentRegistration(createShelfPart());
-  assert.ok(registration);
+  // Shelf shows none of its own instructions in settings (119-5 ②); here two are opened with a place in its words.
+  const labels = { "shelf.translate": "shelf.recipe.translate.choice-label", "shelf.summarize": "shelf.recipe.summarize.choice-label" } as const;
+  const shipped = pluginAgentRegistration(createShelfPart());
+  assert.ok(shipped);
+  const registration = bindAgentDisplayWords({ ...shipped, prompts: shipped.prompts.map(prompt => Object.hasOwn(labels, prompt.prompt_id)
+    ? { ...prompt, class: "editable" as const, used_by: [{ key: "shelf.recipes.choice-note", args: [{ name: "label", kind: "ref" as const, ref: { key: labels[prompt.prompt_id as keyof typeof labels] } }] }] } : prompt) }, reader);
   const home = await serveHomeRuntime(t);
   const definitions = homeAgentDefinitions(resolveConfiguredHome(home.home));
   definitions.register(registration);
-  const recipes = [...SHELF_BUTTONS.filter(button => button.requires_agent),
-    { label: { key: "shelf.recipe.shortcut.title" }, instructions: [{ prompt_id: "shelf.shortcut" }] }];
   for (const lang of ["zh", "en", "ja"]) {
     const pack: ReturnType<NonNullable<typeof reader>["pack"]> = reader.pack(lang);
     assert.ok(pack);
-    const template: unknown = pack.messages["shelf.agent-prompt.used-by-recipe"];
+    const template: unknown = pack.messages["shelf.recipes.choice-note"];
     assert.ok(typeof template === "string");
     const response = await home.request("/api/agent-definitions/prompts", { headers: { "accept-language": lang } });
     assert.equal(response.status, 200);
     const { prompts } = await response.json() as { prompts: PromptView[] };
     const displayed = new Map(prompts.map(prompt => [prompt.key, prompt.used_by]));
-    for (const recipe of recipes) {
-      const label = pack.messages[recipe.label.key];
+    for (const [id, labelKey] of Object.entries(labels)) {
+      const label = pack.messages[labelKey], key = `${SHELF_PLUGIN_ID}/${id}`;
       assert.ok(typeof label === "string");
-      const expected: string[] = [template.replace("{recipe}", label)];
-      for (const { prompt_id: id } of recipe.instructions) {
-        const key = `${SHELF_PLUGIN_ID}/${id}`;
-        assert.deepEqual(definitions.prompts.view(key, lang).used_by, expected, key);
-        assert.deepEqual(displayed.get(key), expected, key);
-      }
+      const expected: string[] = [template.replace("{label}", label)];
+      assert.deepEqual(definitions.prompts.view(key, lang).used_by, expected, key);
+      assert.deepEqual(displayed.get(key), expected, key);
     }
   }
   // Remembered declarations do not carry a live reader. The default-language words they took along are still shown.
-  const defaults = recipes.flatMap(recipe => recipe.instructions.map(({ prompt_id }) => {
-    const key = `${SHELF_PLUGIN_ID}/${prompt_id}`;
-    return { key, places: definitions.prompts.view(key, "zh").used_by };
-  }));
+  const defaults = Object.keys(labels).map(id => ({ key: `${SHELF_PLUGIN_ID}/${id}`, places: definitions.prompts.view(`${SHELF_PLUGIN_ID}/${id}`, "zh").used_by }));
   definitions.register(structuredClone(registration));
   for (const { key, places } of defaults) assert.deepEqual(definitions.prompts.view(key, "ja").used_by, places);
 });

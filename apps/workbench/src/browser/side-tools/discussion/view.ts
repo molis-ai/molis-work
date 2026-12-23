@@ -1,13 +1,14 @@
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ImMessage, ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
+import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { DiscussionObjectBridge } from "../../project-position.js";
 import { createAttachedCheck, type Drafts } from "./drafts.js";
 import { paintNotices as drawNotices } from "./notices.js";
 import type { Sender } from "./outgoing.js";
 import type { Reading } from "./reading.js";
-import { el, formatTime, imApi, projectId, type DiscussionState, type Room } from "./room.js";
+import { el, formatTime, wordsOf, type DiscussionState } from "./room.js";
 import { focusBox, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
+import type { Trail } from "./trail.js";
 
 export type DiscussionObjects = (container: HTMLElement) => DiscussionObjectBridge | undefined;
 
@@ -16,6 +17,7 @@ interface StreamActions {
   paintAll(): void;
   saveAttached(): void;
   steps: Steps;
+  trail: Trail;
   hold: Reading["hold"];
 }
 
@@ -24,6 +26,7 @@ function renderMessageRow(
   onQuote: MessageAction,
   onTopic: MessageAction,
   onShare: MessageAction,
+  onFollow: (threadId: string, messageId: string, act: string) => void,
 ): HTMLElement {
   const row = el("article", "mw-disc-msg");
   row.dataset.message = msg.id;
@@ -66,29 +69,41 @@ function renderMessageRow(
   }
   head.append(acts);
   row.append(head);
-  if (msg.quoted_message) {
+  /** Someone's words from elsewhere: pressing them leads to the message itself. */
+  const reference = (cls: string, act: string, text: string, threadId: string, messageId: string) => {
+    const button = el("button", cls + " mw-disc-reference", text);
+    button.type = "button";
+    button.dataset.discussionAct = act;
+    button.title = globalThis.t.text("workbench.discussion.view-original");
+    button.addEventListener("click", () => {
+      if (getSelection()?.isCollapsed !== false) onFollow(threadId, messageId, act);
+    });
+    return button;
+  };
+  const quoted = msg.quoted_message,
+    shared = msg.shared_reply;
+  if (quoted) {
     row.append(
-      el(
-        "div",
+      reference(
         "mw-disc-msg-quote",
-        (msg.quoted_message.author?.display_name || "") +
-          (msg.quoted_message.body ? ": " + msg.quoted_message.body : ""),
+        "open-quote",
+        (quoted.author?.display_name || "") + ": " + (quoted.body || globalThis.t.text("workbench.discussion.view-original")),
+        quoted.thread_id || "",
+        quoted.id,
       ),
     );
   }
   const bodyEl = el("p", "mw-disc-msg-body", msg.body || "");
   if (!msg.body) bodyEl.classList.add("mw-disc-msg-body--empty");
   row.append(bodyEl);
-  if (msg.shared_reply) {
+  if (shared) {
     row.append(
-      el(
-        "div",
+      reference(
         "mw-disc-msg-share",
-        (msg.shared_reply.thread_title || "") +
-          " · " +
-          (msg.shared_reply.author?.display_name || "") +
-          ": " +
-          (msg.shared_reply.body || ""),
+        "open-share",
+        (shared.thread_title || "") + " · " + (shared.author?.display_name || "") + ": " + (shared.body || globalThis.t.text("workbench.discussion.objects-only")),
+        shared.thread_id,
+        shared.message_id,
       ),
     );
   }
@@ -97,7 +112,7 @@ function renderMessageRow(
 
 export function paintStream(
   state: DiscussionState,
-  { paintAll, saveAttached, steps, hold }: StreamActions,
+  { paintAll, saveAttached, steps, trail, hold }: StreamActions,
   scrollEl: HTMLElement | null,
   emptyEl: HTMLElement | null,
 ) {
@@ -115,7 +130,7 @@ export function paintStream(
       sequence: msg.sequence,
       state: "read",
       author: msg.author?.display_name || "",
-      body: msg.body || "",
+      body: wordsOf(msg),
     };
     saveAttached();
     paintAll();
@@ -126,7 +141,13 @@ export function paintStream(
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
   for (const msg of state.messages) {
     const old = existing.get(msg.id);
-    const node = old || renderMessageRow(msg, onQuote, (source) => void steps.topic(source), steps.share);
+    const node = old || renderMessageRow(
+      msg,
+      onQuote,
+      (source) => void steps.topic(source),
+      steps.share,
+      (threadId, messageId, act) => trail.follow(threadId, messageId, { message: msg.id, act }),
+    );
     // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
     const above = node.previousElementSibling;
     if (!old || (above?.matches("[data-discussion-unread]") ? above.previousElementSibling : above) !== prev) {
@@ -204,13 +225,14 @@ function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void
     sourceBar.hidden = !state.sourceMessage;
     if (state.sourceMessage)
       sourceCopy.textContent = globalThis.t.text("workbench.discussion.from-source", {
-        text: state.sourceMessage.body || "",
+        text: wordsOf(state.sourceMessage),
       });
   }
   const quoteBar = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "quote]");
-  const quoteCopy = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "quote-copy]");
+  const quoteCopy = document.querySelector<HTMLButtonElement>("[data-discussion-" + prefix + "quote-copy]");
   if (quoteBar && quoteCopy) {
     quoteBar.hidden = !state.quote;
+    quoteCopy.disabled = state.quote?.state !== "read";
     if (state.quote)
       quoteCopy.textContent =
         state.quote.state === "read"
@@ -276,13 +298,14 @@ interface ViewActions {
   roomPath(): string;
   settle(): Sender["settle"];
   steps(): Steps;
+  trail(): Trail;
 }
 
 /** The bottom and the right side render one conversation. `reading.ts` keeps the one place the person is at in it. */
 export function createView(
   state: DiscussionState,
   drafts: Drafts,
-  { selectTarget, roomPath, settle, steps }: ViewActions,
+  { selectTarget, roomPath, settle, steps, trail }: ViewActions,
   reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
@@ -355,7 +378,11 @@ export function createView(
   const paintAttached = () => {
     paintSourceAndQuote(state, "");
     paintSourceAndQuote(state, "dock-");
-    paintSubjectChips(state, drafts.saveAttached, paintAttached);
+    paintSubjectChips(state, drafts.saveAttached, () => {
+      paintAttached();
+      // The bottom's box can be sent for the objects alone, so it follows what is left of them.
+      emitState();
+    });
   };
   const checkAttached = createAttachedCheck(
     state,
@@ -378,6 +405,7 @@ export function createView(
       paintAll,
       saveAttached: drafts.saveAttached,
       steps: steps(),
+      trail: trail(),
       hold: reading.hold,
     };
     paintStream(
@@ -405,6 +433,7 @@ export function createView(
     paintDraft();
     paintStatusBars(state);
     steps().paint();
+    trail().paint();
     const bottomContainer = document.querySelector<HTMLElement>("[data-discussion-bottom]"),
       bottomScroll = document.querySelector<HTMLElement>("[data-discussion-messages]");
     if (bottomContainer && bottomScroll)
@@ -436,161 +465,3 @@ export function createView(
   };
 }
 export type DiscussionView = ReturnType<typeof createView>;
-
-export function bindSearch(
-  state: DiscussionState,
-  selectTarget: Room["selectTarget"],
-  input: HTMLInputElement | null,
-  results: HTMLElement | null,
-): void {
-  if (!input || !results || input.dataset.bound) return;
-  input.dataset.bound = "1";
-  let timer: ReturnType<typeof setTimeout> | undefined,
-    revision = 0;
-  input.addEventListener("input", () => {
-    clearTimeout(timer);
-    const mine = ++revision;
-    results.hidden = true;
-    results.replaceChildren();
-    const q = input.value.trim(),
-      room = state.room?.id,
-      project = projectId();
-    if (!q || !room) return;
-    const current = () => mine === revision && room === state.room?.id && project === projectId();
-    const button = (label: string, run: (node: HTMLButtonElement) => void) => {
-      const node = el("button", "mw-disc-topic-item", label);
-      node.type = "button";
-      node.addEventListener("click", () => {
-        if (current()) run(node);
-      });
-      return node;
-    };
-    const choose = (message: ImMessage) => {
-      ++revision;
-      results.hidden = true;
-      const drawer = results.closest<HTMLElement>("[data-discussion-dock-drawer]");
-      if (drawer) {
-        drawer.hidden = true;
-        document
-          .querySelector<HTMLElement>("[data-discussion-dock-topics-toggle]")
-          ?.setAttribute("aria-expanded", "false");
-      }
-      void selectTarget(message.thread_id || "", message.id);
-    };
-    const searchPage = async (cursor: string | null, control?: HTMLElement) => {
-      if (!current()) return;
-      if (control?.tagName === "BUTTON") (control as HTMLButtonElement).disabled = true;
-      try {
-        const res = await imApi<ImSearchPage>(
-          "/rooms/" +
-            encodeURIComponent(room) +
-            "/search?q=" +
-            encodeURIComponent(q) +
-            "&page_size=12" +
-            (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
-        );
-        if (!current()) return;
-        control?.remove();
-        for (const message of res.items)
-          results.append(
-            button((message.author?.display_name || "") + ": " + (message.body || ""), () => choose(message)),
-          );
-        if (res.next_cursor)
-          results.append(
-            button(globalThis.t.text("workbench.discussion.search-more"), (more) => searchPage(res.next_cursor, more)),
-          );
-        if (!results.childElementCount)
-          results.append(el("p", "mw-disc-empty", globalThis.t.text("workbench.discussion.search-empty")));
-      } catch {
-        if (!current()) return;
-        control?.remove();
-        const row = el("div", "mw-disc-search-error", globalThis.t.text("workbench.discussion.search-failed"));
-        row.setAttribute("role", "alert");
-        row.append(
-          button(globalThis.t.text("common.control.retry"), (retry) => {
-            retry.disabled = true;
-            return searchPage(cursor, row);
-          }),
-        );
-        results.append(row);
-      }
-      results.hidden = false;
-    };
-    timer = setTimeout(() => void searchPage(null), 220);
-  });
-}
-
-export function bindObjectDialog(
-  state: DiscussionState,
-  saveAttached: () => void,
-  view: DiscussionView,
-  ensureReady: Room["ensureReady"],
-): void {
-  const objectDialog = document.querySelector<HTMLDialogElement>("[data-discussion-object-dialog]");
-  const objectQuery = document.querySelector<HTMLInputElement>("[data-discussion-object-query]");
-  const objectChoices = document.querySelector<HTMLElement>("[data-im-object-choices]");
-  if (!objectDialog || !objectQuery || !objectChoices || objectDialog.dataset.bound) return;
-  objectDialog.dataset.bound = "1";
-  let searchAbort: AbortController | null = null,
-    searchTimer: ReturnType<typeof setTimeout> | undefined;
-  const runObjectSearch = async () => {
-    const q = objectQuery.value.trim();
-    searchAbort?.abort();
-    if (!q || !state.room) {
-      objectChoices.replaceChildren();
-      return;
-    }
-    const bridge = view.anyBridge();
-    if (!bridge) return;
-    const controller = (searchAbort = new AbortController());
-    try {
-      const res = await bridge.search(state.room.id, q, controller.signal);
-      if (controller.signal.aborted) return;
-      const items = res?.items || [];
-      objectChoices.replaceChildren(
-        ...(items.length
-          ? items.map((item) => {
-              const btn = el("button", "mw-disc-topic-item", item.label || item.id);
-              btn.type = "button";
-              btn.addEventListener("click", () => {
-                state.checked.set(item.kind + ":" + item.id, item.label || item.id);
-                if (!state.subjects.some((s) => s.kind === item.kind && s.id === item.id)) {
-                  state.subjects.push({ kind: item.kind, id: item.id, label: item.label || item.id });
-                  saveAttached();
-                }
-                if (objectDialog.open) objectDialog.close();
-                view.paintAll();
-              });
-              return btn;
-            })
-          : [el("p", "mw-disc-empty", globalThis.t.text("workbench.discussion.object-search-empty"))]),
-      );
-    } catch {
-      if (controller.signal.aborted) return;
-      const row = el("div", "mw-disc-search-error");
-      row.setAttribute("role", "alert");
-      row.dataset.imObjectSearchError = "";
-      const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
-      retry.type = "button";
-      retry.dataset.imObjectSearchRetry = "";
-      retry.addEventListener("click", () => void runObjectSearch());
-      row.append(el("span", "", globalThis.t.text("workbench.discussion.object-search-failed")), retry);
-      objectChoices.replaceChildren(row);
-    }
-  };
-  objectQuery.addEventListener("input", () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => void runObjectSearch(), 80);
-  });
-  for (const addBtn of document.querySelectorAll<HTMLElement>("[data-im-add-object]")) {
-    if (addBtn.dataset.bound) continue;
-    addBtn.dataset.bound = "1";
-    addBtn.addEventListener("click", async () => {
-      if (!(await ensureReady()) || !state.room) return;
-      objectQuery.value = "";
-      objectChoices.replaceChildren();
-      if (!objectDialog.open) objectDialog.showModal();
-      objectQuery.focus();
-    });
-  }
-}

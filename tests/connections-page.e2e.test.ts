@@ -351,6 +351,54 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   assert.deepEqual(exceptions, []);
 });
 
+test("a local program's line says how far it reaches; letting it out of the isolation says what that means first, putting it back does not ask", { timeout: 120_000 }, async t => {
+  const opened = await openPage(t); if (!opened) return;
+  const { page, open, next, answer, rows, exceptions, setLocale } = opened, own = line(KEY), shots = reviewEvidenceUrl("connections-page/");
+  const program = (isolated: boolean) => ({ ...account(KEY, "mcp-bearer", "本机笔记", null, "token"), auth_method: "mcp", local_program: { isolated } }) as never;
+  rows.push(program(true));
+  await open("mcp-bearer");
+  await page.click("[data-connector-item=mcp-bearer] [data-source-dialog-close]");
+  await page.click(`${own} .connection-line__more`);
+  assert.match(await text(page, `document.querySelector('${own} .connection-more__facts')`), /能联网；只能改工作目录和它自己的文件夹/);
+  await page.click(`${own} [data-line-act="free"]`);
+  const asked = `document.querySelector('${own} [data-more-free]')`;
+  assert.equal(await page.evaluate(`!${asked}.hidden && ${asked}.closest('[popover]').matches(':popover-open')`), true, "said in the same place, before anything is done");
+  assert.match(await text(page, asked), /能读写这台电脑上你的所有文件/);
+  await page.click(`${own} [data-line-act="free-cancel"]`);
+  assert.equal(await page.evaluate(`${asked}.hidden`), true);
+  await page.click(`${own} [data-line-act="free"]`);
+  if (shouldSaveReviewScreenshots()) {
+    await mkdir(shots, { recursive: true });
+    await page.screenshot(fileURLToPath(new URL("local-program-free-zh.png", shots)));
+  }
+  await page.click(`${own} [data-line-act="free-confirm"]`);
+  const freed = await next();
+  assert.deepEqual([freed.method, freed.url, JSON.parse(freed.body)], ["PATCH", `/api/settings/connectors/connections/${KEY}`, { isolated: false }]);
+  rows.splice(0, rows.length, program(false));
+  answer(freed, {});
+  await page.wait(`document.querySelector('${own} [data-line-act="isolate"]')`);
+  await page.click(`${own} .connection-line__more`);
+  assert.match(await text(page, `document.querySelector('${own} .connection-more__facts')`), /没有隔离/);
+  await page.click(`${own} [data-line-act="isolate"]`);
+  const back = await next();
+  assert.deepEqual([back.method, JSON.parse(back.body)], ["PATCH", { isolated: true }]);
+  rows.splice(0, rows.length, program(true));
+  answer(back, {});
+  await page.wait(`document.querySelector('${own} [data-line-act="free"]')`);
+  if (shouldSaveReviewScreenshots()) {
+    setLocale("en");
+    await page.viewport(390, 844);
+    await open("mcp-bearer");
+    await page.evaluate("localStorage.setItem('molis-work:theme', 'dark')");
+    await open("mcp-bearer");
+    await page.click("[data-connector-item=mcp-bearer] [data-source-dialog-close]");
+    await page.click(`${own} .connection-line__more`);
+    await page.click(`${own} [data-line-act="free"]`);
+    await page.screenshot(fileURLToPath(new URL("local-program-free-en-dark-390.png", shots)));
+  }
+  assert.deepEqual(exceptions, []);
+});
+
 test("124-2: the box finds a service by name, asks an address for its header and waits, marks a refused value and keeps what was typed", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, rows, exceptions } = browser;

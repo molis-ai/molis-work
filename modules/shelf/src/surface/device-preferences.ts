@@ -5,7 +5,7 @@ import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { SettingsDeclaration, SettingEntryDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
-import { shelfErrors, type ShelfService } from "../index.js";
+import { METHOD_RECIPES, shelfErrors, type ShelfService } from "../index.js";
 import type { ShelfPreferenceKey, ShelfDeviceSettings } from "../contract.js";
 
 const rawShelfPreferences = defineSettingsActions({ scope: "home",
@@ -24,7 +24,8 @@ const object = (properties: Record<string, JsonSchema>, required = Object.keys(p
 const array = (items: JsonSchema): JsonSchema => ({ type: "array", items });
 const hotkey = object({ key_code: { type: "integer", minimum: 0, maximum: 255 }, carbon_modifiers: { type: "integer", minimum: 1, maximum: 65535 } });
 const panel = object({ code: text, meta: bool, ctrl: bool, shift: bool, alt: bool });
-const shortcut = object({ id: text, name: text, kinds: array(text), prompt: text });
+// A name may be empty only for words that stand in for a built-in action; the writer checks that with the rest of the list.
+const shortcut = object({ id: text, name: { type: "string" }, kinds: array(text), prompt: text, replaces: { type: "string", enum: [...METHOD_RECIPES] } }, ["id", "name", "kinds", "prompt"]);
 function device(key: ShelfPreferenceKey, title: string, schema: JsonSchema, consequence?: SettingEntryDeclaration["consequence"]): SettingEntryDeclaration {
   return { key, title: { key: title }, layers: ["personal"], device_only: true, schema, ...(consequence && { consequence }) };
 }

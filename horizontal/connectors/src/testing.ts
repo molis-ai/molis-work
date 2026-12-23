@@ -6,9 +6,9 @@ export { materialOwner } from "./action-account.js";
 export { connectorUsagesHandler, connectorUsagesSwitchHandler } from "./actions-slots.js";
 export { connectorAccountActions, connectorSetupExecuteAction, readConnectorAccount } from "./actions.js";
 export { cliConnectionApi, connectorCliActions, connectorLocalActions } from "./cli.js";
-export { connectLocalMcp, ConnectorMcpClient, McpProcessGroupTransport, trackMcpDispatch } from "./mcp-local.js";
+export { connectLocalMcp, MCP_MESSAGE_MAX_CHARS, trackMcpDispatch } from "./mcp-local.js";
 export {
-  activeMcpOperation, createMcpConnectionPool, guardConnectorMcpFetch, limitMcpMessages, MCP_LISTING_MAX_AGE_MS, MCP_MESSAGE_MAX_BYTES,
+  activeMcpOperation, createMcpConnectionPool, guardConnectorMcpFetch, MCP_LISTING_MAX_AGE_MS,
   type McpConfiguration, type McpConnectionBinding, mcpConnectionIdentity, mcpDeclarationFingerprint, type McpServerConfiguration,
   type McpSessionOwner, type McpSessionView, resolveMcpServer,
 } from "./mcp-pool.js";
@@ -28,7 +28,7 @@ export {
 export { apiOAuthContext, type OAuthOwners, resolveApiOAuthToken, startSharedRefresh } from "./oauth-refresh.js";
 export { manageProjectMcp, mcpInputContract, mcpModelToolDescription, mcpToolDescription } from "./outbound-mcp-external.js";
 export { bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresentation } from "./service-records.js";
-export { stdioMcpLaunch } from "./stdio-mcp-launch.js";
+export { type StdioMcpLaunch, stdioMcpLaunch } from "./stdio-mcp-launch.js";
 export { CONNECTOR_CONNECTIONS_SCHEMA, ConnectorProtocolStore, parsePluginBindingScope, pluginBindingScope } from "./store-connections.js";
 export {
   connectionEffectGuard, connectorProtocolSecrets, CONNECTORS_BASELINE, requireConnectionForCaller, withConnectorsStore,

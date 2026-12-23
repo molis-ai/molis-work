@@ -6,6 +6,7 @@ import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopb
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { assertCurrentCatalog, assertOwnedCatalog } from "./catalog-schema.js";
+import type { ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { type ConnectorConnectionStore, connectorChangeMark, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ModelProviderStore, modelProvidersChanged, type ModelSecretPort } from "./model-provider-store.js";
 
@@ -185,7 +186,7 @@ export function modelSendBinding(home: string, target: { readonly provider: Mode
  * What an Agent's round is sent by: the first of the same models that has its key, or null when none does. The key is asked of `store`,
  * which checks its connection first; a store of its own (an evaluation's room) holds keys that no Home has.
  */
-export function configuredRunModel(home: string, store: ModelProviderStore, selection?: TextModelSelection): { provider: ModelProviderRecord; model: ModelRecord; api_key: string; managed: boolean } | null {
+export function configuredRunModel(home: string, store: ModelProviderStore, selection?: TextModelSelection): (ResolvedModelSelection & { readonly managed: boolean }) | null {
   for (const { provider, model } of textModelCandidates(home, store, selection)) {
     // The managed track carries the account's session, read when the round is sent.
     if (provider.auth_mode === "molis_account") return { provider, model, api_key: "", managed: true };

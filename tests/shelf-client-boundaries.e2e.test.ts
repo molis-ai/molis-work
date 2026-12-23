@@ -364,6 +364,21 @@ test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in t
   assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), "UNSAVED_BROWSER_DRAFT");
 });
 
+test("what was just typed is kept as soon as the person turns to a row, which then carries it", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, evaluate, waitFor } = browser, row = "document.querySelector('[data-shelf-list=materials] [data-shelf-item]')";
+  const [item] = shelf.snapshot().materials;
+  await evaluate(`${row}.click()`);
+  await waitFor("document.querySelector('[data-shelf-edit]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-shelf-edit]').click()");
+  await waitFor("document.activeElement?.matches('[data-shelf-editor]')");
+  // The save that waits for a pause in the typing never comes.
+  await evaluate(`(() => { const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => ms === 400 ? 0 : later(run, ms, ...rest);
+    const editor = document.activeElement; editor.value = '东门改到十八点。'; editor.dispatchEvent(new Event('input', { bubbles: true })); ${row}.focus(); })()`);
+  for (const deadline = Date.now() + 10_000; shelf.readFile(item!.item_id).bytes.toString("utf8") !== "东门改到十八点。"; ) { assert.ok(Date.now() < deadline, "it was kept"); await new Promise(resolve => setTimeout(resolve, 20)); }
+  assert.equal(await evaluate("Boolean(document.querySelector('[data-shelf-editor]'))"), true, "the editor stays open");
+});
+
 test("Shelf leaves an uneditable copy readable and explains the JSON capacity before opening the editor", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, requests, evaluate, waitFor } = browser;

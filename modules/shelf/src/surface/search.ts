@@ -12,9 +12,9 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { clipLabel } from "../action-schema.js";
 import { SHELF_PLUGIN_ID, type ShelfItemRecord, type ShelfSnapshot, type ShelfTextMaterial } from "../contract.js";
 import { sha256 } from "../copy-tree.js";
-import { isEditableShelfItem, isShelfFailure, shelfErrors } from "../index.js";
+import { isShelfFailure, shelfErrors } from "../index.js";
 import { partialReason } from "../material-use.js";
-import { readerName } from "../readable.js";
+import { itemWords, readerName } from "../readable.js";
 
 const CLIPBOARD_SEARCH_PARENTS = new Set<string>([
   searchActions.open.capability_id,
@@ -55,7 +55,7 @@ export function assertSensitiveReadable(item: ShelfItemRecord | undefined, calle
 export function shelfTextMaterial(file: { item: ShelfItemRecord; bytes: Buffer }) {
   const { item, bytes } = file;
   if (item.hidden || item.status !== "done" || !item.relative_path) throw shelfErrors.invalid("Material removed or has no readable content", { key: "workbench.shelf.error.material-unreadable" });
-  if (!isEditableShelfItem(item)) throw shelfErrors.not_text("Project material needs an extracted text copy", { key: "workbench.shelf.error.extract-first" });
+  if (!itemWords(item)) throw shelfErrors.not_text("Project material needs an extracted text copy", { key: "workbench.shelf.error.extract-first" });
   let text: string;
   try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
   catch { throw shelfErrors.not_text("Material is not UTF-8 text", { key: "workbench.shelf.error.convert-to-text" }); }

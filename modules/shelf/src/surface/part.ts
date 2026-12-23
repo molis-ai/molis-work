@@ -201,6 +201,8 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       assertEnoughUsed(use, input.minimum_count);
       const optionId = input.option_id ?? "";
       const { shortcut } = input, recipe = shortcut ? shortcut.replaces : input.recipe;
+      // A redacted copy is made to be given away: no name of a material in it, which may hold the very thing that was hidden. The item says what was left out.
+      const filed = recipe === "redact" ? [] : notes;
       const button = SHELF_BUTTONS.find(entry => entry.recipe === recipe && entry.requires_agent) as Extract<ShelfButton, { requires_agent: true }> | undefined;
       const built = button?.instructions.find(row => !row.options || row.options.includes(optionId));
       // The person's words answer in the language the built-in action would have: a translation or a redaction never follows the interface's.
@@ -221,9 +223,9 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
         await check();
         const truncated = result.truncated || result.stop_reason === "max_tokens";
         if (truncated) {
-          notes.push(tryUiText("shelf.ai.output-truncated") ?? "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.");
+          filed.push(tryUiText("shelf.ai.output-truncated") ?? "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.");
         }
-        return { text: finalizeShelfRecipeResult(result, notes), ...(execution ? { execution } : {}), ...(truncated ? { truncated } : {}) };
+        return { text: finalizeShelfRecipeResult(result, filed), ...(execution ? { execution } : {}), ...(truncated ? { truncated } : {}) };
       } catch (error) {
         if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
         const source = error as PluginModelFailure;

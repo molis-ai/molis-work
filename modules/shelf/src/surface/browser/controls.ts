@@ -324,6 +324,8 @@ export function installControls(page: ShelfPage): void {
   lifetime.listen(on("[data-shelf-run]"), "click", () => runJob(page));
   lifetime.listen(on("[data-shelf-cancel]"), "click", () => cancelJob(page));
   lifetime.listen(preview, "input", (event) => typedInEditor(page, event));
+  // Kept as soon as the person turns to something else, so that a row taken up right after typing carries what was typed. A save that failed says so in the editor.
+  lifetime.listen(preview, "focusout", (event) => { if (closest(event, "[data-shelf-editor]")) void flushEdit(page).catch(() => {}); });
   lifetime.listen(on("[data-shelf-back]"), "click", () => { page.pending = null; paintPreview(page); });
   lifetime.listen(on("[data-shelf-compare]"), "click", () => toggleCompare(page));
   lifetime.listen(on("[data-shelf-edit]"), "click", async () => {

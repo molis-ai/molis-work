@@ -4042,7 +4042,7 @@
     "workbench.assistant-attachments.chunks": "全{count}分割",
     "workbench.assistant-attachments.partial": "一部のみ読み取りました",
     "workbench.assistant-attachments.title": "{name}（{notes}）",
-    "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "ファイルサイズが25 MBを超えています。必要な部分のみ添付してください",
+    "workbench.assistant-attachments.file-too-large-for-limit": "ファイルサイズが{limit} MBを超えています。必要な部分のみ添付してください",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "ファイルが大きすぎます。必要な部分のみ添付してください",
     "workbench.assistant-attachments.image-still-over-5-mb": "この画像は圧縮しても5 MBを超えています。必要な部分を切り取ってからお試しください",
     "workbench.assistant-attachments.document-save-as-pdf-or-text": "この形式のファイルはまだ読み込めません。PDFまたはテキストで保存してからお試しください",

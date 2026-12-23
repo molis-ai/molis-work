@@ -1,3 +1,4 @@
+import { open } from "node:fs/promises";
 import { crc32, inflateRawSync } from "node:zlib";
 
 /** R8 / L5-01/02: untrusted Office ZIP expansion and XML resource limits. */
@@ -255,6 +256,58 @@ export function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OF
     }
   }
   return entries;
+}
+
+/** The parts of an Office, OpenDocument or EPUB file that hold words or say where they are; its pictures, sound, video and fonts are the rest. */
+const WORD_PART = /(?:^mimetype|\.(?:xml|rels|x?html?|opf|ncx|txt|css))$/iu;
+/** L5-01: a directory of `maxEntries` ordinary names is far below this. */
+const MAX_DIRECTORY_BYTES = 16 * 1024 * 1024;
+
+/**
+ * A large Office file without what holds no words, as an archive of its own, read from disk part by part: what makes one large is nearly
+ * always its pictures. The parts and their records are copied as they are, so every check of a whole archive still judges them; together
+ * they stay within what an archive may expand to. `null` for a file that is not an archive (an old binary one, RTF).
+ */
+export async function officeWordArchive(path: string, size: number, signal?: AbortSignal): Promise<Buffer | null> {
+  const invalid = () => new OoxmlExtractionError("invalid_zip", "Invalid ZIP structure"), tooLarge = () => new OoxmlExtractionError("expanded_too_large", "Archive exceeds the size limit");
+  const file = await open(path, "r");
+  try {
+    const read = async (from: number, length: number) => {
+      signal?.throwIfAborted();
+      const bytes = Buffer.alloc(length);
+      if ((await file.read(bytes, 0, length, from)).bytesRead !== length) throw invalid();
+      return bytes;
+    };
+    if (size < 22 || (await read(0, 4)).readUInt32LE(0) !== LFH_SIG) return null;
+    const ending = Math.min(size, MAX_EOCD_SEARCH), tail = await read(size - ending, ending), eocd = findEocd(tail);
+    const count = tail.readUInt16LE(eocd + 10), directorySize = tail.readUInt32LE(eocd + 12), directoryAt = tail.readUInt32LE(eocd + 16);
+    if (count === 0xffff || directorySize === 0xffffffff || directoryAt === 0xffffffff || directorySize > MAX_DIRECTORY_BYTES) throw tooLarge();
+    if (count > OFFICE_ARCHIVE_LIMITS.maxEntries) throw new OoxmlExtractionError("too_many_entries", "ZIP entry count exceeds the limit");
+    if (directoryAt + directorySize > size) throw invalid();
+    const directory = await read(directoryAt, directorySize), parts: Buffer[] = [], records: Buffer[] = [];
+    let kept = 0;
+    for (let index = 0, at = 0; index < count; index += 1) {
+      if (at + 46 > directory.length || directory.readUInt32LE(at) !== CD_SIG) throw invalid();
+      const nameLength = directory.readUInt16LE(at + 28), next = at + 46 + nameLength + directory.readUInt16LE(at + 30) + directory.readUInt16LE(at + 32);
+      if (next > directory.length) throw invalid();
+      if (WORD_PART.test(directory.toString("utf8", at + 46, at + 46 + nameLength))) {
+        const compressed = directory.readUInt32LE(at + 20), local = directory.readUInt32LE(at + 42);
+        if (local + 30 > directoryAt) throw invalid();
+        const header = await read(local, 30), length = 30 + header.readUInt16LE(26) + header.readUInt16LE(28) + compressed;
+        if (header.readUInt32LE(0) !== LFH_SIG || local + length > directoryAt) throw invalid();
+        if (kept + length > OFFICE_ARCHIVE_LIMITS.maxExpandedBytes) throw tooLarge();
+        parts.push(await read(local, length));
+        const record = Buffer.from(directory.subarray(at, next));
+        record.writeUInt32LE(kept, 42);
+        records.push(record);
+        kept += length;
+      }
+      at = next;
+    }
+    const central = Buffer.concat(records), end = Buffer.alloc(22);
+    end.writeUInt32LE(EOCD_SIG, 0); end.writeUInt16LE(records.length, 8); end.writeUInt16LE(records.length, 10); end.writeUInt32LE(central.length, 12); end.writeUInt32LE(kept, 16);
+    return Buffer.concat([...parts, central, end]);
+  } finally { await file.close(); }
 }
 
 export function readZipEntryBytes(

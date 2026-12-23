@@ -4062,7 +4062,7 @@
     },
     "workbench.assistant-attachments.partial": "只读取了部分内容",
     "workbench.assistant-attachments.title": "{name}（{notes}）",
-    "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "文件超过 25 MB，请只带需要的部分",
+    "workbench.assistant-attachments.file-too-large-for-limit": "文件超过 {limit} MB，请只带需要的部分",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "文件太大，请只带需要的部分",
     "workbench.assistant-attachments.image-still-over-5-mb": "这张图片压缩后仍超过 5 MB，可以截取需要的部分再试",
     "workbench.assistant-attachments.document-save-as-pdf-or-text": "暂时读不了这种文件，可以先另存为 PDF 或纯文本",

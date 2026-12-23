@@ -1,6 +1,6 @@
 {
-  "revision": "c2a122867769275fd68611d1521ad9fd813c1fce",
-  "generatedAt": "2026-12-23T12:08:53Z",
+  "revision": "8012f6754ec817a22baae5211fcafc6fdd766eb7",
+  "generatedAt": "2026-12-23T12:24:28Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -8922,7 +8922,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c2a122867769275fd68611d1521ad9fd813c1fce/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8012f6754ec817a22baae5211fcafc6fdd766eb7/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10055,20 +10055,12 @@
       "title": "116-2 · 记忆收尾：个人记忆再多也不挤掉项目里的，最近用于只记真的用上的"
     },
     {
-      "number": 3802,
-      "title": "132-4 补修 · 收起时也看得见要发的引用和对象，对象可以换顺序"
-    },
-    {
       "number": 3804,
       "title": "115-9 ① · Git 首页能看 PR：检查、讨论、改动在原处展开"
     },
     {
       "number": 3806,
       "title": "助理的说明更短、不再重复，每轮都成立的部分固定下来"
-    },
-    {
-      "number": 3807,
-      "title": "test(inbox): QEA-91 取消的时机不再赌先后，让出一轮单独守住"
     }
   ]
 }

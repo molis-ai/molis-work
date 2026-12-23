@@ -1704,6 +1704,8 @@ test("IM-03 the line being read stays put while the page is redrawn around it, a
   await page.click("[data-discussion-dock-latest]");
   await readsTo(kim, said.at(-1)!, "at the end");
   // Opening a card in the last message keeps what was opened in view instead of running on to its end.
+  // The trip to the end finishes in the next frame; nobody opens anything within it.
+  await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   const opened = await page.evaluate<number>(`(() => { const row = document.querySelector('${side}').lastElementChild; row.querySelector('button').focus({ preventScroll: true });
     const top = row.getBoundingClientRect().top; row.style.minHeight = '900px'; return top; })()`);
   await page.evaluate("new Promise(resolve => setTimeout(resolve, 200))");

@@ -224,8 +224,10 @@ export function createInboxJudgments(options: InboxJudgmentOptions): InboxJudgme
       }
       return { function_key: key };
     },
-    judgmentAvailability: () => options.slot.get()?.enabled ? judgments.availability()
-      : { available: false, code: "actions.binding_required", reason: "Inbox has no enabled judgment rule", text_key: "inbox.judgment.rule-unbound" },
+    judgmentAvailability: () => {
+      const slot = options.slot.get();
+      return slot?.enabled ? judgments.availability(slot.rule) : { available: false, code: "actions.binding_required", reason: "Inbox has no enabled judgment rule", text_key: "inbox.judgment.rule-unbound" };
+    },
     evaluateJudgment: async (entryKeys, caller) => {
       const keys = [...new Set(entryKeys)];
       const waiting = keys.length > 1 ? new Map(options.entries().map(entry => [entry.entry_key, entry])) : undefined;

@@ -56,8 +56,8 @@ export interface FeedJudgmentOptions {
 export interface FeedJudgments {
   /** One matched message and one capture rule, from its text to what the answer did to it. */
   judge(itemId: string, ruleId: string, caller: ActionExecutionContext): Promise<void>;
-  /** Whether there is a model to judge with now. */
-  ready(): boolean;
+  /** Whether this capture rule's judgment has what it needs to be asked now. */
+  ready(ruleId: string): boolean;
   readonly selection: FeedRuleJudgmentSelection;
 }
 
@@ -71,7 +71,10 @@ export function createFeedJudgments({ projectId, feed, judgments, hydrate, commi
   })) });
   const check = async (reference: ActionReference): Promise<ActionReference> => { await judgments.check(FEED_CAPTURE_USE_ID, reference); return reference; };
   return {
-    ready: () => judgments.availability().available,
+    ready: ruleId => {
+      const rule = rules().find(entry => entry.rule_id === ruleId)?.judgment;
+      return !rule || judgments.availability(rule).available;
+    },
     judge: async (itemId, ruleId, caller) => {
       if (!caller.permissions.includes("feed:write")) throw new ActionError("actions.forbidden", "Processing Feed items requires feed:write", { text_key: "feed.error.item-permission" });
       const item = await read(itemId), rule = rules().find(entry => entry.rule_id === ruleId);

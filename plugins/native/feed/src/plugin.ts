@@ -90,7 +90,7 @@ export function createFeedPlugin(): PluginDefinition {
       subscribeInboxCreated: ports.subscribeInboxCreated, outRules: new FeedOutRuleStore(ports.sql),
       projectId,
       captureJudgment: async ({ item_id, rule_id }, caller) => {
-        if (!judging.ready()) return "waiting";
+        if (!judging.ready(rule_id)) return "waiting";
         await judging.judge(item_id, rule_id, executing(caller));
       },
       homeJudgment: feedHomeJudgmentTrigger({ projectId, directory: () => directory }), inboxJudgment: feedInboxJudgmentTrigger({ projectId, directory: () => directory }),

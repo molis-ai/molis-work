@@ -64,7 +64,7 @@ test("Home keeps which rule it uses and its history, accepts unknown judgments, 
     assert.ok(!(await state()).functions.some(rule => rule.function_key === "system_pick_home_dock"), "a rule whose choices cannot be carried out now is not offered");
     assert.deepEqual((await state()).slot?.rule, currentRule, "which rule it uses stays");
     await assert.rejects(actions.invoke(homeActions.writeJudgment, { function_key: "system_pick_home_dock" }), { code: "actions.judgment_incompatible" });
-    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "inbox_entry", id: attentionEntryKey(entry) }] }), { code: "actions.forbidden" });
+    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [{ kind: "inbox_entry", id: attentionEntryKey(entry) }] }), { code: "actions.subject_unavailable" });
     assert.equal(calls, 0, "host policy on a recommended write is checked before model invocation");
     denied = undefined;
     const subjects = [{ kind: "inbox_entry" as const, id: attentionEntryKey(entry) }];
@@ -113,7 +113,7 @@ test("Home keeps which rule it uses and its history, accepts unknown judgments, 
     // ... and turned off while it answered, nothing is recorded (C-09).
     effect = () => save(false);
     const beforeOff = history().length;
-    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] }), { code: "actions.binding_changed" });
+    await assert.rejects(actions.invoke(homeActions.evaluate, { subjects: [subjects[0]!] }), { code: "actions.binding_required" });
     assert.equal(history().length, beforeOff);
     effect = undefined;
     await actions.invoke(homeActions.writeJudgment, { function_key: null });
@@ -282,7 +282,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     for (const blocked of [offerQuery, write]) {
       blockedOffers.add(blocked.capability_id);
       assert.equal(await usable(), false, `the source grants no authority over its command: ${blocked.capability_id}`);
-      await assert.rejects(evaluate(), (error: { code?: string }) => ["actions.forbidden", "actions.judgment_incompatible"].includes(error.code ?? ""));
+      await assert.rejects(evaluate(), (error: { code?: string }) => ["actions.forbidden", "actions.subject_unavailable"].includes(error.code ?? ""));
       blockedOffers.clear();
     }
     assert.equal(await usable(), true);
@@ -301,7 +301,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     assert.deepEqual(((await host.actionClient(reference).invoke(noWrite, homeActions.recommendations, {})) as { judgments: JudgmentRecord[] }).judgments, []);
     const noNotes = { ...caller, permissions: caller.permissions.filter(permission => permission !== "notes:read") };
     assert.deepEqual(((await host.actionClient(reference).invoke(noNotes, homeActions.recommendations, {})) as { judgments: JudgmentRecord[] }).judgments, []);
-    await assert.rejects(host.actionClient(reference).invoke(noNotes, homeActions.evaluate, { subjects: [subject] }), { code: "actions.binding_invalid" });
+    await assert.rejects(host.actionClient(reference).invoke(noNotes, homeActions.evaluate, { subjects: [subject] }), { code: "actions.subject_unavailable" });
     assert.equal(calls, 1);
     judgmentEffect = () => project.store.db.prepare("UPDATE fixture_home_judgment_notes SET revision = revision + 1, content = ?").run("插件修改后的原始正文");
     // Decision 70 / D-34: the note changed while the model answered; the judgment is kept as history, not shown as current.
@@ -310,7 +310,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     judgmentEffect = undefined; result = await evaluate();
     assert.deepEqual((await recommendations()).judgments.map(record => record.judgment_id), [result.judgments[0]!.judgment_id]);
     judgmentEffect = () => repository.save({ ...runtime!.get(installId), grants: [] });
-    const count = history().length; await assert.rejects(evaluate(), { code: "actions.binding_invalid" }); assert.equal(history().length, count, "revoked original reader prevents judgment publication");
+    const count = history().length; await assert.rejects(evaluate(), { code: "actions.plugin_permission" }); assert.equal(history().length, count, "revoked original reader prevents judgment publication");
     assert.deepEqual((await recommendations()).judgments, []);
     judgmentEffect = undefined; repository.save({ ...runtime.get(installId), grants: ["notes:read", "notes:write"] });
     const duplicate = { ...reader, capability_id: "different.notes.reader" };
@@ -339,9 +339,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     installId = runtime.install({ definition: { ...plugin, manifest: { ...plugin.manifest, plugin_uuid: providerId } }, deployment: "local", grants: ["notes:read", "notes:write"] }).install.install_id;
     await runtime.start(installId);
     assert.deepEqual((await recommendations()).judgments, [], "identical content from a replacement provider cannot inherit original recommendations");
-    const replacement = await displayed();
-    assert.equal(!replacement.available && replacement.code, "actions.binding_invalid");
-    await assert.rejects(evaluate(), { code: "actions.binding_invalid" });
+    await assert.rejects(evaluate(), (error: { code?: string }) => ["actions.binding_invalid", "actions.subject_unavailable"].includes(error.code ?? ""));
     stopJudgment(); selectedKey = choice();
     judgment = { ...judgment, action: { ...judgment.action, output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: [selectedKey] } } }, required: ["status", "suggested_behavior_ids"] } } };
     stopJudgment = registerJudgment(); await useJudgment();

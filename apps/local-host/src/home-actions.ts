@@ -550,8 +550,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       }, { availability: () => {
         const current = slot();
         if (!current?.enabled) return { available: false, code: "actions.binding_required", reason: "Home has no enabled judgment rule", text_key: "workbench.home.error.rule-missing" };
-        return functionsModelAvailable(home, services.functions) ? { available: true }
-          : { available: false, code: "actions.model_required", reason: "No model to judge with", text_key: "common.error.model-required" };
+        return judgments.available(current.rule);
       } }),
       bindActionHandler(homeActions.recommendations, (_input, caller) => readHomeDockRecommendations(dock, caller)),
     ],

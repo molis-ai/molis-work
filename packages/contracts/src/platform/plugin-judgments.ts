@@ -41,8 +41,8 @@ export interface PluginJudgmentRule {
  * reads none of it, and it goes with the installation's data.
  */
 export interface PluginJudgmentsClient {
-  /** Whether there is a model to judge with now (`actions.model_required` when not), for an action's own availability. Needs `judgments:use`. */
-  availability(): ActionAvailability;
+  /** Whether this rule has what it needs to be asked now (`actions.model_required` when a model is missing), for an action's own availability. Needs `judgments:use`. */
+  availability(rule: ActionReference): ActionAvailability;
   /** The judgments the caller may see, with how each fits this use. Needs `judgments:use`. */
   rules(useId: string): Promise<readonly PluginJudgmentRule[]>;
   /** What one rule is called and whether it can answer now, for showing a slot; also for one the caller may not list. Needs `judgments:use`. */

@@ -247,7 +247,7 @@ test("FI-1 RAC-482 Inbox is given a saved rule through its own action, which ref
     assert.deepEqual(await slot(), used, "deleting the rule leaves the slot as it was");
     const unfinished = service.createChoice({ function_key: target.function_key });
     assert.equal((await summary()).reason, pageText("zh")("common.judgment-mismatch.judgment_missing"), "a rule of this key still being filled in is not deleted");
-    await assert.rejects(run(), { code: "actions.binding_invalid", text_key: "common.judgment-mismatch.judgment_missing" });
+    await assert.rejects(run(), { code: "actions.judgment_incompatible", text_key: "common.judgment-mismatch.judgment_missing" });
     service.delete(unfinished.id);
     const again = service.createFrom({ definition: definition as Parameters<typeof service.createFrom>[0]["definition"], samples });
     assert.notEqual(again.id, target.id);
@@ -312,7 +312,7 @@ test("QEA-147 Inbox consumes a registered judgment, keeps which rule it uses and
     assert.equal(events.length, 1, "Inbox records the actual judgment event in its own partition DB");
     // Turning the rule off while it answers drops the answer (C-09).
     duringJudgment = async () => { duringJudgment = undefined; await useRule(actions, caller, { enabled: false }); };
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.binding_changed" });
+    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }), { code: "actions.binding_required" });
     assert.equal(history().length, 1);
     assert.partialDeepStrictEqual(await slot(), { rule: ruleRef, enabled: false });
     assert.deepEqual(await recommendations(), []);
@@ -401,7 +401,7 @@ test("QEA-147 Inbox consumes a registered judgment, keeps which rule it uses and
     assert.equal((await actions.invoke(caller, inboxActions.readJudgment, {}) as InboxJudgmentState).summary?.available, false);
     assert.deepEqual((await slot()).rule, unknownRef, "which rule it is stays, though nobody provides it now");
     // M1: a plugin judgment that stopped is not a deleted rule; nothing but the rule store says "deleted".
-    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(other)] }), { code: "actions.binding_invalid" });
+    await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(other)] }), { code: "actions.judgment_incompatible" });
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

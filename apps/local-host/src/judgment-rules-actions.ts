@@ -137,7 +137,8 @@ export class SystemFunctionsActions {
         }),
         bindActionHandler(functionContextActions.configure, async (args, caller) => {
           const record = this.ports.read(service => service.get(args.id, caller.project_id ?? undefined));
-          await this.judgments(context(caller).actions).configure(retainActionAuthority(caller, { ...functionContextActions.configure, provider_id: FUNCTIONS_PROVIDER_ID }), args, ruleFunctionReference(record));
+          const { actions, uses } = context(caller);
+          await this.judgments(actions).configure(retainActionAuthority(caller, { ...functionContextActions.configure, provider_id: FUNCTIONS_PROVIDER_ID }), uses, args, ruleFunctionReference(record));
           return { ok: true };
         }),
         bindActionHandler(functionContextActions.catalog, async (_input, caller) => {

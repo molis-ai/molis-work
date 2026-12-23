@@ -12,7 +12,7 @@ const NOT_ANSWERED: readonly string[] = ["actions.model_required", "actions.bind
  */
 export async function askForRecord(judgments: PluginJudgmentsClient, input: { readonly use_id: string; readonly rule: ExactActionReference; readonly content: string }, signal?: AbortSignal):
   Promise<Pick<PluginJudgmentInput, "outcome" | "suggested_behavior_ids" | "error_code">> {
-  const ready = judgments.availability();
+  const ready = judgments.availability(input.rule);
   if (!ready.available) throw actionErrorFromAvailability(ready);
   await judgments.check(input.use_id, input.rule);
   try {

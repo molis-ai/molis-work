@@ -71,16 +71,17 @@ test("a rule is put to use, replaced and taken out through its owner's own actio
   assert.partialDeepStrictEqual(await place(good), { use_id: use.use_id, use_title: use.title, provider_id: NOTES, provider_title: "笔记", slot_id: "page", state: "none", availability: { available: true } });
   const refused = (await place(wrong))!.availability;
   assert.equal(!refused.available && refused.code, "actions.judgment_incompatible", "a place says why this rule cannot be used there");
-  const change = { use_id: use.use_id, provider_id: NOTES, slot_id: "page", enabled: true };
-  await assert.rejects(f.judgments.configure({ ...caller, permissions: ["notes:read"] }, change, refOf(good)), { code: "actions.binding_missing" }, "who may not change the place is not shown it as one to change");
-  await assert.rejects(f.judgments.configure(caller, { ...change, slot_id: "gone" }, refOf(good)), { code: "actions.binding_missing" });
-  await assert.rejects(f.judgments.configure(caller, { ...change, provider_id: TASKS }, refOf(good)), { code: "actions.binding_missing" }, "another plugin's place is not reached under this one's name");
+  const change = { use_id: use.use_id, provider_id: NOTES, slot_id: "page", enabled: true }, uses = () => f.service.judgmentUses("p");
+  await assert.rejects(f.judgments.configure(caller, uses(), change, refOf(wrong)), { code: "actions.judgment_incompatible" }, "an unfitting rule is refused whatever its owner checks");
+  await assert.rejects(f.judgments.configure({ ...caller, permissions: ["notes:read"] }, uses(), change, refOf(good)), { code: "actions.binding_missing" }, "who may not change the place is not shown it as one to change");
+  await assert.rejects(f.judgments.configure(caller, uses(), { ...change, slot_id: "gone" }, refOf(good)), { code: "actions.binding_missing" });
+  await assert.rejects(f.judgments.configure(caller, uses(), { ...change, provider_id: TASKS }, refOf(good)), { code: "actions.binding_missing" }, "another plugin's place is not reached under this one's name");
   assert.equal(notes.slot().rule, null);
-  await f.judgments.configure(caller, change, refOf(good));
+  await f.judgments.configure(caller, uses(), change, refOf(good));
   assert.deepEqual([(await place(good))!.state, (await place(better))!.state], ["on", "other"]);
-  await f.judgments.configure(caller, change, refOf(better));
+  await f.judgments.configure(caller, uses(), change, refOf(better));
   assert.deepEqual([(await place(good))!.state, (await place(better))!.state], ["other", "on"]);
-  await f.judgments.configure(caller, { ...change, enabled: false }, refOf(better));
+  await f.judgments.configure(caller, uses(), { ...change, enabled: false }, refOf(better));
   assert.equal((await place(better))!.state, "off");
   assert.deepEqual(await place(good, { ...caller, permissions: [] }), undefined, "a caller who may not read the owner's places is shown none");
 });
@@ -96,8 +97,10 @@ test("asking passes the text and takes back only listed options; an answer outsi
   await assert.rejects(f.judgments.judge(caller, declared, refOf(good), "hello"), { code: "actions.output_invalid" });
   answer = { status: "ok", suggested_behavior_ids: ["keep"] }; during = f.stop;
   await assert.rejects(f.judgments.judge(caller, declared, refOf(good), "hello"), (error: { code?: string }) => ["actions.binding_invalid", "actions.provider_changed"].includes(error.code ?? ""), "withdrawn while it answered: the answer is nobody's (C-09)");
-  assert.deepEqual(f.judgments.available(), { available: true }); f.withoutModel();
-  assert.partialDeepStrictEqual(f.judgments.available(), { available: false, code: "actions.model_required" });
+  const library = { capability_id: "functions.rule.mine", provider_id: "system.functions" };
+  assert.deepEqual(f.judgments.available(library), { available: true }); f.withoutModel();
+  assert.partialDeepStrictEqual(f.judgments.available(library), { available: false, code: "actions.model_required" });
+  assert.deepEqual(f.judgments.available(refOf(good)), { available: true }, "a judgment another plugin provides brings what answers it");
 });
 
 test("an answer belongs to a place only while it is on and uses that rule", () => {

@@ -37,7 +37,7 @@ function judgmentService(use: string, over: Service) {
   return { client, asked, recorded };
 }
 
-const itemOf = (revision: number, title = "标题"): FeedItemRecord => ({ item_id: "item-1", revision, title, summary: "摘要", body: null, materials: [] }) as never;
+const itemOf = (revision: number, title = "标题"): FeedItemRecord => ({ item_id: "item-1", revision, title, summary: "摘要", body: null, tags: [], materials: [] }) as never;
 const captureRule = (over: Partial<FeedOutRuleRecord> = {}): FeedOutRuleRecord => ({ project_id: PROJECT, rule_id: "rule-1", name: "R", enabled: true, match: { contains: "标题" }, judgment: RULE,
   revision: "r1", admission: "suggest", created_at: "", updated_at: "", ...over });
 

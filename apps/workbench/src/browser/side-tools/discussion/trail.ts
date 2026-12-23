@@ -1,6 +1,6 @@
 import type { ImMessage, ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Reading } from "./reading.js";
-import { el, imApi, type DiscussionState, type Room, type Search, type Stop } from "./room.js";
+import { accessEnded, el, imApi, projectId, type DiscussionState, type Room, type Search, type Stop } from "./room.js";
 import { uncover, type Steps } from "./steps.js";
 
 const inputs = () =>
@@ -21,7 +21,7 @@ function excerpt(body: string, text: string): string {
  * Looking for a message and following one to where it came from. Every step away can be taken back: from the message to the
  * results it was opened from, and from there to where the person was reading.
  */
-export function createTrail(state: DiscussionState, reading: Reading, room: Room, steps: () => Steps) {
+export function createTrail(state: DiscussionState, reading: Reading, rooms: Room, steps: () => Steps) {
   const { t } = globalThis;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const drawn = new WeakMap<HTMLElement, Search | null>();
@@ -36,17 +36,23 @@ export function createTrail(state: DiscussionState, reading: Reading, room: Room
     back: state.back,
     from,
   });
-  /** Whatever had the focus may have left the page with the messages it stood in. */
-  const keepFocus = () => {
+  /** Whatever had the focus may have left the page with what it stood in. */
+  const keepFocus = (next: () => HTMLElement | null | undefined) => {
     const active = document.activeElement;
-    if (!active || active === document.body || !active.checkVisibility()) backButton()?.focus({ preventScroll: true });
+    if (!active || active === document.body || !active.checkVisibility()) next()?.focus({ preventScroll: true });
   };
+  /** Where looking for something starts: the box itself while it is in view, or the button that opens it. */
+  const searchStart = () =>
+    [...inputs()].find((input) => input.checkVisibility()) ??
+    document.querySelector<HTMLElement>(
+      state.dockedRight ? "[data-discussion-dock-topics-toggle]" : "[data-assistant-side-toggle]",
+    );
   const visit = async (threadId: string, messageId: string) => {
     steps().leave();
     uncover();
-    await room.selectTarget(threadId, messageId, true);
+    await rooms.selectTarget(threadId, messageId, true);
     paint();
-    keepFocus();
+    keepFocus(backButton);
   };
   /** Follows a quote, a shared reply or a topic's source to the message itself. */
   const follow = (threadId: string, messageId: string, from: Stop["from"]) => {
@@ -55,11 +61,16 @@ export function createTrail(state: DiscussionState, reading: Reading, room: Room
   };
   const openResult = (message: ImMessage) => {
     state.origin ??= stopHere({ message: "", act: "" });
-    state.trail = ["results"];
+    // What led here before the search still leads back once the results are left.
+    state.trail = [...beforeResults(), "results"];
     set({ hit: message.id });
     void visit(message.thread_id || "", message.id);
   };
 
+  const beforeResults = () => {
+    const at = state.trail.indexOf("results");
+    return at < 0 ? state.trail : state.trail.slice(0, at);
+  };
   const showResults = () => {
     if (state.dockedRight) {
       const drawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
@@ -70,7 +81,7 @@ export function createTrail(state: DiscussionState, reading: Reading, room: Room
     paint();
   };
   const returnTo = async (stop: Stop) => {
-    await room.returnTo(stop);
+    await rooms.returnTo(stop);
     paint();
     const { message, act } = stop.from,
       row = message ? `[data-message="${CSS.escape(message)}"] ` : "",
@@ -79,12 +90,13 @@ export function createTrail(state: DiscussionState, reading: Reading, room: Room
             node.checkVisibility(),
           )
         : undefined;
-    opener?.focus({ preventScroll: true });
+    if (opener) opener.focus({ preventScroll: true });
+    else keepFocus(searchStart);
   };
   /** Leaves the results for where the person was before they opened one. What they typed is there the next time. */
   const leaveResults = () => {
     const { origin } = state;
-    state.trail = [];
+    state.trail = beforeResults();
     state.origin = null;
     if (state.search?.hit) set({ hit: "" });
     uncover();
@@ -101,11 +113,16 @@ export function createTrail(state: DiscussionState, reading: Reading, room: Room
 
   const readPage = async (cursor: string | null) => {
     const mine = state.search,
-      room = state.room;
+      room = state.room,
+      project = projectId();
     if (!mine?.text || !room) return;
     const page = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
     // Another word, another project or access that ended replaces what is being looked for; a late answer is for none of them.
-    const current = () => state.search?.text === mine.text && state.search.items === mine.items && state.room === room;
+    const current = () =>
+      state.search?.text === mine.text &&
+      state.search.items === mine.items &&
+      state.room?.id === room.id &&
+      project === projectId();
     try {
       const found = await imApi<ImSearchPage>(
         "/rooms/" + encodeURIComponent(room.id) + "/search?q=" + encodeURIComponent(mine.text) + "&page_size=12" + page,
@@ -114,8 +131,10 @@ export function createTrail(state: DiscussionState, reading: Reading, room: Room
       const seen = shownList()?.contains(document.activeElement) ? mine.items.length : -1;
       set({ items: [...mine.items, ...found.items], next: found.next_cursor, answered: true, failed: false });
       if (seen >= 0) shownList()?.querySelectorAll<HTMLElement>("[data-discussion-result]")[seen]?.focus();
-    } catch {
-      if (current()) set({ answered: true, failed: true });
+    } catch (error) {
+      if (!current()) return;
+      if (accessEnded(error)) rooms.readFailed(error);
+      else set({ answered: true, failed: true });
     }
   };
   const look = (typed: string) => {
@@ -199,7 +218,7 @@ export function createTrail(state: DiscussionState, reading: Reading, room: Room
   };
   function paint() {
     // Another project, or access that ended, took the words looked for with it.
-    if (!state.search) for (const input of inputs()) if (input.value.trim() && document.activeElement !== input) input.value = "";
+    if (!state.search) for (const input of inputs()) if (input.value.trim()) input.value = "";
     for (const list of lists()) paintList(list);
     paintBack();
   }
@@ -220,7 +239,7 @@ export function createTrail(state: DiscussionState, reading: Reading, room: Room
         else return;
         event.preventDefault();
         event.stopPropagation();
-        if (drawer?.hidden) document.querySelector<HTMLElement>("[data-discussion-dock-topics-toggle]")?.focus();
+        keepFocus(searchStart);
       });
     }
     for (const list of lists()) {

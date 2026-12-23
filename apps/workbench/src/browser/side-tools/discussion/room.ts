@@ -278,6 +278,8 @@ async function fetchRoomMessages(
       away = Boolean(locate) && (replace || !state.messages.some((message) => message.id === locate));
     const visit = away ? await readPageOf(locate, { page: initial, back }, read, current) : null;
     if (!current()) return;
+    // A later page joined meanwhile: this answer ends where the stretch ended before, and would cut that page off again.
+    if (back !== state.back) return fetchRoomMessages(state, roomPath, view, reading);
     if (visit) {
       state.messages = visit.page.messages;
       state.older = visit.page.has_more;
@@ -287,6 +289,7 @@ async function fetchRoomMessages(
       const to = replace ? reading.reach() : (state.messages.at(-1)?.sequence ?? reading.reach()),
         joined = await readBackTo(to, initial, read, current);
       if (!joined) return;
+      if (back !== state.back) return fetchRoomMessages(state, roomPath, view, reading);
       const { messages, older } = joined;
       const kept = replace ? [] : state.messages.filter((m) => !messages.length || m.sequence < messages[0]!.sequence);
       state.messages = [...kept, ...messages];
@@ -415,10 +418,12 @@ export function createRoom(
   /** Adds a page on one side of the messages here. After a failure it waits for the person to retry. */
   const loadMore = async (side: 0 | -1, add: (current: () => boolean) => Promise<void>): Promise<void> => {
     const key = conversationKey(state),
+      { back } = state,
       edge = state.messages.at(side)?.id;
     if (!edge || !state.room || state.moreFailed || loadingMore === key) return;
     loadingMore = key;
-    const current = () => key === conversationKey(state) && state.messages.at(side)?.id === edge;
+    const current = () =>
+      key === conversationKey(state) && back === state.back && !state.stale && state.messages.at(side)?.id === edge;
     try {
       await add(current);
       if (loadingMore === key) loadingMore = "";
@@ -459,9 +464,12 @@ export function createRoom(
       if (!full) return;
       whole = full;
     }
+    // The end of a stretch is not the end of the conversation: joining the rest leaves the person at the line they are on.
+    const place = back.length ? undefined : reading.now();
     state.messages = whole.messages;
     state.older = whole.older;
     state.back = back;
+    if (place !== undefined) reading.resume(place);
     reading.count();
   };
   const loadOlder = async () => {
@@ -554,6 +562,12 @@ export function createRoom(
       readFailed,
     });
 
+  const clearMessages = () => {
+    state.messages = [];
+    state.loaded = false;
+    state.older = false;
+    state.moreFailed = false;
+  };
   /** Turns to a conversation; nothing of the one just left stays on screen while it opens. */
   const turnTo = (threadId: string) => {
     const changed = state.target.threadId !== threadId;
@@ -562,11 +576,8 @@ export function createRoom(
     state.locate = "";
     if (!changed) return;
     drafts.load();
-    state.messages = [];
-    state.loaded = false;
-    state.older = false;
+    clearMessages();
     state.sourceMessage = null;
-    state.moreFailed = false;
   };
   const readTarget = async () => {
     const { target } = state;
@@ -603,11 +614,18 @@ export function createRoom(
   const returnTo = async ({ threadId, place, back }: Stop) => {
     const here =
       state.target.threadId === threadId &&
+      state.loaded &&
+      !state.stale &&
       (place ? state.messages.some((message) => message.id === place.id) : !state.back.length);
     turnTo(threadId);
-    if (!here) state.back = back;
+    if (!here) {
+      state.back = back;
+      state.stale = true;
+      // Until the read is in, nothing is placed among messages that are about to be replaced.
+      clearMessages();
+    }
     reading.resume(place);
-    if (!here) state.stale = true;
+    setError("");
     paintAll();
     if (!here) await readTarget();
   };

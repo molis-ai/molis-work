@@ -20,7 +20,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
+import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { fitKey, modelAutomationFit } from "../apps/local-host/dist/automation-recommender/fit.js";
 import { scanProjectAutomation } from "../apps/local-host/dist/automation-recommender/scan.js";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";

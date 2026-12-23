@@ -4,10 +4,11 @@ import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ASSUMED_MODEL_WINDOW_TOKENS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ASSUMED_MODEL_WINDOW_TOKENS } from "@molis-ai/molis-work-contracts/services/models";
 import { isValidStoryPoints, type AgentRunRef, type AgentRunView, type AgentStepBoard, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { ensureSystemAgentService, ModelProviderStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ModelProviderStore } from "@molis-ai/molis-work-service-models";
+import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import {

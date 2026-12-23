@@ -1,7 +1,10 @@
-import { managedPreferences, managedSettingsView } from "./managed-models.js";
+import {
+  managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint,
+  modelTemplateIdForAddress, typeSafeSetup,
+} from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
@@ -17,15 +20,11 @@ import {
   readConnectorAuthorizationPresentation, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
-import { withModelChecks } from "./model-provider-setup.js";
-import { modelTemplatePageData } from "./model-provider-setup.js";
-import { modelAddressFromTemplate, modelKeyHint, modelTemplateIdForAddress } from "./model-provider-store.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { readCatalogAccess } from "./team-spaces.js";
-import { typeSafeSetup } from "./configured-models.js";
 import { judgmentModelOptions, judgmentModelStatus } from "./judgment-model.js";
 import { withFunctionsService } from "./judgment-rules-host.js";
 import type { CatalogRequestContext } from "./web-catalog.js";

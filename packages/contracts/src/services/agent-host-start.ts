@@ -6,7 +6,7 @@ import type { UiLanguageTag } from "../platform/ui-surface-types.js";
 import { ActionError } from "../platform/action-errors-and-client.js";
 import type { ActionSkillRound, ActionCallOrigin, ActionReference, ActionSubject, ExactActionReference, ActionView } from "../platform/actions.js";
 import type { ArtifactReference } from "../modules/artifacts.js";
-import type { ModelThinking } from "../modules/model-providers.js";
+import type { ModelThinking } from "./models.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "../modules/workspace-artifacts.js";
 import type { CharacterRoleSnapshot, CharacterTaskSelection } from "../modules/characters.js";

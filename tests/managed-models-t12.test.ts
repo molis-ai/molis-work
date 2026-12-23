@@ -11,9 +11,11 @@ import type { PrologueInferenceClient, PrologueUsageReceipt } from "@molis-ai/mo
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
-import { bindManagedAccount, clearManagedStatusCache, ensureSystemAgentService, initializeCatalog, ModelProviderStore, MolisWorkLocalHost, saveManagedPreferences } from "../apps/local-host/dist/index.js";
-import { managedEstimateHint, managedRuntimeResponseSnapshot, managedSettingsView } from "../apps/local-host/dist/managed-models.js";
-import { hostCompleteText, hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
+import {
+  bindManagedAccount, clearManagedStatusCache, ModelProviderStore, saveManagedPreferences, managedEstimateHint, managedRuntimeResponseSnapshot,
+  managedSettingsView, hostCompleteText, hostTextGeneration,
+} from "@molis-ai/molis-work-service-models";
+import { ensureSystemAgentService, initializeCatalog, MolisWorkLocalHost } from "../apps/local-host/dist/index.js";
 import { testPermissionService } from "./fixtures/test-permissions.ts";
 import { sameProjectBoards } from "./fixtures/board-permission.ts";
 

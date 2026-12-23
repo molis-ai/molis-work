@@ -1,5 +1,5 @@
 import { assistantBudgetFields, budgetMinimum } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/services/models";
 import { renderButton, renderSettingRow, renderSettingsSection, renderSwitch, t, t as uiText, renderListToolbar, renderObjectRow, renderPreActionFacts } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const BUDGET_WORD = {

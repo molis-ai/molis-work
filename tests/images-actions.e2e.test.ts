@@ -310,7 +310,7 @@ test("the image service picker fills its form from model-provider templates in J
   await click("[data-images-new]");
   await click("[data-images-connection-empty] [data-images-connections]");
   await waitFor("document.querySelector('[data-images-dialog]').open");
-  const templates = await evaluate<import("@molis-ai/molis-work-contracts/modules/model-providers").ImageModelTemplate[]>(
+  const templates = await evaluate<import("@molis-ai/molis-work-contracts/services/models").ImageModelTemplate[]>(
     `(async () => (await (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${imagesManifest.plugin_uuid}/connections`)}, { headers: molisWorkControlHeaders() })).json()).templates)()`);
   assert.ok(templates.length);
   for (const template of templates) {

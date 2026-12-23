@@ -1,5 +1,5 @@
 import { ASSISTANT_BUDGET_SETTING, assistantBudgetFields } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/services/models";
 import type {
   AssistantNoticeKind,
   AssistantRule,

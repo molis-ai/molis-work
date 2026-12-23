@@ -167,7 +167,7 @@ export interface AgentSubagentView {
   error?: string;
   error_code?: string;
   stop_category?: import("./agent-host-runtime.js").AgentStopCategory;
-  model_failure?: import("../modules/model-providers.js").ModelProviderCheckReason;
+  model_failure?: import("./models.js").ModelProviderCheckReason;
   subagent_id: string;
   parent_run: AgentRunRef;
   role_id: string;

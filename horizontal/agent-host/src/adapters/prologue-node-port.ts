@@ -24,7 +24,7 @@ import { agentErrors } from "../errors.js";
 import type { SavedRefusal } from "./prologue-refusals.js";
 import { PRIORITY, hostNote } from "../run-prompts.js";
 import { stageSupplement, runLineage } from "./prologue-subagents.js";
-import type { ModelPrice } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelPrice } from "@molis-ai/molis-work-contracts/services/models";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
 import { conversationBoardPort, GOAL_VERIFIER, type goalVerifier } from "./prologue-board-view.js";

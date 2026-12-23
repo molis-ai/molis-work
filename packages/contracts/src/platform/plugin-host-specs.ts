@@ -4,7 +4,7 @@ import type { InvalidateTarget } from "./refresh.js";
 import type { PluginArtifactClient, PluginProcessItemClient, PluginExecutionControl } from "./plugin-capability-specs.js";
 import type { PluginEventsClient } from "./plugin-events.js";
 import type { PluginInputsClient, PluginOutputsClient } from "./plugin-wiring.js";
-import type { ImageModelApiFormat, ImageModelTemplate, ModelProviderCheckReason } from "../modules/model-providers.js";
+import type { ImageModelApiFormat, ImageModelTemplate, ModelProviderCheckReason } from "../services/models.js";
 import type { ConnectorConnectionView } from "../services/connector-host.js";
 import type { InteractionOperationView, InteractionQuestionView, InteractionStepRow } from "./ui-surface-types.js";
 import type { AgentPendingQuestion } from "../services/agent-interaction.js";

@@ -1,6 +1,6 @@
 import { objectSchema } from "../platform/shared-helpers.js";
 import type { EffectClass } from "../platform/permissions.js";
-import type { ModelProviderCheckReason } from "../modules/model-providers.js";
+import type { ModelProviderCheckReason } from "./models.js";
 import type { AgentStopCategory } from "./agent-host-runtime.js";
 import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { ObservationFailureClass, ObservationOutcome } from "./observation.js";

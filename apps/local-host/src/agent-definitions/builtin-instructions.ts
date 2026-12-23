@@ -1,6 +1,6 @@
 import { HOME_DOCK_INSTRUCTIONS } from "@molis-ai/molis-work-module-judgment-rules";
 import { ASSISTANT_ROUND_PROMPTS } from "../assistant/assistant-agent.js";
-import { CONVERSATION_ASIDE } from "../prologue-inference-host.js";
+import { CONVERSATION_ASIDE } from "@molis-ai/molis-work-service-models";
 import { CONTEXTUAL_RULES } from "../contextual/ranking.js";
 import { PROJECT_GUIDANCE, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
 import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";

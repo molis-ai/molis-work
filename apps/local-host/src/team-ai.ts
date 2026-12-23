@@ -9,13 +9,13 @@ import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { cloudServiceEndpoint } from "./cloud-im-client.js";
-import { configuredModelChoices } from "./configured-models.js";
-import { hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextGeneration, type HostTextReceipt } from "./host-complete-text.js";
+import {
+  configuredModelChoices, hostTextGeneration, isModelCallFailureCode, textModelRequired, type HostTextGeneration, type HostTextReceipt,
+  hostTextOrigin, observeHostTextUsage, promptIdFromKey, resolvePrologueInference,
+} from "@molis-ai/molis-work-service-models";
 import { homeBinding, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { hostTextOrigin, observeHostTextUsage, promptIdFromKey } from "./host-complete-text.js";
 import { liveObservation } from "./observation-live.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
-import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { accountReplicaHome, accountSpace, requestTeamJson } from "./team-spaces.js";
 import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendMethodNotAllowed } from "./web-http.js";
 

@@ -6,7 +6,7 @@ import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plug
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { modelFailureReason, type PrologueUsageReceipt } from "../inference.js";
-import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentControlState, ModelEvent } from "@prologue/sdk";
 export type { PrologueUsageReceipt } from "../inference.js";
 import type {

@@ -1,16 +1,16 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentModelOption, JudgmentModelStatus } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { JudgmentModelSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { JudgmentModelSelection } from "@molis-ai/molis-work-contracts/services/models";
 import type { ChoiceQuestion, JudgmentAnswer, JudgmentAsk, JudgmentQuestion } from "@molis-ai/molis-work-module-judgment-rules";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import { JUDGMENT_UNSURE, modelDispatch, type AgentJudgmentQuestion } from "@molis-ai/molis-work-service-agent-host";
-import { configuredModelChoices, configuredTypeSafeModels, openConfiguredModels, selectConfiguredTextModel, typeSafeAccess, type ConfiguredTypeSafe } from "./configured-models.js";
-import { environmentTextModelId, hostTextGeneration, textModelRequired } from "./host-complete-text.js";
+import {
+  configuredModelChoices, configuredTypeSafeModels, openConfiguredModels, selectConfiguredTextModel, typeSafeAccess, type ConfiguredTypeSafe,
+  environmentTextModelId, hostTextGeneration, textModelRequired, savedJudgmentModel, resolvePrologueInference,
+} from "@molis-ai/molis-work-service-models";
 import { hostJudgment } from "./model-draft.js";
-import { savedJudgmentModel } from "./model-settings.js";
-import { resolvePrologueInference } from "./prologue-inference-host.js";
 
 /**
  * Who makes every judgment of this Home (124-3a, decision 112 ⑤): the rules, the selection bar and whatever consumes a rule ask here and

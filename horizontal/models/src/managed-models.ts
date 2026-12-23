@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ModelProviderRecord, ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelProviderRecord, ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
 import type { ManagedModelRetryControl, ManagedResponseSnapshot, PrologueInferenceClient, PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 import { LocalSqliteStorage, readStorageSpace } from "@molis-ai/molis-work-storage";

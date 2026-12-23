@@ -5,7 +5,7 @@ import { modelReceipts } from "./prologue-round-setup.js";
 import { DELEGATION_TOOLS } from "../gateway-prompts.js";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
 import { modelIdleMsOf } from "./prologue-common.js";
 import { resultSubmissionTool } from "./prologue-round-lifecycle.js";
 import { roundTextReader } from "./prologue-common.js";

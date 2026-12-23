@@ -4,7 +4,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { HostCompleteText, HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import type { HostCompleteText, HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
 import { deferred, homeProbe, person } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { switchServicesTo } from "./fixtures/runtime-grants.js";

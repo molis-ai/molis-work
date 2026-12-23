@@ -14,13 +14,14 @@ import { keepModelSetting } from "./fixtures/model-settings.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { judgmentModelOptions, judgmentModelStatus } from "../apps/local-host/dist/judgment-model.js";
-import { JUDGMENT_MODEL_SETTING, type JudgmentModelSetting } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel } from "../apps/local-host/dist/configured-models.js";
+import { JUDGMENT_MODEL_SETTING, type JudgmentModelSetting } from "@molis-ai/molis-work-contracts/services/models";
+import {
+  configuredRunModel, openConfiguredModels, selectConfiguredTextModel, resolvePrologueInference, hostCompleteText, type HostCompleteText,
+  type HostTextReceipt,
+} from "@molis-ai/molis-work-service-models";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
-import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { UNMARKED_IMAGES, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { hostCompleteText, type HostCompleteText, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
 import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";

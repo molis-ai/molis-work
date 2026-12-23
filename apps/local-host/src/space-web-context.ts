@@ -22,7 +22,7 @@ import { PluginRealtimeRooms } from "./plugin-stage-data-http.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { ProjectDeletionService } from "./project-deletion-service.js";
 import { sendTeamReadOnly } from "./space-sync-http.js";
-import { bindManagedAccount } from "./managed-models.js";
+import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { bindTeamAi } from "./team-ai.js";
 import { bindTeamCatalogAuthority } from "./team-spaces.js";
 import { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";

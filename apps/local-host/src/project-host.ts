@@ -21,7 +21,7 @@ import { onAttentionChangeOf } from "./attention-reader.js";
 import { assertAutomationProject, automationCandidates, automationProjectSnapshot, projectDocumentTakers } from "./automation-adoption.js";
 import { automationRecommendationProvider, type AutomationOfferHooks, type RecommendationEntry } from "./automation-recommendations.js";
 import { AutomationRecommender } from "./automation-recommender/index.js";
-import { openConfiguredModels } from "./configured-models.js";
+import { openConfiguredModels } from "@molis-ai/molis-work-service-models";
 import {
   closeConnectorResources, type ConnectorMcpDirectory, createConnectorMcpDirectory, type ProjectMcpManagementPort, resolveActionAccount,
 } from "@molis-ai/molis-work-service-connectors";

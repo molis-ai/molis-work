@@ -9,7 +9,7 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { anthropicApiUrl, anthropicHeaders } from "../packages/contracts/src/modules/model-providers.ts";
+import { anthropicApiUrl, anthropicHeaders } from "../packages/contracts/src/services/models.ts";
 
 const CONFIG = path.resolve(process.cwd(), ".secrets/model.local.json");
 

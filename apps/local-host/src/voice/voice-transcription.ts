@@ -1,12 +1,11 @@
 import { TRANSCRIPTION_MAX_BYTES } from "@molis-ai/molis-work-service-agent-host";
 import { voiceErrors, type VoiceChoice } from "@molis-ai/molis-work-service-voice";
-import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/services/models";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { VoiceServiceChoice } from "@molis-ai/molis-work-contracts/services/voice";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { configuredTranscriptionModels, modelSendBinding } from "../configured-models.js";
+import { configuredTranscriptionModels, modelSendBinding, resolvePrologueInference } from "@molis-ai/molis-work-service-models";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "../permission-host.js";
-import { resolvePrologueInference } from "../prologue-inference-host.js";
 
 /**
  * The transcription service the person chose for their dictation (S-voice-input). The choice is one lasting allow of the permission

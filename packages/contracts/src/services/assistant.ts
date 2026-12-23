@@ -3,7 +3,7 @@ import type { RecurrenceTiming } from "../platform/recurrence.js";
 import type { Page } from "../platform/refresh.js";
 import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview } from "./assistant-parts.js";
 import type { CharacterChoiceRef, CharacterRoleRef } from "../modules/characters.js";
-import type { ModelThinking } from "../modules/model-providers.js";
+import type { ModelThinking } from "./models.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";

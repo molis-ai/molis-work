@@ -1,5 +1,5 @@
 import { judgeAnswer, judgedIn, startStandInModelServer, type StandInModelServer } from "@molis-ai/molis-work-service-evaluation/harness";
-import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/services/models";
 import type { LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";

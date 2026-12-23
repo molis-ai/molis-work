@@ -6,7 +6,7 @@ import { pagesActions as actions, pagesContentActions as content, PAGES_ACTION_P
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
 import { ActionError, bindActionClient, type ActionCallContext, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";

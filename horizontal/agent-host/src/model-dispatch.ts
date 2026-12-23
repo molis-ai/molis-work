@@ -1,4 +1,4 @@
-import { DEFAULT_PROMPT_CACHE_MODE, modelEndpointUrl, type ModelApiFormat, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, modelEndpointUrl, type ModelApiFormat, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
 import type { PrologueModelConfiguration } from "./adapters/prologue.js";
 import type { SupplementClause } from "./material-instructions.js";
 import { randomUUID } from "node:crypto";

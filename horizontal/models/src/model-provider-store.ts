@@ -12,7 +12,7 @@ import type {
   ModelAuthMode,
   ModelRecord,
   ModelThinkingMode,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
+} from "@molis-ai/molis-work-contracts/services/models";
 import {
   ALL_MODEL_API_FORMATS,
   COMPACT_AT_PERCENT,
@@ -24,7 +24,7 @@ import {
   isModelPrice,
   isModelThinkingMode,
   providerHealth,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
+} from "@molis-ai/molis-work-contracts/services/models";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 
 /**

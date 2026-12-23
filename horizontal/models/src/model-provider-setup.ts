@@ -13,7 +13,7 @@ import {
   type ModelProviderCheckReason,
   type ModelProviderHealth,
   type ModelProviderRecord,
-} from "@molis-ai/molis-work-contracts/modules/model-providers";
+} from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError, bindActionHandler, defineErrorCodes, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {

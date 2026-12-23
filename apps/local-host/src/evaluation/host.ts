@@ -18,11 +18,11 @@ import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harnes
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { EVALUATION_JUDGE } from "../agent-definitions/system-prompts.js";
-import { hostTextForCommit, hostTextGeneration, type HostCompleteText, type HostTextReceipt } from "../host-complete-text.js";
-import { observeHostTextUsage } from "../host-complete-text.js";
+import {
+  hostTextForCommit, hostTextGeneration, type HostCompleteText, type HostTextReceipt, observeHostTextUsage, type ModelProviderStore,
+} from "@molis-ai/molis-work-service-models";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-web-actions.js";
 import { bindLocalWebActions } from "../local-web-actions.js";
-import type { ModelProviderStore } from "../model-provider-store.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
 import { SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
 import { platformChanged } from "../platform-sync-catalog.js";

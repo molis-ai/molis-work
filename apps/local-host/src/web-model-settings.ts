@@ -1,20 +1,19 @@
-import { managedPreferences, managedSettingsView, saveManagedPreferences, isManagedModelId, type ManagedTrack, type ManagedModelId, MANAGED_PROVIDER_ID } from "./managed-models.js";
+import {
+  managedPreferences, managedSettingsView, saveManagedPreferences, isManagedModelId, type ManagedTrack, type ManagedModelId,
+  MANAGED_PROVIDER_ID, modelSettingActions, modelSettingOwner, captureModelProviderRevisions, commitModelProvider, fetchModelsForSettings,
+  modelCheckReason, modelCheckTarget, modelListKey, modelPriceChoices, modelSetupOffer, planConnectionCheck,
+  readModelListBody, rememberModelCheck, removeModelProvider, verifyModelConnection, withModelChecks, type ModelProviderSave,
+  testConfiguredModel,
+} from "@molis-ai/molis-work-service-models";
 import { resolveConfiguredHome } from "./product-home.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
-import { modelSettingActions, modelSettingOwner } from "./model-settings.js";
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import {
-  captureModelProviderRevisions, commitModelProvider, fetchModelsForSettings, modelCheckReason, modelCheckTarget,
-  modelListKey, modelPriceChoices, modelSetupOffer, planConnectionCheck, readModelListBody, rememberModelCheck,
-  removeModelProvider, verifyModelConnection, withModelChecks, type ModelProviderSave,
-} from "./model-provider-setup.js";
-import { testConfiguredModel } from "./model-provider-test.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";

@@ -58,9 +58,9 @@
       "types": "./dist/modules/functions.d.ts",
       "import": "./dist/modules/functions.js"
     },
-    "./modules/model-providers": {
-      "types": "./dist/modules/model-providers.d.ts",
-      "import": "./dist/modules/model-providers.js"
+    "./services/models": {
+      "types": "./dist/services/models.d.ts",
+      "import": "./dist/services/models.js"
     },
     "./modules/private-work-context": {
       "types": "./dist/modules/private-work-context.d.ts",

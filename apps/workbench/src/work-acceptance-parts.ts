@@ -45,14 +45,24 @@ const evidence = (check: AcceptanceCheck | null) => !check?.evidence.length ? ""
 
 // The first requirement entry of an item is what was asked; the later ones are its changes (the history is in time order).
 function historyLine(entry: AcceptanceHistoryEntry, _index: number, all: AcceptanceHistoryEntry[]): string {
-  const words = entry.type === "requirement" ? uiText.text(all.find(one => one.type === "requirement") === entry ? "workbench.acceptance.history-asked" : entry.by_person ? "workbench.acceptance.history-changed-by-you" : "workbench.acceptance.history-changed", { text: entry.statement })
+  const words = entry.type === "evidence" ? uiText.text(entry.withdrawn ? "workbench.acceptance.history-attached-off" : "workbench.acceptance.history-attached", { title: entry.title }) : entry.type === "requirement" ? uiText.text(all.find(one => one.type === "requirement") === entry ? "workbench.acceptance.history-asked" : entry.by_person ? "workbench.acceptance.history-changed-by-you" : "workbench.acceptance.history-changed", { text: entry.statement })
     : entry.type === "delivery" ? uiText.text(entry.touched ? "workbench.acceptance.history-delivered" : "workbench.acceptance.history-delivered-untouched", { version: entry.version })
     : entry.type === "check" ? `${entry.checked_version} · ${entry.reported_by} · ${entry.method} · ${entry.observed} · ${uiText.text(entry.gap ? GAP_WORD[entry.gap] : entry.verdict === "contradicts" ? "workbench.acceptance.gap-contradicted" : "workbench.acceptance.history-checked")}`
     : `${entry.version} · ${(entry.decision === "accepted" ? uiText.text("workbench.acceptance.history-accepted") : entry.note ? uiText.text("workbench.acceptance.history-returned", { note: entry.note }) : uiText.text("workbench.acceptance.history-returned-plain"))}`;
   return `<li>${escapeHtml(words)}</li>`;
 }
 
-export interface RequirementColumnUi { readonly returning: string | null; readonly editing: string | null; readonly adding: boolean; readonly busy: boolean; readonly error: string }
+/** `attaching`: what was let go on a requirement, shown before it is attached. */
+export interface RequirementColumnUi { readonly returning: string | null; readonly editing: string | null; readonly adding: boolean; readonly attaching: { readonly id: string; readonly items: readonly string[]; readonly files: boolean } | null; readonly busy: boolean; readonly error: string }
+
+/** What the person put here themselves: each opens the version it is, and comes off again. */
+function attached(item: AcceptanceRequirementState, disabled: { disabled?: string }): string {
+  if (!item.attached.length) return "";
+  return `<div class="work-req-attached"><small>${escapeHtml(uiText.text("workbench.acceptance.attached"))}</small>${item.attached.map(one =>
+    `<div class="work-req-attachment"><button type="button" class="work-req-chip" data-acceptance-evidence="${escapeHtml(one.version_uuid)}" title="${escapeHtml(one.title)}">${icon("file")}<span>${escapeHtml(one.title)}</span></button>`
+    + (one.earlier ? `<small>${escapeHtml(uiText.text("workbench.acceptance.attached-earlier"))}</small>` : "")
+    + renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: uiText.text("workbench.acceptance.attached-remove", { title: one.title }), attrs: { "data-acceptance-detach": escapeHtml(one.evidence_id), ...disabled } }) + `</div>`).join("")}</div>`;
+}
 
 function card(item: AcceptanceRequirementState, lead: boolean, ui: RequirementColumnUi): string {
   const at = standing(item), id = escapeHtml(item.id), disabled = ui.busy ? { disabled: "" } : {};
@@ -60,16 +70,20 @@ function card(item: AcceptanceRequirementState, lead: boolean, ui: RequirementCo
   const button = (key: string, variant: "primary" | "secondary", attrs: Record<string, string>) => renderButton({ variant, size: "sm", label: uiText.text(key), attrs: { ...attrs, ...disabled } });
   const form = (key: string, name: string, value: string) => `<textarea class="work-decision-note" data-acceptance-${name} rows="2" aria-label="${escapeHtml(uiText.text(key))}" placeholder="${escapeHtml(uiText.text(key))}"${ui.busy ? " disabled" : ""}>${escapeHtml(value)}</textarea>`
     + `<div class="work-card-actions">${button(name === "note" ? "workbench.acceptance.send-back" : "workbench.acceptance.save", "primary", { [`data-acceptance-${name}-send`]: "" })}${button("workbench.acceptance.cancel", "secondary", { "data-acceptance-cancel": "" })}</div>`;
-  const actions = ui.returning === item.id ? form("workbench.acceptance.return-why", "note", "") : ui.editing === item.id ? form("workbench.acceptance.edit-requirement", "text", item.statement)
-    : open ? `<div class="work-card-actions">${button("workbench.acceptance.accept", lead ? "primary" : "secondary", { "data-acceptance-accept": "" })}${button("workbench.acceptance.return", "secondary", { "data-acceptance-return": "" })}</div>` : "";
+  const offered = ui.attaching?.id === item.id ? ui.attaching : null;
+  const attaching = offered ? `<div class="work-req-attaching"><p class="work-req-note">${uiText("workbench.acceptance.attach-what", { items: listArg(offered.items) })}</p><p class="work-req-note">${escapeHtml(uiText.text(offered.files ? "workbench.acceptance.attach-file-note" : "workbench.acceptance.attach-note"))}</p>`
+      + `<div class="work-card-actions">${button("workbench.acceptance.attach", "primary", { "data-acceptance-attach": "" })}${button("workbench.acceptance.cancel", "secondary", { "data-acceptance-attach-cancel": "" })}</div></div>` : "";
+  // What the person is writing here stays under what they let go on it.
+  const actions = attaching + (ui.returning === item.id ? form("workbench.acceptance.return-why", "note", "") : ui.editing === item.id ? form("workbench.acceptance.edit-requirement", "text", item.statement)
+    : open && !offered ? `<div class="work-card-actions">${button("workbench.acceptance.accept", lead ? "primary" : "secondary", { "data-acceptance-accept": "" })}${button("workbench.acceptance.return", "secondary", { "data-acceptance-return": "" })}</div>` : "");
   const edit = renderButton({ variant: "ghost", size: "sm", icon: "edit", iconOnly: true, label: uiText.text("workbench.acceptance.edit-requirement"), attrs: { "data-acceptance-edit": "", ...disabled } });
   const facts = [item.stands_on ? uiText.text("workbench.acceptance.checked-version", { version: item.stands_on }) : "", item.part ?? ""].filter(Boolean).join(" · ");
-  return `<article class="work-req" data-requirement="${id}" data-requirement-version="${item.version}"${lead ? " data-lead" : ""}>`
+  return `<article class="work-req" data-requirement="${id}" data-requirement-version="${item.version}" data-carry-own${lead ? " data-lead" : ""}>`
     + `<div class="work-req-head">${ring(at.ring)}<strong>${escapeHtml(item.statement)}</strong>${edit}</div>`
     + `<div class="work-req-meta">${at.badge}<span title="${escapeHtml(facts)}">${escapeHtml(facts)}</span></div>`
     + (item.check ? checkLine(item.check) : "") + (item.hands_on ? checkLine(item.hands_on) : "")
     + (at.why ? `<p class="work-req-why">${icon("circle-alert")}<span>${escapeHtml(at.why)}</span></p>` : "")
-    + evidence(item.check) + evidence(item.hands_on) + actions
+    + evidence(item.check) + evidence(item.hands_on) + attached(item, disabled) + actions
     + `<details class="work-req-history"><summary>${icon("history")}${escapeHtml(uiText.text("workbench.acceptance.history", { n: item.history.length }))}</summary><ol>${item.history.map(historyLine).join("")}</ol></details></article>`;
 }
 
@@ -91,7 +105,7 @@ export function renderAcceptanceOverview(view: AcceptanceView, key: string): str
 /** The person adds a requirement here: their own door, so it is taken before and after a delivery alike (PWA-146). */
 function adding(ui: RequirementColumnUi): string {
   const disabled = ui.busy ? { disabled: "" } : {};
-  if (ui.returning || ui.editing) return "";
+  if (ui.returning || ui.editing || ui.attaching && !ui.adding) return "";
   return ui.adding
     ? `<div class="work-req" data-acceptance-adding><textarea class="work-decision-note" data-acceptance-new rows="2" aria-label="${escapeHtml(uiText.text("workbench.acceptance.new-requirement"))}" placeholder="${escapeHtml(uiText.text("workbench.acceptance.new-requirement"))}"${ui.busy ? " disabled" : ""}></textarea>`
       + `<div class="work-card-actions">${renderButton({ variant: "primary", size: "sm", label: uiText.text("workbench.acceptance.save"), attrs: { "data-acceptance-new-send": "", ...disabled } })}${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.acceptance.cancel"), attrs: { "data-acceptance-cancel": "", ...disabled } })}</div></div>`

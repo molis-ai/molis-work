@@ -34,12 +34,18 @@ export function renderDiscussionBottomStream(): string {
     <div class="mw-disc-step" data-discussion-step hidden></div>
     <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm mw-disc-latest" data-discussion-latest hidden>${uiText("workbench.discussion.back-latest")}</button>
     <div class="mw-disc-notices" data-discussion-notices role="status" hidden></div>
-    <div class="mw-disc-quote-bar" data-discussion-quote hidden>
-      <button type="button" class="mw-disc-quote-copy" data-discussion-quote-copy data-discussion-act="draft-quote" title="${uiText("workbench.discussion.view-original")}"></button>
-      ${renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: uiText.text("common.control.close"), attrs: { "data-discussion-quote-clear": "" } })}
-    </div>
-    <div class="mw-disc-subjects-bar" data-discussion-subjects hidden></div>
   </div>`;
+}
+
+/** What goes with the discussion's next message. It stands beside the bottom's box, which stays in use while the messages are folded away. */
+export function renderDiscussionCarried(): string {
+  return `<div class="mw-disc-carried" data-discussion-carried>
+        <div class="mw-disc-quote-bar" data-discussion-quote hidden>
+          <button type="button" class="mw-disc-quote-copy" data-discussion-quote-copy data-discussion-act="draft-quote" title="${uiText("workbench.discussion.view-original")}"></button>
+          ${renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: uiText.text("common.control.close"), attrs: { "data-discussion-quote-clear": "" } })}
+        </div>
+        <div class="mw-disc-subjects-bar" data-discussion-subjects hidden></div>
+      </div>`;
 }
 
 /** Info-rail topic switcher & tools (mounted inside `assistant-side`, NO top tab row above the conversation). */
@@ -194,6 +200,9 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-notice-text{margin:0;max-height:6em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);user-select:text}
 .mw-disc-subjects-bar{display:flex;flex-wrap:wrap;gap:6px;padding:4px 10px}
 .mw-disc-subjects-bar[hidden]{display:none}
+[data-assistant-island]:not([data-receiver=discussion])>.mw-disc-carried{display:none}
+.mw-disc-carried{min-width:0}
+.mw-disc-carried>.mw-disc-quote-bar{border:0;border-radius:var(--r-row,8px)}
 .mw-disc-chip>span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .mw-disc-chip{display:inline-flex;max-width:100%;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface);border:1px solid var(--line);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-dock-composer{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid var(--line);background:var(--paper);flex:none}

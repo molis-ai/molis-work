@@ -251,8 +251,6 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
       save(draftKey(), {});
       changed();
     },
-    /** The bottom's box is the one in use. */
-    atBottom: () => Boolean(bottomField()),
     text: () => fieldFor(draftKey())?.value || readDraft().text,
   };
 }

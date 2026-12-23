@@ -1,6 +1,7 @@
 import type { Drafts } from "./drafts.js";
 import type { Outgoing, Sender } from "./outgoing.js";
-import { el, errorText, wordsOf, type DiscussionState } from "./room.js";
+import { el, errorText, replaceChanged, wordsOf, type DiscussionState } from "./room.js";
+import { focusBox } from "./steps.js";
 
 type Action = [label: string, run: (button: HTMLButtonElement) => void];
 
@@ -21,17 +22,7 @@ function noticeRow(line: string, text: string, actions: Action[]) {
 }
 const copyAction = (text: () => string): Action => [
   globalThis.t.text("common.control.copy"),
-  (button) => {
-    const say = (words: string) => {
-      button.textContent = words;
-    };
-    Promise.resolve()
-      .then(() => navigator.clipboard.writeText(text()))
-      .then(
-        () => say(globalThis.t.text("common.request-client.copied")),
-        () => say(globalThis.t.text("common.request-client.could-not-copy")),
-      );
-  },
+  (button) => void window.molisCopy?.(button, text),
 ];
 
 /** What is said about each kind: on its way, open, not taken, taken, and the way to what it made. */
@@ -102,6 +93,9 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
   ]);
 }
 
+/** Which one a line is about. */
+const about = new WeakMap<Element, Outgoing>();
+
 /** Beside the box in both places: what is not settled, a message that came back, and words that could not be saved. */
 export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sender["settle"]): void {
   const { t } = globalThis,
@@ -116,7 +110,11 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
             [],
           )
         : null,
-      ...entries.map((entry) => outgoingRow(entry, settle, state)),
+      ...entries.map((entry) => {
+        const row = outgoingRow(entry, settle, state);
+        if (row) about.set(row, entry);
+        return row;
+      }),
       drafts.onlyHere() || settle.onlyHere()
         ? noticeRow(t.text("workbench.discussion.draft-only-here"), "", [
             [t.text("common.control.retry"), settle.saveAgain],
@@ -124,7 +122,15 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
           ])
         : null,
     ].filter((row) => row !== null);
-    place.replaceChildren(...rows);
+    const active = place.contains(document.activeElement) ? document.activeElement : null,
+      entry = active && about.get([...place.children].find((row) => row.contains(active))!);
+    replaceChanged(place, rows, (now, next) => about.get(now) === about.get(next));
     place.hidden = !rows.length;
+    // The line under the keyboard says something else now: its first step, or the box when it has none.
+    if (active && !active.isConnected) {
+      const step = [...place.children].find((row) => entry && about.get(row) === entry)?.querySelector("button");
+      if (step) step.focus({ preventScroll: true });
+      else focusBox(state);
+    }
   }
 }

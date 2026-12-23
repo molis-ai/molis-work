@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
@@ -42,6 +43,16 @@ export function focusBox(state: DiscussionState): void {
       state.dockedRight ? "[data-discussion-dock-input]" : "[data-assistant-composer] .mw-composer__input",
     )
     ?.focus();
+}
+/** The messages can be folded away or closed, in either place: something that happened among them brings them back. */
+export function showMessages(state: DiscussionState): void {
+  if (state.dockedRight) {
+    if (!document.querySelector("[data-discussion-dock]")?.checkVisibility())
+      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", focus: false } }));
+  } else if (!state.bottomActive && document.querySelector("[data-assistant-island][data-receiver=discussion]"))
+    document.dispatchEvent(
+      new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
+    );
 }
 /** The lists stand over the messages when there is no room beside them; a step or a message opened from them needs that room. */
 export function uncover(): void {
@@ -306,7 +317,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     document
       .querySelector<HTMLElement>(place + " [data-discussion-step]")
       ?.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+        if (event.key !== "Escape" || composing(event)) return;
         event.preventDefault();
         event.stopPropagation();
         back();

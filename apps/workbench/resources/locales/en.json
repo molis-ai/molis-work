@@ -2582,6 +2582,7 @@
     "common.service.upstream": "Check the service status because it did not return a usable response.",
     "common.service.invalid": "Check your request and try again.",
     "common.service.unknown": "Check the destination before sending again because delivery is uncertain.",
+    "workbench.shelf.error.convert-to-text": "This material can’t be read as text. Convert it to a text file first.",
     "workbench.shelf.error.sensitive-processing": "Sensitive materials can’t be processed by AI or used for automatic text extraction.",
     "workbench.side-files.error.source-missing": "This file’s source is missing. The plugin that provided it may be off.",
     "workbench.side-files.error.preview-missing": "This file has no content to preview here.",

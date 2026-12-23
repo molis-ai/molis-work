@@ -2534,6 +2534,7 @@
     "common.service.upstream": "服务没有返回可用的结果，请检查服务状态。",
     "common.service.invalid": "请检查请求内容后再试。",
     "common.service.unknown": "无法确认是否发出，请先到目标处核对，避免重复发送。",
+    "workbench.shelf.error.convert-to-text": "无法直接读取这份材料的文字。请先将它转成文本。",
     "workbench.shelf.error.sensitive-processing": "敏感材料不能自动提取文字，也不能交给 AI 处理。",
     "workbench.side-files.error.source-missing": "找不到这个文件的来源，提供文件的插件可能已停用。",
     "workbench.side-files.error.preview-missing": "这个文件没有可直接预览的内容。",

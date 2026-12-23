@@ -2534,6 +2534,7 @@
     "common.service.upstream": "有効な結果を取得できなかったため、サービスの状態を確認してください。",
     "common.service.invalid": "リクエスト内容を確認してからもう一度お試しください。",
     "common.service.unknown": "送信結果が不明なため、再送する前に送信先を確認してください。",
+    "workbench.shelf.error.convert-to-text": "この資料はテキストとして読み込めません。先にテキスト形式に変換してください。",
     "workbench.shelf.error.sensitive-processing": "機密性の高い資料は、自動でテキストを抽出したり、AI で処理したりできません。",
     "workbench.side-files.error.source-missing": "ファイルの提供元が見つかりません。提供元のプラグインが無効になっている可能性があります。",
     "workbench.side-files.error.preview-missing": "このファイルにはここでプレビューできる内容がありません。",

@@ -49,7 +49,7 @@ async function fixture(t: TestContext, ...plugins: string[]) {
   const cookie = shell.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))?.split(";")[0];
   const proof = /<meta name="molis-work-page-session" content="([^"]+)"/u.exec(await shell.text())?.[1];
   assert.ok(cookie && proof);
-  const session = { cookie, "x-molis-work-page-session": proof };
+  const session = { cookie, "x-molis-work-page-session": proof, connection: "close" };
   const owner = person([...RISK_WRITE], project.project_id), client = f.host.actionClient(project.reference);
   const { risk } = await client.invoke(owner, riskActions.create, { title: "Launch slips", statement: "An interface is late", impact: "high", likelihood: "high" });
   await client.invoke(owner, riskActions.setStatus, { risk_id: risk.risk_id, status: "mitigating" });
@@ -70,6 +70,14 @@ async function fixture(t: TestContext, ...plugins: string[]) {
     assert.ok(row, JSON.stringify(display.groups));
     return row;
   };
+  /** The home stops waiting for a plugin that is still starting; that plugin's late answer is in the next read. */
+  const firstHome = async (path: string) => {
+    for (let reads = 0; ; reads++) {
+      const display = await post<SurfaceHomeDisplay>(path, {});
+      if (reads === 20 || display.display.rows.some(row => row.subject.id === risk.risk_id)) return display;
+      await new Promise(done => setTimeout(done, 100));
+    }
+  };
   /** A list, and its quick look where the form it is drawn in offers one (a chip or a row; a card shows the same fields already). */
   const both = async (list: SurfaceHomeDisplay, look?: (click: unknown) => Promise<Peek>) => {
     const row = rowOf(list), form = list.groups.flatMap(group => group.items).find(item => item.subject.id === risk.risk_id)!.form;
@@ -87,17 +95,17 @@ async function fixture(t: TestContext, ...plugins: string[]) {
       "the state it is in and the sentence it shows, not the plugin's other states");
     return peek;
   };
-  return { ...f, project, prefix, session, risk, post, locales, both, words, draw };
+  return { ...f, project, prefix, session, risk, post, locales, both, firstHome, words, draw };
 }
 
 test("the home and its quick look say a plugin's own state and sentences", { timeout: 180_000 }, async t => {
   const f = await fixture(t), home = f.prefix + "/api/host/surface-home";
-  await f.both(await f.post<SurfaceHomeDisplay>(home, {}), click => f.post<Peek>(home + "/click", click));
+  await f.both(await f.firstHome(home), click => f.post<Peek>(home + "/click", click));
 });
 
 test("a grant for one read ends with it, or unread after a minute", { timeout: 180_000 }, async t => {
   const f = await fixture(t), home = f.prefix + "/api/host/surface-home";
-  const peek = (await f.both(await f.post<SurfaceHomeDisplay>(home, {}), click => f.post<Peek>(home + "/click", click)))!;
+  const peek = (await f.both(await f.firstHome(home), click => f.post<Peek>(home + "/click", click)))!;
   assert.equal((await f.locales(peek.surface_text!)).status, 403, "the words of a quick look are read once");
   const unread = await f.post<Peek>(home + "/click", { owner_plugin_id: RISK, target: { kind: "peek", subject: peek.row.subject, installation: peek.row.installation } });
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 61_000 });
@@ -106,10 +114,10 @@ test("a grant for one read ends with it, or unread after a minute", { timeout: 1
 
 test("an object in a conversation says its plugin's own words", { timeout: 180_000 }, async t => {
   const f = await fixture(t), db = new DatabaseSync(homeSqlitePath(f.home, "home"));
-  t.after(() => db.close());
   const store = new AssistantStore(db), { project_id } = f.project;
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "Launch", scope: project_id, project_ref: f.project.reference, origin: null });
   store.relations.link({ work_id: work.work_id, project_id }, "material", { kind: "risk", id: f.risk.risk_id, revision: null }, "test");
+  db.close();
   const surfaces = f.prefix + "/api/assistant/works/" + work.work_id + "/surfaces";
   await f.both(await f.post<SurfaceHomeDisplay>(surfaces, {}), click => f.post<Peek>(surfaces, { click }));
 });

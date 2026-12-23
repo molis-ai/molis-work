@@ -222,8 +222,10 @@ test("what is let go on a requirement is shown first, then attached to look at: 
   await waitFor(`document.querySelectorAll('[data-acceptance-evidence]').length === 2 && ${wrote}`);
   await drop(secret, "document.querySelector('.work-reqs [role=alert]')?.innerText.includes('.env')");
   assert.equal(await evaluate("Boolean(document.querySelector('[data-acceptance-attach]'))"), false);
+  // One put there before is taken off while another waits to be attached: that one still waits.
+  await drop(photo, "document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：现场照片.txt')");
   await evaluate("document.querySelector('[data-acceptance-detach]').click()");
-  await waitFor(`document.querySelectorAll('[data-acceptance-evidence]').length === 1 && ${wrote}`);
+  await waitFor(`document.querySelectorAll('[data-acceptance-evidence]').length === 1 && document.querySelector('[data-acceptance-attach]:not([disabled])') && ${wrote}`);
   assert.deepEqual(await stands(), [["现场照片"], "pending", null, false, 0]);
 });
 

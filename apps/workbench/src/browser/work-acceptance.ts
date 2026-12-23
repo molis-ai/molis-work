@@ -81,8 +81,8 @@ function drawAcceptanceColumn(
   return [html, nextForm];
 }
 
-/** `writing`: what the person has begun to write in the column stays when it is done. */
-type Act = (work: (now: KnownAcceptance) => Promise<AcceptanceView>, writing?: boolean) => Promise<void>;
+/** `after`: what of the column's forms is still open when it is done; none, unless it says. */
+type Act = (work: (now: KnownAcceptance) => Promise<AcceptanceView>, after?: (ui: AcceptanceUi) => AcceptanceUi) => Promise<void>;
 
 function bindAcceptanceColumnInputs(
   column: HTMLElement, getUi: () => AcceptanceUi, setUi: (next: AcceptanceUi) => void, draw: () => void,
@@ -117,7 +117,7 @@ function bindAcceptanceColumnInputs(
     else if (!one) return;
     else if (target.matches("[data-acceptance-accept]")) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [one], returns: [] }));
     else if (target.matches("[data-acceptance-evidence]")) open({ kind: ARTIFACT_SUBJECT_KIND, id: target.dataset.acceptanceEvidence! });
-    else if (target.matches("[data-acceptance-detach]")) void act(now => post("withdraw", { subject: now.target, evidence_id: target.dataset.acceptanceDetach! }), true);
+    else if (target.matches("[data-acceptance-detach]")) void act(now => post("withdraw", { subject: now.target, evidence_id: target.dataset.acceptanceDetach! }), now => now);
     else if (target.matches("[data-acceptance-return]")) { setUi({ ...ui, returning: one.id, editing: null, adding: false, attaching: null, error: "" }); draw(); }
     else if (target.matches("[data-acceptance-edit]")) { setUi({ ...ui, editing: one.id, returning: null, adding: false, attaching: null, error: "" }); draw(); }
   });
@@ -161,7 +161,7 @@ function bindEvidence(column: HTMLElement, getUi: () => AcceptanceUi, setUi: (ne
       let view = now.view;
       for (const one of given) view = await post("attach", { subject: now.target, requirement: { id, version: requirement.version }, evidence_id: one.evidence_id, object: await one.subject() });
       return view;
-    }, true);
+    }, now => ({ ...now, attaching: null }));
   });
 }
 
@@ -197,14 +197,14 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
       (again ?? document.querySelector<HTMLElement>("[data-work-line] [data-dialog-open]"))?.focus(); opener = null;
     }
   };
-  const act: Act = async (work, writing = false) => {
+  const act: Act = async (work, after = () => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" })) => {
     const targetKey = open, session = openSeq, now = targetKey ? known.get(targetKey) : undefined;
     if (!targetKey || !now || ui.busy) return;
     ui = { ...ui, busy: true, error: "" }; draw();
     try {
       const updated = await work(now);
       writeSeq++; known.set(targetKey, { target: now.target, view: updated });
-      if (open === targetKey && openSeq === session) ui = writing ? { ...ui, attaching: null, busy: false, error: "" } : { returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" };
+      if (open === targetKey && openSeq === session) ui = { ...after(ui), busy: false, error: "" };
     } catch (error) {
       await read(now.target).catch(() => undefined);
       if (open === targetKey && openSeq === session) ui = { ...ui, busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error };

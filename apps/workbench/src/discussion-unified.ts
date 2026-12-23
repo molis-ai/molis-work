@@ -169,12 +169,14 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-msg{overflow-wrap:anywhere;display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--r-row,8px);border:1px solid transparent;transition:background-color var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}
 .mw-disc-msg:hover{background:var(--surface);border-color:var(--line)}
 .mw-disc-msg[data-highlight="true"]{background:var(--accent-soft);border-color:var(--accent)}
-.mw-disc-msg-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0}
+.mw-disc-msg-head{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;min-height:28px}
 .mw-disc-msg-author{font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink)}
 .mw-disc-msg-time{font-size:var(--type-note-size,12px);color:var(--muted)}
-.mw-disc-msg-acts{margin-left:auto;display:inline-flex;max-width:100%;flex-wrap:wrap;justify-content:flex-end;gap:4px;opacity:0;pointer-events:none;transition:opacity var(--dur-hover) var(--ease-out)}
+/* They come over the end of the line, not in it: what is not in view takes no line of its own from every message. */
+.mw-disc-msg-acts{position:absolute;top:0;right:0;padding-left:8px;background:var(--surface);display:inline-flex;max-width:100%;flex-wrap:wrap;justify-content:flex-end;gap:4px;opacity:0;pointer-events:none;transition:opacity var(--dur-hover) var(--ease-out)}
 .mw-disc-msg:hover .mw-disc-msg-acts,.mw-disc-msg:focus-within .mw-disc-msg-acts{opacity:1;pointer-events:auto}
-@media (hover:none),(pointer:coarse){.mw-disc-msg-acts{opacity:1;pointer-events:auto}}
+.mw-disc-msg[data-highlight="true"] .mw-disc-msg-acts{background:var(--accent-soft)}
+@media (hover:none),(pointer:coarse){.mw-disc-msg .mw-disc-msg-acts{position:static;margin-left:auto;padding-left:0;background:none;opacity:1;pointer-events:auto}}
 .mw-disc-msg-quote{padding:4px 8px;border-left:2px solid var(--line-strong);color:var(--muted);font-size:var(--type-note-size,12px);background:var(--surface);border-radius:var(--r-tag,6px)}
 .mw-disc-reference{display:block;width:100%;border-width:1px;font:inherit;font-size:var(--type-note-size,12px);text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;cursor:pointer;user-select:text;max-height:12em;overflow:auto}
 .mw-disc-msg-quote.mw-disc-reference{border-width:0 0 0 2px}

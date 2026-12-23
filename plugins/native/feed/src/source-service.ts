@@ -18,18 +18,20 @@ export async function feedSourceCatalog(connector: Pick<PluginConnectorSourceCli
 
 /**
  * A feed known only by its address: the catalog's own entry when it has one, so that whoever cannot see the catalog adds the same source
- * as from it; otherwise the first kind of source that takes an address.
+ * as from it; otherwise the first source that declares it reads feeds. Which of several is first does not matter: they read the same
+ * format. A source that merely takes an address is never asked, as it may read something else there.
  */
 async function atAddress({ url, name }: Extract<FeedSourceRegistration, { kind: "address" }>, connector?: PluginConnectorSourceClient): Promise<Extract<FeedSourceRegistration, { kind: "configured" }>> {
-  const takers = (await connector?.catalog() ?? []).flatMap(({ integration_id, setup }) => setup && "url_field" in setup.target ? [{ integration_id, field: setup.target.url_field, presets: setup.presets ?? [] }] : []);
+  const readers = (await connector?.catalog() ?? []).flatMap(({ integration_id, setup }) => setup && "url_field" in setup.target && setup.target.reads_feeds
+    ? [{ integration_id, field: setup.target.url_field, presets: setup.presets ?? [] }] : []);
   const named = name === undefined ? {} : { name };
-  for (const { integration_id, field, presets } of takers) {
+  for (const { integration_id, field, presets } of readers) {
     const preset = presets.find(item => sameHttpsUrl(item.values[field]!, url.trim()));
     if (preset) return { kind: "configured", integration_id, preset_id: preset.id, values: {}, ...named };
   }
-  const [taker] = takers;
-  if (!taker) throw feedErrors.source_definition_unavailable("No source kind takes an address", { key: "feed.error.source-unavailable" });
-  return { kind: "configured", integration_id: taker.integration_id, values: { [taker.field]: url }, ...named };
+  const [reader] = readers;
+  if (!reader) throw feedErrors.source_definition_unavailable("No source reads feeds", { key: "feed.error.source-unavailable" });
+  return { kind: "configured", integration_id: reader.integration_id, values: { [reader.field]: url }, ...named };
 }
 
 async function normalizeRegistration(input: FeedSourceRegistration, connector?: PluginConnectorSourceClient): Promise<{

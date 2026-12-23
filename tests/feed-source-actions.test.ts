@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -9,6 +9,7 @@ import { FEED_ACTION_PERMISSIONS, FeedSourceService, feedSourceActions as s } fr
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 
@@ -44,6 +45,18 @@ test("Feed sources are managed through registered actions; the Feed page route f
     const query = "AI   agent\n news 😀 ".repeat(40) + "最后";
     const queried = (await actions.invoke(s.register, { kind: "web_query", query: `  ${query}  ` })).source as unknown as { name: string; config: { input: Record<string, string>; values: Record<string, string>; [key: string]: unknown } };
     assert.deepEqual([queried.config.query, queried.name], [query, `Web query: ${query}`]);
+    // Why an address is refused is the source's to say: its own words reach the reader in each language, through Feed's process and its own.
+    for (const [url, key] of [
+      ["http://example.com/feed.xml", "rss.error.address-invalid"], ["https://name:word@example.com/feed.xml", "rss.error.address-invalid"],
+      ["https://www.youtube.com/@channel", "rss.error.use-channel"],
+    ] as const) {
+      const refused: unknown = await actions.invoke(s.register, { kind: "address", url }).then(() => assert.fail("the address is refused"), error => error);
+      assert.equal(actionErrorResponse(refused).body.code, "host.source.configuration");
+      for (const locale of ["zh", "en", "ja"]) {
+        const words = JSON.parse(readFileSync(new URL(`../plugins/official-integrations/catalog/providers/rss/locales/${locale}.json`, import.meta.url), "utf8")) as { messages: Record<string, string> };
+        assert.equal(localizeActionErrorResponse(refused, locale).body.error, words.messages[key], `${url} in ${locale}`);
+      }
+    }
     const typedFeed = "https://EXAMPLE.com/typed-feed.xml";
     const custom = (await actions.invoke(s.register, { kind: "configured", integration_id: "custom-rss", values: { feed_url: `  ${typedFeed}  ` } })).source as unknown as { source_id: string; config: { input: Record<string, string>; values: Record<string, string>; [key: string]: unknown } };
     assert.equal(custom.config.input.feed_url, typedFeed, "the address is kept as typed");

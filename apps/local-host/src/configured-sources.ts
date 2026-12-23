@@ -5,7 +5,7 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 import { PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION, type SourceConfiguration, type SourceValues } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorCallControl, ConnectorPollResult } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { checkedAddress, readSource, sourceUrl, untilAborted } from "@molis-ai/molis-work-host-base";
-import type { PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
+import { inPluginWords, type PluginConnectorPort, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { evidenceContentRef } from "@molis-ai/molis-work-storage";
 import { type ConnectorIntegrations, assertProviderEvents } from "@molis-ai/molis-work-service-connectors";
 import { GIT, spawnVcsProcess, vcsEnvironment } from "./plugin-vcs-service.js";
@@ -91,6 +91,12 @@ export function gitSnapshot(home: string, url: URL, call: Pick<ConnectorCallCont
 
 const errors = defineErrorCodes("host.source", { configuration: "invalid", unavailable: "unavailable", provider_failed: "unavailable" });
 const invalid = () => errors.configuration("Invalid source configuration", { key: "common.error.invalid" });
+/** What the source itself said about the input, in its own words; a failure without any says only that the input is not valid. */
+function refusedInput(error: unknown) {
+  const source = refusingActivation(error);
+  return source && error instanceof ActionError && error.text_key
+    ? inPluginWords(source, errors.configuration("Source refused the configuration", { key: error.text_key, args: error.text_args })) : invalid();
+}
 const unavailable = () => errors.unavailable("Source provider unavailable", { key: "common.error.unavailable" });
 
 interface ConfiguredSourcesOptions {
@@ -142,7 +148,7 @@ async function resolveConfiguredSource(
   let canonical: SourceValues;
   try {
     canonical = !preset && source.normalize ? await source.normalize(structuredClone(input)) : input;
-  } catch { throw invalid(); }
+  } catch (error) { throw refusedInput(error); }
   current();
   if (!canonical || Object.keys(canonical).length !== fields.length) throw invalid();
   for (const { key, pattern } of fields) {

@@ -40,7 +40,9 @@ setup: {
 }
 ```
 
-Use `pollingSource({ manifest, normalize, createProvider })`. The optional `normalize(values)` derives canonical field values. Feed keeps the typed input separately. A field can supply a `default` for the form and a safe `pattern` for the normalized value. A fixed `url_template` can place `{field}` in a path segment or query value. The Host encodes each value and checks the service's confirmed origins. A normalizer cannot change a typed destination.
+Use `pollingSource({ manifest, normalize, createProvider })`. The optional `normalize(values)` derives canonical field values. Feed keeps the typed input separately. A field can supply a `default` for the form and a safe `pattern` for the normalized value. To refuse an input, throw your own coded error with a key of your dictionary, and the person reads that sentence. A fixed `url_template` can place `{field}` in a path segment or query value. The Host encodes each value and checks the service's confirmed origins. A normalizer cannot change a typed destination.
+
+A `url_field` says only that a person types the address. When the source reads any RSS or Atom feed from its address, add `reads_feeds: true` to that target and declare no other field. Feed adds a feed that is known only by its address, such as one the assistant found, through a source with this mark and never through one without it. The probe reads notes, so it has no mark.
 
 Request `sources:pull_public_feed` and call `control.request({ etag, last_modified })` once during sync. Omit validators on the first request. Parse `body` in the worker and return `items` plus a cursor. A 304 is a successful empty pull. To keep a body, include `material: { text, content_type, provenance }` and supply the item's title, summary and URL. The Host holds each evidence reference before writing. Use `limits.source_pull` for `max_items`, `max_bytes` and `deadline_ms`.
 

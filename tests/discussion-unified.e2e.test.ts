@@ -115,6 +115,8 @@ test("Bottom composer flushes an immediate edit to the topic it left, preserving
   await page.wait("molisWorkDiscussion.target().threadId === topicId");
   assert.equal(await page.evaluate("discussionDraft()"), "topic draft");
   await page.wait(`document.querySelector('${bottomInput}').value === 'topic draft'`);
+  // In a narrow window the lists stood over the messages, and made room for the one that was opened.
+  if (!await page.evaluate("document.querySelector('[data-discussion-topics]').checkVisibility()")) await page.click("[data-assistant-side-toggle]");
   await page.click("[data-discussion-topics] [data-discussion-topic=main]");
   await page.wait("molisWorkDiscussion.target().threadId === ''");
   assert.equal(await page.evaluate("discussionDraft()"), "main draft");

@@ -464,6 +464,10 @@
     "todo.actions.reminders-acknowledge.description": "Dismisses the current due reminder without changing the to-do or its reminder time.",
     "todo.actions.events.title": "To-do activity",
     "todo.actions.events.description": "Reads notable to-do activity and links for the current window to show on Home and in briefs, without running any actions.",
+    "todo.actions.presentation-values.title": "To-do display fields",
+    "todo.actions.presentation-values.description": "Reads the titles, statuses and due times of to-dos within your current access, for the home page and other places. Deleted and archived ones are marked as gone. Doesn’t modify data.",
+    "todo.actions.presentation-overview.title": "To-do home overview",
+    "todo.actions.presentation-overview.description": "Reads the first few to-dos for today, due soon and not scheduled yet, for the home page. Read-only and doesn’t call a model.",
     "todo.actions.search-entries.title": "List searchable to-dos",
     "todo.actions.search-entries.description": "Lists the to-dos here in batches for search indexing. Read-only and doesn’t modify data.",
     "todo.actions.item-subject-read.title": "Read to-do details and links",
@@ -498,6 +502,7 @@
     "todo.actions.placement-put.description": "Places a to-do brought from another place here: a move keeps it the same one, a copy makes a new one.",
     "todo.actions.placement-remove.title": "Remove a moved to-do",
     "todo.actions.placement-remove.description": "Removes a to-do from here after it moved elsewhere, only while it is still the version that was carried.",
+    "todo.presentation.summary": "{today} for today ({overdue} overdue), {upcoming} due within 7 days",
     "todo.preview.truncated-chars": {
       "plural_arg": "count",
       "forms": {

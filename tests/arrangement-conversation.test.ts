@@ -34,7 +34,7 @@ test("118-2 a folder and one sentence become a project the person adopted: read 
     "x-molis-work-control-token": h.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
   const { staged } = await upload.json() as { staged: string };
   await h.ok(`/api/onboarding/context/${id}/selection`, { sources: [{ kind: "custom", selected: true, path: brought, files: [{ path: "入场.md", staged }],
-    metadata: { files: [file], skipped: 0, truncated: false } }] });
+    metadata: { files: [file], skipped: 0, truncated: false } }], pick: { plugin_id: pages, answer: null } });
   assert.deepEqual(await h.folders(PERSONAL_SPACE_PROJECT_ID), [[realpathSync(brought), "read"]], "bringing a folder lets the personal space read it");
   assert.equal((await h.request(`/api/onboarding/context/${id}/say`, { text: wish, request_id: "say-too-early" })).status, 400, "what was brought is read before the conversation starts");
 
@@ -43,6 +43,7 @@ test("118-2 a folder and one sentence become a project the person adopted: read 
   assert.equal(h.model.requests.length, 0, "reading the materials calls no model");
   const said = await h.ok(`/api/onboarding/context/${id}/say`, { text: wish, request_id: "say-the-wish" }) as unknown as ContextJourney;
   assert.ok(said.arrangement?.work_id);
+  assert.equal(said.pick, undefined, "their own words take the place of the scene picked before");
   const proposed = await h.until(id, journey => !!journey.arrangement?.proposal);
   const { proposal } = proposed.arrangement!;
   assert.deepEqual([proposal!.title, proposal!.unknown_plugins], ["河岸放映会", []]);

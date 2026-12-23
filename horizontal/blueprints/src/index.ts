@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertDirectLocalPerson } from "@molis-ai/molis-work-plugin-sdk";
-import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget, type BlueprintDraftResult, type BlueprintDraftSaveInput, type BlueprintLibraryInput, type BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget, type BlueprintDraftResult, type BlueprintDraftSaveInput, type BlueprintLibraryInput, type BlueprintLibraryPack, type BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { AdoptionExecution, assertCurrent, previewForReader, previewScene, type AdoptionProgress } from "./adopt.js";
 import type { AdoptionAccess, ContentBinding, ContentOwner } from "./owners.js";
 import type { SettingsAccess } from "./settings-owner.js";
@@ -77,7 +77,11 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.library, async (input, caller) => {
       assertAdopter(caller);
       const one = "adoption_id" in input && input.adoption_id !== undefined || "preview_id" in input && input.preview_id !== undefined;
-      const packs = one ? [] : host.packs(caller).flatMap(({ source, blueprint }) => source.kind === "package" ? [{ source, title: blueprint.title, work: blueprint.purpose.work, first_task: blueprint.example_task.input, part_ids: blueprint.parts.map(part => part.part_id) }] : []);
+      const used = one ? undefined : store.scenesInUse(caller);
+      const packs = one ? [] : host.packs(caller).flatMap(({ source, blueprint }): BlueprintLibraryPack[] => source.kind === "package" ? [{
+        source, title: blueprint.title, work: blueprint.purpose.work, first_task: blueprint.example_task.input, part_ids: blueprint.parts.map(part => part.part_id),
+        plugins: blueprint.parts.flatMap(({ proposal }) => proposal.kind === "plugin" ? [proposal.plugin_uuid] : []),
+        ...(blueprint.place && { place: blueprint.place }), ...(blueprint.ask && { ask: blueprint.ask }), ...(used!.has(source.plugin_id) && { in_use: true }) }] : []);
       const library: BlueprintLibraryResult = { packs, ...store.library(caller, input) }, target = library.adoptions[0]?.target;
       if (library.preview) previewForReader(library.preview);
       if (library.preview?.target.kind === "new_project" && target?.kind === "project") {

@@ -323,8 +323,8 @@
 | PR | 做什么 | 换掉 |
 | --- | --- | --- |
 | 1 · 记事 | 建 `memory_log`；变动、版本归属、最近使用都从这里读；合并改成停用 | `memory_changes`、`memory_revisions`、`memory_uses`、`memory_signal_events` |
-| 2 · 待办 | 建 `memory_tasks`；启动时接着做没办完的；拆掉 `MemoryOperations`；修「拒绝过的又出现」；在隔离的 Home 里试通两种旧 Home 处理办法 | `memory_candidates`、`memory_pairs`、`memory_markers`、`memory-forgetting.json` |
-| 3 · 收尾 | 去掉「只看前 100 条」的上限，改成交给模型的最多 100 条；清掉没人用的导出和字段；复核密钥拦截；重测 30 毫秒和 5 毫秒两项。召回到 116-4 整个换掉，这里只做最小的修正 | — |
+| 2 · 待办 | 建 `memory_tasks`；启动时接着做没办完的；拆掉 `MemoryOperations`；修「拒绝过的又出现」；修「合并做到一半时忘掉留下的那条，之后的整理都停住」（`memory-upkeep.test.ts` 现在把它写成预期）；在隔离的 Home 里试通两种旧 Home 处理办法 | `memory_candidates`、`memory_pairs`、`memory_markers`、`memory-forgetting.json` |
+| 3 · 收尾 | 「最近使用」改成每条记忆每件工作一行、只留 20 件（第 1 个 PR 只合表，仍是每次使用一行）；去掉「只看前 100 条」的上限，改成交给模型的最多 100 条；清掉没人用的导出和字段；复核密钥拦截；重测 30 毫秒和 5 毫秒两项。召回到 116-4 整个换掉，这里只做最小的修正 | — |
 
 开工条件已满足：前置都已合入，116-1 随 #3609 合入，要定的也已定。三个都合入以前，不要拿自用的 Home 试。
 

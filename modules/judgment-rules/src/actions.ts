@@ -268,7 +268,7 @@ export function functionsActionProvider(ports: FunctionsActionPorts): ActionProv
       const connection = ports.connectionStatus?.();
       if (!connection || connection.connection_id !== input.connection_id) return { usages: [] };
       return { usages: ports.read(service => service.summaries(caller.project_id ?? undefined)).map(record => ({ usage_id: record.function_key, title: record.name,
-        detail: tryUiText("workbench.judgment-rules.usage-detail") ?? "Judgment rule", enabled: connection.available,
+        detail: tryUiText("workbench.provider.judgment-rules") ?? "Judgment rules", enabled: connection.available,
         actions: [{ action: ruleFunctionReference(record), input: {} }] })) };
     }),
     bindActionHandler(functionsActions.list, (_input, caller) => ports.read(service => ({ functions: service.summaries(caller.project_id ?? undefined) }))),

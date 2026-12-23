@@ -22,7 +22,6 @@
     "inbox.error.request-changed": "The selected materials, title, or instructions changed. Generate the document again.",
     "inbox.error.rule-required": "Choose an available rule for suggesting next steps.",
     "inbox.error.rule-changed": "This rule was turned off or replaced while judging, so the result wasn’t used.",
-    "inbox.error.evaluate-in-inbox": "Go back to Inbox and update the suggested next step for this item.",
     "inbox.judgment.capability-bound": "Judgment rule connected",
     "inbox.judgment.rule-unbound": "No rule connected yet",
     "inbox.judgment.paused": "Paused",

@@ -22,7 +22,6 @@
     "inbox.error.request-changed": "所选材料、标题或处理要求已更改，请重新生成文稿。",
     "inbox.error.rule-required": "请选择一条可用的判断规则。",
     "inbox.error.rule-changed": "判断期间这条规则被停用或换掉了，这次的结果没有采用。",
-    "inbox.error.evaluate-in-inbox": "请回到收件箱，为这条事项更新下一步建议。",
     "inbox.judgment.capability-bound": "已绑定判断能力",
     "inbox.judgment.rule-unbound": "还没绑定规则",
     "inbox.judgment.paused": "已暂停",

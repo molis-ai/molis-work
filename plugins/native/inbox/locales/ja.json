@@ -22,7 +22,6 @@
     "inbox.error.request-changed": "選んだ資料、タイトル、整理の方針のいずれかが変わりました。ドキュメントを作成し直してください。",
     "inbox.error.rule-required": "利用できる判断ルールを選んでください。",
     "inbox.error.rule-changed": "判断中にこのルールが停止または変更されたため、今回の結果は使用していません。",
-    "inbox.error.evaluate-in-inbox": "受信箱に戻り、この項目の次のステップの提案を更新してください。",
     "inbox.judgment.capability-bound": "判断ルールを連携済み",
     "inbox.judgment.rule-unbound": "ルールは未設定です",
     "inbox.judgment.paused": "一時停止中",

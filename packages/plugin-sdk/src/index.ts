@@ -78,7 +78,7 @@ export { cardInputValues, instantIn, isTimeZone, wallClockIn, OFFSET_TIMESTAMP_F
 export { decimalSum, isDecimal } from "./decimal.js";
 export { questionProblems, questionSetFlaw } from "./question-rules.js";
 export { defineJudgmentSlotActions, sameSlotRule } from "@molis-ai/molis-work-contracts/platform/actions";
-export { askForRecord } from "./judgments.js";
+export { askForRecord, ruleStillServes } from "./judgments.js";
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { serviceAction, type ServiceCall } from "./actions.js";

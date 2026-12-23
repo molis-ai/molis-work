@@ -18,7 +18,9 @@ test("CUI-26 a refusal is said beside the line and carries no mark of a failure;
   const line = html.slice(html.indexOf("<summary"), html.indexOf("</summary>"));
   assert.ok(line.includes("你拒绝了建提醒，没有执行"), "read without opening it");
   assert.doesNotMatch(line, /data-mw-state|mw-state-ring/, "an ended line has a chevron, never a result ring: neither a red one nor a green tick");
-  assert.match(renderProcessLine({ state: "waiting", text: "等你决定", steps: [] }), /mw-state-ring/);
+  assert.ok(html.includes("<small>没跑起来</small>") && html.includes("<small>还不能确认</small>"), "each says why");
+  const mark = (state: "live" | "waiting") => /data-mw-state="([\w-]+)"/.exec(renderProcessLine({ state, text: "…", steps: [] }))?.[1];
+  assert.deepEqual([mark("live"), mark("waiting")], ["running", "approval"]);
 });
 
 test("CUI-28 a line with nothing behind it is words, not a control; only an ended turn says how long it took", () => {
@@ -40,11 +42,18 @@ test("CUI-27 nothing made and no materials draw nothing; a name with nowhere to 
   assert.equal(list.match(/class="mw-materials__turn"/g)?.length, 1, "a turn is only offered where it is known");
 });
 
+test("CUI-28 what changed is closed until it is opened, and lines added and removed are told apart by their sign", () => {
+  const row = (open: boolean) => renderMadeList({ label: "做出来的", rows: [{ verb: "已修改", name: "2 个文件", counts: { added: 128, removed: 45 }, changes: { id: "c1", label: "查看改动", closeLabel: "收起改动", open, html: "<p>改动</p>" } }] });
+  assert.match(row(false), /aria-expanded="false" aria-controls="c1"[^>]*>[\s\S]*查看改动[\s\S]*<div class="mw-made__changes" id="c1" hidden>/);
+  assert.match(row(true), /aria-expanded="true" aria-controls="c1"[^>]*>[\s\S]*收起改动[\s\S]*<div class="mw-made__changes" id="c1"><p>改动<\/p>/);
+  assert.match(row(false), /<\/span><span class="mw-made__count" translate="no"><b data-added>\+128<\/b><b data-removed>−45<\/b><\/span><small>/, "beside the note, not in it, where a long name would cut a digit off");
+});
+
 test("CUI-26 what is not known is marked to check, and a settled one says whether it happened", () => {
-  const ring = (html: string) => /data-state="(\w+)"/.exec(html.slice(html.indexOf("mw-state-ring")))?.[1] ?? /data-mw-state="([\w-]+)"/.exec(html)?.[1];
-  const [open, sent, missed] = [renderUnsettled({ state: "open", text: "还不能确认" }), renderUnsettled({ state: "settled", happened: true, text: "已经发出" }), renderUnsettled({ state: "settled", happened: false, text: "没有推上去" })];
-  assert.equal(new Set([open, sent, missed].map(ring)).size, 3, "three different marks");
-  for (const html of [open, sent, missed]) assert.match(html, /^<div class="mw-unsettled" role="status"/);
+  const ring = (html: string) => /data-mw-state="([\w-]+)"/.exec(html)?.[1];
+  const drawn = [renderUnsettled({ state: "open", text: "还不能确认", action: { label: "核对" } }), renderUnsettled({ state: "checking", text: "正在核对" }), renderUnsettled({ state: "settled", happened: true, text: "已经发出" }), renderUnsettled({ state: "settled", happened: false, text: "没有推上去" })];
+  assert.deepEqual(drawn.map(ring), ["verify", "running", "done", "stopped"]);
+  assert.match(drawn[0]!, /<span role="status">还不能确认<\/span><button/, "the words are announced, the button is not read out with them");
 });
 
 test("C-05 names, words and notes that come from people and services are text in every part", () => {

@@ -28,7 +28,8 @@ export function conversationReadingSection(say: CatalogSay): string {
       { verb: say("workbench.catalog-reading.updated"), icon: "note", name: say("workbench.catalog-reading.doc"), meta: say("workbench.catalog-reading.one-edit"), open, more,
         changes: { id: "reading-specimen-changes", label: say("workbench.catalog-reading.see-changes"), closeLabel: say("workbench.catalog-reading.hide-changes"), open: true, html: sampleDiff(say, "unified") } },
       { verb: say("workbench.catalog-reading.updated"), icon: "note", name: say("workbench.catalog-reading.doc-long"), meta: say("workbench.catalog-reading.gone"), attention: true }] }),
-    renderMadeList({ label: say("workbench.catalog-reading.made"), rows: [{ verb: say("workbench.catalog-reading.changed"), icon: "code", name: say("workbench.catalog-reading.files", { n: 2 }), counts: { added: 12, removed: 4 }, meta: "draft-store.ts, composer.ts", more }] }),
+    renderMadeList({ label: say("workbench.catalog-reading.made"), rows: [{ verb: say("workbench.catalog-reading.changed"), icon: "code", name: say("workbench.catalog-reading.files", { n: 2 }), counts: { added: 12, removed: 4 }, meta: "draft-store.ts, composer.ts", more },
+      { verb: say("workbench.catalog-reading.changed"), icon: "code", name: say("workbench.catalog-reading.doc-long"), counts: { added: 128, removed: 45 }, meta: "a3f19c2", more }] }),
     renderMadeList({ label: say("workbench.catalog-reading.checks"), rows: [
       { mark: "done", name: say("workbench.catalog-reading.unit-tests"), meta: say("workbench.catalog-reading.unit-passed", { n: 6 }) },
       { mark: "failed", name: say("workbench.catalog-reading.browser-check"), meta: say("workbench.catalog-reading.step-check-failed"), attention: true, actions: [{ variant: "secondary", label: say("workbench.catalog-reading.other-port") }] }] }),

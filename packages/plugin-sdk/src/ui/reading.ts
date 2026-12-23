@@ -76,7 +76,9 @@ export interface MwMadeRow {
   /** The row's other actions, in a menu the page opens. */
   readonly more?: { readonly label: string; readonly attrs?: Attrs };
   /** What opens under the row in place (its changes), and the button that opens it. */
-  readonly changes?: { readonly label: string; readonly closeLabel: string; readonly id: string; readonly open?: boolean; readonly html?: string; readonly attrs?: Attrs };
+  readonly changes?: { readonly label: string; readonly closeLabel: string; readonly id: string; readonly open?: boolean;
+    /** Trusted markup: the platform's comparison, or whatever the caller has escaped itself. */
+    readonly html?: string; readonly attrs?: Attrs };
   readonly attrs?: Attrs;
 }
 
@@ -94,7 +96,7 @@ function madeRow(row: MwMadeRow): string {
   return `<li class="mw-made__item"${row.attention ? " data-attention" : ""}${renderAttrs(row.attrs ?? {})}><div class="mw-made__row">`
     + (row.mark ? renderStateRing({ state: row.mark, size: 16 }) : row.verb ? `<span class="mw-made__verb">${escapeHtml(row.verb)}</span>` : "")
     + (row.open ? `<button type="button" class="mw-made__name" title="${escapeHtml(row.name)}"${renderAttrs(row.open)}>${name}</button>` : `<span class="mw-made__name" title="${escapeHtml(row.name)}">${name}</span>`)
-    + `<small>${row.counts ? renderChangeCounts(row.counts) : ""}${escapeHtml(row.meta ?? "")}</small>${acts ? `<span class="mw-made__acts">${acts}</span>` : ""}</div>`
+    + `${row.counts ? renderChangeCounts(row.counts) : ""}<small>${escapeHtml(row.meta ?? "")}</small>${acts ? `<span class="mw-made__acts">${acts}</span>` : ""}</div>`
     + (changes ? `<div class="mw-made__changes" id="${escapeHtml(changes.id)}"${changes.open ? "" : " hidden"}>${changes.html ?? ""}</div>` : "") + "</li>";
 }
 
@@ -103,20 +105,18 @@ export function renderMadeList(options: { readonly rows: readonly MwMadeRow[]; r
   return options.rows.length ? `<ul class="${cx("mw-made", options.className)}" aria-label="${escapeHtml(options.label)}"${renderAttrs(options.attrs ?? {})}>${options.rows.map(madeRow).join("")}</ul>` : "";
 }
 
-export interface MwUnsettledOptions {
-  /** `open`: not known, the person may check. `checking`: being asked. `settled`: the answer came; `happened` says which. */
-  readonly state: "open" | "checking" | "settled";
-  readonly happened?: boolean;
+/** `open`: not known, the person may check. `checking`: being asked. `settled`: the answer came, and it has to say which. */
+export type MwUnsettledOptions = ({ readonly state: "open" | "checking" } | { readonly state: "settled"; readonly happened: boolean }) & {
   readonly text: string;
   /** Only what is right to do now: check while it is open, try again only once it is known not to have happened. */
   readonly action?: MwButtonOptions;
   readonly attrs?: Attrs;
-}
+};
 
-/** Something that may or may not have happened. It stays outside the folded line until it is known. */
+/** Something that may or may not have happened. It stays outside the folded line until it is known. Only its words are announced, not its button. */
 export function renderUnsettled(options: MwUnsettledOptions): string {
-  const mark = options.state === "checking" ? "running" : options.state === "open" ? "verify" : options.happened ? "done" : "stopped";
-  return `<div class="mw-unsettled" role="status" data-state="${options.state}"${renderAttrs(options.attrs ?? {})}>${renderStateRing({ state: mark, size: 16 })}<span>${escapeHtml(options.text)}</span>`
+  const mark = options.state === "settled" ? options.happened ? "done" : "stopped" : options.state === "checking" ? "running" : "verify";
+  return `<div class="mw-unsettled" data-state="${options.state}"${renderAttrs(options.attrs ?? {})}>${renderStateRing({ state: mark, size: 16 })}<span role="status">${escapeHtml(options.text)}</span>`
     + `${options.action ? renderButton({ variant: "secondary", ...options.action }) : ""}</div>`;
 }
 
@@ -132,7 +132,7 @@ export interface MwMaterialRow {
 }
 export interface MwMaterialGroup { readonly title: string; readonly rows: readonly MwMaterialRow[] }
 
-/** The conversation's materials, by how each is related to it. An empty group is not drawn, and neither is an empty list. */
+/** The conversation's materials, by how each is related to it. An empty group is not drawn, and neither is an empty list. `foot` is trusted markup. */
 export function renderMaterialList(options: { readonly groups: readonly MwMaterialGroup[]; readonly label: string; readonly foot?: string; readonly attrs?: Attrs }): string {
   const groups = options.groups.filter(group => group.rows.length);
   if (!groups.length) return "";

@@ -6,7 +6,7 @@
 export const CONVERSATION_READING_STYLES = `
   /* How it went: one line that keeps its place from the first step to the end. */
   .mw-process { container-type: inline-size; min-width: 0; }
-  .mw-process__line { display: flex; align-items: center; gap: 0 6px; box-sizing: border-box; width: fit-content; max-width: calc(100% + 6px); min-height: 28px; margin-left: -6px; padding: 0 8px 0 6px; border-radius: 8px; color: var(--muted); font-size: 13px; line-height: 20px; list-style: none; }
+  .mw-process__line { display: flex; align-items: flex-start; gap: 0 6px; box-sizing: border-box; width: fit-content; max-width: calc(100% + 6px); min-height: 28px; margin-left: -6px; padding: 4px 8px 4px 6px; border-radius: 8px; color: var(--muted); font-size: 13px; line-height: 20px; list-style: none; }
   .mw-process__line::-webkit-details-marker { display: none; }
   summary.mw-process__line { cursor: pointer; }
   summary.mw-process__line:hover { background: var(--nav-hover); color: var(--ink-soft); }
@@ -14,10 +14,11 @@ export const CONVERSATION_READING_STYLES = `
   .mw-process__line > i { display: grid; place-items: center; flex: none; width: 18px; height: 20px; font-style: normal; }
   .mw-process__line > i > svg:not(.mw-state-ring) { width: 13px; height: 13px; }
   .mw-process details[open] > .mw-process__line > i > svg:not(.mw-state-ring) { transform: rotate(90deg); }
-  .mw-process__words { display: flex; align-items: center; gap: 0 6px; min-width: 0; }
-  .mw-process__text, .mw-process__declined { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mw-process__declined { flex: 0 1 auto; color: var(--ink-soft); }
-  .mw-process__declined::before { content: "·"; margin-right: 6px; color: var(--faint); }
+  /* What was refused is always read whole: it takes a line of its own as soon as the two do not fit beside each other. */
+  .mw-process__words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; }
+  .mw-process__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-process__declined { min-width: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .mw-process__text:has(+ .mw-process__declined)::after { content: "·"; margin-left: 6px; color: var(--faint); }
   .mw-process__words > time { flex: none; margin-left: 2px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
   .mw-process[data-state="live"] .mw-process__text { color: var(--ink-soft); }
   .mw-process[data-state="waiting"] .mw-process__text { color: var(--ink); }
@@ -34,11 +35,9 @@ export const CONVERSATION_READING_STYLES = `
   .mw-process__detail > .mw-process__tail { margin: 0; }
   .mw-process:has(> details[open]) > .mw-process__tail { display: none; }
   @container (max-width: 520px) {
-    .mw-process__line { align-items: flex-start; padding-block: 4px; }
-    .mw-process__words { flex-wrap: wrap; }
-    .mw-process__text, .mw-process__declined { white-space: normal; overflow-wrap: anywhere; }
+    .mw-process__text { white-space: normal; overflow-wrap: anywhere; }
     .mw-process__text:has(+ .mw-process__declined) { flex-basis: 100%; }
-    .mw-process__declined::before { content: none; }
+    .mw-process__text:has(+ .mw-process__declined)::after { content: none; }
   }
 
   /* What it made or checked: one thing a row, under the answer. */
@@ -55,7 +54,7 @@ export const CONVERSATION_READING_STYLES = `
   button.mw-made__name:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .mw-made__row > small { flex: 1 1 0; min-width: 4em; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
   .mw-made__item[data-attention] .mw-made__row > small { flex-basis: 40%; color: var(--ink); white-space: normal; overflow-wrap: anywhere; }
-  .mw-made__count { display: inline-flex; gap: 6px; margin-right: 8px; font: 12px/18px var(--font-mono, ui-monospace, monospace); }
+  .mw-made__count { display: inline-flex; flex: none; gap: 6px; white-space: nowrap; font: 12px/18px var(--font-mono, ui-monospace, monospace); }
   .mw-made__count b { font-weight: 400; }
   .mw-made__count [data-added] { color: var(--green); }
   .mw-made__count [data-removed] { color: var(--red); }
@@ -66,14 +65,15 @@ export const CONVERSATION_READING_STYLES = `
   .mw-made__changes { min-width: 0; margin: 2px 4px 6px; padding: 8px; border-radius: 8px; background: var(--paper); overflow: hidden; }
   .mw-made__changes[hidden] { display: none; }
   @container (max-width: 480px) {
-    .mw-made__row { flex-wrap: wrap; padding-block: 4px; }
+    .mw-made__row { flex-wrap: wrap; padding-block: 4px; reading-flow: flex-visual; }
     /* The name and its menu keep the first line at any width; what it came to and the buttons take the next. */
     .mw-made__row::after { content: ""; order: 3; flex: 0 0 100%; height: 0; margin-top: -4px; }
     .mw-made__name { flex: 1 1 0; min-height: 32px; }
     .mw-made__name > span { white-space: normal; overflow-wrap: anywhere; }
     .mw-made__acts { display: contents; }
     .mw-made__acts > .mw-btn--icon-only { order: 2; }
-    .mw-made__row > small, .mw-made__item[data-attention] .mw-made__row > small { order: 4; flex: 1 1 55%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    .mw-made__row > small, .mw-made__item[data-attention] .mw-made__row > small { order: 4; flex: 1 1 40%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+    .mw-made__count { order: 4; }
     .mw-made__row > small:empty { display: none; }
     .mw-made__acts > .mw-btn:not(.mw-btn--icon-only) { order: 5; margin-left: auto; }
     .mw-made__row > .mw-state-ring ~ small { padding-left: 26px; }

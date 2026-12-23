@@ -272,7 +272,7 @@ test("118-3 a scene may say where it goes and ask one thing; what it asks is che
 
 test("118-3 what a scene asks is said with its slot still open, and a scene that asks nothing says nothing of it", () => {
   const { blueprint } = fixture(), dictionary: Record<string, string> = { "notes.ask.title": "{answer}观察", "notes.ask.first": "先看看{answer}" };
-  const say = (ref: TextRef) => "literal" in ref ? ref.literal : (dictionary[ref.key] ?? ref.key).replace("{answer}", () => String(ref.args?.find(arg => arg.name === "answer" && arg.kind === "text")?.text));
+  const say = (ref: TextRef) => "literal" in ref ? ref.literal : (dictionary[ref.key] ?? ref.key).replace("{answer}", () => ref.args?.flatMap(arg => arg.name === "answer" && arg.kind === "text" ? [arg.text] : []).join("") ?? "");
   const ask = { prompt: { key: "notes.ask.prompt" }, options: [{ key: "notes.ask.ai" }], title: { key: "notes.ask.title" }, first_task: { key: "notes.ask.first" } };
   const said = blueprintInWords({ ...blueprint, place: "personal", ask }, say);
   assert.deepEqual([said.place, said.ask], ["personal", { prompt: { literal: "notes.ask.prompt" }, options: [{ literal: "notes.ask.ai" }], title: { literal: "{answer}观察" }, first_task: { literal: "先看看{answer}" } }]);

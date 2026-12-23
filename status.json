@@ -1,6 +1,6 @@
 {
   "revision": "78d119cb52d28e8364388d7a61002c7d30b4ad51",
-  "generatedAt": "2026-12-23T15:09:05Z",
+  "generatedAt": "2026-12-23T15:18:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -7271,14 +7271,16 @@
       "condition": "",
       "group": "active",
       "prs": [
-        "3821"
+        "3821",
+        "3825"
       ],
       "openPrs": [
-        "3821"
+        "3821",
+        "3825"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3821 lane/125-3a-contract",
+      "note": "开放 PR：#3821 lane/125-3a-contract、#3825 lane/125-3a-base",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

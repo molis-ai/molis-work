@@ -173,11 +173,16 @@ export function paintStream(
   const day = keep.size ? today() : "",
     turned = days.get(scrollEl) !== day;
   days.set(scrollEl, day);
-  for (const [id, node] of existing)
-    if (turned || !keep.has(id)) {
-      node.remove();
-      existing.delete(id);
+  for (const [id, node] of existing) {
+    // One that someone is on stays under them, with its own time dated.
+    const held = turned && node.contains(document.activeElement);
+    if (keep.has(id) && (!turned || held)) {
+      if (held) node.querySelector(".mw-disc-msg-time")!.textContent = formatTime(state.messages.find((msg) => msg.id === id)!.created_at);
+      continue;
     }
+    node.remove();
+    existing.delete(id);
+  }
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
   const followFrom = (from: string) => (threadId: string, messageId: string, act: string) =>
     trail.follow(threadId, messageId, { message: from, act });

@@ -3252,6 +3252,22 @@ test("IM-13 by touch on a phone's right side the lists make way for the topic th
   await tap(page, "[data-discussion-dock-topics] [data-discussion-topic=main]");
   await page.wait(`!molisWorkDiscussion.target().threadId && ${dockLists}.hidden && document.querySelector('${side} > [data-message]')?.textContent.includes('who has one?')`);
   await pointOf(page, `${side} > [data-message]`);
+  // Opened again after a message was found: Escape puts the lists away, not the discussion.
+  await tap(page, "[data-discussion-dock-topics-toggle]");
+  await page.fill("[data-discussion-dock-search]", "who has one?");
+  await tap(page, "[data-discussion-dock-search-results] [data-discussion-result]");
+  await page.wait(`${dockLists}.hidden && ${backTo(rail)}.checkVisibility()`);
+  await tap(page, "[data-discussion-dock-topics-toggle]");
+  await page.wait(`!${dockLists}.hidden`);
+  await press(page, "Escape");
+  await page.wait(`${dockLists}.hidden`);
+  assert.ok(await page.evaluate(dockOpen));
+  // Left open while the conversation is at the bottom, they do not stand in the way when it comes back.
+  await tap(page, "[data-discussion-dock-topics-toggle]");
+  await tap(page, "[data-discussion-return-bottom]");
+  await page.wait(`document.querySelector('${bottom}').checkVisibility()`);
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.wait(`document.activeElement.matches('${railInput}')`);
 });
 
 test("IM-13 with the keyboard alone the lists at the bottom are opened, searched and left again", { timeout: 90_000 }, async t => {
@@ -3315,6 +3331,14 @@ test("IM-01 before there is a name whatever is tried leads to where it is asked 
   await page.click(`${rail} [data-discussion-new-topic]`);
   await page.wait(asked);
   await page.command("Input.insertText", { text: "Lee" });
+  // Given while the service is away, the name waits behind the way to try again, and that is where the keyboard is.
+  await page.evaluate("globalThis.imRequest = molisWorkRequest; globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path === '/im/api/session') throw Error('service away'); return imRequest(path, options); }, imRequest)");
+  await press(page, "Enter");
+  await page.wait("document.activeElement.closest('[data-discussion-dock-status]')");
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+  await press(page, "Enter");
+  await page.wait(`document.querySelector('${name}').checkVisibility() && document.querySelector('${name}').value === 'Lee'`);
+  await page.click(name);
   await press(page, "Enter");
   await page.wait(`molisWorkDiscussion.memberCount() === 1 && document.activeElement.matches('${railInput}')`);
   assert.equal(await page.evaluate("document.querySelector('[data-discussion-dock-status]').textContent"), "");
@@ -3443,6 +3467,17 @@ test("IM-05 two windows say the same of one message, and one that this device co
   await page.wait(`${says("not-sent")} && document.querySelector('${railInput}').value === 'back in the box'`);
   await pause(other, 300);
   assert.equal(await other.evaluate(says("not-sent")), false);
+  // The same without a word of their own, answering a message.
+  await page.fill(railInput, "");
+  await saveDrafts(page);
+  const answered = `document.querySelector('${side} > [data-message]')`;
+  await page.evaluate(`${answered}.querySelector('[data-discussion-act=quote]').click()`);
+  await page.evaluate(`(() => { const key = molisWorkDiscussion.draftKey(), draft = JSON.parse(localStorage.getItem(key)); localStorage.setItem(key, JSON.stringify({ ...draft, sent: 'refused-before' })); })()`);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(says("not-sent"));
+  await pause(other, 300);
+  assert.equal(await other.evaluate(says("not-sent")), false);
+  await page.click("[data-discussion-dock-quote-clear]");
 
   await page.evaluate(`(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key.includes(':sent:')) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, key, value); }; })(); ${hold("taken")}`);
   await other.evaluate(hold("lost"));
@@ -3484,8 +3519,10 @@ test("IM-01 a message says the day it was written unless that is today, and does
   assert.ok(await page.evaluate(`${shown(old!)} === format.date('${before.toISOString()}', 'datetime')`));
   // The page stays open into the next day.
   await page.evaluate("(() => { const Real = Date; globalThis.Date = class extends Real { constructor(...at) { super(...(at.length ? at : [Real.now() + 864e5])); } }; })()");
+  await page.evaluate(`document.querySelector('${side} > [data-message="${today}"] [data-discussion-act=quote]').focus()`);
   await page.evaluate("window.dispatchEvent(new Event('focus'))");
   await page.wait(`${shown(today!)} === format.date('${now.toISOString()}', 'datetime')`);
+  assert.ok(await page.evaluate(`document.activeElement.closest('[data-message]')?.dataset.message === '${today}'`), "and nothing moves from under the keyboard");
 });
 
 test("IM-09 things that go by one name are told apart in the picker, and it says when it does not list them all", { timeout: 150_000 }, async t => {

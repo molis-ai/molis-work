@@ -16,7 +16,7 @@ import {
   type Search,
   type Stop,
 } from "./room.js";
-import { setDrawer, showMessages, turnSide, uncover, type Steps } from "./steps.js";
+import { onPhone, setDrawer, showMessages, turnSide, uncover, type Steps } from "./steps.js";
 
 const inputs = () =>
   document.querySelectorAll<HTMLInputElement>("[data-discussion-search], [data-discussion-dock-search]");
@@ -152,7 +152,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
   /** A conversation chosen from the list. At the bottom the list can stand over the messages, and on a phone it leaves them no room anywhere. */
   const choose = (threadId: string) => {
     steps().leave();
-    if (!state.dockedRight || matchMedia("(max-width: 760px)").matches) {
+    if (!state.dockedRight || onPhone()) {
       uncover();
       keepFocus(searchStart);
     }
@@ -293,14 +293,15 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
       place.addEventListener("keydown", (event) => {
         if (event.key !== "Escape" || event.defaultPrevented || composing(event)) return;
         const target = event.target as Element,
-          typing = target.closest("input, textarea");
+          typing = target.closest("input, textarea"),
+          step = !typing && backButton();
         // What is open over a message closes first.
         if (target.closest("dialog[open], [popover]:popover-open, .mw-presentation__more[open]")) return;
         // Then the lists on the right, from the box too, unless the step back is the one that leaves what was found in them.
-        if (place.querySelector("[data-discussion-dock-drawer]:not([hidden])") && (typing || state.trail.at(-1) !== "results")) {
+        if (place.querySelector("[data-discussion-dock-drawer]:not([hidden])") && (!step || state.trail.at(-1) !== "results")) {
           uncover();
           keepFocus(searchStart);
-        } else if (!typing && backButton()) back();
+        } else if (step) back();
         else return;
         event.preventDefault();
         event.stopPropagation();

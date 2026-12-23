@@ -15,7 +15,7 @@ import {
   type DiscussionState,
   type Room,
 } from "./room.js";
-import { createSteps, focusBox, setDrawer, type Steps } from "./steps.js";
+import { createSteps, focusBox, onPhone, setDrawer, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import { createTrail, type Trail } from "./trail.js";
 import {
@@ -115,6 +115,11 @@ function createBindings(
           paintAll();
           // The name is given and its field is gone: on to what they came to write.
           if (state.member && !document.activeElement?.closest("input, textarea")?.checkVisibility()) focusBox(state);
+          // Not reached: the form waits behind the way to try again.
+          else if (!state.member && !form.checkVisibility())
+            [...document.querySelectorAll<HTMLElement>("[data-discussion-status] button, [data-discussion-dock-status] button")]
+              .find((button) => button.checkVisibility())
+              ?.focus();
         } catch (error) {
           setError({ cause: error });
         } finally {
@@ -284,6 +289,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       state.dockedRight = true;
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
       // What was being written has moved here, and so has whoever writes it. A conclusion takes the place of the box.
+      if (onPhone()) setDrawer(false);
       notes.paint();
       const note = document.querySelector<HTMLElement>("[data-discussion-dock] [data-discussion-note-text]");
       if (note) note.focus();

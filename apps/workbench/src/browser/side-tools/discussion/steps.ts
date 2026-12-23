@@ -64,6 +64,8 @@ export async function askName(state: DiscussionState, setError: (message: string
   if (!state.member && !unread()) setError(globalThis.t.text("workbench.discussion.name-first"));
   return true;
 }
+/** A phone, where the lists on the right take the place of the messages while they are open. */
+export const onPhone = () => matchMedia("(max-width: 760px)").matches;
 /** Opens or folds the lists of topics and results on the right, which are a drawer of its own. */
 export function setDrawer(open: boolean): void {
   const drawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
@@ -368,8 +370,10 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
       // Opening may turn to another project; the message pressed belongs to the one it was read in.
       const from = conversationKey(state);
       if (source && state.projectId !== projectId()) return;
-      if (!(await actions.ensureReady())) void askName(state, actions.setError);
-      else if (!source || from === conversationKey(state)) start({ kind: "topic", source });
+      if (!(await actions.ensureReady())) {
+        // Why it cannot be read, and the way to try again, stand where the messages are.
+        if (!(await askName(state, actions.setError))) uncover();
+      } else if (!source || from === conversationKey(state)) start({ kind: "topic", source });
     },
   };
 }

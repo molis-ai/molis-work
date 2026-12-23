@@ -122,7 +122,7 @@ test("until the page's plugin has been asked, nothing says a whole object can go
 });
 
 test("a box that turns to one that takes nothing says that and nothing before it, once", async t => {
-  const s = setup(t, { room: () => "carry.source-gone" }), { cells } = drawn(t), heard: string[] = [];
+  const s = setup(t, { source: "gone" }), { cells } = drawn(t), heard: string[] = [];
   Object.assign(globalThis.window, { molisAnnounce: (words: string) => { heard.push(words); } });
   await import("../apps/workbench/src/browser/contextual/carry.js");
   const drag = globalThis.molisWorkCarry!.begin(passage, null, s.ports);

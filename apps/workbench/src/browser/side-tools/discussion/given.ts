@@ -24,7 +24,15 @@ const sameExcerpt = (one: ImExcerptInput, other: ImExcerptInput) => JSON.stringi
 const bytesOf = (draft: Pick<Draft, "text" | "quote" | "subjects" | "excerpts">) =>
   new Blob([JSON.stringify({ ...requestOf({ kind: "message", draft }), client_id: crypto.randomUUID() })]).size;
 
-export function createGiven(state: DiscussionState, drafts: Drafts, view: DiscussionView, ensureReady: Room["ensureReady"]) {
+/** What the discussion hands to whoever brings something into it: this part is fetched with the first drag, not with the page. */
+export interface DiscussionIntake {
+  state: DiscussionState;
+  drafts: Drafts;
+  view: DiscussionView;
+  ensureReady: Room["ensureReady"];
+}
+
+export function givenTo({ state, drafts, view, ensureReady }: DiscussionIntake) {
   const text = globalThis.t.text;
   const prove = async (what: DiscussionGiven): Promise<Proved> => {
     const ready = await ensureReady(),

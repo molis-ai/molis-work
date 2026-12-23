@@ -6,7 +6,7 @@ import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAssistantDock } from "../apps/workbench/dist/assistant-dock.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import type { DiscussionObjectBridge } from "../apps/workbench/src/browser/project-position.js";
-import type { DiscussionGiven, DiscussionPlace } from "../apps/workbench/src/browser/side-tools/discussion/given.js";
+import type { DiscussionGiven, DiscussionIntake, DiscussionPlace } from "../apps/workbench/src/browser/side-tools/discussion/given.js";
 import { DISCUSSION_UNIFIED_STYLES, sortDiscussionTopics } from "../apps/workbench/dist/discussion-unified.js";
 import { renderSidePanel } from "../apps/workbench/dist/side-panel.js";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -148,7 +148,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
   const api = (page as typeof page & { molisWorkDiscussion: {
     dockRight(): Promise<void>; openInSide(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
     send(text: string): Promise<{ state: string }>; draftKey(): string; target(): { threadId: string };
-    carrying(): boolean; openInBottom(threadId?: string): Promise<void>; given(what: DiscussionGiven): DiscussionPlace;
+    carrying(): boolean; openInBottom(threadId?: string): Promise<void>; intake: DiscussionIntake;
   } }).molisWorkDiscussion;
   assert.equal(await api.ensureReady(), true);
   return { page, window, document, storage, project, api, created, asked, elements, empty, send, status, dockStatus, closed };
@@ -191,18 +191,20 @@ async function withOwners(bridge: Partial<DiscussionObjectBridge> = {}) {
     return request(path, options);
   }, { show: request.show, text: (error: unknown, fallback: string) => (error as { shown?: string }).shown ?? fallback });
   const draft = (key = f.api.draftKey()) => JSON.parse(f.storage.get(key) ?? "null") as { text: string; subjects: { id: string; label: string }[]; excerpts: { id: string; text: string; source: object }[] } | null;
-  return { ...f, posted, draft };
+  /** As the drag's own script does it. */
+  const given: (what: DiscussionGiven) => DiscussionPlace = browserModule("side-tools/discussion/given", page).givenTo(f.api.intake);
+  return { ...f, posted, draft, given };
 }
 
 test("IM-05 words let go on the discussion wait in its draft, once and exactly as taken, until the person sends them", async () => {
-  const { api, posted, draft, storage } = await withOwners(), place = api.given(quoted());
+  const { api, posted, draft, storage, given } = await withOwners(), place = given(quoted());
   assert.equal(await place.refuses(), null);
   assert.equal(draft(), null, "nothing is kept while it is only over the box");
   assert.deepEqual([(await place.put()).added, (await place.put()).added], [1, 0]);
   assert.deepEqual(draft()!.excerpts.map(({ text, source }) => ({ text, source })), [quoted()]);
   assert.equal(draft()!.text, "", "S-13: never in the person's own words");
   assert.ok(api.carrying());
-  const other = await api.given({ text: "助理说可以。", source: { kind: "assistant" } }).put();
+  const other = await given({ text: "助理说可以。", source: { kind: "assistant" } }).put();
   other.undo();
   assert.equal(draft()!.excerpts.length, 1);
   assert.equal(posted.length, 0, "putting it there and taking it back sends nothing");
@@ -218,30 +220,30 @@ test("IM-05 words let go on the discussion wait in its draft, once and exactly a
 
 test("IM-05 what the discussion cannot bring along says why and leaves the draft as it was", async () => {
   const answers = { sources: [{ state: "gone" }] as object[], items: [] as object[] };
-  const { api, draft } = await withOwners({ sources: async () => ({ sources: answers.sources }) as never, named: async () => ({ items: answers.items }) as never }), words = (key: string, args?: Record<string, string>) => t.text(key, args);
-  const refused = async (what: DiscussionGiven) => { const place = api.given(what), why = await place.refuses(); assert.equal((await place.put()).refused, why ?? undefined); return why; };
+  const { given, draft } = await withOwners({ sources: async () => ({ sources: answers.sources }) as never, named: async () => ({ items: answers.items }) as never }), words = (key: string, args?: Record<string, string>) => t.text(key, args);
+  const refused = async (what: DiscussionGiven) => { const place = given(what), why = await place.refuses(); assert.equal((await place.put()).refused, why ?? undefined); return why; };
   assert.equal(await refused(quoted()), words("workbench.carry.source-gone"));
   const goal = { kind: "goal", id: "g-1", label: "旧名字" };
   assert.equal(await refused({ objects: [goal] }), words("workbench.carry.not-taken", { name: words("workbench.discussion.main-title") }));
   assert.equal(draft(), null);
   // Nobody can be asked about a line of a diff: its words go alone, and nothing pretends to know where they are from.
   answers.sources = [{ state: "none" }];
-  assert.equal((await api.given(quoted("一行差异")).put()).added, 1);
+  assert.equal((await given(quoted("一行差异")).put()).added, 1);
   assert.deepEqual(draft()!.excerpts.map(({ source }) => source), [{ kind: "none" }]);
   answers.items = [{ kind: "goal", id: "g-1", label: "新名字" }];
-  assert.equal((await api.given({ objects: [goal] }).put()).added, 1);
+  assert.equal((await given({ objects: [goal] }).put()).added, 1);
   assert.deepEqual(draft()!.subjects, [{ kind: "goal", id: "g-1", label: "新名字" }]);
   // Too much for one message is said when it is let go, not when it is sent.
   answers.sources = [{ state: "read", subject: SHELF, title: "嘉宾名单" }];
-  const before = draft(), long = await api.given(quoted("长".repeat(22_000))).put();
+  const before = draft(), long = await given(quoted("长".repeat(22_000))).put();
   assert.deepEqual([long.added, long.refused], [0, words("workbench.carry.too-long")]);
   assert.deepEqual(draft(), before);
 });
 
 test("IM-05 words let go on one conversation stay with it when another is open by the time their source has answered", async () => {
   const asked = Promise.withResolvers<void>();
-  const { api, draft } = await withOwners({ sources: async (_room, subjects) => { await asked.promise; return { sources: subjects.map(subject => ({ state: "read", subject, title: "嘉宾名单" })) }; } });
-  const main = api.draftKey(), place = api.given(quoted()), putting = place.put();
+  const { api, draft, given } = await withOwners({ sources: async (_room, subjects) => { await asked.promise; return { sources: subjects.map(subject => ({ state: "read", subject, title: "嘉宾名单" })) }; } });
+  const main = api.draftKey(), place = given(quoted()), putting = place.put();
   await api.openInBottom("t-1");
   assert.equal(place.current(), false);
   asked.resolve();

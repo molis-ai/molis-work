@@ -2991,9 +2991,12 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
 
   // Quoted, looked for and picked up again after a reload: the words are there, and nothing of a source that is gone.
   await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
+  await page.wait(line);
   await page.evaluate(`document.querySelector('[data-discussion-dock-messages] > [data-message] [data-discussion-act=quote]').click()`);
   await page.wait("document.querySelector('[data-discussion-dock-quote-copy]').textContent.includes('Doors open')");
-  await page.evaluate("molisWorkDiscussion.given({ text: 'The terrace', source: { kind: 'object', subject: { kind: 'shelf_item', id: '" + item.item_id + "' } } }).put()");
+  await mouse("mouseReleased", await carry(`document.querySelector('${railInput}')`));
+  await page.wait(`${dock}.querySelector('.mw-disc-excerpt')`);
   assert.ok((await f.request(`/api/platform/shelf/items/${item.item_id}/delete`, { method: "POST", body: {} })).ok);
   await reload(page);
   await page.wait(`${dock}.querySelector('.mw-disc-excerpt-from')?.textContent === ${JSON.stringify(gone)} && document.querySelector('[data-discussion-dock-messages] [data-discussion-excerpt]')?.textContent === ${JSON.stringify(gone)}`);

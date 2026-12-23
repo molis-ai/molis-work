@@ -2,7 +2,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { ComposerReference } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
-import type { DiscussionGiven } from "../side-tools/discussion/given.js";
+import { givenTo, type DiscussionGiven } from "../side-tools/discussion/given.js";
 import { inHand, selectionMaterial } from "./api.js";
 import type { CarryPorts } from "./carry-loader.js";
 
@@ -73,7 +73,7 @@ export const DOCK = "[data-discussion-dock-form]";
 export function discussionBox(carried: Carried, ports: CarryPorts, mine = () => Boolean(document.querySelector(DOCK)?.checkVisibility())): MessageBox {
   const text = globalThis.t.text, room = globalThis.molisWorkDiscussion, name = room?.activeTitle() || text("workbench.discussion.main-title");
   const files = carried === "files" || Boolean(objectsOf(carried)?.some(object => FILES.includes(object.kind)));
-  const what = files ? null : given(carried as SurfaceFocus), box = what && room?.given(what);
+  const what = files ? null : given(carried as SurfaceFocus), box = what && room && givenTo(room.intake)(what);
   if (!box) return refusing(name, giveTo(name), files ? text("workbench.carry.no-files") : text("workbench.carry.not-taken", { name }), mine, ports);
   return { assistant: false, name, title: giveTo(name), checks: true, current: () => mine() && box.current(), refuses: box.refuses,
     async put() {

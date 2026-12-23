@@ -27,18 +27,19 @@ test("S-composer-source-call a passage let go on the discussion is brought to it
   for (const [where, options, box] of [["the bottom", { receiver: "discussion" }, messageBox], ["its own box on the right", { dock: true }, discussionBox]] as const) {
     const s = setup(t, options), at = box(passage, s.ports);
     assert.equal(await at.refuses(), null, where);
-    assert.deepEqual(s.brought, [], "nothing is kept while it is only over the box");
+    assert.deepEqual(s.draft.excerpts, [], "nothing is kept while it is only over the box");
     await at.put();
     await s.settled();
+    const quoted = () => s.draft.excerpts.map(({ text, source }) => ({ text, source }));
     // S-13: the words are told apart from the person's own, and named by reference only: no title goes along.
-    assert.deepEqual(s.brought, [{ text: HOSTILE, source: { kind: "object", subject: { kind: "goal", id: "g1" } } }]);
+    assert.deepEqual([quoted(), s.draft.text], [[{ text: HOSTILE, source: { kind: "object", subject: { kind: "goal", id: "g1" } } }], ""]);
     assert.deepEqual([s.opened, s.given, s.said, s.refused], [[], [], ["carry.in-receiver:项目主讨论"], []]);
     s.undone[0]!();
-    assert.deepEqual(s.brought, []);
+    assert.deepEqual(quoted(), []);
     await box(reply, s.ports).put();
-    assert.deepEqual(s.brought, [{ text: HOSTILE, source: { kind: "assistant" } }], "an answer of the person's own assistant is nobody else's to look up");
+    assert.deepEqual(quoted(), [{ text: HOSTILE, source: { kind: "assistant" } }], "an answer of the person's own assistant is nobody else's to look up");
     await box(whole("goal", "g2"), s.ports).put();
-    assert.deepEqual(s.brought[1], { objects: [{ kind: "goal", id: "g2", label: "名单" }] }, "a whole thing goes as itself");
+    assert.deepEqual(s.draft.subjects, [{ kind: "goal", id: "g2", label: "名单" }], "a whole thing goes as itself");
     s.now.room = "another topic";
     assert.equal(at.current(), false, "another conversation is another place");
   }
@@ -51,13 +52,13 @@ test("S-composer-source-call what the receiver cannot take says why while it is 
     ["the page keeps no passages", { receiver: "page", excerpts: false }, passage, "carry.not-taken:修登录页"],
     ["the page takes no references at all", { receiver: "page", takes: false }, whole(), "carry.not-taken:修登录页"],
     ["a page the workbench is just turning from", { receiver: "page", front: false }, passage, "carry.nowhere"],
-    ["the discussion, when its person may not read where the words came from", { receiver: "discussion", room: () => "现在看不到它的来源" }, passage, "现在看不到它的来源"],
+    ["the discussion, when its person may not read where the words came from", { receiver: "discussion", source: "gone" }, passage, "carry.source-gone"],
     ["the discussion, which has no place for files yet", { receiver: "discussion" }, whole("workspace_file"), "carry.no-files"],
   ];
   for (const [name, options, focus, why] of cases) {
     const s = setup(t, options), box = messageBox(focus, s.ports);
     assert.equal(await box.refuses(), why, name);
     await box.put();
-    assert.deepEqual([s.refused, s.given, s.opened, s.said, s.kept, s.brought], [[why], [], [], [], [], []], name);
+    assert.deepEqual([s.refused, s.given, s.opened, s.said, s.kept, s.draft.excerpts, s.draft.subjects], [[why], [], [], [], [], [], []], name);
   }
 });

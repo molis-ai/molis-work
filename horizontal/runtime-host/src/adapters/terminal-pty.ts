@@ -326,6 +326,8 @@ export function buildPtyEnvironment(
   env.USER ||= os.userInfo().username;
   env.LOGNAME ||= env.USER;
   env.SHELL ||= resolveLoginShell();
+  // Without a language a shell takes typed text for bytes, and drops or garbles every character that is not ASCII.
+  env.LANG ||= process.env.LANG?.trim() || "C.UTF-8";
   env.PATH = mergePath(delimiter, isWindows, userToolchainPath(platform), ...loginPaths, isWindows ? undefined : UNIX_PATH);
   env.TERM = "xterm-256color";
   env.COLORTERM = "truecolor";

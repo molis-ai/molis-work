@@ -1,4 +1,5 @@
-import { taskRoles } from "../characters/common.js";
+import { roleRows, taskRoles } from "../characters/common.js";
+import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   AssistantWork, AssistantExecutorOffer, AssistantCharacterRef, AssistantCharacter,
@@ -98,7 +99,7 @@ export function createChoosers({
   // Which role carries the next round: the work's own choice, or one made here that the next Send brings along (a stable choice,
   // { ref, title, character_id }; the Host pins its version). The picker uses the role catalog of the selected partition.
 
-  const roleKey = (ref?: AssistantCharacterRef ) => !ref ? "" : ref.kind === "personal" ? "personal:" + ref.character_id : "project:" + ref.member_id;
+  const roleKey = (ref?: AssistantCharacterRef ) => !ref ? "" : characterRefKey(ref);
   const chosenCharacter = () => { const work = getWork(); return work ? (targeting.pendingChar !== undefined ? targeting.pendingChar : work.character || null) : targeting.nextChar; };
   const allowsCharacter = () => { const work = getWork(); return work ? work.executor.kind !== "plugin" : targeting.nextExec === "assistant"; };
   const roleTarget = () => JSON.stringify([session.curId, selectedPartition(), session.curEvent, targeting.nextExec]);
@@ -139,14 +140,17 @@ export function createChoosers({
     else return;
     paintAim(); paintSum();
   });
-  /** The open menu owns its read. No previous conversation or grant supplies a role. */
+  /**
+   * The roles the 「发给」 menu lists beside the conversations: the person's own, and a plugin's role only while it is the one in use. Every
+   * plugin's role is in the role picker; here they would push the conversations out of reach. The open menu owns its read. No previous
+   * conversation or grant supplies a role.
+   */
   const characterChoices = async (signal: AbortSignal) => {
     const { catalog, role_tools } = await taskRoles(selectedPartition(), getWork()?.work_id, AbortSignal.any([signal, session.signal]));
     if (!catalog) return [];
-    const rows = catalog.in_project
-      ? catalog.members.map((one) => ({ ...one, ref: { kind: "project" as const, member_id: one.role.current.member_id }, character_id: one.role.current.original.character_id }))
-      : catalog.originals.map((one) => ({ ...one, character_id: one.ref.character_id }));
-    return rows.filter(one => one.availability.available && (one.host_tools === null || one.host_tools.every(tool => role_tools.includes(tool))))
+    const rows = roleRows(catalog, catalog.in_project ? "project" : "personal");
+    const using = roleKey(chosenCharacter()?.ref);
+    return rows.filter(one => (one.ref.kind !== "plugin" || roleKey(one.ref) === using) && one.availability.available && (one.host_tools === null || one.host_tools.every(tool => role_tools.includes(tool))))
       .map(({ ref, title, character_id }): AssistantCharacter => ({ ref, title, character_id }));
   };
   const projectExecutors = () => executorsReady && executorsFor && session.project && executorsFor === session.project.id ? executors : null;

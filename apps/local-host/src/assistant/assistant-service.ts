@@ -8,8 +8,8 @@ import { readWorkView, listWorkViews, type WorkSnapshotOptions, AssistantWorkRea
 import { AssistantSdkSubtasks, AssistantWorkSubtasks, AssistantSubtaskReports, subtaskInputSessions } from "./assistant-work-subtasks.js";
 import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-control.js";
 import { changeAssistantSessionLifecycle, assistantEndControl, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
-import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import { assertStoredCharacter, catalogChoice, parseRoleRef, roleKey, storedCharacter, sentOriginal, workPartition, workReference, RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantSendCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
+import { CHARACTER_UNAVAILABLE_KEYS, characterIdOf, parseCharacterChoiceRef, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import { assertStoredCharacter, catalogChoice, roleKey, storedCharacter, sentOriginal, workPartition, workReference, RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantSendCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
 import { memoryInputSource } from "../memory/memory-plugin-scene.js";
 import { assistantFailure, assistantErrors } from "./assistant-errors.js";
 import { AssistantContinuations } from "./assistant-continuations.js";
@@ -675,7 +675,7 @@ async function defaultCharacter(store: AssistantStore, actorId: string, resolveR
   if (!resolved) return work;
   const ref = resolved.selection.kind === "assistant" ? null : resolved.selection;
   if (!ref || !resolved.title || resolved.effective.kind !== "role") return work;
-  const role = resolved.effective.role, character_id = role.kind === "personal" ? role.character_id : role.original.character_id;
+  const character_id = characterIdOf(resolved.effective.role);
   assertCurrent?.();
   return store.update(actorId, work.work_id, null, { character: { ref, title: resolved.title, character_id } }, false);
 }
@@ -691,15 +691,14 @@ async function chooseCharacter(store: AssistantStore, actorId: string, character
     assertCurrent?.();
     return work.character !== undefined ? store.update(actorId, work.work_id, null, { character: undefined }, false) : work;
   }
-  const ref = parseRoleRef(choice);
+  const ref = parseCharacterChoiceRef(choice);
   if (!ref) throw assistantErrors.invalid("Invalid character reference", { key: "common.error.invalid" });
   if (work.executor.kind === "plugin") throw assistantErrors.invalid("Plugin work chooses roles in the plugin", { key: "workbench.assistant.error.plugin-role" });
   if (!characters) throw assistantErrors.invalid("Character service missing", { key: "common.error.invalid" });
   const catalog = await characters(workReference(work)), found = catalog ? catalogChoice(catalog, ref) : null;
   if (!found) throw assistantErrors.invalid("Selected role is no longer available", { key: "common.error.character-removed" });
   if (!found.available) {
-    const originalDisabled = found.reason === "original_disabled";
-    throw assistantErrors.character_unavailable("Selected role disabled", { key: originalDisabled ? "common.error.character-original-disabled" : "common.error.character-disabled" }, { action: readWorkbenchText("workbench.assistant.error.choose-character"), reason: found.reason });
+    throw assistantErrors.character_unavailable("Selected role disabled", { key: CHARACTER_UNAVAILABLE_KEYS[found.reason] }, { action: readWorkbenchText("workbench.assistant.error.choose-character"), reason: found.reason });
   }
   const held = storedCharacter(work.character);
   if (held && roleKey(held.ref) === roleKey(ref) && held.title === found.character.title && held.character_id === found.character.character_id) return work;

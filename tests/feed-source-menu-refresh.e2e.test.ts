@@ -60,12 +60,12 @@ async function page(b: Browser, t: TestContext, width = 390, height = 640) {
   })()`);
   await view.evaluate(`(() => {
     const root=document.querySelector('[data-feed-workbench]'),menu=root.querySelector('[data-feed-source-menu]'),summary=menu.querySelector('summary'),add=root.querySelector(${JSON.stringify(railAdd)}),dialog=root.querySelector('[data-feed-sources-dialog]');
-    let previousColumn=null,readAt=0;
+    let previousRows=null,readAt=0;
     window.__feedMenuTest={snapshot(){return {same:root===document.querySelector('[data-feed-workbench]')&&menu===root.querySelector('[data-feed-source-menu]')&&add===root.querySelector(${JSON.stringify(railAdd)})&&dialog===root.querySelector('[data-feed-sources-dialog]')&&[root,menu,add,dialog].every(x=>x.isConnected),
       task:root.dataset.selectedSource,menuOpen:menu.open,expanded:menu.querySelector('summary').getAttribute('aria-expanded'),railOpen:root.dataset.railOpen,dialogHidden:dialog.hidden,choicesHidden:dialog.querySelector('[data-feed-source-choices]').hidden,setupHidden:dialog.querySelector('[data-feed-source-setup]').hidden};},
       selectedTask(id){return root.querySelector('[data-feed-task-toggle="'+CSS.escape(id)+'"]').getAttribute('aria-current');},
-      refresh(){if(t403Reads.pending)throw Error('A Feed read is already pending');previousColumn=root.querySelector('[data-feed-column]');readAt=t403Reads.total;t403Reads.holdNext=true;window.notifyPageRefresh();},
-      refreshState(){return {reads:t403Reads.total-readAt,pending:t403Reads.pending,held:t403Reads.held,replaced:!!previousColumn&&!previousColumn.isConnected&&previousColumn!==root.querySelector('[data-feed-column]'),documentFocused:document.hasFocus(),control:document.activeElement===summary?'summary':document.activeElement===add?'add':null};},
+      refresh(){if(t403Reads.pending)throw Error('A Feed read is already pending');previousRows=root.querySelector('[data-feed-rows]');readAt=t403Reads.total;t403Reads.holdNext=true;window.notifyPageRefresh();},
+      refreshState(){return {reads:t403Reads.total-readAt,pending:t403Reads.pending,held:t403Reads.held,replaced:!!previousRows&&!previousRows.isConnected&&previousRows!==root.querySelector('[data-feed-rows]'),documentFocused:document.hasFocus(),control:document.activeElement===summary?'summary':document.activeElement===add?'add':null};},
       stop(){t403Reads.holdNext=false;t403Reads.release?.();delete window.__feedMenuTest;}};
   })()`);
 }
@@ -250,13 +250,13 @@ test('129-2 Feed keeps the next Tab stop when a source selection finishes after 
       type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9,
     }, b.sessionId);
     const control = await frame.evaluate<string>(`(() => {
-      window.beforeTabRefresh = document.activeElement;
+      window.beforeTabRefresh = document.activeElement; window.rowsBeforeRefresh = document.querySelector('[data-feed-rows]');
       return document.activeElement.matches('[data-feed-current-sync]') ? 'sync' : document.activeElement.dataset.feedView;
     })()`);
     assert.ok(control);
     await frame.evaluate('t403Reads.release()');
-    await frame.waitFor('!t403Reads.pending && !window.beforeTabRefresh.isConnected', limits.commit);
-    assert.equal(await frame.evaluate(`document.hasFocus() && document.activeElement.getClientRects().length > 0 &&
+    await frame.waitFor('!t403Reads.pending && !window.rowsBeforeRefresh.isConnected', limits.commit);
+    assert.equal(await frame.evaluate(`document.hasFocus() && document.activeElement === window.beforeTabRefresh && document.activeElement.getClientRects().length > 0 &&
       (document.activeElement.matches('[data-feed-current-sync]') ? 'sync' : document.activeElement.dataset.feedView)`), control);
     assert.equal((await snapshot(b)).task, source.source_id);
   } finally { await stopPage(b); }
@@ -471,6 +471,29 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
   } catch (error) { failures.push(error); try { await shot(b, 'focus-refresh-failed'); } catch (captureError) { failures.push(captureError); } }
   finally { try { await stopPage(b); } catch (error) { failures.push(error); } }
   if (failures.length) throw new AggregateError(failures, 'T405-17B5-UI-01 Feed refresh focus failed');
+});
+
+test('a Feed refresh that lands during a press on Help or while Help is open leaves its button in place', { timeout: 120_000 }, async t => {
+  const b = await browser(t), help = '[data-feed-source-header] [data-mw-help-trigger]', dialog = "document.querySelector('[role=dialog].mw-help-card')";
+  const redraw = async () => {
+    await createLocalFeedSourceService(b.store.db, b.projectId!).register({ kind: 'web_query', query: 'refresh ' + randomUUID() });
+    await child(b).evaluate('window.__feedMenuTest.refresh()');
+    await child(b).waitFor('window.__feedMenuTest.refreshState().held', limits.hold);
+    await child(b).evaluate('t403Reads.release()');
+    await child(b).waitFor('(()=>{const s=window.__feedMenuTest.refreshState();return s.replaced&&s.pending===0;})()', limits.commit);
+  };
+  try {
+    await page(b, t, 1440, 900);
+    const at = { ...await child(b).point(help), button: 'left', clickCount: 1 };
+    await b.command('Input.dispatchMouseEvent', { type: 'mousePressed', ...at }, b.sessionId);
+    try { await redraw(); }
+    finally { await b.command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at }, b.sessionId); }
+    await child(b).waitFor(`${dialog}?.checkVisibility()`);
+    await redraw();
+    for (const type of ['rawKeyDown', 'keyUp']) await b.command('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, b.sessionId);
+    await child(b).waitFor(`!${dialog} && document.activeElement?.matches(${JSON.stringify(help)})`);
+    assert.equal((await snapshot(b)).same, true);
+  } finally { await stopPage(b); }
 });
 
 // #2475 M2 C-08: on the source's own page, deleting it together with its local history asks first, and the person's cancel sends no
@@ -692,6 +715,8 @@ test("P1-9 Feed runs native reportValidity before locking source forms inert on 
   const nameField = `${configPanel} [data-source-config-field="name"]`;
   const saveButton = `${configPanel} [data-source-config-save]`;
   await view.waitFor(`document.querySelector('${nameField}')?.checkVisibility()`);
+  // Selecting the source reads the page again, and that read draws the settings anew: listen on the field that stays.
+  await view.waitFor("t403Reads.pending === 0");
   await view.evaluate(`(() => {
     const dialog = document.querySelector('[data-feed-sources-dialog]');
     const panel = document.querySelector('${configPanel}');

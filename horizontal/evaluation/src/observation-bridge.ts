@@ -19,6 +19,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
   OBSERVATION_EVIDENCE_LIST_MAX_RECORDS,
+  OBSERVATION_FAILURE_CLASSES,
   OBSERVATION_PROVIDER_ID,
   observationActions,
   type ObservationCoverageGetInput,
@@ -310,7 +311,7 @@ export async function draftSample(clientFor: (caller: ActionCallContext) => Acti
     const differ = new Set(made.flatMap((record, index) => record.outcome === "succeeded" ? [JSON.stringify(inputs[index])] : [])).size > 1;
     const answers = made.flatMap((record, index): EvaluationRecordedAnswer[] => {
       const when = differ && Object.keys(inputs[index]!).length ? { when: inputs[index]! } : {};
-      if (record.outcome !== "succeeded") return [{ ...when, failure_class: typeof record.detail.failure_class === "string" ? record.detail.failure_class : "unclassified" }];
+      if (record.outcome !== "succeeded") return [{ ...when, failure_class: OBSERVATION_FAILURE_CLASSES.find(sort => sort === record.detail.failure_class) ?? "unclassified" }];
       const result = evidence.get(record.record_id)?.find(item => item.role === "result");
       if (result?.status === "available") return [{ ...when, output: parsedEvidence(result) }];
       missing.push({ what: "result", name: view.action.title, reason: result?.status === "missing" ? unknownReasonForMissingEvidence(result.reason) : "evidence_missing" });

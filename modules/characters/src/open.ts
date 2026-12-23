@@ -7,7 +7,7 @@ import { characterErrors } from "@molis-ai/molis-work-contracts/modules/characte
 import type { OpenOwnPromptTexts } from "@molis-ai/molis-work-contracts/services/prompts";
 import { createCharactersReplica, initializeCharactersReplication, CHARACTERS_SYNC_TRIGGERS } from "./replication.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CharacterRoles, purgeRoleProjectRows } from "./roles.js";
+import { CharacterRoles, purgeRoleProjectRows, type PluginRoleSource } from "./roles.js";
 
 /** Where a native launch stands: written before the terminal is asked for a process, then whether it took the request. */
 type CharacterRunStatus = "starting" | "dispatched" | "failed";
@@ -114,6 +114,10 @@ CREATE TABLE IF NOT EXISTS character_members (
   sections TEXT NOT NULL, origin TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS character_members_live ON character_members (owner_actor_id, project_id, character_id) WHERE state != 'removed';
+CREATE TABLE IF NOT EXISTS character_plugin_roles_off (
+  owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, plugin_id TEXT NOT NULL, role_id TEXT NOT NULL,
+  PRIMARY KEY (owner_actor_id, project_id, plugin_id, role_id)
+);
 CREATE TABLE IF NOT EXISTS character_defaults (
   owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, selection TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (owner_actor_id, project_id)
@@ -130,8 +134,8 @@ export const CHARACTERS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: C
 /** What opens the Characters service: its tables for the Host's list, and one way in for each use. */
 export interface CharactersOwner {
   readonly tables: HomeTables;
-  /** The person's current original roles and their project memberships. */
-  open(homeDirectory: string, actorId: string): { service: CharactersService; close(): void };
+  /** The person's current original roles and their project memberships, with the roles one project's Plugins bring when the caller has them. */
+  open(homeDirectory: string, actorId: string, pluginRoles?: PluginRoleSource): { service: CharactersService; close(): void };
   /** One person's native Character runs in a project. */
   openRuns(homeDirectory: string, actorId: string, projectId: string): { runs: CharacterRuns; close(): void };
   /** Trusted sync composition; ordinary Character actions do not get this adapter. */
@@ -168,9 +172,9 @@ export function createCharactersOwner(openTexts: OpenOwnPromptTexts): Characters
   };
   return {
     tables,
-    open(homeDirectory, actorId) {
+    open(homeDirectory, actorId, pluginRoles) {
       const db = openStore(homeDirectory, actorId), texts = textsOn(db), repository = new CharactersRepository(db, actorId, texts);
-      return { service: new CharactersService(repository, actorId, new CharacterRoles(db, actorId, repository, texts)), close: () => db.close() };
+      return { service: new CharactersService(repository, actorId, new CharacterRoles(db, actorId, repository, texts, pluginRoles)), close: () => db.close() };
     },
     openRuns(homeDirectory, actorId, projectId) {
       if (!projectId.trim()) throw characterErrors.invalid("Character run lacks a project", { key: "common.error.invalid" });

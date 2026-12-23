@@ -4,5 +4,5 @@ export { bindCharactersActions, characterCallGuard, createCharactersActionHandle
 export { CHARACTER_ACTION_PERMISSIONS, CHARACTERS_ACTIONS, charactersActions } from "./actions.js";
 export type { CharacterCallGuard, CharacterLaunchControl, CharacterTerminalAttach, CharactersActionHandlers, CharactersActionPorts, CharactersActionRuntime, CharactersAgentCatalog, CharactersImportPorts } from "./action-handlers.js";
 export type { CharacterCreateInput, CharacterLaunchInput, CharacterUpdateInput } from "./actions.js";
-export { CharacterRoles, stableRefOf } from "./roles.js";
+export { CharacterRoles, type PluginRoleOffer, type PluginRoleSource } from "./roles.js";
 export type { CharacterNativeRun, CharacterRunRecord, CharacterRuns } from "./open.js";

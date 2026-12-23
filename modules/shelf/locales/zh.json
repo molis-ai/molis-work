@@ -487,6 +487,8 @@
     "shelf.ai.left-out-many-note": "{source}：有 {count} 个文件没用上，{reason}",
     "shelf.use.more": "另外 {count} 个",
     "shelf.recipes.name-needed": "给这个做法起个名字。",
-    "shelf.recipes.kinds-needed": "至少选一种能用的材料。"
+    "shelf.recipes.kinds-needed": "至少选一种能用的材料。",
+    "shelf.recipes.discard": "放弃没保存的改动",
+    "shelf.recipes.discard-title": "放弃「{name}」里没保存的改动？"
   }
 }

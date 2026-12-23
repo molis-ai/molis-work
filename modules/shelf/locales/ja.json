@@ -487,6 +487,8 @@
     "shelf.ai.left-out-many-note": "{source}：{count} 個のファイルは未使用（{reason}）",
     "shelf.use.more": "ほか {count} 件",
     "shelf.recipes.name-needed": "やり方に名前を付けてください。",
-    "shelf.recipes.kinds-needed": "使える資料の種類を 1 つ以上選んでください。"
+    "shelf.recipes.kinds-needed": "使える資料の種類を 1 つ以上選んでください。",
+    "shelf.recipes.discard": "未保存の変更を破棄",
+    "shelf.recipes.discard-title": "「{name}」の未保存の変更を破棄しますか？"
   }
 }

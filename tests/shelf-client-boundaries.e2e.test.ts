@@ -596,9 +596,14 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   assert.deepEqual(shelf.settings().action_order, before.settings.action_order, "it stays in the built-in recipe's place");
   await press("[data-shelf-recipe-restore]");
   await waitFor("!document.querySelector('[data-shelf-recipe-restore]')");
-  assert.deepEqual(await evaluate("confirmed"), ["把「翻译并保留格式」恢复成自带的？"]);
+  assert.deepEqual(await evaluate("confirmed.splice(0)"), ["把「翻译并保留格式」恢复成自带的？"]);
   assert.deepEqual(shelf.settings().shortcuts, []);
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-prompt]').value"), method);
+  // Unsaved words come back every time, so they can be dropped: what is saved is shown again, now and after the page comes back.
+  await type("recipe-prompt", "");
+  await press("[data-shelf-recipe-discard]");
+  await waitFor(`document.querySelector('[data-shelf-recipe-prompt]').value === ${JSON.stringify(method)} && document.querySelector('[data-shelf-recipe-discard]').hidden`);
+  assert.deepEqual(await evaluate("[confirmed.splice(0), [...draftStore.keys()]]"), [["放弃「翻译并保留格式」里没保存的改动？"], []]);
 
   await press("[data-shelf-recipe-add]");
   await waitFor("document.querySelector('[data-shelf-recipe-form] h3')?.textContent === '新做法'");
@@ -611,19 +616,21 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   await evaluate("document.body.innerHTML = window.drawnPage; mountShelf = remountShelf(); bootShelf()");
   await waitFor("document.querySelector('[data-shelf-recipe-name]')?.value === '要准备的东西' && document.querySelectorAll('[data-shelf-recipe-kind]:checked').length === 1");
   // Saved, though the list cannot be read again right after: the editor is not left locked.
-  loseAnswer("GET /api/platform/shelf/settings", { status: 500, body: { error: "settings unread", code: "shelf.failed" } });
+  loseAnswer("GET /api/platform/shelf/settings", { status: 500, body: { error: "settings unread", code: "shelf.failed", recovery: "retry" } });
   await press("[data-shelf-recipe-save]");
   await waitFor(saved);
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-prompt]').disabled"), false);
   assert.match(await evaluate<string>("document.querySelector('[data-shelf-settings-error]').textContent"), /settings unread/u);
-  const [first] = shelf.settings().shortcuts;
+  const [first] = shelf.settings().shortcuts, firstRow = `document.querySelector('[data-shelf-action-slot="shortcut:${first!.id}"]')`;
   assert.deepEqual(first?.kinds, ["markdown"]);
+  await press("[data-shelf-settings-error] button");
+  await waitFor(firstRow);
   // Deleted in another window while words are being typed here: saving adds it again instead of doing nothing.
   await saveShelfSettings(shelf, { shortcuts: [] });
   await type("recipe-name", "要准备的东西");
   await type("recipe-prompt", "挑出要准备的东西，一行一件，写清谁负责。");
   await press('[data-shelf-action-slot="summarize"] [data-shelf-action-move=down]');
-  await waitFor(`!document.querySelector('[data-shelf-action-slot="shortcut:${first!.id}"]')`);
+  await waitFor(`!${firstRow}`);
   await press("[data-shelf-recipe-save]");
   await waitFor(saved);
   const [own] = shelf.settings().shortcuts;

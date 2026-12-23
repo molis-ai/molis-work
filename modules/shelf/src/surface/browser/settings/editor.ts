@@ -92,6 +92,7 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
   const follow = (open: RecipeEntry, kinds: boolean) => {
     const draft = readDraft(open), unchanged = same(draft, savedDraft(open));
     part<HTMLButtonElement>("[data-shelf-recipe-save]")!.disabled = unchanged;
+    part("[data-shelf-recipe-discard]")!.hidden = unchanged;
     void marks.write(UNSAVED, unchanged ? null : open.slot).catch(() => {});
     if (kinds && !state.trial) paintTry(open, draft);
   };
@@ -111,6 +112,21 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
     if (open && state.slot === slot && !state.trial) paintTry(open, readDraft(open));
   };
 
+  const forget = async (slot: string, form: FormDraft | null, drafts: DraftStore) => {
+    await form?.clear();
+    await drafts.write(KINDS + slot, null).catch(() => {});
+    if ((await marks.read<string>(UNSAVED).catch(() => null))?.value === slot) await marks.write(UNSAVED, null).catch(() => {});
+  };
+  /** Unsaved words outlive the page, so there has to be a way to drop them: back to what is saved, or gone with a recipe that is not. */
+  const discard = async (open: RecipeEntry) => {
+    const { form, drafts } = state;
+    if (!await host.confirm({ title: uiText.text("shelf.recipes.discard-title", { name: recipeTitle(open) }), tone: "danger", confirmLabel: uiText.text("shelf.recipes.discard") })) return;
+    await forget(open.slot, form, drafts);
+    if (state.slot !== open.slot) return;
+    if (!open.button && !open.action) state.slot = null;
+    await paint();
+  };
+
   /**
    * Changes the person's words for one recipe among the ones kept now, then shows it as saved. Whoever opened another recipe meanwhile
    * stays there: only this one's unsaved words go.
@@ -120,9 +136,7 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
     fields.forEach(field => { field.disabled = true; });
     try { page.settings = await savePatch(page, root, current => ({ shortcuts: change(current.shortcuts) })); }
     catch (error) { fields.forEach((field, index) => { field.disabled = was[index]!; }); throw error; }
-    await form?.clear();
-    await drafts.write(KINDS + from, null).catch(() => {});
-    if ((await marks.read<string>(UNSAVED).catch(() => null))?.value === from) await marks.write(UNSAVED, null).catch(() => {});
+    await forget(from, form, drafts);
     const stayed = state.slot === from;
     if (stayed) state.slot = to;
     // It is saved by now: a list that cannot be read again is said as that, and the editor is drawn all the same.
@@ -196,6 +210,7 @@ export function installRecipeEditor(page: SettingsPage, root: HTMLElement, host:
     const open = entryOf(state.slot);
     if (!open || !box.contains(event.target as Node)) return;
     if (at(event, "[data-shelf-recipe-close]")) void report(show(null));
+    else if (at(event, "[data-shelf-recipe-discard]")) void report(discard(open));
     else if (at(event, "[data-shelf-recipe-restore], [data-shelf-recipe-delete]")) void report(remove(open));
     else if (at(event, "[data-shelf-try-run]")) void tryIt(open);
     else if (at(event, "[data-shelf-try-stop]")) { stop(); said("[data-shelf-try-said]", ""); }

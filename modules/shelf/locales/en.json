@@ -529,6 +529,8 @@
       }
     },
     "shelf.recipes.name-needed": "Give this recipe a name.",
-    "shelf.recipes.kinds-needed": "Choose at least one kind of material."
+    "shelf.recipes.kinds-needed": "Choose at least one kind of material.",
+    "shelf.recipes.discard": "Discard unsaved changes",
+    "shelf.recipes.discard-title": "Discard the unsaved changes to “{name}”?"
   }
 }

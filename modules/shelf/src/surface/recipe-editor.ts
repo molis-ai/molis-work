@@ -87,6 +87,7 @@ export function renderRecipeEditor(entry: RecipeEntry, draft: RecipeDraft): stri
       ${kindsField(entry, draft)}
       <div class="shelf-form-actions">
         <button class="shelf-primary" type="submit" data-shelf-recipe-save>${uiText("common.control.save")}</button>
+        <button class="shelf-paper" type="button" data-shelf-recipe-discard hidden>${uiText("shelf.recipes.discard")}</button>
         ${method && entry.action ? `<button class="shelf-paper" type="button" data-shelf-recipe-restore>${uiText("shelf.recipes.restore")}</button>` : ""}
         ${!method && entry.action ? `<button class="shelf-paper is-danger" type="button" data-shelf-recipe-delete>${uiText("common.control.delete")}</button>` : ""}
         <span class="shelf-recipe-said" role="status" data-shelf-recipe-said></span>

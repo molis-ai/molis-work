@@ -1065,6 +1065,41 @@ test("IM-09 the bottom sends objects without words and in order, keeps a refused
   await page.wait(`${receiver} !== 'discussion' && document.querySelector('[data-assistant-composer]').textContent.includes('handed-over.txt') && ${strip}.textContent.includes('Handed words')`);
 });
 
+test("IM-09 what is given to the assistant while the discussion has the box joins what was written to it, and the page in front gets none of it", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await returnToBottom(page);
+  const receiver = "document.querySelector('[data-assistant-island]').dataset.receiver", box = `document.querySelector('${bottomInput}')`;
+  const toDiscussion = async () => {
+    await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', {detail:{threadId:''}}))");
+    await page.wait(`${receiver} === 'discussion'`);
+  };
+  await page.click("[data-assistant-composer] [data-tag-remove]");
+  await page.wait(`${receiver} !== 'discussion'`);
+  await page.fill(bottomInput, "my own words");
+  await pause(page, 800);
+  await toDiscussion();
+  await page.wait(`${box}.value === ''`);
+  await page.fill(bottomInput, "to the group");
+
+  // A page suggests something to ask. Taking it is asking the assistant, with what was already written there.
+  await page.evaluate("window.dispatchEvent(new CustomEvent('molis:assistant-message', {detail:{message_id:'suggested-1',purpose:'suggest',source:{surface:'home'},text:'from the page'}}))");
+  await page.wait("[...document.querySelectorAll('.mw-ix-step')].some(n => n.checkVisibility())");
+  await page.evaluate("[...document.querySelectorAll('.mw-ix-step')].find(n => n.checkVisibility()).click()");
+  await page.wait(`${receiver} !== 'discussion' && ${box}.value.includes('from the page')`);
+  await pause(page, 800);
+  assert.equal(await page.evaluate(`${box}.value`), "my own words\nfrom the page");
+  await toDiscussion();
+  await page.wait(`${box}.value === 'to the group'`);
+
+  // A page with an input of its own came to the front meanwhile. A file for the assistant does not end up there.
+  await page.evaluate(`globalThis.frontAsked = 0; globalThis.molisBarReceivers = Object.assign(Object.create(globalThis.molisBarReceivers ?? null), {
+    front: () => globalThis.fakePage ??= { key: 'fake-page', placeholder: 'the page', itemTabId: () => null, bind() {}, get options() { globalThis.frontAsked++; return { kind: 'ai', entry: 'fake', labels: {}, submit: async () => ({state:'sent'}) }; } },
+  })`);
+  assert.equal(await page.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', {cancelable:true,detail:{files:[new File(['words'], 'for-assistant.txt', {type:'text/plain'})]}}))"), false);
+  await page.wait("document.querySelector('[data-assistant-composer]').textContent.includes('for-assistant.txt')");
+  assert.ok(await page.evaluate(`${receiver} !== 'discussion' && ${receiver} !== 'page'`));
+});
+
 test("IM-09 opening an object from the discussion and folding the discussion meanwhile keep the line being read and the reply being written", { timeout: 120_000 }, async t => {
   const page = await discussion(t, "Release scope");
   await page.viewport(1440, 900);

@@ -320,8 +320,15 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const recipients = createRecipients({ island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, display, session, readText, composer, materials, input });
   const threadReply = createThreadReply({ api, listing, switchTo, setPanel, showError });
   const messages = createPageMessages({ threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing, switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError });
+  /** Asks the same again in the assistant's box, unless the person has something of their own waiting there. */
+  const askAgain = async (last: Round, moved: boolean) => {
+    const written = moved ? await composer.unsent() : input.value;
+    if (written || composer.hasMaterials()) host.showToast?.(readText("workbench.assistant-send.keep-draft"));
+    else { starters.setWords(last.text); messages.bringRound(last); }
+    input.focus({ preventScroll: true });
+  };
   display.stepRow = nextRow && createStepRow({ hints: terminal.hints, hint: text => { if (Boolean(input.value) || composer.hasMaterials()) input.focus(); else void composer.say(text, {}); }, row: nextRow, settled, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden), reply: (message) => threadReply.replyToThread(message), take: message => messages.take(message, starters.setWords),
-    other: (id) => { const object = session.view!.objects.find((one) => "open:" + one.subject.kind + ":" + one.subject.id === id), last = session.view!.rounds[session.view!.rounds.length - 1]; if (object) conversation.showObject(object); else if (id === "check") stripPanel.jumpTo(".assistant-problem"); else if (id.startsWith("work:")) switchTo(id.slice(5)); else if (id === "retry" && last) { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else if (input.value || composer.hasMaterials()) host.showToast?.(readText("workbench.assistant-send.keep-draft")); else { starters.setWords(last.text); messages.bringRound(last); } input.focus({ preventScroll: true }); } } });
+    other: (id) => { const object = session.view!.objects.find((one) => "open:" + one.subject.kind + ":" + one.subject.id === id), last = session.view!.rounds[session.view!.rounds.length - 1]; if (object) conversation.showObject(object); else if (id === "check") stripPanel.jumpTo(".assistant-problem"); else if (id.startsWith("work:")) switchTo(id.slice(5)); else if (id === "retry" && last) { if (editorState.sending || composer.checkingReceipt()) { host.showToast?.(readText("workbench.assistant-send.pending-request")); input.focus({ preventScroll: true }); } else void askAgain(last, composer.toAssistant()); } } });
   display.presentation = createPresentation({ island, panel, session, display, starters, input, signal: lifetime.signal, layout, reading, directory, glyph: kit.glyph, say: readText, refresh: () => { void listing.loadWorks(); }, render: () => renderer.render(), placeReferences: materials.sideContext.placeReferences });
   island.querySelector<HTMLElement>("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) setPanel(false); });
@@ -368,11 +375,11 @@ export function createAssistant(host: Host) {
   const dispose = () => { unregister?.(); mounted.dispose(); };
   return {
     isOpen: () => Boolean(nodes.panel && !nodes.panel.hidden),
-    fill: (text: string) => { mounted.starters.setWords(text); nodes.input.focus(); },
+    fill: (text: string) => { mounted.composer.toAssistant(); mounted.starters.setWords(text); nodes.input.focus(); },
     /** Words put in the input for the person. What they had written there and not sent stays instead. */
     offer: async (text: string) => {
-      const unsent = await mounted.composer.getDraft()?.read(lifetime.signal).catch(() => "");
-      if (!unsent && !nodes.input.value.trim()) mounted.starters.setWords(text);
+      mounted.composer.toAssistant();
+      if (!(await mounted.composer.unsent()).trim()) mounted.starters.setWords(text);
       nodes.input.focus();
     },
     ask: (text: string) => mounted.composer.say(text, {}),

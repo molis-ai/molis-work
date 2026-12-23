@@ -98,7 +98,8 @@ function bindComposerEvents(
   // The discussion takes no files. One dropped or pasted on its box is said to be left out, and never opened over the page.
   const refuseFiles = (event: Event) => {
     const data = event instanceof DragEvent ? event.dataTransfer : event instanceof ClipboardEvent ? event.clipboardData : null;
-    if (!display.discussionMode || !data?.types.includes("Files")) return;
+    // Words copied from a document often come with a picture of themselves: the words are taken as words.
+    if (!display.discussionMode || !data?.types.includes("Files") || (event.type === "paste" && data.types.includes("text/plain"))) return;
     event.preventDefault();
     if (event.type !== "dragover") opts.host.showToast?.(opts.readText("workbench.discussion.no-files"), true);
   };
@@ -184,7 +185,10 @@ export function createComposer(options: Options) {
   const shown = () => JSON.stringify([folders.current()?.workspace_id, permissions.needsPermission(), display.discussionMode, display.discussionThreadId, carrying(), receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
   const assistantInputName = () => attr(input, "aria-label", display.discussionMode ? readText("workbench.discussion.write-placeholder") : words.input);
   let refreshComposerWords = assistantInputName;
+  /** One box, mounted for one receiver after another: files are taken only where the mount that follows says so. */
+  const takesNoFiles = (reason?: string) => { const box = compose.querySelector(".mw-composer__box"); if (box) window.molisDropZone?.(box, () => {}, () => false, reason); };
   const mountPage = (target: BarReceiver) => {
+    takesNoFiles();
     compose.removeAttribute("data-composer-tools-in-add"); const tab = target.itemTabId();
     editorState.mountedEditor = tab ? "tab:" + tab : null; editorState.draftRestoredMount = null; mountedFor = target.key; editorState.boundPage = target; draftHere = null; painted = "";
     island.dataset.receiver = "page"; heading.drawHead(); input.readOnly = false; input.placeholder = target.placeholder;
@@ -204,6 +208,7 @@ export function createComposer(options: Options) {
     else draftHere = drafts.draftFor(session.curId);
     let upload = attachments.get(draftHere); if (!upload) attachments.set(draftHere, upload = createAttachments({ readText, api }));
     materials.bindDraft(draftHere); painted = shown();
+    if (display.discussionMode) takesNoFiles(readText("workbench.discussion.no-files"));
     composer = window.molisComposer!(compose, { kind: "ai", entry: "assistant", labels: display.discussionMode ? words : assistantWords, draft: { adapter: draftHere as ComposerDraftAdapter },
       notice: display.discussionMode ? undefined : sender.previousReceipt(() => composer?.refresh("lines"), (edit, id) => { if (session.signal.aborted || editorState.boundPage || display.discussionMode || draftHere?.savedEdit !== edit || hasMaterials()) return; void draftHere.sent?.(); void switchTo(id); }, id => composer?.landed?.(id)),
       sendContext: display.discussionMode ? undefined : () => JSON.stringify([sender.sendContext(), folders.current()?.workspace_id]),
@@ -223,9 +228,6 @@ export function createComposer(options: Options) {
         return control("stop");
       },
       submit: sendNow });
-    const box = compose.querySelector(".mw-composer__box");
-    // The assistant's mount takes files on this same box; while the discussion has it, a drag is told why not.
-    if (display.discussionMode && box) window.molisDropZone?.(box, () => {}, () => false, readText("workbench.discussion.no-files"));
     const work = getWork(); composer!.setRunning(!display.discussionMode && Boolean(work && isLive(work.state))); paintItemPill(); if (display.discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.();
     const mounted = composer; void mounted.ready?.().then(() => { if (mounted === composer) { paintItemPill(); if (display.discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.(); } }, () => {});
   };
@@ -243,7 +245,9 @@ export function createComposer(options: Options) {
     const now = shown(); if (now !== painted) { painted = now; composer!.refresh(); } paintItemPill(); if (display.discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.();
   }
   /** What is given to the assistant would be left behind by the discussion, which sends words and its own objects: the box goes back to the assistant first. */
-  const toAssistant = () => { if (display.discussionMode) { leaveDiscussion(); askAssistant(); } };
+  const toAssistant = (): boolean => { if (!display.discussionMode) return false; leaveDiscussion(); askAssistant(); return true; };
+  /** What the person wrote here and has not sent. A box just mounted gets it back a little later; words put in before that take its place, so they are joined to these. */
+  const unsent = async (): Promise<string> => input.value || await draftHere?.read(session.signal).catch(() => "") || input.value;
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
   const say = (text: string, extra: Extra) => { const mount = editorState.mountedEditor; editorState.sending += 1; return sender.post(text, extra).catch(error => { if (mount !== editorState.mountedEditor || session.signal.aborted) return; if (!extra.written_by && !input.value.trim()) starters.setWords(text); showError(error); }).finally(() => { editorState.sending -= 1; syncComposer(); if (!session.signal.aborted && mount === editorState.mountedEditor) composer?.refresh("lines"); }); };
   globalThis.molisBarReceiverChanged = syncComposer; session.signal.addEventListener("abort", () => { if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined; }, { once: true });
@@ -252,7 +256,7 @@ export function createComposer(options: Options) {
     hasPending: (id: string) => { const draft = drafts.draftAdapters.get(id); return !!draft && (materials.hasPicks(draft) || (draft === draftHere ? Boolean(composer?.files().length || composer?.materials().length) : withFiles.has(draft))); },
     hasMaterials, leaveDiscussion, externalMentions: () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []),
     /** False when nothing took them. */
-    addFiles: (chosen: File[]): boolean => { toAssistant(); if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } composer?.attach(chosen); return !!composer; },
+    addFiles: (chosen: File[]): boolean => { if (toAssistant() && island.dataset.receiver === "discussion") return false; if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } composer?.attach(chosen); return !!composer; },
     pickFile: () => compose.querySelector<HTMLElement>("[data-composer-add]")?.click(),
-    getDraft: () => draftHere, toAssistant, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };
+    getDraft: () => draftHere, toAssistant, unsent, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };
 }

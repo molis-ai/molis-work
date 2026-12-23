@@ -1,7 +1,8 @@
 import type { ImConclusionPage, ImMessage } from "@molis-ai/molis-work-contracts/services/im";
-import { accessEnded, el, imApi, projectId, searchFailure, smallButton, titleOf, wordsOf, type DiscussionState, type Room } from "./room.js";
+import { accessEnded, el, imApi, nextButton, projectId, searchFailure, titleOf, wordsOf, type DiscussionState, type Room } from "./room.js";
 import type { Trail } from "./trail.js";
 
+const PAGE = 12;
 /** The conclusions read so far, for one state of the room. */
 interface Listed {
   /** The newest version of each when they were asked for: once that changes they are read again. */
@@ -24,18 +25,21 @@ export function createConclusionList(state: DiscussionState, rooms: Pick<Room, "
   const groups = () => document.querySelectorAll<HTMLElement>("[data-discussion-conclusions]");
   const heads = () => (state.room ? state.room.id + ":" + [...(state.conclusions?.values() ?? [])].map(({ message_id }) => message_id).join() : "");
 
-  const read = async (cursor: string | null) => {
+  const read = async (from: string | null) => {
     const { room } = state,
       now = heads(),
       project = projectId(),
+      // One was saved since: the list is read again from its start, as far as it had been read, so no row in view leaves.
+      cursor = listed?.heads === now ? from : null,
       before = cursor ? listed : null,
+      size = before ? PAGE : Math.max(PAGE, listed?.items.length ?? 0),
       mine = now + (cursor ?? "");
     if (!room || asking === mine) return;
     asking = mine;
     const current = () => asking === mine && now === heads() && project === projectId();
     try {
       const page = await imApi<ImConclusionPage>(
-        "/rooms/" + encodeURIComponent(room.id) + "/conclusions?page_size=12" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
+        "/rooms/" + encodeURIComponent(room.id) + "/conclusions?page_size=" + size + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
       );
       if (current()) listed = { heads: now, items: [...(before?.items ?? []), ...page.items], next: page.next_cursor, failed: false };
     } catch (error) {
@@ -73,10 +77,7 @@ export function createConclusionList(state: DiscussionState, rooms: Pick<Room, "
     return row;
   };
   const more = (label: string, next: string | null) =>
-    smallButton(label, (button) => {
-      button.disabled = true;
-      void read(next);
-    });
+    nextButton(label, () => void read(next));
 
   function paint() {
     const any = Boolean(state.conclusions?.size);

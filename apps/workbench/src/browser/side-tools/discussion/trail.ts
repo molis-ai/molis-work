@@ -7,8 +7,8 @@ import {
   el,
   imApi,
   projectId,
+  nextButton,
   searchFailure,
-  smallButton,
   titleOf,
   wordsOf,
   type DiscussionState,
@@ -195,10 +195,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     return row;
   };
   const nextPage = (label: string, { next }: Search) =>
-    smallButton(label, (button) => {
-      button.disabled = true;
-      void readPage(next);
-    });
+    nextButton(label, () => void readPage(next));
   const paintList = (list: HTMLElement) => {
     const { search } = state;
     if (drawn.get(list) === search) return;

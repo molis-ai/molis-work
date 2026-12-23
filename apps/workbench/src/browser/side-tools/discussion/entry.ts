@@ -231,6 +231,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
           thread_id,
         });
     },
+    recheck: room.scheduleRefresh,
     leaveStep: () => steps.leave(),
   });
   const conclusions = createConclusionList(state, room, () => trail);

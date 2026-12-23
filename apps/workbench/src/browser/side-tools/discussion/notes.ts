@@ -17,6 +17,8 @@ export interface NoteActions {
   yieldPrimary(): void;
   /** A conclusion was saved here: it is the newest version before the room says so. */
   saved(message: ImMessage): void;
+  /** Reads the discussion again, which says whether it can be reached. */
+  recheck(): void;
   /** Another page of the discussion makes room for it. */
   leaveStep(): void;
 }

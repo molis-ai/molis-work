@@ -2765,6 +2765,14 @@ test("IM-12 a conclusion begun in one project is not in another opened over it, 
   await page.wait(`document.querySelector('${noteSave}').disabled && document.querySelector('[data-discussion-dock-status] button')`);
   await page.evaluate("globalThis.molisWorkRequest = imRequest; stream('open')");
   await page.wait(`!document.querySelector('${noteSave}').disabled && !document.querySelector('[data-discussion-dock-status]').textContent.trim()`);
+  // Gone on with while they are down: it is found out then.
+  await page.click(`${rail} ${noteForm} .mw-disc-step-head button`);
+  await page.wait(`!document.querySelector('${noteForm}')`);
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.startsWith('/im/api/rooms/')) throw Error('offline'); return imRequest(path, options); }, imRequest); stream('lost')");
+  await page.click(rail + noticeButton);
+  await page.wait(`document.querySelector('${noteSave}')?.disabled && document.querySelector('[data-discussion-dock-status] button')`);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; stream('open')");
+  await page.wait(`!document.querySelector('${noteSave}').disabled`);
 });
 
 test("IM-02 IM-11 what others say while a conclusion is written is seen or counted, the message it began from stays in view, and older ones that fail to load hold saving up", { timeout: 150_000 }, async t => {
@@ -2861,22 +2869,43 @@ test("IM-11 IM-12 the newest version of each conclusion is found under the topic
   await page.wait(`!molisWorkDiscussion.target().threadId && document.activeElement?.dataset.discussionAct === 'conclusion-${second}' && document.querySelector('${group}').checkVisibility()`);
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "still writing");
   // One saved elsewhere joins the list that is open.
-  await record("/threads/" + topic, "Mobile is out.", tested, `,revises_id:'${second}'`);
+  const third = await record("/threads/" + topic, "Mobile is out.", tested, `,revises_id:'${second}'`);
   await page.wait(`${listed}.length === 2 && ${listed}[0].includes('Mobile is out.')`);
-  assert.ok(question);
   // A long list is read page by page. Whoever asked for more goes on from the first of what came.
   await page.evaluate(`(async () => { for (let at = 0; at < 12; at++) await imRequest(roomPath + '/conclusions', {body:{client_id:crypto.randomUUID(),body:'Settled ' + at,open:false,source_ids:['${asked}']}}); })()`);
   await page.wait(`${listed}.length === 12 && ${listed}[0].includes('Settled 11')`);
-  await page.evaluate(`{ const more = document.querySelector('${group} [data-discussion-conclusion-list] > :last-child'); more.focus(); more.click(); }`);
-  await page.wait(`${listed}.length === 14`);
-  assert.equal(await page.evaluate(`document.activeElement?.dataset.discussionAct === 'conclusion-' + (await imRequest(roomPath + '/conclusions?page_size=13')).items[12].id`), true);
-  // A project that has none says nothing, and nothing of the last one stays.
-  const { project_id } = await f.project("Another", []);
-  await page.command("Page.navigate", { url: f.origin + "/projects/" + project_id + "/" });
-  await page.wait(`document.body?.dataset.projectId === '${project_id}' && globalThis.molisWorkDiscussion`);
+  const last = `document.querySelector('${group} [data-discussion-conclusion-list] > :last-child')`, on = (id: string) => `document.activeElement?.dataset.discussionAct === 'conclusion-${id}'`;
+  await page.evaluate(`${last}.focus()`);
+  await press(page, "Enter");
+  await page.wait(`${listed}.length === 14 && ${on(third)}`);
+  // One saved while they read on keeps as many, and the row they are at.
+  await record("", "We keep the poster.", asked, `,revises_id:'${question}'`);
+  await page.wait(`${listed}.length === 14 && ${listed}[0].includes('We keep the poster.')`);
+  assert.equal(await page.evaluate(on(third)), true);
+  // What was read stays when reading it again fails, and says so.
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/conclusions?')) throw Error('offline'); return imRequest(path, options); }, imRequest)");
+  await record("", "Tickets open on Monday.", asked);
+  await page.wait(`${last}.getAttribute('role') === 'alert' && ${listed}.length === 14`);
+  await page.evaluate(`globalThis.molisWorkRequest = imRequest; ${last}.querySelector('button').click()`);
+  await page.wait(`${listed}[0].includes('Tickets open on Monday.') && !document.querySelector('${group} [role=alert]')`);
+  // At the bottom it is the same list, and leads there and back the same way.
+  await returnToBottom(page);
+  const under = "[data-discussion-side] [data-discussion-conclusions]";
+  await page.wait(`document.querySelector('${under}').checkVisibility() && document.querySelector('${under} [data-discussion-act="conclusion-${third}"]')`);
+  await page.evaluate(`document.querySelector('${under} [data-discussion-act="conclusion-${third}"]').click()`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${highlighted(bottom)} === '${third}'`);
+  await page.click(`${below} [data-discussion-back]`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${on(third)} && document.querySelector('${under}').checkVisibility()`);
+  // Access that ends takes it away, and so does another project that has none.
   await page.evaluate("molisWorkDiscussion.dockRight()");
-  await page.wait("molisWorkDiscussion.memberCount() === 1");
-  await page.click("[data-discussion-dock-topics-toggle]");
-  await page.wait("document.querySelector('[data-discussion-dock-topics]').checkVisibility()");
-  assert.deepEqual(await page.evaluate(`[document.querySelector('${group}').checkVisibility(), ${listed}]`), [false, []]);
+  const gone = `document.querySelector('${group}').hidden && !document.querySelector('${group} [data-discussion-conclusion-list]').childElementCount`;
+  await page.evaluate("globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.startsWith('/im/api/rooms/')) throw Object.assign(Error('refused'), {status:403,text_key:'common.error.forbidden'}); return imRequest(path, options); }, imRequest); molisWorkDiscussion.openInSide()");
+  await page.wait(gone);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; molisWorkDiscussion.openInSide()");
+  await page.wait(`!document.querySelector('${group}').hidden`);
+  if (!await page.evaluate("document.querySelector('[data-discussion-dock-topics]').checkVisibility()")) await page.click("[data-discussion-dock-topics-toggle]");
+  await page.wait(`${listed}.length >= 12`);
+  const { project_id } = await f.project("Another", []);
+  await page.evaluate(`document.body.dataset.projectId = '${project_id}'; molisWorkDiscussion.openInSide()`);
+  await page.wait(`molisWorkDiscussion.memberCount() === 1 && ${gone}`);
 });

@@ -88,6 +88,8 @@ export interface DiscussionState {
   /** The error, while it says that the next one waits for the last to be settled. Reading the room does not settle that. */
   waiting: string;
   retryRefresh: (() => void) | null;
+  /** Live updates have stopped: the discussion may be out of reach. */
+  lost: boolean;
   seq: number;
 }
 
@@ -124,6 +126,7 @@ export function createState(): DiscussionState {
     error: "",
     waiting: "",
     retryRefresh: null,
+    lost: false,
     seq: 0,
   };
 }
@@ -152,6 +155,13 @@ export function smallButton(label: string, run?: (button: HTMLButtonElement) => 
   if (run) node.addEventListener("click", () => run(node));
   return node;
 }
+/** Asks for what comes next, once. It keeps the focus while the answer is on its way, so the first of what comes can take it. */
+export const nextButton = (label: string, run: () => void) =>
+  smallButton(label, (button) => {
+    if (button.ariaDisabled === "true") return;
+    button.ariaDisabled = "true";
+    run();
+  });
 /** A search that failed, with the way to ask again. */
 export function searchFailure(text: string, retry: HTMLButtonElement): HTMLElement {
   const row = el("div", "mw-disc-search-error");
@@ -257,9 +267,9 @@ function resetStateForProject(state: DiscussionState): void {
   state.retryRefresh = null;
 }
 
-function openRoomEventStream(roomId: string, scheduleRefresh: () => void, onLost: () => void): { close(): void } {
+function openRoomEventStream(state: DiscussionState, roomId: string, scheduleRefresh: () => void): { close(): void } {
+  state.lost = false;
   if (typeof globalThis.molisWorkSubscribeShellEvents === "function") {
-    let lost = false;
     return globalThis.molisWorkSubscribeShellEvents({
       frame: (frame) => {
         if (
@@ -270,10 +280,11 @@ function openRoomEventStream(roomId: string, scheduleRefresh: () => void, onLost
       },
       status: (status) => {
         if (status === "lost") {
-          lost = true;
-          onLost();
-        } else if (status === "open" && lost) {
-          lost = false;
+          state.lost = true;
+          // A conclusion cannot be taken back, so whoever writes one is told at once when the discussion cannot be reached.
+          if (state.note) scheduleRefresh();
+        } else if (status === "open" && state.lost) {
+          state.lost = false;
           scheduleRefresh();
         }
       },
@@ -623,10 +634,7 @@ export function createRoom(
       if (eventsRoomId === state.room.id) return;
       closeEvents();
     }
-    // A conclusion cannot be taken back, so whoever writes one is told at once when the discussion cannot be reached.
-    events = openRoomEventStream(state.room.id, scheduleRefresh, () => {
-      if (state.note) scheduleRefresh();
-    });
+    events = openRoomEventStream(state, state.room.id, scheduleRefresh);
     eventsRoomId = state.room.id;
   };
   const retryRead = async () => {
@@ -735,6 +743,7 @@ export function createRoom(
     returnTo,
     ensureReady,
     closeEvents,
+    scheduleRefresh,
     reloadAfterSend,
   };
 }

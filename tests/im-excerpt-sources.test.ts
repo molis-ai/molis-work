@@ -23,7 +23,7 @@ function sourcesOf(views: readonly ActionView[], answers: Readonly<Record<string
 }
 const goal = { kind: "goal", id: "g1" }, note = { kind: "note", id: "n1" };
 const says = (subject: ActionSubject, title: string) => () => subjectContext({ subject, revision: "1", title, content: "" });
-const failing = (code: string) => () => { throw new ActionError(code, "no", { text_key: "common.error.internal" }); };
+const failing = (code: string, kind?: "unavailable") => () => { throw new ActionError(code, "no", { ...(kind ? { kind } : {}), text_key: "common.error.internal" }); };
 
 test("S-im-discussion-objects a source that is slow, or fails without a word about it, is said to be unread and keeps no other back", async () => {
   const reading = Promise.withResolvers<void>();
@@ -38,10 +38,10 @@ test("S-im-discussion-objects a source that is slow, or fails without a word abo
 });
 
 test("S-im-discussion-objects only a kind that nobody reads has nowhere to look; one that may not be read, by whatever way, is gone", async () => {
-  const off = view("note"), f = sourcesOf([view("goal"), view("memo"), view("memo", "memo.other"), view("clip", "clip.read", "metered")], { g1: failing("actions.not_found"), g2: failing("actions.forbidden"), g3: says(note, "somebody else's") }, [view("goal"), view("memo"), view("clip"), off]);
-  assert.deepEqual((await f.read({ kind: "goal", id: "g1" }, { kind: "goal", id: "g2" }, { kind: "goal", id: "g3" }, note, { kind: "memo", id: "m1" }, { kind: "clip", id: "c1" }, { kind: "diff_line", id: "d1" }))!.sources.map(({ state }) => state),
-    ["gone", "gone", "gone", "gone", "gone", "gone", "none"]);
-  assert.deepEqual(f.asked, ["g1", "g2", "g3"], "two readers of a kind, or one that costs, are not asked");
+  const off = view("note"), f = sourcesOf([view("goal"), view("memo"), view("memo", "memo.other"), view("clip", "clip.read", "metered")], { g1: failing("actions.not_found"), g2: failing("actions.forbidden"), g3: says(note, "somebody else's"), g4: failing("coding.put_away", "unavailable") }, [view("goal"), view("memo"), view("clip"), off]);
+  assert.deepEqual((await f.read({ kind: "goal", id: "g1" }, { kind: "goal", id: "g2" }, { kind: "goal", id: "g3" }, { kind: "goal", id: "g4" }, note, { kind: "memo", id: "m1" }, { kind: "clip", id: "c1" }, { kind: "diff_line", id: "d1" }))!.sources.map(({ state }) => state),
+    ["gone", "gone", "gone", "gone", "gone", "gone", "gone", "none"], "an owner that says it hands this one to nobody now has answered");
+  assert.deepEqual(f.asked, ["g1", "g2", "g3", "g4"], "two readers of a kind, or one that costs, are not asked");
 });
 
 test("S-im-discussion-objects a reader switched off after it answered takes its answer back", async () => {

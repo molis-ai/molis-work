@@ -1,4 +1,4 @@
-import { READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ImExcerptOrigin } from "@molis-ai/molis-work-contracts/services/im";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,8 +15,15 @@ export interface SurfaceSources {
 }
 
 const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
-/** What a reader says about the object itself. Any other failure says nothing about it, and asking again may tell. */
-const REFUSED: readonly ReturnType<typeof actionErrorKind>[] = ["forbidden", "not_found", "invalid"];
+/**
+ * Whether a failure says something about the object itself. An owner that has it but hands it to nobody now (a conversation put away) says
+ * so in its own code; the platform's `unavailable` is about the owner. Whatever else fails says nothing about it, and asking again may tell.
+ */
+const refused = (error: unknown) => {
+  const kind = actionErrorKind(error);
+  return kind === "forbidden" || kind === "not_found" || kind === "invalid"
+    || kind === "unavailable" && error instanceof ActionError && !error.code.startsWith("actions.") && error.recovery !== "retry";
+};
 
 /**
  * Where words come from: each object is read once by the one reader its kind has, with the person's own authority, and only its title is
@@ -47,7 +54,7 @@ export function projectSurfaceSources(project: ReturnType<typeof projectSurfaceC
           { ...reader, ...homeReference(reader) }, { subject_id: subject.id, page_size: 1 }, { ...transport, signal: until, assert_authority_current: whole }),
         ({ subject }, answer) => {
           if ("value" in answer) found.set(subjectKey(subject), subjectKey(answer.value.subject) === subjectKey(subject) ? { state: "read", subject, title: answer.value.title.trim() } : { state: "gone" });
-          else if (REFUSED.includes(actionErrorKind(answer.error))) found.set(subjectKey(subject), { state: "gone" });
+          else if (refused(answer.error)) found.set(subjectKey(subject), { state: "gone" });
         });
         whole();
         // Read a moment ago and not to be read any more: that is what the answer says.

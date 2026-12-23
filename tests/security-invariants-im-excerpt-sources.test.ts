@@ -90,6 +90,11 @@ test("IM-05 where quoted words came from is proved when they are sent and told o
   assert.deepEqual(await ask({ sources: [from.goal, from.file] }), [{ state: "unread" }, read(from.file, "secret-plan.md")]);
   const late = await post(messages, { client_id: randomUUID(), body: "等一下", excerpts: [words[0]] });
   assert.partialDeepStrictEqual(await json(late, late.status), { text_key: "workbench.im.error.excerpt-unread", recovery: "retry" });
+  // Nor did one that broke for a reason nobody foresaw, which is not told.
+  Object.defineProperty(f.host, "surfaceSources", { configurable: true, value: async () => { throw new Error("secret-path /home/x"); } });
+  const broken = await post(messages, { client_id: randomUUID(), body: "坏了", excerpts: [words[0]] }), told_broken = await broken.clone().text();
+  assert.partialDeepStrictEqual(await json(broken, broken.status), { recovery: "retry" });
+  assert.deepEqual([broken.status >= 500, named(told_broken, secrets)], [true, []]);
   Object.defineProperty(f.host, "surfaceSources", { configurable: true, value: sources });
   assert.equal(count(), before_slow);
 

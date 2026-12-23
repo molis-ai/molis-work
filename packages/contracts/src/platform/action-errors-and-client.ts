@@ -127,6 +127,8 @@ export const ACTION_ERROR_KINDS = {
   // The caller may not do this, here or at all.
   "actions.forbidden": K_FORBIDDEN, "actions.scope_mismatch": K_FORBIDDEN, "actions.owner_mismatch": K_FORBIDDEN, "actions.plugin_permission": K_FORBIDDEN,
   "actions.home_mismatch": K_FORBIDDEN, "actions.plugin_disabled": K_FORBIDDEN, "actions.unauthenticated": K_FORBIDDEN,
+  // It leaves this computer, and only the person may say so, at the time and for this one (C-08): nothing that runs by itself does it.
+  "actions.person_required": K_FORBIDDEN,
   // The thing asked for is not there (any more).
   "actions.missing": K_NOT_FOUND, "actions.binding_missing": K_NOT_FOUND, "actions.judgment_deleted": K_NOT_FOUND, "actions.scene_missing": K_NOT_FOUND,
   "actions.recommendation_missing": K_NOT_FOUND, "actions.subject_unavailable": K_NOT_FOUND,
@@ -416,6 +418,13 @@ function boundBackgroundAuthority(caller: ActionCallContext, definition: ActionD
     assertCurrent: check,
     ...(signal ? { signal } : {}),
     ...(dispose ? { dispose } : {}),
+    // Each side answers for a target itself; a side that cannot refuses.
+    forTargets: (targets: readonly ActionReference[], options?: { readonly permissions?: readonly string[] }) => {
+      check();
+      if (!parent.forTargets || own && !own.forTargets) throw new ActionError("actions.forbidden", "This background authority does not reach other actions", { text_key: "common.error.forbidden" });
+      const reached = own ? { ...caller, retain_background_authority: (refs: readonly ActionReference[], permissions?: readonly string[]) => own.forTargets!(refs, { permissions }) } : caller;
+      return boundBackgroundAuthority(reached, definition, targets, parent.forTargets(targets, options), options?.permissions);
+    },
   });
 }
 

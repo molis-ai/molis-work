@@ -135,8 +135,11 @@ export interface UiLetterCard {
 }
 export interface UiLetterOptions {
   readonly signal?: AbortSignal;
-  /** What the person has on the letter after each change of theirs, for the page to keep when the card goes away. */
-  onEdit?(draft: UiLetterDraft): void;
+  /**
+   * What the person has on the letter after each change of theirs, for the page to keep when the card goes away. `written` once the subject or the
+   * text is theirs; while they have only corrected whom it goes to, those words are still the page's own and may be older than its last update.
+   */
+  onEdit?(draft: UiLetterDraft, written: boolean): void;
   /** `true` when the person pressed Send and the letter is on its way, `false` when it did not go out or nobody confirmed it. */
   onSending?(sending: boolean): void;
 }
@@ -499,3 +502,13 @@ export interface UiViewDeclaration {
   /** The main surfaces mounted with the stage, in order. Defaults to `["workbench"]`; must include it exactly once. */
   readonly stage_surfaces?: readonly string[];
 }
+
+// ── ui-send-card.ts ──
+
+/** One send of the page's plugin that waits for the person: the plugin's own command that sends (`trusted_send`) and the request it answers for. */
+export interface UiSendCardTarget { readonly action: string; readonly request_id: string }
+/**
+ * `decided`: the person pressed Send and the command ran; what came of it, a send nobody confirmed included, is the plugin's own record to read.
+ * `declined`: the person does not want it sent now, and nothing was.
+ */
+export interface UiSendCardOutcome { readonly status: "decided" | "declined" }

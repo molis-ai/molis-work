@@ -63,8 +63,10 @@ test("GitHub worker selects only a usable account, pins pagination and classifie
   await assert.rejects(search(expired), { code: "service.reauth_required" });
   const first = token("Work");
   const workflow = { ...person, audience: "workflow" as const };
-  await assert.rejects(call("connectors.accounts.list", { service_id: "github", methods: ["token"] }, workflow), { code: "actions.forbidden" });
-  await assert.rejects(call("github.issue.search", { query }, workflow), { code: "actions.forbidden" });
+  // A step reads through the account of the person who started the run (124-3b); what sends still waits for the person (`actions.person_required`, below).
+  assert.deepEqual((await call("connectors.accounts.list", {}, workflow) as { service_id: string; account: string }[]).map(row => [row.service_id, row.account]), [["github", first]]);
+  assert.equal((await call("github.issue.search", { query }, workflow) as { items: { title: string }[] }).items[0]?.title, "Readme");
+  sent.length = 0; keys.length = 0;
   const page = await search() as { next_cursor: string; items: { title: string }[] };
   assert.equal(page.items[0]?.title, "Readme");
   assert.ok(page.next_cursor);
@@ -76,7 +78,7 @@ test("GitHub worker selects only a usable account, pins pagination and classifie
   assert.deepEqual(new Set(choices.map(row => row.label)), new Set(["Work", "Private"]));
   await assert.rejects(search(), (error: any) => {
     assert.equal(error.code, "service.account_choice");
-    assert.deepEqual(error.details.accounts, choices);
+    assert.deepEqual(error.details.accounts.map((row: object) => ({ service_id: "github", ...row })), choices);
     return true;
   });
   await search(choices.find(row => row.label === "Private")!.account);
@@ -121,7 +123,7 @@ test("a calling plugin reads through its binding or the personal space grant and
   withConnectorConnections(home, store => store.bind({ scopeId, pluginId: consumer.id, slotId: "repo", serviceId: "github", connectionId: mine! }));
   await assert.rejects(search(other), { code: "service.account_unavailable" });
   assert.deepEqual(await client.invoke(caller, ref("connectors.accounts.list"), { service_id: "github", methods: ["token"] }),
-    [{ account: mine, label: "Chosen", method: "token" }]);
+    [{ service_id: "github", account: mine, label: "Chosen", method: "token" }]);
   assert.deepEqual((await search() as { items: unknown[] }).items, []);
   withConnectorConnections(home, store => store.unbind(scopeId, consumer.id, "repo"));
   await assert.rejects(search(mine), { code: "service.account_unavailable" });
@@ -292,7 +294,7 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
   assert.equal(await authorize(home, origin, id), id);
   const remaining = addable.filter(scope => !forSend.includes(scope));
   assert.deepEqual(connection()?.missing_scopes, remaining.length ? remaining : undefined);
-  await assert.rejects(call(operation, input, { ...person, audience: "workflow" }), { code: "actions.forbidden" });
+  await assert.rejects(call(operation, input, { ...person, audience: "workflow" }), { code: "actions.person_required" });
   const agent = { ...person, actor_id: "agent:prologue", principal: { kind: "assistant" as const }, audience: "agent" as const };
   await assert.rejects(call(operation, input, agent), { code: "service.forbidden" });
   assert.deepEqual(delivered, []);

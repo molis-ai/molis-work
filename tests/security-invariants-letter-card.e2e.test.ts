@@ -30,13 +30,13 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
   const SEND = `${CARD} [data-framed-control="send"]`, text = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="text"]').value`);
   await browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`);
   assert.equal(await text(), "第 0 版", "an update that names anything but the subject and the text is no update");
-  await page.evaluate(`(() => { clearInterval(changing); let n = 0; window.changing = setInterval(() => card.update({ subject: "s", text: "第 " + ++n + " 版" }), 120); })()`);
+  await page.evaluate(`(() => { clearInterval(changing); let n = 0; window.changing = setInterval(() => card.update({ subject: "s", text: window.version = "第 " + ++n + " 版" }), 120); })()`);
   await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value !== '第 0 版'`);
   await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150));
   await browser.click(SEND);
   await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === '信刚刚变过，再看一眼再点。'`);
   assert.equal(sent.length, 0);
-  await page.evaluate("clearInterval(changing)");
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value === ${JSON.stringify(await page.evaluate<string>("(clearInterval(changing), version)"))}`);
   await browser.evaluate(`(() => { const to = document.querySelector('${CARD} [data-letter="to"]'); to.value = "a@b.example, c@d.example"; to.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150));
   const seen = await text();

@@ -61,7 +61,7 @@ export {
 } from "./service-records.js";
 export { ConnectorConnectionStore, type ConnectorProtocolConfiguration, normalizeConnectorTokenInput } from "./store-connections.js";
 export {
-  closeConnectorResources, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, connectorBindingUseId, connectorChangeMark, CONNECTORS_HOME_TABLES,
+  closeConnectorResources, connectorBindingUseId, connectorChangeMark, CONNECTORS_HOME_TABLES,
   forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, lastConnectorCheck, withConnectorConnections,
   withConnectorObservations, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";

@@ -4,6 +4,8 @@
   "locale": "zh",
   "messages": {
     "shelf.admit.empty-folder": "这个文件夹里没有文件。",
+    "shelf.error.folder-not-file": "「{name}」是文件夹，请改放里面的文件。",
+    "shelf.error.reference-only": "只保存了本机原件的位置，置物架上没有可读取的副本。",
     "shelf.field.text": "文字",
     "shelf.field.title": "标题",
     "shelf.field.filename": "文件名",
@@ -83,6 +85,7 @@
     "shelf.panes.back-to-materials-then-retry": "返回材料重试",
     "shelf.panes.choose-a-material": "选择一份材料",
     "shelf.panes.choose-my-file": "选择我的文件",
+    "shelf.panes.folder-name-only": "这里只记了它的名字，里面的文件没有复制进来。原来的文件夹还在原处。",
     "shelf.panes.count-expand-on-the-left": "{count} 个文件。点左边展开，选一份看内容。",
     "shelf.panes.editing-a-copy-the-original": "正在编辑副本。原文件保持不变。",
     "shelf.panes.material-coverage": "材料覆盖说明 · {items}",

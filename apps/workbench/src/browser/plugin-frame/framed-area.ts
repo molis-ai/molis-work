@@ -26,6 +26,8 @@ export interface FramedArea {
   readonly height: number;
   layout(box: PlaceBox | null): void;
   redraw(html: string, rearm?: boolean): void;
+  /** What there is to read has just appeared: the steady time starts now, and a press begun before it is not one on these words. */
+  unread(): void;
   gate(event: MouseEvent, control: Element): FramedAreaRefusal | null;
   close(): void;
 }
@@ -140,6 +142,7 @@ function createAreaEntryApi(
       } finally { entry.redrawing = false; }
       ctx.schedule();
     },
+    unread() { entry.movedAt = performance.now(); entry.press = null; if (entry.focus) entry.focus.at = entry.movedAt; ctx.schedule(); },
     gate(event, control) {
       if (!event.isTrusted || closed) return { reason: "silent" };
       const press = entry.press; entry.press = null;

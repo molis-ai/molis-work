@@ -53,11 +53,10 @@ export function installNudge(page: TodoPage): void {
       const sent = $<HTMLButtonElement>("[data-nudge-sent]"), note = $("[data-nudge-note]"), error = $("[data-nudge-error]");
       let drafting: AbortController | null = null, stage: Drafting = "ready", raw = "", busy = false, gone = false;
       // Typing is the person's letter: whatever was being drafted stops and never writes over it.
-      const card = host.letter($("[data-nudge-letter]"), { to: letter.address, subject: letter.subject, text: letter.text }, { signal, onEdit: ({ to, subject, text }) => {
+      const card = host.letter($("[data-nudge-letter]"), { to: letter.address, subject: letter.subject, text: letter.text }, { signal, onEdit: ({ to, subject, text }, written) => {
         letter.address = to;
-        // Correcting the address alone is not writing the letter, and neither is an empty one that was never written in.
-        const words = Boolean(subject || text);
-        if ((words || letter.typed) && (subject !== letter.subject || text !== letter.text)) Object.assign(letter, { subject, text, typed: words });
+        // Correcting the address alone is not writing the letter.
+        if (written || letter.typed) Object.assign(letter, { subject, text, typed: written });
         if (letter.typed && drafting) { drafting.abort(); drafting = null; stage = "ready"; paint(); }
       }, onSending: on => { letter.sending = on ? asked().map(item => item.id) : null; paint(); } });
       const asked = () => items.filter(item => !letter.left.has(item.id));

@@ -33,6 +33,8 @@ import { reaskMaterial, AssistantRoundMaterials, assertRoleMaterials } from "./a
 import { checkMaterialEdition, readComposerMaterials, AssistantMaterialAccess } from "./assistant-attachments.js";
 import { assertSameWorkItem, eventServes, lineEventsFor, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
+import { AssistantHandedWorks } from "./assistant-handed.js";
+import type { HostedPorts } from "./assistant-hosted.js";
 import { AssistantScheduledWorks } from "./assistant-scheduled.js";
 import { recoveryView, stateOf, type CapabilityTitles } from "./assistant-present.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
@@ -101,6 +103,8 @@ export class AssistantService {
   readonly followUps: AssistantFollowUps<StoredWork>;
   /** Conversations opened when a time a plugin keeps came (`assistant.scheduled.run`). */
   readonly scheduled: AssistantScheduledWorks;
+  /** Conversations a plugin handed a piece of the person's work to (`assistant.handed.run`). */
+  readonly handed: AssistantHandedWorks;
   /** Reading a work, running its rounds, what the person decides, what a round is given, memory, usage and notices (each its own collaborator). */
   readonly reads: AssistantWorkReads;
   readonly dispatcher: AssistantDispatch;
@@ -127,7 +131,7 @@ export class AssistantService {
     ({ continuations: this.continuations, jobs: this.jobs, offers: this.offers, followUps: this.followUps, delegations: this.delegations,
       materialAccess: this.materialAccess, reads: this.reads, handoff: this.handoff, dispatcher: this.dispatcher, outcomes: this.outcomes,
       workSubtasks: this.workSubtasks, materials: this.materials, memory: this.memory, usage: this.usage, notices: this.notices,
-      sdkSubtasks: this.sdkSubtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled } = wired);
+      sdkSubtasks: this.sdkSubtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled, handed: this.handed } = wired);
   }
 
   list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId), this.ports, this.reads, this.notices); }
@@ -462,11 +466,16 @@ function wireAssistantCollaborators(
         .map(work => jobs.followedJobKeys(work)),
     )).flat()),
   });
-  const scheduled = new AssistantScheduledWorks({ actorId, store, projectTitle: async id => ports.projectTitle?.(id),
+  const hosted: HostedPorts = { actorId, store, projectTitle: async id => ports.projectTitle?.(id),
     state: work => reads.stateSafely(work),
     round: async (work, run_id) => (await ports.host()).adapter(RUNTIME).read({ ...sessionRef(work), run_id }),
-    start: (work, text, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, [], context, undefined, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) });
-  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtaskReports, reports, scheduled };
+    start: (work, text, materials, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, materials, context, undefined, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) };
+  const scheduled = new AssistantScheduledWorks(hosted);
+  const handed = new AssistantHandedWorks({ ...hosted,
+    asRole: (work, role, assertCurrent) => role ? chooseCharacter(store, actorId, ports.characters, work, role.kind === "assistant" ? null : role, assertCurrent)
+      : ports.resolveRole ? defaultCharacter(store, actorId, ports.resolveRole, work, assertCurrent) : Promise.resolve(work),
+    stop: async work => { await service.control(work.work_id, { kind: "stop" }); } });
+  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtaskReports, reports, scheduled, handed };
 }
 
 interface SendDeps {

@@ -765,9 +765,9 @@ test("91-2: only an Assistant dispatch without a character reads the parent's me
     const parent = names(parents[0]!);
     assert.ok(parent.includes("board-wait") && parent.includes("remember"));
     for (const child of children.map(names)) {
-      for (const tool of ["board-open", "board-plan", "board-revise"]) assert.ok(child.includes(tool), tool);
+      for (const tool of ["board-read", "board-open", "board-plan", "board-revise", "board-report"]) assert.ok(child.includes(tool), tool);
       for (const tool of ["board-wait", "remember", "dispatch-subagent", "delegate-work", "await-subagents", "steer-subagent"]) assert.ok(!child.includes(tool), tool);
-      assert.deepEqual(child.filter(tool => !parent.includes(tool) && !["board-read", "board-report"].includes(tool)), []);
+      assert.deepEqual(child.filter(tool => !parent.includes(tool)), []);
     }
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

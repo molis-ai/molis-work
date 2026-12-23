@@ -21,7 +21,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
  * One Home: a parent that delegates the given sub-tasks and ends its round, children held until released, and every
  * model request the parent's later rounds make. `authority` may refuse a start (a revoked scope, a Host gone away).
  */
-export async function handbackFixture(t: TestContext, name: string, children: string[], options: { refuse?: () => string | undefined; assertChildCurrent?: () => void } = {}) {
+export async function handbackFixture(t: TestContext, name: string, children: string[], options: { refuse?: () => string | undefined; assertChildCurrent?: () => void;
+  /** What a released child calls before its draft, one per model request; `said` is its whole context. */
+  childCalls?: Array<(said: string) => Parameters<typeof reply>[0]> } = {}) {
   const home = await mkdtemp(join(tmpdir(), `molis-handback-${name}-`));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
@@ -38,7 +40,8 @@ export async function handbackFixture(t: TestContext, name: string, children: st
       const title = children.find(item => said.includes(`起草「${item}」`))!;
       running.get(title)!.resolve();
       await Promise.race([releases.get(title)!.promise, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
-      return reply(undefined, `「${title}」的草稿：三句话。`);
+      const call = options.childCalls?.shift();
+      return call ? reply(call(said)) : reply(undefined, `「${title}」的草稿：三句话。`);
     }
     if (parentStep < parentScript.length) return parentScript[parentStep++]!();
     later.push(raw);

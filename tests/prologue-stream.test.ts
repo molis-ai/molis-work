@@ -332,11 +332,9 @@ test("a guardrail stop is terminal but is not a failure", () => {
   assert.equal(railBroke.stop_category, "guardrail-error");
 });
 
-test("the Run's own step list is kept as the runtime last replaced it; malformed entries are left out", () => {
+test("the runtime's own list is no part of a round, and no frame it did not understand", () => {
   const state = emptyPrologueStreamState();
-  apply(state, { type: "todo-changed", items: [{ id: "a", text: "读取", state: "pending" }, { id: "b", text: "排序", state: "in-progress" }] } as never);
-  apply(state, { type: "todo-changed", items: [{ id: "a", text: "读取", state: "done" }, { id: "b", text: "排序", state: "in-progress" }, { id: "c", state: "pending" }, { id: "d", text: "x", state: "odd" }] } as never);
-  assert.deepEqual(state.todo, [{ id: "a", text: "读取", state: "done" }, { id: "b", text: "排序", state: "in-progress" }]);
+  assert.equal(applyRunEvent(state, { type: "todo-changed", items: [{ id: "a", text: "读取", state: "pending" }] } as never, null), false);
   assert.equal(state.unknown_frames, 0);
 });
 
@@ -754,7 +752,6 @@ test("fact collections shared with a frozen published view are replaced on write
     offer: { offer_id, title: offer_id, action: { capability_id: "notes.create", provider_id: "p", version: 1 }, input: {}, digest: `d-${offer_id}` },
   });
   apply(state,
-    { type: "todo-changed", items: [{ id: "1", text: "First", state: "pending" }] },
     { type: "turn-changes", turn: 1, changes: [{ path: "a.ts", byteLength: 5, digest: "d1", checkpointId: "cp1" }] },
     { type: "tool-call", call: { id: "o1", name: "molis-suggest-scope" } },
     { type: "tool-result", callId: "o1", name: "molis-suggest-scope", outcome: "returned", text: offer("offer-1") },
@@ -762,14 +759,12 @@ test("fact collections shared with a frozen published view are replaced on write
     { type: "tool-result", callId: "s1", name: "read-capability", outcome: "returned",
       text: JSON.stringify({ results: [{ ref: ref("first"), ok: true, name: "First", body: "…" }] }) },
     { type: "retry-waiting", model: "m", attempt: 1, waitMs: 1000, retryAtMs: Date.parse("2026-10-23T10:00:30Z"), reason: "rate-limited", why: "429" });
-  const frozenTodo = Object.freeze(state.todo!);
   const frozenChanges = Object.freeze(state.turn_changes);
   const frozenOffers = Object.freeze(state.offers);
   const frozenReads = Object.freeze(state.skill_reads);
   const frozenRetry = Object.freeze(state.retry_wait!);
 
   apply(state,
-    { type: "todo-changed", items: [{ id: "1", text: "First", state: "done" }] },
     { type: "turn-changes", turn: 2, changes: [{ path: "b.ts", byteLength: 8, digest: "d2", checkpointId: "cp2" }] },
     { type: "tool-call", call: { id: "o2", name: "molis-suggest-scope" } },
     { type: "tool-result", callId: "o2", name: "molis-suggest-scope", outcome: "returned", text: offer("offer-2") },
@@ -778,12 +773,10 @@ test("fact collections shared with a frozen published view are replaced on write
       text: JSON.stringify({ results: [{ ref: ref("second"), ok: true, name: "Second", body: "…" }] }) },
     { type: "retry-waiting", model: "m", attempt: 2, waitMs: 2000, retryAtMs: Date.parse("2026-10-23T10:01:30Z"), reason: "unavailable", why: "503" });
 
-  assert.notEqual(state.todo, frozenTodo);
   assert.notEqual(state.turn_changes, frozenChanges);
   assert.notEqual(state.offers, frozenOffers);
   assert.notEqual(state.skill_reads, frozenReads);
   assert.notEqual(state.retry_wait, frozenRetry);
-  assert.equal(frozenTodo[0]?.state, "pending");
   assert.equal(frozenChanges.length, 1);
   assert.equal(frozenOffers.length, 1);
   assert.equal(frozenReads.length, 1);

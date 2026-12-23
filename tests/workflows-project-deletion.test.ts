@@ -9,11 +9,9 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { WORKFLOWS_PLUGIN_ID, manualLink, newStation, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
+import { parseSteps, WORKFLOWS_PLUGIN_ID, type RunView } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
 /**
  * Workflows: the "project deleted" step clears the workflows and their runs of the
@@ -27,32 +25,28 @@ const held = (home: string, projectId: string) => {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     const count = (table: string) => Number((db.prepare(`SELECT COUNT(*) n FROM ${table}`).get() as { n: number }).n);
-    return { workflows: count("workflows"), runs: count("instances") };
+    return { workflows: count("workflow_definitions"), runs: count("workflow_runs") };
   } finally { db.close(); }
 };
+/** One step that waits for the person: with no text to show it is held, and the run stays. */
+const STEPS = [{ step_id: "step-write", type: "ai", how: "write", instructions: "写一段", uses: [] }];
 const deletion = (id: string) => ({ project_id: id, actor_id: "test-user", delete_confirmed: true, idempotency_key: `delete-${id}` });
 
 test("W5-01-WORKFLOWS-09 a project deleted while its Workflows plugin runs loses its workflows and runs and no other project's; the same deletion again is replayed complete", async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
-  const projects = { gone: await served.createProject("要删除的项目", ["feed", "workflows"].map(builtinPluginUuid)), kept: await served.createProject("留下的项目", ["feed", "workflows"].map(builtinPluginUuid)) };
+  const projects = { gone: await served.createProject("要删除的项目", [builtinPluginUuid("workflows")]), kept: await served.createProject("留下的项目", [builtinPluginUuid("workflows")]) };
   /** A workflow with a run, made through the plugin's own routes, so the plugin is running with the project's data open. */
   const populate = async (project: typeof projects.gone) => {
-    const seed = new LocalProjectDatabase(project.database_path);
-    try {
-      const source = (await createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
-      createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "item", title: "一条消息", summary: "摘要", body: "正文", url: "https://example.com/item", occurredAt: new Date().toISOString(), attention: false });
-    } finally { seed.close(); }
     const call = async (method: "GET" | "POST", pathname: string, body: Record<string, unknown> = {}) => {
       const response = await fetch(`${served.origin}/projects/${project.project_id}/api/plugins/${WORKFLOWS_PLUGIN_ID}${pathname}`, { method, headers: { origin: served.origin,
         "content-type": "application/json", "x-molis-work-control-token": served.controlToken, "x-molis-work-idempotency-key": randomUUID() }, ...(method === "POST" ? { body: JSON.stringify(body) } : {}) });
       return { status: response.status, body: await response.json() as Record<string, unknown> };
     };
-    const created = await call("POST", "/workflows", { title: "要清掉的流程", chain: { stations: [{ plugin: "feed" }, { plugin: "inbox" }], links: [manualLink()] } });
+    const created = await call("POST", "/workflows", { title: "要清掉的流程", steps: STEPS });
     assert.equal(created.status, 200, JSON.stringify(created.body));
-    const items = (await call("GET", "/workflows/stations/feed/items")).body.items as Array<{ item_id: string }>;
-    const started = await call("POST", `/workflows/${(created.body.workflow as { workflow_id: string }).workflow_id}/instances`, { item_id: items[0]!.item_id });
+    const started = await call("POST", `/workflows/${(created.body.workflow as { workflow_id: string }).workflow_id}/runs`);
     assert.equal(started.status, 200, JSON.stringify(started.body));
-    assert.equal((started.body.instance as WorkflowInstance).status, "active");
+    assert.ok((started.body as unknown as RunView).run.run_id);
   };
   await populate(projects.gone); await populate(projects.kept);
   assert.deepEqual(held(served.home, projects.gone.project_id), { workflows: 1, runs: 1 });
@@ -92,12 +86,11 @@ test("W5-01-WORKFLOWS-09 with no Plugin Runtime in the process the same step cle
   const kept = (await catalog.createProject({ display_name: "留下的项目", actor_id: "test-user" })).project_id;
   // Written the way the plugin's own actions write: a workflow and a run per project, a hidden (deleted) workflow's run too.
   for (const projectId of [gone, kept]) {
-    const store = openWorkflowsStore(home, projectId);
+    const store = openWorkflowsStore(home, projectId), steps = parseSteps(STEPS);
     try {
-      const workflow = store.create({ title: "流程", chain: { stations: [newStation("feed"), newStation("inbox")], links: [manualLink()] } });
-      store.startInstance(workflow, { plugin: "feed", item_id: `item-${projectId}`, title: "一条消息" });
-      const hidden = store.create({ title: "删掉的流程", chain: { stations: [newStation("feed"), newStation("inbox")], links: [manualLink()] } });
-      store.startInstance(hidden, { plugin: "feed", item_id: `hidden-${projectId}`, title: "另一条消息" });
+      store.beginRun(store.create({ title: "流程", steps }));
+      const hidden = store.create({ title: "删掉的流程", steps });
+      store.beginRun(hidden);
       store.delete(hidden.workflow_id);
     } finally { store.close(); }
   }

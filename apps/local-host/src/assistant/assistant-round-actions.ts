@@ -2,19 +2,18 @@ import type { HostActionClients, HostActionDirectory, HostHomeParts } from "../p
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { workReference, workPartition } from "./assistant-service-shared.js";
 import { ARRANGEMENT_SESSION } from "@molis-ai/molis-work-contracts/services/arrangement";
-import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
+import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
-import { isIrreversible, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { type WebLocale, dateTimeLocale } from "../web-locale.js";
-import { CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID } from "@molis-ai/molis-work-service-connectors";
 import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
@@ -259,7 +258,7 @@ function createRoundActionCatalog(
     const caller = base(sessionId, signal);
     const allowed = accepted(await inspectCatalog(caller), caller);
     offered = allowed;
-    return { ...assistantActionScope(caller, allowed),
+    return { ...assistantActionScope(caller, allowed), retain_background_authority: goingOn(signal, sessionId),
       // Re-read at dispatch: an action switched off, removed or denied in UPS after the round began is refused.
       validate_authority: validateAuthority(caller, validate) };
   };
@@ -288,6 +287,26 @@ function createRoundActionCatalog(
       return { caller: await context(validate, signal, sessionId), metadata: found };
     }
     return { caller: { ...assistantActionScope(caller, allowed), validate_authority: validateAuthority(caller, validate) }, metadata: found };
+  };
+  /**
+   * What a command the round calls may go on with in the background: the Assistant's own reach, asked anew for each action every time, so one the
+   * person switches off or refuses stops it. It outlives a round that ran its course, and ends with one that was stopped.
+   */
+  const goingOn = (signal: AbortSignal | undefined, sessionId?: string): NonNullable<ActionCallContext["retain_background_authority"]> => (references, permissions = []) => {
+    const caller = base(sessionId), ended = new AbortController();
+    const reach = () => {
+      ended.signal.throwIfAborted();
+      const rows = references.map(action => localHost.inspectOneActionMetadata ? localHost.inspectOneActionMetadata(caller, action, reference)
+        : localHost.inspectActionMetadata(caller, reference).find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id));
+      const found = accepted(rows.filter(row => row !== undefined), caller), held = new Set(found.flatMap(row => row.action.permissions));
+      if (found.length !== references.length || !permissions.every(permission => held.has(permission))) {
+        throw assistantErrors.action_revoked("Assistant action disabled or unavailable", { key: "workbench.assistant.error.action-unavailable" });
+      }
+    };
+    const unfollow = signal && onRoundStopped(signal, reason => ended.abort(reason));
+    reach();
+    return Object.assign(async () => { reach(); }, { assertCurrent: reach, signal: ended.signal, dispose: () => unfollow?.(),
+      forTargets: (targets: readonly ActionReference[], options?: { readonly permissions?: readonly string[] }): RetainedActionAuthority => { reach(); return goingOn(signal, sessionId)(targets, options?.permissions); } });
   };
   const service = () => localHost.actionClient(reference);
   // What this round was last shown, with availability: a change runs directly only if its undo is available now.

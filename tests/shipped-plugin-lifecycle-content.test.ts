@@ -1,6 +1,6 @@
 // W6-02 rest (specs/archive/repository-anti-corruption/slices/w6-02-lifecycle-rest.md; RAC-1090–RAC-1094): the lifecycle walk of
 // tests/fixtures/shipped-lifecycle.ts, for the shipped plugins that keep the person's titled content in a project on that
-// project's supervisor: 数据表, 演示稿, 问卷, 工作流程 and 定时任务. Each person-written thing is made through the plugin's own route and read
+// project's supervisor: 数据表, 演示稿, 问卷, 工作流 and 定时任务. Each person-written thing is made through the plugin's own route and read
 // back from its list; the walk then removes the plugin from the project and adds it back, takes a required permission away and
 // gives it back, upgrades the installation and uninstalls it, with a restart after.
 import test from "node:test";
@@ -29,5 +29,5 @@ const walked = "added, removed and added back in a project, revoked, upgraded an
 test(`RAC-1090 W6-02 数据表 (Dataset) on a project's supervisor: ${walked}`, { timeout: 180_000 }, () => walk(CONTENT.dataset!));
 test(`RAC-1091 W6-02 演示稿 (PPT) on a project's supervisor: ${walked}`, { timeout: 180_000 }, () => walk(CONTENT.ppt!));
 test(`RAC-1092 W6-02 问卷 (Form) on a project's supervisor: ${walked}`, { timeout: 180_000 }, () => walk(CONTENT.form!));
-test(`RAC-1093 W6-02 工作流程 (Workflows) on a project's supervisor: ${walked}`, { timeout: 180_000 }, () => walk(CONTENT.workflows!));
+test(`RAC-1093 W6-02 工作流 (Workflows) on a project's supervisor: ${walked}`, { timeout: 180_000 }, () => walk(CONTENT.workflows!));
 test(`RAC-1094 W6-02 定时任务 (Schedule) on a project's supervisor: ${walked}`, { timeout: 180_000 }, () => walk(CONTENT.schedule!));

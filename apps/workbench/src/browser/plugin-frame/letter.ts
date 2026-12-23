@@ -130,7 +130,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
         if (name !== "to") own.written = Boolean(own.draft.subject || own.draft.text);
         else own.recipients = letterRecipients(own.draft.to);
         if (own.stage !== "failed" && own.stage !== "unsure" && (own.note || before !== own.recipients.length)) say(own, own.stage);
-        send("edit", own.id, { draft: own.draft });
+        send("edit", own.id, { draft: own.draft, written: own.written });
       });
       surface.innerHTML = letterCardHtml(t, own);
       fill(own);
@@ -158,12 +158,12 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
 
 /** The page's half: a place, words to begin with, and what became of the letter. */
 export function childLetter(port: MessagePort, scope: FrameScope): (place: Element, draft: UiLetterDraft, options?: UiLetterOptions) => UiLetterCard {
-  const editing = new Map<number, (draft: UiLetterDraft) => void>(), leaving = new Map<number, { resolve(outcome: UiLetterOutcome): void; reject(error: Error): void } | null>();
+  const editing = new Map<number, (draft: UiLetterDraft, written: boolean) => void>(), leaving = new Map<number, { resolve(outcome: UiLetterOutcome): void; reject(error: Error): void } | null>();
   const watching = new Map<number, (sending: boolean) => void>();
   let opened = 0;
   const plain = ({ letter }: UiLetterOutcome): UiLetterOutcome => ({ status: "sent", letter: { to: String(letter.to), subject: String(letter.subject), text: String(letter.text) } });
   port.addEventListener("message", ({ data }: MessageEvent<LetterDown>) => {
-    if (data.type === "letter-edit") editing.get(data.id)?.(data.draft);
+    if (data.type === "letter-edit") editing.get(data.id)?.(data.draft, data.written);
     else if (data.type === "letter-sending") { if (data.on) leaving.set(data.id, null); else leaving.delete(data.id); watching.get(data.id)?.(data.on); }
     else if (data.type === "letter-done") {
       const waiter = leaving.get(data.id);

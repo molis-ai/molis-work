@@ -15,7 +15,7 @@ function bench() {
   const world = { state: "running" as AssistantWorkState, rounds: new Map<string, { phase: string; turns: unknown[] }>() };
   const works = new AssistantScheduledWorks({ actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state,
     round: async (_work, runId) => { const round = world.rounds.get(runId); if (!round) throw new Error("unreadable"); return round as never; },
-    start: async (work, text, _context, intent, caller) => {
+    start: async (work, text, _materials, _context, intent, caller) => {
       await caller.beforeStart();
       intent.handed?.();
       started.push(text);

@@ -486,7 +486,7 @@ test("admission actions wait for the Inbox next-step judgment beside the project
     gate.resolve(); const handed = await handoff;
 
     // W4-6-05: who handed it in comes from the call's audience (this caller is a person), never from the input. The entry says so, and
-    // the nested Feed call kept the audience: the material is filed under the hand-in source, not under 「工作流程」.
+    // the nested Feed call kept the audience: the material is filed under the hand-in source, not under 「工作流」.
     await host.withProject(reference, runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
       const entry = feed.getInboxEntry(reference.project_id, attentionEntryOfKey((handed as { subject: { id: string } }).subject.id)!.entry_id);

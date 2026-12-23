@@ -246,13 +246,17 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async caller => shelfClipboardSearchEntries(await snapshot(), caller)),
     bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),
-    bindActionHandler(shelfFileContentAction, async ({ subject }, caller) => {
+    bindActionHandler(shelfFileContentAction, async ({ subject, name_only }, caller) => {
       const current = await snapshot();
       const item = [...current.materials, ...current.results].find(entry => entry.item_id === subject.id);
       if (!item) throw shelfErrors.not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
       assertSensitiveReadable(item, caller);
-      if (item.kind === "folder") throw shelfErrors.invalid_file("A folder is not one file", { key: "workbench.shelf.error.folder-not-file", args: { name: item.name } });
-      if (item.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "workbench.shelf.error.reference-only" });
+      if (name_only) {
+        return { ...fileContentOf({ subject, revision: searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]), title: item.name, media_type: shelfMedia(item), text: "" }),
+          sensitive: item.sensitive === true };
+      }
+      if (item.kind === "folder") throw shelfErrors.invalid_file("A folder is not one file", { key: "shelf.error.folder-not-file", args: { name: item.name } });
+      if (item.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "shelf.error.reference-only" });
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
       const { bytes } = readFile(item.item_id), page = item.kind === "url" || item.kind === "website";
       const file = { subject, revision, title: item.name, media_type: page && !media.startsWith("text/") ? "text/plain" : media };

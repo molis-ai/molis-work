@@ -137,7 +137,7 @@ export function hashBytes(bytes: Uint8Array): string {
 function assertSyncIdle(catalog: CatalogFile, key: string, root: string): void {
   const identity = shelfSyncKey(key);
   if ((identity.kind !== "job" && itemInUse(identity.id, root)) || catalog.jobs.some(job => job.status === "running" && !isStaleJob(job, root) && (identity.kind === "job" ? job.job_id === identity.id : job.item_ids.includes(identity.id) || job.item_id === identity.id || job.result_item_id === identity.id))) {
-    throw shelfErrors.conflict("Running job blocks Shelf sync", { key: "workbench.shelf.error.sync-busy" }, { sync_waiting: true });
+    throw shelfErrors.conflict("Running job blocks Shelf sync", { key: "shelf.error.sync-busy" }, { sync_waiting: true });
   }
 }
 

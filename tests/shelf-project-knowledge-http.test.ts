@@ -10,6 +10,7 @@ import { IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/a
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 import { withBody } from "./fixtures/artifacts.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 // specs/project-knowledge §9: what Shelf saves into a project is an imported document there, saved through the 成果库's own import
 // as the confirming person; the project's agents find and read it like any other piece (Coding's side: tests/coding-materials-http.test.ts).
@@ -95,4 +96,37 @@ test("Shelf saves the confirmed full text into project knowledge, a new version 
   const sample = await openTestShelfStore(home).seedSample();
   assert.equal((await request(`${at(project)}/items/${sample.item_id}/project-material`)).status, 400);
   assert.deepEqual([...new Set(documents().listArtifacts(project.project_id, { artifact_type_id: IMPORTED_DOCUMENT_TYPE }).map(row => row.artifact_id))], [first.artifact_id]);
+});
+
+// Decision 97: the reason is the Shelf's own words, so it has to leave through the plugin refusal door as the Shelf said it.
+test("Shelf says in the reader's language why a material cannot be saved to the project", async t => {
+  const home = await openTestHome(t);
+  const { project_id } = await home.createProject("置物架说明");
+  const shelf = `/projects/${encodeURIComponent(project_id)}/api/platform/shelf`;
+  const post = (path: string, body: unknown) => fetch(home.origin + shelf + path, { method: "POST", body: JSON.stringify(body), headers: {
+    origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
+  const admit = async (body: Record<string, unknown>) => {
+    const response = await post("/items", body), admitted = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(admitted));
+    return admitted.item.item_id as string;
+  };
+  const bytes_base64 = Buffer.from("stand-in bytes").toString("base64");
+  const extractFirst = { zh: "请先在置物架提取文字，再保存到项目资料。", en: "Extract the text in Shelf before saving it to the project.",
+    ja: "Shelf でテキストを抽出してから、プロジェクトの資料に保存してください。" };
+  const cases = [
+    { item: await admit({ filename: "报告.pdf", mime: "application/pdf", bytes_base64 }), status: 400, code: "shelf.not_text", text_key: "shelf.error.extract-first", words: extractFirst },
+    { item: await admit({ filename: "密钥.txt", bytes_base64, sensitive: true }), status: 403, code: "shelf.forbidden", text_key: "shelf.error.sensitive-save",
+      words: { zh: "敏感材料不能保存到项目资料。", en: "Sensitive materials can’t be saved to a project.", ja: "機密性の高い資料はプロジェクトに保存できません。" } },
+    { item: await admit({ filename: "录像.mov", reference_only: true, size_bytes: 64 * 1024 * 1024 }), status: 400, code: "shelf.missing_output", text_key: "shelf.error.reference-only",
+      words: { zh: "只保存了本机原件的位置，置物架上没有可读取的副本。", en: "Only the location of the original on this device was saved. There’s no copy in Shelf to read.",
+        ja: "この端末にある元のファイルの場所だけが保存されています。Shelf には読み込めるコピーがありません。" } },
+  ];
+  for (const { item, status, code, text_key, words } of cases) for (const [locale, error] of Object.entries(words)) {
+    const response = await fetch(`${home.origin}${shelf}/items/${item}/project-material`, { headers: { cookie: `molis_work_locale=${locale}` } });
+    const body = await response.json();
+    assert.deepEqual([response.status, body.code, body.text_key, body.error], [status, code, text_key, error], `${text_key} in ${locale}`);
+  }
+  // The route's own refusal, before any action runs, keeps its words the same way.
+  const empty = await post("/folders", { name: "空文件夹", entries: [] }), refused = await empty.json();
+  assert.deepEqual([empty.status, refused.code, refused.text_key], [400, "shelf.invalid", "shelf.error.folder-required"]);
 });

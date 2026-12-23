@@ -272,7 +272,7 @@ export function createSender(
       subjects = state.subjects.slice();
     if (!text.trim() && !subjects.length) return failed(globalThis.t.text("workbench.discussion.write-placeholder"));
     if (!(await opening) || !state.room) {
-      if (askName(state, view.setError)) return { ...failed(globalThis.t.text("workbench.discussion.name-first")), feedback: "page" };
+      if (await askName(state, view.setError)) return { ...failed(globalThis.t.text("workbench.discussion.name-first")), feedback: "page" };
       return failed(
         typeof state.error === "object"
           ? errorText(state.error.cause)

@@ -14436,6 +14436,7 @@
     "workbench.discussion.start-topic": "Start topic",
     "workbench.discussion.topic-title-placeholder": "Topic title",
     "workbench.discussion.topic-untitled": "Untitled topic",
+    "workbench.discussion.topic": "Topic",
     "workbench.discussion.topics-heading": "Topics",
     "workbench.discussion.unread-count": {
       "plural_arg": "count",

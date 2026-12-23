@@ -13472,6 +13472,7 @@
     "workbench.discussion.start-topic": "开话题",
     "workbench.discussion.topic-title-placeholder": "话题名称",
     "workbench.discussion.topic-untitled": "未命名话题",
+    "workbench.discussion.topic": "话题",
     "workbench.discussion.topics-heading": "话题",
     "workbench.discussion.unread-count": "{count} 条未读",
     "workbench.discussion.move-object-earlier": "把「{name}」往前移，现在第 {at} 个，共 {count} 个",

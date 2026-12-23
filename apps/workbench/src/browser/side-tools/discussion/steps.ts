@@ -116,6 +116,11 @@ function preview(message: ImMessage): HTMLElement {
 
 export function createSteps(state: DiscussionState, drafts: Drafts, actions: StepActions) {
   let open: Open | null = null;
+  // Room lost while someone writes (the phone turned, its keyboard up) does not take the field they are in out of view.
+  const room = new ResizeObserver(() => {
+    const active = document.activeElement;
+    if (active?.closest("[data-discussion-step]")) active.scrollIntoView({ block: "nearest" });
+  });
   const placeNow = () => PLACES[state.dockedRight ? 0 : 1];
   /** Whether the person is still in the step, not writing somewhere else while it is on its way. */
   const attended = () => {
@@ -267,6 +272,8 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
       return;
     }
     mine.paint();
+    // In a low window the whole step scrolls: why it was not taken comes into view, and the way to try again.
+    document.querySelector(placeNow() + " .mw-disc-step-acts")?.scrollIntoView({ block: "nearest" });
   };
 
   const draw = (mine: Open, host: HTMLElement) => {
@@ -304,7 +311,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
           };
     if (step.kind === "share") fields.append(preview(step.reply));
     status.setAttribute("role", "status");
-    // How it goes is said where it was pressed, which stays in view while the fields scroll.
+    // How it goes is said where it was pressed.
     acts.append(status, cancel, send);
     form.append(acts);
     form.addEventListener("submit", (event) => {
@@ -324,6 +331,7 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
     };
     mine.paint();
     host.replaceChildren(form);
+    room.observe(host);
     body.field.focus();
   };
 

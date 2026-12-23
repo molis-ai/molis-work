@@ -1722,6 +1722,22 @@ test("IM-03 only messages the person could see count as read, from the first unr
   await readsTo(kim, later.at(-1)!, "back at the end, the last one is read");
   assert.equal(kim.position(thread), 0, "another topic keeps its own position");
   assert.ok(await page.evaluate(`molisWorkDiscussion.unread()['${thread}']`));
+
+  // How many are unread here is not said of a topic whose messages are still being read.
+  await reload(page);
+  await page.wait(`document.querySelector('${side}').dataset.follow === 'following'`);
+  const latest = "document.querySelector('[data-discussion-dock-latest]')";
+  await wheel(page, side, -900);
+  kim.say(["one more"]);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`${latest}.checkVisibility() && ${latest}.textContent === t.text('workbench.discussion.unread-count', {count:1})`);
+  await page.evaluate(`globalThis.gate = Promise.withResolvers(); globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.includes('/threads/${thread}')) await gate.promise; return imRequest(path, options); }, imRequest)`);
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click(`[data-discussion-dock-topics] [data-discussion-topic="${thread}"]`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${thread}' && !document.querySelector('${side} > [data-message]')`);
+  assert.equal(await page.evaluate(`${latest}.checkVisibility()`), false);
+  await page.evaluate("gate.resolve()");
+  await page.wait(`document.querySelector('${side}').textContent.includes('in the topic')`);
 });
 
 test("IM-02 the bottom and the right side are one conversation: same place, one place to write, and the assistant keeps its own draft", { timeout: 120_000 }, async t => {
@@ -3240,9 +3256,9 @@ test("IM-13 by touch on a phone a chosen topic shows its messages, what goes alo
   await tap(page, "[data-discussion-side] [data-discussion-new-topic]");
   await page.wait(`document.querySelector('${below} ${stepTitle}')?.checkVisibility()`);
   await pointOf(page, `${below} [data-discussion-step] button[type=submit]`);
-  // Turned sideways, or with a keyboard up: what is being written stands clear of the buttons.
+  // Turned sideways, or with a keyboard up: the field being written in stays in view, clear of the buttons.
   await page.command("Emulation.setDeviceMetricsOverride", { width: 852, height: 393, mobile: true, deviceScaleFactor: 2 });
-  await tap(page, `${below} ${stepTitle}`);
+  await pointOf(page, `${below} ${stepTitle}`);
   await page.command("Input.insertText", { text: "Sideways" });
   await pointOf(page, `${below} ${stepTitle}`);
   await page.evaluate(`document.querySelector('${below} ${stepFirst}').focus()`);
@@ -3257,6 +3273,18 @@ test("IM-13 by touch on a phone a chosen topic shows its messages, what goes alo
   await tap(page, `${below} [data-discussion-step] button[type=submit]`);
   await page.wait(`document.querySelector('${below} .mw-disc-step-status.is-error')?.textContent`);
   await pointOf(page, `${below} .mw-disc-step-status`);
+  // Also with little room, sent from the title.
+  await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 440, mobile: true, deviceScaleFactor: 2 });
+  await page.fill(`${below} ${stepTitle}`, "Retest once more");
+  await page.wait(`!document.querySelector('${below} .mw-disc-step-status').textContent`);
+  await press(page, "Enter");
+  await page.wait(`document.querySelector('${below} .mw-disc-step-status.is-error')?.textContent`);
+  await pointOf(page, `${below} .mw-disc-step-status`);
+  // The box and what goes along made room for it, and are back once it is left.
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').checkVisibility()`), false);
+  await tap(page, `${below} .mw-disc-step-acts button:not([type=submit])`);
+  await pointOf(page, bottomInput);
+  assert.equal(await page.evaluate("[...document.querySelectorAll('[data-discussion-subjects] > *')].filter(one => one.checkVisibility()).length"), 6);
 });
 
 test("IM-13 by touch on a phone's right side the lists make way for the topic that was chosen", { timeout: 90_000 }, async t => {

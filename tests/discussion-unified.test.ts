@@ -581,7 +581,7 @@ test("IM-12 nothing of the project just left is said of the one now chosen: not 
   const { project, api, page, window } = await openDiscussion("hi"), { state } = api.intake, request = page.molisWorkRequest, said: string[] = [];
   Object.assign(window, { molisToast: (words: string) => said.push(words) });
   let answer = Promise.withResolvers<never>();
-  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => path.endsWith("/messages") && options?.body ? answer.promise : request(path, options), { show: request.show });
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => path.endsWith("/messages") && options?.body ? answer.promise : request(path, options), { show: request.show, text: (_error: unknown, words: string) => words });
   const refuse = () => answer.reject(Object.assign(new Error("not taken"), { status: 422, code: "im.invalid" }));
   const here = api.send("said here");
   await settle();

@@ -221,7 +221,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     return row;
   };
   const topicRow = ({ id, title }: ImThread, search: Search) => {
-    const row = foundRow(search, id, t.text("workbench.discussion.topics-heading"), title, () => openResult(id, ""));
+    const row = foundRow(search, id, t.text("workbench.discussion.topic"), title, () => openResult(id, ""));
     row.dataset.discussionTopicResult = id;
     return row;
   };

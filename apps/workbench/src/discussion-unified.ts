@@ -174,7 +174,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-name-form>input{flex:1 1 0;min-width:0}
 .mw-disc-source-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--surface);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-source-bar[hidden]{display:none}
-.mw-disc-source-copy{min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.mw-disc-source-copy{min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
 .mw-disc-scroll{overflow-anchor:none;flex:1 1 auto;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .mw-disc-empty{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px)}
 .mw-disc-empty[hidden]{display:none}
@@ -311,12 +311,20 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
 /* In a low panel these scroll, and what finishes the step stays in reach below them. */
 .mw-disc-step-fields{display:flex;flex:0 1 auto;flex-direction:column;gap:12px;min-height:0;overflow:auto;margin:-4px;padding:4px}
 .mw-disc-step-fields>*{flex:none}
-/* Lower still (a phone turned sideways, or its keyboard up), there is room for one field: the whole step scrolls, and the one being written in has it. */
-@media(max-height:560px){.mw-disc-step{overflow:auto}.mw-disc-step-form,.mw-disc-step-fields{flex:none;width:100%}.mw-disc-step-fields{width:auto;overflow:visible}}
+/* Lower still (a phone turned sideways, or its keyboard up), the whole step scrolls to the field being written in, and at the bottom it
+   has the room of the box and of what goes along with the next message, as a conclusion has. */
+@media(max-height:560px){
+  .mw-disc-step{overflow:auto}.mw-disc-step-form,.mw-disc-step-fields{flex:none;width:100%}.mw-disc-step-fields{width:auto;overflow:visible}
+  [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-stepping]){min-height:56px}
+  body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-stepping]:not([hidden])){--assistant-foot:0px;max-height:var(--assistant-room-y)}
+  [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-stepping])>:is([data-assistant-composer],[data-discussion-carried]){display:none}
+}
+/* A notice passes over the foot of the bottom's panel. What is written there, or finishes it, is there too: then it passes above. */
+body.immersive-workbench:has([data-assistant-panel]:not([hidden]) [data-discussion-bottom]:is([data-recording],[data-stepping]):not([hidden])) :is(.toast,.mw-toast--host){top:calc(var(--desktop-titlebar-height,48px) + 8px);bottom:auto}
 .mw-disc-step-head{display:flex;align-items:center;gap:6px;font-size:var(--type-control-size,13px)}
 .mw-disc-step-field{display:flex;flex-direction:column;gap:4px;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-step-field textarea{resize:vertical;min-height:88px}
-.mw-disc-step-field>:is(input,textarea){scroll-margin:12px}
+.mw-disc-step-field>:is(input,textarea){scroll-margin:30px 12px 12px}
 .mw-disc-step-preview{max-height:12em;overflow:auto;overflow-wrap:anywhere}
 .mw-disc-step-preview>p{margin:2px 0 0;white-space:pre-wrap;color:var(--ink)}
 .mw-disc-step-status{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);overflow-wrap:anywhere}

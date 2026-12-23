@@ -96,7 +96,8 @@ export function createSummary({ pickable, api, adoptView, confirmMemoryRemoval, 
         const scope = kit.proc.memoryScope(change.scope);
         if (undone && (!UNDONE_WORD[change.kind] || !change.text && !change.text_expired)) return kit.card({ icon: "sparkles", title: readText("workbench.assistant-island.undone-deleted-memory"), done: true, sub: scope, actions });
         return kit.card({ icon: "sparkles", tone: undone ? "" : "suggest", done: undone,
-          title: change.text || readText(change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : "workbench.settings-memory.since-deleted-its-text-not-kept"),
+          title: change.text || readText(change.moved_to === "personal" ? "workbench.settings-memory.moved-to-personal" : change.moved_to ? "workbench.settings-memory.moved-to-project"
+            : change.text_expired ? "workbench.settings-memory.changed-since-its-text-not-kept" : "workbench.settings-memory.since-deleted-its-text-not-kept"),
           sub: [scope, undone ? readText(UNDONE_WORD[change.kind]) : KEPT_WORD[change.kind] ? readText(KEPT_WORD[change.kind]) : ""].filter(Boolean).join(" · "), actions });
       });
       const list = (block: string, ...parts: [string, HTMLElement[]][]) => { const box = el("div", "assistant-group-list"); parts.forEach(([label, cards]) => cards.length && box.append(kit.group(label, kit.stack(cards, work!.work_id + ":" + block + ":" + label)))); return box.children.length ? box : null; };

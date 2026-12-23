@@ -164,14 +164,32 @@ for (const then of ["undo", "clear"] as const) test(`a memory kept to one sessio
   assert.deepEqual(await f.storedBodies(twin), []);
 });
 
-test("a duplicate whose kept memory is forgotten while it is being switched off stays in view", async t => {
+for (const cleanup of ["done", "pending"] as const) test(`a duplicate whose kept memory is forgotten while it is being switched off stays in view: cleanup ${cleanup}`, async t => {
   const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+  const forget = { action: "remove" as const, memory_id: kept };
   const racing = f.failing(bound => ({ disable: async input => {
-    await f.service().change(person("forget-meanwhile"), { action: "remove", memory_id: kept });
+    if (cleanup === "done") await f.service().change(person("forget-meanwhile"), forget);
+    else await assert.rejects(f.failing(() => ({ tombstone: async () => { throw new Error("disk full"); } })).change(person("forget-meanwhile"), forget), { code: "memory.unavailable" });
     return bound.disable(input);
   } }));
   await assert.rejects(f.merge(racing, [kept, twin]), { code: "memory.conflict" });
+  if (cleanup === "pending") await f.service().change(person("forget-meanwhile"), forget);
   assert.deepEqual(await f.texts(), [TWIN], "that forgetting never named it, so it must not vanish with no way to reach it");
+});
+
+test("a merge finished while its kept memory is about to be forgotten is noticed before the decision", async t => {
+  const f = await fixture(t), kept = await f.seed(KEPT), twin = await f.seed(TWIN);
+  const stopped = f.failing(() => ({ disable: async () => { throw new Error("stopped before the duplicate was switched off"); } }));
+  await assert.rejects(f.merge(stopped, [kept, twin]), /stopped before/);
+  let finish = true;
+  const forgetting = f.failing(bound => ({ candidates: { ...bound.candidates, list: async (scope, owner) => {
+    if (finish) { finish = false; await f.merge(f.service()); }
+    return bound.candidates.list(scope, owner);
+  } } }));
+  await assert.rejects(forgetting.change(person("forget"), { action: "remove", memory_id: kept }), { code: "memory.conflict", text_key: "workbench.memory.error.delete-changed" });
+  assert.deepEqual(f.ledger().forgetting.read().decisions, [], "nothing was decided");
+  await f.service().change(person("forget-again"), { action: "remove", memory_id: kept });
+  assert.deepEqual(await f.raw().list(project.scope, project.owner), []);
 });
 
 test("words of a duplicate being forgotten are not quoted by the merge that once took it in", async t => {

@@ -16,7 +16,7 @@ import { clearUpkeepPendingForScopes, createMemoryOperations, type MemoryOperati
 import { automaticMemoryHold, callerClassAllowed, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText } from "./policy.js";
 import { formationAllowed, projectPrefsKey } from "./preferences.js";
 import { theirWords } from "./spoken.js";
-import { isErrorCode, memoryErrors, optSignal, projectOf, type MemoryBackendCandidate, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
+import { isErrorCode, memoryErrors, optSignal, projectOf, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemorySourceSession } from "./support.js";
 
 type Place = { scope: MemoryScope; owner: string };
 type Selection = readonly { memory_id: string; version: number }[];
@@ -221,11 +221,10 @@ export function createMemoryForgetting(ports: {
       operation_id: prior.operation_id, forgetting: "accepted", cleanup: "pending" });
     throw error;
   };
-  const mergedTwins = async (caller: MemoryCaller, where: Place, memories: Selection): Promise<Selection> => {
+  /** The duplicates merged into these memories that the selection does not name yet. */
+  const mergedTwins = async (caller: MemoryCaller, memories: Selection, current: () => Promise<readonly MemoryBackendEntry[]>): Promise<Selection> => {
     const twins = mergedInto(ports.ledger, caller.actor_id, memories.map(one => one.memory_id));
-    if (!twins.size || !ports.backend) return [];
-    return (await ports.backend.withCaller(caller).list(where.scope, where.owner)).filter(entry => isMergedAway(entry) && twins.has(entry.memory_id)
-      && !memories.some(one => one.memory_id === entry.memory_id));
+    return !twins.size ? [] : (await current()).filter(entry => isMergedAway(entry) && twins.has(entry.memory_id) && !memories.some(one => one.memory_id === entry.memory_id));
   };
   const prepareSelection = async (caller: MemoryCaller, where: Place, memories: Selection, entireScope: boolean,
     expectedCandidates?: readonly { candidate_id: string; version: number }[], cleanup = true, exact?: Fixed): Promise<MemoryForgettingDecision | undefined> => {
@@ -238,7 +237,7 @@ export function createMemoryForgetting(ports: {
       // A forgotten memory takes with it the duplicates merged into it. A retry keeps the ones it first took.
       const fixedBefore = previous?.memories ?? earlier?.forgetting?.memories;
       if (fixedBefore) { if (isDeepStrictEqual(earlier?.asked ?? fixedBefore, asked)) memories = fixedBefore; }
-      else memories = inOrder([...asked, ...await mergedTwins(caller, where, asked)]);
+      else if (backend) memories = inOrder([...asked, ...await mergedTwins(caller, asked, () => backend.list(where.scope, where.owner))]);
     }
     const twins = memories.filter(one => !asked.some(named => named.memory_id === one.memory_id));
     // An erase may delete only the memory it names, so each merged duplicate it takes along is named in turn.
@@ -273,6 +272,9 @@ export function createMemoryForgetting(ports: {
       const current = backend ? await backend.list(where.scope, where.owner) : [];
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Memory changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
+      // Upkeep finished merging one in since the selection was made: accepted as it is, the decision would leave that duplicate hidden for good.
+      if ((await mergedTwins(caller, memories, async () => current)).length)
+        throw memoryErrors.conflict("A duplicate was merged in before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       if (entireScope && current.some(one => !memories.some(item => item.memory_id === one.memory_id && item.version === one.version)))
         throw memoryErrors.conflict("Project memories changed after the purge preview", { key: "workbench.memory.error.delete-changed" });
       if (exact && exact.candidates.some(one => !currentCandidates.some(item => item.candidate_id === one.candidate_id && item.version === one.version)))

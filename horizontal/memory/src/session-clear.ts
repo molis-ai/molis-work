@@ -43,7 +43,7 @@ export function createMemorySessionClear(ports: {
       const kept = await ports.scopes.located(plain, where.scope, where.owner, { merged: true });
       const here = kept.filter(one => learnedInSession(caller, one.entry.meta, linkedSources(ports.ledger, caller.actor_id, one.entry.memory_id), ports.sourceSession));
       const twins = mergedInto(ports.ledger, caller.actor_id, [...own, ...here.map(one => one.entry.memory_id)]);
-      for (const one of kept) if (here.includes(one) || isMergedAway(one.entry) && twins.has(one.entry.memory_id))
+      for (const one of kept) if (!own.includes(one.entry.memory_id) && (here.includes(one) || isMergedAway(one.entry) && twins.has(one.entry.memory_id)))
         out.push({ ...where, kind: "memory", id: one.entry.memory_id, version: one.entry.version, operation_id: ports.newId(), learned: true });
       const notes = new Set(ports.ledger.candidates(caller.actor_id).filter(note => note.scope === where.scope && note.owner === where.owner).map(note => note.candidate_id));
       for (const one of await ports.backend.withCaller(plain).candidates.list(where.scope, where.owner))

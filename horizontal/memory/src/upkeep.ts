@@ -143,8 +143,9 @@ export function createMemoryUpkeep(ports: {
       entry = await backend.update({ ...condition, change: mergedChange(step, before, taken) });
       ports.ledger.transaction(() => { assertOpen(caller, step); ports.promotions.link(caller.actor_id, entry.memory_id, ports.promotions.linked(caller.actor_id, drop.memory_id)); });
       twin = await backend.disable({ ...condition, ...drop, reason: MEMORY_MERGED_REASON });
-      // The kept memory was forgotten while the duplicate was being switched off: that decision did not name the duplicate, so it stays in view.
-      if (readStep(caller, step.operation_id)?.phase === "closed" && !ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === drop.memory_id)))
+      // The person chose to forget the kept memory while the duplicate was being switched off: that decision did not name the duplicate, so it stays in view.
+      const forgetting = (id: string) => ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === id));
+      if (forgetting(step.memory_id) && !forgetting(drop.memory_id))
         ports.ledger.addRevision(drop.memory_id, { change: "edited", by: "maintenance", at: step.at,
           version: (await backend.resume({ ...condition, memory_id: drop.memory_id, expected_version: twin.version, operation_id: `${drop.operation_id}:back` })).version });
     } else {

@@ -171,11 +171,12 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     return true;
   };
 
+  /** Where a topic's words are kept. Taken once per step: a project changed behind it does not take the words along. */
   const topicKey = (source: string) => draftKey("") + ":topic:" + source;
-  const readTopic = (source: string): TopicDraft => {
+  const readTopic = (key: string): TopicDraft => {
     let value: Partial<TopicDraft> | null = null;
     try {
-      value = JSON.parse(store.read(topicKey(source)) ?? "null");
+      value = JSON.parse(store.read(key) ?? "null");
     } catch {
       /* What cannot be read is no draft. */
     }
@@ -183,8 +184,8 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     return { title: part(value?.title), text: part(value?.text), sent: part(value?.sent) };
   };
   /** False when it will not outlive this window. */
-  const writeTopic = (source: string, topic: TopicDraft): boolean =>
-    store.write(topicKey(source), topic.title || topic.text ? JSON.stringify(topic) : "");
+  const writeTopic = (key: string, topic: TopicDraft): boolean =>
+    store.write(key, topic.title || topic.text ? JSON.stringify(topic) : "");
 
   const draftAdapter = (threadId?: string) => {
     const key = draftKey(threadId);
@@ -232,6 +233,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   });
 
   return {
+    topicKey,
     readTopic,
     writeTopic,
     draftKey,

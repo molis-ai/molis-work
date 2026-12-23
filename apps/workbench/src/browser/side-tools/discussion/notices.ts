@@ -86,7 +86,7 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
         : [],
     );
   if (entry.asking || entry.state === "sending") {
-    if (!entry.slow && entry.state === "sending") return null;
+    if ((!entry.slow && entry.state === "sending") || entry.watched?.()) return null;
     return noticeRow(entry.state === "unsure" ? t.text("workbench.discussion.checking") : words.going, text, []);
   }
   const refused = entry.state === "refused";

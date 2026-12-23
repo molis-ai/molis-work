@@ -32,6 +32,13 @@ test("off the Shelf the Assistant gets the file itself, a picture among them, an
   assert.deepEqual([nobody.said, nobody.refused], [[], ["desktop-shelf.no-message-box"]]);
 });
 
+test("the Assistant is told that what the Shelf reads as text is text: a name without an ending says nothing", async t => {
+  const license: ShelfEntry = { item_id: "license", name: "LICENSE", kind: "text", holds: "MIT" }, link: ShelfEntry = { item_id: "link", name: "活动页.url", kind: "text", holds: "https://example.com" };
+  const s = setup(t, { shelf: [license, link, { ...quote, mime: "" }] });
+  await messageBox(lying(license, link, quote), s.ports).put();
+  assert.deepEqual(filesOf(s.opened[0]), [["LICENSE", "text/plain", 3], ["活动页.url", "text/plain", 19], ["报价.pdf", "", 2]]);
+});
+
 test("what holds nothing to give says so before it is let go; of several the others still go, and what stayed is named", async t => {
   for (const [item, why] of [[folder, "carry.whole-folder:布展素材"], [film, "carry.name-only:现场录像.mov"], [broken, "carry.empty-item:摘要.md"], [{ ...note, item_id: "gone" }, "carry.off-shelf:集合说明.md"]] as const) {
     const s = setup(t, { shelf: all }), box = messageBox(lying(item), s.ports);
@@ -97,7 +104,7 @@ test("a row brings the others picked with it across a frame, and nothing else th
   assert.equal(putIn({ ...asked, to: "publish" }, "p", at)!.to, undefined, "somewhere it cannot name is asked about");
   for (const items of [undefined, [], [{ id: "a" }], [{ id: "a", title: "甲" }, 7], [7]]) assert.equal(putIn({ items }, "p", at), null);
   const many = Array.from({ length: 300 }, (_, index) => ({ id: String(index), title: "x" }));
-  assert.equal(putIn({ items: many }, "p", at)!.item.more!.length, MOST_ROWS, "one more than can be carried, which says so");
+  assert.equal(putIn({ items: many }, "p", at)!.item!.more!.length, MOST_ROWS, "one more than can be carried, which says so");
 });
 
 const rowsOf = (...ids: string[]): SurfaceFocus => ({ ...lying(...ids.map(id => ({ item_id: id, name: "待办" + id, kind: "" }))), plugin_id: "todo", object: { kind: "todo", id: ids[0]!, title: "待办" + ids[0] },

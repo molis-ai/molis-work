@@ -55,9 +55,9 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const searchQuery = "Find the full project  note\n".repeat(14) + "last line";
   const searchCall = t.mock.method(f.host, "surfaceSearch", async (_reference: LocalHostProjectReference, query: string) => {
     assert.equal(query, searchQuery);
-    return [];
+    return { items: [], more: false };
   });
-  assert.deepEqual(await json(await post(surfaces, { query: `  ${searchQuery}  ` })), { items: [] });
+  assert.deepEqual(await json(await post(surfaces, { query: `  ${searchQuery}  ` })), { items: [], more: false });
   assert.equal(searchCall.mock.callCount(), 1);
   searchCall.mock.restore();
   const request = { client_id: randomUUID(), body: "", subjects };

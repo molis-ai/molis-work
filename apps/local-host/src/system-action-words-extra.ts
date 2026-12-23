@@ -98,6 +98,7 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
     description: { key: "workbench.capability-library.system-memory--memory-signals-report.description" } },
   "system.memory/memory.upkeep.run": { title: { key: "workbench.capability-library.system-memory--memory-upkeep-run.title" },
     description: { key: "workbench.capability-library.system-memory--memory-upkeep-run.description" } },
+  "system.models/models.preferences.write": { title: { key: "workbench.capability-library.system-models--models-preferences-write.title" } },
   "system.observation/observation.cleanup.apply": { title: { key: "workbench.capability-library.system-observation--observation-cleanup-apply.title" },
     description: { key: "workbench.capability-library.system-observation--observation-cleanup-apply.description" } },
   "system.observation/observation.cleanup.preview": { title: { key: "workbench.capability-library.system-observation--observation-cleanup-preview.title" },

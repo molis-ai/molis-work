@@ -7,6 +7,7 @@ import { newRequestId, type Destination } from "./api.js";
 import { objectsOf, offShelf, several, whole, type OnShelf } from "./carry-held.js";
 import type { CarryPorts } from "./carry-loader.js";
 import { FOLDER } from "./carry-source.js";
+import { asWords, linkedPage } from "./carry-web.js";
 
 /**
  * Where a drag can be let go at once (119-1 「拖：轻的」): a row in place of the message box while something is carried. Whoever the box is for, the
@@ -46,7 +47,7 @@ const onShelf = (put: LightPlace["put"], refused?: string): LightPlace[] => {
 function shelf(focus: SurfaceFocus, ports: CarryPorts): LightPlace[] {
   const text = globalThis.t.text;
   return onShelf(async () => {
-    const made = await admit({ text: words(focus), title: focus.object.title ?? "" });
+    const made = await admit({ text: linkedPage(focus) ?? words(focus), title: focus.object.title ?? "" });
     fly("shelf");
     ports.said(text("workbench.carry.on-shelf"), () => void takeBack(made).catch(ports.failed), "[data-assistant-island]");
   }, whole(focus) ? text("workbench.carry.text-only") : undefined);
@@ -118,7 +119,7 @@ function toPublish({ object: { kind, id, title } }: SurfaceFocus, ports: CarryPo
 export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace[] => [...(offShelf(focus) ? [] : shelf(focus, ports)), ...(whole(focus) ? [workItem(focus, ports, pick), ...(several(focus) ? [] : toPublish(focus, ports))] : [])];
 /** The plugins' own, best fitting first: the bar's order. A file off the Shelf goes where one from the desktop goes. */
 export const pluginPlaces = async (focus: SurfaceFocus, ports: CarryPorts) => offShelf(focus) ? pluginFilePlaces(ports, await offShelf(focus)!()) : whole(focus) ? [] :
-  (await molisWorkRequest<{ destinations: Destination[] }>(ports.route("/api/contextual/destinations"), { body: { pane_id: "carry", focus } })).destinations.map(one => entry(focus, one, ports));
+  (await molisWorkRequest<{ destinations: Destination[] }>(ports.route("/api/contextual/destinations"), { body: { pane_id: "carry", focus: asWords(focus) } })).destinations.map(one => entry(asWords(focus), one, ports));
 
 /** Places as a list to choose from. The one a box is for is there also when it takes nothing of this, with why. */
 export const listed = (places: readonly (LightPlace & { readonly from?: string })[], at: Point, ports: CarryPorts, given?: readonly Given[]): Choice[] =>

@@ -149,10 +149,10 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     if (state.search?.hit) set({ hit: "" });
     else paintBack();
   };
-  /** A conversation chosen from the list. At the bottom the list can stand over the messages, and makes room for them. */
+  /** A conversation chosen from the list. At the bottom the list can stand over the messages, and on a phone it leaves them no room anywhere. */
   const choose = (threadId: string) => {
     steps().leave();
-    if (!state.dockedRight) {
+    if (!state.dockedRight || matchMedia("(max-width: 760px)").matches) {
       uncover();
       keepFocus(searchStart);
     }

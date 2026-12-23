@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { authAndRateFailures, cursor, deliverMutation, idReceiptSchema as receipt, nonNegativeIntSchema as count, segment, str } from "../action-helpers.js";
+import { authAndRateFailures, cursor, cutPosition, deliverMutation, idReceiptSchema as receipt, nonNegativeIntSchema as count, segment, str } from "../action-helpers.js";
 import { pullReads } from "./pull-actions.js";
 import { pullWrites } from "./pull-writes.js";
 
@@ -11,16 +11,18 @@ const results = objectSchema({ items: arraySchema(hit), total_count: count, inco
 
 const account = { service_id: "github", methods: ["oauth", "token"] } as const;
 const searchInput = objectSchema({ query: str, cursor }, ["query"]);
-const searchOutput = objectSchema({ items: arraySchema(hit), next_cursor: cursor, total: count, incomplete: { type: "boolean" }, omitted: count });
+const searchOutput = objectSchema({ items: arraySchema(hit), next_cursor: cursor, more: { type: "boolean" }, total: count, incomplete: { type: "boolean" }, omitted: count });
 
 async function find(query: string, { request, cursor }: ServiceCall) {
   // GitHub Search returns at most 1,000 hits. Keep pages small enough for issues with long bodies.
-  const page = Number(cursor.read() ?? "1");
+  const position = cutPosition(cursor), page = Number(position.at ?? "1");
   const params = new URLSearchParams({ q: query, per_page: "25", page: String(page) });
   const { data, hasNext } = await request(`/search/issues?${params}`, { headers: { accept: "application/vnd.github+json" }, response: results });
+  // GitHub marks an answer incomplete when it ran out of time, one page at a time.
+  const goes = hasNext && page < 40, cut = position.cut || data.incomplete_results, omitted = Math.max(0, data.total_count - 1000);
   return { items: data.items.map(({ node_id, number, title, html_url, state }) => ({ node_id, number, title, html_url, state })),
-    next_cursor: hasNext && page < 40 ? cursor.next(String(page + 1)) : null,
-    total: data.total_count, incomplete: data.incomplete_results, omitted: Math.max(0, data.total_count - 1000) };
+    next_cursor: goes ? position.next(String(page + 1), cut) : null, more: goes || cut || omitted > 0,
+    total: data.total_count, incomplete: data.incomplete_results, omitted };
 }
 
 const search = serviceAction("github.issue.search", {

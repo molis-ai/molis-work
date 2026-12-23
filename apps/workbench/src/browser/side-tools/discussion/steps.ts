@@ -297,8 +297,9 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
           };
     if (step.kind === "share") form.append(preview(step.reply));
     status.setAttribute("role", "status");
-    acts.append(cancel, send);
-    form.append(status, acts);
+    // How it goes is said where it was pressed, which stays in view while the fields scroll.
+    acts.append(status, cancel, send);
+    form.append(acts);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       body.submit();

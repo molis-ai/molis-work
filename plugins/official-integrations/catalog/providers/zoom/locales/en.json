@@ -6,7 +6,7 @@
     "zoom.meeting.list": "List Zoom meetings",
     "zoom.meeting.list.description": "List meetings scheduled by the selected Zoom account.",
     "zoom.recording.list": "List Zoom recordings and captions",
-    "zoom.recording.list.description": "Check recording, transcript and caption files for a Zoom meeting without downloading them.",
+    "zoom.recording.list.description": "Check recording, transcript and caption files for a Zoom meeting without downloading them. Zoom gives no status for caption and timeline files.",
     "zoom.meeting.create": "Schedule a Zoom meeting",
     "zoom.meeting.create.description": "Schedule a Zoom meeting with a UTC start time and duration in minutes.",
     "zoom.connection.auth-help": "Use a Zoom OAuth user access token. The identity check calls /v2/users/me. Server-to-Server account tokens can’t access /users/me and fail the live check, so use a token with user context.",

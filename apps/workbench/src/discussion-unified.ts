@@ -165,6 +165,8 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-dock-drawer{display:flex;flex:none;max-height:50%;overflow:auto;flex-direction:column;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .mw-disc-dock-drawer[hidden]{display:none}
 .mw-disc-dock-drawer>*{flex:none}
+/* On a phone there is no room beside them: until something is chosen the lists take the place of the messages and the box. */
+@media(max-width:760px){.mw-disc-dock-drawer:not([hidden]){flex:1 1 auto;min-height:0;max-height:none}.mw-disc-dock-drawer:not([hidden])~:not(dialog){display:none}}
 .mw-disc-name-gate{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .mw-disc-name-gate[hidden]{display:none}
 .mw-disc-name-gate>p{margin:0;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
@@ -312,7 +314,8 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
 .mw-disc-step-status.is-error{color:var(--red)}
 .mw-disc-step-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 /* In a low panel the fields scroll, and what finishes the step stays in reach. */
-.mw-disc-step-form>.mw-disc-step-acts{position:sticky;bottom:0;padding:8px 0;background:var(--paper)}
+.mw-disc-step-form>.mw-disc-step-acts{position:sticky;bottom:-12px;margin-bottom:-12px;padding:8px 0 12px;background:var(--paper)}
+.mw-disc-step-acts>.mw-disc-step-status{flex:1 0 100%}
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
 @media(pointer:coarse){

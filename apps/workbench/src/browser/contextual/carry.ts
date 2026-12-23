@@ -6,6 +6,7 @@ import { nameOf, offShelf, reasonOf, several, shelvedNow, whole, type Carried } 
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
 import { filesOf, FOLDER, OWN_PLACE_EVENT, OWN_PLACES, type OwnPlace, type OwnPlaceAsked } from "./carry-source.js";
 import { ASIDE, BOX, closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
+import { linkedPage, webLink } from "./carry-web.js";
 
 /**
  * A drag across the workbench (119-4): what follows the pointer, what lights up under it, and what letting go does. A light place takes
@@ -76,8 +77,10 @@ interface Way { readonly way: ContextualCandidate; readonly focus: SurfaceFocus 
 interface Ways { readonly ways: readonly Way[]; readonly why?: string }
 /** Room for where it goes and whose it is, beside the words. */
 const MOST_WORDS = CONTEXTUAL_REQUEST_BYTES - 16 * 1024, HEAD = 200;
+/** It has only its title to show for itself: an object, or a link to the web. */
+const named = (focus: SurfaceFocus) => whole(focus) || !!linkedPage(focus);
 /**
- * A whole object goes into a page only as a reference: its title alone would pass for its words. What is text on the Shelf can go in as that
+ * A whole object goes into a page only as a reference, and a link as a link: its title alone would pass for its words. What is text on the Shelf can go in as that
  * text too, which is what a result is usually for, so that comes first.
  */
 const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: CarryPorts): Promise<Ways> => {
@@ -89,14 +92,14 @@ const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: Carry
   // What goes in is `selection_text`, whole; the target only shows what kind of thing it is, so the words are not sent twice.
   const forms: SurfaceFocus[] = [...(text.trim() ? [{ ...focus, granularity: "range" as const, targets: [{ kind: "text_range" as const, text: text.trim().slice(0, HEAD) }], selection_text: text }] : []), focus];
   const ways = (await Promise.all(forms.map(async form => (await ports.api.candidates({ pane_id: "carry", focus: form, landing })).plan.candidates
-    .filter(way => way.origin === "attach" && way.available && (!whole(form) || way.takes === "object")).map(way => ({ way, focus: form }))))).flat();
+    .filter(way => way.origin === "attach" && way.available && (!named(form) || way.takes === "object")).map(way => ({ way, focus: form }))))).flat();
   return { ways, ...(why ? { why } : {}) };
 };
 /** Its text, among the ways it can go in, with why it cannot. */
 const withoutText = (why: string | undefined): Choice[] => why ? [{ title: globalThis.t.text("workbench.carry.way-in", { title: globalThis.t.text("workbench.carry.as-text"), way: why }), refused: true, run: () => undefined }] : [];
 const focusOn = (element: Element | null) => { if (element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }); };
 
-function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
+function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, picture?: Promise<File>) {
   style();
   const chip = document.createElement("div"), name = document.createElement("b"), hint = document.createElement("span");
   chip.className = "mw-carry";
@@ -106,19 +109,23 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   document.body.append(chip);
   document.documentElement.classList.add("is-carrying");
 
+  // Said when it is let go, if it is: until then it is only on its way.
+  picture?.catch(() => undefined);
+  const carried: Carried = picture ? "files" : focus;
   const changed = (box: LightPlace) => { if (!held) return; row.change(box); if (place?.kind === "light" && place.place.id === box.id) place = { ...place, place: box }; say(); };
-  const boxes = theBox(focus, ports, changed), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
-  const row = placesRow([...boxes.places(), ...placesAtOnce(focus, ports, choose)], whole(focus) && !offShelf(focus) ? null : pluginPlaces(focus, ports), ports, choose);
+  const boxes = theBox(carried, ports, changed), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
+  const row = picture ? placesRow(filePlaces(ports, boxes.places()), pluginFilePlaces(ports), ports, choose)
+    : placesRow([...boxes.places(), ...placesAtOnce(focus, ports, choose)], whole(focus) && !offShelf(focus) ? null : pluginPlaces(focus, ports), ports, choose);
   let aside: ReturnType<typeof theBox> | null = null;
   const placeAt = (x: number, y: number): Place | null => {
     const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]"), dock = hit?.closest<HTMLElement>(DOCK);
     // Let go in the panel it was dragged out of, it stays where it was.
     if (light) return from && light.element.contains(from) ? null : { kind: "light", ...light };
-    const own = ownPlace(hit, focus, ports);
+    const own = ownPlace(hit, carried, ports);
     if (own) return { kind: "light", element: own.element, place: own.place };
-    if (dock) return { kind: "light", element: [...dock.querySelectorAll("textarea")].find(field => field.checkVisibility()) ?? dock, place: (aside ??= theBox(focus, ports, changed, ASIDE, discussionBox)).now() };
+    if (dock) return { kind: "light", element: [...dock.querySelectorAll("textarea")].find(field => field.checkVisibility()) ?? dock, place: (aside ??= theBox(carried, ports, changed, ASIDE, discussionBox)).now() };
     if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: boxes.now() };
-    const surface = hit?.closest<HTMLElement>("[data-work-surface]");
+    const surface = hit?.closest<HTMLElement>("[data-work-surface], [data-carry-home]");
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
   };
   let place: Place | null = null, answer: Answer | null = null, asked = 0, reached = 0, answered = 0, frame = 0, spoken = "";
@@ -167,7 +174,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       reached = mine;
       if (!landing) { settle({ refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }); return; }
       const found: Answer = { landing: { ...landing, aimed: true } };
-      if (!whole(focus)) { settle(found); return; }
+      if (!named(focus)) { settle(found); return; }
       if (several(focus)) { settle({ refused: globalThis.t.text("workbench.carry.one-only") }); return; }
       // A page with a place for words may take no objects: asked once for each page, and what fails is said when it is let go.
       const page = landing.plugin_id + " " + landing.object.id + " " + landing.position;
@@ -212,7 +219,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       if (at.place.refused && at.place.id !== BOX && at.place.id !== ASIDE) ports.refused(at.place.refused, "");
       else {
         const waiting = putting();
-        try { await at.place.put({ x, y }); } catch (reason) { ports.failed(reason); }
+        try { await at.place.put({ x, y }, picture && [{ file: await picture }]); } catch (reason) { ports.failed(reason); }
         clearTimeout(waiting);
         chip.remove();
       }
@@ -410,4 +417,16 @@ const files: CarryClient["files"] = (ports, dropped) => {
   holding.beat();
 };
 
-globalThis.molisWorkCarry = { begin, places, send, files };
+/** What a link stands for: the object of this project it opens (`objectLink`), or a page of the web. A page of another project's opens nothing here. */
+const linked: CarryClient["linked"] = async ({ href, title }, { home, item, known }) => {
+  const url = new URL(href), part = (name: string) => url.searchParams.get(name);
+  if (url.origin !== location.origin) return webLink(url.href, title);
+  if (url.pathname !== home) return null;
+  const id = part("openItem"), plugin = part("openPlugin"), kind = part("openObject");
+  if (!id || !plugin && !kind) return null;
+  if (plugin) return item({ plugin, id, title });
+  const owner = Object.values(await known()).find(one => one.kind === kind)?.plugin_id ?? kind!;
+  return { context_id: ("link:" + kind + ":" + id).slice(0, 240), plugin_id: owner, activity: "browsing", granularity: "object", object: { kind: kind!, id, title }, targets: [{ kind: "object", role: "object", text: title }] };
+};
+
+globalThis.molisWorkCarry = { begin, places, send, files, linked };

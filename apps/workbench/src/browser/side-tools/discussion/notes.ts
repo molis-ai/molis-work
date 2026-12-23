@@ -1,7 +1,7 @@
 import type { ImConclusionHead, ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts, NoteSource } from "./drafts.js";
 import type { Sender } from "./outgoing.js";
-import { el, smallButton, wordsOf, type DiscussionState, type Room } from "./room.js";
+import { el, formatTime, smallButton, wordsOf, type DiscussionState, type Room } from "./room.js";
 
 /** What writing a conclusion needs from the discussion around it. */
 export interface NoteActions {
@@ -39,7 +39,7 @@ declare global {
 export const canCite = (message: ImMessage) => !message.conclusion && !message.shared_reply?.conclusion;
 export const sourceOf = ({ id, sequence, thread_id }: ImMessage): NoteSource => ({ id, sequence, threadId: thread_id ?? "" });
 export const sourceLine = (message: ImMessage) =>
-  (message.author?.display_name || "") + " · " + globalThis.format.date(message.created_at, "time") + "  " + wordsOf(message);
+  (message.author?.display_name || "") + " · " + formatTime(message.created_at) + "  " + wordsOf(message);
 
 const kindOf = ({ open, version }: { open: boolean; version: number }) =>
   open

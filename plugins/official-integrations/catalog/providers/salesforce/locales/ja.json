@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "salesforce.record.search": "レコードを検索",
-    "salesforce.record.search.description": "Salesforce の指定したオブジェクトをキーワードで検索します。取得する項目は API 名で選べます。",
+    "salesforce.record.search.description": "Salesforce の指定したオブジェクトをキーワードで検索します。取得する項目は API 名で選べます。Salesforce の検索結果は多くの場合最大 250 件、一部の検索では最大 2,000 件です。",
     "salesforce.record.read": "レコードを取得",
     "salesforce.record.read.description": "オブジェクトの API 名とレコード ID で Salesforce のレコードを取得します。",
     "salesforce.record.create": "レコードを作成",

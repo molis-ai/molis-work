@@ -110,7 +110,7 @@ test("Slack worker separates bot channel grants from user search and refuses Sla
   assert.ok(check);
   const user = token("slack", key);
   rememberCandidateCheck(home, user, check);
-  assert.deepEqual(await call("slack.message.search", { account: user, query: "draft & spec" }), { items: [], next_cursor: null, omitted: 0 });
+  assert.deepEqual(await call("slack.message.search", { account: user, query: "draft & spec" }), { items: [], next_cursor: null, more: false, omitted: 0 });
 });
 
 test("a Slack message is known by its channel and time wherever it is read, and its first reply changes neither", async t => {
@@ -404,7 +404,7 @@ test("Notion binds each data source to one encoded path segment and keeps the qu
   assert.deepEqual(sent, []);
   const first = await call(id, input) as { items: unknown[]; next_cursor: string };
   assert.deepEqual(first.items, [row]);
-  assert.deepEqual(await call(id, { ...input, cursor: first.next_cursor }), { items: [], next_cursor: null, incomplete: true });
+  assert.deepEqual(await call(id, { ...input, cursor: first.next_cursor }), { items: [], next_cursor: null, more: true });
 });
 
 test("P1-74: figma 401, feishu/lark auth codes, and wechat auth/HTTP refusals map to definite failures", async t => {

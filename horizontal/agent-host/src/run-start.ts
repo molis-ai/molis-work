@@ -13,6 +13,7 @@ import type { AgentActionClient, AgentActionOffer, AgentFrozenCharacter, AgentFr
 import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapters/prologue-frozen.js";
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js";
+import { withinCharacter } from "./rounds/character-scope.js";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -362,19 +363,20 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
 
 /**
  * The capability gateway, the round's other way to the actions in scope (D-23): found, read and changed at each call, never frozen here,
- * so installing, upgrading or switching an action off takes effect at once. Any role may use it; only one that may operate requests changes.
+ * so installing, upgrading or switching an action off takes effect at once. Any role may use it, within its Character's actions; only one
+ * that may operate requests changes.
  */
-export async function frozenGateway(source: ActionSource): Promise<FrozenRole["action_gateway"]> {
+export async function frozenGateway(source: ActionSource, character: AgentFrozenCharacter | undefined): Promise<FrozenRole["action_gateway"]> {
   const { validateCharacter } = source;
   assertActionsSupported(source);
-  const granted = await grantedActions(source);
+  const granted = withinCharacter(await grantedActions(source), character);
   if (granted.bindRoundReport && source.execution !== "read-only") {
     throw agentErrors.role_execution_exceeded("Report action requires a read-only role", { key: "common.error.invalid" });
   }
   return { operate: source.execution === "operate",
     ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {
     ...frozenActionClient(granted, validateCharacter),
-    ...(granted.offer ? { offer: (offer: AgentActionOffer) => { validateCharacter?.(); return granted.offer!(offer); } } : {}),
+    ...(granted.offer ? { offer: (offer: AgentActionOffer, signal?: AbortSignal) => { validateCharacter?.(); return granted.offer!(offer, signal); } } : {}),
     ...(granted.delegate ? { delegate: granted.delegate } : {}),
     ...(granted.deliver ? { deliver: granted.deliver } : {}),
     ...(granted.memory ? { memory: granted.memory } : {}), ...(granted.reader ? { reader: granted.reader } : {}),
@@ -637,7 +639,7 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
       if (!["read-only", "operate"].includes(role.execution) || !authority.actions) {
         throw agentErrors.role_execution_exceeded("Child role or tool permission is no longer available", { key: "workbench.agent-host.error.child-unavailable" });
       }
-      const granted = await authority.actions(runtimeId, { session, skillRound: { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() }, context });
+      const granted = withinCharacter(await authority.actions(runtimeId, { session, skillRound: { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() }, context }), parent.character);
       // The child has its own session context and may use ordinary authorized actions/reviews. The parent's delegation,
       // delivery and memory tools are bound to its Work and cannot become a child's authority by object inheritance.
       // `budgetSkills` stays: the child's round gets its own text budget for Skills it picks (D-15), set by the adapter that binds it.

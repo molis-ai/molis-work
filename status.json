@@ -1,6 +1,6 @@
 {
   "revision": "013609c3fc5234d7ad0ecc75a8bda5d0cce46d5d",
-  "generatedAt": "2026-12-23T03:47:40Z",
+  "generatedAt": "2026-12-23T03:54:40Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10170,6 +10170,10 @@
     {
       "number": 3751,
       "title": "概览刷新不再为每一行重新问一次时区名合不合法"
+    },
+    {
+      "number": 3754,
+      "title": "test(search): 取消用例先等后台刷新做完再计数"
     }
   ]
 }

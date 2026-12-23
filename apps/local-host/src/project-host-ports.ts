@@ -23,6 +23,7 @@ import type { ConnectorMcpDirectory, ProjectMcpManagementPort } from "@molis-ai/
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import type { projectSurfaceHome } from "./surface-home-http.js";
 import type { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
+import type { projectSurfaceSources } from "./surface-sources.js";
 
 /*
  * The narrow faces of the local Host (`MolisWorkLocalHost`, which implements all of them). A part of the Host that calls the Host takes
@@ -133,6 +134,7 @@ export interface HostHomeParts {
   readonly surfaceHome: ReturnType<typeof projectSurfaceHome>;
   readonly surfacePosition: ReturnType<typeof projectSurfacePosition>;
   readonly surfaceSearch: ReturnType<typeof projectSurfaceSearch>;
+  readonly surfaceSources: ReturnType<typeof projectSurfaceSources>;
   readonly surfaceOperation: ReturnType<typeof projectSurfaceContext>;
   readonly projectCatalogActions: ReturnType<typeof registerHostPlatformProviders>;
   holdMcpTool(view: ActionView): Promise<Awaited<ReturnType<AgentHostComposition["holdExternalMcpTool"]>> | Awaited<ReturnType<ConnectorMcpDirectory["holdTool"]>> | undefined>;

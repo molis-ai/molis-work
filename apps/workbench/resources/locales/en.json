@@ -1863,6 +1863,7 @@
     "workbench.personal.error.sync-changed": "Sync data or permissions changed while loading. Try again.",
     "workbench.personal.error.purge-unconfirmed": "The cloud deletion couldn’t be verified. The local project was kept.",
     "workbench.im.error.owner-required": "Only the discussion owner can view these project items in the local workbench.",
+    "workbench.im.error.excerpt-source": "You can’t see where one of the quotes came from right now. Remove that quote and send again.",
     "workbench.installer.error.directory-required": "The installation path {path} isn’t a folder. Choose a folder.",
     "workbench.installer.error.file-not-owned": "Molis Work couldn’t verify that it owns {path} and left it untouched. Check the path and try again.",
     "workbench.installer.error.source-missing": "The installation folder {path} couldn’t be found. Check the path.",

@@ -1845,6 +1845,7 @@
     "workbench.personal.error.sync-changed": "読み込み中に同期内容か権限が変わりました。もう一度お試しください。",
     "workbench.personal.error.purge-unconfirmed": "クラウドでの削除を確認できなかったため、この端末の元のプロジェクトを残しました。",
     "workbench.im.error.owner-required": "このプロジェクトの内容をこの端末のワークベンチで確認できるのは、ディスカッションのオーナーだけです。",
+    "workbench.im.error.excerpt-source": "引用元のひとつが今は見られません。その引用を外してから送ってください。",
     "workbench.installer.error.directory-required": "インストール先の {path} はフォルダーではありません。フォルダーを選んでください。",
     "workbench.installer.error.file-not-owned": "{path} が Molis Work のものか確認できないため、変更していません。場所を確認してからもう一度お試しください。",
     "workbench.installer.error.source-missing": "インストール元のフォルダー {path} が見つかりません。場所を確認してください。",

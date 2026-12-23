@@ -1845,6 +1845,7 @@
     "workbench.personal.error.sync-changed": "读取期间同步内容或权限发生了变化，请再试一次。",
     "workbench.personal.error.purge-unconfirmed": "无法确认云端的清理状态，已保留本机项目原件。",
     "workbench.im.error.owner-required": "只有讨论的所有者能在本机工作台里查看这些项目内容。",
+    "workbench.im.error.excerpt-source": "引文的来源现在看不到。去掉那段引文再发。",
     "workbench.installer.error.directory-required": "安装位置 {path} 不是文件夹。请选择一个文件夹。",
     "workbench.installer.error.file-not-owned": "无法确认 {path} 属于 Molis Work，已保留原样。请检查后再试。",
     "workbench.installer.error.source-missing": "找不到安装文件夹 {path}，请检查路径。",

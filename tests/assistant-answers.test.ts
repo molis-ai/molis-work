@@ -1,4 +1,5 @@
-import { handoffFacts, selectHandoff } from "../apps/local-host/dist/assistant/assistant-handoff.js";
+import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { handoffFacts, openSteps, selectHandoff } from "../apps/local-host/dist/assistant/assistant-handoff.js";
 import { assistantGateway } from "./fixtures/assistant-gateway.js";
 import { holdRoundFolder } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -554,14 +555,13 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   }
 });
 
-async function assistantJourney(t: import("node:test").TestContext, script: Array<() => Response | Promise<Response>>) {
+async function assistantJourney(t: import("node:test").TestContext, script: Array<() => Response | Promise<Response>>, requests: any[] = []) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-folder-")));
   const root = join(home, "Venue");
   await mkdir(root);
   await writeFile(join(root, "seats.txt"), "available-seat-83");
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
-  const requests: any[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push(body);
@@ -722,8 +722,7 @@ test("handoff keeps the latest correction to each ledger input and requires only
     provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "Send reminder" } } }));
   const view = await until(async () => { const live = await service.read(id); return live.reviews.length ? live : undefined; }, "live review");
   view.handoff = [{ kind: "approval", text: "Old reminder" }, { kind: "unknown", text: "Old mail" }];
-  view.rounds[0]!.steps = [{ id: "edit", text: "Edit the guide", state: "pending" }];
-  const facts = handoffFacts(view, new Set([run_id!]), ["Venue mail"]);
+  const facts = handoffFacts(view, new Set([run_id!]), ["Venue mail"], ["Edit the guide"]);
   const preview = { revision: "test", busy: false, facts };
   assert.deepEqual(facts, [
     { kind: "correction", text: "Use Sunday" }, { kind: "correction", text: "Only check, no edits" },
@@ -733,7 +732,7 @@ test("handoff keeps the latest correction to each ledger input and requires only
   for (const index of [0, 1, 5, 6]) assert.throws(() => selectHandoff(preview, { revision: "test", omit: [index] }), { code: "assistant.invalid" });
   assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [2, 3, 4] }).map(f => f.kind), ["correction", "correction", "approval", "unknown"]);
   assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [] }), facts);
-  const sameTitle = handoffFacts(view, new Set([run_id!]), ["Venue mail", "Venue mail"]);
+  const sameTitle = handoffFacts(view, new Set([run_id!]), ["Venue mail", "Venue mail"], []);
   assert.deepEqual(sameTitle.filter(item => item.kind === "unknown"), [
     { kind: "unknown", text: "Venue mail" }, { kind: "unknown", text: "Venue mail" },
   ]);
@@ -808,21 +807,47 @@ test("handoff declines a held Host step without starting it or turning off ask_e
   assert.equal(requests.length, 1);
 });
 
-test("handoff includes the actual answer and only the latest open steps", { timeout: 30_000 }, async t => {
-  const { service, project, completed } = await assistantJourney(t, [
+test("a handoff carries the AI's own unfinished steps at any depth, and none that is finished, the Host's or someone else's to do", () => {
+  const step = (title: string, more: Partial<AgentBoardTask> = {}): AgentBoardTask => ({ id: title, generation: 1, title, title_from: "ai", state: "queued", ...more });
+  const self = { kind: "session", relation: "self", session_id: "s1" } as const;
+  assert.deepEqual(openSteps([
+    step("Programme", { state: "running", holder: self }), step("Book the hall", { parent: "Programme", state: "done" }), step("Send invitations", { parent: "Programme" }),
+    step("Print maps", { state: "failed", holder: self }), step("Skipped", { state: "skipped" }), step("This round", { title_from: "host" }),
+    step("Sign the lease", { state: "waiting", holder: { kind: "person", actor_id: "web-user" } }),
+    step("Compare quotes", { state: "running", holder: { kind: "session", relation: "subtask", session_id: "s2", subagent_id: "a", title: "Quotes" } }),
+  ]), ["Programme", "Send invitations", "Print maps"]);
+});
+
+test("the assistant keeps its steps on the conversation's board: it plans them, reports them, and a handoff carries only those still open", { timeout: 30_000 }, async t => {
+  const seen: any[] = [];
+  const told = () => String(seen.at(-1).messages.at(-1).content[0]?.content);
+  const board = () => JSON.stringify(seen.at(-1)).match(/Conversation board: ([\w-]+)/u)![1]!;
+  const report = (node: string, state: string) => () => reply({ name: "board-report", input: { board: board(), version: Number(told().match(/at version (\d+)/u)?.[1] ?? 0), node, state, note: "Checked." } });
+  const read = () => reply({ name: "board-read", input: { board: board() } });
+  const answers: string[] = [], then = (next: () => Response) => () => { answers.push(told()); return next(); };
+  const { service, project, completed, adapter } = await assistantJourney(t, [
     () => reply({ name: "ask-user", input: { why: "Which entrance?" } }),
-    () => reply({ name: "update-todo", input: { items: [{ text: "Replace the guide" }] } }), () => reply(),
-    () => reply({ name: "update-todo", input: { items: [{ text: "Check English" }] } }), () => reply(),
-  ]);
+    () => reply({ name: "board-plan", input: { nodes: [{ id: "guide", title: "Replace the guide" }, { id: "english", title: "Check English", dependsOn: ["guide"] }, { id: "print", title: "Print the signs" }] } }),
+    report("guide", "running"), report("guide", "succeeded"), report("print", "running"), () => reply(),
+    // The work's own step stays the round's: another is not taken up, it is not reported finished, and steps are not nested out of reach.
+    () => reply({ name: "board-open", input: { node: "english" } }), then(read), then(report("work", "succeeded")),
+    then(() => reply({ name: "board-plan", input: { nodes: [{ id: "deep", title: "Too deep", parent: "english" }] } })), then(read), then(() => reply()),
+  ], seen);
   const caller = { project_ref: project };
   const sent = await service.send({ text: "Prepare the programme", request_id: "gate-before" }, caller);
   const id = sent.work.work_id;
   const ask = await until(async () => (await service.read(id)).rounds[0]?.awaiting_input[0], "entrance question");
   await service.outcomes.answer(id, { run_id: sent.run_id!, pending_id: ask.pending_id, pending_revision: ask.pending_revision, text: "East gate" }, caller);
   await completed(id);
-  await service.send({ work_id: id, text: "Skip the replacement", request_id: "gate-later" }, caller);
+  const tasks = async () => (await adapter.conversationBoard!.read({ session_id: (await service.read(id)).work.session_id!, runtime_id: "prologue" })).tasks.map(task => [task.title, task.state, task.title_from]);
+  assert.deepEqual(await tasks(), [["Replace the guide", "done", "ai"], ["Check English", "queued", "ai"], ["Print the signs", "held", "ai"]], "a step left running is held once nobody is doing it");
+  await service.send({ work_id: id, text: "Go on", request_id: "gate-later" }, caller);
   await completed(id);
+  assert.match(answers[0]!, /already hold this work's own step/u);
+  assert.match(answers[2]!, /ends with the work, not by a report/u);
+  assert.match(answers[3]!, /without a parent/u);
+  assert.equal((await tasks()).length, 3, "nothing refused was written");
   const { facts } = await service.handoff.preview(id, project.project_id);
   assert.deepEqual(facts.filter(fact => fact.kind === "decision" || fact.kind === "todo"),
-    [{ kind: "decision", text: "East gate" }, { kind: "todo", text: "Check English" }]);
+    [{ kind: "decision", text: "East gate" }, { kind: "todo", text: "Check English" }, { kind: "todo", text: "Print the signs" }]);
 });

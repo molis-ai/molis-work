@@ -4,6 +4,8 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { PAGES_PLUGIN_ID } from "./contract.js";
 import type { PagesBody } from "./contract.js";
 import { parseBlockStamps, parsePagesBody, stampBody } from "./document.js";
+import { keepPictures, wholePictures } from "./pictures.js";
+import type { PagesSql } from "./store.js";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { PluginSyncBusinessDatabase, PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { isGenerationLeaseActive } from "./store-support.js";
@@ -26,6 +28,7 @@ export const syncError = definePluginSyncErrors("pages", {
   "pages.error.sync_key_scope": "pages.error.sync-key-scope",
   "pages.error.sync_local_link": "pages.error.sync-local-link",
   "pages.error.sync_metadata_invalid": "pages.error.sync-metadata-invalid",
+  "pages.error.sync_picture_pending": "pages.error.sync-picture-pending",
   "pages.error.sync_record_mismatch": "pages.error.sync-record-mismatch",
   "pages.error.sync_reserved_field": "pages.error.sync-reserved-field",
   "pages.error.sync_snapshot_collections_invalid": "pages.error.sync-snapshot-collections-invalid",
@@ -266,7 +269,7 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
         // The version is worked out here, not in the upsert, so the blocks that arrived are stamped with it (roadmap item 75).
         const here=db.prepare('SELECT version,body_json,block_stamps_json FROM pages WHERE id=?').get(id);
         const version=here?Math.max(Number(here.version)+1,high+1):high+1;
-        const written=stampBody(here?{body:parsePagesBody(JSON.parse(String(here.body_json))),stamps:parseBlockStamps(here.block_stamps_json)}:null,row.body,version);
+        const written=stampBody(here?{body:parsePagesBody(JSON.parse(String(here.body_json))),stamps:parseBlockStamps(here.block_stamps_json)}:null,keepPictures(pictureSql(db),row.body),version);
         db.prepare(`INSERT INTO pages(id,title,body_json,block_stamps_json,folder_id,starred,goal_id,created_at,updated_at,version) VALUES (?,?,?,?,?,?,?,?,?,?)
           ON CONFLICT(id) DO UPDATE SET title=excluded.title,body_json=excluded.body_json,block_stamps_json=excluded.block_stamps_json,folder_id=excluded.folder_id,starred=excluded.starred,goal_id=excluded.goal_id,created_at=excluded.created_at,updated_at=excluded.updated_at,version=excluded.version`)
           .run(id,row.title,JSON.stringify(written.body),JSON.stringify(written.stamps),row.folder_id,row.starred?1:0,row.goal_id,row.created_at,row.updated_at,version);
@@ -290,6 +293,13 @@ function hasActiveRunningGeneration(db:PluginSyncBusinessDatabase):boolean{
  });
 }
 
+/** The picture rows of the library sync reads and writes, through its own connection. A record carries its pictures whole. */
+const pictureSql=(db:PluginSyncBusinessDatabase):PagesSql=>({
+ get:(sql,parameters=[])=>db.prepare(sql).get(...parameters),
+ all:(sql,parameters=[])=>db.prepare(sql).all(...parameters),
+ run:(sql,parameters=[])=>db.prepare(sql).run(...parameters) as {changes:number|bigint},
+});
+
 function dependencyFolder(db:PluginSyncBusinessDatabase,folderId:unknown){
  if(!folderId)return [];
  if(typeof folderId!=='string')throw syncError('invalid','pages.error.sync_folder_id_invalid');
@@ -306,7 +316,7 @@ function readRecord(db:PluginSyncBusinessDatabase,projectId:string,kind:'folder'
  if(!row)return null;
  const {body_json,starred,...record}=row;
  const template=db.prepare('SELECT template_key FROM page_templates WHERE page_id=?').get(id);
- return parsePayload({folders:dependencyFolder(db,row.folder_id),documents:[{...record,...(template?{template_key:template.template_key}:{}),body:JSON.parse(String(body_json)),starred:!!starred}]},projectId).documents[0];
+ return parsePayload({folders:dependencyFolder(db,row.folder_id),documents:[{...record,...(template?{template_key:template.template_key}:{}),body:wholePictures(pictureSql(db),JSON.parse(String(body_json)) as PagesBody,()=>{throw syncError('dependencies','pages.error.sync_picture_pending');}),starred:!!starred}]},projectId).documents[0];
 }
 
 /** Folders are structural dependencies of documents, not an independently switchable option. */

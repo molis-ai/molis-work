@@ -241,7 +241,7 @@ export function streamChanges(source: AssistantRunSource, objects: AssistantWork
     const phase = changed("phase");
     const ended = phase && isTerminalOrReconcilingAgentPhase(current.phase);
     const detail = phase && stateOf(before.phase, false) !== stateOf(current.phase, false)
-      || changed("awaiting_input") || changed("skill_reads") || changed("todo") || changed("model_switch") || changed("stop_reason");
+      || changed("awaiting_input") || changed("skill_reads") || changed("model_switch") || changed("stop_reason");
     if (ended) return { snapshot: true, refreshObjects: true };
     if (patch.activity) {
       const old = source.project(before).activity, next = source.project(current).activity;

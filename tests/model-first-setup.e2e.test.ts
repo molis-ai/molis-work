@@ -339,7 +339,7 @@ test("分组选择支持免密钥接入、保留草稿、手动配置、管理�
   await visible("[data-model-name]");
   assert.equal(await evaluate("document.activeElement.matches('[data-model-name]')"), true);
   assert.deepEqual(await evaluate("Array.from(document.querySelector('[data-model-api-format]').options, o => o.value)"),
-    ["anthropic-messages", "openai-chat-completions", "openai-images", "gemini-images", "typesafe"]);
+    ["anthropic-messages", "openai-chat-completions", "openai-images", "gemini-images", "openai-transcriptions", "typesafe"]);
   await shot("manual");
   await click("[data-model-discard]");
   await visible("[data-model-provider]");

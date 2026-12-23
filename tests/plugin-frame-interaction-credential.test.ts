@@ -289,6 +289,7 @@ test("BLIND-22 C-05/C-08 parent gate mints only on genuine parent-observed inter
 
     const cred1 = childWallet.take();
     assert.equal(typeof cred1, "string", "parent should mint credential on trusted pointerenter + focus into frame");
+    assert.equal(gate.consume(cred1, { requirePress: true }), false, "entering the frame is not a press inside it: it opens no microphone (S-voice-input)");
     assert.equal(gate.consume(cred1), true, "parent-issued credential must succeed even when navigator.userActivation.isActive is false");
     assert.equal(gate.consume(cred1), false, "single-use credential cannot be replayed");
 
@@ -309,7 +310,7 @@ test("BLIND-22 C-05/C-08 parent gate mints only on genuine parent-observed inter
     childWindow.dispatchEvent(trustedEvent("keydown"));
     const credKey = childWallet.take();
     assert.equal(typeof credKey, "string", "trusted keydown inside focused frame must mint authenticated credential");
-    assert.equal(gate.consume(credKey), true);
+    assert.equal(gate.consume(credKey, { requirePress: true }), true, "a key pressed inside the frame is the person's own press there");
     assert.equal(gate.consume(credKey), false, "keyboard credential must also be single-use");
 
     // 7. Forgery refusal (C-05/C-08): an explicit forged credential is ALWAYS refused even when
@@ -1203,6 +1204,15 @@ test("BLIND-22 a press shortly before the held credential runs out gets the whol
   assert.equal(claims, 1, "a made-up press claims nothing");
   childWindow.dispatchEvent(trustedEvent("pointerdown"));
   assert.equal(claims, 2);
+  // Pressed again within a second of the last use, with a credential for the returning focus in hand: this press is its own.
+  gate.consume(wallet.take());
+  frame.dispatchEvent(trustedEvent("pointerenter")); parentWindow.dispatchEvent(trustedEvent("blur"));
+  clock += 300; claims = 0;
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
+  assert.equal(claims, 1);
+  assert.equal(gate.consume(wallet.take(), { requirePress: true }), true, "a second press soon after the first is not taken for it");
+  clock += 2_000;
+  childWindow.dispatchEvent(trustedEvent("pointerdown"));
   clock += 3_000;
   const credential = wallet.take();
   assert.equal(gate.consume(credential), true, "what the page asks for after a save still counts as the press");

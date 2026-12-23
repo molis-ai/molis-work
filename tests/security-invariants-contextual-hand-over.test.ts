@@ -47,7 +47,9 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
   assert.deepEqual(await todos(), []);
 
   const picture = await space.file(pages, plan), held = await document(picture.subject!.id);
-  assert.deepEqual([held.title, held.body.content[0]!.type, held.body.content[0]!.attrs!.src], ["场地平面图.png", "image", `data:image/png;base64,${PNG}`]);
+  assert.deepEqual([held.title, held.body.content[0]!.type], ["场地平面图.png", "image"]);
+  const { media_type, base64 } = await read<{ media_type: string; base64: string }>("pages.pictures.get", { src: held.body.content[0]!.attrs!.src });
+  assert.deepEqual([media_type, base64], ["image/png", PNG], "the document holds the very picture");
   await space.undo(picture.undo_token!);
   assert.deepEqual(await documents(), []);
 
@@ -62,10 +64,11 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
   assert.ok((await document(script.subject!.id)).body.content.every(block => block.type !== "heading"));
   assert.equal(script.notice, undefined);
 
-  // One that cannot be read says why, and nothing is made of it.
+  // A large picture goes in too. One of a kind no document can show says why, and nothing is made of it.
+  const poster = await space.shelve({ filename: "海报.png", bytes_base64: Buffer.concat([Buffer.from(PNG, "base64"), Buffer.alloc(3_000_000, 7)]).toString("base64"), mime: "image/png" });
+  await space.undo((await space.file(pages, poster)).undo_token!);
   const before = (await documents()).length;
-  const heavy = await space.shelve({ filename: "海报.png", bytes_base64: Buffer.concat([Buffer.from(PNG, "base64"), Buffer.alloc(1_300_000, 7)]).toString("base64"), mime: "image/png" });
-  await assert.rejects(space.file(pages, heavy), /海报\.png 放不进文档/u);
+  await assert.rejects(space.file(pages, await space.shelve({ filename: "海报.tiff", bytes_base64: PNG, mime: "image/tiff" })), /海报\.tiff 放不进文档/u);
   assert.equal((await documents()).length, before);
 
   // Words from another app go as they are, with no Shelf in between and nothing claimed as their source.

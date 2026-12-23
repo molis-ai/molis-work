@@ -54,7 +54,7 @@ test("W5-15-03 the registry rejects any maturity word outside the vocabulary, wi
   // 62-4B-2e also adds production horizontal/materials (reading materials, moved out of apps/local-host; 69 -> 70 packages).
   // 62-4B-2e also adds production horizontal/installer (installing, connecting, uninstalling; moved out of apps/local-host; 70 -> 71 packages).
   // 62-4B-2f adds production horizontal/connectors (the service connections, moved out of apps/local-host; 71 -> 72 packages).
-  assert.deepEqual(counts, { production: 48, experimental: 2, slice: 22 });
+  assert.deepEqual(counts, { production: 49, experimental: 2, slice: 22 });
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/permissions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/sessions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/observation").map(item => item.maturity), ["slice"]);

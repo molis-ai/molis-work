@@ -7,6 +7,8 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { flipTaskAt, nudgeColumnShare, setBookmarkTitle, setImageCaption, setImageWidth, setToggleOpen } from "./commands.js";
 import { PAGES_CODE_LANGUAGES, bookmarkLabel, calloutIconFor, imageAlt, linkClickOpens, safePagesBookmarkTitle, safePagesCalloutTone, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth, safePagesLanguage } from "./schema-attrs.js";
 import { setColumnWidth } from "./table-edit.js";
+import { onPictureArrived } from "./editor-pictures.js";
+import type { PagesPictures } from "./editor-pictures.js";
 import { pagesSchema, safePagesColumnShare, safePagesColumnWidth } from "./schema.js";
 import type { CopyLabels } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { NodeSelection, Plugin, PluginKey } from "prosemirror-state";
@@ -536,7 +538,7 @@ export function bookmarkNodeView(node: Node, view: EditorView, getPos: () => num
   };
 }
 
-export function imageNodeView(node: Node, view: EditorView, getPos: () => number | undefined, translate?: Translate) {
+export function imageNodeView(node: Node, view: EditorView, getPos: () => number | undefined, translate?: Translate, pictures?: PagesPictures) {
   let current = node;
   let selected = false;
   const frame = document.createElement("div");
@@ -583,30 +585,38 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
     caption.hidden = !selected && !text;
     if (document.activeElement !== caption) caption.value = text;
   };
+  const broken = (words: string) => {
+    const box = document.createElement("div");
+    box.className = "pages-image is-broken";
+    box.textContent = words;
+    media.replaceChildren(box);
+  };
+  // The picture on show stays while only its width, caption or name changes: a kept one would otherwise be read again and blink.
+  let shown: string | undefined;
   const paint = () => {
     const src = safePagesImageSrc(current.attrs.src);
-    const alt = current.attrs.alt || imageAlt(src);
+    const alt = String(current.attrs.alt || imageAlt(src) || t(translate, "pages.editor.image"));
     const width = safePagesImageWidth(current.attrs.width);
     frame.style.width = width ? width + "px" : "";
-    media.replaceChildren();
-    if (!src) {
-      const broken = document.createElement("div");
-      broken.className = "pages-image is-broken";
-      if (alt) broken.textContent = String(alt);
-      else broken.textContent = t(translate, "pages.editor.image");
-      media.append(broken);
-    } else {
+    if (!src) broken(alt);
+    else if (shown !== src) {
       const img = document.createElement("img");
       img.className = "pages-image";
-      img.src = src;
-      if (alt) img.alt = String(alt);
-      else img.alt = t(translate, "pages.editor.image");
       img.dataset.pagesImage = "1";
-      media.append(img);
+      media.replaceChildren(img);
+      img.addEventListener("load", read, { once: true });
+      if (src.startsWith("picture:")) {
+        img.addEventListener("error", () => { if (img.parentElement === media) broken(t(translate, "pages.editor.picture-not-here")); }, { once: true });
+        pictures?.show(img, src);
+      } else img.src = src;
     }
+    shown = src;
+    const img = media.querySelector("img");
+    if (img) img.alt = alt;
     syncCaption();
     read();
   };
+  const stopArrivals = onPictureArrived(ref => { if (ref === shown && !media.querySelector("img")?.naturalWidth) { shown = undefined; paint(); } });
   handle.addEventListener("mousedown", keepFocus);
   let stopDrag: (() => void) | undefined;
   handle.addEventListener("pointerdown", (event) => {
@@ -646,7 +656,7 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
   return {
     dom: frame,
     ignoreMutation: () => true,
-    destroy() { stopDrag?.(); },
+    destroy() { stopDrag?.(); stopArrivals(); },
     selectNode() {
       selected = true;
       frame.classList.add("is-selected");

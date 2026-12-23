@@ -253,6 +253,7 @@ test("63-1: single-call AI (wired callers & hostTextGeneration auto-observation)
     async generateImages() { throw new Error("unexpected"); },
     async evaluateTypeSafe() { throw new Error("unexpected"); },
     async probeModel() { throw new Error("unexpected"); },
+    async transcribe() { throw new Error("unexpected"); },
   });
   const generate = hostTextGeneration({ homeDirectory: home.home, env, resolveInference })!;
   const prepared = materialPrompt(home.home, ASSISTANT_WORK_TITLE, fencedMaterials({ request: "raw text" }, "REQUEST_1"));

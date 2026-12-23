@@ -1,4 +1,5 @@
 import { MarkSpec, Node, NodeSpec, Schema } from "prosemirror-model";
+import { heldPictures, pictureAddress } from "./picture-refs.js";
 import { EMPTY_PAGES_BODY, bookmarkLabel, calloutIconFor, cardDom, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesCalloutIcon, safePagesCalloutTone, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 
 const MIN_COLUMN_WIDTH = 80;
@@ -48,6 +49,8 @@ export function safePagesHeadingLevel(value: unknown): 1 | 2 | 3 {
   if (raw >= 3) return 3;
   return 2;
 }
+
+const pictureOf = (img: Element | null) => safePagesImageSrc(pictureAddress(img));
 
 const NOTE = { note: { default: "" } };
 
@@ -228,7 +231,7 @@ const nodes = {
       getAttrs: (dom) => {
         const el = dom as HTMLElement;
         const img = el.querySelector("img");
-        const src = safePagesImageSrc(img?.getAttribute("src"));
+        const src = pictureOf(img);
         return {
           src,
           alt: img?.getAttribute("alt") || imageAlt(src),
@@ -241,7 +244,7 @@ const nodes = {
       priority: 60,
       getAttrs: (dom) => {
         const el = dom as HTMLElement;
-        const src = safePagesImageSrc(el.getAttribute("src"));
+        const src = pictureOf(el);
         return {
           src,
           alt: el.getAttribute("alt") || imageAlt(src),
@@ -263,7 +266,7 @@ const nodes = {
       if (caption) sized["data-pages-caption"] = caption;
       const media = !src
         ? ["div", domAttrs(node, { ...sized, class: "pages-image is-broken" }), alt] as const
-        : ["img", domAttrs(node, { ...sized, src, alt, "data-pages-image": "1" })] as const;
+        : ["img", domAttrs(node, { ...sized, ...(src.startsWith("picture:") ? { "data-pages-picture": src, ...(heldPictures.has(src) ? { src: heldPictures.get(src)! } : {}) } : { src }), alt, "data-pages-image": "1" })] as const;
       if (!caption) return media;
       return ["figure", domAttrs(node, { class: "pages-image-frame", "data-pages-image": "1" }), media, ["figcaption", { class: "pages-image-caption" }, caption]];
     },

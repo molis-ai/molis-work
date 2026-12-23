@@ -1,5 +1,6 @@
 import { composerComposition } from "../composer-rules.js";
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { voiceField } from "../voice-field.js";
 import { composerMemory } from "./composer-state.js";
 import type { ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { COMPOSER_ASSET, composerFileEvents, replacesFile, type ComposerMount } from "./composer-state.js";
@@ -159,6 +160,17 @@ window.molisComposer ??= molisComposer;
 // A picture larger (`window.molisPicture`) is drawn by the composer's program; a page or frame that shows sent pictures without a
 // composer of its own (the composer of a plugin's frame lives in the parent) fetches the program first. Nothing opens if it cannot.
 window.molisPicture ??= (opener, picture) => { void load().then(() => globalThis.molisPictureProgram?.(opener, picture), () => undefined); };
+// Dictation into a field that is not the shared input (120-2): the strip is part of the composer's program too. A plugin's frame has its
+// own `molisDictate`, which asks this document for the strip.
+window.molisVoiceStrip ??= field => load().then(() => globalThis.molisVoiceStripProgram?.(field) ?? null, () => { field.done(); return null; });
+window.molisDictate ??= (field, { signal } = {}) => {
+  if (field.disabled || field.readOnly || signal?.aborted) return;
+  const life = new AbortController(), done = () => life.abort(), { mark, insert } = voiceField(field, life.signal, done);
+  signal?.addEventListener("abort", done, { once: true, signal: life.signal });
+  void window.molisVoiceStrip?.({ mark, insert, done, place: () => field.getBoundingClientRect() }).then(strip => {
+    if (life.signal.aborted) strip?.close(); else life.signal.addEventListener("abort", () => strip?.close(), { once: true });
+  });
+};
 // A picture drawn as `[data-mw-picture]` (a file preview's) opens larger by the same dialog, named by its image's text.
 document.addEventListener("click", (event) => {
   const opener = (event.target as Element).closest?.<HTMLElement>("[data-mw-picture]"), image = opener?.querySelector("img");

@@ -226,7 +226,7 @@ ${BAR} .mw-return-bar{
   ${BAR} .mw-return-bar [data-return-bar-stay]::before{left:15px;top:0;width:14px;height:1px}
 }
 @container mw-composer (width < 298px){
-  ${BAR} .mw-return-bar:not([inert]) + .work-line-input .assistant-composer .mw-composer__box:not(:has(.mw-composer__to,.work-item-pill:not([hidden]))){
+  ${BAR} .mw-return-bar:not([inert]) + .work-line-input .assistant-composer .mw-composer__box:not(:has(.mw-composer__to)){
     > .mw-composer__text{grid-area:5 / 1 / 6 / -1;padding:0 8px}
     &:has(.mw-composer__more) > .mw-composer__text{grid-column-end:-2}
     .mw-composer__more{grid-area:5 / -2;justify-self:end}

@@ -50,6 +50,18 @@ export const SWIFT_UNITS = [
       "apps/local-host/native/computer/Sources/main.swift",
     ],
   },
+  // The voice helper is one executable too, compiled the same way by its build.sh.
+  {
+    check: "executable",
+    target: "macos14.0",
+    frameworks: ["AppKit", "AVFoundation", "Speech"],
+    files: [
+      "apps/local-host/native/voice/Sources/Channel.swift",
+      "apps/local-host/native/voice/Sources/Recognizer.swift",
+      "apps/local-host/native/voice/Sources/Recorder.swift",
+      "apps/local-host/native/voice/Sources/main.swift",
+    ],
+  },
 ];
 const SHELL_SHEBANG = /^#!\s*(?:\/usr\/bin\/env\s+)?(?:\/\S*\/)?(?:ba|da|k|z)?sh\b/;
 

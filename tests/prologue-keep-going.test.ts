@@ -110,7 +110,7 @@ test("an idle compaction that cannot be written leaves the conversation as it wa
   assert.ok(main.at(-1)!.includes(inside(1)));
 });
 
-test("a check that failed, and the edit after the one that passed, are still told apart once their steps are gone", { timeout: 60_000 }, async t => {
+test("CHO-10: a check that failed, and the edit after the one that passed, are still told apart once their steps are gone", { timeout: 60_000 }, async t => {
   const { adapter, session, main, round } = await lab(t);
   const check = (name: string, code: number): Step => ({ name: "run-command", input: { executable: "node",
     argv: ["-e", `console.log("${name}"); console.log("noise ".repeat(900)); console.log("${name} ended with ${code}"); process.exit(${code})`] } });

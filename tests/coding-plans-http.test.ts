@@ -223,10 +223,9 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await start()).body.code, "coding.plan_origin_unavailable"); planning.ref = originRef;
     assert.equal(starts.length, 0, "an authorized directory alone cannot replace the original planning Run");
     assert.equal((await request("", "PATCH", { draft: "未发送的独立要求",expected_input_revision:0 })).status,200);
-    const latestRunId = runs.at(-1)!.ref.run_id;
     readRuns.length = 0;
     response = await start();assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 1);
-    assert.deepEqual(readRuns, ["proposal", latestRunId], "a fresh start reads only the planning run and latest history");
+    assert.deepEqual(readRuns, ["proposal"], "a fresh start reads only the planning run");
     assert.deepEqual(starts[0].budget, {max_turns:60});assert.ok(starts[0].task.startsWith("检查并修复边界\n\n"));
     assert.deepEqual(starts[0].material_notice_offsets, ["检查并修复边界\n\n".length]);
     assert.deepEqual(requestData(starts[0].task, "planning_notes"), ["追加检查中文标点。"]);assert.equal(starts[0].role_id, "builder");

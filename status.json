@@ -1,6 +1,6 @@
 {
   "revision": "8f88406996a6e53c8a7dcd675feda4be819ffcce",
-  "generatedAt": "2026-12-23T08:51:13Z",
+  "generatedAt": "2026-12-23T08:55:01Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10079,6 +10079,10 @@
     {
       "number": 3790,
       "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
+    },
+    {
+      "number": 3793,
+      "title": "test(work-brief): 修复逐节点刷新后失败恢复用例的假 DOM"
     }
   ]
 }

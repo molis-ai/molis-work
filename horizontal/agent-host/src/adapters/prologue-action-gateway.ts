@@ -744,7 +744,8 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     const received = placement ?? `(${feedback("sent", { kind })}: ${excerpt}).${named}`;
     const fields = cause instanceof ActionError ? refusedFields(cause) : undefined;
     // The lookup's text was not enough for this model: from the next request on the shape stands on the tool itself.
-    gateway.declare?.(view);
+    // A check that failed for a reason of its own says nothing about the shape.
+    if (error instanceof ActionError) gateway.declare?.(view);
     return { ...refusal("actions.input_invalid",
       `${feedback("invalidInput")} ${received} ${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}`), ...(fields?.length ? { fields } : {}) };
   }

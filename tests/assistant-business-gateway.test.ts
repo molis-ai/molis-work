@@ -2922,8 +2922,8 @@ test("PA-22: gateway tools say they read only when they change nothing; the Host
   assert.deepEqual([...HOST_GOVERNED_TOOLS].sort(), ["delegate-work", "erase-from-memory", "follow-up-delegated-work", "forget-memory", "remember", "report-delivery", "report-round", "step-progress", "stop-delegated-work", "suggest-action", "suggest-memory"]);
 });
 
-// Adoption §6.0f: the gateway's tools stay the same few (BL-145), and the capabilities a round found ride on their `input`:
-// one branch each, the directory's own input_schema under the capability's identity, beside the generic value.
+// Adoption §6.0f and §6.0i: the gateway's tools stay the same few (BL-145), and a capability the round called with the wrong shape rides on
+// their `input`: one branch, the directory's own input_schema under the capability's identity, beside the generic value.
 test("a lookup leaves the tools as they are; an input of the wrong shape puts that capability's own schema on the tools that call it, from the next request on", { timeout: 60_000 }, async t => {
   const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff";
   const f = await fixture(t, [
@@ -3080,7 +3080,7 @@ test("the same capabilities got wrong again past the limits send the same tools;
   assert.ok(on("suggest-action").includes("edit"), "got wrong again, it is on that tool too");
   assert.ok(on("change-reversible").includes("edit"));
   direct = false;
-  wrong([change]);
+  round.meet(change);
   assert.deepEqual([on("change-reversible").includes("edit"), on("change-capability").includes("edit")], [false, true], "the person asks to confirm each time");
 
   shape = false;

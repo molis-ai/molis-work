@@ -82,7 +82,7 @@ export { askForRecord, judgmentNotAnswered, ruleStillServes } from "./judgments.
 export { definePublishedKind, publishedCopyId } from "./published-kind.js";
 export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { serviceAction, type ServiceCall } from "./actions.js";
-export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, sameActionReference, sha256Json, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
+export { actionReferenceOf, assertDirectLocalPerson, callerProject, createActionDefinition, defineAction, definePrimaryPageContribution, hostBoundSession, sameActionReference, sha256Json, withResultItems, type ActionShape, type PrimaryPageContributionOptions } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */
 export { bindPluginActionRoute, bindOwnerPluginAction, createPluginRouteBinder, projectRouteFields, routeJsonObject, routePageQuery, type PluginRouteBinder, type PluginRouteBinderOptions } from "./routes.js";

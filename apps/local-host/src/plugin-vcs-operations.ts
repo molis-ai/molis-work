@@ -17,8 +17,8 @@ import {
 } from "./plugin-vcs-files.js";
 import {
   GIT, NO_HOOKS, NO_SIGNATURES, VCS_MAX_FILE_BYTES, VCS_OUTPUT_LIMIT, type VcsCall, type VcsProcessResult, type VcsRuntimeCore,
-  exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, isVettingCurrent, plain, probeGit, recheckVcsPlace,
-  resolveVcsPlace, reusableVetting, topLevelOnlyVetting, vcsEnvironment, vetPlace, withVettingEffect,
+  NO_INVENTED_IDENTITY, agentSigningKeys, exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, identityConfiguration, isVettingCurrent, plain, probeGit,
+  recheckVcsPlace, resolveVcsPlace, reusableVetting, topLevelOnlyVetting, vcsEnvironment, vetPlace, withVettingEffect,
 } from "./plugin-vcs-process.js";
 import { credentialPathForbidden } from "./workspace-path-permission.js";
 
@@ -35,6 +35,25 @@ function presetsOf(value: unknown): { hooks: boolean; filters: boolean; pinned: 
     } else throw vcsErrors.value_invalid("Unsupported VCS preset", { key: "common.error.invalid" });
   }
   return chosen;
+}
+
+const MAKES_COMMITS: ReadonlySet<string> = new Set(["commit", "merge", "pull"]);
+/**
+ * Who a commit is by and how it is signed, as the approved review says (`commit_as`) and otherwise as the person configured it, for the
+ * subcommands that make one. Signing or not is written on the command line, which goes before `branch.<name>.mergeOptions`; an author too, or a
+ * picked commit keeps its first one. The key must be one the agent holds at this moment: one taken out since the review is refused before anything
+ * runs. `ssh-keygen` is named, so a repository's own `gpg.ssh.program` does not sign.
+ */
+async function applyAuthorship(core: VcsRuntimeCore, call: VcsCall, place: VcsPlace, plan: VcsPlan, argv: string[], configuration: Array<readonly [string, string]>): Promise<void> {
+  if (plan.mode !== "write" || !MAKES_COMMITS.has(plan.subcommand)) return;
+  const { signature, identity } = call.review?.commit_as ?? {};
+  configuration.push(...NO_INVENTED_IDENTITY, ...(identity ? identityConfiguration(identity) : []));
+  if (typeof signature === "object") {
+    if (!(await agentSigningKeys(core)).keys.some(key => key.public_key === signature.ssh)) throw vcsErrors.signing_key_missing("The ssh-agent does not hold the reviewed signing key", { key: "workbench.plugin-vcs.error.signing-key-missing" });
+    configuration.push(["gpg.format", "ssh"], ["gpg.ssh.program", "ssh-keygen"], ["user.signingKey", `key::${signature.ssh}`]);
+  }
+  const signs = signature === undefined ? (await probeGit(core, call, place, ["config", "--bool", "--get", "commit.gpgsign"])).stdout.trim() === "true" : signature !== "none";
+  argv.splice(1, 0, signs ? "--gpg-sign" : "--no-gpg-sign", ...(identity && plan.subcommand === "commit" ? [`--author=${identity.name} <${identity.email}>`] : []));
 }
 
 /** `branch.<b>.molisWorkOrigin`: exactly `{version:1, owner:<the read-write folder's real path>, base:<object id>}`. */
@@ -183,6 +202,7 @@ export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: 
     // A write that may change configuration, work tree or HEAD; the three that only fill a scratch index and the object store change none.
     const effecting = writing && plan.scratchIndex !== "required";
     await substituteRunPlan(core, call, plan, place, argv, presets.pinned, configuration);
+    await applyAuthorship(core, call, place, plan, argv, configuration);
     if (plan.stdin === "index-info") checkIndexInfo(stdin as string, await gitObjectFormat(core, call, place), call.review?.reviewed ?? new Set());
     // The two S-53 checks (real top level, configured filters), once per call and place; a run that turns no filter off (gh, a write
     // without the preset) checks only the top level when nothing is vetted yet, as it always did.

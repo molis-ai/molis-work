@@ -15,6 +15,8 @@
     "github.pull.discussion.help": "コード行のスレッド、会話のコメント、レビューの結論など、プルリクエストに書かれた内容を読みます。",
     "github.check.read": "GitHub · チェックを読む",
     "github.check.read.help": "チェックの概要、失敗したステップ、指摘されたコードの位置から、結果の理由を読みます。完全なログは GitHub で確認します。",
+    "github.signing-key.list": "GitHub · 署名鍵の一覧",
+    "github.signing-key.list.help": "接続中のアカウントがコミットの署名に使う SSH 公開鍵を一覧にします。",
     "github.error.notifications": "通知を読み取れません。アカウントを再認証するか、通知を読み取れる従来の個人アクセストークンを使ってください。",
     "github.error.auto-retry": "リクエストが制限されています。しばらくしてから自動で再試行します。",
     "github.error.auto-retry-at": "リクエストが制限されています。{at} 以降に自動で再試行します。",

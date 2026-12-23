@@ -35,6 +35,8 @@ export function fakeGithub() {
     offline: false,
     /** Replaces every answer while set. */
     answer: null as null | (() => Response),
+    /** Public keys the account registered for signing. */
+    signingKeys: [] as string[],
     requests: [] as { readonly kind: string; readonly variables: Record<string, unknown> }[],
     pulls: [
       pull(18, "加上外带窗口", { headRefName: "feature/pickup", headRefOid: HEAD, body: "客人可以在下单时选「到窗口取」。菜单上标出哪些能外带。\n\n**怎么试**\n\n1. 打开下单页，勾上「外带」\n2. 按钮会变成「下单，到窗口取」\n\n<!-- 模板：删掉这一行 -->",
@@ -68,6 +70,8 @@ export function fakeGithub() {
   const respond: OAuthNetworkAnswer = (url, init) => {
     if (world.offline) throw new Error("getaddrinfo ENOTFOUND api.github.com");
     if (world.answer) return world.answer();
+    if (url.endsWith("/user")) return Response.json({ login: "linwan" });
+    if (/\/users\/linwan\/ssh_signing_keys\?/u.test(url)) return Response.json(world.signingKeys.map(key => ({ key })));
     const list = /\/repos\/[^/]+\/[^/]+\/pulls\/(\d+)\/files\?per_page=1&page=(\d+)$/u.exec(url);
     if (list) {
       world.requests.push({ kind: "file", variables: { number: Number(list[1]), page: Number(list[2]) } });

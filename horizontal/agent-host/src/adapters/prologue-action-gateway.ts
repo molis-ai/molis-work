@@ -191,7 +191,7 @@ function capabilityDirectory(items: readonly ActionView[], total: number, next_c
 }
 
 /** Stay inside this round's actual SDK observation limit. A cursor continues the same ordered catalog.
- * Do not declare tools while sizing a page: the model has not received those entries yet. */
+ * Do not note an entry as met while sizing a page: the model has not received it yet. */
 function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string,
   gateway: Gateway, feedback: GatewayFeedback, results?: RoundReadResults) {
   const provider_id = args.provider_id == null ? undefined : requireText(feedback, args.provider_id, "provider_id");
@@ -453,7 +453,7 @@ export function prologueActionGateway(
     [GATEWAY_TOOLS.find]: guarded(async args => {
       const page = findCapabilityPage(await gateway.client.discover(), args, reader, gateway, feedback, results);
       for (const view of page.items) {
-        known.add(view.capability_id).add(view.provider.provider_id); offered.add(offeredKey(view)); declared.declare(view);
+        known.add(view.capability_id).add(view.provider.provider_id); offered.add(offeredKey(view)); declared.meet(view);
       }
       return page.text;
     }),
@@ -743,7 +743,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     const named = at && found !== undefined ? ` ${JSON.stringify(at)} — ${feedback("sent", { kind: Array.isArray(found) ? "array" : typeof found })} ${cutCharacters(JSON.stringify(found), 120)}.` : "";
     const received = placement ?? `(${feedback("sent", { kind })}: ${excerpt}).${named}`;
     const fields = cause instanceof ActionError ? refusedFields(cause) : undefined;
-    // The model got the shape wrong without it: from the next request on it stands on the tool itself.
+    // The lookup's text was not enough for this model: from the next request on the shape stands on the tool itself.
     gateway.declare?.(view);
     return { ...refusal("actions.input_invalid",
       `${feedback("invalidInput")} ${received} ${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}`), ...(fields?.length ? { fields } : {}) };

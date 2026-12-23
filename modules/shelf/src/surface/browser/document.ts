@@ -12,11 +12,7 @@ const uiText = globalThis.t;
 
 const INPUTS = "input, textarea, [contenteditable=true]";
 
-const dragTypes = (event: Event): string[] => [...((event as DragEvent).dataTransfer?.types || [])];
-const isExternalFileDrag = (event: Event): boolean => {
-  const types = dragTypes(event);
-  return !types.includes("application/x-molis-shelf") && types.includes("Files");
-};
+const isExternalFileDrag = (event: Event): boolean => Boolean((event as DragEvent).dataTransfer?.types.includes("Files"));
 const shelfDropSelector = `[data-shelf], [data-plugin-section="${SHELF_PLUGIN_ID}"]`;
 const insideShelfDrop = (event: Event): boolean => Boolean(closest(event, shelfDropSelector));
 
@@ -128,7 +124,7 @@ function markDrop(page: ShelfPage, on: boolean): void {
 export function installDocument(page: ShelfPage): void {
   const { lifetime, bench } = page;
   // The page's drop-zone program says when a file drag is over Shelf's directory or page and when it has really left.
-  window.molisDropZone?.(shelfDropSelector, (on) => markDrop(page, on), (types) => !bench.hidden && types.includes("Files") && !types.includes("application/x-molis-shelf"));
+  window.molisDropZone?.(shelfDropSelector, (on) => markDrop(page, on), (types) => !bench.hidden && types.includes("Files"));
   const accepts = (event: Event): boolean => !bench.hidden && isExternalFileDrag(event) && insideShelfDrop(event);
   lifetime.listen(document, "dragenter", (event) => { if (accepts(event)) event.preventDefault(); });
   lifetime.listen(document, "dragover", (event) => {

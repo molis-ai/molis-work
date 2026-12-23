@@ -376,7 +376,7 @@ const topics: Record<CatalogChapterId, string[]> = {
   lists: ["rows directory item-choice item-details", "list-stage list-detail selection-bar detail-bar dimmed-rows", "status-link now-block state-rows", "item-group cell-grid detail-trail sticky-detail category-bar", "data-table layout", "settings-rows plugin-rows"],
   motion: ["transfer", "reflow field-wash", "motion", "foundation"],
   display: ["charts stat usage-figure", "before-after text-count", "content-states overflow", "widths window-blur", "presentation-forms"],
-  platform: ["subtask-conversation assistant", "interaction context-toolbar input-receipts", "service-connections connection-need send-card generated-connection", "install-sheet return-trips", "collab session-sources"],
+  platform: ["subtask-conversation assistant conversation-reading", "interaction context-toolbar input-receipts", "service-connections connection-need send-card generated-connection", "install-sheet return-trips", "collab session-sources"],
   workspace: ["workspace-frame", "task-board record-tabs", "text-directory side-column", "resident-bar bar", "work-line"],
 };
 

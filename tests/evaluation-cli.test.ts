@@ -175,7 +175,7 @@ test(
         // The judge's request, through the shared stand-in's reading of it: answered as a judge that finds what each point asks to be mentioned.
         const asked = judgedIn(standInRequest(body as Record<string, unknown>));
         if (asked) {
-          const answer = judgeAnswer(asked, (point, text) => text.includes(point.requirement.replace(/^提到/u, "")));
+          const answer = judgeAnswer(asked, (point, text) => text.includes(point.statement.replace(/^提到/u, "")));
           const call = answer.calls![0]!, tool_calls = [{ index: 0, id: "judge-1", type: "function", function: { name: call.name, arguments: JSON.stringify(call.input) } }];
           const message = { role: "assistant", content: null, tool_calls };
           if (!body.stream) {

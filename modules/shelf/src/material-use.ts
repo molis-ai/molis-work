@@ -59,9 +59,9 @@ export const noText = (message: string) => shelfErrors.no_text(message, { key: "
 export function assertEnoughUsed(lines: readonly StoredMaterialUse[], needed: number): void {
   const picks = lines.filter(line => !line.inside), used = picks.filter(line => line.used).length;
   if (used >= needed) return;
-  // Another model could read them, so the refusal is the platform's own, which leads to the model settings.
+  // Another model could read them, so the platform's own code leads to the model settings.
   if (!used && lines.some(line => line.reason?.text_key === "shelf.use.no-vision")) {
-    throw new ActionError("actions.model_required", "The selected model does not read pictures", { text_key: "workbench.host-complete-text.model-cannot-read-images" });
+    throw new ActionError("actions.model_required", "The selected model does not read pictures", { text_key: "shelf.error.model-cannot-read-images" });
   }
   const [only] = picks;
   if (picks.length === 1 && only?.reason) throw shelfErrors.materials_unusable("The selected material cannot be used", { key: only.reason.text_key, args: only.reason.text_args });

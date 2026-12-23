@@ -19,13 +19,13 @@ async function list(path: string, params: URLSearchParams, { request, cursor, re
 const zones = serviceAction("cloudflare.zone.list", {
   title: "Cloudflare · List zones", description: "List zones for a Cloudflare account ID.",
   title_text: { key: "cloudflare.zone.list" }, description_text: { key: "cloudflare.zone.list.help" },
-  account, effect: "read", input: objectSchema({ accountId: segment, cursor }, ["accountId"]), output,
+  account, effect: "read", result_items: { list: "items", id: "id", title: "name" }, input: objectSchema({ accountId: segment, cursor }, ["accountId"]), output,
 }, ({ accountId }, call) => list("zones", new URLSearchParams({ "account.id": accountId }), call));
 
 const workers = serviceAction("cloudflare.worker.list", {
   title: "Cloudflare · List Workers", description: "List Workers for a Cloudflare account ID.",
   title_text: { key: "cloudflare.worker.list" }, description_text: { key: "cloudflare.worker.list.help" },
-  account: { ...account, scopes: ["workers-scripts.read"] }, effect: "read",
+  account: { ...account, scopes: ["workers-scripts.read"] }, effect: "read", result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ accountId: segment, cursor }, ["accountId"]), output,
 }, ({ accountId }, call) => list("accounts/" + encodeURIComponent(accountId) + "/workers/workers", new URLSearchParams(), call));
 

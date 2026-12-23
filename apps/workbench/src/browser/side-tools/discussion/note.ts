@@ -421,7 +421,8 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
         if (event.key !== "Escape" || composing(event) || !here(open)) return;
         const target = event.target as Element;
         // What is open over the messages, and the lists beside them, close first.
-        if (target.closest("dialog[open], [popover]:popover-open, .mw-presentation__more[open], [data-discussion-dock-drawer]")) return;
+        if (target.closest("dialog[open], [popover]:popover-open, .mw-presentation__more[open]")) return;
+        if (place()?.querySelector("[data-discussion-dock-drawer]:not([hidden])")) return;
         // Among the messages it goes back first where they followed something. In what is being written, it is that which closes.
         if (state.trail.length > open!.depth && !target.closest("[data-discussion-note], [data-discussion-tick]")) return;
         event.preventDefault();
@@ -435,6 +436,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     paint,
     leave,
     resume,
+    away: () => (open && !here(open) ? open.depth + 1 : 0),
     record: (message) => {
       const source = sourceOf(message),
         before = drafts.readNotes(drafts.notesKey()).new;

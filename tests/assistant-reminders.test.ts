@@ -6,6 +6,7 @@ import test from "node:test";
 import type { AssistantNotice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DatabaseSync } from "node:sqlite";
 import { AssistantStore, AssistantService, onPartitionReminder, tellPartitionReminder, type PartitionReminder } from "@molis-ai/molis-work-app-local-host";
+import { tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,13 +22,15 @@ const GOALS_PLUGIN_ID = builtinPluginUuid("goals");
 const reminder = (over: Partial<PartitionReminder>): PartitionReminder => ({ partition_id: "project-a", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", install_id: "todo-install",
   entry_key: "task:t1", due_at: "2026-09-29T09:03:00Z", late: false, source_title: "待办", title: "给王总回电话", open: { surface: builtinPluginUuid("todo"), id: "t1" }, ...over });
 
+const tell = (store: AssistantStore, item: PartitionReminder) => tellReminder(store.notices, item, "Asia/Shanghai");
+
 // CQ §8 R4: a rule is told apart by its kind; its words are only how the person put it, shown back, and may be absent.
 test("a rule holds notices by its kind: one with no words is named by kind, and words that read like a kind are only words", () => {
   const clock = new Date("2026-09-29T09:04:00Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
-  assert.equal(service.followUps.tellReminder(reminder({})), true);
+  assert.equal(tell(store, reminder({})), true);
   const held = (surface: string) => { const one = service.notices.notices(surface)[0]!.held; return one && { kind: one.kind, label: one.label }; };
   // Made from the settings form: no words at all, still a pause everywhere until its end.
   const [pause] = service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], until: "2026-09-29T10:00:00Z" });
@@ -47,11 +50,11 @@ test("a reminder that fell due in a partition is told once, where to open it, un
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
-  assert.equal(service.followUps.tellReminder(reminder({})), true);
+  assert.equal(tell(store, reminder({})), true);
   let notices = service.notices.notices(PAGES_PLUGIN_ID);
   assert.deepEqual(notices.map(notice => [notice.kind, notice.work_id, noticeText(notice), notice.open]), [["reminder", undefined, "提醒（待办 · 17:03）：给王总回电话", { surface: builtinPluginUuid("todo"), id: "t1", title: "给王总回电话", project_id: "project-a" }]]);
   // Told once, however often the same occurrence is handed over (a wake retried after a failure, say).
-  assert.equal(service.followUps.tellReminder(reminder({})), false);
+  assert.equal(tell(store, reminder({})), false);
   assert.equal(service.notices.notices(PAGES_PLUGIN_ID).length, 1);
 
   // The person's quiet rule holds it on that page unless reminders are an exception.
@@ -68,7 +71,7 @@ test("a reminder that fell due in a partition is told once, where to open it, un
   assert.equal(service.notices.settleNotices({ notice_id: notices[0]!.notice_id }, "seen"), 1);
 
   // The same item at a new time is a new reminder; one reached while the Host was off says it was missed and opens in the personal space.
-  assert.equal(service.followUps.tellReminder(reminder({ partition_id: "personal", entry_key: "task:t2", due_at: "2026-09-29T09:30:00Z", late: true, title: "交报销单", open: { surface: builtinPluginUuid("todo"), id: "t2" } })), true);
+  assert.equal(tell(store, reminder({ partition_id: "personal", entry_key: "task:t2", due_at: "2026-09-29T09:30:00Z", late: true, title: "交报销单", open: { surface: builtinPluginUuid("todo"), id: "t2" } })), true);
   notices = service.notices.notices(GOALS_PLUGIN_ID);
   assert.deepEqual(notices.map(notice => [noticeText(notice), notice.open?.project_id]), [["错过的提醒（待办 · 17:30）：交报销单", "personal"]]);
 
@@ -76,8 +79,8 @@ test("a reminder that fell due in a partition is told once, where to open it, un
   for (const late of [false, true]) {
     const entry = reminder({ plugin_id: imagesManifest.plugin_uuid, install_id: installIdentity(imagesManifest), entry_key: `job:${late}`, late,
       interrupted: true, source_title: imagesManifest.name, title: "🌃 海报", open: { surface: builtinPluginUuid("images"), id: "poster" } });
-    assert.equal(service.followUps.tellReminder(entry), true);
-    assert.equal(service.followUps.tellReminder(entry), false);
+    assert.equal(tell(store, entry), true);
+    assert.equal(tell(store, entry), false);
     const saved = service.notices.notices(GOALS_PLUGIN_ID).find(n => n.open?.id === "poster");
     assert.ok(saved);
     assert.deepEqual(saved.reminder_source, { plugin_id: entry.plugin_id, install_id: entry.install_id });
@@ -96,7 +99,7 @@ test("a reminder title is kept whole in the notice text and the open target, how
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
   const title = `${"给王总回电话😀".repeat(200)}结束`;
-  assert.equal(service.followUps.tellReminder(reminder({ entry_key: "task:long", title, open: { surface: builtinPluginUuid("todo"), id: "long" } })), true);
+  assert.equal(tell(store, reminder({ entry_key: "task:long", title, open: { surface: builtinPluginUuid("todo"), id: "long" } })), true);
   const saved = service.notices.notices(GOALS_PLUGIN_ID).find(notice => notice.open?.id === "long");
   assert.ok(saved);
   assert.ok(noticeText(saved, "zh").endsWith(title));

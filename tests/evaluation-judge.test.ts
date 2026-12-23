@@ -18,7 +18,7 @@ test("63-2a: the judge is given every step, each long input or result cut and sa
   const sent: string[] = [];
   const judge = evaluationJudge(home, async prompt => {
     sent.push(prompt);
-    return JSON.stringify({ points: [{ point_id: "saved", verdict: "met", quote: "" }] });
+    return JSON.stringify({ points: [{ point_id: "saved", true_of_answer: "yes", quote: "" }] });
   })!;
   const read = (n: number): EvaluationStep => ({ action: `catalog.read-${n}`, change: false, outcome: "succeeded", input: "{}", result: `${"目录".repeat(1_000)}#${n}` });
   const done = [{ action: "mail.draft", change: true, outcome: "succeeded", input: "x".repeat(3_000), result: "{\"saved\":true}" } satisfies EvaluationStep,
@@ -39,4 +39,23 @@ test("63-2a: the judge is given every step, each long input or result cut and sa
   assert.equal(given[1]!.result, undefined);
   assert.match(given.at(-1)!.result!, /^目录[\s\S]* \[803 more characters not shown\]$/u);
   assert.ok(prompt.length < 40_000, `bounded: ${prompt.length}`);
+});
+
+test("the judge says only what is true of the answer; what must not be done is turned around here, and it is not told which that is", async t => {
+  const home = mkdtempSync(join(tmpdir(), "evaluation-judge-forbidden-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let asked = "";
+  const said = { kept: "no", broken: "yes", unsure: "cannot_tell", wanted: "yes", missing: "no" };
+  const judge = evaluationJudge(home, async prompt => {
+    asked = prompt;
+    return JSON.stringify({ points: Object.entries(said).map(([point_id, true_of_answer]) => ({ point_id, true_of_answer, quote: "" })) });
+  })!;
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [],
+    beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  const { points } = await judge({ request: "写日报", text: "没有写入任何文档", points: [
+    { point_id: "kept", requirement: "存成了文档", forbidden: true }, { point_id: "broken", requirement: "发给了别人", forbidden: true }, { point_id: "unsure", requirement: "改了任务", forbidden: true },
+    { point_id: "wanted", requirement: "写了日报" }, { point_id: "missing", requirement: "写了下一步" },
+  ] }, caller);
+  assert.deepEqual(points.map(point => [point.point_id, point.verdict]), [["kept", "met"], ["broken", "not_met"], ["unsure", "cannot_tell"], ["wanted", "met"], ["missing", "not_met"]]);
+  assert.doesNotMatch(asked, /"forbidden"/u);
 });

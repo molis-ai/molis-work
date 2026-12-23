@@ -71,12 +71,8 @@ export function overflowSection(say: CatalogSay): string {
     </div>`);
 }
 
-/**
- * Before and after, line by line: the same comparison the product draws for code, settings, prompts and versions, in its
- * two modes. The sign says what a row is as well as its colour does, and the two columns of the side-by-side mode stay on
- * the same lines at every width.
- */
-export function diffSection(say: CatalogSay): string {
+/** The board's one change, drawn by the platform's comparison. */
+export function sampleDiff(say: CatalogSay, mode: "unified" | "split"): string {
   const side = (version: number): DiffSides["before"] => ({ workspace_id: "board", workspace_name: say("workbench.catalog-board.dp.diff-workspace"), path: say("workbench.catalog-board.dp.diff-path"), source_plugin_id: "board", content_version: version });
   const view = compareChange<string>(null, { before: side(3), after: side(4) }, { before: say("workbench.catalog-board.dp.diff-before"), after: say("workbench.catalog-board.dp.diff-after") });
   const labels: DiffViewLabels = {
@@ -86,10 +82,18 @@ export function diffSection(say: CatalogSay): string {
     insert: "workbench.catalog-board.dp.diff-label-insert", delete: "workbench.catalog-board.dp.diff-label-delete", same: "workbench.catalog-board.dp.diff-label-same", reveal: "workbench.catalog-board.dp.diff-label-reveal",
   };
   const primitives = { escape: (value: unknown) => escapeHtml(String(value ?? "")), text: (key: string, values?: Record<string, string | number>) => say(key, values), icon: (name: string) => icon(name as Parameters<typeof icon>[0]) };
-  const draw = (mode: "unified" | "split") => `<div class="mw-display-diff">${renderDiff({ view: { ...view, mode }, primitives, labels })}</div>`;
+  return `<div class="mw-display-diff">${renderDiff({ view: { ...view, mode }, primitives, labels })}</div>`;
+}
+
+/**
+ * Before and after, line by line: the same comparison the product draws for code, settings, prompts and versions, in its
+ * two modes. The sign says what a row is as well as its colour does, and the two columns of the side-by-side mode stay on
+ * the same lines at every width.
+ */
+export function diffSection(say: CatalogSay): string {
   return section("before-after", say, `<div class="mw-catalog__specimens">
-      ${specimen(escapeHtml(say("workbench.catalog-board.dp.diff-unified-caption")), draw("unified"))}
-      ${specimen(escapeHtml(say("workbench.catalog-board.dp.diff-split-caption")), draw("split"))}
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.diff-unified-caption")), sampleDiff(say, "unified"))}
+      ${specimen(escapeHtml(say("workbench.catalog-board.dp.diff-split-caption")), sampleDiff(say, "split"))}
     </div>`);
 }
 

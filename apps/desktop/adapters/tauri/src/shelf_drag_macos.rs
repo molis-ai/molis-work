@@ -7,18 +7,19 @@ use crate::native_language::{text, words};
 use objc2::define_class;
 use objc2::rc::Allocated;
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyClass, AnyObject};
 use objc2::runtime::{NSObject, NSObjectProtocol};
-use objc2::{msg_send, AllocAnyThread, MainThreadOnly};
+use objc2::{msg_send, AllocAnyThread, MainThreadOnly, Message};
 use objc2_app_kit::{
     NSApplication, NSBezierPath, NSColor, NSCompositingOperation, NSDragOperation, NSDraggingItem,
-    NSDraggingSession, NSDraggingSource, NSEvent, NSFont, NSFontAttributeName,
-    NSForegroundColorAttributeName, NSImage, NSPasteboard, NSStringDrawing, NSView, NSWindow,
-    NSWorkspace,
+    NSDraggingSession, NSDraggingSource, NSEvent, NSEventModifierFlags, NSEventType, NSFont,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSImage, NSPasteboard, NSStringDrawing,
+    NSView, NSWindow, NSWorkspace,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSDictionary, NSPoint, NSRect, NSSize, NSString, NSURL,
 };
+use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
@@ -27,6 +28,50 @@ use tauri::{AppHandle, Manager};
 /// dropped back onto it acts on the item it already has instead of shelving a
 /// second copy — DropAgent's `isShelfDrag`.
 static DRAGGING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+thread_local! {
+    /// The web view whose press a drag took over. It never hears by itself that this press has ended.
+    static PRESSED_IN: RefCell<Option<Retained<NSView>>> = const { RefCell::new(None) };
+}
+
+/// The page's own view among a window's.
+fn web_view(view: &NSView) -> Option<Retained<NSView>> {
+    let class = AnyClass::get(c"WKWebView")?;
+    if view.isKindOfClass(class) {
+        return Some(view.retain());
+    }
+    view.subviews().iter().find_map(|child| web_view(&child))
+}
+
+/// AppKit keeps the release that ends a drag to itself, and WebKit goes on believing that the button is down: the next press
+/// would reach the page without its `pointerdown`, and nothing could be picked up with it. WebKit makes one up after the drags it
+/// starts itself; this does it for ours. It is given to that view alone, so that the wheel's monitors do not hear it, and outside
+/// everything in it: what the page makes of it as a click falls on no row and no control.
+fn release_press() {
+    let Some(view) = PRESSED_IN.take() else {
+        return;
+    };
+    let (Some(window), Some(mtm)) = (view.window(), MainThreadMarker::new()) else {
+        return;
+    };
+    let time = NSApplication::sharedApplication(mtm)
+        .currentEvent()
+        .map_or(0.0, |event| event.timestamp());
+    let released = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        NSEventType::LeftMouseUp,
+        NSPoint::new(-1.0, -1.0),
+        NSEventModifierFlags::empty(),
+        time,
+        window.windowNumber(),
+        None,
+        0,
+        0,
+        0.0,
+    );
+    if let Some(released) = released {
+        view.mouseUp(&released);
+    }
+}
 
 pub fn dragging_item_ids() -> Vec<String> {
     DRAGGING.lock().map(|ids| ids.clone()).unwrap_or_default()
@@ -61,6 +106,7 @@ define_class!(
             _operation: NSDragOperation,
         ) {
             clear_dragging();
+            release_press();
         }
     }
 );
@@ -390,6 +436,11 @@ fn begin_on_main(app: &AppHandle, paths: &[String]) -> Result<(), String> {
     let source = ShelfDragSource::alloc(mtm);
     let source: Retained<ShelfDragSource> = unsafe { msg_send![source, init] };
     let array = NSArray::from_retained_slice(&items);
+    // The page asks as the pointer leaves the window, and is answered a moment later: whoever has let go by then drags nothing.
+    if !crate::drop_wheel_macos::mouse_button_down() {
+        return Err(text(words::SHELF_CLICK_DRAG_FILE_AGAIN_START).into());
+    }
+    PRESSED_IN.set(web_view(&view));
     unsafe {
         let _: Retained<NSDraggingSession> = msg_send![
             &*view,

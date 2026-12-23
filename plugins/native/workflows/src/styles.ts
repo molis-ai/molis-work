@@ -74,6 +74,22 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-split:focus-visible { outline: var(--focus-stroke, 1px solid var(--ink)); outline-offset: 2px; border-radius: 4px; }
   ${W} .wf-split > svg { flex: none; width: 13px; height: 13px; }
 
+  /* What is done for each thing: a line for each, opened to see its own steps */
+  ${W} .wf-items { list-style: none; margin: 8px 0 0; padding: 0; }
+  ${W} .wf-item + .wf-item { border-top: 1px solid var(--line); }
+  ${W} .wf-item__row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; width: 100%; min-height: 40px; padding: 4px 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+  ${W} .wf-item__row:hover .wf-item__title { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+  ${W} .wf-item__row:focus-visible { outline: var(--focus-stroke, 1px solid var(--ink)); outline-offset: 2px; border-radius: 4px; }
+  ${W} .wf-item__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  ${W} .wf-item__state { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  ${W} .wf-item__state[data-you] { color: var(--tone-attention-ink, var(--ink)); font-weight: 600; }
+  ${W} .wf-steps .wf-item__row > .wf-node { opacity: 1; }
+  ${W} .wf-item__row > .wf-node:not([data-mark]) { background: none; }
+  ${W} .wf-item__row > .wf-node:not([data-mark])::before { content: ""; width: 7px; height: 7px; border: 1.5px solid var(--line-strong); border-radius: 50%; }
+  ${W} .wf-item__inside { padding: 0 0 14px 34px; }
+  ${W} .wf-item__inside > .wf-steps { margin-top: 6px; }
+  ${W} .wf-item__inside .wf-step { padding-bottom: 14px; }
+
   /* What a step did */
   ${W} :is(.wf-note, .wf-box, .wf-card, .wf-problem, .wf-fold) { animation: wf-come var(--wf-come); }
   ${W} .wf-note { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.7; }
@@ -162,8 +178,10 @@ export const WORKFLOWS_STYLES = `
     ${W} .wf-step { column-gap: 11px; }
     ${W} .wf-card { padding: 16px 16px 14px; }
     ${W} .wf-paths { margin-left: -23px; padding-left: 11px; }
+    ${W} .wf-items { margin-left: -23px; }
+    ${W} .wf-item__inside { padding-left: 23px; }
     ${W} .wf-picker[data-inline] .wf-columns, ${W} .wf-columns--flow { grid-template-columns: minmax(0, 1fr); }
   }
-  @media (hover: none) { ${W} .wf-split { min-height: 44px; } ${W} :is(.wf-dots, .wf-more) { opacity: 1; } ${W} .wf-between { display: none; } }
+  @media (hover: none) { ${W} :is(.wf-split, .wf-item__row) { min-height: 44px; } ${W} :is(.wf-dots, .wf-more) { opacity: 1; } ${W} .wf-between { display: none; } }
   @media (prefers-reduced-motion: reduce) { ${W} :is(.wf-note, .wf-box, .wf-card, .wf-problem, .wf-fold, .wf-node::after, .wf-writing > span) { animation: none; } }
 `;

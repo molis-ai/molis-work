@@ -205,6 +205,11 @@ test("a plugin handing a result back links it to the work as a result; a reply w
     await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document" }, source: { surface: builtinPluginUuid("pages") } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
     await assert.rejects(f.service.outcomes.receiveResult(sent.work.work_id, { object: { kind: "pages_document", id: "x" } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
     assert.equal((await f.service.read(sent.work.work_id)).work.state, "completed", "receiving a result does not reopen or finish the work by itself");
+    // Another round is no reason to take away news the person has not seen: only the last round's own end is old.
+    const told = () => f.service.notices.notices(null).filter(notice => notice.work_id === sent.work.work_id).map(notice => notice.kind);
+    assert.ok(told().includes("result"));
+    f.service.notices.notice(f.store.get("web-user", sent.work.work_id), "running");
+    assert.deepEqual(told(), ["result"]);
   } finally { await f.close(); }
 });
 
@@ -239,12 +244,12 @@ test("a queued role disabled before a slot opens keeps the original assignment u
       const view = await f.service.read(parent);
       return view.work.state === "completed" && view.delegated?.[0]?.state === "queued" ? view.delegated[0].work_id : undefined;
     }, "editor queued");
-    const work = f.store.get("web-user", id), notices = f.store.openNotices("web-user");
+    const work = f.store.get("web-user", id), notices = f.store.notices.open();
     f.set("disabled");
     budget(1);
     await until(async () => (await f.service.read(id)).work.state === "needs-check", "disabled role withheld");
     assert.deepEqual(f.store.get("web-user", id), work);
-    assert.deepEqual(f.store.openNotices("web-user"), notices);
+    assert.deepEqual(f.store.notices.open(), notices);
     assert.equal(calls, 2);
     assert.equal(f.store.rounds(id).length, 0);
   } finally { await f.close(); }

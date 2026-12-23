@@ -135,8 +135,8 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
 
 /**
  * A reminder a per-partition plugin's due entry raised (batch 108): its overview table's reminder time, or an entry it registered, fell due,
- * the platform woke only that plugin in that partition, and this is what the person is told. The Assistant takes it and tells it once, under
- * the person's notice rules, as it told the reminders it once asked the plugins for.
+ * the platform woke only that plugin in that partition, and this is what the person is told, once
+ * (`notifications/reminders.ts`).
  */
 export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"> {
   readonly partition_id: string;
@@ -158,11 +158,11 @@ export const REMINDER_LATE_MS = 10 * 60 * 1000;
 type Listener = (reminder: PartitionReminder) => void | Promise<void>;
 const listeners = homeListeners<Listener>("partition-reminders");
 
-/** The Assistant of this Home takes the reminders from now on; answers how to stop. */
+/** Whoever tells the person takes this Home's reminders from now on; answers how to stop. */
 export const onPartitionReminder = (home: string, listener: Listener): (() => void) => listeners.add(home, listener);
 
 /**
- * Hands a reminder to whoever takes them here. Refused while nobody does (the Assistant is not attached yet): the due entry stays and is
+ * Hands a reminder to whoever takes them here. Refused while nobody does (the Host is still starting): the due entry stays and is
  * tried again, so a reminder that fell due while the Host was starting is not lost.
  */
 export async function tellPartitionReminder(home: string, reminder: PartitionReminder): Promise<void> {

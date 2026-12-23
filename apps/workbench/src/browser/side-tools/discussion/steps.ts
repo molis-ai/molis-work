@@ -49,6 +49,21 @@ export function focusBox(state: DiscussionState): void {
     )
     ?.focus();
 }
+/** Nothing is written here without a name. Leads to where it is asked for and says so; false when a name is not what is missing. */
+export async function askName(state: DiscussionState, setError: (message: string) => void): Promise<boolean> {
+  // The name could not be asked about: that is said already, with the way to try again.
+  const unread = () => typeof state.error === "object";
+  if (!state.booted || state.member || unread()) return false;
+  showMessages(state);
+  uncover();
+  [...document.querySelectorAll<HTMLElement>("[data-discussion-name-gate] input, [data-discussion-dock-name-gate] input")]
+    .find((node) => node.checkVisibility())
+    ?.focus();
+  // Messages that were folded away are read again as they open, which takes down whatever was said before.
+  await state.booting;
+  if (!state.member && !unread()) setError(globalThis.t.text("workbench.discussion.name-first"));
+  return true;
+}
 /** Opens or folds the lists of topics and results on the right, which are a drawer of its own. */
 export function setDrawer(open: boolean): void {
   const drawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
@@ -352,7 +367,8 @@ export function createSteps(state: DiscussionState, drafts: Drafts, actions: Ste
       // Opening may turn to another project; the message pressed belongs to the one it was read in.
       const from = conversationKey(state);
       if (source && state.projectId !== projectId()) return;
-      if ((await actions.ensureReady()) && (!source || from === conversationKey(state))) start({ kind: "topic", source });
+      if (!(await actions.ensureReady())) void askName(state, actions.setError);
+      else if (!source || from === conversationKey(state)) start({ kind: "topic", source });
     },
   };
 }

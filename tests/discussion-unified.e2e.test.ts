@@ -901,7 +901,10 @@ test("An acknowledgement arriving after search navigation preserves history and 
   await page.evaluate("releaseAck()");
   await page.wait("globalThis.readAfterAck");
   assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "continued typing");
-  assert.ok(await page.evaluate(`${stream}.querySelector('[data-message]').dataset.message === firstId && !document.querySelector('[data-discussion-latest]').hidden`));
+  assert.ok(await page.evaluate(`(() => {
+    const box = ${stream}.getBoundingClientRect(), row = ${stream}.querySelector('[data-message="' + firstId + '"]').getBoundingClientRect();
+    return row.top >= box.top - 1 && row.bottom <= box.bottom + 1 && !document.querySelector('[data-discussion-latest]').hidden;
+  })()`), "still at the message they went to");
   // The topic search sits over the stream when the information pane is a drawer.
   if (await page.evaluate("!!document.querySelector('[data-assistant-panel][data-layout=drawer][data-side=open]')")) {
     await page.click("[data-assistant-side-toggle]");
@@ -1160,6 +1163,145 @@ test("IM-08 a message found pages back is read on from there, then leads back to
   assert.equal(after.first, before.first);
   near(after.offset, before.offset, "the line being read is back where it was");
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "half a reply");
+});
+
+/** What is loaded is one unbroken run of the conversation. */
+async function unbroken(page: Page, all: string[], message: string) {
+  const here = await page.evaluate<string[]>(`[...document.querySelectorAll('${side} > [data-message]')].map(n => n.dataset.message)`), from = all.indexOf(here[0]!);
+  assert.deepEqual(here, all.slice(from, from + here.length), message);
+  return { from, to: from + here.length };
+}
+const pause = (page: Page, ms: number) => page.evaluate(`new Promise(resolve => setTimeout(resolve, ${ms}))`);
+
+test("IM-08 going back lands on the very line from anywhere in history, and reading on goes only as far as the person does", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const early = kim.say(numbered("line", 150));
+  const asking = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that early one',quote_id:'${early[19]}'}}).then(r => r.message.id)`);
+  const all = [...early, asking, ...kim.say(Array.from({ length: 150 }, (_, index) => "line " + (index + 151)))];
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${all.at(-1)}'}}).then(() => molisWorkDiscussion.openInSide())`);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
+  await wheel(page, side, -1500);
+  const before = await view(page, side);
+  const box = "[data-discussion-dock-search]", results = "[data-discussion-dock-search-results]", back = `${rail} [data-discussion-back]`;
+  const look = async (words: string, id: string) => {
+    if (await page.evaluate("document.querySelector('[data-discussion-dock-drawer]').hidden")) await page.click("[data-discussion-dock-topics-toggle]");
+    await page.fill(box, words);
+    await page.wait(`document.querySelector('${results} [data-discussion-result="${id}"]')`);
+    await page.evaluate(`document.querySelector('${results} [data-discussion-result="${id}"]').click()`);
+  };
+  const isBack = async (message: string) => {
+    await page.wait(`${backTo(rail)}.hidden && [...document.querySelectorAll('${side} .mw-disc-msg-body')].some(n => n.textContent === '${before.first}')`);
+    await pause(page, 200);
+    const now = await view(page, side);
+    assert.equal(now.first, before.first, message);
+    near(now.offset, before.offset, message);
+    await unbroken(page, all, message);
+  };
+
+  // Straight back, without reading on: that line was not loaded beside the hit.
+  await look("line 60", early[59]!);
+  await page.wait(`${highlighted(side)} === '${early[59]}'`);
+  await page.click(back);
+  await page.wait(`document.activeElement?.dataset.discussionResult === '${early[59]}'`);
+  await page.click(back);
+  await isBack("back from a hit three pages away");
+
+  // From a hit on to what it quotes, and all the way back, each time to where the person was.
+  await look("about that early", asking);
+  await page.wait(`${highlighted(side)} === '${asking}'`);
+  await page.evaluate(`document.querySelector('${side} > [data-message="${asking}"] [data-discussion-act=open-quote]').click()`);
+  await page.wait(`${highlighted(side)} === '${early[19]}'`);
+  await page.click(back);
+  await page.wait(`document.querySelector('${side} > [data-message="${asking}"]') && document.activeElement?.dataset.discussionAct === 'open-quote'`);
+  await pause(page, 200);
+  await unbroken(page, all, "nothing is missing around the message come back to");
+  assert.ok(await page.evaluate(`(() => { const box = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${asking}"]').getBoundingClientRect(); return row.top >= box.top - 1 && row.bottom <= box.bottom + 1; })()`));
+  await page.click(back);
+  await page.click(back);
+  await isBack("back past the quote and the hit");
+
+  // Gone to another hit and back again before it was read.
+  await look("line 60", early[59]!);
+  await page.wait(`${highlighted(side)} === '${early[59]}'`);
+  await page.click(back);
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    const answer = await imRequest(path, options);
+    if (path.includes('/messages?')) await new Promise(resolve => setTimeout(resolve, 150));
+    return answer;
+  }, imRequest)`);
+  await look("line 30", early[29]!);
+  await page.click(back);
+  await page.click(back);
+  await isBack("back before the second hit had been read");
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+
+  // At the end of what is loaded, the next page joins below. The view stays with the person.
+  await look("line 60", early[59]!);
+  await page.wait(`${highlighted(side)} === '${early[59]}'`);
+  await wheel(page, side, 100_000);
+  await pause(page, 600);
+  const stopped = await unbroken(page, all, "read on without a gap");
+  const at = Number((await view(page, side)).last.replace("line ", ""));
+  assert.ok(stopped.to < all.length && at <= 110, `one gesture reads on by a page, not to the newest message: line ${at}, loaded to ${stopped.to}`);
+
+  // A refresh that was on its way while the next page joined does not cut it off again.
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    const answer = await imRequest(path, options);
+    if (path.includes('/messages?') && !globalThis.heldRefresh) {
+      globalThis.heldRefresh = true;
+      await new Promise(resolve => { globalThis.releaseRefresh = resolve; });
+      globalThis.refreshReleased = true;
+    }
+    return answer;
+  }, imRequest); void molisWorkDiscussion.openInSide()`);
+  await page.wait("!!globalThis.releaseRefresh");
+  await wheel(page, side, 100_000);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length > ${stopped.to - stopped.from}`);
+  await page.evaluate("releaseRefresh()");
+  await page.wait("globalThis.refreshReleased");
+  await pause(page, 200);
+  assert.ok((await unbroken(page, all, "the page that joined is still there")).to > stopped.to);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+  await page.click(back);
+  await page.click(back);
+  await isBack("back after reading on");
+});
+
+test("IM-08 IM-12 a search answered after the room was refreshed is shown, and one for a project just left is not", { timeout: 90_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  kim.say(["needle one"]);
+  // This time the page keeps listening for changes, as it does for a person.
+  await page.command("Page.navigate", { url: await page.evaluate<string>("(window.beforeReload = true, location.href)") });
+  await page.wait("!window.beforeReload && globalThis.molisWorkDiscussion && document.readyState === 'complete'");
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.wait("molisWorkDiscussion.memberCount() === 1");
+  await page.evaluate(`(async () => {
+    globalThis.imRequest = globalThis.molisWorkRequest;
+    globalThis.roomPath = '/im/api/rooms/' + (await imRequest('/im/api/projects/' + document.body.dataset.projectId + '/room', {body:{}})).room.id;
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      const answer = await imRequest(path, options);
+      if (path.includes('/search?')) { await new Promise(resolve => { globalThis.releaseSearch = resolve; }); globalThis.searches = (globalThis.searches || 0) + 1; }
+      return answer;
+    }, imRequest);
+  })()`);
+  const box = "[data-discussion-dock-search]", results = "[data-discussion-dock-search-results]";
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill(box, "needle");
+  await page.wait("!!globalThis.releaseSearch");
+  await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'something new'}})");
+  await page.wait(`document.querySelector('${side}').textContent.includes('something new')`);
+  await page.evaluate("releaseSearch()");
+  await page.wait(`document.querySelectorAll('${results} [data-discussion-result]').length === 1`);
+
+  await page.evaluate("globalThis.releaseSearch = null");
+  await page.fill(box, "needle one");
+  await page.wait("!!globalThis.releaseSearch");
+  await page.evaluate("globalThis.project = document.body.dataset.projectId; document.body.dataset.projectId = 'another'; releaseSearch()");
+  await page.wait("globalThis.searches === 2");
+  await pause(page, 100);
+  assert.equal(await page.evaluate(`document.querySelectorAll('${results} [data-discussion-result]').length`), 0);
+  await page.evaluate("document.body.dataset.projectId = project");
 });
 
 test("IM-08 an original that is gone says so and still leads back, and Escape goes back one step at a time", { timeout: 90_000 }, async t => {

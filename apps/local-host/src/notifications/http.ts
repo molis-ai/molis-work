@@ -17,7 +17,12 @@ import { kindRef, NOTIFICATIONS_PROVIDER, QUIET_ACTIONS, quietHandlers, quietInp
  * What the person does with their notifications from the workbench: their levels, their quiet times, and one notification at a time. Only
  * their own page calls these. No plugin, Agent or client reaches them, so a level is never set by anyone else (S-notification-source).
  */
-interface Entry { readonly home: string; readonly pages: () => Promise<readonly string[]> }
+interface Entry {
+  readonly home: string;
+  readonly pages: () => Promise<readonly string[]>;
+  /** Where an approval waits, by its id. */
+  readonly placeOf: (reviewId: string) => string | undefined;
+}
 const door = webEntryDoor<Entry>("notifications");
 const text = { type: "string", minLength: 1 } as const, object = <const P extends Record<string, ActionSchema>, const R extends readonly (keyof P & string)[]>(properties: P, required: R) => ({ type: "object", properties, required }) as const;
 const write = { scope: "home", effect: "local_write" } as const;
@@ -49,13 +54,13 @@ export const notificationActions = {
     return {};
   }),
   later: door.define({ capability_id: "notifications.later", ...write, title: "以后再说", description: "本人把一条通知，或一件等着的事，放到以后。`until` 为空就是现在拿回来。",
-    input_schema: object({ until: { type: ["string", "null"] }, notification_id: text, object_id: text, partition_id: { type: ["string", "null"] }, mark: { type: "string" } }, ["until"]),
-  }, async ({ home }, { until, notification_id, object_id, partition_id = null, mark = "" }, caller) => {
+    input_schema: object({ until: { type: ["string", "null"] }, notification_id: text, object_id: text, partition_id: { type: ["string", "null"] }, mark: { type: "string" }, asks: { type: "array", items: text } }, ["until"]),
+  }, async ({ home, placeOf }, { until, notification_id, object_id, partition_id = null, mark = "", asks = [] }, caller) => {
     if (until !== null && until !== NOTIFICATION_LATER_CHANGED && !(Date.parse(until) > Date.now())) throw new ActionError("actions.input_invalid", "Later must be in the future", { text_key: "workbench.notification.error-later-past" });
     await caller.beforeEffect();
     withPersonNotices(home, true, ({ all }) => {
       if (notification_id) { const kept = all.later(notification_id, until); if (kept) keepLater(home, partition_id, notification_id, until); }
-      else if (object_id && until !== null) keepLater(home, partition_id, all.putOff({ owner_id: PLATFORM, partition_id }, { object_id, mark, until }), until);
+      else if (object_id && until !== null) keepLater(home, partition_id, all.putOff({ owner_id: PLATFORM, partition_id }, { object_id, mark, until }, asks.flatMap(id => placeOf(id) ?? [])), until);
       else if (object_id) { const id = all.takeBack({ owner_id: PLATFORM, partition_id }, object_id); if (id) keepLater(home, partition_id, id, null); }
     });
     return {};
@@ -98,7 +103,7 @@ export async function handleNotificationsHttp(request: IncomingMessage, response
     if (!webManagementAuthenticated(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined)
       throw new ActionError("actions.forbidden", "Notifications belong to the person's own page", { text_key: "common.error.forbidden" });
     if (request.method === "GET") { sendLocalWebJson(response, 200, earlierNotifications(ports.home, url.searchParams.get("cursor"))); return true; }
-    const call = { host: ports.host, request, entry: { home: ports.home, pages: ports.pages }, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent };
+    const call = { host: ports.host, request, entry: { home: ports.home, pages: ports.pages, placeOf: ports.placeOf }, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent };
     const body = await readLocalWebBody(request), change = CHANGES.find(([field]) => Object.hasOwn(body, field));
     if (!change) throw new ActionError("actions.input_invalid", "Unknown notification change", { text_key: "common.error.invalid" });
     const answer = await change[1](<Input>(definition: ActionDefinition<Input, unknown>) => door.invoke(call, definition, body as Input));

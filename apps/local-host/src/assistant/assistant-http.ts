@@ -371,9 +371,9 @@ export async function assistantNotifications(ports: AssistantHttpPorts, surface:
   await service.sdkSubtasks.noticeResults();
   await service.notices.settleHandledNotices().catch(error => { hostLog.warn("assistant", "handled_notices_settlement_failed", error); return 0; });
   return personNotifications(ports.homeDirectory, surface, ({ content: { place }, work_id }) => {
-    if (place !== undefined) return ports.agentHost.reviews.awaitsPerson(place);
+    if (place !== undefined) { const asks = ports.agentHost.reviews.awaitedAt(place); return asks.length ? { asks } : undefined; }
     const work = work_id === undefined ? null : whenThere(() => store.get(WEB_ACTOR, work_id));
-    return work !== null && !work.archived && assistantAsksPerson(store.observed.of(WEB_ACTOR, work.work_id) ?? "idle");
+    return work !== null && !work.archived && assistantAsksPerson(store.observed.of(WEB_ACTOR, work.work_id) ?? "idle") ? {} : undefined;
   });
 }
 

@@ -27,13 +27,15 @@ const asked = (id: string, over: Partial<AgentReviewRequest> = {}): AgentReviewR
   reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: PLUGIN, install_id: PLUGIN }, id, version: "1" },
   run: { runtime_id: "prologue", session_id: "session-1", run_id: "run-1" }, requested_at: new Date().toISOString(), ...over } as AgentReviewRequest);
 
+const shown = (home: string, queue: AgentReviewQueue) => personNotifications(home, null, ({ content: { place = "" } }) => { const asks = queue.awaitedAt(place); return asks.length ? { asks } : undefined; }).items;
+
 function setup(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), "notification-sources-"));
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   tellReviews(home, queue);
   t.after(() => { queue.close(); rmSync(home, { recursive: true, force: true }); });
   const ask = (request: AgentReviewRequest) => queue.request(request);
-  const listed = () => personNotifications(home, null, notice => queue.awaitsPerson(notice.content.place ?? "")).items;
+  const listed = () => shown(home, queue);
   return { home, queue, ask, listed };
 }
 
@@ -41,9 +43,9 @@ test("one round that asks for several approvals is one notice, there until the l
   const { queue, ask, listed } = setup(t);
   ask(asked("r1")); ask(asked("r2"));
   const [first, ...more] = listed();
-  assert.deepEqual([more.length, first?.channel_id, first?.level, first?.waits, first?.open, first?.place], [0, "confirm", "strong", true, { surface: PLUGIN, project_id: "project" }, "session-1"]);
+  assert.deepEqual([more.length, first?.channel_id, first?.level, first?.waits, first?.open, first?.asks], [0, "confirm", "strong", true, { surface: PLUGIN, project_id: "project" }, ["r1", "r2"]]);
   queue.cancel("r1", null);
-  assert.deepEqual(listed().map(one => one.notification_id), [first!.notification_id], "one of the two still waits");
+  assert.deepEqual(listed().map(one => [one.notification_id, one.asks]), [[first!.notification_id, ["r2"]]], "one of the two still waits");
   queue.cancel("r2", null);
   assert.deepEqual(listed(), []);
   ask(asked("r3"));
@@ -56,7 +58,7 @@ test("an operation no round asked for is told in its plugin's own words, and is 
   queue.request(asked("op", { run: null, kind: "operation", operation: { kind: "example-write", operation_id: "op", workspace_id: "workspace", writes_workspace: true, directory: "/workspace", plugin_text: own("name") },
     document: { kind: "operation", title_text: own("write"), action_text: own("write.action"), fields: [] } as unknown as AgentReviewRequest["document"] }), { plugin_id: PLUGIN, install_id: PLUGIN, kind: "example-write", holds: () => true });
   queue.registerDecisionHandler("op", async (_input, commit) => await commit());
-  assert.deepEqual(listed().map(one => [one.text, one.place]), [[own("write"), "op"]]);
+  assert.deepEqual(listed().map(one => [one.text, one.asks]), [[own("write"), ["op"]]]);
   await queue.respond({ review_id: "op", version: "1", decision: "reject", actor_id: LOCAL_PERSON_ACTOR_ID });
   assert.deepEqual(listed(), []);
 });
@@ -94,7 +96,7 @@ test("after a restart what waited is shown again only once the queue says it sti
   const again = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   t.after(() => again.close());
   tellReviews(home, again);
-  const now = () => personNotifications(home, null, notice => again.awaitsPerson(notice.content.place ?? "")).items;
+  const now = () => shown(home, again);
   assert.deepEqual(now(), [], "the new queue holds nothing yet");
   again.restoreDecision(asked("r1"), null);
   assert.deepEqual(now().map(one => [one.notification_id, one.unseen]), [[notification_id, false]]);

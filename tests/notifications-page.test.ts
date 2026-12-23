@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
+import { type Context, runInNewContext } from "node:vm";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
+
+const TODO = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
+let made = 0;
+const notice = (more: Partial<PersonNotification>): PersonNotification => ({
+  notification_id: `n${++made}`, owner_id: "system.platform", channel_id: "done", partition_id: "p", level: "gentle", unseen: true,
+  arrived_at: "2026-12-23T10:00:00.000Z", from: "平台", kind: "办完了", text: { literal: "一条" }, banner: false, ...more,
+});
+const reminder = (more: Partial<PersonNotification> = {}) => notice({ owner_id: TODO, channel_id: "reminder", level: "strong", open: { surface: TODO, id: "t1", project_id: "p" }, ...more });
+/** A page's own program with the page's words, in a realm of its own. */
+const pageProgram = (path: string, realm: Context = {}) => {
+  const page: Context = { document: {}, ...realm };
+  Object.assign(page.document, { documentElement: {} });
+  runInNewContext(pageTextScript("zh"), page);
+  return browserModule(path, page);
+};
+const settled = () => new Promise<void>(resolve => setImmediate(resolve));
+
+class Node_ extends EventTarget {
+  dataset: Record<string, string> = {}; hidden = false; textContent = ""; ariaDescription: string | null = null;
+  readonly attributes = new Set<string>();
+  toggleAttribute(name: string, on: boolean) { if (on) this.attributes.add(name); else this.attributes.delete(name); }
+  removeAttribute(name: string) { this.attributes.delete(name); }
+}
+
+/** The page's part of the notifications on a project page `p`, with the conversation, the plugin page in front and the Host given by the test. */
+function openPage(t: { after(run: () => void): void }, options: { front?: string; answer?: (body: Record<string, unknown>) => unknown } = {}) {
+  const you = new Node_(), count = new Node_(), tile = new Node_(), panel = new Node_(), lifetime = new AbortController();
+  tile.dataset = { pluginId: TODO, workSurfaceOpen: TODO }; panel.hidden = true; count.hidden = true;
+  const place = { front: options.front ?? "home" }, sent: Record<string, unknown>[] = [];
+  const document = Object.assign(new EventTarget(), {
+    hidden: false,
+    querySelector: (selector: string) => selector === "[data-bar-you]" ? you : selector === "[data-bar-notices-count]" ? count : selector.startsWith(".plugin-rail-items") ? { dataset: { workSurfaceOpen: place.front } } : null,
+    querySelectorAll: (selector: string) => selector.startsWith(".plugin-rail-item[") ? [tile] : [],
+  });
+  const session = { signal: lifetime.signal, project: { id: "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() };
+  let refreshes = 0;
+  document.addEventListener("molis-work:attention-refresh", () => refreshes++);
+  const { createNotifications, settingsPathOf } = browserModule("notifications/state", {
+    document, CustomEvent, performance, location: { hash: "" }, URL, setTimeout, Element: Node_, t: { text: pageText("zh") },
+    molisWorkRequest: async (_path: string, { body }: { body: Record<string, unknown> }) => { sent.push(structuredClone(body)); return options.answer?.(body) ?? {}; },
+  });
+  const page = createNotifications({ host: { openItem() {} }, session, display: { discussionMode: false }, panel, openWork() {}, openDiscussion() {}, openOnItsPage() {}, changed() {}, putAway: () => undefined });
+  t.after(() => lifetime.abort());
+  const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
+  return { page, read, you, count, tile, panel, session, sent, place, document, lifetime, settingsPathOf, get refreshes() { return refreshes; } };
+}
+
+test("the number counts what interrupts until it is seen, and what waits until it is done; what is in front of the person is left out", t => {
+  const home = openPage(t);
+  home.read([reminder(), reminder({ unseen: false }), notice({ channel_id: "confirm", level: "strong", waits: true, unseen: false, work_id: "w1" }), notice({ level: "gentle" })]);
+  assert.deepEqual([home.count.textContent, home.count.hidden], ["2", false], "a seen reminder no longer counts, a seen approval still does");
+  assert.equal(home.you.dataset.dot, "news");
+
+  home.session.curId = "w1"; home.panel.hidden = false; home.page.look();
+  assert.equal(home.count.textContent, "1", "the conversation it waits in is open");
+  home.place.front = TODO; home.page.look();
+  assert.deepEqual([home.count.textContent, home.count.hidden], ["", true], "the plugin's page is in front");
+  home.place.front = "home"; home.panel.hidden = true; home.page.look();
+  assert.equal(home.count.textContent, "2", "and it counts again once the person has moved on");
+});
+
+test("a kind turned down to its mark lights the plugin's icon only, and only in the space it is about", t => {
+  const home = openPage(t);
+  home.read([reminder({ level: "silent" })]);
+  assert.deepEqual([home.tile.attributes.has("data-news"), home.you.dataset.dot, home.count.hidden], [true, undefined, true]);
+  home.read([reminder({ level: "silent", partition_id: "other", open: { surface: TODO, id: "t9", project_id: "other" } })]);
+  assert.equal(home.tile.attributes.has("data-news"), false);
+});
+
+test("the conversations' own marks tell what waits from what is only new", t => {
+  const home = openPage(t);
+  home.read([notice({ channel_id: "confirm", level: "gentle", waits: true, unseen: false, work_id: "asks" }), notice({ work_id: "new" }), notice({ level: "gentle", unseen: false, work_id: "old" })]);
+  assert.deepEqual([[...home.session.urgentWorks], [...home.session.unreadWorks]], [["asks"], ["new"]]);
+});
+
+test("what happens in front of the person is seen there: the open conversation, and on a plugin's page what only marks it", async t => {
+  const home = openPage(t);
+  home.session.curId = "w1";
+  home.read([notice({ work_id: "w1" })]);
+  assert.deepEqual(home.sent, [], "a conversation that is not open is not seen");
+  home.panel.hidden = false; home.page.look(); home.page.look();
+  assert.deepEqual(home.sent, [{ state: "seen", work_id: "w1" }], "asked once while it is under way");
+  await settled();
+  assert.equal(home.refreshes, 1);
+
+  home.panel.hidden = true; home.place.front = TODO;
+  const mark = reminder({ level: "silent" }), narrow = reminder();
+  home.read([narrow, mark]);
+  assert.deepEqual(home.sent.slice(1), [{ state: "seen", notification_id: mark.notification_id }], "an object not opened yet stays unseen");
+});
+
+test("a seen mark that cannot be kept is not asked again at once", async t => {
+  const home = openPage(t, { answer: () => { throw new Error("lost"); } });
+  home.session.curId = "w1"; home.panel.hidden = false;
+  home.read([notice({ work_id: "w1" })]); await settled();
+  home.read([notice({ work_id: "w1" })]); await settled();
+  assert.equal(home.sent.length, 1);
+});
+
+test("a read that failed, was asked for before the person's change, or is handed on again leaves what is shown as it is", async t => {
+  const home = openPage(t), before = performance.now();
+  home.session.curId = "w1"; home.panel.hidden = false;
+  const one = notice({ level: "strong", channel_id: "stuck", work_id: "w1" });
+  home.read([one]); await settled();
+  home.panel.hidden = true; home.page.look();
+  assert.equal(home.count.hidden, true, "seen here at once");
+  home.read([one], before);
+  assert.equal(home.count.hidden, true, "an older answer does not bring it back");
+  home.read([reminder()]); home.read(null);
+  assert.equal(home.count.textContent, "1", "a part that could not be read keeps its last answer");
+});
+
+test("an account that ends leaves no number, dot or listener behind", t => {
+  const home = openPage(t);
+  home.read([reminder()]); home.lifetime.abort();
+  assert.deepEqual([home.count.hidden, home.count.textContent, home.you.dataset.dot, home.tile.attributes.size], [true, "", undefined, 0]);
+  home.read([reminder()]);
+  assert.equal(home.count.hidden, true);
+});
+
+test("P1-40: a notification opens settings addresses only, and a withdrawn plugin's in the project the person is in", t => {
+  const { settingsPathOf } = openPage(t);
+  assert.equal(settingsPathOf("/projects/personal/settings/plugins", "p"), "/projects/p/settings/plugins");
+  assert.equal(settingsPathOf("/projects/personal/settings/plugins", undefined), "/projects/personal/settings/plugins");
+  assert.equal(settingsPathOf("/settings/connections?connection=a", "p"), "/settings/connections?connection=a");
+  for (const path of ["/projects/../settings/plugins", "//elsewhere/settings/a", "https://elsewhere/settings/a", "/api/settings/a", undefined]) assert.equal(settingsPathOf(path, "p"), "", String(path));
+});
+
+test("以后再说 offers this evening only while there is one, and says when each comes back", () => {
+  const { noticeLater, waitingLater } = pageProgram("notifications/later");
+  const at = (time: string) => new Date(`2026-12-23T${time}`), put: string[] = [];
+  const times = (choices: readonly { pick(): void }[]) => { put.length = 0; for (const one of choices) one.pick(); return put.map(until => until === "changed" || until === "own" ? until : new Date(until).toTimeString().slice(0, 5)); };
+  const keep = (until: string) => { put.push(until); }, own = () => { put.push("own"); };
+  assert.deepEqual(times(waitingLater(keep, own, at("10:20"))), ["11:20", "18:00", "09:00", "changed", "own"]);
+  assert.deepEqual(times(waitingLater(keep, own, at("18:30"))), ["19:30", "09:00", "changed", "own"]);
+  assert.deepEqual(times(noticeLater(keep, at("23:30"))), ["00:30", "09:00"]);
+  assert.equal(new Date(put[1]!).getDate(), 24, "the next morning, not the one after");
+});
+
+test("what is put off stays away while it stands the same, comes back when it does not, and when that could not be kept", async () => {
+  const { createPutOffs } = pageProgram("notifications/put-offs", { performance, document: { body: { dataset: { projectId: "p" } }, querySelector: () => null } });
+  const one = { subject: { kind: "task", id: "a" }, title: "改样式", mark: "asks 1", asks: ["r1"] }, sent: unknown[] = [];
+  let fail = false;
+  const request = async (_path: string, { body }: { body: unknown }) => { sent.push(structuredClone(body)); if (fail) throw new Error("lost"); return {}; };
+  const offs = createPutOffs(request, () => [one], () => {}, () => {});
+  const read = (started = performance.now()) => offs.take({ items: [], put_off: [{ object_id: "a", mark: "asks 1", until: "changed" }] }, started);
+  assert.equal(read(), true);
+  assert.equal(offs.has(one), true);
+  assert.equal(offs.has({ ...one, mark: "asks 2" }), false, "there is something new about it");
+  assert.match(offs.rows(), /改样式[\s\S]*有变化时/u);
+
+  fail = true; offs.back("a");
+  assert.equal(offs.has(one), false, "back at once");
+  await settled();
+  assert.equal(offs.has(one), true, "away again: the Host did not take it back");
+  fail = false; offs.back("a"); await settled();
+  assert.deepEqual(sent.at(-1), { until: null, object_id: "a", partition_id: "p", mark: "asks 1", asks: ["r1"] });
+  assert.equal(read(0), false, "an answer asked for before that says nothing new");
+  assert.equal(offs.has(one), false);
+});
+
+test("a banner shows only what this window was given, one at a time, and passes over what the person has seen meanwhile", async t => {
+  class Part extends EventTarget {
+    children: Part[] = []; className = ""; innerHTML = "";
+    setAttribute() {} remove() {} contains() { return false; } matches() { return false; }
+    append(node: Part) { this.children.push(node); }
+    replaceChildren() { this.children = []; }
+    get childElementCount() { return this.children.length; }
+  }
+  const parts: Part[] = [], body = new Part(), page = { hidden: true, body, createElement: () => { const node = new Part(); parts.push(node); return node; }, querySelectorAll: () => [] };
+  const timers: (() => void)[] = [];
+  const { createBanners } = pageProgram("notifications/banner", { clearTimeout, document: page, window: { setTimeout: (run: () => void) => { timers.push(run); return 0; } } });
+  const [first, taken, seen, last] = ["第一条", "别的窗口领走了", "已经看过", "最后一条"].map(literal => reminder({ text: { literal }, banner: true })) as [PersonNotification, PersonNotification, PersonNotification, PersonNotification];
+  let items: PersonNotification[] = [first, taken, seen, last];
+  const asked: unknown[] = [], lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  const show = createBanners({ signal: lifetime.signal, items: () => items, inFront: () => false, go() {}, change: async (body: object) => { asked.push(structuredClone(body)); return { banners: [first, seen, last].map(one => one.notification_id) }; } });
+  const place = parts[0]!, shown = () => place.children.map(node => node.innerHTML.match(/第一条|领走|看过|最后一条/u)?.[0]);
+  await show(items);
+  assert.deepEqual([asked.length, shown()], [0, []], "a page nobody sees asks for none");
+  page.hidden = false; await show(items);
+  assert.deepEqual([asked, shown()], [[{ banners: items.map(one => one.notification_id) }], ["第一条"]]);
+  items = items.map(one => one === seen ? { ...one, unseen: false } : one);
+  timers.at(-1)!();
+  assert.deepEqual(shown(), ["最后一条"]);
+  timers.at(-1)!();
+  assert.deepEqual(shown(), []);
+});

@@ -120,8 +120,8 @@ export interface PersonNotification extends NotificationKindRef {
   readonly open?: { readonly surface: string; readonly id?: string; readonly title?: string; readonly project_id: string | null };
   /** A same-origin path under `/settings/` or a project's settings, checked by the Host when it is written and by the page before it opens it. */
   readonly settings_path?: string;
-  /** Where the approval it is about waits (a conversation of a plugin's, or the operation): the page finds the waiting task by it. */
-  readonly place?: string;
+  /** The approvals it is about that still wait, by their ids: the page finds the task that asks for them. */
+  readonly asks?: readonly string[];
   /** This window may show its banner, once it has claimed it. */
   readonly banner: boolean;
 }

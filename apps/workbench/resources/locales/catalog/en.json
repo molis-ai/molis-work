@@ -2966,6 +2966,13 @@
     "workbench.catalog-onboarding.spoken": "The Assistant says one thing, and you pick",
     "workbench.catalog-onboarding.plan": "Words to change inside a sentence",
     "workbench.catalog-onboarding.ticks": "Ticks in place: done, running, waiting, failed",
-    "workbench.catalog-onboarding.mini": "The workbench in miniature, lighting up part by part"
+    "workbench.catalog-onboarding.mini": "The workbench in miniature, lighting up part by part",
+    "workbench.catalog.notifications.list": "New and earlier",
+    "workbench.catalog.notifications.none": "None",
+    "workbench.catalog.notifications.lost": "While it can’t be reached",
+    "workbench.catalog.notifications.menu": "A row’s menu",
+    "workbench.catalog.notifications.banner": "Banner",
+    "workbench.catalog.notifications.later": "Put off with Later",
+    "workbench.catalog.notifications.settings": "Settings › Notifications"
   }
 }

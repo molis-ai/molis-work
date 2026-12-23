@@ -135,6 +135,14 @@ test("something put off where it waits hides what its owner said about it, says 
   clock.at += HOUR;
   assert.equal(all.comeBack(id), true);
   assert.deepEqual([texts(), all.putOffs()], [["No reply yet", "Other"], []]);
+  // An approval is told under the conversation it waits in; the page puts off the task that asks for it.
+  const task = { object_id: "task", mark: "", until };
+  for (const back of [() => all.takeBack(of, "task"), () => all.comeBack(all.putOff(of, task, ["42"]))]) {
+    all.putOff(of, task, ["42"]);
+    assert.deepEqual(texts(), ["Other"]);
+    back();
+    assert.deepEqual([texts().sort(), all.putOffs()], [["No reply yet", "Other"], []]);
+  }
 });
 
 test("a banner goes to the first window that asks, within a minute, and never twice", t => {

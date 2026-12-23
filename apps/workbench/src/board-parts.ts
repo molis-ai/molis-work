@@ -25,6 +25,9 @@ export type { ConnectorSettingsCardView, ConnectorSettingsConnection } from "./s
 export { renderPersonalMenuItems, createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 export { CONNECTION_NEED_AREA_STYLES, LETTER_AREA_STYLES, PACKAGE_INSTALL_AREA_STYLES, SEND_AREA_STYLES, PLATFORM_AREA_STYLES } from "./styles/platform-area.js";
 export { LETTER_CARD_HEIGHTS, letterCardHtml, type LetterCardView } from "./letter-card.js";
-export { type LineEventState, type LineEventView, type LineOwnerView, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type TaskRowView } from "./work-line-parts.js";
+export { type LineEventState, type LineEventView, type LineOwnerView, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLaterGroup, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type TaskRowView } from "./work-line-parts.js";
 export * as onboardingParts from "./onboarding-parts.js";
 export { ONBOARDING_PART_STYLES } from "./styles/arrival.js";
+export { renderChoices, renderNoticeBanner, renderNoticeList, renderNoticeRow } from "./notification-parts.js";
+export { renderNotificationSettings } from "./settings-notifications.js";
+export { NOTIFICATION_STYLES } from "./styles/notifications.js";

@@ -70,9 +70,9 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     await waitFor(`!${shown("[data-assistant-panel]")}`, 10_000); await pause(150);
     await browser.click("[data-bar-you]");
     await browser.click("[data-bar-notices]");
-    await waitFor(shown("[data-assistant-notices]"));
+    await waitFor(shown("[data-notifications]"));
     await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
-    await waitFor(`!${shown("[data-assistant-notices]")}`);
+    await waitFor(`!${shown("[data-notifications]")}`);
     toggled.add("[data-bar-notices]");
   };
   const cases: Array<[string, (warmup?: boolean) => Promise<void>, number]> = [["split and close", split, 60], ["switch four plugins", (warmup) => switchAround(Boolean(warmup)), 10], ["open and close the side panel", side, 30],

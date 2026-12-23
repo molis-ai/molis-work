@@ -36,7 +36,7 @@ test("Assistant board samples follow the frame language unless a body preview is
     const samples = assistantBoardSamples(0, frame.text);
     assert.equal(samples.views["board-plan"]!.work.title, messages["workbench.catalog.assistant.plan"]);
     assert.equal(samples.views["board-reply"]!.rounds[0]!.awaiting_input[0]!.prompt, messages["workbench.catalog.assistant.clarify"]);
-    assert.equal(samples.notices[0]!.work_title, samples.views["board-plan"]!.work.title);
+    assert.deepEqual(samples.notifications.items.find(one => one.work_id === "board-plan")!.text, { literal: messages["workbench.catalog.assistant.notice-plan"] });
     assert.equal(assistantBoardSamples(0, "mixed").views["board-plan"]!.work.title, messages["workbench.catalog.assistant-mixed.plan"]);
   });
 });

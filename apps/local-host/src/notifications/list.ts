@@ -2,8 +2,8 @@ import type { NotificationPage, PersonNotification, PersonNotifications } from "
 import { notificationKinds } from "./kinds.js";
 import { noticeWords, type StoredNotice, withPersonNotices } from "./person-notices.js";
 
-/** Whether what a notification asks for still waits, by whoever it waits at (the approval queue, the conversation). */
-export type StillWaits = (notice: StoredNotice) => boolean;
+/** Whether what a notification asks for still waits, by whoever it waits at (the approval queue, the conversation), and which approvals it is. */
+export type StillWaits = (notice: StoredNotice) => { readonly asks?: readonly string[] } | undefined;
 
 const EARLIER_PAGE = 30;
 
@@ -11,7 +11,8 @@ const EARLIER_PAGE = 30;
 export function personNotifications(home: string, surface: string | null, stillWaits: StillWaits): PersonNotifications {
   return withPersonNotices(home, false, ({ all }) => {
     const pause = all.quietRules().find(rule => rule.kind === "pause" && rule.enabled && rule.until !== undefined && Date.parse(rule.until) > Date.now());
-    return { items: shown(home, all.current().filter(notice => !notice.waits || stillWaits(notice)), notice => notice.banner_due && !all.quiet(notice, surface)),
+    const now = all.current().flatMap(notice => { const still = notice.waits ? stillWaits(notice) : {}; return still ? [{ ...notice, ...still }] : []; });
+    return { items: shown(home, now, notice => notice.banner_due && !all.quiet(notice, surface)),
       put_off: all.putOffs(), ...(pause?.until ? { paused: { rule_id: pause.rule_id, until: pause.until } } : {}) };
   }) ?? { items: [], put_off: [] };
 }
@@ -23,7 +24,7 @@ export function earlierNotifications(home: string, cursor: string | null): { ite
   }) ?? { items: [], next_cursor: null };
 }
 
-function shown(home: string, notices: readonly StoredNotice[], banner: (notice: StoredNotice) => boolean): PersonNotification[] {
+function shown(home: string, notices: readonly (StoredNotice & Pick<PersonNotification, "asks">)[], banner: (notice: StoredNotice) => boolean): PersonNotification[] {
   if (!notices.length) return [];
   const groups = new Map(notificationKinds(home).map(group => [group.owner_id, group]));
   return notices.flatMap((notice): PersonNotification[] => {
@@ -33,6 +34,6 @@ function shown(home: string, notices: readonly StoredNotice[], banner: (notice: 
     return [{ notification_id: notice.notification_id, owner_id: notice.owner_id, channel_id: notice.channel_id, partition_id: notice.partition_id, level,
       unseen: notice.state === "new", ...(notice.waits ? { waits: true } : {}), arrived_at: notice.arrived_at, from: by?.name ?? group.name, ...(kind ? { kind: kind.name } : {}),
       ...noticeWords(content), ...(notice.work_id === undefined ? {} : { work_id: notice.work_id }), ...(content.open ? { open: content.open } : {}),
-      ...(content.settings_path === undefined ? {} : { settings_path: content.settings_path }), ...(content.place === undefined ? {} : { place: content.place }), banner: banner(notice) }];
+      ...(content.settings_path === undefined ? {} : { settings_path: content.settings_path }), ...(notice.asks?.length ? { asks: notice.asks } : {}), banner: banner(notice) }];
   });
 }

@@ -9,9 +9,11 @@ import { attentionChanged } from "../attention-reader.js";
 import { OWN_KINDS, PLATFORM, type OwnKind } from "./kinds.js";
 
 /** What a notification says and where it goes. */
-export interface NoticeContent extends Pick<PersonNotification, "detail" | "open" | "settings_path" | "place"> {
+export interface NoticeContent extends Pick<PersonNotification, "detail" | "open" | "settings_path"> {
   /** With `failure`, why it stopped: a line of its own. */
   readonly text: OwnedTextRef & { readonly failure?: SavedFailure };
+  /** Where the approval it is about waits: a conversation, or the operation when no round asked for it. */
+  readonly place?: string;
   /** The plugin it came from, when the platform says it for one. */
   readonly by?: string;
   /** How many of the same it stands for. */
@@ -34,7 +36,7 @@ export class PersonNotices {
   /** Says it once: true when the person has not been told this yet. `space` is where it happened, null when it is nowhere in particular. */
   raise(kind: OwnKind, space: string | null, notice: NewNotice, key: string): boolean {
     const own: { owner: string; recommended: typeof OWN_KINDS[OwnKind]["recommended"]; waits?: true } = OWN_KINDS[kind], { work_id, ...content } = notice;
-    const object_id = notice.open?.id ?? notice.place ?? work_id;
+    const object_id = notice.open?.id ?? work_id ?? notice.place;
     return this.all.post({ owner_id: own.owner, partition_id: space, channel_id: kind, key, content, recommended: own.recommended, ...(own.waits ? { waits: true } : {}),
       ...(work_id === undefined ? {} : { work_id }), ...(object_id === undefined ? {} : { object_id }) }).outcome !== "same";
   }

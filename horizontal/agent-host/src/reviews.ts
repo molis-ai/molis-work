@@ -354,8 +354,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     }
   }
 
-  /** Whether something here still waits for the person's own answer. */
-  awaitsPerson(place: string): boolean { return this.#waiting.has(place); }
+  /** What still waits for the person's own answer here, by its review. */
+  awaitedAt(place: string): readonly string[] { return [...this.#waiting.get(place) ?? []]; }
 
   /** Hears when a conversation, or an operation with no round, starts and stops waiting for the person, however many answers it asks for. */
   observeWaiting(listener: (request: AgentReviewRequest, waiting: boolean) => void): () => void {

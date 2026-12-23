@@ -12,21 +12,19 @@ interface KindWords { readonly name: WordKey; readonly about: WordKey }
 
 export const PLATFORM = "system.platform", ASSISTANT = "system.assistant", DISCUSSIONS = "system.discussions";
 
-const words = (id: string): KindWords => ({ name: `workbench.notification.kind-${id}`, about: `workbench.notification.kind-${id}-about` });
-
 /** The kinds the platform has of its own, each with its owner and the level it starts at (125.md, plan-125-3a). */
 export const OWN_KINDS = {
   /** Work that goes on only once the person has answered. */
-  confirm: { owner: PLATFORM, recommended: "strong", waits: true, words: words("confirm") },
-  done: { owner: PLATFORM, recommended: "gentle", words: words("done") },
-  stuck: { owner: PLATFORM, recommended: "gentle", words: words("stuck") },
+  confirm: { owner: PLATFORM, recommended: "strong", waits: true, words: { name: "workbench.notification.kind-confirm", about: "workbench.notification.kind-confirm-about" } },
+  done: { owner: PLATFORM, recommended: "gentle", words: { name: "workbench.notification.kind-done", about: "workbench.notification.kind-done-about" } },
+  stuck: { owner: PLATFORM, recommended: "gentle", words: { name: "workbench.notification.kind-stuck", about: "workbench.notification.kind-stuck-about" } },
   /** A connection or a plugin that needs a hand. */
-  upkeep: { owner: PLATFORM, recommended: "gentle", words: words("upkeep") },
-  "directory-read": { owner: PLATFORM, recommended: "gentle", words: words("directory-read") },
+  upkeep: { owner: PLATFORM, recommended: "gentle", words: { name: "workbench.notification.kind-upkeep", about: "workbench.notification.kind-upkeep-about" } },
+  "directory-read": { owner: PLATFORM, recommended: "gentle", words: { name: "workbench.notification.kind-directory-read", about: "workbench.notification.kind-directory-read-about" } },
   /** Something new elsewhere that touches what the person is doing. */
-  related: { owner: ASSISTANT, recommended: "gentle", words: words("related") },
+  related: { owner: ASSISTANT, recommended: "gentle", words: { name: "workbench.notification.kind-related", about: "workbench.notification.kind-related-about" } },
   /** What others say in a discussion. */
-  message: { owner: DISCUSSIONS, recommended: "silent", words: words("message") },
+  message: { owner: DISCUSSIONS, recommended: "silent", words: { name: "workbench.notification.kind-message", about: "workbench.notification.kind-message-about" } },
 } as const satisfies Record<string, { owner: string; recommended: NotificationLevel; waits?: true; words: KindWords }>;
 export type OwnKind = keyof typeof OWN_KINDS;
 
@@ -36,7 +34,7 @@ const OWN_GROUPS: readonly [owner: string, name: WordKey][] = [
 
 /** The kinds of overview rows that carry a reminder time: a plugin that keeps one has the reminder kind without declaring it. */
 const REMINDED: ReadonlySet<OverviewKind> = new Set(["task", "event"]);
-const REMINDER_WORDS = words("reminder");
+const REMINDER_WORDS: KindWords = { name: "workbench.notification.kind-reminder", about: "workbench.notification.kind-reminder-about" };
 const DAY_MS = 86_400_000;
 
 /**

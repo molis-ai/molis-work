@@ -12,7 +12,7 @@ import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import { directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, NO_FAVICON_LINK, pluginTextOwner, tryOwnedTextRef, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pluginOperationOf, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { pluginOperationOf, waitingPlace, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
 import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
@@ -216,8 +216,9 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "attention", handle: async ({ request, response, url, assistant, localHost, runtimeIntegrations }) => Boolean(assistant) && await handleAttentionHttp(request, response, url,
     { ...backgroundTaskAttention(localHost), notifications: surface => assistantNotifications(assistant!, surface), personalAccess: personalAccessAttention(localHost, runtimeIntegrations) }) },
   // The person's own, whichever project the page is in (125-3a).
-  { id: "notifications", handle: async ({ request, response, url, serverOptions, localHost, composition }) => Boolean(serverOptions.homeDirectory)
-    && await handleNotificationsHttp(request, response, url, { host: localHost, home: serverOptions.homeDirectory!, pages: installedPagesPort(composition.withCatalog, serverOptions.homeDirectory!), assertAccountCurrent: serverOptions.assertAccountCurrent }) },
+  { id: "notifications", handle: async ({ request, response, url, serverOptions, localHost, composition, agentHost }) => Boolean(serverOptions.homeDirectory)
+    && await handleNotificationsHttp(request, response, url, { host: localHost, home: serverOptions.homeDirectory!, pages: installedPagesPort(composition.withCatalog, serverOptions.homeDirectory!),
+      placeOf: id => { const asked = agentHost.reviews.get(id); return asked ? waitingPlace(asked) : undefined; }, assertAccountCurrent: serverOptions.assertAccountCurrent }) },
   { id: "side-files", handle: async ({ request, response, url, serverOptions, localHost }) => Boolean(serverOptions.homeDirectory)
     && url.pathname.startsWith("/api/side/files/") && await handleUnscopedComputerFiles(request, response, url, bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS)) },
   { id: "agent-reviews", handle: ({ request, response, url, serverOptions, agentHost, localHost, agentReady }) => handleUnscopedAgentReviews(request, response, url,

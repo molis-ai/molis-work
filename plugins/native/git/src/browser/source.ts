@@ -296,12 +296,12 @@ export async function afterDecision(page: GitPage, workspaceId: string): Promise
 
 function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here: boolean): void {
   const { action, title, back } = prepared, words = recordWords(record), staging = action === "stage" || action === "unstage";
-  if (record.outcome === "unknown") { tell(page, uiText.text("git.decision.uncertain", { op: title })); return; }
   const { inPlace } = page;
+  if (record.outcome === "unknown") { tell(page, uiText.text("git.decision.uncertain", { op: title }), inPlace !== null); void inPlace?.settled(words, record.outcome); return; }
   if (inPlace) {
     page.inPlace = null;
     tell(page, record.outcome === "succeeded" ? words : uiText.text(record.outcome === "failed" ? "git.op.failed" : "git.op.rejected", { op: title }), true);
-    void inPlace.settled(record.outcome === "failed" ? words : "", record.outcome === "succeeded");
+    void inPlace.settled(record.outcome === "failed" ? words : "", record.outcome);
     return;
   }
   if (record.outcome !== "succeeded") {

@@ -318,7 +318,7 @@
     "git.review.boundary.commit-push": {
       "plural_arg": "count",
       "forms": {
-        "one": "Commits only the file below; what is staged and your other changes stay as they are. Pushes with the Git credentials on this computer, never by force. Runs the repository’s Git hooks, if any.",
+        "one": "Commits only the {count} file below; what is staged and your other changes stay as they are. Pushes with the Git credentials on this computer, never by force. Runs the repository’s Git hooks, if any.",
         "other": "Commits only the {count} files below; what is staged and your other changes stay as they are. Pushes with the Git credentials on this computer, never by force. Runs the repository’s Git hooks, if any."
       }
     },

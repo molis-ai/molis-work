@@ -9,7 +9,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { bindOwnerPluginAction, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitActions, type GitIndexInput, type GitOperation, type GitOperationInput, type GitOperationRecord, type GitOperationsInput, type GitResultsInput, type GitReviewedResult, type GitSelected, type WorkspaceGitQuery, type WorkspaceGitResult, type WorkspaceGitSummary } from "./action-definitions.js";
-import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, vcsUnavailable } from "./errors.js";
+import { gitErrors, gitFailureText, gitRefusal, gitSays, gitText, indexResultKey, vcsUnavailable } from "./errors.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary } from "./operations.js";
 import { gitPulls } from "./pulls.js";
@@ -24,6 +24,8 @@ import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, r
 const notMade = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-made") } as const);
 const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-repository") } as const);
 const DETAILS = "git-operation-details";
+/** Why an operation that was approved did not go through, or is not known to have. The platform's own record cannot read a plugin's words, so it says only that much. */
+const REASONS = "git-operation-reasons";
 const RESULTS_KEY = "git-results";
 const RESOLVE_KEY = "git.review.resolve.action";
 const isResolve = (record: PluginReviewRecord) => record.document.action_text && "key" in record.document.action_text && record.document.action_text.key === RESOLVE_KEY;
@@ -80,6 +82,11 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
   await beforeWrite();
   const kind = prepared.kind ?? (prepared.document ? "git-index" : "git-operation");
   const metaKey = operationMetaKey(kind, input.operation_id);
+  const kept = (error: unknown): never => {
+    const { text_key, text_args } = gitFailureText(error, "");
+    try { if (text_key) platform.remember(REASONS, metaKey, gitText(text_key, text_args)); } catch { /* the refusal itself is what counts */ }
+    throw error;
+  };
   const document = prepared.document ?? {
     shape: "operation" as const, action_text: prepared.action_text,
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields,
@@ -90,12 +97,12 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
   }, {
     async check({ vcs }) {
       const { client } = await platform.writableFolder(input.workspace_id, vcs);
-      await prepared.check(client);
+      await prepared.check(client).catch(kept);
     },
     async execute({ vcs }) {
       if (!vcs) throw vcsUnavailable();
       await platform.writableFolder(input.workspace_id);
-      const detail = await prepared.execute(vcs);
+      const detail = await prepared.execute(vcs).catch(kept);
       try { platform.remember(DETAILS, metaKey, detail); } catch { /* the operation happened; only its description is missing */ }
     },
   });
@@ -106,7 +113,7 @@ async function prepareOperationReview(platform: GitPlatform, input: GitOperation
 
 /** What became of each Git operation in a folder, staging included, from the platform's review queue and Git's own words for each. */
 async function readOperations(platform: GitPlatform, workspaceId: string, request: GitOperationsInput): Promise<Page<GitOperationRecord>> {
-  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY), details = platform.readJson<OwnedTextRef>(DETAILS);
+  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY), details = platform.readJson<OwnedTextRef>(DETAILS), reasons = platform.readJson<OwnedTextRef>(REASONS);
   const records = await platform.reviews().list({ workspace_id: workspaceId });
   const page = pageByKey(records.filter(record => (["git-operation", "git-index", "git-commit-push"].includes(record.kind))
     && (request.operation_id === undefined || record.operation_id === request.operation_id)), request, reviewKey, "descending");
@@ -114,13 +121,13 @@ async function readOperations(platform: GitPlatform, workspaceId: string, reques
     ...page,
     items: page.items.map(record => {
       const key = operationMetaKey(record.kind, record.operation_id);
-      const own = meta[key], detail = details[key], staging = record.kind === "git-index" && !isResolve(record);
+      const own = meta[key], detail = record.outcome === "succeeded" ? details[key] : record.outcome === "failed" || record.outcome === "unknown" ? reasons[key] : undefined, staging = record.kind === "git-index" && !isResolve(record);
       return {
         operation_id: record.operation_id, review_id: record.review_id,
         tool: own?.tool ?? (staging ? `git-${indexAction(record)}` : record.kind === "git-index" ? "git-resolve" : record.kind),
         ...(staging && record.document.shape === "file-changes" ? { paths: record.document.files.map(file => file.path) } : {}),
         summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome,
-        ...(record.outcome === "succeeded" && detail ? { detail_text: detail } : {}), ...(record.failure ? { failure: record.failure } : {}),
+        ...(detail ? { detail_text: detail } : {}), ...(record.failure ? { failure: record.failure } : {}),
         requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
       };
     }),

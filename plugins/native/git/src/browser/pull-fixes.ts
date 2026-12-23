@@ -84,15 +84,19 @@ function inPlace(on: FixingPage, fix: PullFix, inFile: boolean): NonNullable<Git
       catch (error) { if (mine() && !isAbort(error)) { away(); state.fixTrouble = { place: fixPlace(fix), error }; on.draw(); } }
     },
     refused(error) { if (!mine()) return; away(); state.fixTrouble = { place: fixPlace(fix), error }; on.draw(); on.reveal(`fix:${fixPlace(fix)}`); },
-    async settled(words, done) {
-      state.shipping = null;
+    async settled(words, outcome) {
+      const done = outcome === "succeeded";
+      if (outcome !== "unknown") state.shipping = null;
       if (!mine()) return;
+      state.fixTrouble = !done && words ? { place: fixPlace(fix), said: words } : null;
+      // Not known: the card stays, with the platform's way to settle it.
+      if (outcome === "unknown") { on.draw(true); return; }
       away();
       // Until what was pushed is read back, the place says that it went out.
       const sent = done ? { place, stage: "sent" as const, inFile } : null;
       state.card = sent;
-      if (!done && words) state.fixTrouble = { place: fixPlace(fix), said: words };
       on.draw(true);
+      on.reveal(`fix:${fixPlace(fix)}`);
       await on.again();
       await readFixes(on);
       if (sent && state.card === sent) { state.card = null; if (on.current()) on.draw(); }

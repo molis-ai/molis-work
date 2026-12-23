@@ -135,7 +135,7 @@ export interface GitPage {
   asked: { readonly reviewId: string; readonly operation: { action: string } & Record<string, unknown>; readonly title: string } | null;
   waiting: { readonly reviewId: string; readonly title: string; readonly outcome: string } | null;
   /** Where the review that is being asked for stands, when that is not the page's own place for reviews: it is shown there, and what became of it told there. */
-  inPlace: { show(): Promise<void>; refused(error: unknown): void; settled(words: string, done: boolean): Promise<void> } | null;
+  inPlace: { show(): Promise<void>; refused(error: unknown): void; settled(words: string, outcome: string): Promise<void> } | null;
   indexAttempt: { readonly asked: string; readonly operationId: string } | null;
   comparison: DiffView | null;
   layout: "unified" | "split";

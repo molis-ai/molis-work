@@ -1,6 +1,6 @@
 {
   "revision": "96aec51ee2b58e54ea5d33a9e6d268fc9db29c8c",
-  "generatedAt": "2026-12-23T20:15:39Z",
+  "generatedAt": "2026-12-23T20:30:15Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10172,6 +10172,10 @@
     {
       "number": 3864,
       "title": "134-3 ② · 组件板补上读一轮对话的四件部件"
+    },
+    {
+      "number": 3865,
+      "title": "待办审批卡的字段名按界面语言显示"
     }
   ]
 }

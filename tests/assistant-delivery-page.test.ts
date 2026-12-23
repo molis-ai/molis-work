@@ -136,7 +136,7 @@ function row(records: Control[]) {
   factory({ row: { hidden: false, querySelector: () => null, addEventListener: () => {} }, thread: control({}, records), readText: say, el: () => ({}),
     drawn: (_row: unknown, _html: string, handlers: { onStep: typeof onStep }) => { onStep = handlers.onStep; },
     jumpTo: (record: Control) => { jumped.push(record); }, bindText: (record: Control) => { bound.push(record); },
-    view: () => ({ work: { work_id: "w1" }, next_html: "<steps>", next_all_html: "<steps>" }), open: () => true, settled: (draw: () => void) => draw(), take: () => {}, other: (id: string) => { other.push(id); } }).paint();
+    view: () => ({ work: { work_id: "w1" }, next_html: "<steps>", next_all_html: "<steps>" }), open: () => true, settled: (draw: () => void) => draw(), take: () => {}, hints: () => [], other: (id: string) => { other.push(id); } }).paint();
   return { go: (id: string) => { assert.ok(onStep); onStep(0, { dataset: { ixStepId: id } }); }, jumped, other, bound };
 }
 

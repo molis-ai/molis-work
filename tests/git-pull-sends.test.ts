@@ -53,7 +53,7 @@ test("a reply goes out as the person wrote it on the card, once, from the accoun
   assert.deepEqual([asked.kind, asked.target, asked.state, s.world.writes.length], ["reply", "t1", "waiting", 0], "nothing goes out by asking");
   const shown = await s.read(asked.id);
   assert.deepEqual([shown.input, shown.accounts.map((row: { account: string }) => row.account)], [{ owner: "corner-coffee", repository: "shop-site", number: 18, comment_id: 1001, body: "" }, [s.mine]], "only the account on Git's own place is offered");
-  assert.deepEqual(shown.rows.map((row: { at: unknown; kind: string; needed?: true }) => [row.at, row.kind, row.needed ?? false]), [[["owner"], "line", true], [["repository"], "line", true], [["number"], "fixed", false], [["comment_id"], "fixed", false], [["body"], "text", true]]);
+  assert.deepEqual(shown.rows.map((row: { at: unknown; kind: string; needed?: true }) => [row.at, row.kind, row.needed ?? false]), [[["owner"], "fact", false], [["repository"], "fact", false], [["number"], "fact", false], [["comment_id"], "fact", false], [["body"], "text", true]]);
   assert.equal((await s.press(asked.id)).code, "actions.input_invalid", "a blank reply is not one");
   assert.deepEqual(await s.press(asked.id, input => ({ ...input, body: "Closed by then.\n\nFixed." })), { decided: true });
   assert.deepEqual(s.world.writes, [{ method: "POST", path: "/repos/corner-coffee/shop-site/pulls/18/comments/1001/replies", body: { body: "Closed by then.\n\nFixed." } }]);

@@ -115,6 +115,19 @@
     "github.field.description": "説明",
     "github.field.draft": "下書き",
     "github.field.method": "マージ方法",
-    "github.field.job": "ジョブ番号"
+    "github.field.job": "ジョブ番号",
+    "github.field.before": "変更前",
+    "github.field.after": "変更後",
+    "github.field.comment-only": "コメントのみ",
+    "github.field.approve": "承認",
+    "github.field.request-changes": "修正を依頼",
+    "github.field.merge": "マージコミット",
+    "github.field.squash": "1 つのコミットにまとめる",
+    "github.field.rebase": "リベース",
+    "github.press.merge": "マージ",
+    "github.press.rerun": "再実行",
+    "github.press.resolve": "解決済みにする",
+    "github.press.unresolve": "再開",
+    "github.press.create": "PR を作成"
   }
 }

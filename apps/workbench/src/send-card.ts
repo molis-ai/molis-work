@@ -6,7 +6,7 @@ import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
  */
 export const SEND_CARD_HEIGHTS = { least: 176, most: 460, line: 48 } as const;
 
-export interface SendCardRow { readonly at: readonly (string | number)[]; readonly label: string; readonly kind: "text" | "line" | "fixed"; readonly words?: string; readonly needed?: true }
+export interface SendCardRow { readonly at: readonly (string | number)[]; readonly label: string; readonly kind: "text" | "line" | "fact" | "fixed"; readonly words?: string; readonly needed?: true }
 
 /** `asking` while the platform reads what waits; `gone` when nothing waits here any more, or it cannot be read; `failed` after a send that did not happen. */
 export type SendCardStage = "asking" | "ready" | "sending" | "failed" | "gone";
@@ -49,13 +49,15 @@ export function sendCardFoot(t: Say, { stage, note, content }: SendCardView): st
 /** The whole card. The words that go out are put into the fields by the caller, never into markup. */
 export function sendCardHtml(t: Say, view: SendCardView): string {
   const { content } = view;
+  const facts = content ? content.rows.flatMap(({ label, kind }, index) => kind === "fact" ? [`<span>${escape(label)} <output data-send-value="${index}"></output></span>`] : []).join("") : "";
   const rows = content ? content.rows.map(({ label, kind }, index) => {
+    if (kind === "fact") return "";
     const id = `send-field-${index}`, name = escape(label);
     if (kind === "fixed") return `<div class="send-area__row"><span>${name}</span><output data-send-value="${index}"></output></div>`;
     return `<div class="send-area__row${kind === "text" ? " is-long" : ""}"><label for="${id}">${name}</label>${kind === "text"
       ? `<textarea id="${id}" class="mw-input" data-mw-plain-input data-fit rows="1" data-send-field="${index}"></textarea>` : `<input id="${id}" class="mw-input" data-mw-plain-input data-send-field="${index}" autocomplete="off">`}</div>`;
   }).join("") : "";
-  return `<header class="send-area__head" data-framed-area-head><strong>${escape(t("workbench.send-card.title"))}</strong>${content ? `<span>${escape(t("workbench.send-card.by", { provider: content.provider, action: content.title }))}</span>` : ""}</header>
-    <div class="send-area__body" data-framed-scroll>${rows}</div>
+  return `<header class="send-area__head" data-framed-area-head><strong>${escape(t("workbench.send-card.title"))}</strong>${content ? `<span>${escape(content.title.startsWith(content.provider) ? content.title : t("workbench.send-card.by", { provider: content.provider, action: content.title }))}</span>` : ""}</header>
+    <div class="send-area__body" data-framed-scroll>${facts && `<p class="send-area__facts" translate="no">${facts}</p>`}${rows}</div>
     <footer class="send-area__foot" data-framed-area-foot data-send-foot>${sendCardFoot(t, view)}</footer>`;
 }

@@ -115,6 +115,19 @@
     "github.field.description": "说明",
     "github.field.draft": "草稿",
     "github.field.method": "怎么合",
-    "github.field.job": "检查编号"
+    "github.field.job": "检查编号",
+    "github.field.before": "改动前",
+    "github.field.after": "改动后",
+    "github.field.comment-only": "只留意见",
+    "github.field.approve": "同意合并",
+    "github.field.request-changes": "要求修改",
+    "github.field.merge": "保留每个提交",
+    "github.field.squash": "压成一个提交",
+    "github.field.rebase": "变基合并",
+    "github.press.merge": "合并",
+    "github.press.rerun": "重跑",
+    "github.press.resolve": "标为已处理",
+    "github.press.unresolve": "重新打开",
+    "github.press.create": "建 PR"
   }
 }

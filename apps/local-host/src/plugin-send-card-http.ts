@@ -22,18 +22,19 @@ const same = (left: unknown, right: unknown) => canonicalJsonText(left) === cano
 
 /**
  * One line of the card: where its value stands in what is sent, and what it is called. `text` is written by the person, as many lines as it
- * takes; `line` on one line; anything else is `fixed`, in the words of its declaration where it has any. Together they show all that is sent.
+ * takes; `line` on one line. `fact` is what the declaration says is not for the person to change here (`readOnly`), such as where it goes; anything
+ * else is `fixed`, in the words of its declaration where it has any. Together they show all that is sent.
  */
 export interface SendCardRow {
   readonly at: readonly (string | number)[];
   readonly label: string;
-  readonly kind: "text" | "line" | "fixed";
+  readonly kind: "text" | "line" | "fact" | "fixed";
   readonly words?: string;
   /** It cannot go out blank. */
   readonly needed?: true;
 }
 
-type FieldSchema = Parameters<typeof actionFieldLabel>[1] & { readonly properties?: Record<string, FieldSchema>; readonly contentMediaType?: unknown; readonly minLength?: unknown; readonly pattern?: unknown };
+type FieldSchema = Parameters<typeof actionFieldLabel>[1] & { readonly properties?: Record<string, FieldSchema>; readonly contentMediaType?: unknown; readonly readOnly?: unknown; readonly minLength?: unknown; readonly pattern?: unknown };
 /** Written as Markdown, or already longer than a line. */
 const writtenLong = (schema: FieldSchema | undefined, value: string) => schema?.contentMediaType === "text/markdown" || value.includes("\n") || value.length > 56;
 
@@ -43,6 +44,7 @@ export function sendCardRows(input: Record<string, unknown>, properties: Record<
   const chosen = (schema: FieldSchema | undefined, value: unknown) => actionFieldOptions(schema, tryUiText, readTitle)?.find(option => option.value === value)?.label;
   const row = (at: SendCardRow["at"], label: string, schema: FieldSchema | undefined, value: unknown): SendCardRow => {
     const words = chosen(schema, value);
+    if (schema?.readOnly === true && (typeof value === "string" || typeof value === "number")) return { at, label, kind: "fact", ...(words === undefined ? {} : { words }) };
     if (typeof value !== "string" || words !== undefined) return { at, label, kind: "fixed", ...(words === undefined ? {} : { words }) };
     return { at, label, kind: writtenLong(schema, value) ? "text" : "line", ...(schema?.minLength !== undefined || schema?.pattern !== undefined ? { needed: true as const } : {}) };
   };
@@ -97,7 +99,7 @@ export async function pageSendCard(context: WebRequestContext, reference: LocalH
     const resolve = manifestWordResolver(plugin_id === undefined ? null : actionProviderReaders(() => undefined, host.shelf)(plugin_id));
     const readTitle = (title: TextRef) => resolveManifestText(providerTextOwner(view.provider), "", title, resolve) || undefined;
     const press = view.action.press_text && readTitle(view.action.press_text);
-    return { sends: pending.action, title: view.action.title, provider: view.provider.title, input: pending.input,
+    return { sends: pending.action, title: view.action.title_text && readTitle(view.action.title_text) || view.action.title, provider: view.provider.title, input: pending.input,
       rows: sendCardRows(pending.input, properties, readTitle), ...(press ? { press } : {}),
       // As the page's plugin reaches them, since it sends: one it may not use is not offered, and the one chosen for it comes first.
       ...(account ? { accounts: usable(account) } : {}) };

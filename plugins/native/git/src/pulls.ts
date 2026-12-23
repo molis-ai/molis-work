@@ -94,6 +94,7 @@ export function gitPulls(platform: GitPlatform) {
   const stood = <T extends FromGitHub<PullSummary>>(pull: T, branch: string | null) => ({ ...pull, here: !pull.from_fork && branch !== null && pull.head === branch, can_merge: MERGES.has(pull.merge_state), standing: standingOf(pull) });
 
   return {
+    repository,
     async list(workspaceId: string): Promise<PullsAnswer> {
       const { place: found, branch } = await place(workspaceId);
       if (!found || found.kind === "local") return { state: "none" };

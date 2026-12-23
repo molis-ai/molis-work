@@ -1734,6 +1734,7 @@
     "workbench.send-card.send": "发出",
     "workbench.send-card.not-now": "先不发",
     "workbench.send-card.for-good": "发出后收不回来",
+    "workbench.send-card.at-once": "按下就在 {provider} 上生效",
     "workbench.send-card.from": "从",
     "workbench.send-card.from-account": "从 {account} 发出",
     "workbench.send-card.no-account": "没有能发的账号。到设置的「外部连接」里连一个，再回来发。",

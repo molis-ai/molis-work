@@ -1734,6 +1734,7 @@
     "workbench.send-card.send": "送信",
     "workbench.send-card.not-now": "まだ送らない",
     "workbench.send-card.for-good": "送信後は取り消せません",
+    "workbench.send-card.at-once": "押すとすぐに {provider} に反映されます",
     "workbench.send-card.from": "送信元",
     "workbench.send-card.from-account": "{account} から送信",
     "workbench.send-card.no-account": "送信できるアカウントがありません。設定の「外部接続」でつないでから戻ってください。",

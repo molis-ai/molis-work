@@ -399,6 +399,8 @@ export interface ActionMetadata {
   readonly description: string;
   /** Localized display description (single-line, no arguments/plurals, max 400 chars). Falls back to `description` when omitted. */
   readonly description_text?: TextRef;
+  /** The word on the button that does it, on the platform's card for a send (`host.sendCard`), when “send” is not what it does: “Merge”. */
+  readonly press_text?: TextRef;
   /** Stable name inside this provider. Consumers resolve it within one plugin, then invoke the exact public reference. */
   readonly local_id?: string;
   readonly kind: "query" | "judgment" | "operation" | "navigation";

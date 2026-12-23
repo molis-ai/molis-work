@@ -13,6 +13,7 @@ import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, vcsUnav
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
 import { gitPulls } from "./pulls.js";
+import { gitPullSends } from "./pull-sends.js";
 import { gitSigning } from "./signing.js";
 import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
 import { GIT_OPERATION_META_KEY, gitPlatform, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
@@ -256,7 +257,7 @@ function createActionScope(platform: GitPlatform) {
 
 export function gitActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
   const services = context.services!, platform = gitPlatform(context);
-  const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform);
+  const scope = createActionScope(platform), pulls = gitPulls(platform), signing = gitSigning(platform), sends = gitPullSends(platform, pulls);
   const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
   let selectionSequence = 0;
   return [
@@ -321,6 +322,15 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.pullsDiscussion, async input => pulls.talk((await scope.workspace(input.workspace_id)).workspace_id, input.number)),
     bindOwnerPluginAction(context, gitActions.pullsFile, async input => pulls.file((await scope.workspace(input.workspace_id)).workspace_id, input.number, input.path, input.position)),
     bindOwnerPluginAction(context, gitActions.pullsCheck, input => pulls.check(input.id)),
+    bindOwnerPluginAction(context, gitActions.pullsAsk, async (input, beforeWrite) => {
+      const { workspace_id } = await scope.workspace(input.workspace_id);
+      await beforeWrite();
+      return { send: await sends.ask(workspace_id, input.what) };
+    }),
+    bindOwnerPluginAction(context, gitActions.pullsSends, async input => ({ sends: await sends.list((await scope.workspace(input.workspace_id)).workspace_id, input.number ?? null) })),
+    bindOwnerPluginAction(context, gitActions.pullsSendOffer, input => sends.offer(input.request_id, input.draft)),
+    bindOwnerPluginAction(context, gitActions.pullsSend, async input => ({ send: await sends.send(input) })),
+    bindOwnerPluginAction(context, gitActions.pullsCheckSend, async input => ({ send: await sends.check((await scope.workspace(input.workspace_id)).workspace_id, input.id) })),
     bindOwnerPluginAction(context, gitActions.operations, async input => {
       const current = await scope.workspace(input.workspace_id);
       const page = await readOperations(platform, current.workspace_id, input);

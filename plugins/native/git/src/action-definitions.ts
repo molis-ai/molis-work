@@ -9,6 +9,8 @@ import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/u
 import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { object, id, text, integer, path, workspace, reference, nullable, boolean, fileMode } from "@molis-ai/molis-work-contracts/modules/workspace-action-schemas";
 import type { GitListItem, GitStateView } from "./porcelain.js";
+import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import { type PullSend, sendAskInput, sendCheckInput, sendInput, sendOutput, sendsInput, sendsOutput } from "./pull-send-schemas.js";
 import { type KeyKnown, keyKnownInput, keyKnownOutput, signingOutput, signingReadInput, signingSetInput, type SigningView, withdrawInput } from "./signing-schemas.js";
 import { type PullCheck, pullCheckInput, type PullDetail, type PullFile, pullFileInput, pullInput, pullOutputs, type PullsAnswer, pullsInput, type PullTalk } from "./pull-schemas.js";
 
@@ -297,6 +299,11 @@ const ACTION_TEXT = {
   "git.pulls.discussion": ["git.cap.pulls-discussion.title", "git.cap.pulls-discussion.description"],
   "git.pulls.file": ["git.cap.pulls-file.title", "git.cap.pulls-file.description"],
   "git.pulls.check": ["git.cap.pulls-check.title", "git.cap.pulls-check.description"],
+  "git.pulls.ask": ["git.cap.pulls-ask.title", "git.cap.pulls-ask.description"],
+  "git.pulls.sends": ["git.cap.pulls-sends.title", "git.cap.pulls-sends.description"],
+  "git.pulls.send-offer": ["git.cap.pulls-send-offer.title", "git.cap.pulls-send-offer.description"],
+  "git.pulls.send": ["git.cap.pulls-send.title", "git.cap.pulls-send.description"],
+  "git.pulls.check-send": ["git.cap.pulls-check-send.title", "git.cap.pulls-check-send.description"],
   "git.signing.read": ["git.cap.signing-read.title", "git.cap.signing-read.description"],
   "git.signing.set": ["git.cap.signing-set.title", "git.cap.signing-set.description"],
   "git.signing.known": ["git.cap.signing-known.title", "git.cap.signing-known.description"],
@@ -387,6 +394,10 @@ const readingPulls = <Input, Output>(definition: ActionDefinition<Input, Output>
 /** The person's own settings and decisions on Git's page; no agent, workflow or plugin reads or changes them. */
 const forPerson = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, audiences: ["user"] } });
 
+/** One send to GitHub is an object of its own: the decision about it is held to that one and its version. */
+const aboutSend = <Input, Output>(definition: ActionDefinition<Input, Output>, more: Partial<ActionDefinition["action"]> = {}): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, subject_kinds: ["git_send"], ...more } });
+const pullsSendOffer = aboutSend(forPerson(define<TrustedReviewOffer>()("git.pulls.send-offer", "发出前看一眼", "Show exactly what would go out, for the person to read and change before it does.", "query", ["storage:private"], TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" })));
+
 const gitActionDefinitions = {
   directoryList: readingRepository(defineDirectoryListAction("git.directory.list", read)),
   // Version 2: the view gives the upstream as fields (name, ahead, behind) instead of one sentence (user 2026-10-23 ⑧).
@@ -397,6 +408,13 @@ const gitActionDefinitions = {
   summary: readingRepository(define<{ workspace: Workspace; summary: WorkspaceGitSummary | null; draft?: string; message?: string }>()("git.summary", "读取提交与分支状态", "Read branch, upstream, ahead and behind counts and staged files for the selected or default project folder, plus a draft commit message based on staged changes. Leave the repository untouched.", "query", read, named, object({ workspace, summary: nullable(summary), draft: text, message: text }, ["workspace", "summary"]))),
   prSupport: readingRepository(define<WorkspaceGitResult>()("git.pr-support", "检查能否建 PR", "Check whether GitHub CLI is installed and signed in and whether the selected or default project folder has a GitHub remote. Read only.", "query", read, named, { oneOf: [prSupport, failureResult] })),
   conflict: readingRepository(define<WorkspaceGitResult>()("git.conflict", "读取冲突文件", "Read the current contents of one file left in conflict after a merge or pull, including conflict markers, in the selected or default project folder.", "query", read, conflictInput, { oneOf: [conflictFile, failureResult] })),
+  // Writing to GitHub: Git keeps what waits, the platform's card shows it, and the person's press there sends it, once (S-plugin-send-card).
+  pullsAsk: forPerson(readingRepository(define<{ send: PullSend }>()("git.pulls.ask", "准备发到 GitHub", "Keep what the person is about to send to a pull request, for the platform's card to show. Nothing goes out.", "operation", ["storage:private"], sendAskInput, sendOutput))),
+  pullsSends: forPerson(readingRepository(define<{ sends: PullSend[] }>()("git.pulls.sends", "读取还没发完的内容", "Read what waits to go out to a pull request, and what may have gone out and is not confirmed.", "query", ["storage:private"], sendsInput, sendsOutput))),
+  pullsSendOffer,
+  pullsSend: aboutSend(forPerson(define<{ send: PullSend }>()("git.pulls.send", "发出", "Send what the person has just read and approved on the platform's card, once.", "operation", ["storage:private"], sendInput, sendOutput)),
+    { requires_trusted_decision: true, trusted_decision_request: { capability_id: pullsSendOffer.capability_id }, trusted_send: { action: "action", input: "input" } }),
+  pullsCheckSend: readingPulls(define<{ send: PullSend }>()("git.pulls.check-send", "核对发出去没有", "Look on GitHub for something whose sending was cut off, and say whether it arrived.", "operation", ["storage:private"], sendCheckInput, sendOutput)),
   signingRead: forPerson(readingRepository(define<SigningView>()("git.signing.read", "读取提交签名设置", "Read how this project's commits are signed and who they are by, what Git itself is configured to do, and the keys ssh-agent holds.", "query", ["storage:private"], signingReadInput, signingOutput))),
   signingSet: forPerson(readingRepository(define<SigningView>()("git.signing.set", "更改提交签名设置", "Choose how this project's commits are signed and who they are by.", "operation", ["storage:private"], signingSetInput, signingOutput))),
   signingKnown: readingGithub(define<KeyKnown>()("git.signing.known", "核对 GitHub 上的签名公钥", "Check whether the connected GitHub account lists this public key as a signing key.", "query", [], keyKnownInput, keyKnownOutput)),

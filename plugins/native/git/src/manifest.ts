@@ -4,6 +4,7 @@ import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContributionDeclaration, UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { GIT_DATABASE } from "./database.js";
 import { GITHUB_SLOT } from "./github-slot.js";
 import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT, GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 
@@ -60,8 +61,11 @@ export const gitManifest: PluginManifest = {
     // Pull requests: Git asks the GitHub plugin, as itself, with the account the person chose below. The credential never reaches Git.
     { permission: "connections:use", reason: "用你选的 GitHub 账号读取这个仓库的 PR", reason_text: { key: "git.permission.connections-use.reason" } },
     { permission: "actions:invoke", reason: "请 GitHub 插件读取 PR、检查和评论", reason_text: { key: "git.permission.actions-invoke.reason" } },
+    // What the person approved on the platform's card goes out as their own act, through the action directory (S-plugin-send-card).
+    { permission: "actions:delegate", reason: "发出你在平台的卡上看过并按下发出的内容", reason_text: { key: "git.permission.actions-delegate.reason" } },
     { permission: "vcs:run", reason: "经平台的受限通道运行 git 与 gh：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],
+  databases: { partition: GIT_DATABASE },
   vcs: { programs: ["git", "gh"] },
   connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Read this repository's pull requests, checks and comments", reason_text: { key: "git.permission.connections-use.reason" } }] },
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
@@ -143,6 +147,9 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.pulls.discussion", method: "GET", path: "/pulls/discussion" },
     { route_id: "git.pulls.file", method: "GET", path: "/pulls/file" },
     { route_id: "git.pulls.check", method: "GET", path: "/pulls/check" },
+    { route_id: "git.pulls.ask", method: "POST", path: "/pulls/sends", max_body_bytes: CHUNKED_JSON_POST_BYTES },
+    { route_id: "git.pulls.sends", method: "GET", path: "/pulls/sends" },
+    { route_id: "git.pulls.check-send", method: "POST", path: "/pulls/sends/check" },
     { route_id: "git.conflict", method: "GET", path: "/conflict" },
     { route_id: "git.operations", method: "GET", path: "/operations" },
     { route_id: "git.prepare-operation", method: "POST", path: "/operations", max_body_bytes: CHUNKED_JSON_POST_BYTES },

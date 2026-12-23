@@ -161,7 +161,7 @@ function checkRead({ status, headers }: PluginConnectionResponse) {
  * A pasted token without reported scopes gets one send attempt. Map a definite provider scope refusal to scope_required.
  */
 export function serviceAction<const S extends ActionSchema, O>(id: string,
-  options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text"> & {
+  options: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text" | "press_text"> & {
     input: S; output: ActionSchema;
   } & ({ effect: "read"; finds?: true; account: ActionAccount & { send?: never } }
     | { effect: "external_send"; account: ActionAccount & { post?: never; send: NonNullable<ActionAccount["send"]> } }),

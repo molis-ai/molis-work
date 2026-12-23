@@ -1752,6 +1752,7 @@
     "workbench.send-card.send": "Send",
     "workbench.send-card.not-now": "Not yet",
     "workbench.send-card.for-good": "It can’t be recalled once sent",
+    "workbench.send-card.at-once": "Takes effect on {provider} as soon as you press",
     "workbench.send-card.from": "From",
     "workbench.send-card.from-account": "From {account}",
     "workbench.send-card.no-account": "No account can send this. Connect one under Settings › External connections, then come back.",

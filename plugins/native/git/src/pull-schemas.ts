@@ -47,7 +47,11 @@ const pullOutput = objectSchema({
   rules: arraySchema(text),
   reviewers: arraySchema(objectSchema({ name: text, state: text, current: flag })),
   commits_total: count, commits: arraySchema(objectSchema({ sha: text, title: text, at: text, signature: { enum: ["verified", "unverified", "none"] } })),
-  check_rows: arraySchema(objectSchema({ id: text, kind: { enum: ["run", "status"] }, name: text, state: checkState, required: flag, seconds: nullableSchema(count), url: optional, note: optional })), checks_total: count,
+  check_rows: arraySchema(objectSchema({ id: text, kind: { enum: ["run", "status"] }, name: text, state: checkState, required: flag, seconds: nullableSchema(count), url: optional, note: optional,
+    /** A GitHub Actions job, which can be run again. */
+    job_id: nullableSchema(count) })), checks_total: count,
+  /** The ways this repository lets it be merged, the account's usual one first. */
+  merge_methods: arraySchema({ enum: ["merge", "squash", "rebase"] } as const),
   deployments: arraySchema(objectSchema({ environment: text, state: text, url: optional, sha: text })), read_at: text,
 });
 
@@ -57,7 +61,7 @@ const message = {
   outside: flag,
 } as const;
 const talkOutput = objectSchema({ head_sha: text,
-  threads: arraySchema(objectSchema({ id: text, path: text, line: nullableSchema(count), start_line: nullableSchema(count), side: { enum: ["before", "after"] }, resolved: flag, outdated: flag, hunk: text, comments: arraySchema(objectSchema(message)), comments_total: count })),
+  threads: arraySchema(objectSchema({ id: text, comment_id: nullableSchema(count), path: text, line: nullableSchema(count), start_line: nullableSchema(count), side: { enum: ["before", "after"] }, resolved: flag, outdated: flag, hunk: text, comments: arraySchema(objectSchema(message)), comments_total: count })),
   comments: arraySchema(objectSchema(message)), reviews: arraySchema(objectSchema({ ...message, verdict: text })),
   /** GitHub has more than Git reads at once: the rest is on its page. */
   more: flag });

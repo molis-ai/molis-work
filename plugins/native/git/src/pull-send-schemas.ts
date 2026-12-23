@@ -1,0 +1,35 @@
+import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { arraySchema, nullableSchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+
+/** What the person can send to a pull request from Git's page. The words themselves are written on the platform's card. */
+const text = { type: "string" } as const, id = { type: "string", minLength: 1 } as const, number = { type: "integer", minimum: 1 } as const;
+const workspace_id = id, side = { enum: ["before", "after"] } as const;
+const line = { path: id, line: number, side } as const;
+
+export const sendAskInput = objectSchema({ workspace_id, what: { oneOf: [
+  objectSchema({ kind: { const: "comment" }, number }),
+  objectSchema({ kind: { const: "reply" }, number, thread_id: id, comment_id: number }),
+  objectSchema({ kind: { const: "line" }, number, head_sha: id, ...line }),
+  objectSchema({ kind: { const: "review" }, number, head_sha: id, verdict: { enum: ["comment", "approve", "changes"] }, summary: text, notes: arraySchema(objectSchema({ ...line, text: id })) }),
+  objectSchema({ kind: { const: "settle" }, number, thread_id: id, resolved: { type: "boolean" } }),
+  objectSchema({ kind: { const: "rerun" }, number, job_id: number }),
+  objectSchema({ kind: { const: "merge" }, number, head_sha: id, method: { enum: ["merge", "squash", "rebase"] } }),
+  objectSchema({ kind: { const: "create" }, title: id, body: text, head: id, base: id, draft: { type: "boolean" } }),
+] } }, ["what"]);
+export type SendAsk = InferActionInput<typeof sendAskInput>["what"];
+
+const reference = objectSchema({ capability_id: id, provider_id: id });
+export const sendInput = objectSchema({ id, version: number, action: reference, input: { type: "object" } });
+export const sendsInput = objectSchema({ workspace_id, number }, []);
+export const sendCheckInput = objectSchema({ workspace_id, id }, ["id"]);
+
+/**
+ * `waiting`: ready on its card, `problem` saying why it did not go out before; `sending`: under way; `unknown`: it may have gone out, and
+ * nothing is sent again before that is known; `sent`: GitHub took it.
+ */
+const send = objectSchema({ id, number: nullableSchema(number), kind: { enum: ["comment", "reply", "line", "review", "settle", "rerun", "merge", "create"] }, target: text,
+  state: { enum: ["waiting", "sending", "unknown", "sent"] }, problem: nullableSchema(objectSchema({ text_key: id, text_args: { type: "object" } }, ["text_key"])),
+  result: nullableSchema(objectSchema({ number: nullableSchema(number), url: nullableSchema(text) })) });
+export const sendOutput = objectSchema({ send });
+export const sendsOutput = objectSchema({ sends: arraySchema(send) });
+export type PullSend = InferActionInput<typeof send>;

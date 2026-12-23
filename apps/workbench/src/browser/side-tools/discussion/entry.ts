@@ -270,6 +270,8 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       room.readFailed(error);
     }
   };
+  // On the list of projects another one can be chosen while the last one's room is still held: none of that is said of this one.
+  const held = () => state.projectId === projectId();
   const api = {
     bind: () => {
       bindDom();
@@ -323,10 +325,10 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     carrying: () => state.subjects.length + state.excerpts.length > 0,
     /** For what is brought from outside the discussion into the open conversation's draft (`given.ts`). */
     intake: { state, drafts, view, ensureReady } satisfies DiscussionIntake,
-    activeTitle,
-    memberCount: () => state.members.length,
-    topics: () => sortTopics(state.threads, state.unread),
-    unread: () => state.unread,
+    activeTitle: () => (held() ? activeTitle() : globalThis.t.text("workbench.discussion.main-title")),
+    memberCount: () => (held() ? state.members.length : 0),
+    topics: () => (held() ? sortTopics(state.threads, state.unread) : []),
+    unread: () => (held() ? state.unread : {}),
     totalUnread: totalUnreadCount,
     target: () => state.target,
     draftKey,

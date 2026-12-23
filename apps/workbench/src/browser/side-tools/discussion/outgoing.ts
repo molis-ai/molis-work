@@ -226,6 +226,7 @@ export function createSender(
       member = state.member?.id,
       { kind } = entry.ask,
       { threadId } = state.target,
+      project = projectId(),
       home = homeOf(kind);
     const shown = () => home === homeOf(kind) && member === state.member?.id;
     entry.asking = true;
@@ -247,7 +248,8 @@ export function createSender(
         stopWaiting();
         showMessages(state);
       }
-      if (member === state.member?.id && state.projectId === projectId() && !inView()) sayAway(threadId, entry.state === "refused");
+      // Another project's page says nothing of it: the words and the reason wait where they were written.
+      if (member === state.member?.id && project === projectId() && state.projectId === project && !inView()) sayAway(threadId, entry.state === "refused");
       // The refusal may be about this message alone. Reading the room says whether access itself has ended.
       if (shown() && accessEnded(error)) void room.reread();
       return failed(errorText(error));

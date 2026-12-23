@@ -152,6 +152,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
     dockRight(): Promise<void>; openInSide(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
     send(text: string): Promise<{ state: string }>; draftKey(): string; target(): { threadId: string };
     carrying(): boolean; openInBottom(threadId?: string): Promise<void>; intake: DiscussionIntake;
+    topics(): unknown[]; unread(): object; memberCount(): number; activeTitle(): string;
   } }).molisWorkDiscussion;
   assert.equal(await api.ensureReady(), true);
   return { page, window, document, storage, project, api, created, asked, elements, empty, send, status, dockStatus, closed, opened };
@@ -574,4 +575,30 @@ test("IM-12 a message written over another project's discussion goes nowhere", a
   await api.openInSide();
   assert.equal((await api.send("yes to this")).state, "sent");
   assert.deepEqual(sent, ["two"]);
+});
+
+test("IM-12 nothing of the project just left is said of the one now chosen: not its topics, its people, nor what became of a message there", async () => {
+  const { project, api, page, window } = await openDiscussion("hi"), { state } = api.intake, request = page.molisWorkRequest, said: string[] = [];
+  Object.assign(window, { molisToast: (words: string) => said.push(words) });
+  let answer = Promise.withResolvers<never>();
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => path.endsWith("/messages") && options?.body ? answer.promise : request(path, options), { show: request.show });
+  const refuse = () => answer.reject(Object.assign(new Error("not taken"), { status: 422, code: "im.invalid" }));
+  const here = api.send("said here");
+  await settle();
+  refuse();
+  assert.equal((await here).state, "failed");
+  assert.equal(said.length, 1, "out of sight, it is said over the page of its own project");
+
+  Object.assign(state, { threads: [{ id: "t-1", title: "Theirs" }], target: { threadId: "t-1" }, members: [{ id: "me" }], unread: { "t-1": 2 } });
+  const told = () => [api.topics().length, api.activeTitle(), api.memberCount(), Object.keys(api.unread()).length];
+  assert.deepEqual(told(), [1, "Theirs", 1, 1]);
+  answer = Promise.withResolvers<never>();
+  const there = api.send("said in the first");
+  await settle();
+  project.projectId = "two";
+  assert.deepEqual(told(), [0, t.text("workbench.discussion.main-title"), 0, 0]);
+  await api.openInSide();
+  refuse();
+  assert.equal((await there).state, "failed");
+  assert.equal(said.length, 1, "and not over another's");
 });

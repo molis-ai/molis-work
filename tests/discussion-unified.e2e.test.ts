@@ -3643,6 +3643,7 @@ test("IM-08 IM-11 answering or going to the newest where a source is looked at s
 test("IM-12 on the list of projects another one chosen puts the discussion of the last away: what is written next goes to neither by mistake", { timeout: 120_000 }, async t => {
   const page = await discussion(t), f = homes.get(page)!, first = await page.evaluate<string>("document.body.dataset.projectId");
   await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'only for the first project'}})");
+  await page.evaluate("imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'A topic of the first',body:'in it'}})");
   const { project_id: second } = await f.project("Second");
   const said = (project: string) => page.evaluate<string[]>(`(async () => { const { room } = await molisWorkRequest('/im/api/projects/${project}/room', {body:{}}); return (await molisWorkRequest('/im/api/rooms/' + room.id + '/messages?limit=50')).messages.map(m => m.body); })()`);
   await page.viewport(1440, 900);
@@ -3659,7 +3660,13 @@ test("IM-12 on the list of projects another one chosen puts the discussion of th
   await page.click(row(second));
   await chosen(second);
   await page.wait(`document.querySelector('[data-assistant-island]').dataset.receiver !== 'discussion' && !document.querySelector('${bottom}').checkVisibility()`);
-  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
+  // Who it can be sent to is this project's too.
+  await page.click("[data-assistant-composer] [data-composer-add]");
+  await page.click("[data-assistant-composer] [data-composer-control=to]");
+  const places = "[data-assistant-send-to]:popover-open [data-discussion-target]";
+  await page.wait(`document.querySelector('${places}')`);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${places}')].map(one => one.dataset.discussionTarget)`), [""]);
+  await page.click(places);
   await page.wait(`document.querySelector('${bottom}').checkVisibility() && document.querySelector('[data-discussion-empty]').checkVisibility()`);
   assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "");
   await page.click(bottomInput);

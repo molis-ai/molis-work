@@ -115,7 +115,8 @@ async function runBenchProcess(order: BenchOrder, signal?: AbortSignal): Promise
 export function benchModel(home: string, models: ModelProviderStore, choice?: EvaluationModelChoice): RoomModel | null {
   if (choice) return models.resolveConfiguration(choice);
   const model = configuredRunModel(home, models);
-  return model && !model.managed ? model : null;
+  if (model?.managed) throw evaluationHostErrors.model_required("The platform's models cannot be evaluated", { key: "workbench.evaluation.error.name-a-model" });
+  return model;
 }
 
 /** Questions done in processes of their own, with the model `resolve` gives each time: one the person has since removed is not used again. */

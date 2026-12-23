@@ -131,8 +131,10 @@ test("S-voice-input: a recording goes to a service only at the address the perso
   assert.match(failed.message, /可能已经发给它|may have reached it/u);
   release.resolve();
   assert.deepEqual([(await c.settings()).chosen, (await c.settings()).availability], [null, { available: true, route: { kind: "device" } }], "the choice was that permission and nothing else");
+  assert.equal(second.said.some(message => message.type === "text"), false);
+  second.said.length = 0;
   second.send({ type: "retry" });
-  await new Promise(setImmediate);
+  assert.match((await second.until("failed")).message, /可能已经发给它|may have reached it/u, "another try does not take back what was said about the first");
   assert.equal(studio.got.length, 2, "another try sends nothing either");
   assert.equal(second.said.some(message => message.type === "text"), false);
 });

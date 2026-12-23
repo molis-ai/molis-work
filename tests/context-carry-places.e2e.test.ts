@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { clean, sideBySide } from "./fixtures/carry-browser.js";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 const cells = "[...document.querySelectorAll('.mw-carry-row [data-carry-place]')].map(cell => cell.innerText.replace(/\\s+/g, ' ').trim())";
@@ -146,7 +146,7 @@ test("files from another app go where the bar says, each for itself, and a page 
   assert.deepEqual([todos(), await shelf()], [["资料"], ["密钥", "资料", "压缩.zip", ...kept]]);
 
   await letGo([route], "说给助理");
-  await waitFor(`${taken} === 1`);
+  await waitFor("document.querySelector('[data-assistant-composer]').innerText.includes('路线.md')");
 
   // Let go on the document, which has no use for it: the same places as a list, and the page keeps its words.
   await drag("dragEnter", [zip], page);

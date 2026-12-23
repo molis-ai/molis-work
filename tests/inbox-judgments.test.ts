@@ -38,7 +38,7 @@ function readInboxEvents<Row = Record<string, unknown>>(home: string, projectId:
   finally { db.close(); }
 }
 
-test("QEA-91 Inbox yields between committed judgments so a pending cancellation stops later writes and remaining entries can retry", async t => {
+test("QEA-91 a cancellation right after the first judgment is committed stops later Inbox judgments and writes, and remaining entries can retry", async t => {
   const home = await mkdtemp(join(tmpdir(), "inbox-batch-cancel-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedDemoBoard(databasePath);
@@ -113,17 +113,17 @@ test("QEA-91 Inbox yields between committed judgments so a pending cancellation 
 });
 
 test("QEA-91 Inbox lets the event loop turn between two entries judged without waiting, so a cancellation that is due is seen before the next", async () => {
-  const controller = new AbortController(), cancellation = new Error("due while the first was recorded"), recorded: string[] = [];
+  const controller = new AbortController(), cancellation = new Error("due while the first was recorded"), asked: string[] = [], recorded: string[] = [];
   const rule = { capability_id: "fixture.inbox.at-once", provider_id: PROVIDER } as ExactActionReference;
-  const entry = (entry_key: string) => ({ entry_key, status: "open", reason: "to check", detail: null, subject_type: "note", subject_id: entry_key });
-  const judgments = { availability: () => ({ available: true }), check: async () => {}, judge: async () => ({ status: "ok", suggested_behavior_ids: [] }),
+  const entry = (entry_key: string) => ({ entry_key, status: "open", reason: entry_key, detail: null, subject_type: "note", subject_id: entry_key });
+  const judgments = { availability: () => ({ available: true }), check: async () => {}, judge: async (input: { content: string }) => { asked.push(input.content); return { status: "ok", suggested_behavior_ids: [] }; },
     record: (input: { subject: { id: string } }) => ({ judgment_id: randomUUID(), subject: input.subject }) } as unknown as PluginJudgmentsClient;
   const inbox = createInboxJudgments({ projectId: "project", judgments, slot: { get: () => ({ rule, enabled: true, revision: "1" }) as never, save: async () => {} },
     entry, entries: () => ["first", "second"].map(entry), content: async () => assert.fail("a note has no Feed text"),
     recordEvent: async (_caller, judgment) => { recorded.push(judgment.subject.id); if (recorded.length === 1) setImmediate(() => controller.abort(cancellation)); } });
   const caller = { actor_id: "owner", project_id: "project", audience: "user", permissions: [], signal: controller.signal, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
   await assert.rejects(async () => inbox.evaluateJudgment(["first", "second"], caller), error => error === cancellation);
-  assert.deepEqual(recorded, ["first"], "the second is neither asked nor recorded");
+  assert.deepEqual([asked.length, recorded], [1, ["first"]], "the second is neither asked nor recorded");
 });
 
 test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plugin disablement synchronously rejects later entries with zero DB writes", async () => {

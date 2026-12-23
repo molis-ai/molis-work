@@ -3273,6 +3273,8 @@ async function secondWindow(page: Page) {
   await other.evaluate("molisWorkDiscussion.dockRight()");
   await other.wait("molisWorkDiscussion.memberCount() === 1");
   await connect(other);
+  // Both are in view side by side: neither is put to sleep behind the other.
+  for (const each of [page, other]) await each.command("Emulation.setFocusEmulationEnabled", { enabled: true });
   return other;
 }
 /** What is sent from here waits for `gate`, and then the service has it, has refused it, or has it without its answer coming back. */
@@ -3319,7 +3321,7 @@ test("IM-06 IM-12 a message that did not go out after the person went to another
   const [first, second] = await page.evaluate<string[]>("(async () => { const made = []; for (const title of ['Launch', 'Retest']) made.push((await imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title,body:title}})).thread.id); return made; })()") as [string, string];
   await reload(page);
   const open = async (id: string) => {
-    await page.click("[data-discussion-dock-topics-toggle]");
+    await page.evaluate(`${dockLists}.hidden && document.querySelector('[data-discussion-dock-topics-toggle]').click()`);
     await page.click(`[data-discussion-dock-topics] [data-discussion-topic="${id}"]`);
     await page.wait(`molisWorkDiscussion.target().threadId === '${id}' && document.querySelector('${side} > [data-message]')`);
   };

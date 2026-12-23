@@ -9,7 +9,7 @@ import {
   type MemoryItem, type MemoryLedgerPort, type MemoryListRequest, type MemoryListResponse,
   type MemoryManagementItem, type MemoryManagementKind, type MemoryMetaRecord,
   type MemoryPageRequest, type MemoryPageResponse, type MemoryPrefs, type MemoryRecallRequest,
-  type MemoryRecallResponse, type MemoryRecalled, type MemoryScope, type MemoryUseRecord, type MemoryWriteResult,
+  type MemoryRecallResponse, type MemoryRecalled, type MemoryScope, type MemoryWriteResult,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { isDeepStrictEqual } from "node:util";
 import { readChangeContent } from "./change-content.js";
@@ -21,15 +21,10 @@ import { consumerAccess, consumerLabel, type MemoryPreferencesApi } from "./pref
 import { formatMemoryDate, freezeCaller, memoryErrors, optSignal, personOnly, placeOf, projectOf, refusedAsNothing, sdkScope, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller, type MemoryPageLimits, type MemorySourceSession } from "./support.js";
 import { isMemoryClearPlan, saveTask, type MemoryClearPlan } from "./tasks.js";
 
-export type { MemoryPageLimits } from "./support.js";
-
 export interface Located { scope: MemoryScope; owner: string; entry: MemoryBackendEntry; meta: MemoryMetaRecord; project?: string | null }
 const DEFAULT_PAGE_LIMITS: MemoryPageLimits = { defaultLimit: 40, scanLimit: 200 };
 
-export type MemoryRunRecipe = AgentRecalledMemory & {
-  receipt_id: string;
-  omitted: Array<{ memory_id: string; reason: "budget" | "limit" | "conflict" }>;
-};
+export type MemoryRunRecipe = AgentRecalledMemory;
 
 export interface ScopeCommandsPorts {
   beforeEffect?(): void | Promise<void>;
@@ -281,7 +276,6 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         items.push({ memory_id: entry.entry.memory_id, version: entry.entry.version, scope: entry.scope, kind: entry.meta.kind,
           text: entry.entry.text, source: entry.meta.source, origin: entry.entry.origin, applies: entry.meta.applies });
       }
-      const title = useTitle(caller, request.used_for), at = delivered.toISOString(), work_id = caller.work?.work_id ?? null;
       const finalForgetting = ports.forgetting.readPhase(), finalPrefs = prefsPhase();
       if (matches.some(entry => {
         const prefs = finalPrefs.at(caller.actor_id, entry);
@@ -292,10 +286,6 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       if (matches.some(entry => finalForgetting.hidden(entry, "memory", entry.entry.memory_id)))
         throw memoryErrors.conflict("Memory forgotten during read", { key: "workbench.memory.error.forgotten-during-read" });
       finalPrefs.assertCurrent(); finalForgetting.assertCurrent();
-      if (!caller.context_selection) ports.ledger.recordUses([
-        ...items.map((entry): MemoryUseRecord => ({ memory_id: entry.memory_id, memory_version: entry.version, receipt_id, at, consumer: caller.consumer, title, work_id, source: "recall", state: "returned" })),
-        ...omitted.map((entry): MemoryUseRecord => ({ memory_id: entry.memory_id, receipt_id, at, consumer: caller.consumer, title, work_id, source: "recall", state: "omitted" })),
-      ]);
       return { state: "ok", reason, items, omitted, method, receipt_id };
     },
 
@@ -321,7 +311,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         ...(request.query === undefined ? {} : { task_text: request.query }),
         ...(request.budget_chars === undefined ? {} : { budget_chars: request.budget_chars }),
         ...(Object.keys(facts).length ? { facts } : {}),
-        namespaces: caller.plugin_id ? [caller.plugin_id, null] : [null], receipt_id: `recall-${ports.newId()}`, omitted: [] };
+        namespaces: caller.plugin_id ? [caller.plugin_id, null] : [null] };
     },
 
     changes: async (caller, filter = {}) => {

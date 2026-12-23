@@ -172,7 +172,6 @@ test("disabled task reads do no backend scan and a closing switch rejects an in-
   const pending = waiting.recall(worker, { scopes: ["personal"], query: "周报" });
   await ready; service.savePrefs(person, "personal", "off"); release();
   await assert.rejects(pending, { code: "memory.off" });
-  assert.equal(service.uses({}).length, 0);
 });
 
 // MEM-24: character settings are the existing parent project's single profile, not a second settings owner.

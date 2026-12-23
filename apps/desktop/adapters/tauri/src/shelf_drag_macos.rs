@@ -45,8 +45,8 @@ fn web_view(view: &NSView) -> Option<Retained<NSView>> {
 
 /// AppKit keeps the release that ends a drag to itself, and WebKit goes on believing that the button is down: the next press
 /// would reach the page without its `pointerdown`, and nothing could be picked up with it. WebKit makes one up after the drags it
-/// starts itself; this does it for ours. It is given to that view alone, away from everything in it, so that nothing is clicked and
-/// the wheel's monitors do not hear it.
+/// starts itself; this does it for ours. It is given to that view alone, so that the wheel's monitors do not hear it, and outside
+/// everything in it: what the page makes of it as a click falls on no row and no control.
 fn release_press() {
     let Some(view) = PRESSED_IN.take() else {
         return;
@@ -399,10 +399,6 @@ fn begin_on_main(app: &AppHandle, paths: &[String]) -> Result<(), String> {
     let view: Retained<NSView> = ns_window
         .contentView()
         .ok_or_else(|| text(words::SHELF_WINDOW_ISNT_READY_YET_PLEASE))?;
-    // The page asks as the pointer leaves the window, and is answered a moment later: whoever has let go by then drags nothing.
-    if !crate::drop_wheel_macos::mouse_button_down() {
-        return Err(text(words::SHELF_CLICK_DRAG_FILE_AGAIN_START).into());
-    }
     let event: Retained<NSEvent> = NSApplication::sharedApplication(mtm)
         .currentEvent()
         .ok_or_else(|| text(words::SHELF_CLICK_DRAG_FILE_AGAIN_START))?;
@@ -440,6 +436,10 @@ fn begin_on_main(app: &AppHandle, paths: &[String]) -> Result<(), String> {
     let source = ShelfDragSource::alloc(mtm);
     let source: Retained<ShelfDragSource> = unsafe { msg_send![source, init] };
     let array = NSArray::from_retained_slice(&items);
+    // The page asks as the pointer leaves the window, and is answered a moment later: whoever has let go by then drags nothing.
+    if !crate::drop_wheel_macos::mouse_button_down() {
+        return Err(text(words::SHELF_CLICK_DRAG_FILE_AGAIN_START).into());
+    }
     PRESSED_IN.set(web_view(&view));
     unsafe {
         let _: Retained<NSDraggingSession> = msg_send![

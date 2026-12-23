@@ -23,7 +23,7 @@ const row = (key: string) => ({ project_id: "p", sender_plugin_id: "7d418963-ccc
 const asRecord = (value: unknown): Record<string, unknown> => value as Record<string, unknown>;
 
 test("RAC-1010: a notification receiver is one action's intake { accepts: [notification] }, a project command only the workflow calls, with the platform's shapes", () => {
-  // Batch 44 (contract-design §2.1): the Manifest's `notifications.receive` became an intake on the receiving action; the Manifest field is refused.
+  // Batch 44 (contract-design §2.1): the Manifest's `notifications.receive` became an intake on the receiving action; the Manifest's `notifications` holds only the kinds a plugin sends (125-3a), so `receive` in it is refused.
   const parse = (change: (manifest: PluginManifest) => void) => {
     const manifest = structuredClone(feedManifest) as PluginManifest;
     change(manifest);
@@ -35,7 +35,7 @@ test("RAC-1010: a notification receiver is one action's intake { accepts: [notif
   assert.deepEqual(intakeMaterial(receiving(feedManifest).action.intake, "notification"), { kind: "notification" });
   const retired = structuredClone(feedManifest) as PluginManifest;
   assert.throws(() => parsePluginManifest(Object.assign(retired, { notifications: { receive: { capability_id: "feed.notifications.receive" } } })),
-    { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field: "notifications" } });
+    { code: "plugin.declaration_invalid", details: { problems: [{ code: "plugin.declaration.invalid", reason: "Unknown fields in notifications: receive" }] } });
   const onto = (id: string) => (manifest: PluginManifest) => {
     const declared = intake(manifest);
     delete (receiving(manifest).action as unknown as Record<string, unknown>).intake;

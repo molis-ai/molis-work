@@ -11,12 +11,12 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 type Page = Awaited<ReturnType<ChromeHarness["page"]>>;
 const homes = new WeakMap<Page, Awaited<ReturnType<typeof serveHomeRuntime>>>();
 
-async function discussion(t: TestContext, goal?: string) {
+async function discussion(t: TestContext, goal?: string, plugins: readonly string[] = []) {
   // Hooks run in the order they are registered, and one that fails stops the rest: the browser goes before the Home it writes in.
   let browser: Awaited<ReturnType<typeof ChromeHarness.start>> | undefined;
   t.after(() => browser?.close());
   const f = await serveHomeRuntime(t);
-  const { project_id } = await f.project("Discussion", goal ? [builtinPluginUuid("goals")] : []);
+  const { project_id } = await f.project("Discussion", [...(goal ? ["goals"] : []), ...plugins].map(builtinPluginUuid));
   if (goal) {
     const response = await f.request("/projects/" + project_id + "/api/plugins/" + builtinPluginUuid("goals") + "/goals", {
       method: "POST", body: { title: goal, outcome: "Share the project goal", idempotency_key: randomUUID() },
@@ -2956,4 +2956,103 @@ test("IM-11 IM-12 the newest version of each conclusion is found under the topic
   const { project_id } = await f.project("Another", []);
   await page.evaluate(`document.body.dataset.projectId = '${project_id}'; molisWorkDiscussion.openInSide()`);
   await page.wait(`molisWorkDiscussion.memberCount() === 1 && ${gone}`);
+});
+
+test("IM-05 a line dragged out of a preview waits in the discussion's draft with where it came from, on the right and at the bottom, until it is sent; once its source is gone only the words are left", { timeout: 180_000 }, async t => {
+  // Pages takes words as they are, so the bar comes up beside what is selected and says that it is in hand.
+  const page = await discussion(t, "Release scope", ["pages"]), f = homes.get(page)!;
+  await page.viewport(1440, 900);
+  const { item } = await (await f.request("/api/platform/shelf/items", { method: "POST", body: { text: "Doors open at 18:30.\n\nThe terrace holds 100.", title: "Venue notice" } })).json() as { item: { item_id: string } };
+  const dock = "document.querySelector('[data-discussion-dock-form]')", drafts = (box: string) => page.evaluate<string[]>(`[...document.querySelectorAll('${box} .mw-disc-excerpt')].map(one => one.querySelector('p').textContent + ' | ' + one.querySelector('.mw-disc-excerpt-from').textContent)`);
+  const from = await page.evaluate<string>("t.text('workbench.discussion.excerpt-from', { title: 'Venue notice.md' })"), gone = await page.evaluate<string>("t.text('workbench.discussion.excerpt-gone')"), count = async () => (await page.evaluate<string[]>("readMessages()")).length;
+  const line = "[...document.querySelectorAll('.side-files-body p')].find(one => one.checkVisibility() && one.textContent.includes('Doors open'))";
+  await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
+  await page.wait(line);
+  const mouse = (type: string, at: { x: number; y: number }) => page.command("Input.dispatchMouseEvent", { type, ...at, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+  const middle = (node: string) => page.evaluate<{ x: number; y: number }>(`(() => { const box = ${node}.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+  /** Selects "Doors open" where it is shown, presses on it and carries it over `to`. A preview drawn again meanwhile has lost what was selected in it. */
+  const carry = async (to: string) => {
+    await page.wait(`(() => {
+      const shown = ${line}, chosen = getSelection();
+      if (!shown) return false;
+      if (!chosen.isCollapsed && shown.contains(chosen.anchorNode)) return Boolean(document.querySelector('.mw-ctx:not([hidden]) button[data-key]'));
+      const words = document.createTreeWalker(shown, NodeFilter.SHOW_TEXT).nextNode();
+      chosen.removeAllRanges(); chosen.setBaseAndExtent(words, 0, words, 10);
+      return false;
+    })()`);
+    const start = await page.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()");
+    await mouse("mousePressed", start);
+    const end = await middle(to);
+    for (let step = 1; step <= 10; step++) await mouse("mouseMoved", { x: start.x + (end.x - start.x) * step / 10, y: start.y + (end.y - start.y) * step / 10 });
+    return end;
+  };
+  const says = (key: string) => page.wait(`document.querySelector('.mw-carry')?.textContent.includes(t.text('workbench.carry.${key}', { name: molisWorkDiscussion.activeTitle() }))`);
+
+  const right = await carry(`document.querySelector('${railInput}')`);
+  await says("to-receiver");
+  assert.ok(await page.evaluate(`document.querySelector('${railInput}').hasAttribute('data-dropping')`));
+  assert.deepEqual(await drafts("[data-discussion-dock-form]"), [], "over the box nothing is there yet");
+  await mouse("mouseReleased", right);
+  await page.wait(`${dock}.querySelector('.mw-disc-excerpt')`);
+  assert.deepEqual(await drafts("[data-discussion-dock-form]"), ["Doors open | " + from]);
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "", "S-13: never in the person's own words");
+  await page.wait("document.querySelector('.placement-toast button')");
+  await page.evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === t.text('common.control.undo')).click()");
+  await page.wait(`!${dock}.querySelector('.mw-disc-excerpt')`);
+  assert.equal(await count(), 0, "put there and taken back, nothing was sent");
+
+  // The bottom's box while it is the discussion's: the same draft, and its words can go without any of the person's own.
+  await returnToBottom(page);
+  const below = await carry("document.querySelector('[data-assistant-composer] .mw-composer__box')"), place = "document.querySelector('.mw-carry-row:not([hidden]) [data-carry-place=box]')";
+  await page.wait(`${place} && !${place}.hasAttribute('data-refused')`);
+  await mouse("mouseMoved", { ...(await middle(place)), y: below.y });
+  await mouse("mouseReleased", await middle(place));
+  const carried = "[data-discussion-carried]";
+  await page.wait(`document.querySelector('${carried} .mw-disc-excerpt')?.checkVisibility()`);
+  assert.deepEqual(await drafts(carried), ["Doors open | " + from]);
+  await page.evaluate(loseAnswer());
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait(`${bottomNotice}.textContent.includes(t.text('workbench.discussion.unconfirmed')) && ${bottomNotice}.textContent.includes('Doors open')`);
+  assert.deepEqual(await drafts(carried), []);
+  await page.evaluate("globalThis.answered = true");
+  await page.click("[data-discussion-bottom] [data-discussion-notices] button");
+  await page.wait(`${bottomNotice}.textContent === t.text('workbench.discussion.checked-sent')`);
+  assert.equal(await count(), 1, "asked for twice, it is one message");
+  assert.equal(await page.evaluate("new Set(sentIds).size"), 1);
+
+  // In the message: its words, and where they came from as it may be read now. Pressed, that opens it.
+  const said = "document.querySelector('[data-discussion-messages] > [data-message] .mw-disc-excerpt')";
+  await page.wait(`${said}?.textContent === 'Doors open' + ${JSON.stringify(from)} && ${said}.querySelector('button')`);
+  const everyone = await page.evaluate<string>("imRequest(roomPath + '/messages?limit=50').then(answer => JSON.stringify(answer))");
+  assert.ok(everyone.includes("Doors open") && !everyone.includes("Venue notice") && !everyone.includes(item.item_id), "the message itself names no source");
+  await page.evaluate(`${said}.querySelector('button').click()`);
+  await page.wait("document.querySelector('[data-side-body^=\"plugin:system.shelf/\"] iframe[data-side-frame]')?.checkVisibility()");
+
+  // Quoted, looked for and picked up again after a reload: the words are there, and nothing of a source that is gone.
+  await page.evaluate(`document.querySelector('[data-side-tools] [data-side-plugin^="system.shelf"]').click()`);
+  await page.wait(`!document.querySelector('[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]')?.checkVisibility()`);
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
+  await page.wait(line);
+  await page.evaluate(`document.querySelector('[data-discussion-dock-messages] > [data-message] [data-discussion-act=quote]').click()`);
+  await page.wait("document.querySelector('[data-discussion-dock-quote-copy]').textContent.includes('Doors open')");
+  await mouse("mouseReleased", await carry(`document.querySelector('${railInput}')`));
+  await page.wait(`${dock}.querySelector('.mw-disc-excerpt')`);
+  assert.ok((await f.request(`/api/platform/shelf/items/${item.item_id}/delete`, { method: "POST", body: {} })).ok);
+  await reload(page);
+  await page.wait(`${dock}.querySelector('.mw-disc-excerpt-from')?.textContent === ${JSON.stringify(gone)} && document.querySelector('[data-discussion-dock-messages] [data-discussion-excerpt]')?.textContent === ${JSON.stringify(gone)}`);
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill("[data-discussion-dock-search]", "doors open");
+  await page.wait("document.querySelector('[data-discussion-dock-search-results] button')?.textContent.includes(t.text('workbench.discussion.excerpt-only', { text: 'Doors open' }))");
+  assert.ok(await page.evaluate("!document.querySelector('[data-discussion-dock]').textContent.includes('Venue notice')"));
+  // It cannot go out with a source nobody can read; without that quote the rest does.
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.fill(railInput, "still worth asking");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.im.error.excerpt-source')) && document.querySelector('${railInput}').value === 'still worth asking' && ${dock}.querySelector('.mw-disc-excerpt')`);
+  assert.equal(await count(), 1);
+  await page.click("[data-discussion-dock-form] .mw-disc-excerpt [data-remove]");
+  await page.wait(`document.activeElement === document.querySelector('${railInput}')`);
+  await page.click("[data-discussion-dock-send]");
+  await page.wait("document.querySelectorAll('[data-discussion-dock-messages] > [data-message]').length === 2");
 });

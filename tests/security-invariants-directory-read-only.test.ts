@@ -11,10 +11,9 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { gitActions, writerId } from "@molis-ai/molis-work-plugin-git";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_STORE_NAME, AssistantStore, LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, LocalProjectDatabase, MolisWorkLocalHost, characterRuns, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { storedDirectoryAccess, writeDirectoryAccess } from "../apps/local-host/dist/directory-access.js";
 import { openHomeSqliteDatabase, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
@@ -138,10 +137,10 @@ async function twoFolders(t: TestContext, prefix: string) {
 
 test("S-directory-read-only SSC-15 a native Character does not start in a folder that is read-only: no run recorded, no process", async t => {
   const f = await twoFolders(t, "read-only-character-");
-  const spawned: PtySpawnRequest[] = [];
-  const ports = characterNativeExecution({ home: f.root, actorId: "user", projectId: "project", workspaces: async () => f.folders,
+  const spawned: Array<{ readonly cwd: string }> = [];
+  const ports = characterRuns({ home: f.root, actorId: "user", projectId: "project", workspaces: async () => f.folders,
     writable: async workspaceId => f.directories.directories.some(row => row.workspace_id === workspaceId && row.access === "read_write"),
-    spawn: request => { spawned.push(request); return { attached: false, started: true, replay: "" }; }, executable: () => "/known/codex" });
+    terminal: { panelId: id => `character-${id}`, open: async input => { spawned.push(input); } }, executable: () => "/known/codex" });
   const content: CharacterContent = { character_id: "c", title: "Fixer", instructions: "", host_tools: null,
     import_snapshot: { runtime_id: "codex", config_root: "/config", captured_at: "2026-11-08T00:00:00Z", rules: [], skills: [] } };
   await assert.rejects(ports.launch(content, { task: "改一下", workspace_id: "input", request_id: "a1a2b3d4-4333-4222-b555-987654321012" }),

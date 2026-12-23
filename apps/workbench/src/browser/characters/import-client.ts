@@ -461,7 +461,7 @@ export function startCharacterTerminal(): void {
   window.addEventListener("molis-work:character-terminal", event => {
     if (!host.isConnected) { dispose(); return; }
     const panelId = (event as CustomEvent<{ panelId?: string }>).detail?.panelId;
-    if (panelId?.startsWith("character-")) void attach(panelId);
+    if (panelId) void attach(panelId);
   }, { signal: controller.signal });
   root.querySelector("[data-character-terminal-stop]")?.addEventListener("click", () => {
     if (active && "molisPageTerminal" in globalThis && globalThis.molisPageTerminal) {

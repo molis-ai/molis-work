@@ -108,6 +108,8 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
               <h2 class="assistant-head-title" data-assistant-head-title></h2>
               <span class="assistant-head-note" data-assistant-head-note></span>
               <span class="assistant-head-actions">
+                ${key("data-assistant-terminal-split", "columns", uiText.text("workbench.assistant-terminal.split"), " hidden")}
+                ${key("data-assistant-terminal", "terminal", uiText.text("workbench.assistant-terminal.title"), ` aria-pressed="false" hidden`)}
                 ${key("data-assistant-side-toggle", "list", uiText.text("workbench.assistant-dock.information"), ` aria-expanded="false" aria-controls="assistant-side"`, `<span class="assistant-side-dot" data-assistant-side-dot hidden></span>`)}
                 ${key("data-assistant-expand", "maximize", uiText.text("workbench.assistant-dock.maximize"))}
                 ${key("data-assistant-retract", "minus", uiText.text("workbench.assistant-dock.restore"), " hidden")}

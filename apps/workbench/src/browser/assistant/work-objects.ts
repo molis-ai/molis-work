@@ -1,9 +1,10 @@
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWorkObject, AssistantRelatedWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { renderRecordPath, renderRecordTabs, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderButton, renderRecordPath, renderRecordTabs, type RecordTab } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, moveFocusByArrow, placer, subjectKey } from "./stage.js";
 import type { createLayout } from "./strip.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
+import type { TerminalPane } from "./terminal.js";
 import type { Api, Host, ReadText, Session, Subject, View } from "./types.js";
 import { boardOf, boardWords, childOf, childTitle, presentBoard, verified, type Child } from "./work-stream.js";
 
@@ -74,6 +75,8 @@ export const createWorkObjects = ({
 };
 
 export const BOARD = "board";
+/** The person's terminal in the conversation's place, where there is no room beside it. */
+const TERMINAL = "terminal";
 const TALK = "";
 const taskKeyOf = (task: AgentBoardTask) => JSON.stringify(["task", task.id]);
 const taskBinding = (task: AgentBoardTask) => JSON.stringify([task.generation, task.holder?.kind === "session" ? task.holder.session_id : task.holder,
@@ -85,25 +88,27 @@ interface RecordLink {
 interface TaskRecordOptions {
   session: Session; host: Host; workKind: string; island: HTMLElement; panel: HTMLElement; thread: HTMLElement;
   say: ReadText; signal: AbortSignal; subtasks: ReturnType<typeof createSubtaskEntry>;
-  jump(target: HTMLElement): void; release(): void; paint(): void; show(): void; earlier(): Promise<void>;
+  jump(target: HTMLElement): void; release(): void; paint(): void; show(): void; earlier(): Promise<void>; endTerminal(): void;
 }
 
 function bindRecordEvents(
   island: HTMLElement, tabs: HTMLElement, path: HTMLElement, signal: AbortSignal,
   links: Map<string, RecordLink>, activeTab: () => HTMLElement | null,
-  getSelected: () => string, select: (key: string) => void, close: (key: string) => void, openTask: (id: string) => void,
+  getSelected: () => string, select: (key: string) => void, close: (key: string) => void, openTask: (id: string) => void, endTerminal: () => void,
 ) {
+  // Closing the terminal's tab ends it; Escape only goes back to the conversation.
+  const shut = (key: string) => { if (key === TERMINAL) endTerminal(); else close(key); };
   tabs.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLElement>("button");
     if (button?.dataset.recordTab !== undefined) select(button.dataset.recordTab);
-    else if (button?.dataset.recordClose) close(button.dataset.recordClose);
+    else if (button?.dataset.recordClose) shut(button.dataset.recordClose);
   }, { signal });
   tabs.addEventListener("keydown", event => {
     const selected = getSelected(), choices = [TALK, ...links.keys()], at = choices.indexOf(selected);
     const index = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1
       : event.key === "ArrowRight" ? (at + 1) % choices.length : event.key === "ArrowLeft" ? (at + choices.length - 1) % choices.length : -1;
     if (index >= 0) { event.preventDefault(); select(choices[index]!); activeTab()?.focus({ preventScroll: true }); }
-    if (event.key === "Delete" && selected) { event.preventDefault(); close(selected); }
+    if (event.key === "Delete" && selected) { event.preventDefault(); shut(selected); }
   }, { signal });
   path.addEventListener("click", event => {
     const link = (event.target as Element).closest<HTMLElement>("button");
@@ -113,22 +118,24 @@ function bindRecordEvents(
   island.addEventListener("keydown", event => {
     const selected = getSelected();
     if (selected && event.key === "Escape" && !event.defaultPrevented && !event.isComposing && !document.querySelector("dialog[open], [popover]:popover-open:not(.mw-transfer-stage)")) {
-      event.preventDefault(); close(selected);
+      event.preventDefault(); if (selected === TERMINAL) select(TALK); else close(selected);
     }
   }, { signal });
 }
 
 function bindBoardEvents(
   column: HTMLElement, pane: HTMLElement, ring: HTMLElement, glance: HTMLElement, rows: HTMLElement,
-  signal: AbortSignal, show: () => void, retry: () => void, setInfo: (v: boolean) => void,
-  draw: () => void, unfold: (node: HTMLElement, open: boolean) => void, openTask: (id: string, from: HTMLElement) => void,
+  signal: AbortSignal, show: () => void, retry: () => void, pick: (tab: string) => void, terminal: TerminalPane,
+  unfold: (node: HTMLElement, open: boolean) => void, openTask: (id: string, from: HTMLElement) => void,
 ) {
   const click = (event: Event) => {
     const node = (event.target as Element).closest<HTMLElement>("button");
     if (!node) return;
     if (node.hasAttribute("data-board-open")) { show(); return; }
     if (node.hasAttribute("data-board-retry")) { retry(); return; }
-    if (node.dataset.recordTab && column.contains(node)) { setInfo(node.dataset.recordTab === "info"); draw(); column.querySelector<HTMLElement>('[aria-selected="true"]')?.focus(); return; }
+    if (node.hasAttribute("data-terminal-end")) { void terminal.end(); return; }
+    if (node.hasAttribute("data-terminal-split")) { terminal.toSplit(); return; }
+    if (node.dataset.recordTab && column.contains(node)) { pick(node.dataset.recordTab); if (node.dataset.recordTab === "terminal") void terminal.show(); else column.querySelector<HTMLElement>('[aria-selected="true"]')?.focus(); return; }
     if (node.dataset.requestTask) { openTask(node.dataset.requestTask, node); return; }
     const id = node.dataset.task;
     if (!id || !rows.contains(node)) return;
@@ -138,8 +145,10 @@ function bindBoardEvents(
   for (const hostNode of [column, pane, ring, glance]) hostNode.addEventListener("click", click, { signal });
   column.addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    event.preventDefault(); setInfo(event.key === "End" || (event.key !== "Home" && !column.querySelector('[data-record-tab="info"][aria-selected="true"]')));
-    draw(); column.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+    const tabs = [...column.querySelectorAll<HTMLElement>("[data-record-tab]")], at = tabs.findIndex(tab => tab.getAttribute("aria-selected") === "true");
+    const to = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : (at + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
+    event.preventDefault(); if (tabs[to]) pick(tabs[to].dataset.recordTab!);
+    column.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }, { signal });
   pane.addEventListener("keydown", event => {
     const buttons = [...pane.querySelectorAll<HTMLButtonElement>("button")], row = event.target as HTMLButtonElement;
@@ -159,7 +168,7 @@ function drawRecordTabs(
 ) {
   const items: RecordTab[] = links.size ? [{ id: TALK, label: say("workbench.assistant-board.talk") },
     ...[...links.values()].map(link => ({ id: link.key, label: link.title,
-      close: { label: say("workbench.assistant-board.close", { task: link.title }), attrs: { "data-record-close": link.key } } }))] : [];
+      close: { label: link.key === TERMINAL ? say("workbench.assistant-terminal.end") : say("workbench.assistant-board.close", { task: link.title }), attrs: { "data-record-close": link.key } } }))] : [];
   const html = items.length ? renderRecordTabs({ label: say("workbench.assistant-board.tabs"),
     tabs: items.map(item => ({ ...item, current: item.id === state.selected, attrs: { tabindex: item.id === state.selected ? 0 : -1 } })) }) : "";
   if (html === state.drawn) return;
@@ -173,7 +182,7 @@ function drawRecordTabs(
 
 /** Keep only links and reading positions. The thread and SDK child each have exactly one mount. */
 export function taskRecords(options: TaskRecordOptions) {
-  const { session, host, workKind, island, panel, thread, say, signal, subtasks, jump, release, paint, show, earlier } = options;
+  const { session, host, workKind, island, panel, thread, say, signal, subtasks, jump, release, paint, show, earlier, endTerminal } = options;
   const tabs = el("div", "assistant-records"), path = el("div", "assistant-record-path"), message = el("p", "assistant-record-message");
   const head = panel.querySelector<HTMLElement>("[data-assistant-head]")!;
   head.prepend(tabs);
@@ -217,10 +226,10 @@ export function taskRecords(options: TaskRecordOptions) {
     const same = link?.child && owner && JSON.stringify(owner) === JSON.stringify(link.child);
     const stale = Boolean(task && (link?.child ? !same : link?.binding !== taskBinding(task)));
     const blocked = !!link?.id && !verified(session.board);
-    const record = state.selected !== BOARD && !!link, child = record && !missing && !stale && link.child;
+    const record = state.selected !== BOARD && state.selected !== TERMINAL && !!link, child = record && !missing && !stale && link.child;
     const run = record && !child && !stale && task?.attempt?.session_id === session.view?.work.session_id ? task?.attempt?.run_id : undefined;
     const turn = run && session.view?.rounds.find(one => one.run_id === run);
-    const next = !record ? state.selected === BOARD ? "board" : "" : child ? "child" : turn ? "turn" : "missing";
+    const next = !record ? link ? state.selected : "" : child ? "child" : turn ? "turn" : "missing";
     if (panel.dataset.record !== next) panel.dataset.record = next;
     island.toggleAttribute("data-child-record", Boolean(child));
     island.toggleAttribute("data-record-blocked", blocked);
@@ -310,7 +319,13 @@ export function taskRecords(options: TaskRecordOptions) {
     select(key, { key, title, child, origin: from });
   };
   const openBoard = (from?: HTMLElement) => select(BOARD, { key: BOARD, title: say("workbench.assistant-board.tasks"), origin: from });
-  bindRecordEvents(island, tabs, path, signal, links, activeTab, () => state.selected, select, close, openTask);
+  /** Keep the terminal among the tabs while it has no room beside the conversation, and put it in front or behind. */
+  const terminal = (shown: boolean, front = false) => {
+    if (!shown) { if (links.delete(TERMINAL)) { if (state.selected === TERMINAL) select(TALK); else drawTabs(); } return; }
+    if (!links.has(TERMINAL)) { links.set(TERMINAL, { key: TERMINAL, title: say("workbench.assistant-terminal.title") }); drawTabs(); }
+    if (front !== (state.selected === TERMINAL)) select(front ? TERMINAL : TALK);
+  };
+  bindRecordEvents(island, tabs, path, signal, links, activeTab, () => state.selected, select, close, openTask, endTerminal);
   const reset = () => {
     const restore = !!state.selected;
     links.clear(); state.selected = TALK; state.loading = undefined; render();
@@ -318,12 +333,12 @@ export function taskRecords(options: TaskRecordOptions) {
     subtasks.closeSubtask();
   };
   return { render, reset, openTask, openChild, openBoard, closeBoard: () => close(BOARD),
-    back: () => select(TALK), close: () => close(state.selected), current: () => links.get(state.selected)?.id, onBoard: () => state.selected === BOARD };
+    back: () => select(TALK), close: () => close(state.selected), current: () => links.get(state.selected)?.id, onBoard: () => state.selected === BOARD, terminal, onTerminal: () => state.selected === TERMINAL };
 }
 
 interface TaskBoardOptions {
   island: HTMLElement; panel: HTMLElement; thread: HTMLElement; side: HTMLElement; host: Host; session: Session;
-  layout: ReturnType<typeof createLayout>; records: ReturnType<typeof taskRecords>; say: ReadText; retry(): void; signal: AbortSignal;
+  layout: ReturnType<typeof createLayout>; records: ReturnType<typeof taskRecords>; say: ReadText; retry(): void; signal: AbortSignal; terminal: TerminalPane;
 }
 
 function patchBoard(root: HTMLElement, html: string) {
@@ -377,7 +392,7 @@ export function hasTasks({ board, view, curId, curEvent }: Session): boolean | u
   return board?.kind === "unreadable" || Boolean(board && boardOf(board)?.tasks.length);
 }
 
-export function taskBoard({ island, panel, thread, side, host, session, layout, records, say, retry, signal }: TaskBoardOptions) {
+export function taskBoard({ island, panel, thread, side, host, session, layout, records, say, retry, signal, terminal }: TaskBoardOptions) {
   const column = el("div", "assistant-board-tabs"), pane = el("section", "assistant-board"), rows = el("div");
   const retryBox = el("div", "assistant-board-retry"), glance = el("div", "assistant-board-glance");
   const ring = el("button", "mw-capsule__state assistant-board-ring");
@@ -385,10 +400,12 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
   island.append(ring);
   ring.type = "button"; ring.dataset.boardOpen = ""; ring.hidden = true;
   pane.setAttribute("role", "tabpanel"); pane.id = "assistant-board"; pane.hidden = column.hidden = true;
-  pane.append(rows, retryBox); side.prepend(column, pane);
+  pane.append(rows, retryBox); side.prepend(column, pane, terminal.pane);
   const opened = new Map<string, boolean>();
   const cache = { tabs: "", body: "", retry: "", ring: "", glance: "" };
   let information = false, land = true, timer = 0, frame = 0;
+  // The terminal's own word on whether it is in front, and what the tabs in the conversation's place last said of it.
+  let told: boolean | undefined, shownAt = "", drawing = false, again = false;
   const clear = () => { clearTimeout(timer); cancelAnimationFrame(frame); timer = frame = 0; };
   const here = () => !document.hidden && !panel.hidden;
   const focusTop = () => {
@@ -403,7 +420,7 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     land = false;
   };
   const show = () => {
-    information = false; land = true;
+    information = false; land = true; if (layout.spacious()) terminal.setFront(false);
     if (panel.hasAttribute("data-max")) {
       if (!layout.sideOpen()) layout.setSide(true);
       pane.querySelector<HTMLElement>(".assistant-block-head[aria-expanded=false]")?.click();
@@ -422,19 +439,57 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
       if (target instanceof HTMLElement) target.focus({ preventScroll: true });
     }
   };
-  bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, v => { information = v; }, draw, unfold, records.openTask);
+  bindBoardEvents(column, pane, ring, glance, rows, signal, show, retry, tab => { terminal.setFront(tab === "terminal"); if (tab !== "terminal") information = tab === "info"; draw(); }, terminal, unfold, records.openTask);
+  /** Where the terminal stands now: a tab beside the conversation, or one in its place. Its running screen only moves. */
+  const placeTerminal = (shown: boolean) => {
+    const beside = shown && layout.spacious();
+    if (shown && !beside) {
+      if (told === undefined || told !== terminal.front()) records.terminal(true, terminal.front()); else terminal.setFront(records.onTerminal());
+      told = terminal.front();
+      if (terminal.pane.parentElement !== thread.parentElement) thread.before(terminal.pane);
+    } else {
+      told = undefined; records.terminal(false);
+      if (terminal.pane.parentElement !== side) pane.after(terminal.pane);
+    }
+    const front = shown && terminal.front();
+    terminal.pane.hidden = !front;
+    side.toggleAttribute("data-terminal-front", front && beside);
+    panel.toggleAttribute("data-with-terminal", shown);
+    const split = island.querySelector<HTMLElement>("[data-assistant-terminal-split]");
+    if (split) split.hidden = !front || beside || !terminal.canSplit();
+    // The column is as wide as what stands in it: laid out again once when that changes, and opened there if the terminal is to be seen.
+    const stage = front && beside ? panel.hasAttribute("data-max") ? "maximized" : "beside" : "";
+    if (stage !== shownAt) { shownAt = stage; if (stage && !layout.sideOpen()) layout.setSide(true); else layout.paintLayout(); }
+    return front && beside;
+  };
+  const drawColumn = (tasks: boolean, front: boolean) => {
+    const at = front ? "terminal" : tasks && !information ? "tasks" : "info";
+    const tab = (id: string, label: string, controls: string) => ({ id, label, current: at === id, attrs: { "aria-controls": controls, tabindex: at === id ? 0 : -1 } });
+    const html = renderRecordTabs({ label: say("workbench.work-line.info-column"), tabs: [
+      ...(tasks ? [tab("tasks", say("workbench.assistant-board.tasks"), pane.id)] : []), tab("info", say("workbench.assistant-dock.information"), "info-pane"),
+      ...(terminal.on() ? [{ ...tab("terminal", say("workbench.assistant-terminal.title"), terminal.pane.id), close: { label: say("workbench.assistant-terminal.end"), attrs: { "data-terminal-end": "" } } }] : []),
+    ] }) + (front && terminal.canSplit() ? renderButton({ variant: "ghost", size: "sm", icon: "columns", iconOnly: true, label: say("workbench.assistant-terminal.split"), attrs: { "data-terminal-split": "" } }) : "");
+    if (cache.tabs !== html) { cache.tabs = html; column.innerHTML = html; }
+  };
   function draw() {
     clear();
     if (signal.aborted) return;
+    // Moving the terminal selects a tab, and that asks for another drawing: it follows this one.
+    if (drawing) { again = true; return; }
+    drawing = true;
+    try { do { again = false; terminal.sync(); const shell = terminal.on() && !panel.hidden; drawBoard(shell, placeTerminal(shell)); } while (again); } finally { drawing = false; }
+  }
+  function drawBoard(shell: boolean, front: boolean) {
     const projectList = side.dataset.info && side.dataset.info !== "info";
     const { board, view } = session, own = Boolean(board && !projectList && !panel.hidden && island.dataset.receiver !== "page");
     const active = own && board?.kind !== "loading" && (board?.kind === "unreadable" || !!boardOf(board)?.tasks.length);
     const before = panel.hasAttribute("data-with-board");
-    panel.toggleAttribute("data-personal-thread", own);
+    panel.toggleAttribute("data-personal-thread", own || shell);
     panel.toggleAttribute("data-with-board", active);
     line?.toggleAttribute("data-thread-scope", own);
     if (!own || !active || !view || !board) {
-      column.hidden = ring.hidden = pane.hidden = true; glance.remove(); side.removeAttribute("data-task-list");
+      ring.hidden = pane.hidden = true; glance.remove(); side.removeAttribute("data-task-list");
+      column.hidden = !shell || !layout.spacious(); if (!column.hidden) drawColumn(false, front);
       if (before) { records.closeBoard(); information = false; land = true; }
       if (!board || !view || !boardOf(board)?.tasks.length) {
         opened.clear(); rows.replaceChildren(); retryBox.replaceChildren(); ring.replaceChildren(); glance.replaceChildren();
@@ -448,15 +503,12 @@ export function taskBoard({ island, panel, thread, side, host, session, layout, 
     const inPlace = inline && records.onBoard();
     if (inPlace && pane.parentElement !== thread.parentElement) thread.before(pane);
     if (!inPlace && pane.parentElement !== side) column.after(pane);
-    column.hidden = inline || maximized;
-    pane.hidden = inline ? !inPlace : !maximized && information;
+    column.hidden = inline || maximized && !shell;
+    pane.hidden = front || (inline ? !inPlace : !maximized && information);
     pane.setAttribute("role", maximized ? "region" : "tabpanel");
-    side.toggleAttribute("data-task-list", !maximized && !inline && !information);
-    const tabsHtml = renderRecordTabs({ label: say("workbench.work-line.info-column"), tabs: [
-      { id: "tasks", label: say("workbench.assistant-board.tasks"), current: !information, attrs: { "aria-controls": pane.id, tabindex: information ? -1 : 0 } },
-      { id: "info", label: say("workbench.assistant-dock.information"), current: information, attrs: { "aria-controls": "info-pane", tabindex: information ? 0 : -1 } },
-    ] });
-    if (cache.tabs !== tabsHtml) { cache.tabs = tabsHtml; column.innerHTML = tabsHtml; }
+    side.toggleAttribute("data-task-list", !maximized && !inline && !information && !front);
+    // Maximized, tasks and information share the column; the terminal is the one other thing it can show.
+    drawColumn(!maximized, front);
     const focus = document.activeElement, focused = focus instanceof HTMLElement && rows.contains(focus) ? focus.dataset.task : undefined;
     const result = presentBoard(board, view, say, host, opened, records.current(), focused);
     if (cache.body !== result.body) { cache.body = result.body; patchBoard(rows, result.body); }

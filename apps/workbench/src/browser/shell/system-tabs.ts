@@ -64,7 +64,7 @@ export const createSystemTabs = ({
       }
   };
   document.addEventListener("molis-work:system-view-open", (event) => {
-    const { owner, id, title } = (event as CustomEvent).detail || {};
+    const { owner, id, title, beside } = (event as CustomEvent).detail || {};
     if (!registered(owner) || typeof id !== "string" || !id) return;
     const state = getState();
     state.exclusive = null;
@@ -86,7 +86,12 @@ export const createSystemTabs = ({
         title: title || id,
       };
       pane.tabs.push(tab);
+      const was = pane.activeTabId;
       pane.activeTabId = tab.id;
+      if (beside) {
+        ops.splitPane(state, pane.id, "right", "move", pane.id, tab.id);
+        pane.activeTabId = was;
+      }
     }
     apply();
     persist();

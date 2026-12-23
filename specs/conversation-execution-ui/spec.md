@@ -1,6 +1,6 @@
 # 对话与执行流式体验（Coding 插件 + 个人助理）
 
-**第 134 批 · [对话内的阅读、操作与资料归属](#conversation-134)**　2026-12-21 一骏要求个人助理和 Coding 一起打磨，明确包含回答下方的「打开／速览」区域。当前只整理需求、候选方案与[独立排期](../post-anticorruption-roadmap/reference/batches/134.md)。未定样、未开发、未验收。原 91 批的交付与本人验收分开保留。
+**第 134 批 · [对话内的阅读、操作与资料归属](#conversation-134)**　2026-12-21 一骏要求个人助理和 Coding 一起打磨，明确包含回答下方的「打开／速览」区域。134-1 于 12-23 定样（[决定 120](../post-anticorruption-roadmap/reference/decisions.md#decision-120)），134-2 已合入，页面还没开发、没验收，见[排期](../post-anticorruption-roadmap/reference/batches/134.md)。原 91 批的交付与本人验收分开保留。
 
 **91-3 与 91-4 联合方案（已合入 `main`，待本人验收）**　先看两端完整对话，按 [91-2T](#conversation-board) 共用一张按对话更新的任务板和一套交互，再在两端各验 [CUI-20～23](#conversation-board-checks)。界面、AI 回复和过程播报一起验。
 
@@ -352,7 +352,9 @@
 
 **目标**　读完最近一轮，能回答三件事。刚才那件事办成了吗？有哪些东西真的变了？现在需要我做什么？只想读答案时顺着正文往下读。想核对时，能从那句话找到依据、过程或原件，回来还在原处。
 
-**已定范围**　个人助理普通浮窗、最大化后的对话正文和 Coding 会话一起做。包括用户消息、AI 回答、执行过程、决定与回执、回答下方的资料和操作，以及阅读和输入之间的交互。下文为候选方案，具体位置、字样和动效留给 [134-1](../post-anticorruption-roadmap/reference/batches/134.md#batch-134-item-1) 用可操作样稿验证。当前仅登记[待办](../backlog/BL-conversation-reading.md)。
+**已定范围**　个人助理普通浮窗、最大化后的对话正文和 Coding 会话一起做。包括用户消息、AI 回答、执行过程、决定与回执、回答下方的资料和操作，以及阅读和输入之间的交互。
+
+**2026-12-23 已定**（[决定 120](../post-anticorruption-roadmap/reference/decisions.md#decision-120)，[可点样稿](../../docs/design/conversation-reading/README.md)）　资料就近放，附件和引用先看一眼、做出来的直接打开，过程收在原处。下文按这三条读，其余画法以样稿为准，字样和动效在实物验收时再看。
 
 <a id="conversation-134-case"></a>
 
@@ -363,9 +365,9 @@
 **建议的默认阅读效果**　以下只示意原话之后的内容。样例以本人已拒绝、该次创建未执行为前提。其他行为只有经回执核实才说明。
 
 ```text
-明早 9 点的「复点还差的 6 份」提醒未创建。
+› 查了日程 · 你拒绝了建提醒，没有执行
 
-› 查看经过　你已拒绝这次操作
+提醒没有设置。文档没有改，也没有联系别人。
 ```
 
 展开就在原处看到「查看日程」和「创建单次提醒 · 你已拒绝，未执行」，各自显示真实结果。不出现原始载荷、红色失败总数、要求再申请的按钮或无关文档。此前完成的交接文档留在前一轮。工作整体、某轮已结束和某项操作已成功是三个判断，标题或侧栏的状态要说清对象。侧栏沿用原布局。
@@ -373,13 +375,14 @@
 **对照两种真的有交付的情形**　以下均为示例，不能用来推断截图里两份文档的归属。
 
 ```text
-助理    交接文档已更新。还差 6 份，明早先复点，再回复客户。
-        已更新  《明早先找谁》                    查看改动
-        › 查看经过
+助理    › 看了 1 份资料
+        交接文档已更新。还差 6 份，明早先复点，再回复客户。
+        已更新  明早先找谁                        查看改动
 
-Coding  已修复切换会话后丢失草稿的问题。单测通过，浏览器验证还没跑完。
-        2 个文件有改动                           查看差异
-        › 查看检查进度
+Coding  › 看了 6 个文件，跑了 2 个检查
+        已修复切换会话后丢失草稿的问题。单测过了，浏览器验证还没跑成。
+        已修改  2 个文件                          查看改动
+        浏览器验证  没跑起来，4173 端口被占着       换个端口再跑
 ```
 
 没有动作的问答可以只有一句「还差 6 份。」引用有确切出处才跟在这一句旁。用户要可直接转发的正文时，交付正文保持干净，复制不夹带按钮、过程、引用菜单或模型的自述。
@@ -472,8 +475,8 @@ Coding  已修复切换会话后丢失草稿的问题。单测通过，浏览器
 | --- | --- |
 | 审批拒绝到对话 | [拒绝处理](../../horizontal/agent-host/src/adapters/prologue-review-documents.ts)会在特定拒绝路径将[内部说明](../../horizontal/agent-host/src/run-prompts.ts)和决定交给运行中的模型。[补充投递](../../horizontal/agent-host/src/adapters/prologue-subagents.ts)带应用来源，[运行流](../../horizontal/agent-host/src/adapters/prologue-stream.ts)可把这类文字放进 `notice`。[助理展示](../../apps/local-host/src/assistant/assistant-present.ts)与[消息渲染](../../apps/workbench/src/browser/assistant/conversation.ts)存在直接显示文字的路径，[回执](../../packages/design-system/src/input-receipts-client.ts)另加归属说明。查首次事件、增量、历史快照、恢复和派生摘要，保留模型收到拒绝及本人意见的原有语义 |
 | 两端共享风险 | Coding 的[事件筛选](../../plugins/native/coding/src/browser/main/run-entries.ts)、[正文处理](../../plugins/native/coding/src/browser/rich-text.ts)与[回执挂载](../../plugins/native/coding/src/browser/main/run-turn.ts)也读取通知。优先核对共同的可见数据边界，保留有明确用途的恢复提示、同伴消息与本人补充 |
-| 资料归属 | [关系定义](../../packages/contracts/src/services/assistant.ts)区分起点、材料、结果、会话。[对话对象读取](../../apps/local-host/src/assistant/assistant-surface-http.ts)按整项工作和历轮材料汇总，[助理界面](../../apps/workbench/src/browser/assistant/render.ts)在轮次循环后挂载。沿用既有授权读取和身份校验，分别核实本轮关系与工作级关系。不能只挪走底部列表，漏掉[原消息处已让给组合显示的附件](../../apps/workbench/src/browser/assistant/conversation.ts) |
-| 打开、速览与偏好 | [对象操作](../../apps/workbench/src/browser/project-position.ts)区分导航和[原地速览](../../apps/workbench/src/browser/project-position-peek.ts)，[显示说明](../../apps/workbench/src/browser/project-correction-render.ts)来自组合的理由和纠正范围。[新对话接续](../../apps/workbench/src/browser/assistant/handoff.ts)是另一条路径。沿用[智能呈现](../intelligent-surfaces/spec.md)的来源校验、预览操作、纠正和恢复，不能为简化布局绕开授权或删除能力 |
+| 资料归属 | [关系定义](../../packages/contracts/src/services/assistant.ts)区分起点、材料、结果、会话。[对话对象读取](../../apps/local-host/src/assistant/assistant-http-routes.ts)按整项工作和历轮材料汇总，[助理界面](../../apps/workbench/src/browser/assistant/render.ts)在轮次循环后挂载。沿用既有授权读取和身份校验，分别核实本轮关系与工作级关系。不能只挪走底部列表，漏掉[原消息处已让给组合显示的附件](../../apps/workbench/src/browser/assistant/conversation.ts) |
+| 打开、速览与偏好 | [对象操作](../../apps/workbench/src/browser/project-position.ts)区分导航和[原地速览](../../apps/workbench/src/browser/project-home-render.ts)，[显示说明](../../apps/workbench/src/browser/project-home-render.ts)来自组合的理由和纠正范围。[新对话接续](../../apps/workbench/src/browser/assistant/handoff.ts)是另一条路径。沿用[智能呈现](../intelligent-surfaces/spec.md)的来源校验、预览操作、纠正和恢复，不能为简化布局绕开授权或删除能力 |
 
 **分工**　[91](../post-anticorruption-roadmap/reference/batches/91.md) 已有的流式、任务板、引用和过程能力作为基线，原验收保留。[133 的范围](../post-anticorruption-roadmap/reference/batches/133.md)是助理最大化外框、首发、两侧和未发恢复。134 只改各窗口内的对话内容，普通浮窗外形、全局底栏和工作台布局不动。[120](../post-anticorruption-roadmap/reference/batches/120.md) 负责输入与材料采用事实，[121](../post-anticorruption-roadmap/reference/batches/121.md) 负责通用操作、审批与恢复控件，134 负责何时出现、放在哪里、如何回到原话。两端沿用[聊天框与问卷分工](../ai-interaction-experience/spec.md)和原有审批、交接、授权记录。助理团、Coding 执行能力、IM、模型接入、发行与数据迁移均不在本批。
 
@@ -516,7 +519,9 @@ Coding  已修复切换会话后丢失草稿的问题。单测通过，浏览器
 
 **未验**　桌面版与本人验收。助理里被拒步骤仍是红色，侧栏仍写「办完了」，归 134-3 和 134-4。其他失败步骤的展开详情仍是运行时原文，同步来的历史里工具行仍是原始数据，开场带附件的那条仍含附件载荷，归 134-3 和 134-5。
 
-**后续定样要验证的选择**　证据先速览、交付先打开是否好找，历史资料入口能否在没有右栏时找到，结束后保留哪一级过程摘要。先用同样内容和窗口比较，以读懂结果、识别资料关系、核对后能接着写为取舍依据。没有本轮交付、没有影响使用的例外时，允许正文到句号就结束。
+**134-1 定样时比过的**　同一轮对话用现状、就近放、收到一处三种摆法并排看，一骏选就近放。过程收到回答后面时，写完那一刻正文会往上跳 42 像素，收在原处不动。没有右栏时，资料从标题旁的「资料」打开。没有本轮交付、没有影响使用的例外时，正文到句号就结束。**CUI-24 的五秒试读没做**，留到 134-6 用实物做。
+
+**定样时查出、实现要先补的**　对象关系只有记录时间，步骤里没有对象编号，认不出文档是哪一轮做的。就近放之前，由 C1 在公共合同里加上轮次，列清消费方。认不准的只放进「资料」，不靠时间、标题或顺序猜。现状逐项来源见[样稿说明](../../docs/design/conversation-reading/README.md)。
 
 **实施后验证入口**　下面是现有相邻用例。按上面的场景补齐能发现错误行为的断言，尤其是模型确实收到拒绝而人看不到内部指令、原件没有丢失且没有挂错轮次。现有用例通过不能代替新增场景和实物走查。
 

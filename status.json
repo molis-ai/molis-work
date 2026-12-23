@@ -1,6 +1,6 @@
 {
   "revision": "8f88406996a6e53c8a7dcd675feda4be819ffcce",
-  "generatedAt": "2026-12-23T08:41:47Z",
+  "generatedAt": "2026-12-23T08:51:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6880,14 +6880,16 @@
       "group": "active",
       "prs": [
         "3781",
-        "3786"
+        "3786",
+        "3791"
       ],
       "openPrs": [
-        "3786"
+        "3786",
+        "3791"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3786 lane/119-5-recipes。此前已做 ① 用上哪几份（逐份记录、进度、空架子／没做成／没模型）；剩余 ②～⑧",
+      "note": "开放 PR：#3786 lane/119-5-recipes、#3791 lane/119-5-formats。此前已做 ① 用上哪几份（逐份记录、进度、空架子／没做成／没模型）；剩余 ②～⑧",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

@@ -1,6 +1,6 @@
 {
   "revision": "013609c3fc5234d7ad0ecc75a8bda5d0cce46d5d",
-  "generatedAt": "2026-12-23T03:55:54Z",
+  "generatedAt": "2026-12-23T04:01:38Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10176,6 +10176,10 @@
     {
       "number": 3754,
       "title": "test(search): 取消用例先等后台刷新做完再计数"
+    },
+    {
+      "number": 3756,
+      "title": "平台收敛 · 助理的进度写在人看得见的步骤上"
     }
   ]
 }

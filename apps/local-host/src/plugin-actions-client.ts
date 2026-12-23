@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
-import { type ActionAudience, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionInvokeTransport, type ActionNamedSkills, type ActionReference, bindActionClient, type HostOfferedOriginalFile, type HostOfferedOriginalInput, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionAudience, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, ActionError, type ActionInvokeTransport, type ActionNamedSkills, type ActionReference, bindActionClient, type HostOfferedOriginalFile, type HostOfferedOriginalInput, requireSynchronous, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionClient, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -113,12 +113,7 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
     },
     retainBackgroundAuthority: control.retainBackgroundAuthority ? () => {
       if (state.ended) throw ended();
-      const authority = control.retainBackgroundAuthority!();
-      return Object.assign(async () => { await authority(); await current(); authority.assertCurrent(); }, {
-        assertCurrent: authority.assertCurrent,
-        ...(authority.signal ? { signal: authority.signal } : {}),
-        ...(authority.dispose ? { dispose: authority.dispose } : {}),
-      });
+      return kept(control.retainBackgroundAuthority!(), current);
     } : undefined });
   routedControls.set(routed, state);
   const end = () => {
@@ -227,6 +222,8 @@ function buildDependencyActionCaller(
   const enclosing = enclosingPluginsOf(outer?.caller, options.pluginCaller.plugin_id);
   const assertAuthority = () => { options.assertActive(); assertCapturedPluginActionCurrent(outer, context); };
   return {
+    // Background work its command accepted belongs to that operation still, though the call itself has answered (OCL-08).
+    ...(outer?.caller.call_id ? { call_id: outer.caller.call_id } : {}),
     actor_id: options.actor_id, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)),
     host_plugin: routedPluginCaller(options.pluginCaller, projectId), plugin_install_id: context.install_id, query_only: pluginInvocationReadOnly(outer), signal: outer?.signal, locale: activeLocale() ?? undefined,
     ...(pin ? { allowed_actions: [pin] } : {}),
@@ -397,16 +394,25 @@ export function homePluginActions(host: Pick<import("./local-host.js").LocalHost
   };
 }
 
+/** A route's kept authority, and any reached from it, with the plugin's own route check. */
+function kept(authority: RetainedActionAuthority, current: () => void | Promise<void>): RetainedActionAuthority {
+  return Object.assign(async () => { await authority(); await current(); authority.assertCurrent(); }, {
+    assertCurrent: authority.assertCurrent,
+    ...(authority.signal ? { signal: authority.signal } : {}),
+    ...(authority.dispose ? { dispose: authority.dispose } : {}),
+    ...(authority.forTargets ? { forTargets: (...asked: Parameters<NonNullable<RetainedActionAuthority["forTargets"]>>) => kept(authority.forTargets!(...asked), current) } : {}),
+  });
+}
+
 /** HTTP binds the local owner, page language and request lifetime; accepted background work retains installation authority. */
 export function pluginRouteControl(signal: AbortSignal, assertCurrent: () => void, assertRequestCurrent?: () => void): PluginExecutionControl {
   const sessionCurrent = captureWebSessionAuthority();
   const check = () => { requireSynchronous(assertCurrent(), "Final route authorization must be synchronous"); assertPluginRoutePermissions(); };
   const request = () => { sessionCurrent(); signal.throwIfAborted(); check(); requireSynchronous(assertRequestCurrent?.(), "Request authorization must be synchronous"); };
+  // What it says holds for whatever the accepted work calls: which targets the person reaches is their own caller's to answer (`boundBackgroundAuthority`).
+  const background = (): RetainedActionAuthority => Object.assign(async () => { check(); }, { assertCurrent: check, forTargets: () => { check(); return background(); } });
   return { signal, locale: activeLocale() ?? undefined, beforeEffect: async () => { request(); }, assert_authority_current: request,
-    retainBackgroundAuthority: () => {
-      request();
-      return Object.assign(async () => { check(); }, { assertCurrent: check });
-    } };
+    retainBackgroundAuthority: () => { request(); return background(); } };
 }
 
 /**

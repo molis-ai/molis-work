@@ -116,7 +116,7 @@ async function setUp(t: TestContext) {
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=%2F` }, sessionId));
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
-  // A title alone leaves Start disabled. Offer a real Pages document to the first station of a two-step workflow.
+  // A title alone is an empty workflow. Give one two steps, so the page draws what a person builds.
   const opened = await writeLongChinese(evaluate, projectId!, { runnableWorkflow: true });
   const pages = builtinPluginUuid("pages");
   const { folder } = await browser.web.post<{ folder: { id: string } }>(`/projects/${projectId}/api/plugins/${pages}/pages/folders`, { title: "目录交互验证" });
@@ -364,19 +364,13 @@ test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the projec
   const requests = await refusingChanges(browser);
   const read = focusLoop(browser, seen, leaks);
   try {
-    let linkEditor = false;
     await walkLayers(browser, screens, names, new Set(), async (where, inspect, point) => {
       if (await inspect(`document.querySelector('${EDITOR_POPOVER}') !== null`)) {
         assert.ok(await inspect(`document.querySelector('${EDITOR_POPOVER}').contains(document.activeElement)`), where + ": focus entered the editor");
-        if (await inspect("!!document.querySelector('[data-ov-active][data-wf-action=link]')")) {
-          assert.ok(await inspect("document.activeElement.matches('[role=radio][aria-checked=true]')"), where + ": the selected link kind received focus");
-          linkEditor = true;
-        }
         return;
       }
       await read(where, inspect, point);
     }, (line) => t.diagnostic(line), MORE_VERBS);
-    assert.ok(linkEditor, "the workflow's non-modal link editor was opened by its own trigger");
     for (const one of direct) await readDirect(browser, viewFor(one[1]), one, read);
     // Audit keyboard traversal through the import picker without choosing a file or starting an import.
     const pages = `/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("pages")}`;

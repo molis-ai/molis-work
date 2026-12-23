@@ -1,544 +1,338 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { tokenLabel } from "./template-fields.js";
-import { objectSchema as object, createActionDefinition, createInFlightCoalescer, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, isActionErrorKind, platformErrorKind, isIrreversible, retainActionAuthority, defineActionUsagesAction, referencesAction, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type InferActionInput, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
-import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
+import type { PluginBackgroundClient, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { objectSchema as object, createActionDefinition, definePublishedKind, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, type TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import {
-  applyFunctionRule, asCodedError, continueInput, createInput, linkReadiness, parseChain, refusalReason,
-  reopenHeldInstance, schemaId as id, schemaText as text, updateInput, workflowPublication, workflowsErrors, withPendingLinks,
-  isActionStation, sameUndo, WORKFLOW_PAYLOAD_FIELDS, WORKFLOWS_PLUGIN_ID,
-  type WorkflowStationInfo, type Workflow, type WorkflowChain, type WorkflowHandoffFlags, type WorkflowInstance, type WorkflowInstanceSummary, type WorkflowStep, type WorkflowStepItem, type WorkflowLink, type WorkflowPayload, type WorkflowStation,
-} from "./model.js";
-import { choicePage, pageFields, pageOutput, type WorkflowSummary, type WorkflowsStore, type WorkflowsStores } from "./store.js";
+  ActionError, bindActionHandler, defineActionUsagesAction, referencesAction,
+  CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSchema, type ActionUsage, type ActionView, type BackgroundJobStep, type InferActionInput,
+  type SearchEntriesPage, type SearchEntry,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import { abilitiesOf, asksPerson, isAbility, judgeRulesOf, objectSourcesOf, offeredOf, withAccounts, type Ability, type JudgeRule, type ObjectSource } from "./catalog.js";
+import { asCodedError, refusalReason, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
+import { assertReady, createExecutor, type ActionReach, type ExecutionPorts } from "./execute.js";
+import { currentStep, interruptedRun, jobSteps, OPEN_RUN_STATES, stepToAnswer, withStep, type RunStep, type Workflow, type WorkflowRun } from "./run.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
-import { listArg, t as uiText, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import {
-  createWorkflowContinuation, createWorkflowRunControls, handoffIndex, labelOf, reachFor, readStep,
-  resolveStation, workflowActionChoices, workflowJudgmentChoices,
-  type Reach, type WorkflowActionChoice, type WorkflowActionReach, type WorkflowContentPorts,
-  type WorkflowJudgmentChoice, type WorkflowStepReport,
-  type HandoffRole,
-} from "./continuation.js";
+import { choicePage, pageFields, pageOutput, type RunSummary, type WorkflowSummary, type WorkflowsStore } from "./store.js";
+import { parseSteps, withFreshIds, type WorkflowStep } from "./steps.js";
 
-/**
- * What the owner's failed undo said, kept as words the run page reads in its current language: a shared `common.*` key with its parameters, else
- * the shared sentence for the kind of failure. The page reads only Workflows' own words and the shared ones, so another plugin's own key would
- * show as unavailable there; an error with no kind (a host that stopped answering, an internal failure) keeps none of its wording.
- */
-function undoErrorText(error: unknown): OwnedTextRef {
-  const coded = asCodedError(error);
-  if (coded) {
-    const shared = typeof coded.text_key === "string" && coded.text_key.startsWith("common.")
-      ? tryOwnedTextRef({ key: coded.text_key, ...(coded.text_args ? { args: textArgs(coded.text_args) } : {}) }, WORKBENCH_TEXT_OWNER)
-      : null;
-    if (shared) return shared;
-    const kind = isActionErrorKind(coded.kind) ? coded.kind : platformErrorKind(coded.code);
-    if (kind) return { owner: WORKBENCH_TEXT_OWNER.owner, key: ACTION_ERROR_TEXT_KEYS[kind] };
-  }
-  return { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.result.undo-owner-unknown" };
+/** Where the handlers read and write, and how they reach the rest of the directory: always as the running call, never as the plugin itself. */
+export interface WorkflowsActionPorts extends Omit<ExecutionPorts, "titleOf"> {
+  readonly fixedVersions: PluginFixedVersionsClient;
+  readonly background: Pick<PluginBackgroundClient, "start">;
 }
 
-export type { WorkflowStationInfo } from "./model.js";
-export type { WorkflowContentPorts } from "./continuation.js";
+const text = { type: "string" } as const, id = { type: "string", minLength: 1, maxLength: 200 } as const;
+const steps = { type: "array", items: { type: "object" } } as const;
+const reference = object({ capability_id: id, provider_id: id });
+const workflow = { type: "object", properties: { workflow_id: text, title: text, steps, revision: { type: "integer" } }, required: ["workflow_id", "title", "steps", "revision"] };
+const run = { type: "object", properties: { run_id: text, workflow_id: text, title: text, state: text, steps }, required: ["run_id", "workflow_id", "title", "state", "steps"] };
+const read = ["workflows:read"], write = ["workflows:write"], carry = [...write, "model:invoke"];
 
-/**
- * Where the handlers read and write (`read`, `write`) and how they reach the rest of the directory. `content` and `actions` are given
- * the call's own authority and bound to it: every nested call is the original caller's, under the workflow audience.
- */
-export interface WorkflowsActionPorts extends WorkflowsStores {
-  fixedVersions: PluginFixedVersionsClient;
-  content(caller: ActionExecutionContext): WorkflowContentPorts;
-  actions(caller: ActionExecutionContext): WorkflowActionReach;
-  /** The model service's availability, including its own refusal code and words. */
-  textModel(): ActionAvailability;
-  /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
-  complete?(prompt: PromptCall, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<PluginModelResult>;
-  /**
-   * Tells open pages that a run changed in a call that then failed (`services.ui.invalidate`): a successful command's own
-   * `invalidates` already covers its writes, a failed one announces nothing. Absent, nothing is told.
-   */
-  invalidate?(target: InvalidateTarget): void;
-  /** Reports a handoff to the work records (`observation.report@1`, consumed as this installation); absent, nothing is reported. */
-  report?: WorkflowStepReport;
-}
+const createInput = object({ title: text, steps }, []);
+const updateInput = object({ id, revision: { type: "integer", minimum: 1 }, title: text, steps }, ["id"]);
+const objectsInput = object({ source: reference, cursor: { type: ["string", "null"] } }, ["source"]);
+const runsInput = object({ id, ...pageFields }, ["id"]);
+const answerInput = object({ id, step: id, answer: { enum: ["again", "done", "read"] }, text }, ["id", "step", "answer"]);
+const sendInput = object({ id, step: id, version: { type: "integer", minimum: 1 }, action: reference, input: { type: "object" } });
+const undoInput = object({ id, step: id, again: { type: "boolean", description: "Send the undo once more after its outcome was not known. Only after checking at the destination that nothing was taken back." } }, ["id", "step"]);
 
-const choiceKey = (choice: WorkflowActionChoice | WorkflowJudgmentChoice): readonly (string | number)[] =>
-  [choice.title, choice.ref.provider_id, choice.ref.capability_id];
-const CHOICE_KEY_TYPES = ["string", "string", "string"] as const;
-const ITEM_KEY_TYPES = ["string", "string"] as const;
-const workflow = { type: "object", properties: { workflow_id: text, revision: { type: "integer" } }, required: ["workflow_id", "title", "stations", "links", "revision"] };
-const instance = { type: "object", properties: { instance_id: text, workflow_id: text }, required: ["instance_id", "workflow_id", "status", "current", "chain", "steps"] };
-const payload = { type: "object", required: ["title", "body"] };
-const read = ["workflows:read"], write = ["workflows:write"];
-const instancesInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, ...pageFields }, ["id"]);
-const undoStepInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, step: { type: "integer", minimum: 0 }, retry: { type: "boolean", description: "Retry a sent undo with an unknown outcome only after confirming at the original destination that the action has not been undone." } }, ["id", "step"]);
-type Declared = Partial<Pick<ActionDefinition["action"], "audiences" | "execution" | "invalidates" | "result_subject">>;
+type Declared = Partial<Pick<ActionDefinition["action"], "audiences" | "execution" | "invalidates" | "result_subject" | "background_job" | "job_report" | "subject_kinds"
+  | "requires_trusted_decision" | "trusted_decision_request" | "trusted_send">>;
 const define = <O>() => <const S extends ActionSchema>(name: string, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
-  permissions: readonly string[], declared: Declared = {}) => {
-  // Handoffs wait on other plugins and on a model; the store's revisions and delivery keys keep concurrent calls safe.
-  return createActionDefinition<InferActionInput<S>, O>(`workflows.${name}`, operation, { title, description, ...declared,
-    scheduling: "concurrent", audiences: declared.audiences ?? ["user", "agent", "mcp"], permissions, subject_kinds: ["workflow"], input_schema: input, output_schema: output });
-};
-/** A write to a workflow changes the list, its page and what search indexes for it. */
+  permissions: readonly string[], declared: Declared = {}) => createActionDefinition<InferActionInput<S>, O>(`workflows.${name}`, operation, { title, description, ...declared,
+  // A step waits on other plugins and on a model; the store's own comparison keeps concurrent calls safe.
+  scheduling: "concurrent", audiences: declared.audiences ?? ["user", "agent", "mcp"], permissions, subject_kinds: declared.subject_kinds ?? ["workflow"], input_schema: input, output_schema: output });
+
 const workflowWrite: Declared = { invalidates: ["self", "search"], result_subject: { id: "workflow.workflow_id", revision: "workflow.revision" } };
-/** A write to a run changes its page and its workflow's runs; runs are not indexed. The changed object named is the run's workflow. */
-const runWrite: Declared = { result_subject: { id: "instance.workflow_id" } };
+/** A command that carries a run on answers at once; whoever started it follows the run by `workflows.runs.get`, on a task board too. */
+const carries: Declared = { result_subject: { id: "run.workflow_id" }, execution: { cost: "metered" }, background_job: {
+  status: { capability_id: "workflows.runs.get" }, id: "run.run_id", input: "id", state: "run.state", done: ["done", "ended", "stopped"], failed: [] } };
+
+/** What the page needs beside a workflow: why a step cannot run as it stands. A step that can has no entry. */
+export type StepGaps = Readonly<Record<string, string>>;
+export interface RunView { readonly run: WorkflowRun; readonly steps: readonly BackgroundJobStep[]; readonly imported: boolean }
+
+const sendReview = define<TrustedReviewOffer>()("runs.send-review", "发出前看一眼",
+  "Show exactly what a waiting step would send, for the person to read and edit before sending it.", "query", TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" }, read,
+  { audiences: ["user"], subject_kinds: ["workflow_run"] });
 
 export const workflowsActions = {
-  list: define<Page<WorkflowSummary> & { stations: readonly WorkflowStationInfo[]; ai_available: boolean }>()("list", "工作流程列表",
-    "List project workflows by most recent edit, one page at a time, with step availability and the plugins that can join a workflow.", "query", object(pageFields, []),
-    object({ ...pageOutput(workflow), stations: { type: "array" }, ai_available: { type: "boolean" } }), read),
-  get: define<{ workflow: Workflow; ai_available: boolean }>()("get", "读取工作流程", "Read a workflow and its step availability. Use workflows.instances.list for runs and workflows.instances.get for each step's inputs and results.",
-    "query", object({ id }), object({ workflow, ai_available: { type: "boolean" } }), read),
-  instances: define<Page<WorkflowInstanceSummary> & { total: number }>()("instances.list", "一条流程的运行",
-    "List a workflow's run progress by start time, newest first, with pagination and a total count.", "query", instancesInput,
-    object({ ...pageOutput(instance), total: { type: "integer" } }), read),
-  create: define<{ workflow: Workflow }>()("create", "新建工作流程", "Create a workflow from the selected steps and handoff modes. Save the chosen provider and action references. Each run checks availability and permissions again.",
+  list: define<Page<WorkflowSummary>>()("list", "工作流列表", "List the project's workflows by most recent edit, each with its latest run.", "query", object(pageFields, []), object(pageOutput(workflow)), read),
+  get: define<{ workflow: Workflow; gaps: StepGaps; ai_available: boolean }>()("get", "读取工作流",
+    "Read a workflow's steps. `gaps` says, by step, what keeps it from running as it stands.", "query", object({ id }), object({ workflow, gaps: { type: "object" }, ai_available: { type: "boolean" } }), read),
+  abilities: define<Page<Ability> & { objects: readonly ObjectSource[]; roles: CharacterRoleCatalog | null }>()("abilities.list", "能放进工作流的事",
+    "Page through what a workflow step can do: every action a plugin opens to workflows, with the blanks it takes (`fields`) and what it hands on to later steps (`gives`). An `external_send` ability always waits for the person's OK at that step. `objects` lists where to pick the things they act on, and `roles` whom an `ai` step can work as.",
+    "query", object(pageFields, []), object({ ...pageOutput({ type: "object" }), objects: { type: "array" }, roles: { type: ["object", "null"] } }), read),
+  objects: define<{ items: readonly SearchEntry[]; next_cursor: string | null }>()("objects.list", "可以选的东西",
+    "List the objects of one source from `workflows.abilities.list`, a page at a time.", "query", objectsInput, object({ items: { type: "array" }, next_cursor: { type: ["string", "null"] } }), read),
+  judgments: define<Page<JudgeRule>>()("judgments.list", "可用的判断规则", "Page through the judgment rules a judge step can decide by, with the answers each can give.", "query",
+    object(pageFields, []), object(pageOutput({ type: "object" })), read),
+  create: define<{ workflow: Workflow }>()("create", "新建工作流",
+    "Create a workflow from ordered steps. A step is one of: `ability` ({ action, title, group, subject?, input }), `ai` ({ how: write | work, instructions, uses, role?, parts? }; work has the role do it in a conversation with its tools), `judge` ({ uses, rule and pass, or test }) and `review` ({ uses }). Every step has a `step_id`. A blank in `input` is { value }, { step, path } for something an earlier step handed on, or { text: [...] } mixing words and such values. Creating never runs it.",
     "local_write", createInput, object({ workflow }), write, workflowWrite),
-  update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流程",
-    "Update the workflow title or steps. The last save wins. Include the revision you read to receive the previous workflow if another save intervened.", "local_write", updateInput,
+  update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流",
+    "Update the title or steps. The last save wins. Include the revision you read to get the previous workflow back when another save came between.", "local_write", updateInput,
     object({ workflow, previous: workflow }, ["workflow"]), write, workflowWrite),
-  delete: define<{ ok: true }>()("delete", "删除工作流程", "Remove a workflow from the list and retain its run history.", "destructive", object({ id }), object({ ok: { const: true } }), write,
-    { invalidates: ["self", "search"] }),
-  stationItems: define<Page<WorkflowStartItem> & { can_start_blank: boolean }>()("stations.items", "起点可选内容",
-    "List existing items at the first step by cursor and report whether a run can start with a blank item.", "query", object({ plugin: { type: "string", pattern: `${UUID_PATTERN}|^[a-z][a-z0-9-]{1,40}$` }, ...pageFields }, ["plugin"]),
-    object({ items: { type: "array" }, next_cursor: pageFields.cursor, can_start_blank: { type: "boolean" } }), read),
-  start: define<{ instance: WorkflowInstance }>()("instances.start", "开始一次运行",
-    "Start a run with an existing item at the first step, or a blank item if supported.", "local_write", object({ id, item_id: { type: "string", maxLength: 200 }, title: text }, ["id"]),
-    object({ instance }), write, runWrite),
-  instance: define<{ instance: WorkflowInstance; workflow_title: string; ai_available: boolean }>()("instances.get", "读取一次运行",
-    "Read a run's progress, handoff records, step results and availability.", "query", object({ id }), object({ instance, workflow_title: text, ai_available: { type: "boolean" } }), read),
-  preview: define<{ from: number; link: WorkflowLink; readiness: { ready: boolean; reason: string }; input: WorkflowPayload; output: WorkflowPayload | null }>()(
-    "instances.preview", "预览交接", "Read the current step's input and preview the output of a configured template without calling a model or saving anything.", "query",
-    object({ id, from: { type: "integer", minimum: 0 } }, ["id"]),
-    object({ from: { type: "integer" }, link: { type: "object" }, readiness: { type: "object" }, input: payload, output: { anyOf: [payload, { type: "null" }] } }), read),
-  continue: define<{ instance: WorkflowInstance } & WorkflowHandoffFlags>()("instances.continue", "交给下一站",
-    "Hand off content using a judgment rule, template, AI or manual edits. An action step runs with its mapped inputs. Retries reuse a prepared handoff. Set retry_action only to explicitly rerun an action whose outcome is unknown.", "local_write",
-    continueInput,
-    object({ instance, json_invalid: { const: true }, truncated: { const: true } }, ["instance"]), [...write, "model:invoke"], { ...runWrite, execution: { cost: "metered" } }),
-  // Started by the person only: a run a judgment stopped stays stopped until they ask, and then runs that station's handoff again.
-  retry: define<{ instance: WorkflowInstance }>()("instances.retry", "重试这一站",
-    "Only the person can resume a run held by a judgment rule. Retry that step's handoff under the same judgment and permission checks.", "local_write",
-    object({ id, updated_at: text }, ["id"]), object({ instance }), [...write, "model:invoke"], { ...runWrite, audiences: ["user"], execution: { cost: "metered" } }),
-  actionSteps: define<Page<WorkflowActionChoice> & { fields: readonly string[] }>()("steps.actions", "可放进流程的动作",
-    "Page through registered workflow actions and their input fields by provider. Map the incoming title, body, source, URL or date to a field. Destructive actions and external sends cannot run as workflow steps.", "query", object(pageFields, []),
-    object({ items: { type: "array" }, next_cursor: pageFields.cursor, fields: { type: "array", items: text } }), read),
-  judgments: define<Page<WorkflowJudgmentChoice>>()("judgments.list", "可用的判断规则",
-    "Page through Choice judgment rules and the outcomes each can return for a handoff.", "query", object(pageFields, []),
-    object({ items: { type: "array" }, next_cursor: pageFields.cursor }), read),
-  /** Saved references to a capability: action steps, judgment links and pinned content stations. */
-  usages: defineActionUsagesAction("workflows.usages", "流程里的使用位置", read),
-  stop: define<{ instance: WorkflowInstance }>()("instances.stop", "结束一次运行", "Cancel the current uncommitted step. Keep effects already applied and do not automatically retry an action with an unknown outcome.", "local_write",
-    object({ id }), object({ instance }), write, runWrite),
-  undoStep: define<{ instance: WorkflowInstance }>()("runs.undo-step", "撤销一步",
-    "Use the action provider's own undo command to reverse one step's effect. Later steps are unaffected.", "local_write",
-    undoStepInput, object({ instance }), write, runWrite),
+  delete: define<{ ok: true }>()("delete", "删除工作流", "Remove a workflow from the list and keep its past runs.", "destructive", object({ id }), object({ ok: { const: true } }), write, { invalidates: ["self", "search"] }),
+  runs: define<Page<RunSummary> & { total: number }>()("runs.list", "以前跑过的", "List a workflow's runs, newest first, with each step's state.", "query", runsInput, object({ ...pageOutput(run), total: { type: "integer" } }), read),
+  run: define<RunView>()("runs.get", "读取一次运行", "Read one run: where it stands, and what each step handed on.", "query", object({ id }),
+    object({ run, steps: { type: "array", items: object({ id: text, title: text, state: text }) }, imported: { type: "boolean" } }), read,
+    { job_report: { state: "run.state", title: "run.title", waiting: ["waiting", "checking", "held"], steps: "steps", open: { surface: WORKFLOWS_PLUGIN_ID, id: "run.workflow_id" } } }),
+  start: define<RunView>()("runs.start", "开始跑", "Start a workflow. It goes on by itself, step by step, and stops only for the person: to nod to a send, to read something, or when a step could not be done.",
+    "local_write", object({ id }), object({ run, steps: { type: "array" }, imported: { type: "boolean" } }), carry, carries),
+  // The person's own answers at a step. An Agent that started a run does not answer for them.
+  answer: define<RunView>()("runs.answer", "接着跑",
+    "The person's answer where a run stands: `again` tries the step once more, `done` says what was not known did happen, `read` lets reviewed text go on, with their edits in `text`.",
+    "local_write", answerInput, object({ run, steps: { type: "array" }, imported: { type: "boolean" } }), carry, { ...carries, audiences: ["user"] }),
+  sendReview,
+  // C-08: the one way anything leaves this computer from a workflow. The platform holds the person's decision to exactly this action and input, once.
+  send: define<RunView>()("runs.send", "发出", "Send what the person has just read and agreed to, once, and carry the run on.", "local_write", sendInput,
+    object({ run, steps: { type: "array" }, imported: { type: "boolean" } }), carry, { ...carries, audiences: ["user"], subject_kinds: ["workflow_run"], result_subject: { id: "run.run_id" },
+      requires_trusted_decision: true, trusted_decision_request: { capability_id: sendReview.capability_id }, trusted_send: { action: "action", input: "input" } }),
+  stop: define<RunView>()("runs.stop", "停下", "Stop a run. What earlier steps did stays; a step that waits to send is not sent.", "local_write", object({ id }),
+    object({ run, steps: { type: "array" }, imported: { type: "boolean" } }), write, { result_subject: { id: "run.workflow_id" } }),
+  undoStep: define<RunView>()("runs.undo-step", "撤销一步", "Take back what one step did, with its own plugin's undo. Later steps are not touched.", "local_write", undoInput,
+    object({ run, steps: { type: "array" }, imported: { type: "boolean" } }), write, { result_subject: { id: "run.workflow_id" } }),
+  usages: defineActionUsagesAction("workflows.usages", "工作流里的使用位置", read),
   searchEntries: workflowsSearchActions.entries,
   directoryList: workflowsSearchActions.directoryList,
   subject: workflowsSearchActions.subject,
 };
+
+type PublishedDefinition = { title: string; steps: readonly WorkflowStep[] };
+export const workflowPublication = definePublishedKind<PublishedDefinition>({
+  kind: "workflow", artifact_type_id: "workflows.definition", title: "工作流", title_text: { key: "workflows.definition.artifact" }, read: ["workflows:read"], write: ["workflows:write"],
+});
+
 export const WORKFLOWS_ACTIONS: readonly ActionDefinition[] = [...Object.values(workflowsActions), ...workflowPublication.actions];
 export const WORKFLOWS_ACTION_PERMISSIONS = [...new Set(WORKFLOWS_ACTIONS.flatMap(definition => definition.action.permissions))];
 
+/** A step as a list names it: what it does, or for an AI step the first words it was asked with. */
+export function stepTitle(step: WorkflowStep): string {
+  if (step.type === "ability") return step.group ? `${step.group} · ${step.title}` : step.title;
+  if (step.type === "ai") return uiText.text("workflows.step.ai");
+  return step.type === "judge" ? uiText.text("workflows.step.judge") : uiText.text("workflows.step.review");
+}
+
 export function createWorkflowsActionHandlers(projectId: string, ports: WorkflowsActionPorts): ActionHandlerBinding[] {
-  const runs = createWorkflowRunControls(ports.read);
-  const scoped = (caller: ActionExecutionContext) => {
+  const executor = createExecutor({ ...ports, titleOf: stepTitle });
+  /** Runs this activation is carrying on now, each with the way to stop it. A run saved as running that is not here was cut off. */
+  const active = new Map<string, AbortController>();
+
+  const inScope = (caller: ActionExecutionContext) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Workflow requested for another project", { text_key: "common.error.forbidden" });
-    // The workflow is the consumer of each station: the port reaches the directory as the original caller under that audience, so the
-    // caller's permissions and exact grants still bound every nested call.
-    return ports.content(caller);
   };
-  const bind = <I, O>(definition: ActionDefinition<I, O>,
-    handle: (input: I, content: WorkflowContentPorts, caller: ActionExecutionContext, reach: Reach, original: ActionExecutionContext) => Promise<O>,
-    runId?: (input: I) => string) => bindActionHandler(definition, async (input, caller) => {
-      const run = runId ? runs.acquire(runId(input), caller) : null;
-      try {
-        const execution = run?.caller ?? caller;
-        const authority = retainActionAuthority(execution, { ...definition, provider_id: WORKFLOWS_PLUGIN_ID }, execution.beforeEffect);
-        return await handle(input, scoped(authority), execution, reachFor(ports, authority), caller);
-      } finally { run?.release(); }
-    });
-  const validChain = async (content: WorkflowContentPorts, value: unknown, reach: Reach): Promise<WorkflowChain> => {
-    const parsed = parseChain(value);
-    if (parsed.stations[0] && isActionStation(parsed.stations[0])) throw workflowsErrors.invalid("The first step cannot be an action", { key: "workflows.step.start-with-picker" });
-    const stations = await Promise.all(parsed.stations.map(station => resolveStation(reach, content, station)));
-    return { ...parsed, stations: await sourcesFirst(stations, plugin => labelOf(content, plugin)) };
-  };
-  const describe = async <T extends WorkflowChain>(content: WorkflowContentPorts, chainValue: T, reach: Reach): Promise<T> => ({ ...chainValue,
-    stations: await Promise.all(chainValue.stations.map(async station => {
-      try { await resolveStation(reach, content, station); return { ...station, availability: { available: true } }; }
-      catch (error) {
-        const reason = refusalReason(asCodedError(error), "workflows.content-client.station-unavailable");
-        return { ...station, availability: { available: false, reason } };
-      }
-    })),
+  const bind = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext, reach: ActionReach) => Promise<O>) => bindActionHandler(definition, async (input, caller) => {
+    inScope(caller);
+    return handle(input, caller, ports.reach(controlOf(caller)));
   });
-  const live = (store: WorkflowsStore, instanceId: string): WorkflowInstance => {
-    const current = store.instance(instanceId);
-    try { return withPendingLinks(current, store.get(current.workflow_id)); } catch { return current; }
+
+  /** The run as it really stands: one that says it runs, with nothing carrying it on here, was interrupted. */
+  const standing = (store: WorkflowsStore, runId: string): WorkflowRun => {
+    const stored = store.run(runId);
+    return active.has(runId) || store.isImported(runId) ? stored : interruptedRun(stored);
   };
-  /** One write for `caller`, which may stand for several calls: its own `beforeEffect()` is awaited too, then its authority and signal are checked again inside the transaction, before the first SQL. */
-  const commit = <T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T): Promise<T> =>
-    ports.write(store => { caller.assert_authority_current?.(); caller.signal?.throwIfAborted(); return run(store); }, { before: caller.beforeEffect });
-  const scope = { projectId, commit, ports };
-  const continuation = createWorkflowContinuation({ scope, read: ports.read, write: ports.write, live, report: ports.report,
-    announce: (caller, workflowId) => announce(ports, caller, workflowId) });
-  const undoStepHandler = createUndoStepHandler(ports, commit);
+  const view = (stored: WorkflowRun): RunView => ports.read(store => ({ run: stored, steps: jobSteps(stored, stepTitle), imported: store.isImported(stored.run_id) }));
+
+  /** Goes on in the background with this call's own authority. A run is carried on once at a time. */
+  const carryOn = async (stored: WorkflowRun): Promise<void> => {
+    if (active.has(stored.run_id)) return;
+    const controller = new AbortController();
+    active.set(stored.run_id, controller);
+    const over = () => { if (active.get(stored.run_id) === controller) active.delete(stored.run_id); };
+    try {
+      const execution = await ports.background.start(async control => {
+        try { return await executor.advance(control, stored.run_id); }
+        // Said while this work may still speak: a run left as running with nothing carrying it on is shown as cut off from now on.
+        finally { over(); try { ports.moved(stored); } catch { /* the plugin is stopping, and its page with it */ } }
+      }, { signal: controller.signal });
+      void execution.result.then(over, over);
+    } catch (error) { over(); throw error; }
+  };
+
+  /** These abilities, those of a service the person has no account of marked so. When the platform cannot say, each is left to its own action to refuse. */
+  const known = async (reach: ActionReach, directory: readonly ActionView[], views: readonly ActionView[]): Promise<Ability[]> => {
+    const abilities = abilitiesOf(directory, views), query = directory.find(view => view.capability_id === CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID);
+    if (!query || !abilities.some(one => one.service)) return abilities;
+    const accounts = await reach.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id }, {}).then(found => found as readonly { readonly service_id: string }[], () => undefined);
+    return accounts ? withAccounts(abilities, new Set(accounts.map(one => one.service_id)), uiText.text("workflows.step.not-connected")) : abilities;
+  };
+  /** The abilities the steps of one workflow use, as they are now. */
+  const usedBy = async (reach: ActionReach, definition: readonly WorkflowStep[]): Promise<Ability[]> => {
+    const directory = await reach.discover(), uses = new Set(definition.flatMap(step => step.type === "ability" ? [`${step.action.provider_id}\0${step.action.capability_id}`] : []));
+    return known(reach, directory, directory.filter(view => isAbility(view) && uses.has(`${view.provider.provider_id}\0${view.capability_id}`)));
+  };
+
+  /** Every step as it would run now: what it lacks, in words. */
+  const gapsOf = (definition: readonly WorkflowStep[], abilities: readonly Ability[]): StepGaps => Object.fromEntries(definition.flatMap((step, index) => {
+    const known = step.type === "ability" ? abilities.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined;
+    try { assertReady(definition, index, known); return []; }
+    catch (error) { return [[step.step_id, refusalReason(asCodedError(error), "workflows.step.action-unavailable")]]; }
+  }));
+
+  const undo = async (input: InferActionInput<typeof undoInput>, reach: ActionReach): Promise<RunView> => {
+    const find = (stored: WorkflowRun) => stored.steps.findIndex(step => step.step_id === input.step);
+    const asked = ports.read(store => { store.assertOwnRun(input.id); return store.run(input.id); }), declared = asked.steps[find(asked)]?.undo;
+    if (!declared) throw workflowsErrors.invalid("Step has no undo command", { key: "workflows.error.undo-none" });
+    if (!await reach.find(declared.reference)) throw workflowsErrors.unavailable("Step undo command is unavailable", { key: "workflows.error.undo-unavailable" });
+    await reach.check(declared.reference as Required<ActionReference>, declared.input);
+    // Marked before it is sent, so of two presses one sends; the mark stays when nobody said what came of it, and only `again` sends once more.
+    const change = (next: (step: RunStep) => RunStep) => ports.write(store => {
+      const stored = store.run(input.id), index = find(stored);
+      return store.saveRun(stored, { ...stored, steps: stored.steps.map((step, at) => at === index ? next(step) : step) });
+    });
+    await change(step => {
+      if (step.undone_at) throw workflowsErrors.conflict("Step was already undone", { key: "workflows.error.undo-none" });
+      if (step.undo_sent_at && !input.again) throw workflowsErrors.uncertain("An earlier undo has no known outcome", { key: "workflows.error.undo-unconfirmed" });
+      const { undo_problem: _problem, ...rest } = step;
+      return { ...rest, undo_sent_at: new Date().toISOString() };
+    });
+    await reach.invoke(declared.reference as Required<ActionReference>, declared.input);
+    return view(await change(({ undo_sent_at: _sent, ...step }) => ({ ...step, undone_at: new Date().toISOString() })));
+  };
+
   return [
     ...workflowPublication.bind(ports.fixedVersions, {
-      snapshot: id => ports.read(store => {
-        const { title, stations, links } = store.get(id);
-        return { title, stations: stations.map(({ station_id: _, ...station }) => station), links };
-      }),
-      preview: ({ title, stations }) => ({ media_type: "text/plain",
-        text: [title, ...stations.map(station => station.action?.title ?? station.plugin)].join("\n") }),
+      snapshot: workflowId => ports.read(store => { const { title, steps: definition } = store.get(workflowId); return { title, steps: definition }; }),
+      preview: ({ title, steps: definition }) => ({ media_type: "text/plain", text: [title, ...definition.map(stepTitle)].join("\n") }),
       save: (definition, _caller, copyId) => ports.write(store => {
-        const workflow = store.create({ title: definition.title, chain: parseChain(definition) }, copyId);
-        return { surface: WORKFLOWS_PLUGIN_ID, id: workflow.workflow_id, title: workflow.title };
+        const made = store.create({ title: definition.title, steps: withFreshIds(parseSteps(definition.steps)) }, copyId);
+        return { surface: WORKFLOWS_PLUGIN_ID, id: made.workflow_id, title: made.title };
       }),
     }),
-    bind(workflowsActions.list, async (input, content, _caller, reach) => {
-      const page = ports.read(store => store.listPage(input));
-      return { items: await Promise.all(page.items.map(row => describe(content, row, reach))), next_cursor: page.next_cursor,
-        stations: await content.stations(), ai_available: ports.textModel().available };
+    bind(workflowsActions.list, async input => ports.read(store => {
+      const page = store.listPage(input);
+      return { ...page, items: page.items.map(item => item.last_run ? { ...item, last_run: { ...item.last_run, state: standing(store, item.last_run.run_id).state } } : item) };
+    })),
+    bind(workflowsActions.get, async (input, _caller, reach) => {
+      const found = ports.read(store => store.get(input.id));
+      return { workflow: found, gaps: gapsOf(found.steps, await usedBy(reach, found.steps)), ai_available: ports.textModel().available };
     }),
-    bind(workflowsActions.get, async (input, content, _caller, reach) => {
-      const row = ports.read(store => store.get(input.id));
-      return { workflow: await describe(content, row, reach), ai_available: ports.textModel().available };
+    bind(workflowsActions.abilities, async (input, _caller, reach) => {
+      const directory = await reach.discover();
+      return { ...choicePage(await known(reach, directory, offeredOf(directory)), input, one => [one.group, one.title, one.action.provider_id, one.action.capability_id]), objects: objectSourcesOf(directory),
+        // Someone who may not read the roles still sees everything else; an AI step then works as the Assistant.
+        roles: await reach.invoke(characterRoleActions.list, {}).then(found => found as CharacterRoleCatalog, () => null) };
     }),
-    bind(workflowsActions.instances, async input => ports.read(store => store.instancesPage(input.id, input))),
-    bind(workflowsActions.create, async (input, content, caller, reach) => {
-      const chainValue = await validChain(content, input.chain, reach);
-      return { workflow: await commit(caller, store => store.create({ title: input.title ?? "", chain: chainValue })) };
+    bind(workflowsActions.objects, async (input, _caller, reach) => {
+      const source = await reach.find(input.source);
+      if (!source?.action.search_source) throw workflowsErrors.unavailable("Object source is not available", { key: "workflows.step.action-unavailable" });
+      const { entries, next_cursor } = await reach.invoke(input.source, { cursor: input.cursor ?? null, limit: 50 }) as SearchEntriesPage;
+      return { items: entries, next_cursor };
     }),
-    bind(workflowsActions.update, async (input, content, caller, reach) => {
-      const chainValue = input.chain === undefined ? undefined : await validChain(content, input.chain, reach);
-      return commit(caller, store => {
+    bind(workflowsActions.judgments, async (input, _caller, reach) => choicePage(judgeRulesOf(await reach.discover()), input, one => [one.title, one.action.provider_id, one.action.capability_id])),
+    bind(workflowsActions.create, async input => {
+      const definition = parseSteps(input.steps ?? []);
+      return { workflow: await ports.write(store => store.create({ title: input.title ?? "", steps: definition })) };
+    }),
+    bind(workflowsActions.update, async input => {
+      const definition = input.steps === undefined ? undefined : parseSteps(input.steps);
+      return ports.write(store => {
         const previous = input.revision === undefined ? undefined : store.get(input.id);
-        const workflow = store.update(input.id, { title: input.title, chain: chainValue });
-        return { workflow, ...(previous && input.revision !== previous.revision ? { previous } : {}) };
+        const saved = store.update(input.id, { ...(input.title === undefined ? {} : { title: input.title }), ...(definition ? { steps: definition } : {}) });
+        return { workflow: saved, ...(previous && input.revision !== previous.revision ? { previous } : {}) };
       });
     }),
-    bind(workflowsActions.delete, async (input, _content, caller) => {
-      await commit(caller, store => store.delete(input.id));
-      return { ok: true as const };
+    bind(workflowsActions.delete, async input => { await ports.write(store => store.delete(input.id)); return { ok: true as const }; }),
+    bind(workflowsActions.runs, async input => ports.read(store => {
+      const page = store.runsPage(input.id, input);
+      return { ...page, items: page.items.map(item => item.state === "running" ? { ...item, state: standing(store, item.run_id).state } : item) };
+    })),
+    bind(workflowsActions.run, async input => view(ports.read(store => standing(store, input.id)))),
+    bind(workflowsActions.start, async (input, _caller, reach) => {
+      const found = ports.read(store => store.get(input.id));
+      if (!found.steps.length) throw workflowsErrors.not_ready("Workflow has no steps", { key: "workflows.run.need-step" });
+      const abilities = await usedBy(reach, found.steps);
+      found.steps.forEach((step, index) => assertReady(found.steps, index, step.type === "ability"
+        ? abilities.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined));
+      const started = await ports.write(store => store.beginRun(found));
+      await carryOn(started);
+      return view(started);
     }),
-    bind(workflowsActions.stationItems, async (input, content, caller) => {
-      const info = (await content.stations()).find(station => station.plugin === input.plugin || station.plugin_uuid === input.plugin);
-      if (!info?.supported) throw workflowsErrors.invalid("Plugin cannot serve as a workflow station", { key: "workflows.error.unsupported-station" });
-      const items = await content.listStartItems(input.plugin, caller.execution_signal ?? caller.signal!);
-      return { ...choicePage(items, input, item => [item.title, item.item_id], ITEM_KEY_TYPES), can_start_blank: info.can_start_blank };
+    bind(workflowsActions.answer, async input => {
+      const answered = await ports.write(store => {
+        store.assertOwnRun(input.id);
+        const stored = standing(store, input.id), at = new Date().toISOString();
+        if (input.answer === "read") {
+          const index = stepToAnswer(stored, input.step, ["waiting"]);
+          if (stored.definition[index]!.type !== "review") throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" });
+          return store.saveRun(stored, withStep(stored, index, { state: "done", ended_at: at, ...(input.text === undefined ? {} : { output: { text: input.text } }) }));
+        }
+        if (input.answer === "done") return store.saveRun(stored, withStep(stored, stepToAnswer(stored, input.step, ["checking"]), { state: "done", ended_at: at, output: null }, ["attempted_at", "problem", "send"]));
+        const index = stepToAnswer(stored, input.step, ["checking", "held", "failed"]), step = stored.steps[index]!;
+        // A send is never repeated from here: it waits for the person's nod again, over what it would send.
+        return store.saveRun(stored, step.send ? withStep(stored, index, { state: "waiting", send: { ...step.send, version: step.send.version + 1 } }, ["attempted_at", "problem"])
+          // Work that ended without an answer is handed over anew; work only lost from sight is followed on.
+          : withStep(stored, index, { state: "queued" }, ["attempted_at", "problem", "started_at", ...(step.state === "failed" ? ["conversation"] as const : [])]));
+      });
+      if (answered.state === "running") await carryOn(answered);
+      return view(answered);
     }),
-    bind(workflowsActions.start, async (input, content, caller, reach) => {
-      const stored = ports.read(store => store.get(input.id));
-      const current = { ...stored, ...await validChain(content, stored, reach) };
-      if (current.stations.length < 2) throw workflowsErrors.invalid("A run needs at least two stations", { key: "workflows.run.need-two" });
-      const first = current.stations[0]!;
-      const info = (await content.stations()).find(station => station.plugin === first.plugin || station.plugin_uuid === first.plugin);
-      const itemId = input.item_id?.trim();
-      let item: WorkflowStepItem;
-      if (itemId) {
-        item = { plugin: first.plugin, ...(info?.plugin_uuid ? { plugin_uuid: info.plugin_uuid } : {}), item_id: itemId, title: (await content.read({ plugin: first.plugin, item_id: itemId, title: "" }, first.content)).title };
-      } else {
-        if (!info?.can_start_blank) throw workflowsErrors.invalid("The first station requires an existing item",
-          info?.label ? { key: "workflows.error.pick-item", args: { station: info.label } } : { key: "workflows.run.pick-first" });
-        item = await content.createBlank(first.plugin, input.title?.trim() ?? "", first.content);
+    bind(workflowsActions.sendReview, async input => ports.read(store => {
+      // `run:step`, as the page and a followed task name it.
+      const [runId = "", stepId = ""] = input.request_id.split(":"), stored = store.run(runId), index = stepToAnswer(stored, stepId, ["waiting"]), send = stored.steps[index]!.send;
+      if (!send) throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" });
+      const edited = input.draft?.input, content = edited && typeof edited === "object" && !Array.isArray(edited) ? edited as Record<string, unknown> : send.input;
+      return {
+        request: { summary: stepTitle(stored.definition[index]!), requirements: [], approver: { kind: "person" as const }, expires_at: null,
+          choices: [{ id: "send", label: { key: "workflows.actions.runs-send.title" }, availability: { available: true as const }, accepts: [], returns: [] }] },
+        target: { subject: { kind: "workflow_run", id: runId }, version: `${stepId}:${send.version}` },
+        round_id: `${stepId}:${send.version}`,
+        commands: { send: { id: runId, step: stepId, version: send.version, action: send.action, input: content } },
+      };
+    })),
+    bind(workflowsActions.send, async (input, caller, reach) => {
+      const stored = ports.read(store => { store.assertOwnRun(input.id); return store.run(input.id); });
+      const index = stepToAnswer(stored, input.step, ["waiting"]), send = stored.steps[index]!.send;
+      if (!send || send.version !== input.version || send.action.capability_id !== input.action.capability_id || send.action.provider_id !== input.action.provider_id)
+        throw workflowsErrors.conflict("What waits to be sent changed", { key: "workflows.error.run-changed" });
+      const target = await reach.find(send.action);
+      // What the action is now counts, not what it was when the step came to it: only a send goes out from here, never a deletion.
+      if (!target?.availability.available || !isAbility(target) || !asksPerson(target)) throw workflowsErrors.unavailable("Sending action is unavailable", { key: "workflows.error.action-unavailable", args: { action: stepTitle(stored.definition[index]!) } });
+      // The input is what the person read last, their own edits included; it is what goes out and what the run keeps.
+      const agreed = { ...stored, steps: stored.steps.map((step, at) => at === index ? { ...step, send: { ...send, input: input.input } } : step) };
+      // While it is on its way nobody is asked what became of it, and another window cannot send it again.
+      if (active.has(stored.run_id)) throw workflowsErrors.conflict("The run is under way", { key: "workflows.error.run-changed" });
+      const sending = new AbortController(), control = controlOf(caller);
+      active.set(stored.run_id, sending);
+      let sent: WorkflowRun;
+      try {
+        sent = await executor.perform({ ...control, signal: control.signal ? AbortSignal.any([control.signal, sending.signal]) : sending.signal }, reach, agreed, index, target, input.input as Record<string, unknown>);
+        await ports.report(sent, index, sent.steps[index]!.state === "done" ? "succeeded" : "failed");
       }
-      return { instance: await commit(caller, store => store.startInstance(current, item)) };
+      // Whoever asks from here on finds the run over, standing, or already carried on below: never as cut off.
+      finally { active.delete(stored.run_id); ports.moved(stored); }
+      if (sent.state === "running") await carryOn(sent);
+      return view(sent);
     }),
-    bind(workflowsActions.instance, async (input, content, _caller, reach) => {
-      const { current, title } = ports.read(store => { const current = live(store, input.id); return { current, title: workflowTitle(store, current) }; });
-      return { instance: { ...current, chain: await describe(content, current.chain, reach) }, workflow_title: title, ai_available: ports.textModel().available };
+    bind(workflowsActions.stop, async input => {
+      const { before, stopped } = await ports.write(store => { store.assertOwnRun(input.id); return { before: store.run(input.id), stopped: store.stopRun(input.id) }; });
+      active.get(input.id)?.abort(new ActionError("actions.cancelled", "Workflow run stopped", { text_key: "workflows.error.run-cancelled" }));
+      // The role doing a step stops with the run. Its conversation stays, and a stop that does not reach it leaves the run stopped all the same.
+      const working = OPEN_RUN_STATES.includes(before.state) ? before.steps[currentStep(before)]?.conversation : undefined;
+      if (working) await ports.release(working).catch(() => undefined);
+      return view(stopped);
     }),
-    bind(workflowsActions.preview, async (input, content) => {
-      const current = ports.read(store => live(store, input.id));
-      const from = handoffIndex(current, input.from);
-      const link = current.chain.links[from]!;
-      const readiness = linkReadiness(link, ports.textModel());
-      const handed = await readStep(content, current, from);
-      return { from, link, readiness, input: handed, output: link.kind === "function" && readiness.ready ? applyFunctionRule(link, handed) : null };
-    }),
-    bind(workflowsActions.continue, continuation, input => input.id),
-    // BP workflows retry stopped station: the judgment's stop wrote nothing more (C-09); this is a new call the person starts. It sets the run
-    // active at the held station with its own authority, then hands that station on through the same continuation as 「交给下一站」.
-    bind(workflowsActions.retry, async (input, content, caller, reach, original) => {
-      const reopened = await commit(original, store => {
-        store.assertExecutableInstance(input.id);
-        const current = live(store, input.id);
-        if (input.updated_at !== undefined && input.updated_at !== current.updated_at) throw workflowsErrors.conflict("Workflow run changed before retry", { key: "workflows.error.run-changed" });
-        return store.saveInstance(current, reopenHeldInstance(current, new Date().toISOString()));
-      });
-      return continuation({ id: input.id, from: reopened.current, updated_at: reopened.updated_at }, content, caller, reach, original);
-    }, input => input.id),
-    bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => workflowUsages(flow, input.action)) })),
-    bind(workflowsActions.stop, async (input, _content, caller) => {
-      return { instance: await commit(caller, store => { const stopped = store.stopInstance(input.id); runs.stop(input.id); return stopped; }) };
-    }),
-    bind(workflowsActions.undoStep, (input, _content, caller, reach) => undoStepHandler(input, caller, reach)),
-    // What a workflow cannot run yet (a deletion or a send, the kernel's `workflowIrreversibleRefusal`) is not offered as a step; a saved one stops with that reason.
-    bind(workflowsActions.actionSteps, async (input, _content, _caller, reach) => ({
-      ...choicePage(workflowActionChoices((await reach.all()).filter(view => !isIrreversible(view.action.effect))), input, choiceKey, CHOICE_KEY_TYPES), fields: WORKFLOW_PAYLOAD_FIELDS })),
-    bind(workflowsActions.judgments, async (input, _content, _caller, reach) => choicePage(workflowJudgmentChoices(await reach.all()), input, choiceKey, CHOICE_KEY_TYPES)),
-    ...createWorkflowsSearchHandlers(projectId, ports.read),
+    bind(workflowsActions.undoStep, (input, _caller, reach) => undo(input, reach)),
+    bind(workflowsActions.usages, async input => ({ usages: ports.read(store => store.list()).flatMap(flow => usagesOf(flow, input.action)) })),
+    ...createWorkflowsSearchHandlers(projectId, ports.read, standing),
   ];
 }
 
-type UndoWaiter = {
-  readonly caller: ActionExecutionContext;
-  readonly runInScope: <T>(fn: () => T) => T;
-};
-
-const undoAbortError = (): Error => Object.assign(new Error("The operation was aborted"), { name: "AbortError" });
-
-function isWaiterAuthorityError(error: unknown, signal?: AbortSignal): boolean {
-  if (signal?.aborted) return true;
-  if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) return true;
-  const coded = asCodedError(error);
-  if (!coded || coded.code.startsWith("workflows.")) return false;
-  const kind = isActionErrorKind(coded.kind) ? coded.kind : platformErrorKind(coded.code);
-  return kind === "cancelled" || kind === "forbidden"
-    || coded.code === "actions.cancelled" || coded.code === "actions.forbidden"
-    || coded.code === "actions.expired" || coded.code === "actions.plugin_permission"
-    || coded.code === "actions.provider_stopped" || coded.code === "actions.authority_revoked"
-    || coded.code === "mcp.action_revoked" || coded.code === "assistant.action_revoked";
-}
-
-async function tryUndoWaiters<T>(
-  undoWaiters: Map<string, Set<UndoWaiter>>,
-  claim: string,
-  signal: AbortSignal,
-  run: (entry: UndoWaiter) => Promise<T>,
-  shouldContinue: (error: unknown, entry: UndoWaiter) => boolean = () => true,
-): Promise<T> {
-  signal.throwIfAborted();
-  let lastError: unknown;
-  for (const entry of [...(undoWaiters.get(claim) ?? [])]) {
-    if (entry.caller.signal?.aborted) continue;
-    try { return await run(entry); }
-    catch (error) {
-      if (!shouldContinue(error, entry)) throw error;
-      lastError = error;
-    }
-  }
-  signal.throwIfAborted();
-  if (lastError !== undefined) throw lastError;
-  throw undoAbortError();
-}
-
-function pickUndoWaiterSync(
-  undoWaiters: Map<string, Set<UndoWaiter>>,
-  claim: string,
-  signal: AbortSignal,
-  reference?: ActionReference,
-  requiredPermissions?: readonly string[],
-): UndoWaiter {
-  signal.throwIfAborted();
-  let lastError: unknown;
-  for (const entry of [...(undoWaiters.get(claim) ?? [])]) {
-    if (entry.caller.signal?.aborted) continue;
-    try {
-      entry.runInScope(() => { entry.caller.signal?.throwIfAborted(); entry.caller.assert_authority_current?.(reference, requiredPermissions); });
-      signal.throwIfAborted();
-      return entry;
-    } catch (error) { lastError = error; }
-  }
-  signal.throwIfAborted();
-  if (lastError !== undefined) throw lastError;
-  throw undoAbortError();
-}
-
-/**
- * Coalesces concurrent `workflows.runs.undo-step` calls on the same step so an external undo runs once, while ensuring every caller
- * passes `mayUndo` first and every write/dispatch runs inside the genuine Host scope of a surviving authorized waiter (C-08, C-09).
- */
-function createUndoStepHandler(
-  ports: WorkflowsActionPorts,
-  commit: <T>(caller: ActionExecutionContext, run: (store: WorkflowsStore) => T) => Promise<T>,
-) {
-  const undoing = createInFlightCoalescer<{ instance: WorkflowInstance }>();
-  const undoWaiters = new Map<string, Set<UndoWaiter>>();
-
-  const pickWaiterAsync = (claim: string, signal: AbortSignal, extra?: (caller: ActionExecutionContext) => Promise<void> | void) =>
-    tryUndoWaiters(undoWaiters, claim, signal, async entry => {
-      await entry.runInScope(async () => {
-        entry.caller.signal?.throwIfAborted();
-        await entry.caller.beforeEffect();
-        if (extra) await extra(entry.caller);
-        entry.caller.signal?.throwIfAborted();
-        entry.caller.assert_authority_current?.();
-      });
-      signal.throwIfAborted();
-      return entry;
-    });
-
-  const activeCaller = (claim: string, signal: AbortSignal): ActionExecutionContext => {
-    const initial = pickUndoWaiterSync(undoWaiters, claim, signal).caller;
-    return {
-      ...initial,
-      signal,
-      beforeEffect: async () => { await pickWaiterAsync(claim, signal); },
-      validate_authority: async reference => { await pickWaiterAsync(claim, signal, async caller => { await caller.validate_authority?.(reference); }); },
-      assert_authority_current: (reference, requiredPermissions) => { pickUndoWaiterSync(undoWaiters, claim, signal, reference, requiredPermissions); },
-    };
-  };
-
-  const markUndoActive = (claim: string, signal: AbortSignal, instanceId: string, index: number, change: (step: WorkflowStep) => WorkflowStep) =>
-    tryUndoWaiters(undoWaiters, claim, signal, async entry => ({
-      instance: await entry.runInScope(() => commit(entry.caller, store => {
-        const latest = store.instance(instanceId);
-        const step = latest.steps[index]!, next = change(step);
-        return next === step ? latest : store.saveInstance(latest, { ...latest, updated_at: new Date().toISOString(), steps: latest.steps.map((item, at) => at === index ? next : item) });
-      })),
-      waiter: entry,
-    }), (error, entry) => isWaiterAuthorityError(error, entry.caller.signal));
-
-  const mayUndo = async (input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach): Promise<NonNullable<WorkflowStep["undo"]>> => {
-    caller.signal?.throwIfAborted();
-    caller.assert_authority_current?.();
-    const undo = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); }).steps[input.step]?.undo;
-    if (!undo) throw workflowsErrors.invalid("Step has no undo command", { key: "workflows.error.undo-none" });
-    if (!await reach.find(undo.reference)) throw workflowsErrors.unavailable("Step undo command is unavailable", { key: "workflows.error.undo-unavailable" });
-    await reach.check(undo.reference, undo.input);
-    caller.signal?.throwIfAborted();
-    return undo;
-  };
-
-  const runUndo = async (claim: string, signal: AbortSignal, input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach, checked: NonNullable<WorkflowStep["undo"]>): Promise<{ instance: WorkflowInstance }> => {
-    const retry = input.retry === true, { reference, input: undoInput } = checked;
-    await caller.beforeEffect();
-    const sentAt = new Date().toISOString();
-    const { waiter: sender } = await markUndoActive(claim, signal, input.id, input.step, step => {
-      if (!sameUndo(undoable(step, retry), checked))
-        throw workflowsErrors.unavailable("Step undo command changed before dispatch", { key: "workflows.error.undo-unavailable" });
-      return { ...withoutSent(step), undo_sent_at: sentAt };
-    });
-    const ours = (step: WorkflowStep) => step.undo_sent_at === sentAt;
-    try {
-      const invoker = sender.caller.signal?.aborted ? await pickWaiterAsync(claim, signal) : sender;
-      await invoker.runInScope(() => reach.invoke(reference, undoInput));
-    } catch (error) {
-      const said = undoErrorText(error);
-      try {
-        await caller.beforeEffect();
-        const { instance: marked, waiter } = await markUndoActive(claim, signal, input.id, input.step, step => ours(step) ? { ...step, undo_error: said } : step);
-        waiter.runInScope(() => announce(ports, waiter.caller, marked.workflow_id));
-      } catch { /* stopped or no longer allowed meanwhile: the mark stays without what it said */ }
-      throw error;
-    }
-    await caller.beforeEffect();
-    const undoneAt = new Date().toISOString();
-    const { instance } = await markUndoActive(claim, signal, input.id, input.step, step => ours(step) ? { ...withoutSent(step), undone_at: undoneAt } : step);
-    return { instance };
-  };
-
-  return async (input: InferActionInput<typeof undoStepInput>, caller: ActionExecutionContext, reach: Reach) => {
-    const claim = `${input.id}:${input.step}`;
-    const checked = await mayUndo(input, caller, reach);
-    const waiter: UndoWaiter = { caller, runInScope: AsyncLocalStorage.snapshot() };
-    let waiters = undoWaiters.get(claim);
-    if (!waiters) { waiters = new Set(); undoWaiters.set(claim, waiters); }
-    waiters.add(waiter);
-    const dropWaiter = () => {
-      waiters!.delete(waiter);
-      if (waiters!.size === 0 && undoWaiters.get(claim) === waiters) undoWaiters.delete(claim);
-    };
-    caller.signal?.addEventListener("abort", dropWaiter, { once: true });
-    try {
-      for (;;) {
-        let led = false;
-        try {
-          return await undoing.run(claim, signal => {
-            led = true;
-            const sharedCaller = activeCaller(claim, signal);
-            const sharedAuthority = retainActionAuthority(sharedCaller, { ...workflowsActions.undoStep, provider_id: WORKFLOWS_PLUGIN_ID }, sharedCaller.beforeEffect);
-            return runUndo(claim, signal, input, sharedCaller, reachFor(ports, sharedAuthority), checked);
-          }, {
-            signal: caller.signal,
-            assertCurrent: () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); },
-            beforeReturn: () => caller.beforeEffect(),
-          });
-        } catch (error) {
-          // Never auto-replay an external undo once `undo_sent_at` has been written (C-08).
-          // Only promote a surviving authorized waiter if the peer leader failed before marking `undo_sent_at`.
-          if (led || caller.signal?.aborted) throw error;
-          caller.assert_authority_current?.();
-          await caller.beforeEffect();
-          const step = ports.read(store => store.instance(input.id).steps[input.step]);
-          if (step?.undo_sent_at || step?.undone_at) throw error;
-          if (!isWaiterAuthorityError(error)) throw error;
-        }
-      }
-    } finally {
-      caller.signal?.removeEventListener("abort", dropWaiter);
-      dropWaiter();
-    }
-  };
-}
-
-/**
- * Tells open pages that a run of `workflowId` changed, after a write in a call that then failed. Only while the call still holds its
- * authority and was not stopped (C-09): a stop announces itself, and a refused notice is not the call's failure.
- */
-function announce(ports: Pick<WorkflowsActionPorts, "invalidate">, caller: ActionExecutionContext, workflowId: string): void {
-  if (!ports.invalidate || caller.signal?.aborted) return;
-  try { caller.assert_authority_current?.(); ports.invalidate({ topics: ["self"], subjects: [{ kind: "workflow", id: workflowId }] }); }
-  catch { /* revoked or deactivated meanwhile: nothing is announced */ }
-}
-
-/** A station that only provides content (the 成果库) starts a run; nothing is handed to it. */
-async function sourcesFirst(stations: WorkflowStation[], labelOf: (plugin: string) => Promise<string | undefined>): Promise<WorkflowStation[]> {
-  const late = stations.find((station, index) => index > 0 && !isActionStation(station) && !station.content?.actions.receive);
-  if (late) {
-    const station = await labelOf(late.plugin);
-    throw workflowsErrors.invalid("A source-only station must come first",
-      station ? { key: "workflows.error.source-first", args: { station } } : { key: "workflows.content-client.first-only" });
-  }
-  return stations;
-}
-
-const CONTENT_ROLE_USE: Readonly<Record<HandoffRole, string>> = {
-  list: "workflows.usage.station-lists", read: "workflows.usage.station-reads", receive: "workflows.usage.station-receives", create: "workflows.usage.station-creates",
-};
-/** Every place in one workflow that names this capability, in the words the editor uses. */
-function workflowUsages(flow: Pick<Workflow, "workflow_id" | "title" | "stations" | "links">, action: ActionReference): ActionUsage[] {
-  const usages: ActionUsage[] = [];
-  flow.stations.forEach((station, index) => {
-    if (station.action && referencesAction(station.action.ref, action)) {
-      const fields = Object.entries(station.action.mapping).map(([name, source]) => "from" in source
-        ? uiText.text("workflows.usage.field-from", { name, source: tokenLabel(source.from, uiText.text) })
-        : uiText.text("workflows.usage.field-value", { name, value: String(source.value) }));
-      usages.push({ usage_id: `${flow.workflow_id}:step:${station.station_id}`, title: uiText.text("workflows.usage.step", { workflow: flow.title, step: index + 1 }), enabled: true,
-        detail: fields.length ? uiText.text("workflows.usage.runs-with-fields", { fields: listArg(fields) }) : uiText.text("workflows.usage.runs-without-fields") });
-    }
-    for (const [role, ref] of Object.entries(station.content?.actions ?? {}) as [HandoffRole, ActionReference | undefined][]) {
-      if (ref && referencesAction(ref, action)) usages.push({ usage_id: `${flow.workflow_id}:station:${station.station_id}:${role}`,
-        title: uiText.text("workflows.usage.station", { workflow: flow.title, station: index + 1 }), detail: uiText.text(CONTENT_ROLE_USE[role]), enabled: true });
-    }
+/** Where a workflow names an action: a step that runs it, or a judge step that decides by it. */
+function usagesOf(flow: Workflow, action: ActionReference): ActionUsage[] {
+  return flow.steps.flatMap((step, index) => {
+    const named = step.type === "ability" ? step.action : step.type === "judge" ? step.rule : undefined;
+    return named && referencesAction(named, action) ? [{ usage_id: `${flow.workflow_id}:${step.step_id}`, enabled: true, detail: stepTitle(step),
+      title: uiText.text("workflows.usage.step", { workflow: flow.title || uiText.text("workflows.flow.untitled"), step: index + 1 }) }] : [];
   });
-  flow.links.forEach((link, index) => {
-    if (link.kind !== "judgment" || !link.judgment || !referencesAction(link.judgment, action)) return;
-    const pass = link.pass ?? [];
-    usages.push({ usage_id: `${flow.workflow_id}:link:${index}`, title: uiText.text("workflows.usage.handoff", { workflow: flow.title, from: index + 1, to: index + 2 }), enabled: pass.length > 0,
-      detail: pass.length ? uiText.text("workflows.usage.handoff-passes", { results: listArg(pass) }) : uiText.text("workflows.usage.handoff-none") });
-  });
-  return usages;
 }
 
-function workflowTitle(store: WorkflowsStore, current: WorkflowInstance): string {
-  try { return store.get(current.workflow_id).title; } catch { return uiText.text("workflows.flow.deleted"); }
+/** What a nested call carries of the running one: its stop signal, its checks before an effect and its final authority check. */
+export function controlOf(caller: ActionExecutionContext): PluginExecutionControl {
+  return { ...(caller.signal ? { signal: caller.signal } : {}), beforeEffect: caller.beforeEffect, ...(caller.project_id ? { project_id: caller.project_id } : {}),
+    ...(caller.assert_authority_current ? { assert_authority_current: caller.assert_authority_current } : {}) } as PluginExecutionControl;
 }
-
-/** The undo a step can take now: refused when there is none, when it is done, or when one was sent and its outcome is not known yet. */
-function undoable(step: WorkflowStep | undefined, retry: boolean): NonNullable<WorkflowStep["undo"]> {
-  if (!step?.undo) throw workflowsErrors.invalid("Step has no undo command", { key: "workflows.error.undo-none" });
-  if (step.undone_at) throw workflowsErrors.conflict("Step already undone", { key: "workflows.error.undo-done" });
-  if (step.undo_sent_at && !retry) throw workflowsErrors.conflict("Step undo sent but unconfirmed", { key: "workflows.error.undo-unconfirmed" });
-  return step.undo;
-}
-
-const withoutSent = ({ undo_sent_at: _sent, undo_error: _error, ...step }: WorkflowStep): WorkflowStep => step;

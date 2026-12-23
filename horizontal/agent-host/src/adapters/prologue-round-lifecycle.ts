@@ -1,3 +1,4 @@
+import { roundOver } from "./prologue-round-over.js";
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { createSameModelCompactor, isTerminalEventType, type ContextCompactor, type ModelTarget, type Runtime, type TerminalRunState, type ExactRef, type DynamicTool } from "@prologue/sdk";
@@ -162,7 +163,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   const authorized = registered !== undefined && (() => { try { registered.assertAuthority(); return true; } catch { return false; } })();
   if (type === "cancelled" || type === "tripped") onAborted();
   const current = end !== "stopped" && authorized;
-  actionController.abort(); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
+  actionController.abort(roundOver(current)); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id); state.heldSteps.delete(started.run.ref.id);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);

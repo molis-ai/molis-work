@@ -124,11 +124,15 @@ export function inspectActionCrossReferences(definitions: unknown): string[] {
     ...resultSubjectProblems(source),
     ...composerKindProblems(source, readable),
     ...trustedReviewReaderProblems(source, group),
+    ...jobReportPathProblems(source),
   ]), ...workExecutorSetProblems([...group.values()])];
 }
 
 function trustedReviewReaderProblems(source: Declared, group: DeclaredGroup): string[] {
-  const ref = source.action.trusted_decision_request;
+  const ref = source.action.trusted_decision_request, sends = source.action.trusted_send;
+  if (isRecord(sends) && ![sends.action, sends.input].every(path => typeof path === "string" && schemaPathExists(source.action.input_schema, path))) {
+    return [`能力 ${source.key} 点头放行的那次外发，动作或输入的位置不在本动作的输入合同里`];
+  }
   if (!isRecord(ref) || !isPointer(ref)) return [];
   const reader = group.get(referenceText(ref)), audiences = reader?.action.audiences;
   if (reader?.operation === "query" && reader.action.scope === "project" && Array.isArray(audiences) && audiences.includes("user")
@@ -201,6 +205,14 @@ function backgroundJobProblems(source: Declared, group: DeclaredGroup): string[]
   if (target && !schemaPathExists(target.action.input_schema, input as string)) problems.push(`能力 ${source.key} 的状态查询输入位置 ${input} 不在 ${ref} 的输入合同里`);
   if (target && !schemaPathExists(target.action.output_schema, state as string)) problems.push(`能力 ${source.key} 的状态位置 ${state} 不在 ${ref} 的输出合同里`);
   return problems;
+}
+
+/** A status query reads its own answer to a person through these paths (`job_report`), so each is in its output. */
+function jobReportPathProblems(source: Declared): string[] {
+  const report = source.action.job_report;
+  if (!isRecord(report)) return [];
+  const paths = [report.state, report.title, report.steps, isRecord(report.open) ? report.open.id : undefined].filter(isOutputPath) as string[];
+  return paths.filter(path => !schemaPathExists(source.action.output_schema, path)).map(path => `能力 ${source.key} 的任务说明位置 ${path} 不在本次输出的合同里`);
 }
 
 // ---- the actions fragment and subject options point at ----------------------------------------------------------------------

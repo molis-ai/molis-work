@@ -29,7 +29,6 @@ import {LocalProjectDatabase,openProjectVersionStores} from '@molis-ai/molis-wor
 import {ARTIFACT_PRODUCER,ArtifactsModule,artifactContentDigest,canonicalArtifactJson,createArtifactReplication,libraryBodyOf} from '@molis-ai/molis-work-module-artifacts';
 import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
 
-import {newStation} from '@molis-ai/molis-work-plugin-workflows';
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { withBody } from './fixtures/artifacts.js';
@@ -700,7 +699,7 @@ test('PCSYNC-20 aggregate and workflow owners report only their own project chan
   }finally{store.close();}
  }
  const store=openWorkflowsStore(f.homes[0],'project-a');try{
-  store.create({title:'Unsent workflow',chain:{stations:[newStation('pages')],links:[]}});
+  store.create({title:'Unsent workflow',steps:[]});
   const replica=store.replica(context);assert.equal(replica.hasProjectChanges!('project-a'),true);assert.equal(replica.hasProjectChanges!('project-b'),false);
  }finally{store.close();}
  // Todo keeps a library in each partition (batch 108): a todo is in one partition's library, so its changes are that partition's alone.

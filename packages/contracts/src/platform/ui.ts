@@ -4,7 +4,7 @@ import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
 import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
-import type { UiPageDrafts, UiPageReturns } from "./ui-surface-types.js";
+import type { UiPageDrafts, UiPageReturns, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
 import type { UiPageTransfer } from "./ui-transfer.js";
 
 export type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-core-types.js";
@@ -15,7 +15,7 @@ export { APPEARANCE_PROVIDER_ID, APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PE
 export { UI_COMPONENT_VALUES, UI_FILE_LIMITS, UI_FILE_PATTERNS, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_FORMAT_VERSIONS, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiComponentIntent, type UiComponentSpec, type UiDefinitionRef, type UiFileProblem, type UiFileResult, type UiFontFace, type UiFontFamily, type UiFontRole, type UiFontRoleName, type UiFontRoleSpec, type UiFontSchemeFile, type UiFrameLanguage, type UiLanguageCatalog, type UiLanguageDescriptor, type UiLocalePack, type UiProjectedLocalePack, type UiResourceKind, type UiResourceLicense, type UiResourceLoad, type UiResourceRegistry, type UiResourceRow, type UiRgba, type UiRoleSpec, type UiShadowLayer, type UiSkinFile, type UiSpecFile, type UiTextDirection, type UiTokenGroup, type UiTokenMap, type UiTokenValue } from "./ui-core-types.js";
 export { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, type OwnedTextRef, type PluginLocalesDeclaration, readTextArgs, TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, TEXT_REF_SCHEMA, type TextArg, type TextArgs, type TextArgValue, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type TextRef, type UiFormatTool, type UiLanguageTag, type UiMessage, type UiSayOptions, type UiSayTool, type UiTextProvider, type UiTextTool } from "./ui-surface-types.js";
 export { STATE_RING_FAMILIES, type StateRingFamily, type StateRingState } from "./ui-core-types.js";
-export type { InteractionAction, InteractionBadge, InteractionCalendar, InteractionControl, InteractionEvidence, InteractionField, InteractionNextStep, InteractionOperationView, InteractionOption, InteractionQuestionView, InteractionReference, InteractionReferenceLabels, InteractionStepRow, InteractionTone } from "./ui-surface-types.js";
+export type { InteractionAction, InteractionBadge, InteractionCalendar, InteractionControl, InteractionEvidence, InteractionField, InteractionNextStep, InteractionOperationView, InteractionOption, InteractionQuestionView, InteractionReference, InteractionReferenceLabels, InteractionStepRow, InteractionTone, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
 export type { UiIconDeclaration, UiViewCreateEntry, UiViewDeclaration, UiViewIntakeEntries, UiViewToolbarActionDeclaration } from "./ui-surface-types.js";
 export type { UiSlotDescriptor } from "./ui-core-types.js";
 export type { UiHelpDeclaration, UiHelpSectionDeclaration, UiHelpTopicDeclaration } from "./ui-core-types.js";
@@ -740,6 +740,13 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    * aborts, the view changes or the page closes, and with one fixed message when unavailable, whatever the reason.
    */
   connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: { signal?: AbortSignal }): Promise<UiConnectionNeedOutcome>;
+  /**
+   * The platform's card for one send of this plugin that waits for the person, at `place`, an empty element the page leaves for it
+   * (S-plugin-send-card). The platform reads what would go out from the command itself, draws every word of it with the account it leaves
+   * from, and lets the person change it there; only their press on that card sends. The page cannot say what the card shows, press it, or hear
+   * what was typed. Rejects with an `AbortError` when `signal` aborts, the view changes or the page closes, and with one fixed message when unavailable.
+   */
+  sendCard(place: Element, target: UiSendCardTarget, options?: { signal?: AbortSignal }): Promise<UiSendCardOutcome>;
   /**
    * The platform's install sheet at `place`, an empty element the page leaves where a package it holds is to be installed
    * or upgraded. The shell draws the sheet outside the page: what the package may do, the switches for what is optional, the keys

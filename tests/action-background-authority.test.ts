@@ -100,3 +100,32 @@ test("W5-01-ALC-RES03 nested child permissions stay with the child while the par
     childAllowed = true; parentAllowed = false; await assert.rejects(retained(), /parent revoked/u);
   } finally { dispose(); }
 });
+
+test("S-43 C-09 accepted work reaches another action only while the entry that accepted it still allows that action, and never as the person's own act", async () => {
+  const target: ActionDefinition = { ...action, capability_id: "probe.target", action: { ...action.action, audiences: ["workflow"] } };
+  const service = new ActionService(undefined, { pluginPermits: () => true }), seen: (boolean | undefined)[] = [], asked: string[][] = [];
+  let retained!: RetainedActionAuthority, allowed = true;
+  const dispose = service.registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "plugin", plugin_id: "probe" }, definitions: [action, target], handlers: [
+    { ...action, handle: context => { retained = context.retainBackgroundAuthority!(); return null; } },
+    { ...target, availability: context => { seen.push(context.delegated_from_person); return { available: true }; }, handle: () => null }] });
+  const entry = (references: readonly { capability_id: string }[]): RetainedActionAuthority => {
+    const names = references.map(one => one.capability_id), check = () => { if (!allowed && names.includes(target.capability_id)) throw new ActionError("actions.forbidden", "target withdrawn", { text_key: "" }); };
+    asked.push(names);
+    return Object.assign(async () => check(), { assertCurrent: check });
+  };
+  try {
+    await service.invoke({ ...caller, retain_background_authority: refs => Object.assign(entry(refs), { forTargets: entry }) }, action, {});
+    const reached = retained.forTargets!([target], { audience: "workflow" });
+    await reached();
+    assert.deepEqual(asked.at(-1), [target.capability_id], "the entry is asked about the target itself, after the handler has ended");
+    assert.ok(seen.length && seen.every(own => !own), "nothing in it says the person has just pressed this");
+    allowed = false;
+    assert.throws(() => reached.assertCurrent(), /target withdrawn/u);
+    await assert.rejects(reached(), /target withdrawn/u);
+    await retained();
+    assert.throws(() => retained.forTargets!([target], { audience: "workflow", permissions: ["probe:more"] }), { code: "actions.forbidden" }, "it adds no permission the caller lacks");
+    // An entry that says nothing about other actions lets the work reach none.
+    await service.invoke({ ...caller, retain_background_authority: refs => entry(refs) }, action, {});
+    assert.throws(() => retained.forTargets!([target], { audience: "workflow" }), { code: "actions.forbidden" });
+  } finally { dispose(); }
+});

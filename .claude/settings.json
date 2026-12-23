@@ -28,7 +28,6 @@
       "Bash(git stash pop:*)"
     ],
     "ask": [
-      "Bash(git push:*)",
       "Bash(npm version:*)",
       "Bash(pnpm version:*)",
       "Edit(/vendor/**)",

@@ -125,7 +125,9 @@ export async function openTask(page: Page, id: string): Promise<void> {
   const { s } = page, task = tasksOf(page).find(one => one.id === id), session = s.current;
   if (!task || !boardVerified(page)) return;
   // A session of another tool is on the platform's page for those; the board only says where it stands.
-  if (task.holder?.kind === "external") { page.host.openItem(task.holder.open.surface, task.holder.open.id, task.title.length <= UI_ITEM_TITLE_LIMIT ? task.title : undefined); return; }
+  // Neither is a plugin's background work: it opens in its own plugin.
+  const elsewhere = task.holder?.kind === "external" || task.holder?.kind === "job" ? task.holder.open : undefined;
+  if (elsewhere) { page.host.openItem(elsewhere.surface, elsewhere.id, task.title.length <= UI_ITEM_TITLE_LIMIT ? task.title : undefined); return; }
   const { holder, attempt } = task, child = childIdOf(task);
   const parentOf = () => s.subagentGroups.find(group => group.children.some(one => one.subagent_id === child))?.run_id;
   if (child) {

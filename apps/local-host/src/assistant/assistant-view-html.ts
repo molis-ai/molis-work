@@ -3,7 +3,7 @@ import { type AgentSubagentConversation, agentHostNoticeText, isAgentPeerNotice,
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionNextSteps, renderInteractionOperation, type InteractionOperationView, type InteractionField } from "@molis-ai/molis-work-design-system";
-import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantRound, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
@@ -221,8 +221,6 @@ export interface DeliveryNote {
   record: string;
   end: DeliveryEnd;
   supplements: DeliverySupplement[];
-  /** The step list the latest round keeps for itself: the AI's own report of what it means to do, never a check. */
-  steps: Array<{ text: string; state: NonNullable<AssistantRound["steps"]>[number]["state"] }>;
   changes: Array<Pick<AssistantActivity, "call_id" | "target" | "state">>;
   subtasks: Array<{ title: string; state: AssistantWorkState }>;
   results: DeliveryResult[];
@@ -258,7 +256,7 @@ export function deliveryNote(view: AssistantWorkView): DeliveryNote | null {
     about: steer.about ? { text: sent.get(steer.about)?.text ?? null } : null,
   }));
   return {
-    record: NEXT_STEP.record("delivery", view.work.work_id), end, supplements, steps: (view.rounds.at(-1)?.steps ?? []).map(({ text, state }) => ({ text, state })),
+    record: NEXT_STEP.record("delivery", view.work.work_id), end, supplements,
     changes: view.rounds.flatMap(round => round.activity.filter(item => CHANGES.has(item.verb)).map(({ call_id, target, state }) => ({ call_id, target, state }))),
     subtasks: (view.delegated ?? []).filter(child => !child.taken_back).map(child => ({ title: child.title, state: child.state })),
     results: view.objects.flatMap((object, index): DeliveryResult[] => object.relation !== "result" ? []
@@ -297,8 +295,6 @@ function resultState(result: DeliveryResult, say: (text: string, values?: Record
  */
 export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?: Record<string, string | number>) => string): string {
   const states = workWords(say);
-  // The AI's report of its own steps: done is only "the model reports done".
-  const stepWords = { pending: say("workbench.assistant-delivery.not-started"), "in-progress": say("workbench.assistant-delivery.progress"), done: say("common.input-receipts.step.succeeded"), abandoned: say("common.input-receipts.step.cancelled") };
   const quoted = (text: string) => say("workbench.assistant-delivery.quoted-supplement", { text: clip(text) });
   // The page binds a supplement's button to its receipt (`shared.link`) by the input id.
   const supplement = (one: DeliverySupplement) => `<button class="mw-btn mw-btn--sm mw-btn--link" type="button" data-input="${esc(one.id)}">${esc(quoted(one.text))}</button>`;
@@ -317,7 +313,6 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
   const recorded = note.supplements.map(one => line(supplement(one), esc(say(FACT[one.state])),
     ...one.about ? [esc(say("workbench.assistant-delivery.corrects", { target: one.about.text === null ? say("workbench.assistant-delivery.earlier-one") : quoted(one.about.text) }))] : [],
     ...one.questions.map(question => esc(say("workbench.assistant-delivery.question-about", { state: say(QUESTION[question.state]) })))));
-  const claimed = note.steps.map(item => esc(say("workbench.assistant-delivery.step-ai-reports", { text: clip(item.text, 80), state: stepWords[item.state] })));
   const missing = [
     ...note.supplements.filter(one => one.state !== "read" && one.state !== "withdrawn").map(one => line(supplement(one), esc(say(FACT[one.state])))),
     ...note.supplements.flatMap(one => one.questions.filter(question => question.state === "open" || question.state === "unresolved")
@@ -330,7 +325,7 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
   ];
   const title = note.end === "completed" ? say("workbench.assistant-delivery.latest-turn-has-ended") : note.end === "failed" ? say("workbench.assistant-delivery.latest-turn-failed") : say("workbench.assistant-delivery.latest-turn-was-stopped");
   return `<div class="mw-receipt" data-ix-record="${esc(note.record)}" aria-live="off"><div class="mw-receipt__body"><p class="mw-receipt__who">${esc(title)}</p>`
-    + group(say("workbench.assistant-delivery.records"), recorded) + group(say("workbench.assistant-delivery.what-ai-says-itself-molis-has-not-checked"), claimed, ' class="mw-receipt__claimed"')
+    + group(say("workbench.assistant-delivery.records"), recorded)
     + group(say("workbench.assistant-delivery.what-was-done"), [...note.changes.filter(item => !unsure(item)).map(change), ...note.subtasks.filter(ended).map(part)])
     + group(say("workbench.assistant-delivery.what-work-made"), note.results.map(result)) + group(say("workbench.assistant-delivery.what-still-missing"), missing) + "</div></div>";
 }

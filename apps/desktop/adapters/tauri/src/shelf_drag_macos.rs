@@ -9,7 +9,7 @@ use objc2::rc::Allocated;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::runtime::{NSObject, NSObjectProtocol};
-use objc2::{msg_send, AllocAnyThread, MainThreadOnly};
+use objc2::{msg_send, AllocAnyThread, MainThreadOnly, Message};
 use objc2_app_kit::{
     NSApplication, NSBezierPath, NSColor, NSCompositingOperation, NSDragOperation, NSDraggingItem,
     NSDraggingSession, NSDraggingSource, NSEvent, NSEventModifierFlags, NSEventType, NSFont,

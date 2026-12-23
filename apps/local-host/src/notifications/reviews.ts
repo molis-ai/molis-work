@@ -17,8 +17,9 @@ export function tellReviews(home: string, reviews: AgentReviewQueue, parentOf: (
     try {
       const key = `review:${waitingPlace(request)}:`;
       withPersonNotices(home, waiting, notices => waiting ? notices.raise("confirm", request.project_id, reviewNotice(home, request, parentOf), `${key}${request.review_id}`) : notices.over("confirm", key));
-      // After a restart the same one waits again under the notice it already has: the page only has to look again.
-      attentionChanged(request.project_id);
+      // After a restart the same one waits again under the notice it already has: the pages only have to look again. No project is named,
+      // since nothing in it is new material.
+      attentionChanged(null);
     } catch (error) { hostLog.warn("notifications", "review_not_told", error, { review_id: request.review_id }); }
   });
 }

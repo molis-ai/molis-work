@@ -1,11 +1,10 @@
-import { connectorChangeMark } from "@molis-ai/molis-work-service-connectors";
 import { TRANSCRIPTION_MAX_BYTES } from "@molis-ai/molis-work-service-agent-host";
 import { voiceErrors, type VoiceChoice } from "@molis-ai/molis-work-service-voice";
 import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { VoiceServiceChoice } from "@molis-ai/molis-work-contracts/services/voice";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { configuredTranscriptionModels } from "../configured-models.js";
+import { configuredTranscriptionModels, modelSendBinding } from "../configured-models.js";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "../permission-host.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
 
@@ -62,9 +61,7 @@ export function chooseVoiceService(home: string, caller: PermissionCaller, wante
 function binding(home: string): { readonly grant_id: string; readonly key: string; readonly target: Usable } | null {
   const choice = agreed(home), target = choice && configuredTranscriptionModels(home).find(row => matches(asChoice(row), choice));
   if (!choice || !target) return null;
-  const { provider, model, connection_id, credential_snapshot } = target;
-  return { grant_id: choice.grant_id, target, key: JSON.stringify([choice.grant_id, provider.base_url, provider.auth_mode, provider.credential_ref, model.model_id, credential_snapshot,
-    connection_id, connection_id === null ? 0 : connectorChangeMark(home, connection_id)]) };
+  return { grant_id: choice.grant_id, target, key: JSON.stringify([choice.grant_id, modelSendBinding(home, { ...target, model_id: target.model.model_id })]) };
 }
 
 /** The choice as it is now. A recording made under it goes by it or nowhere, whatever is chosen before it is sent. */

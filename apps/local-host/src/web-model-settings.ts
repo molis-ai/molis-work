@@ -1,9 +1,12 @@
 import { managedPreferences, managedSettingsView, saveManagedPreferences, isManagedModelId, type ManagedTrack, type ManagedModelId, MANAGED_PROVIDER_ID } from "./managed-models.js";
 import { resolveConfiguredHome } from "./product-home.js";
-import type { HostProjects } from "./project-host-ports.js";
+import { bindLocalWebActions } from "./local-web-actions.js";
+import { modelSettingActions, modelSettingOwner } from "./model-settings.js";
+import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import {
@@ -13,7 +16,7 @@ import {
 } from "./model-provider-setup.js";
 import { testConfiguredModel } from "./model-provider-test.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 type ModelEffectControl = ReturnType<typeof webEffectControl>;
@@ -191,6 +194,27 @@ async function handleModelProviderDelete(
 }
 
 /** Global settings reuse the catalog's configuration and Host-owned secret store. */
+/** The person's backup model, judgment model and model wait (`models.preferences.*`): read and written from the settings pages. */
+export async function handleModelPreferencesHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry & Pick<HostProjects, "lifecycle">,
+  assertAccountCurrent?: () => void): Promise<boolean> {
+  if (url.pathname !== "/api/settings/model-preferences") return false;
+  if (request.method !== "GET" && request.method !== "POST") { sendMethodNotAllowed(response, ["GET", "POST"]); return true; }
+  const control = webEffectControl(request, response, host, assertAccountCurrent);
+  try {
+    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Model preferences require the workbench", { text_key: "common.error.forbidden" });
+    const body = request.method === "POST" ? await readLocalWebBody(request) : { keys: modelSettingOwner.settings_entries.entries.map(entry => entry.key) };
+    control.assertCurrent();
+    const actions = bindLocalWebActions(host, undefined, [], { assertCurrent: control.assertCurrent, signal: control.signal });
+    const action = request.method === "POST" ? modelSettingActions.write : modelSettingActions.read;
+    sendLocalWebJson(response, 200, await actions.invoke<unknown, SettingsValues>({ ...action, provider_id: modelSettingOwner.provider_id }, body));
+  } catch (error) {
+    sendLocalWebRefusal(response, error);
+  } finally {
+    control.dispose();
+  }
+  return true;
+}
+
 export async function handleModelSettingsHttp(
   request: IncomingMessage, response: ServerResponse, url: URL,
   withCatalog: LocalWebCatalogRunner, homeDirectory?: string,

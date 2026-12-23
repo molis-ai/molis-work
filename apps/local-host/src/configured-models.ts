@@ -5,10 +5,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { assertCurrentCatalog, assertOwnedCatalog } from "./catalog-schema.js";
-import { type ConnectorConnectionStore, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import { ModelProviderStore, type ModelSecretPort } from "./model-provider-store.js";
+import { type ConnectorConnectionStore, connectorChangeMark, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { ModelProviderStore, modelProvidersChanged, type ModelSecretPort } from "./model-provider-store.js";
 
 import { MANAGED_PROVIDER_ID, isManagedModelId, isTrustedManagedProvider, managedChoiceList, managedModelRecord, managedPreferences } from "./managed-models.js";
 
@@ -38,7 +37,7 @@ export function openConfiguredModels(home: string): { storage: LocalSqliteStorag
   try {
     assertOwnedCatalog(storage, path);
     assertCurrentCatalog(storage, path);
-    return { storage, store: new ModelProviderStore({ db: storage.db, secrets: createModelSecretPort(home), onChanged: () => invalidateExecutorOffers(home) }) };
+    return { storage, store: new ModelProviderStore({ db: storage.db, secrets: createModelSecretPort(home), onChanged: () => modelProvidersChanged(home) }) };
   } catch (error) { storage.close(); throw error; }
 }
 
@@ -141,7 +140,7 @@ export function selectConfiguredTextModel(home: string, store: ModelProviderStor
     // Never silently fall back to a saved BYOK provider when the managed track cannot run.
     return managed ? { provider: managed.provider, model: managed.model, connection_id: null } : undefined;
   }
-  // Same default order as ModelProviderStore.resolveConfiguration; explicit selections never fall back.
+  // Explicit selections never fall back.
   for (const provider of store.list()) {
     if (provider.provider_id === MANAGED_PROVIDER_ID || provider.auth_mode === "molis_account") continue;
     if ((selection && provider.provider_id !== selection.provider_id) || !supportsTextModels(home, provider)) continue;
@@ -158,6 +157,29 @@ export function configuredTextModelSnapshot(home: string, store: ModelProviderSt
   return selected && { ...selected, credential_snapshot: selected.provider.auth_mode === "none" ? null
     : selected.provider.auth_mode === "molis_account" ? "molis-account-session"
     : runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
+}
+
+/**
+ * What a send rests on, and nothing else: the model it goes to, the address and protocol it goes by, the credential it carries, and whether
+ * that connection was revoked since (`connectorChangeMark`: a disable, a removal, a new token or account moves it, and it stays moved when
+ * the connection comes back). Text, dictation and judgments all compare this before and after a send, so a withdrawal ends each of them
+ * the same way (C-09). A name, a context size or a cache choice edited meanwhile is the person's setting for next time, not a withdrawal.
+ */
+export function modelSendBinding(home: string, target: { readonly provider: ModelProviderRecord; readonly model_id: string; readonly connection_id: string | null; readonly credential_snapshot: string | null }): string {
+  const { provider, model_id, connection_id, credential_snapshot } = target;
+  return JSON.stringify([provider.provider_id, provider.base_url, provider.api_format, provider.auth_mode, provider.credential_ref, model_id, credential_snapshot,
+    connection_id, connection_id === null ? 0 : connectorChangeMark(home, connection_id)]);
+}
+
+/** What an Agent's round is sent by: the model `selectConfiguredTextModel` picks, as for every other call, with its key; null when none can be used. */
+export function configuredRunModel(home: string, store: ModelProviderStore, selection?: TextModelSelection): { provider: ModelProviderRecord; model: ModelRecord; api_key: string; managed: boolean } | null {
+  const selected = selectConfiguredTextModel(home, store, selection);
+  if (!selected) return null;
+  const { provider, model } = selected, managed = provider.auth_mode === "molis_account";
+  // The managed track carries the account's session, read when the round is sent; a keyless service carries nothing.
+  if (managed || provider.auth_mode === "none") return { provider, model, api_key: "", managed };
+  const api_key = createModelSecretPort(home).get(provider.credential_ref, provider)?.trim();
+  return api_key ? { provider, model, api_key, managed } : null;
 }
 
 /** The transcription models that can be used now: their service is on, has its key and an address that may be sent to. */
@@ -203,7 +225,7 @@ export function typeSafeAccess(home: string, selection: TextModelSelection): { e
   if (!found) return undefined;
   const { provider, connection_id } = found, keyless = provider.auth_mode === "none";
   const sealed = keyless ? null : runWithMolisWorkHome(home, () => peekSealedEntry(provider.credential_ref));
-  return { endpoint: provider.base_url, configuration: JSON.stringify([provider.base_url, provider.auth_mode, provider.credential_ref, connection_id, sealed]),
+  return { endpoint: provider.base_url, configuration: modelSendBinding(home, { provider, model_id: selection.model_id, connection_id, credential_snapshot: sealed }),
     resolveCredential: () => keyless ? "" : createModelSecretPort(home).get(provider.credential_ref, provider) };
 }
 

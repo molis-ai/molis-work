@@ -1,5 +1,5 @@
 import {trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
-import { AssistantStore, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,7 +12,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, openHomeSqliteDatabase, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import type { JudgmentModelSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { JUDGMENT_MODEL_SETTING, type JudgmentModelSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { keepModelSetting } from "./fixtures/model-settings.js";
 import { CONNECTORS_BASELINE } from "@molis-ai/molis-work-service-connectors/testing";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { judgmentModelStatus } from "../apps/local-host/dist/judgment-model.js";
@@ -160,8 +161,7 @@ test("lazy credentials preserve their Home and only unlock an existing credentia
 
 /** Which model judges is the person's own setting; saving it unlocks nothing. */
 function pickJudge(home: string, selection: JudgmentModelSelection) {
-  const db = openHomeSqliteDatabase(home, "home");
-  try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "judgment_model", JSON.stringify(selection)); } finally { db.close(); }
+  keepModelSetting(home, JUDGMENT_MODEL_SETTING, selection);
 }
 
 test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP and fresh MCP processes; invocation still requires credentials",

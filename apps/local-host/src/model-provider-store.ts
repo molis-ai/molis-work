@@ -54,6 +54,11 @@ export interface ModelSecretPort {
   get(authRef: string, provider?: ModelSecretTarget): string | null;
 }
 
+const providersChanged = new Set<(home: string) => void>();
+/** Hears every change of a Home's model providers, for as long as the process runs. */
+export function onModelProvidersChanged(listener: (home: string) => void): void { providersChanged.add(listener); }
+export function modelProvidersChanged(home: string): void { for (const listener of providersChanged) listener(home); }
+
 const modelProviderErrors = defineErrorCodes("model_provider", {
   invalid: "invalid",
 });
@@ -336,11 +341,8 @@ export class ModelProviderStore {
     const allowedFormats = input?.api_formats ?? (input?.provider_id === undefined ? TEXT_MODEL_API_FORMATS : ALL_MODEL_API_FORMATS);
     for (const provider of candidates) {
       if (!provider.enabled || !allowedFormats.includes(provider.api_format)) continue;
-      let model = provider.models.find((entry) =>
+      const model = provider.models.find((entry) =>
         entry.enabled && (input?.model_id === undefined || entry.model_id === input.model_id));
-      if (model === undefined && provider.api_format === "typesafe" && provider.models.length === 0) {
-        model = { model_id: input?.model_id?.trim() || "systemone", enabled: true };
-      }
       if (model === undefined) continue;
       // Reached without a key: the Run sends none (`auth_mode: "none"`, D-30).
       if (provider.auth_mode === "none") return { provider, model, api_key: "" };

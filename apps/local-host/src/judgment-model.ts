@@ -6,10 +6,10 @@ import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import { JUDGMENT_UNSURE, modelDispatch, type AgentJudgmentQuestion } from "@molis-ai/molis-work-service-agent-host";
-import { savedJudgmentModel } from "./assistant/assistant-setting-records.js";
 import { configuredModelChoices, configuredTypeSafeModels, openConfiguredModels, selectConfiguredTextModel, typeSafeAccess, type ConfiguredTypeSafe } from "./configured-models.js";
 import { environmentTextModelId, hostTextGeneration, textModelRequired } from "./host-complete-text.js";
 import { hostJudgment } from "./model-draft.js";
+import { savedJudgmentModel } from "./model-settings.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 
 /**
@@ -33,7 +33,7 @@ interface JudgmentTargets { readonly target: JudgmentTarget | null; readonly sta
 
 /** The person's pick, or none when it cannot be read: judgments then follow the default model, as they do for a pick that is gone. */
 function pickOf(home: string): JudgmentModelSelection | null {
-  try { return savedJudgmentModel(home, LOCAL_PERSON_ACTOR_ID); } catch { return null; }
+  try { return savedJudgmentModel(home); } catch { return null; }
 }
 
 function readTargets(home: string): JudgmentTargets {

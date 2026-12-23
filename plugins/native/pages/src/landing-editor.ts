@@ -38,7 +38,7 @@ interface PagesLandingPort {
 interface Reported { readonly key: string; readonly doc: Node | null; readonly from: number; readonly to: number }
 const NONE: Reported = { key: "", doc: null, from: 0, to: 0 };
 /** What a Pages landing action is prepared with (landing-actions.ts), as far as the preview shows it. */
-type Prepared = { anchor?: number; head?: number; text?: string; source?: { title?: string } } | undefined;
+type Prepared = { anchor?: number; head?: number; text?: string; source?: { title?: string }; object?: { title?: string } } | undefined;
 
 const landingOf = (doc: Node, open: { readonly id: string; readonly version: number; readonly title: string }, position: "selection" | "cursor" | "end", from: number, to: number) => ({
   pane_id: "", plugin_id: PLUGIN_ID, object: { kind: "pages_document", id: open.id, title: open.title }, position, version: open.version,
@@ -90,12 +90,13 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     placeOverlay(box, view.coordsAtPos(Math.min(base.from, view.state.doc.content.size)), "below");
     const input = (await chosen.prepare().catch(() => null))?.input as Prepared;
     if (pop !== box) return;
-    if (typeof input?.text !== "string" || Math.min(input.anchor!, input.head!) !== base.from || Math.max(input.anchor!, input.head!) !== base.to) return fail();
+    const words = input?.object ? input.object.title : input?.text;
+    if (!input || typeof words !== "string" || Math.min(input.anchor!, input.head!) !== base.from || Math.max(input.anchor!, input.head!) !== base.to) return fail();
     lead.textContent = chosen.title;
     // Each paragraph as it will be written; a quote looks as Pages draws one, with where it came from under it.
     if (input.source) text.classList.add("pages-quote");
-    const lines = [...input.text.split(/\n+/u).filter(Boolean), ...(input.source?.title ? ["— " + input.source.title] : [])];
-    text.replaceChildren(...lines.map(line => Object.assign(document.createElement("p"), { textContent: line })));
+    const lines = [...words.split(/\n+/u).filter(Boolean), ...(input.source?.title ? ["— " + input.source.title] : [])];
+    text.replaceChildren(...lines.map(line => Object.assign(document.createElement("p"), { textContent: line, className: input.object ? "pages-landing-link" : "" })));
     ok.textContent = uiText.text("pages.landing.put-in");
     text.hidden = ok.hidden = false;
     ok.onclick = () => {

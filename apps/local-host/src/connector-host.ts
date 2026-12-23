@@ -14,7 +14,7 @@ import { setOffByPluginPage } from "./plugin-callers.js";
 import { PREINSTALLED_LIST, isPreinstalledRecord } from "./preinstalled-packages.js";
 import { installationCredentialFolders, runBackgroundWorkIn } from "./product-home.js";
 import { PRODUCT_VERSION } from "./product-version.js";
-import { directoryWordResolver, installHostUiText } from "./ui-text-provider.js";
+import { directoryWordResolver, drawPluginText, installHostUiText } from "./ui-text-provider.js";
 
 const mcp = createMcpClient({ privatePaths: installationCredentialFolders });
 
@@ -38,7 +38,7 @@ provideConnectorHost({
       return { origin: brokerOrigin ?? null, services: Object.keys(applicationRefs) };
     },
   },
-  text: { install: installHostUiText, words: reader => directoryWordResolver(reader), background: runBackgroundWorkIn },
+  text: { install: installHostUiText, words: reader => directoryWordResolver(reader), plugin: drawPluginText, background: runBackgroundWorkIn },
   signInReturns: { begin: beginOAuthReturn, assertPending: assertOAuthReturnPending, finish: finishOAuthReturn, expired: expiredOAuthReturn },
   mcp,
   onPermissionRevoked: onHomePermissionRevoked,

@@ -5,7 +5,7 @@ import { ATTENTION_CATEGORIES, isAttentionName } from "@molis-ai/molis-work-cont
 import { ATTENTION_SYNC_COLLECTION, ATTENTION_SYNC_COLLECTION_ID, PLUGIN_ATTENTION_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { isPluginConnectionSlotId, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
-import { keyOwnerProblem, textPrefixProblem, pluginTextOwner, type TextOwner } from "./ui/text-lookup.js";
+import { keyOwnerProblem, textPrefixProblem, textRefProblems, pluginTextOwner, type TextOwner } from "./ui/text-lookup.js";
 import { OBSERVATION_ENTRIES, OBSERVATION_FACT_PATTERN } from "@molis-ai/molis-work-contracts/services/observation";
 
 // 「成果库只收人要留存、引用的固定版本」(AGENTS.md; specs/artifact-positioning A1, A4b, A7): a type a plugin pins is named, can be
@@ -250,7 +250,7 @@ export function backgroundDeclarationProblems(value: unknown, permissions: Reado
 // service id syntax and the permission are checked here; which origins a request may reach is resolved from Manifest declarations
 // in the Home's IntegrationRegistry with C-04 origin/SSRF validation at runtime (no closed platform service table).
 
-const SLOT_FIELDS = new Set(["slot_id", "service_id", "service_kind", "reason", "binding"]);
+const SLOT_FIELDS = new Set(["slot_id", "service_id", "service_kind", "reason", "reason_text", "binding"]);
 
 const BINDINGS: readonly unknown[] = ["installation", "per_record"];
 
@@ -282,6 +282,7 @@ export function connectionDeclarationProblems(value: unknown, permissions: Reado
     const unknown = Object.keys(slot).filter(field => !SLOT_FIELDS.has(field));
     if (unknown.length > 0) problems.push(`连接槽不认这些字段：${unknown.join("、")}`);
     if (typeof slot.reason !== "string" || slot.reason.trim().length === 0) problems.push("连接槽要写明用途（reason）");
+    if (slot.reason_text !== undefined && (textRefProblems(slot.reason_text).length > 0 || !isRecord(slot.reason_text) || !("key" in slot.reason_text))) problems.push("连接槽的 reason_text 只能写 { key }");
     if ("service_kind" in slot) {
       // S-71/S-97 (E2, 2026-12-10): only source integrations, and only a person's per-record binding.
       if (slot.service_kind !== "source" || slot.binding !== "per_record" || "slot_id" in slot || "service_id" in slot)

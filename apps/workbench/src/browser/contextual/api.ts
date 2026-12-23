@@ -23,6 +23,8 @@ export interface ContextHost extends Omit<PaneHost, "paneMessages"> {
   openSearch?(query: string | undefined): void;
   width?(): number;
   records?: Pick<ReturnType<typeof workRecordsFactory>, "record" | "subject">;
+  /** In the personal space: puts this object aside to publish and opens the panel where that is confirmed. Null for a kind that is not published. */
+  publish?(item: { readonly kind: string; readonly id: string; readonly title: string }): (() => void) | null;
 }
 
 export interface Source {
@@ -75,7 +77,7 @@ type Creation = { focus: SurfaceFocus; request_id: string; landing?: SurfaceLand
 type EntryName = { key: string } | { intake_id: string; plugin_id?: string };
 export type DraftAsk = { request_id: string; as_written?: boolean; complete?: boolean; several?: boolean } & EntryName
   & ({ focus: SurfaceFocus; landing?: SurfaceLanding } | { said: string });
-export interface Destination { key: string; title: string; plugin_title: string; plugin_id?: string; multiple?: true }
+export interface Destination { key: string; title: string; plugin_title: string; plugin_id?: string; multiple?: true; at_once?: true }
 export type Drafted = ContextualDraft & { items?: ContextualDraft[]; destinations?: Destination[] };
 export interface MadeOne { subject?: ActionSubject; undo_token?: string; error?: string }
 export interface Found { targets: readonly Target[]; indexing?: boolean }

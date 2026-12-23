@@ -27,7 +27,7 @@
 
 - [Agent 执行质量、防走歪与流程控制总纲](agent-execution-governance/spec.md)：2026-12-03 用户弹窗拍板五项口径（[决定 79](post-anticorruption-roadmap/reference/decisions.md#decision-79)）、2026-12-04 增补短期工作记忆上下文压缩体系（[决定 81](post-anticorruption-roadmap/reference/decisions.md#decision-81)）与 2026-12-05 增补真实意图拆解/先探究后选手段及真诚版三明治异议沟通（[决定 83](post-anticorruption-roadmap/reference/decisions.md#decision-83)，验收 `AEG-01` ～ `AEG-16`）——确立反填表与宿主客观事实自动挂接、说人话/决策杠杆与真诚版三明治异议沟通、真实意图拆解（目标/硬约束/授权余地/候选手段）与非强制起步对齐、宏观微观分离治理（复用 `AGENTS.md` 与独立「项目指导」）、TaskBoard 极简骨架与 5 秒纠偏、父子攒批与空闲续跑短窗合流、过程账本黑板/日记/草稿三类分离、T0–T3 分类黑板＋局部时序＋Cache-Safe 同前缀融合快照压缩（含 `beforeCompaction` 预沉淀）、去同源盲视双镜头客观校验、`116` 记忆自然语言反填表校准，以及「声明式三挂口＋4 象限分诊＋翻车即样本＋随模型消融瘦身」低成本演进闭环；不新增独立批次，增量挂入既有批次 [127](post-anticorruption-roadmap/reference/batches/127.md)、[62](post-anticorruption-roadmap/reference/batches/62.md)、[115](post-anticorruption-roadmap/reference/batches/115.md)、[116](post-anticorruption-roadmap/reference/batches/116.md)、[117](post-anticorruption-roadmap/reference/batches/117.md) 与上游 Prologue 窗口 B。
 
-- [Git 插件的 PR、检查、评论和提交签名](git-pull-requests/spec.md)：第 115-9 步的方案，2026-12-23 用户确认（[决定 116](post-anticorruption-roadmap/reference/decisions.md#decision-116)），还没开工；样稿在 [`docs/design/git-pull-requests`](../docs/design/git-pull-requests/README.md)。
+- [Git 插件的 PR、检查、评论和提交签名](git-pull-requests/spec.md)：第 115-9 步的方案，2026-12-23 用户确认（[决定 116](post-anticorruption-roadmap/reference/decisions.md#decision-116)），第一步「看」已经做好；样稿在 [`docs/design/git-pull-requests`](../docs/design/git-pull-requests/README.md)。
 
 - [空间传递动效平台能力（Spatial Transfer）](spatial-transfer/spec.md)：2026-12-03 用户拍板的平台级跨区域/跨插件/AI 协作飞入收纳动效能力——覆盖 7 大类 31 个场景（置物架、右侧栏、跨插件搬运、主线事项、统一输入框、后台新开标签 `openBehind` 与克制的 AI 跨插件协作）、三阶段「原样卡片/缩略图 → 软夹紧（`280–300px`）→ 收拢成小胶囊 → 吸入落点」纯合成层编排、跨 `srcdoc` iframe 安全快照（守 `C-05`/`C-10`）与 `host.transfer` / 12 类逻辑锚点降级链；路线书[第 128 批](post-anticorruption-roadmap/reference/batches/128.md)（`128-1`～`128-3`），排在 `91B-1` 之后、`128-1` 先在 `/__ui/catalog` 交付交互标本定样（[决定 80](post-anticorruption-roadmap/reference/decisions.md#decision-80)，验收 `STF-01` ～ `STF-15`）。
 
@@ -56,7 +56,7 @@
 
 - [team-memory](team-memory/spec.md)：独立团队记忆需求（BL-022）；像持续在线的 PMO 观察获准项目、沟通和工作，积累决策、风险、知识、偏好及协作模式，减少人与人／人与 AI／AI 与 AI 的上下文交接，支持主动协作、工作习惯与交付质量改善。发布、收回与管理员维护见该需求第 2 节。形成、融合及使用仍待完整验收。需求维护 Codex，实现待分配；不改变现有记忆 P0 边界。
 
-- [IM 项目讨论](project-discussion/spec.md)（[132](post-anticorruption-roadmap/reference/batches/132.md)）覆盖个人一人群和本地项目的阅读、发言、公开话题、搜索、引用和结论。1.0 前按第 90 批验收，团队协作接续多人差异。[132-1 已定样](project-discussion/spec.md#im-01-sample)，132-2～4 已落到产品。
+- [IM 项目讨论](project-discussion/spec.md)（[132](post-anticorruption-roadmap/reference/batches/132.md)）覆盖个人一人群和本地项目的阅读、发言、公开话题、搜索、引用和结论。1.0 前按第 90 批验收，团队协作接续多人差异。[132-1 已定样](project-discussion/spec.md#im-01-sample)，132-2～4 已落到产品，[132-5 已定样](project-discussion/spec.md#im-conclusion-sample)。
 
 - [team-collaboration](team-collaboration/spec.md)：团队协作按项目明确共享，首版需要多人实时共同编辑，整体参考 Codex Projects；2026-10-28 已定成员只访问获准项目内容，个人空间、其他项目与个人外部 AI 会话不自动公开；工作记录、简报与 AI 输出遵守相同边界。首版查看／编辑／管理三档、后续插件／资产粒度，以及成员发布／管理员管理团队记忆已定；团队记忆已另立需求，本需求保留身份与访问衔接；实时编辑、人与 AI 共同工作及恢复已纳入目标，协作协议、覆盖清单与细粒度规则待细化，尚未实现或验收。需求维护 Codex，实现待分配；阶段 1 与个人同步共同设计，阶段 2 验关键并发与恢复，阶段 3 收拢方案、阶段 4 完整实施。
 

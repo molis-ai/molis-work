@@ -211,7 +211,7 @@ export { createContextualJudgmentService, type ContextualJudgmentPorts, type Con
 export { readJudgeRequest, readLanding } from "./contextual/contextual-service.js";
 export { handleContextualHttp } from "./contextual/contextual-http.js";
 export { draftRequest } from "./contextual/contextual-http.js";
-export { createChosen, findTargets, makeConfirmed, putInto, undoCreated, type ContextualCreated, type UndoOwner } from "./contextual/contextual-http.js";
+export { createChosen, dropDestinations, findTargets, makeConfirmed, putInto, undoCreated, type ContextualCreated, type UndoOwner } from "./contextual/contextual-http.js";
 export { intakeKey } from "./contextual/contextual-service.js";
 export { draftIntake, draftSeveral, type DraftInput, type DraftModel, type DraftPorts } from "./drafting/draft-service.js";
 export type { DraftTarget } from "./drafting/draft-service.js";

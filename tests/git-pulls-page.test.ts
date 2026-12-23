@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { format, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PullDetail, PullMessage, PullSummary, PullTalk } from "../plugins/native/git/src/pull-schemas.js";
+import { withPageText } from "./fixtures/page-text.js";
+
+// The page's modules read the page's own words once, as they load.
+Object.assign(globalThis, { t: uiText, say, format });
+const { leftCount, sectionHtml } = await import("../plugins/native/git/src/browser/pulls-view.js");
+type State = Parameters<typeof sectionHtml>[0];
+
+const HEAD = "c".repeat(40);
+const summary = (more: Partial<PullSummary> = {}): PullSummary => ({ id: "PR_18", number: 18, title: "Pickup <b>window</b>", url: "https://github.com/corner/shop/pull/18", state: "open", draft: false, updated_at: "2026-12-23T01:00:00Z", merged_at: null, author: "linwan", mine: true,
+  head: "pickup", head_sha: HEAD, base: "main", from_fork: false, mergeable: "mergeable", merge_state: "blocked", review: "none", review_requested: false, reviewed_sha: null, open_threads: 1, checks: { total: 3, passed: 1, failed: 1, running: 0, skipped: 1 }, checks_unreadable: false, here: true, can_merge: false, standing: { turn: "you", state: "failed" }, ...more });
+const row = (id: string, name: string, state: "passed" | "failed" | "running" | "skipped") => ({ id, kind: "run" as const, name, state, required: true, seconds: 72, url: "https://github.com/corner/shop/actions/runs/1", note: null });
+const detail = (more: Partial<PullDetail> = {}): PullDetail => ({ ...summary(), viewer: "linwan", body: "", hidden: [], head_repository: "corner/shop", additions: 3, deletions: 2, files_total: 1, files: [{ path: "src/order.ts", change: "modified", additions: 3, deletions: 2 }], rules: [],
+  reviewers: [{ name: "lixiang", state: "requested", current: true }], commits_total: 1, commits: [{ sha: HEAD, title: "one", at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [row("k1", "phone", "failed"), row("k2", "types", "passed"), row("k3", "nightly", "skipped")], checks_total: 3, deployments: [], read_at: "2026-12-23T01:00:00Z", ...more });
+const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", body: "Closed by then.", hidden: [], url: null, at: "2026-12-23T00:00:00Z", author: "lixiang", bot: false, mine: false, edited_at: null, edited_by: null, outside: false, ...more });
+const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", path: "src/order.ts", line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
+const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, threads: [thread()], comments: [], reviews: [], more: false, ...more });
+const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary()], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" }, failed: false, reading: false, connecting: false, rest: false, open: 18, detail: detail(), talk: talk(), detailFailed: false, talkFailed: false,
+  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), ...more });
+const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
+const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
+
+test("the title of an open pull request counts exactly what is listed before its merge", () => {
+  const html = drawn();
+  assert.equal(withPageText("zh", ["git"], () => leftCount(state())), 3);
+  assert.match(words(html), /还差 3 件才能合并.*1 项检查没过 phone.*1 条讨论没处理 lixiang.*lixiang 还没同意.*1 项检查过了.*改动.*说明和提交 1 个提交没有有效签名/u);
+  // GitHub holds it back and nothing listed says why.
+  const held = drawn({ detail: detail({ check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 }, reviewers: [], standing: { turn: "wait", state: "waiting" } }), talk: talk({ threads: [] }) });
+  assert.match(words(held), /还差 1 件才能合并.*GitHub 还不让合并/u);
+  // Counted before the discussion is read as well, from what GitHub said with the pull request.
+  assert.equal(withPageText("zh", ["git"], () => leftCount(state({ talk: null }))), 3);
+  const unreadable = drawn({ detail: detail({ check_rows: [], checks: null, checks_unreadable: true, reviewers: [] }), talk: talk({ threads: [] }) });
+  assert.match(words(unreadable), /看不到检查 连接的账号没有读检查的权限/u, "not being allowed to read the checks is not having none");
+});
+
+test("a pull request that can be merged is said to be ready only by what was read", () => {
+  const clean: Partial<PullDetail> = { reviewers: [], merge_state: "clean", can_merge: true, open_threads: 0, standing: { turn: "you", state: "ready" } }, passed: Partial<PullDetail> = { check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 } };
+  const said = (more: Partial<PullDetail>, rest: Partial<State> = {}) => words(drawn({ detail: detail({ ...clean, ...passed, ...more }), talk: talk({ threads: [] }), ...rest }));
+  assert.match(said({}), /检查都过了，没有没处理的讨论，和 main 没有冲突/u);
+  for (const unknown of [{ check_rows: [], checks: null }, { check_rows: [], checks: null, checks_unreadable: true }]) {
+    assert.match(said(unknown), /没有没处理的讨论，和 main 没有冲突/u);
+    assert.doesNotMatch(said(unknown), /检查都过了/u);
+  }
+  for (const unread of [{ talk: null }, { talk: null, talkFailed: true }, { talkFailed: true }]) assert.doesNotMatch(said({}, unread), /没有没处理的讨论|没有要你处理/u);
+  // A review nobody requires is told, and does not stand before the merge.
+  const optional = said({ reviewers: [{ name: "lixiang", state: "requested", current: true }] });
+  assert.match(optional, /检查都过了.*lixiang 还没同意/u);
+  assert.doesNotMatch(optional, /还差/u);
+  const objected = { reviewers: [{ name: "lixiang", state: "changes_requested", current: true }] };
+  assert.match(said(objected), /检查都过了.*lixiang 要求修改/u);
+  assert.match(said({ ...objected, review: "changes_requested" }), /还差 1 件才能合并.*lixiang 要求修改/u);
+  // GitHub counts all the checks and lists a hundred.
+  assert.match(said({ checks: { total: 130, passed: 128, failed: 2, running: 0, skipped: 0 } }, { items: new Set(["checks"]) }), /2 项检查没过.*还有 2 项没过的没有列出/u);
+});
+
+test("what others wrote and named reaches the page as text", () => {
+  const evil = "<script>run()</script><img src=x onerror=run()>";
+  const html = drawn({ items: new Set(["talk", "about", "files", "checks"]), more: new Set(["c1"]), detail: detail({ title: evil, head: evil, body: `${evil} [x](javascript:run())`, files: [{ path: evil, change: "modified", additions: 0, deletions: 0 }], commits: [{ sha: HEAD, title: evil, at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [{ ...row("k1", evil, "failed"), url: "javascript:run()" }] }),
+    answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary({ title: evil, head: evil })], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" },
+    talk: talk({ threads: [thread({ comments: [message({ author: evil, body: evil, outside: true, hidden: [{ kind: "comment", text: evil }] })] })] }) });
+  assert.doesNotMatch(html, /<script|<img|onerror=run\(\)>(?!&)|href="javascript/iu);
+  assert.match(html, /<pre translate="no">&lt;script&gt;/u, "asked for, the hidden text is shown as written");
+});
+
+test("a failed check says why it failed, and a warning only when there is nothing else", () => {
+  const check = { id: "k1", name: "phone", state: "failed" as const, title: null, summary: null, text: null, url: null, failed_steps: ["Run tests"], places: [{ path: ".github", line: 1, level: "warning", title: null, message: "Node is deprecated" }, { path: "a.spec.ts", line: 31, level: "failure", title: null, message: "too tall" }], places_total: 2 };
+  const said = (value: State["checks"] extends Map<string, infer V> ? V : never) => words(drawn({ items: new Set(["checks"]), checks: new Map([["k1", value]]) }));
+  assert.match(said(check), /没过的步骤：Run tests\s+a\.spec\.ts:31 too tall/u);
+  assert.doesNotMatch(said(check), /deprecated/u);
+  assert.match(said({ ...check, failed_steps: [], places: [check.places[0]!] }), /Node is deprecated/u);
+  assert.match(said("failed"), /没能读到原因。 再试一次/u);
+  assert.match(said({ ...check, failed_steps: [], places: [] }), /没有写原因/u);
+});
+
+test("a thread shows its last lines although GitHub cuts the hunk short of what its header counts", () => {
+  const html = drawn({ items: new Set(["talk"]) });
+  assert.deepEqual([...html.matchAll(/<div data-kind="(\w+)"><span>(\d+)<\/span><code>(.*?)<\/code>/gu)].map(match => match.slice(1)), [["delete", "2", "b"], ["insert", "2", "c"], ["equal", "3", "d"]]);
+  // Under its line in the file it does not say the place again.
+  assert.match(drawn({ items: new Set(["talk"]), talk: talk({ threads: [thread({ hunk: "" })] }) }), /order\.ts:8/u);
+});
+
+test("why nothing is listed is one line, and an empty repository is not a failure", () => {
+  const repository = { owner: "corner", name: "shop" };
+  const line = (answer: State["answer"], more: Partial<State> = {}) => words(drawn({ answer, open: null, detail: null, talk: null, ...more })).trim();
+  assert.equal(line({ state: "none" }), "");
+  assert.match(line({ state: "connect", repository }), /连上 GitHub，就能在这里看 PR、检查和评论。 连接 GitHub/u);
+  assert.match(line({ state: "reconnect", repository, account: "linwan" }), /重新登录/u);
+  assert.match(line({ state: "denied", repository, account: "linwan" }), /linwan 看不到 corner\/shop/u);
+  assert.match(line({ state: "elsewhere", host: "gitlab.example.com", alias: false }), /gitlab\.example\.com/u);
+  assert.match(line({ state: "elsewhere", host: "github-work", alias: true }), /SSH 别名 github-work/u);
+  assert.match(line({ state: "ready", repository, viewer: "linwan", open: [], open_total: 0, merged: [], read_at: "2026-12-23T01:00:00Z" }), /现在没有 PR/u);
+  assert.match(line(null, { failed: true }), /没能读到 PR。改动照常能用。 再试一次/u);
+  assert.match(words(drawn({ failed: true })), /连不上 GitHub，这是 .+ 读到的。.*Pickup/u);
+});

@@ -239,6 +239,7 @@ export function placesRow(first: readonly LightPlace[], later: Promise<readonly 
       const place = cell ? all.get(cell.dataset.carryPlace!) : station ? all.get("shelf") : ear ? plugins.get(ear.dataset.plugin!) ?? (known ? nowhere : undefined) : undefined;
       return element && place ? { element, place } : null;
     },
+    shown: () => !row.hidden,
     remove: () => row.remove(),
   };
 }

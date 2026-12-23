@@ -168,7 +168,12 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       if (at.phase === "cancel") { end(); return; }
       if (at.phase === "drop") { void drop(at.x, at.y); return; }
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => over(at.x, at.y));
+      frame = requestAnimationFrame(() => {
+        const shown = row.shown();
+        over(at.x, at.y);
+        // The places that have just come up may lie under a pointer that has stopped.
+        if (!shown && row.shown()) over(at.x, at.y);
+      });
     },
   };
 }

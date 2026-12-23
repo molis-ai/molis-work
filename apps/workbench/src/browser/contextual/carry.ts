@@ -80,7 +80,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     const surface = hit?.closest<HTMLElement>("[data-work-surface]");
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
   };
-  let place: Place | null = null, answer: Answer | null = null, asked = 0, answered = 0, frame = 0, spoken = "";
+  let place: Place | null = null, answer: Answer | null = null, asked = 0, reached = 0, answered = 0, frame = 0, spoken = "";
   let dropped: ((answer: Answer | null) => void) | null = null;
   const takers = new Map<string, Promise<boolean>>();
 
@@ -118,6 +118,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     };
     const pending = !ask(place.under, { x, y }, (landing, refused) => {
       heard = true;
+      reached = mine;
       if (!landing) { settle({ refused: refused ?? globalThis.t.text("workbench.carry.nowhere") }); return; }
       const found: Answer = { landing: { ...landing, aimed: true } };
       if (focus.granularity !== "object") { settle(found); return; }
@@ -168,8 +169,9 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       }
       return;
     }
-    // What was said about a point passed on the way is no answer for where it was let go.
-    const last = answered === asked ? answer : await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => resolve(null), 1000); });
+    // What was said about a point passed on the way is no answer for where it was let go. A page that says nothing takes nothing; once it has
+    // said where, its owner is still being asked whether it takes such a thing.
+    const last = answered === asked ? answer : await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => { if (reached !== asked) resolve(null); }, 1000); });
     end();
     if (!last || "refused" in last) {
       // An empty reason: the page took it by itself.

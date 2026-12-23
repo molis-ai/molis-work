@@ -112,8 +112,10 @@ function selectionPage(t: TestContext) {
     querySelectorAll() { return []; }
   }
   const document = new Surface();
+  const dragged: unknown[] = [];
   const sides = ["notes", "related"].map(sideBody => ({
-    isConnected: true, getClientRects: () => [{}],
+    isConnected: true, getClientRects: () => [{}], getBoundingClientRect: () => ({ left: 900, top: 100 }),
+    dispatchEvent(event: CustomEvent) { dragged.push([sideBody, event.type, event.detail]); return true; },
     closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? { dataset: { sideBody } } : null,
     contentWindow: { postMessage(message: { op: string; view?: ToolbarView }) { view = message.op === "render" ? message.view : undefined; } },
   }));
@@ -130,7 +132,7 @@ function selectionPage(t: TestContext) {
     window, document, location: { origin: "https://workbench.test" }, CustomEvent, Element: Surface, MutationObserver: class { observe() {} },
     setTimeout, clearTimeout, setInterval, clearInterval, Date, AbortController, crypto: globalThis.crypto,
     matchMedia: () => ({ matches: false }), innerWidth: 1280, t: { text: pageText("zh") }, listArg,
-    getSelection: () => passage ? { anchorNode: document, focusNode: document, rangeCount: 1, toString: () => passage,
+    File, getSelection: () => passage ? { anchorNode: document, focusNode: document, rangeCount: 1, toString: () => passage,
       getRangeAt: () => ({ startContainer: document, getBoundingClientRect: () => null }) } : null,
     molisWorkRequest(path: string, { body, signal }: { body: typeof requests[number]["body"]; signal?: AbortSignal }) {
       const pending = Promise.withResolvers<unknown>();
@@ -145,7 +147,7 @@ function selectionPage(t: TestContext) {
   client.mount({ translate: context.t.text, route: (path: string) => path, showToast: assert.fail }, makeToolbar,
     (event: { source: unknown }) => sides.find(side => event.source === side.contentWindow) ?? null);
   return {
-    requests, window, document, controls,
+    requests, window, document, controls, dragged,
     get shown() { return view; },
     fromSide(data: object, index = 0) { window.dispatchEvent(Object.assign(new Event("message"), { source: sides[index].contentWindow, data })); },
     select(text: string) { passage = text; document.dispatchEvent(new Event("selectionchange")); },
@@ -187,6 +189,59 @@ test("119-2: a creation entry only the row before held is not listed under 全�
   page.requests[1]!.reply("Jev", undefined, [{ key: "held", title: "记成待办", origin: "intake" }, { key: "asks", title: "拆成步骤", origin: "intake", always_card: true }, { key: "act", title: "解释" }]);
   await page.tick(0);
   assert.deepEqual(page.shown!.more.at(-1)!.items.map(item => item.label), ["Jev", "拆成步骤", "解释"]);
+});
+
+test("119-4: a drag out of a side tool's page reaches the workbench from the tool that began it, to its end, whatever is in hand by then", async t => {
+  const page = selectionPage(t), window = Object.assign(new EventTarget(), { parent: {} as object }), document = Object.assign(new EventTarget(), { body: { dataset: {}, matches: () => true } });
+  const said: { type: string; context_id?: string; step?: { phase: string } }[] = [], tool = { show() {}, hide() {}, hidden: () => true, busy: () => false, place() {}, focus: () => true, pinned: () => [], pointed: () => [] };
+  const parent = { postMessage(message: typeof said[number]) { said.push(message); } };
+  window.parent = parent;
+  browserModule("contextual/pane", { window, document, parent, location: { origin: "https://workbench.test" }, CustomEvent, Element: class {}, setTimeout, clearTimeout, getSelection: () => null, t: { text: pageText("zh") } })
+    .mount({ translate: pageText("zh"), route: (path: string) => path, paneMessages: { fromParent: () => false } }, () => tool);
+  // What the frame inside the tool raises there: it has checked the press.
+  const raise = (detail: object) => document.dispatchEvent(new CustomEvent("molis:context-carry", { detail }));
+  const inHand = (context_id: string | null) => document.dispatchEvent(new CustomEvent("molis:surface-focus", { detail: context_id && focus({ context_id }) }));
+  const relay = (index = 0) => { for (const message of said.splice(0)) page.fromSide(message, index); };
+  raise({ phase: "move", x: 1, y: 1 });
+  assert.deepEqual(said, [], "nothing before it begins");
+  inHand("a");
+  raise({ phase: "start", x: 10, y: 20 });
+  relay();
+  inHand(null);
+  raise({ phase: "move", x: 11, y: 21 });
+  relay();
+  raise({ phase: "drop", x: 12, y: 22 });
+  const [end] = said.filter(message => message.type === "workbench-context-carry");
+  page.fromSide(end!, 1);
+  relay();
+  page.fromSide(end!);
+  raise({ phase: "drop", x: 13, y: 23 });
+  relay();
+  assert.deepEqual(JSON.parse(JSON.stringify(page.dragged)), [["start", 910, 120], ["move", 911, 121], ["drop", 912, 122]].map(([phase, x, y]) => ["notes", "molis:context-carry", { phase, x, y }]));
+  // Files from another app over the page inside it, or let go there where nothing took them.
+  const realm = page.dragged.length, kept = new File(["PK"], "压缩.zip");
+  document.dispatchEvent(new CustomEvent("molis:files", { detail: null }));
+  document.dispatchEvent(new CustomEvent("molis:files", { detail: { files: [kept], x: 5, y: 6 } }));
+  relay();
+  page.fromSide({ type: "workbench-context-files", dropped: { files: [{ name: "x" }], x: 1, y: 1 } });
+  page.fromSide({ type: "workbench-context-files", dropped: { files: [], x: 1, y: 1 } });
+  const files = page.dragged.splice(realm) as [string, string, { files: File[]; x: number; y: number } | null][];
+  assert.deepEqual(files.map(([side, type, detail]) => [side, type, detail && [detail.files[0] === kept, detail.x, detail.y]]), [["notes", "molis:files", null], ["notes", "molis:files", [true, 905, 106]]]);
+  // Begun with something that is not in hand here: not this workbench's drag. And one whose page goes away ends.
+  page.fromSide({ type: "workbench-context-carry", context_id: "other", step: { phase: "start", x: 1, y: 1 } });
+  page.fromSide({ type: "workbench-context-carry", context_id: "other", step: { phase: "drop", x: 1, y: 1 } });
+  assert.equal(page.dragged.length, 3);
+  // A row of its page is that page's own object: it needs nothing in hand, and only the first step names it.
+  raise({ phase: "start", x: 1, y: 1, item: { plugin: "p", id: "row", title: "一行", more: "kept out" } });
+  raise({ phase: "cancel" });
+  relay();
+  page.fromSide({ type: "workbench-context-carry", context_id: "", step: { phase: "start", x: 1, y: 1, item: { plugin: "p", id: "" } } });
+  assert.deepEqual(JSON.parse(JSON.stringify(page.dragged.splice(3).map(entry => (entry as unknown[])[2]))), [{ phase: "start", x: 901, y: 101, item: { plugin: "p", id: "row", title: "一行" } }, { phase: "cancel" }]);
+  inHand("b");
+  raise({ phase: "start", x: 1, y: 1 });
+  window.dispatchEvent(new Event("pagehide"));
+  relay();
+  assert.deepEqual(page.dragged.slice(3).map(entry => (entry as { phase: string }[])[2]!.phase), ["start", "cancel"]);
 });
 
 test("reselecting A after B, dismissal and leaving cancel outstanding reads even if replies still arrive", async t => {

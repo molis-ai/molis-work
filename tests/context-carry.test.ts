@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
 import { SURFACE_LANDING_AT_EVENT } from "@molis-ai/molis-work-contracts/services/contextual";
-import { filesFromOutside, filesOf, FOLDER, isCarryStep, type CarryStep } from "../apps/workbench/src/browser/contextual/carry-source.js";
+import { filesFromOutside, filesOf, FOLDER, isCarryStep, pointerReader, type CarryStep } from "../apps/workbench/src/browser/contextual/carry-source.js";
 import { createCarrying, type CarryPorts } from "../apps/workbench/src/browser/contextual/carry-loader.js";
 import { frameContext, type ContextDown, type ContextUp } from "../apps/workbench/src/browser/plugin-frame/navigation.js";
 import type { FrameScope } from "../apps/workbench/src/browser/plugin-frame/types.js";
@@ -115,6 +115,21 @@ test("a folder is handed on as one: an empty file of its own kind, in its place 
   const given = filesOf({ items: [item("资料", new File([""], "资料")), item(null, file), { kind: "string", getAsFile: () => null }] } as unknown as DataTransfer);
   assert.deepEqual(given.map(one => [one.name, one.type, one.size]), [["资料", FOLDER, 0], ["路线.txt", "", file.size]]);
   assert.deepEqual(filesOf(null), []);
+});
+
+test("S-30 where a pointer is stays what the browser says, whatever a plugin's scripts put in its place afterwards", t => {
+  const kept = globalThis.MouseEvent, call = Function.prototype.call;
+  const names = ["clientX", "clientY", "buttons"] as const, held = new WeakMap<object, Record<typeof names[number], number>>();
+  class Mouse { constructor(at: Record<typeof names[number], number>) { held.set(this, at); } }
+  for (const name of names) Object.defineProperty(Mouse.prototype, name, { configurable: true, get(this: object) { return held.get(this)![name]; } });
+  Object.assign(globalThis, { MouseEvent: Mouse });
+  t.after(() => { Object.assign(globalThis, { MouseEvent: kept }); });
+  const read = pointerReader(), event = new Mouse({ clientX: 10, clientY: 20, buttons: 1 }) as unknown as MouseEvent;
+  for (const name of names) Object.defineProperty(Mouse.prototype, name, { configurable: true, get: () => 900 });
+  let seen: ReturnType<typeof read>;
+  Function.prototype.call = () => 900;
+  try { seen = read(event); } finally { Function.prototype.call = call; }
+  assert.deepEqual([event.clientX, seen], [900, { x: 10, y: 20, pressed: true }]);
 });
 
 test("a drag that ends while its program is being fetched is let go where it ended, and one that was cancelled never shows", async t => {

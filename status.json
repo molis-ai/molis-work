@@ -1,6 +1,6 @@
 {
   "revision": "9ea8ba087f9484723b8e758de26dea72853f2ee2",
-  "generatedAt": "2026-12-23T09:17:57Z",
+  "generatedAt": "2026-12-23T09:40:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -6872,8 +6872,8 @@
       "batch": "119",
       "title": "置物架暂存、材料提取和输入框接入",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10085,6 +10085,10 @@
     {
       "number": 3795,
       "title": "助理后面的轮次能找到并读取之前附过的文字"
+    },
+    {
+      "number": 3798,
+      "title": "115-9 · Git 的 PR 定样与方案（决定 116）"
     }
   ]
 }

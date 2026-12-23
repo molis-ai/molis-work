@@ -382,7 +382,7 @@ async function openDeclaredProgram(env: McpHostEnv, home: string, config: McpCon
   events.signal?.throwIfAborted();
   session.checkActive();
   requireSynchronous(control.assertCurrent?.());
-  const opened = await openMcpProgram(home, { executable: launch.command, args: launch.args, cwd: null, environment: launch.env, isolation: "if-available",
+  const opened = await openMcpProgram(home, { executable: launch.command, args: launch.args, cwd: null, environment: launch.env, isolation: "if-available", own_folder: `service-${config.serviceId}`, own_home: true,
     signal: events.signal, onNotification: listingChanged(events), onEnded: () => events.ended?.() }, current);
   try { session.checkActive(); } catch (error) { await opened.close(); throw error; }
   return opened;

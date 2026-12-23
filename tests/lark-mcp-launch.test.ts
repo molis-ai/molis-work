@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
@@ -26,7 +26,7 @@ const home = realpathSync(mkdtempSync(join(tmpdir(), "lark-home-")));
 test.after(() => rmSync(home, { recursive: true, force: true }));
 /** Starts it the way the Host does; `cwd: null` is the empty folder the Host makes for each start. */
 const open = (launch: StdioMcpLaunch, cwd: string | null, isolation: "if-available" | "off" = "if-available") => createMcpClient({ privatePaths: () => [] }).openProgram(home, {
-  executable: launch.command, args: launch.args, environment: launch.env, cwd, isolation, max_message_chars: 16 * 1024 * 1024, authorize: () => ({ assertCurrent() {} }) });
+  executable: launch.command, args: launch.args, environment: launch.env, cwd, isolation, own_folder: "service-feishu", own_home: true, max_message_chars: 16 * 1024 * 1024, authorize: () => ({ assertCurrent() {} }) });
 
 function withEnvironment(t: test.TestContext, values: Record<string, string | undefined>) {
   const previous = Object.fromEntries(Object.keys(values).map(name => [name, process.env[name]]));
@@ -95,12 +95,16 @@ test("the child gets the app credentials and network settings, and none of the H
 });
 
 test("the pinned package starts and lists its tools with only that environment", { timeout: 60_000 }, async t => {
-  withEnvironment(t, { MINIMAX_API_KEY: "minimax-secret", GITHUB_TOKEN: "github-secret" });
+  // The package makes folders in its home as it loads. It gets one of its own: a person who never used it has none of them, and theirs stays as it is.
+  const personHome = realpathSync(mkdtempSync(join(tmpdir(), "lark-person-")));
+  t.after(() => rmSync(personHome, { recursive: true, force: true }));
+  withEnvironment(t, { MINIMAX_API_KEY: "minimax-secret", GITHUB_TOKEN: "github-secret", HOME: personHome });
   const launch = larkMcpLaunch({ ...credentials });
   const session = await open(launch, null);
   try {
     const { tools } = await session.request("tools/list", {}) as { tools: unknown[] };
     assert.ok(tools.length > 10, "the server lists its Feishu tools without any network call");
+    assert.deepEqual(readdirSync(personHome), []);
   } finally { await session.close(); }
 });
 

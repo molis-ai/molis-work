@@ -54,6 +54,8 @@ export interface McpLocalProgram extends McpSessionOptions {
   readonly isolation: "on" | "off" | "if-available";
   /** A name for the folder kept for it between runs (downloaded packages), made when it first starts; left out, it has none. */
   readonly own_folder?: string;
+  /** Its own folder is its home as well, for a package the release carries: what it writes there never lands in the person's home. */
+  readonly own_home?: true;
   authorize(method: string): McpSendPermit | Promise<McpSendPermit>;
 }
 

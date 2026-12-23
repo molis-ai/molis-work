@@ -159,13 +159,13 @@ async function openProgram(programs: ReturnType<typeof programsOf>, program: Mcp
   const host = await programs.host(), isolated = (await host.handshake({ app: { appId: "molis-work.programs", appVersion: "0.0.0" } })).manifest.capabilities.sandbox === "present";
   if (!isolated && program.isolation === "on") throw new McpClientError("no_isolation");
   const off = program.isolation === "off" || !isolated;
-  const folder = off || !program.own_folder ? undefined : await programs.folder(program.own_folder);
+  const folder = !program.own_folder || off && !program.own_home ? undefined : await programs.folder(program.own_folder);
   const root = program.cwd === null ? undefined : (await host.authorizeRoot({ path: program.cwd })).ref;
   const credentials: ExactRef<"credential">[] = [];
   const raised: Raised = {};
   let ended = false, live: LiveSession;
   try {
-    const env: Record<string, string | ExactRef<"credential">> = folder ? runnerCaches(folder) : {};
+    const env: Record<string, string | ExactRef<"credential">> = folder ? { ...runnerCaches(folder), ...(program.own_home ? { HOME: folder } : {}) } : {};
     for (const [name, value] of Object.entries(program.environment)) {
       const { ref } = await host.writeCredential({ label: `mcp:program:${name}`, secret: { plaintext: new TextEncoder().encode(value) } });
       credentials.push(ref);

@@ -116,9 +116,17 @@ export class HostHomeCatalog {
     return id !== undefined && this.assistantFolders(projectId, id)[0]?.access ? id : undefined;
   }
 
-  /** The project's own default location, let go because the person made another folder the default. */
-  assistantFolderReplaced(projectId: string, id: string): boolean {
-    return this.web?.access.read(current => current.defaultOutputDirectoryId(projectId) === id && !current.projectDirectories(projectId).directories.some(folder => folder.workspace_id === id)) ?? false;
+  /**
+   * The project's own default location, let go because the person made another folder the default: a round already there goes on, while the
+   * project is available and the Assistant may still read that place.
+   */
+  assistantFolderReplaced(projectId: string, { workspace_id, canonical_path }: { workspace_id: string; canonical_path: string }): boolean {
+    const catalog = this.web;
+    if (!catalog?.access.read(current => current.defaultOutputDirectoryId(projectId) === workspace_id
+      && !current.projectDirectories(projectId).directories.some(folder => folder.workspace_id === workspace_id))) return false;
+    assertPassiveProjectAvailable(catalog.home, projectId);
+    return this.ports.checkWorkspacePath({ projectId, workspaceId: workspace_id, folders: [{ workspace_id, canonical_path, realpath_verified: true, display_name: "" }], resourcePath: canonical_path,
+      caller: { project_id: projectId, principal: { kind: "assistant" } } })?.verdict === "allow";
   }
 
   /**

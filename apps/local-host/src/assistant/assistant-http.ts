@@ -197,7 +197,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     const held = holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
     return { ...held, folder: { ...held.folder, default: true },
       // Another folder made the default lets this one go without taking it back: what was started there goes on (shared-sources spec §3).
-      assertCurrent() { if (!ports.localHost.assistantFolderReplaced(project, id)) held.assertCurrent(); } };
+      assertCurrent() { if (!ports.localHost.assistantFolderReplaced(project, { workspace_id: id, canonical_path: held.directory.canonical_path })) held.assertCurrent(); } };
   };
   const servicePorts: AssistantServicePorts = {
     terminals,

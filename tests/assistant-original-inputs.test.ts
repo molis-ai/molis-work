@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
 import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -188,6 +189,12 @@ test("another folder made the default in the middle of a round does not end it, 
   await home.web.post(path + "/reviews/" + review!.review_id, { decision: "approve", version: review!.version });
   assert.equal((await settled(path)).work.state, "completed");
   assert.deepEqual([await readdir(before.directories[0]!.canonical_path), await readdir(root)], [["index.html"], []], "what was started there goes on there");
+  // Let go is not taken back; a place the Assistant may no longer read is.
+  const left = before.directories[0]!, replaced = (folder: { workspace_id: string; canonical_path: string }) => home.host.assistantFolderReplaced(project_id, folder);
+  assert.deepEqual([replaced(left), replaced({ workspace_id: "another", canonical_path: root })], [true, false]);
+  await home.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id }, { scope: { kind: "partition", partitionId: project_id }, subjectKey: "assistant",
+    capability: capability.dirRead(left.workspace_id), origin: "explicit_grant", effect: "deny" });
+  assert.equal(replaced(left), false);
 
   const personal = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Keep a note", request_id: randomUUID(), scope: "personal" });
   const [own] = await home.withCatalog({ homeDirectory: home.home }, catalog => catalog.projectDirectories(PERSONAL_SPACE_PROJECT_ID).directories);

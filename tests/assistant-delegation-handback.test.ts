@@ -86,6 +86,29 @@ test("WLN-RETURN-02: each sub-task that finishes hands back once: the work goes 
 
 // A part's step can end before its reply can be read. The round that opens then is told to check it, which is no hand-over: only
 // a receipt is. The next round still gets the result, once, whatever the clock says about when the step ended.
+test("a sub-task's own steps sit under the part it was given: it reports them, and one it leaves unfinished does not keep its result from the work", { timeout: 90_000 }, async t => {
+  const said: string[] = [];
+  const at = (text: string) => { said.push(text); const [, board, version] = [...text.matchAll(/board ([\w-]+) at version (\d+)/gu)].at(-1)!; return { board, version: Number([...text.matchAll(/at version (\d+)/gu)].at(-1)?.[1] ?? version) }; };
+  let part = "";
+  const { service, adapter, parentId, release, nodes, later } = await fixture(t, "own-steps", ["开头"], { childCalls: [
+    // It names the board it was told is its conversation's; its steps still go where it can report them.
+    text => ({ name: "board-plan", input: { board: text.match(/Conversation board: ([\w-]+)/u)![1], nodes: [{ id: "outline", title: "列提纲" }, { id: "polish", title: "润色" }] } }),
+    text => ({ name: "board-report", input: { ...at(text), node: "outline", state: "running", note: "开始" } }),
+    text => ({ name: "board-report", input: { ...at(text), node: "outline", state: "succeeded", note: "提纲好了" } }),
+    text => ({ name: "board-report", input: { ...at(text), node: part, state: "succeeded", note: "都好了" } }),
+    text => { said.push(text); return { name: "board-open", input: { node: "polish" } }; },
+  ] });
+  part = (await nodes()).find(node => node.parent === "work")!.node_id;
+  release("开头");
+  await until(async () => { const view = await service.read(parentId); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "the hand-back round");
+  assert.match(later[0]!, /「开头」的草稿：三句话/, "the result reached the work");
+  assert.match(said.at(-1)!, /ends with the work, not by a report/u, "the part is not the round's to end");
+  assert.deepEqual((await nodes()).filter(node => node.node_id !== "work").map(node => [node.title, node.parent === "work" ? "work" : node.parent === part, node.state]),
+    [["开头", "work", "succeeded"], ["列提纲", true, "succeeded"], ["润色", true, "cancelled"]]);
+  const session_id = (await service.read(parentId)).work.session_id!;
+  assert.deepEqual((await adapter.conversationBoard!.read({ session_id, runtime_id: "prologue" })).tasks.map(task => [task.title, task.state]), [["开头", "done"], ["列提纲", "done"], ["润色", "skipped"]]);
+});
+
 test("a result that could not be read when it came back reaches the next round, exactly once", { timeout: 90_000 }, async t => {
   const { service, parentId, children, release, later, rounds } = await fixture(t, "unread", ["开头"]);
   const readPart = service.reads.assistantPart;

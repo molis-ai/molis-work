@@ -383,11 +383,6 @@ export interface AssistantRound {
   turns: AgentTurnView[];
   activity: AssistantActivity[];
   awaiting_input: readonly (AgentPendingQuestion & { delegated_from?: { work_id: string; run_id: string } })[];
-  /**
-   * The step list the round keeps as it goes (the runtime's update-todo, its latest version): what the Agent means to
-   * do, shown as a checklist. It has no authority — what happened is in the activity and the objects.
-   */
-  steps?: Array<{ id: string; text: string; state: "pending" | "in-progress" | "done" | "abandoned" }>;
   usage?: AgentRunUsage;
   /**
    * The model this round really ran on, as the runtime froze it at its start (`model_id`), the one its calls went to after

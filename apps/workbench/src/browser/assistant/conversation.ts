@@ -207,11 +207,10 @@ function collectRoundEntries(node: HTMLElement, round: Round, view: View | null)
     if (((key === "materials" && !round.folder) || key?.startsWith("sources:")) && !round.materials?.length) child.remove();
     if (key && (key.startsWith("t:") || key.startsWith("copy:") || key.startsWith("sources:") || key.startsWith("fold:t:") || key.startsWith("receipt:")) && !current.has(key)) child.remove();
   }
-  const stepsShown = Boolean(round.steps && round.steps.length);
   const activity = assistantChildActivity(round, view?.sdk_subtasks?.children ?? []);
   const choosingFolder = round.awaiting_input.some(question => question.answerable && folderQuestion(question.questions));
   activity.forEach((item, index) => {
-    if (stepsShown && item.verb === "todo" || choosingFolder && item.verb === "ask" && item.state === "started") return;
+    if (choosingFolder && item.verb === "ask" && item.state === "started") return;
     entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item });
   });
   entries.sort((a, b) => a.order - b.order);

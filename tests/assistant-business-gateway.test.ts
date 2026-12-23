@@ -437,7 +437,7 @@ test("a project work finds, reads and — after the person approves the exact in
     assert.equal(situation.page, "Pages");
     // The gateway and root-free tools include the board and the reader for this round's on-demand supplements.
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
-    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "delegate-work", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
+    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-read", "board-report", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "delegate-work", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action"]);
     const directory = JSON.parse(capabilities(JSON.stringify(f.requests[0]))!);
     assert.ok(directory.available.some((entry: { capability_ids: string[]; provider_id: string }) => entry.capability_ids.includes("fixture.notes.write") && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
@@ -2386,20 +2386,6 @@ test("a suggestion whose fields are partly beside its input records no card and 
     assert.equal(done.cards.length, 1);
     assert.ok(done.cards[0]!.fields.some(field => field.label === "内容" && field.value === "会后发纪要"), JSON.stringify(done.cards[0]!.fields));
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "suggesting runs nothing");
-  } finally { await f.close(); }
-});
-
-test("the steps a round keeps for itself reach the work view, the latest list as a whole", { timeout: 60_000 }, async t => {
-  const f = await fixture(t, [
-    () => reply({ name: "update-todo", input: { items: [{ text: "读取项目里的待办" }, { text: "按截止日期排序" }] } }),
-    () => reply({ name: "update-todo", input: { items: [{ text: "读取项目里的待办" }, { text: "按截止日期排序" }, { text: "把前三条告诉用户" }] } }),
-    () => reply(undefined, "排好了。")]);
-  try {
-    const sent = await f.service.send({ text: "把待办按截止日期排一下", request_id: "req-00000061" }, {});
-    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    const steps = done.rounds[0]!.steps!;
-    assert.deepEqual(steps.map(step => [step.text, step.state]), [["读取项目里的待办", "pending"], ["按截止日期排序", "pending"], ["把前三条告诉用户", "pending"]]);
-    assert.ok(steps.every(step => typeof step.id === "string" && step.id.length > 0));
   } finally { await f.close(); }
 });
 

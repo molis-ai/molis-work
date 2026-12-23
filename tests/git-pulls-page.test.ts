@@ -177,6 +177,12 @@ test("a note for a review is never dropped by writing another, by leaving it as 
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(posted.asked[0]?.what?.notes, [{ ...at(4), text: "Kept" }, { ...at(9), text: "Leaks a handle" }]);
 
+  // Its card shows the notes as they were given: until it is sent or put off, none of them changes on the page.
+  const open = page({ verdict: "approve", notes: [kept] });
+  open.held.card = { place: "review", stage: "shown" } as never;
+  for (const act of ["note-edit", "note-drop"]) writing(open.on, act, "a.ts:after:4", false);
+  assert.deepEqual([open.held.review.notes, open.held.review.jot], [[kept], null]);
+
   // Another window posted: what went out leaves this one's draft, and what only this one has stays. What was written since stays whole.
   const sent = { id: "s", kind: "review", target: "", state: "sent", problem: null, attempted_at: "2026-12-23T08:00:00.000Z", wrote: { summary: "Two things", notes: [{ ...at(4), text: "Kept" }] } } as unknown as State["posted"];
   const elsewhere = (when: string, more: Partial<State["review"]> = {}) => { const one = page({ verdict: "changes", summary: "Two things ", notes: [kept, { ...kept, line: 6, text: "Only here" }], at: Date.parse(when), ...more }); one.held.posted = sent as never; clearPosted(one.on); return one.held.review; };

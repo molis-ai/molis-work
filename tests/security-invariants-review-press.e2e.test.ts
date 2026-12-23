@@ -78,6 +78,12 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   assert.equal(await pressed(), "asked", "it says something else than a moment ago");
   assert.equal(await pressed(), "decided");
 
+  // An answer that also allows what comes later reaches past the words on the card.
+  await browser.evaluate(`document.querySelector('${APPROVE}').setAttribute('data-agent-review-remember', '')`);
+  assert.equal(await pressed(), "asked", "it allows more than this once");
+  await browser.evaluate(`document.querySelector('${APPROVE}').removeAttribute('data-agent-review-remember')`);
+  assert.equal(await pressed(), "decided");
+
   const focus = () => browser.evaluate(`document.querySelector('${APPROVE}').focus()`);
   await focus();
   assert.equal(await pressed(async () => { await browser.evaluate("document.activeElement.blur()"); await focus(); await enter(); }), "asked", "the focus came just before the key");

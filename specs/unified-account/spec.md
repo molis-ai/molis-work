@@ -37,7 +37,7 @@ T-01 接续记录见文末；已整理提交并进入远端评审。K-06 及首�
 
 - **WUA-31** 连续快速登录／切换／退出及换号中立即退出不留卡住的准备、旧事件连接或在途弹窗；迟到状态响应不取消后继登录，只有匹配当前请求的完成通知触发交接。尚不可操作的新载体页面等待父页准备结束后加入，已有参与者变化仍取消。证明：`scripts/account-rapid-cycle.test.mjs`、`tests/account-cache-isolation.e2e.test.ts`、`tests/account-refresh-pages.test.ts`。
 
-- **WUA-32** 账号浏览器内容按 Host 提供的租约 scope 隔离；退出清除本 scope 的 local/session/CacheStorage，拒绝旧页迟到写，保留无关设备数据。未提交浏览器草稿在退出前明确确认，取消保留、确认后清除。多窗口全部离开账号，等待中的动作在撤权后不能提交业务效果。证明：`tests/account-cache-isolation.e2e.test.ts`、`tests/account-inflight-effects.test.ts`、`tests/account-refresh-pages.test.ts`、`tests/ui-client-lifecycle.e2e.test.ts`。
+- **WUA-32** 账号浏览器内容按 Host 提供的租约 scope 隔离；退出清除本 scope 的 local/session/CacheStorage，拒绝旧页迟到写，保留无关设备数据。未提交浏览器草稿在退出前明确确认，取消保留、确认后清除。没发出的回复（`mw.composer.draft:`）按「本人＋空间」隔离，不跟租约：重启、令牌更换、登录失效，或从别的空间退出时没问过本人，就留在这台电脑上，本人回到同一个空间还在，其他账号和其他成员的页面读不到。本地空间没有账号，谁打开都是同一份。多窗口全部离开账号，等待中的动作在撤权后不能提交业务效果。证明：`tests/account-cache-isolation.e2e.test.ts`、`tests/account-inflight-effects.test.ts`、`tests/account-refresh-pages.test.ts`、`tests/ui-client-lifecycle.e2e.test.ts`。
 
 - **WUA-33** Auth 不可用时退出仍在本地失权，恢复后可重新登录；未完成登录跨 Host 重启、中央禁用和刷新／存储失败不得复活原账号。证明：`scripts/account-high.test.mjs`、`scripts/central-account.test.mjs`、`tests/account-session.test.ts`、`tests/account-cohort-ordering.e2e.test.ts`。
 

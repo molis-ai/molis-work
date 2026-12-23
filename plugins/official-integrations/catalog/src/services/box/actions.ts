@@ -10,7 +10,7 @@ const account = { service_id: "box", methods: ["oauth", "token"] } as const;
 const search = serviceAction("box.file.search", {
   title: "Search Box files", description: "Search files visible to the selected Box account.",
   title_text: { key: "box.file.search" }, description_text: { key: "box.file.search.description" },
-  account: { ...account, scopes: ["root_readonly"] }, effect: "read", finds: true,
+  account: { ...account, scopes: ["root_readonly"] }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "name" },
   input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(file), next_cursor: cursor, total: count, incomplete: { type: "boolean" } }),
 }, async ({ query }, { request, cursor }) => {

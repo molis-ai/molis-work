@@ -231,9 +231,9 @@ function jobReportPathProblems(source: Declared): string[] {
 /** The list a query answers with (`result_items`) is in its output, and the id and title are in the items of that list. */
 function resultItemsPathProblems(source: Declared): string[] {
   const items = source.action.result_items;
-  if (!isRecord(items) || !isOutputPath(items.list) || !isOutputPath(items.id)) return [];
+  if (!isRecord(items) || !isOutputPath(items.list)) return [];
   if (!schemaPathExists(source.action.output_schema, items.list as string)) return [`能力 ${source.key} 的列表位置 ${items.list} 不在本次输出的合同里`];
-  return [items.id, items.title].filter(path => isOutputPath(path) && !listItemValueExists(source.action.output_schema, items.list as string, path as string))
+  return [items.id, items.title].flat().filter(path => isOutputPath(path) && !listItemValueExists(source.action.output_schema, items.list as string, path as string))
     .map(path => `能力 ${source.key} 的列表 ${items.list} 里，每一项没有写明 ${path}`)
     .concat(items.next === undefined || schemaPathExists(source.action.input_schema, String(items.next)) && schemaPathExists(source.action.output_schema, "next_cursor") ? [] : [`能力 ${source.key} 翻页要用的输入 ${items.next} 或输出 next_cursor 没有写明`]);
 }

@@ -343,6 +343,8 @@ const metadata = {
 export const knowledgeActions = {
   list: { capability_id: "knowledge.list", operation: "query", action: { ...metadata,
     title: "List project materials", description: "List readable project material by source. Cards include title, summary, keywords, section count and last update. Newest first, with partial term matches first if related_to is supplied. Filter by source plugin or type, paginate, and see counts by source. No originals or reading allowance are consumed.",
+    // Not `ref`: seven hex digits can name two pieces.
+    result_items: { list: "pieces", id: ["subject.kind", "subject.id"], title: "title" },
     input_schema: inputSchemaFor<KnowledgeListRequest>()({ type: "object", properties: { plugins: { type: "array", items: token }, kinds: { type: "array", items: token },
       limit: { type: "integer", minimum: 1 }, offset: count, related_to: { type: "string", minLength: 1 } } }),
     output_schema: { type: "object", properties: { pieces: { type: "array", items: listEntry }, total: count,
@@ -384,6 +386,7 @@ export const knowledgeActions = {
       round_chars_left: roundLeft }, required: ["matches", "found", "searched", "catalog", "more", "next_line", "unread", "round_chars_left"] } } } as ActionDefinition<KnowledgeGrepRequest, KnowledgeGrepResponse>,
   glob: { capability_id: "knowledge.glob", operation: "query", action: { ...metadata,
     title: "Find workspace files", description: "Find files in a linked project workspace with read permission. Use * within a directory, ** across directories, ? or {a,b}. Name hidden folders and excluded directories such as node_modules, .git and dist explicitly to search them. Returns paths and subjects for knowledge.read or knowledge.grep.",
+    result_items: { list: "files", id: "subject.id", title: "path" },
     input_schema: inputSchemaFor<KnowledgeGlobRequest>()({ type: "object", properties: { pattern: globPattern, workspace_id: workspaceId, limit: { type: "integer", minimum: 1 } },
       required: ["pattern"] }),
     output_schema: { type: "object", properties: {

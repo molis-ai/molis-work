@@ -19,18 +19,18 @@ const define = <I, O>(id: string, effect: "query" | "local_write" | "external_se
 
 interface Signup { readonly id: string; readonly name: string; readonly note: string }
 /** A form whose answers come two at a time, a list that rows are added to, and a letter box that sends. */
-function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (name: string) => void | Promise<void>; add?: (name: string) => void | Promise<void>; knownById?: boolean; /** The input that asks for the next page; null when there is none. */ next?: string | null; /** Its last page names itself as the next one. */ stuck?: boolean; heard?: () => Promise<void>; store?: ReturnType<typeof memoryWorkflowsStore> } = {}) {
+function world(options: { complete?: WorkflowsActionPorts["complete"]; send?: (name: string) => void | Promise<void>; add?: (name: string) => void | Promise<void>; knownById?: boolean; /** The input that asks for the next page; null when there is none. */ next?: string | null; /** What tells an answer apart. */ id?: string | string[]; /** It says it was cut short. */ more?: boolean; /** Its last page names itself as the next one. */ stuck?: boolean; heard?: () => Promise<void>; store?: ReturnType<typeof memoryWorkflowsStore> } = {}) {
   const store = options.store ?? memoryWorkflowsStore(), sent: string[] = [], added: string[] = [], reads: unknown[] = [];
   let people: Signup[] = [], failing = Infinity;
   const { service, settled } = workflowsTestService(store, PROJECT, () => person, { textModel: { available: true }, ...(options.heard ? { heard: options.heard } : {}), complete: options.complete
     ?? (async prompt => ({ text: "", validateResult() {}, value: { title: "回信", text: `写给${(prompt.materials as { content: string }[])[0]!.content}` } })) });
   const next = options.next === undefined ? "cursor" : options.next, turns = next === null ? {} : { [next]: { type: ["string", "null"] } };
   const plain = define<Record<string, string | null>, { items: Signup[]; next_cursor: string | null }>("form.answers", "query", object({ ...turns, group: text, account: text }, []),
-    object({ items: { type: "array", items: object({ id: text, name: text, note: text }) }, next_cursor: { type: ["string", "null"] } }));
-  const answers = options.knownById === false ? plain : withResultItems(plain, { list: "items", id: "id", title: "name", ...(next && next !== "cursor" ? { next } : {}) });
+    object({ items: { type: "array", items: object({ id: text, name: text, note: text }) }, next_cursor: { type: ["string", "null"] }, ...(options.more === undefined ? {} : { more: { type: "boolean" } }) }));
+  const answers = options.knownById === false ? plain : withResultItems(plain, { list: "items", id: options.id ?? "id", title: "name", ...(next && next !== "cursor" ? { next } : {}) });
   const add = define<{ name: string }, { row: { id: string } }>("list.add", "local_write", object({ name: text }), object({ row: object({ id: text }) }));
   service.registerProvider({ provider: { provider_id: FORM, plugin_id: FORM, title: "报名表", kind: "plugin", project_id: PROJECT }, definitions: [answers, add], handlers: [
-    bindActionHandler(answers, async input => { const cursor = next === null ? null : input[next]; if (reads.length >= failing) throw new Error("line went dead"); reads.push(cursor ?? null); const at = Number(cursor ?? 0); return { items: people.slice(at, at + 2), next_cursor: at + 2 < people.length ? String(at + 2) : options.stuck ? String(at) : null }; }),
+    bindActionHandler(answers, async input => { const cursor = next === null ? null : input[next]; if (reads.length >= failing) throw new Error("line went dead"); reads.push(cursor ?? null); const at = Number(cursor ?? 0); return { items: people.slice(at, at + 2), next_cursor: at + 2 < people.length ? String(at + 2) : options.stuck ? String(at) : null, ...(options.more ? { more: true } : {}) }; }),
     bindActionHandler(add, async ({ name }) => { await options.add?.(name); added.push(name); return { row: { id: `row-${added.length}` } }; })] });
   const letter = define<{ to: string; text: string }, { id: string }>("letters.send", "external_send", object({ to: text, text }), object({ id: text }));
   service.registerProvider({ provider: { provider_id: POST, plugin_id: POST, title: "信箱", kind: "plugin", project_id: PROJECT }, definitions: [letter], handlers: [
@@ -511,5 +511,18 @@ test("C-09 whenever the person stops it, nothing that was going on changes the r
     s.store.stopRun = run => { stopping = true; const over = stopRun(run); stopped = stands(); return over; };
     await s.call(w.stop, { id }); await s.settled();
     assert.equal(stands(), stopped, `stopped after ${ticks}`);
+  }
+});
+
+test("fields that only together tell a thing apart are taken together; a list that says it was cut is not taken for a whole one", async () => {
+  const s = world({ id: ["name", "id"] }), one = who("1"), same = { ...who("1"), name: "另一位" }; s.people(one, same, { ...one, name: "" });
+  const { flow: workflow, run } = await begin(s, flow({ all: true }));
+  assert.deepEqual([run.run.steps[1]!.found, s.added], [{ total: 3, todo: 2, unknown: 1 }, ["人1", "另一位", "做完 2，跳过 0"]]);
+  await s.call(w.update, { id: workflow, steps: flow() as never }); s.people(one, same, { ...who("2"), name: "人1" });
+  await s.answer((await s.start(workflow)).run.run_id, { step: EACH, answer: "all" }).catch(() => undefined);
+  assert.deepEqual(s.added.filter(name => name === "人1").length, 2, "only the one with another number is new");
+  for (const next of [null, undefined]) {
+    const cut = world({ ...(next === null ? { next } : {}), more: true }); cut.people(who("1"));
+    assert.deepEqual([main((await begin(cut, flow({ all: true }))).run), cut.added], [["held", ["failed", "queued", "queued"]], []]);
   }
 });

@@ -4,6 +4,7 @@ import { listKey, pick, selectChild, selectClip, selectItem } from "./controls.j
 import { closest, post } from "./dom.js";
 import { hasFile, itemById, items, renderBar, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { download, showProblem } from "./preview.js";
+import { putClick } from "./put.js";
 import { applySnapshot, paintLists, setMultiMode } from "./rows.js";
 
 const uiText = globalThis.t;
@@ -85,7 +86,7 @@ async function rowOperation(page: ShelfPage, event: Event, action: HTMLElement, 
 async function directoryClick(page: ShelfPage, event: Event): Promise<void> {
   const sideMenu = page.directory.querySelector<HTMLElement>("[data-shelf-side-menu]");
   if (sideMenu && !closest(event, "[data-shelf-side-more], [data-shelf-side-menu]")) sideMenu.hidden = true;
-  if (await controlClick(page, event, sideMenu)) return;
+  if (await controlClick(page, event, sideMenu) || await putClick(page, event)) return;
   const action = closest(event, "[data-shelf-row-action]");
   const row = closest(event, "[data-shelf-item], [data-shelf-clip]");
   if (action && row) { await rowOperation(page, event, action, row); return; }
@@ -139,27 +140,18 @@ async function directoryDoubleClick(page: ShelfPage, event: Event): Promise<void
   }
 }
 
-/** A drag out of the list: on the desktop a real AppKit drag, so Finder and upload fields take the file itself. */
+/** A drag out of the list on the desktop: a real AppKit drag, so Finder and upload fields take the file itself. In a browser the workbench carries the row. */
 function directoryDragStart(page: ShelfPage, event: Event): void {
-  const drag = event as DragEvent;
   const row = closest(event, "[data-shelf-item]");
-  if (!row || !drag.dataTransfer) return;
+  if (!row) return;
   const id = row.dataset.shelfItem || "";
   const dragged = page.selection.has(id) && page.selection.size > 1 ? items(page).filter((item) => page.selection.has(item.item_id)) : items(page).filter((item) => item.item_id === id);
   const takeaway = dragged.filter(hasFile);
-  if (!takeaway.length) {
-    // A failed run has nothing to hand over; springing back beats a broken drop.
-    event.preventDefault();
-    return;
-  }
-  const native = page.host.nativeFiles?.drag(takeaway.map((item) => item.relative_path), takeaway.map((item) => item.item_id));
-  if (native) {
-    event.preventDefault();
-    native.catch((error) => { if (!isAbort(error)) page.stickyHint = { error }; renderBar(page, page.lastBarKind); });
-    return;
-  }
-  drag.dataTransfer.setData("application/x-molis-shelf", id || "1");
-  drag.dataTransfer.effectAllowed = "copy";
+  // A failed run has nothing to hand over; springing back beats a broken drop.
+  event.preventDefault();
+  if (!takeaway.length) return;
+  page.host.nativeFiles?.drag(takeaway.map((item) => item.relative_path), takeaway.map((item) => item.item_id))
+    .catch((error) => { if (!isAbort(error)) page.stickyHint = { error }; renderBar(page, page.lastBarKind); });
 }
 
 async function findLocalFiles(page: ShelfPage): Promise<void> {

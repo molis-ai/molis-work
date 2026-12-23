@@ -1,18 +1,17 @@
 {
-  "revision": "1890576375013c859e4020ed7c3cc10f46fbdadc",
-  "generatedAt": "2026-12-23T23:18:21Z",
+  "revision": "b7d35a3a7cdf9ea205be243935d8fefc6edc6ad5",
+  "generatedAt": "2026-12-23T23:30:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
+    "active": 2,
     "next": 2,
-    "ready": 10,
+    "ready": 11,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
-      "115-9",
       "119-4",
       "125-3"
     ],
@@ -23,6 +22,7 @@
     "ready": [
       "114-1",
       "115-2A",
+      "115-9",
       "116-3",
       "118-4",
       "120-3",
@@ -6574,12 +6574,13 @@
       "condition": "可继续",
       "group": "ready",
       "prs": [
-        "3830"
+        "3830",
+        "3873"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "2A-1「不停」做完：装满了同一轮接着做、当场整理、读回旧结果、九成才整理、删掉 Coding 旧摘要。剩余 2A-2 一份备料一份循环、2A-3 派活、2A-4 以后的插件。",
+      "note": "2A-1「不停」做完：装满了同一轮接着做、当场整理、读回旧结果、九成才整理、删掉 Coding 旧摘要。剩余 2A-2 一份备料一份循环、2A-3 派活、2A-4 以后的插件。；2A-2 ① 做完：平台给插件 AI 的网关补齐（角色范围、建议卡、要问的先问人、等外部结果）。剩余 2A-2 的 Coding 接入、续跑收成一处、助理改用、Coding 的浏览器和桌面；2A-3；2A-4。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6611,22 +6612,20 @@
       "batch": "115",
       "title": "Git 签名、PR 权限和 CI 反馈",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "3804",
         "3829",
         "3836",
         "3855"
       ],
-      "openPrs": [
-        "3855"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3855 lane/115-9-3b-approve。此前① 看：Git 首页的 PR 一栏和原处展开、GitHub 插件的五个读动作、隐藏文字的识别；② 签名：SSH 密钥签名、项目的提交身份、批准卡写明两者、换了就撤回重新发起；③ 写：回复、评审、合并、重跑、建 PR 走发送卡，断线先核对，删 gh",
+      "who": "",
+      "note": "① 看：Git 首页的 PR 一栏和原处展开、GitHub 插件的五个读动作、隐藏文字的识别；② 签名：SSH 密钥签名、项目的提交身份、批准卡写明两者、换了就撤回重新发起；③ 写：回复、评审、合并、重跑、建 PR 走发送卡，断线先核对，删 gh；③ 原处的批准卡一次真按就算，卡被藏、裁、挪、盖或改过就再问一次（S-47）",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8969,7 +8968,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1890576375013c859e4020ed7c3cc10f46fbdadc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/b7d35a3a7cdf9ea205be243935d8fefc6edc6ad5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10112,10 +10111,6 @@
     {
       "number": 3870,
       "title": "116-2 补修（四）：坏一条不拖垮设置页，断过的忘掉和记录都能补齐"
-    },
-    {
-      "number": 3873,
-      "title": "115-2A · 2A-2 ①：插件的 AI 走能力网关和助理一样，要问人的动作改成问人"
     },
     {
       "number": 3874,

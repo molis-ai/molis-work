@@ -93,8 +93,9 @@ export const CUTOVER = "2026-09-08";
 export const SPINE = ["packages/kernel", "packages/plugin-runtime"];
 const points = (value, high, low) => (value >= high ? 2 : value >= low ? 1 : 0);
 // The sizes above which a file, class or function counts as a giant unit for the planned-depth suggestion of --table only
-// (docs/system/PACKAGE-BOUNDARIES.md, "Planned depth"). Since batch 113-2 no gate holds code to these sizes.
-const GIANT_UNIT_SIZES = { file: 2500, classLines: 1200, classMethods: 60, functionLines: 600 };
+// (docs/system/PACKAGE-BOUNDARIES.md, "Planned depth"), aligned with the §1 review reference lines in
+// docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md. Since batch 113-2 no gate holds code to these sizes.
+const GIANT_UNIT_SIZES = { file: 800, classLines: 300, classMethods: 25, functionLines: 150 };
 
 export function plannedDepth({ path: packagePath, lines, churn, dependedBy, giants }) {
   const score = points(lines, 9000, 3000) + points(churn, 100, 40) + points(dependedBy, 17, 4) + points(giants, 10, 4);

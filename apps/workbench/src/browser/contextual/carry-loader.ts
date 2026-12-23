@@ -1,5 +1,7 @@
-import type { ContextualCandidate, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { ContextApi } from "./api.js";
 import type { CarryStep } from "./carry-source.js";
+import type { MadeReport } from "./make-loader.js";
 
 /** A step in the workbench's own viewport. */
 export type CarryAt = CarryStep;
@@ -7,22 +9,24 @@ export type CarryAt = CarryStep;
 export interface CarryTarget { readonly element: Element; readonly value: SurfaceLanding }
 
 export interface CarryPorts {
-  /** What can be done with it at this landing, as the owners declared it. */
-  candidates(focus: SurfaceFocus, landing: SurfaceLanding): Promise<ContextualJudgeResponse>;
+  readonly api: ContextApi;
+  route(path: string): string;
   /** The owner previews it there; nothing is written before the person confirms. */
   put(focus: SurfaceFocus, way: ContextualCandidate, at: CarryTarget): void;
   /** What letting go did, with the way back, clear of the place it went to. */
   said(message: string, undo: () => void, clearOf: string): void;
+  /** What a plugin made of it, with the way to it and back. */
+  finished(report: MadeReport): void;
+  /** The creation panel, for an entry that has something to ask first. */
+  make(focus: SurfaceFocus, key: string): void;
   /** Why nothing was put there. */
   refused(message: string, detail: string): void;
   failed(reason: unknown): void;
 }
 
 export interface CarryClient {
-  /** The same places without a pointer: a list under the bar, while the same thing is `still` in hand. Closing it gives the bar its focus back. */
-  places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, bar: Element, still: () => boolean, left: () => void): Promise<void>;
-  /** Into the message box, unsent. */
-  toAssistant(focus: SurfaceFocus, ports: CarryPorts): void;
+  /** The same places without a pointer: a list under `bar`, while the same thing is `still` in hand. Closing it gives the focus back. */
+  places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, bar: Element, still?: () => boolean, left?: () => void): Promise<void>;
   begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts): { step(at: CarryAt): void };
 }
 declare global { var molisWorkCarry: CarryClient | undefined }

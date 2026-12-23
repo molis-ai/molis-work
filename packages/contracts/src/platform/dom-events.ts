@@ -423,6 +423,11 @@ export const DOM_EVENTS = [
     summary: "The active work item on this project's mainline changed, or its list/counts refreshed; attention, tab workspace, assistant, work bar, side contents and global search follow it.",
   },
   {
+    name: "molis-work:work-item-holds-changed", kind: "announcement", owner: "context-actions", on: "document",
+    detail: "none",
+    summary: "Something was dragged into a work item, or taken back out: the list of what the current one holds is read again (119-4).",
+  },
+  {
     name: "molis-work:work-item-hold-open", kind: "request", owner: "mainline-switcher", on: "document",
     detail: "{ subject, title?, mode?: 'hold' | 'as-item' }",
     summary: "Open the 「放进事项」 dialog or create a work item from an object on the current project's mainline.",

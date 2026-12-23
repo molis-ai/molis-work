@@ -74,7 +74,7 @@ type Creation = { focus: SurfaceFocus; request_id: string; landing?: SurfaceLand
 type EntryName = { key: string } | { intake_id: string; plugin_id?: string };
 export type DraftAsk = { request_id: string; as_written?: boolean; complete?: boolean; several?: boolean } & EntryName
   & ({ focus: SurfaceFocus; landing?: SurfaceLanding } | { said: string });
-export interface Destination { key: string; title: string; plugin_title: string; plugin_id?: string; multiple?: true }
+export interface Destination { key: string; title: string; plugin_title: string; plugin_id?: string; multiple?: true; at_once?: true }
 export type Drafted = ContextualDraft & { items?: ContextualDraft[]; destinations?: Destination[] };
 export interface MadeOne { subject?: ActionSubject; undo_token?: string; error?: string }
 export interface Found { targets: readonly Target[]; indexing?: boolean }

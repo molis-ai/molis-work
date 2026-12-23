@@ -16,9 +16,9 @@ type FromPane =
   | { type: "workbench-context-assistant" | "workbench-context-dismiss" | "workbench-context-summon"; context_id: string }
   | { type: "workbench-context-hold"; context_id: string; interacting?: boolean; pinned?: string[]; pointed?: string[] };
 
-function carryPorts(api: ContextApi, landing: Landing, cards: Cards, error: ShowError): CarryPorts {
+function carryPorts(route: ContextHost["route"], api: ContextApi, landing: Landing, cards: Cards, error: ShowError): CarryPorts {
   return {
-    candidates: (focus, landing) => api.candidates({ pane_id: "carry", focus, landing }),
+    api, route, finished: cards.finished, make: (focus, key) => cards.make(focus, key, null, () => undefined),
     put: (focus, way, at) => void landing.choose(focus, way, at),
     said: cards.said, refused: cards.failed, failed: error,
   };
@@ -44,7 +44,7 @@ function listenToCarry(bus: Bus, bar: Bar, carrying: Carrying, known: KnownSurfa
       const { plugin, id, title } = step.item;
       const object = known().then(all => all[plugin] ? focusFor({ plugin_id: all[plugin].plugin_id, object: { kind: all[plugin].kind, id, title } }) : null);
       if (step.phase !== "put") carrying.start(object, null, step);
-      else void Promise.all([loadCarry(), object]).then(([client, focus]) => { if (focus) client.toAssistant(focus, ports); }).catch(ports.failed);
+      else void Promise.all([loadCarry(), object]).then(([client, focus]) => focus && client.places(focus, null, ports, document.querySelector(`.tab-item[data-item-id="${CSS.escape(id)}"]`) ?? document.body)).catch(ports.failed);
       return;
     }
     if (step.phase === "put") return;
@@ -115,7 +115,7 @@ export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolba
   listenToIntake(known, cards, error);
   listenToNew(api, cards, error);
   listenToStarters(host.records, api, bus, bar, choices, error);
-  const ports = carryPorts(api, landing, cards, error);
+  const ports = carryPorts(host.route, api, landing, cards, error);
   listenToCarry(bus, bar, createCarrying(ports), known, ports);
   listenToCarryKey(bus, bar, landing, ports);
   listenToSideViews(sideFrame, bus, bar, choices);

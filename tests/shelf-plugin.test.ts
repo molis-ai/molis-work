@@ -1067,7 +1067,8 @@ test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF
         recipe: "translate",
         option_id: "zh",
         selection: { provider_id: "p1", model_id: "m1" },
-        sources: [{ relative_path: "run/note.txt", name: "note.txt", kind: "text", mime: "text/plain" }],
+        minimum_count: 1,
+        sources: [{ item_id: "note", relative_path: "run/note.txt", name: "note.txt", kind: "text", mime: "text/plain" }],
         files: {
           read: (rel) => filesMap.get(rel) ?? null,
           open: (rel) => filesMap.has(rel) ? blobFromBytes(filesMap.get(rel)!) : null,
@@ -1077,7 +1078,7 @@ test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF
       },
       {},
     );
-    assert.ok(out.coverage?.some(note => /length limit|长度上限|長さの上限/u.test(note)), "truncated AI reply must record explicit coverage notice");
+    assert.equal(out.truncated, true, "a truncated AI reply says so to whoever files it");
     assert.ok(/Material coverage:|材料覆盖说明：|資料の適用範囲：/u.test(out.text) && /length limit|长度上限|長さの上限/u.test(out.text), "deliverable text must explicitly notify truncation");
   });
 });
@@ -1143,7 +1144,8 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
         recipe: "summarize",
         option_id: null,
         selection: { provider_id: "p1", model_id: "m1" },
-        sources: [{ relative_path: "run/proposal.docx", name: "proposal.docx", kind: "file", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }],
+        minimum_count: 1,
+        sources: [{ item_id: "proposal", relative_path: "run/proposal.docx", name: "proposal.docx", kind: "file", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }],
         files: {
           read: (rel) => filesMap.get(rel) ?? null,
           open: (rel) => filesMap.has(rel) ? blobFromBytes(filesMap.get(rel)!) : null,

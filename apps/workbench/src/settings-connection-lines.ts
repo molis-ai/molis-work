@@ -99,6 +99,7 @@ export function checkable(connection: ConnectorSettingsConnection, card: Connect
 }
 
 function reachWords(connection: ConnectorSettingsConnection): string {
+  if (connection.local_program) return uiText.text(connection.local_program.isolated ? "workbench.connection-lines.reach-isolated" : "workbench.connection-lines.reach-everything");
   if (connection.missing_scopes?.length) return uiText.text("workbench.connection-lines.reach-read-only");
   const address = connection.mcp_endpoint ?? connection.target_origin;
   return address && URL.canParse(address) ? new URL(address).host : uiText.text("workbench.connection-lines.reach-account");
@@ -117,6 +118,7 @@ function renderMore(connection: ConnectorSettingsConnection, card: ConnectorSett
     can && connection.auth_method === "token" ? item("key", "key", "workbench.connection-lines.new-key") : "",
     can && live && connection.auth_method === "mcp" ? item("login", "user", "workbench.connection-lines.sign-in-again") : "",
     own || project ? item(connection.enabled === false ? "on" : "off", "pause", connection.enabled === false ? "workbench.connection-lines.turn-on" : "workbench.connection-lines.turn-off") : "",
+    connection.local_program ? item(connection.local_program.isolated ? "free" : "isolate", "shield", connection.local_program.isolated ? "workbench.connection-lines.free" : "workbench.connection-lines.isolate") : "",
     item("detail", "info", "workbench.connection-lines.details"),
     own || project ? item("remove", "trash", "workbench.connection-lines.remove", true) : "",
   ].join("");
@@ -134,7 +136,13 @@ function renderMore(connection: ConnectorSettingsConnection, card: ConnectorSett
         <div class="connection-more__answers">${renderButton({ label: uiText.text("common.control.cancel"), variant: "ghost", attrs: { "data-line-act": "remove-cancel" } })}
           ${connection.enabled === false ? "" : renderButton({ label: uiText.text("workbench.connection-lines.turn-off"), variant: "secondary", attrs: { "data-line-act": "off" } })}
           ${renderButton({ label: uiText.text("workbench.connection-lines.remove"), variant: "danger", attrs: { "data-line-act": "remove-confirm" } })}</div>
-      </div>
+      </div>${connection.local_program?.isolated ? `
+      <div class="connection-more__remove" data-more-free hidden>
+        <strong>${uiText("workbench.connection-lines.free-title", { name })}</strong>
+        <p>${uiText("workbench.connection-lines.free-words")}</p>
+        <div class="connection-more__answers">${renderButton({ label: uiText.text("common.control.cancel"), variant: "ghost", attrs: { "data-line-act": "free-cancel" } })}
+          ${renderButton({ label: uiText.text("workbench.connection-lines.free"), variant: "danger", attrs: { "data-line-act": "free-confirm" } })}</div>
+      </div>` : ""}
     </div>`;
 }
 
@@ -145,7 +153,7 @@ export function renderConnectionLine(connection: ConnectorSettingsConnection, ca
   const account = custom ? "MCP" : connection.account_label || (connection.display_name === name ? "" : connection.display_name);
   const at = connection.status?.last_call?.at ?? connection.status?.connectivity.observed_at;
   const act = state.act && renderButton({ label: state.act.label, variant: state.need ? "primary" : "secondary", size: "sm", attrs: { "data-line-act": state.act.name, "aria-label": uiText.text("workbench.connection-lines.act-on", { action: state.act.label, name }) } });
-  const address = custom && connection.mcp_endpoint && connection.mcp_authentication ? JSON.stringify({ endpoint: connection.mcp_endpoint, authentication: connection.mcp_authentication, transport: connection.mcp_transport ?? "http",
+  const address = custom && connection.mcp_endpoint && connection.mcp_authentication ? JSON.stringify({ endpoint: connection.mcp_endpoint, authentication: connection.mcp_authentication,
     sign_in_header: connection.mcp_sign_in_header ?? "", ...connection.mcp_waits }) : "";
   return `<li class="connection-line${state.need ? " is-needed" : ""}" data-connection-line="${e(connection.connection_id)}" data-line-service="${e(connection.service_id)}" data-line-name="${e(name)}" data-line-revision="${e(connection.revision)}"${address ? ` data-line-address="${e(address)}"` : ""}${state.stopped ? ` data-line-stopped="${e(state.stopped.time)}"` : ""}>
     <span class="connection-line__mark">${state.need ? renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } }) : ""}</span>
@@ -234,7 +242,7 @@ export function renderConnectionBox(cards: readonly ConnectorSettingsCardView[],
     <p class="connection-box__below" data-box-found hidden>${cards.map(card => pick(card, ` hidden data-box-words="${e(`${card.title} ${card.connector_id} ${card.summary}`.toLocaleLowerCase())}"`)).join("")}</p>
     <p class="connection-box__below" data-box-none hidden></p>
     ${mcp ? `<div class="connection-box__mcp" data-box-mcp hidden data-connector-detail="${e(mcp.connector_id)}"><input type="hidden" data-connector-new-name>
-      <div data-protocol="mcp" data-protocol-service="${e(mcp.connector_id)}">${["endpoint", "authentication", "transport"].map(key => `<input type="hidden" data-protocol-field="${key}">`).join("")}
+      <div data-protocol="mcp" data-protocol-service="${e(mcp.connector_id)}">${["endpoint", "authentication"].map(key => `<input type="hidden" data-protocol-field="${key}">`).join("")}
         <div class="connection-box__header">${field("sign_in_header", "workbench.connection-lines.header-name", false)}${field("token", "workbench.connection-lines.header-value", true)}</div>
         <p class="connection-say connection-say--quiet">${withControls(uiText("workbench.connection-lines.waits", { connect: SLOTS[0], idle: SLOTS[1] }),
           wait("connect_timeout_ms", waitOptions([10, 30, 60], MCP_DEFAULT_WAITS.connect_timeout_ms, 1_000, "workbench.connection-lines.seconds"), "workbench.connection-lines.connect-wait"),

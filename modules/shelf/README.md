@@ -19,6 +19,8 @@ The public entry point is [src/index.ts](src/index.ts).
 | [src/admissions.ts](src/admissions.ts) | Admission (files, folders, text, links, samples, reusing results), initial seeding (`initializeShelfFiles`), and clipboard history |
 | [src/jobs.ts](src/jobs.ts) | Jobs: plan, stage, generate/extract, commit, record failure, and cancel |
 | [src/copy-tree.ts](src/copy-tree.ts) | Safe tree paths, read-only freezing, content hashes, and checking the original before a job starts |
+| [src/material-use.ts](src/material-use.ts) | What became of each picked material: which failures leave one file out and which stop the run, the reasons as dictionary keys, and the minimum an action needs |
+| [src/run-progress.ts](src/run-progress.ts) | Tells the page that started a run which material it is on; nothing is stored |
 | [src/extract.ts](src/extract.ts) | Extraction Markdown/names, OCR Markdown, sample PDF generation, and website capture representation |
 | [src/sync.ts](src/sync.ts), [src/sync-data.ts](src/sync-data.ts), [src/file-gc.ts](src/file-gc.ts) | Sync owner projection, portable validation/content codec, and bounded local/sync garbage collection |
 | [src/action-schema.ts](src/action-schema.ts), [src/errors.ts](src/errors.ts) | Browser-safe schemas/helpers (`editableFile`, `shortcutOutputName`, `clipLabel`) and `shelfErrors`, hashing, IDs, and intake buffer guards |

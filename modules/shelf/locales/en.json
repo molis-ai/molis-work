@@ -32,6 +32,8 @@
     "shelf.bar.run-on-a-copy-and": "Run on a copy and write a new Markdown file",
     "shelf.bar.this-mac-has-no-on": "This Mac has no on-device text recognition yet",
     "shelf.bar.use-as-material": "Use as material",
+    "shelf.bar.actions-need-model": "Summaries, translations and the like need a model, and none is available.",
+    "shelf.bar.choose-model": "Choose one",
     "shelf.board-specimens.materials": "Materials",
     "shelf.board-specimens.media-rows-image-video-audio-failed-result": "Media rows · image, video, audio and a failed result",
     "shelf.board-specimens.results": "Results",
@@ -106,7 +108,6 @@
       }
     },
     "shelf.panes.editing-a-copy-the-original": "Editing a copy. The original stays unchanged.",
-    "shelf.panes.material-coverage": "Material coverage · {items}",
     "shelf.panes.preview-here-then-use-the": "Preview here, then use the commands below on the copy.",
     "shelf.panes.put-materials-in-take-results": "Put materials in. Take results out.",
     "shelf.panes.reading-this-file": "Reading this file…",
@@ -117,6 +118,8 @@
     "shelf.panes.the-source-material-is-no": "The source material is no longer in this workspace.",
     "shelf.panes.this-action-did-not-finish": "This action did not finish",
     "shelf.panes.try-the-sample-pdf": "Try the sample PDF",
+    "shelf.panes.try-again": "Try again",
+    "shelf.panes.another-action": "Choose another action",
     "shelf.preview.clipboard": "Clipboard",
     "shelf.preview.copy-file": "Copy file",
     "shelf.preview.could-not-read-this-copy": "Could not read this copy. Please try again.",
@@ -219,9 +222,15 @@
     "shelf.rows.show-all": "Show all",
     "shelf.rows.show-last-3": "Show last 3",
     "shelf.rows.working-copies": "Working copies",
+    "shelf.rows.way-drag": "Drag in",
+    "shelf.rows.way-drag-what": "Files, text, links",
+    "shelf.rows.way-open": "Show the Shelf",
+    "shelf.rows.way-page": "Keep the page you are on",
+    "shelf.rows.way-files": "Keep the selected files",
     "shelf.run.agent-is-running-recipe-on": "{agent} is running “{recipe}” on the copy…",
     "shelf.run.extracting-selectable-text-from-the": "Extracting selectable text from the copy…",
     "shelf.run.reading-the-text-in-this": "Reading the text in this image on your Mac…",
+    "shelf.run.reading-count": "Reading {at} of {total}",
     "shelf.settings-ui.accessibility-needed-add-files-selected-front-app": "Accessibility: needed to add the files selected in the front app.",
     "shelf.settings-ui.global-hotkeys": "Global shortcuts",
     "shelf.settings-ui.panel-keys": "Panel shortcuts",
@@ -321,7 +330,6 @@
     "shelf.ui.clipboard-history": "Clipboard history",
     "shelf.ui.close": "Close",
     "shelf.ui.compare-original": "Compare original",
-    "shelf.ui.configure-an-ai-model-in": "Configure an AI model in Settings for summaries and translations. Images and PDFs can be extracted locally.",
     "shelf.ui.copies-of-1-material": "Copies of 1 material",
     "shelf.ui.creates-pdf-md-your-original": "Creates pdf.md. Your original file stays unchanged.",
     "shelf.ui.drop-files-here-or-press": "Drop files here, or press Add material",
@@ -466,6 +474,7 @@
     "shelf.ai.issue-separator": "; ",
     "shelf.ai.coverage-note": "{source}: {status}, {processed}/{total} pages; {issues}",
     "shelf.ai.output-truncated": "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.",
+    "shelf.ai.left-out-note": "{source}: not used. {reason}",
     "shelf.extract.note": "Extraction note: {issues}",
     "shelf.extract.partial-default": "Only part of the content was extracted; check the original file.",
     "shelf.website.body-truncated": "(The body exceeded the extraction limit; only part of its content was saved.)",
@@ -473,6 +482,41 @@
     "shelf.items.default-paste-title": "Pasted text",
     "shelf.settings.default-action-name": "action",
     "shelf.jobs.isolation-agent": "Selected materials only; no terminal or file-writing tools",
-    "shelf.jobs.isolation-local": "On-device extraction; no model call"
+    "shelf.jobs.isolation-local": "On-device extraction; no model call",
+    "shelf.use.no-text": "There is no readable text in it",
+    "shelf.use.locked": "It is password-protected",
+    "shelf.use.unsupported": "This format is not supported",
+    "shelf.use.too-large": "The file is too large",
+    "shelf.use.unreadable": "Its content could not be read",
+    "shelf.use.no-vision": "The selected model cannot see images",
+    "shelf.use.partial-pages": "Read {processed} of {total} pages",
+    "shelf.use.partial": "Only part of it was read",
+    "shelf.use.folder-some-left-out": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} file in it was not used",
+        "other": "{count} files in it were not used"
+      }
+    },
+    "shelf.use.folder-nothing-usable": "No file in it can be used",
+    "shelf.use.none": "None of the selected materials can be used",
+    "shelf.use.not-enough": "Only {used} can be used, and this action needs at least {needed}",
+    "shelf.use.left-out": "Not used: {reason}",
+    "shelf.use.summary": "{used} used, {left} not used",
+    "shelf.use.summary-all": "{used} used",
+    "shelf.ai.left-out-many-note": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{source}: {count} file not used. {reason}",
+        "other": "{source}: {count} files not used. {reason}"
+      }
+    },
+    "shelf.use.more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more",
+        "other": "{count} more"
+      }
+    }
   }
 }

@@ -238,6 +238,10 @@
       "types": "./dist/services/agent-conversations.d.ts",
       "import": "./dist/services/agent-conversations.js"
     },
+    "./services/mcp-client": {
+      "types": "./dist/services/mcp-client.d.ts",
+      "import": "./dist/services/mcp-client.js"
+    },
     "./services/agent-inputs": {
       "types": "./dist/services/agent-inputs.d.ts",
       "import": "./dist/services/agent-inputs.js"

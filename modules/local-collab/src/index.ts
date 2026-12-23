@@ -17,7 +17,7 @@ export type { ServerOptions } from "./http.js";
 export { startServer, createServerRequestHandler } from "./http.js";
 
 export { createImDomain } from "./im/index.js";
-export type { DiscussionMessagePart, ImDomain, ImDomainOptions, ImIdentity, ImEvents, ImRequest, ImSession } from "./im/index.js";
+export type { DiscussionMessagePart, ImCarried, ImDomain, ImDomainOptions, ImIdentity, ImEvents, ImRequest, ImSession } from "./im/index.js";
 
 export interface LocalCollabServiceOptions {
   readonly directory: string;

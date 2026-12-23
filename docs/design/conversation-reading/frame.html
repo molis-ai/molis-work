@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>对话内体验样稿</title>
+<meta name="claude:search" content="助理和 Coding 对话的可点样稿：同一轮对话的三种资料摆法并排比较，可以切换浮窗、最大化和 Coding、宽度、深浅和语言，走拒绝提醒、交付文档、修改代码几条路。">
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:#d9dbe1;font:12px/1.5 Inter,-apple-system,"PingFang SC","Noto Sans SC","Hiragino Sans",sans-serif;overflow:hidden}
+body[data-th=dark]{background:#000}
+/* 样稿自己的控制条，不属于产品 */
+.ctl{flex:none;display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:7px 12px;background:#1d1f26;color:#e8e9ee}
+.ctl+.ctl{padding-top:0}
+.ctl b{font-weight:500;color:#9aa0ae;white-space:nowrap}
+.ctl label,.ctl .set{display:flex;align-items:center;gap:7px}
+.ctl select{height:28px;max-width:260px;padding:0 8px;border:0;border-radius:7px;background:#343845;color:#fff;font:inherit}
+.seg{display:flex;padding:2px;border-radius:8px;background:#343845}
+.seg button{height:24px;padding:0 10px;border:0;border-radius:6px;background:none;color:#c3c7d2;font:inherit;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed=true]{background:#596072;color:#fff}
+.key{height:28px;min-width:28px;padding:0 9px;border:0;border-radius:7px;background:#343845;color:#fff;font:inherit;cursor:pointer}
+:is(button,select):focus-visible{outline:2px solid #8fb0ff;outline-offset:1px}
+.say{flex:1;min-width:220px;color:#c3c7d2}
+.gap{flex:1}
+.desk{flex:1;min-height:0;display:flex;justify-content:center}
+iframe{width:100%;height:100%;border:0;background:#fff}
+body[data-th=dark] iframe{background:#1b1c21}
+</style></head>
+<body>
+<div class="ctl"><button class="key" data-step="-1" aria-label="上一个">‹</button><select id="scene" aria-label="看哪一段"></select><button class="key" data-step="1" aria-label="下一个">›</button><button class="key" id="replay">重放</button>
+<span class="set"><b>在哪</b><span class="seg" data-k="place"><button data-v="float">助理浮窗</button><button data-v="max">助理最大化</button><button data-v="coding">Coding</button></span></span><span class="gap"></span>
+<span class="seg" data-k="w" role="group" aria-label="宽度"><button data-v="full">全宽</button><button data-v="1440">1440</button><button data-v="1024">1024</button><button data-v="600">600</button><button data-v="390">390</button></span>
+<span class="seg" data-k="theme" role="group" aria-label="深浅"><button data-v="light">浅</button><button data-v="dark">深</button></span>
+<span class="seg" data-k="lang" role="group" aria-label="语言"><button data-v="zh">中</button><button data-v="en">EN</button><button data-v="ja">日</button></span></div>
+<div class="ctl"><span class="set"><b>① 资料放哪</b><span class="seg" data-k="scheme"><button data-v="now">现在</button><button data-v="near">就近放</button><button data-v="one">收到一处</button></span></span>
+<span class="set"><b>② 点名字</b><span class="seg" data-k="pick"><button data-v="mix">附件先看、成品直接开</button><button data-v="peek">都先看一眼</button><button data-v="open">都直接打开</button></span></span>
+<span class="set"><b>③ 过程收在</b><span class="seg" data-k="proc"><button data-v="stay">原处</button><button data-v="after">回答后面</button></span></span><span class="say" id="say"></span></div>
+<div class="desk"><iframe id="page" title="样稿"></iframe></div>
+<script type="application/json" id="doc"><!--doc--></script>
+<script>
+const $=s=>document.querySelector(s),SCENES=[
+["three","三种放法摆在一起","同一轮：你拒绝了那次操作。先看哪一种一眼就懂"],
+["wait","等你决定","卡就在需要它的那一步下面，点「拒绝」或「同意」接着走"],
+["no","你拒绝了","没做的说没做，前面的成果留在前一轮。点那行灰字看经过"],
+["live","正在做","过程只在一行里换字。③ 换一种再按「重放」，看写完时正文跳不跳"],
+["made","做好了","做出来的紧跟着那句回答，「查看改动」在原处展开"],
+["mixed","有成有没成","做成的、你拒绝的、断线还不确定的，各说各的。点「核对」"],
+["lib","找回以前的资料","标题旁或右栏的「资料」，按你附上的和做出来的分开"],
+["plain","只问一句","没有过程，也没有改动，回答到句号就结束"]];
+const st={scene:"three",place:"float",w:"full",theme:matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light",lang:"zh",scheme:"near",pick:"mix",proc:"stay"};
+for(const p of location.hash.slice(1).split("&")){const[k,v]=p.split("=");if(v===undefined){if(SCENES.some(s=>s[0]===k))st.scene=k;}else if(k in st)st[k]=v;}
+$("#scene").innerHTML=SCENES.map(([k,t])=>`<option value="${k}">${t}</option>`).join("");
+const send=(m={})=>{const{w,...rest}=st;$("#page").contentWindow?.postMessage({to:"page",...rest,...m},"*");};
+function show(m){$("#scene").value=st.scene;$("#say").textContent=SCENES.find(s=>s[0]===st.scene)[2];document.body.dataset.th=st.theme;
+document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",String(st[b.parentElement.dataset.k]===b.dataset.v)));$("#page").style.width=st.w==="full"?"100%":st.w+"px";$("#page").style.flex=st.w==="full"?"":"none";send(m);}
+addEventListener("message",e=>{const m=e.data??{};if(m.ready)show();for(const k of ["place","pick"])if(m[k]&&k in st){st[k]=m[k];show();}});
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;if(b.dataset.step){const i=SCENES.findIndex(s=>s[0]===st.scene);st.scene=SCENES[(i+ +b.dataset.step+SCENES.length)%SCENES.length][0];show();}else if(b.id==="replay")show({replay:true});else if(b.dataset.v){st[b.parentElement.dataset.k]=b.dataset.v;show();}});
+$("#scene").addEventListener("change",e=>{st.scene=e.target.value;show();});
+$("#page").srcdoc=JSON.parse($("#doc").textContent);
+</script></body></html>

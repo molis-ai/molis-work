@@ -187,3 +187,35 @@ test("118-2 a scene a package carries cannot put a plugin away", () => {
   assert.deepEqual(inspectBlueprint(away, { source: "draft" }), []);
   assert.ok(inspectBlueprint(away, { source: "package", owner: { owner: pages, prefix: "pages." } as never }).some(problem => problem.path?.endsWith(".put_away")));
 });
+
+test("118-3 a ready-made scene is proposed as the package it is, adopted as that scene, and not offered again while the space holds it", async t => {
+  const all = await served(t), round = await roundOf(all, all.work), listed = (await call(round, tools.scenes, {})).scenes;
+  const [ready] = listed.filter(one => one.source.kind === "package");
+  assert.ok(ready?.source.kind === "package" && !ready.in_use);
+  const id = ready.source.plugin_id, said = { understanding: "想写点东西", title: "我的小刊", first_task: "列三个选题" };
+  const own = await call(round, tools.propose, { ...said, plugins: [pages] });
+  const proposed = await call(round, tools.propose, { ...said, scene: id });
+  assert.deepEqual(proposed.proposal, { ...said, source: ready.source, put_away: [], unknown_plugins: [], gaps: [] }, "nothing of it is copied into a draft");
+
+  // It is the package's own or it is not that scene, and an id nobody listed is no scene at all.
+  for (const extra of [{ plugins: [pages] }, { put_away: [pages] }, { roles: [{ title: "编辑", instructions: "写。" }] }])
+    await assert.rejects(call(round, tools.propose, { ...said, scene: id, ...extra }), code("actions.input_invalid"));
+  await assert.rejects(call(round, tools.propose, { ...said, scene: pages }), code("actions.input_invalid"));
+  await assert.rejects(call(round, tools.propose, said), code("actions.input_invalid"), "neither a scene nor plugins of its own");
+  assert.deepEqual((await call(round, tools.state, {})).proposal, proposed.proposal, "what was refused changed nothing");
+
+  // Taken back, the draft it took the place of stands as it was; proposed over again, so does the scene.
+  assert.deepEqual((await all.user.invoke(tools.undo, { change_id: proposed.change_id })).proposal, own.proposal);
+  await call(round, tools.propose, { ...said, scene: id });
+  const later = await call(round, tools.propose, { ...said, plugins: [todo] });
+  assert.deepEqual((await all.user.invoke(tools.undo, { change_id: later.change_id })).proposal?.source, ready.source);
+
+  const mine = async () => (await all.user.invoke(scenes.library, {})).packs.find(pack => pack.source.plugin_id === id)!;
+  const { part_ids } = await mine(), preview = await all.user.invoke(scenes.preview, { source: ready.source, target: { kind: "current_project" }, part_ids });
+  assert.equal((await mine()).in_use, undefined, "a preview sets nothing up");
+  const applied = await all.user.invoke(scenes.apply, { preview_id: preview.preview_id, part_ids, request_id: "scene" });
+  const used = async () => [(await mine()).in_use, (await call(round, tools.scenes, {})).scenes.find(one => one.source.kind === "package" && one.source.plugin_id === id)!.in_use];
+  assert.deepEqual(await used(), [true, true]);
+  await all.user.invoke(scenes.remove, { adoption_id: applied.adoption_id, request_id: "take-out" });
+  assert.deepEqual(await used(), [undefined, undefined], "taken out, it can be picked again");
+});

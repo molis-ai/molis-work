@@ -10,7 +10,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 /** History rows physically kept in the ledger, whether or not an accepted forgetting decision hides them from reads. */
 function storedRevisions(home: string, memoryId: string): number {
   const db = openTestSqlite(homeSqlitePath(home, MEMORY_LEDGER_STORE), { readonly: true });
-  try { return Number((db.prepare("SELECT COUNT(*) AS n FROM memory_revisions WHERE memory_id=?").get(memoryId) as { n: number }).n); } finally { db.close(); }
+  try { return Number((db.prepare("SELECT COUNT(*) AS n FROM memory_log WHERE entry='version' AND memory_id=?").get(memoryId) as { n: number }).n); } finally { db.close(); }
 }
 // Memory V0 (spec A2): once the forgetting decision is accepted, nothing it covers is read again, history included; a cleanup that then
 // fails reports "decision accepted, cleanup unfinished" (memory.unavailable) and continues under the original operation.

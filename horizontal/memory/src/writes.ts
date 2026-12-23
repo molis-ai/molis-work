@@ -11,7 +11,8 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryCandidatesApi } from "./candidates.js";
-import { candidateView, changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, memoryActor, restoredEntryFacts, toEntryMeta } from "./facts.js";
+import { readChangeContent, saidReason } from "./change-content.js";
+import { candidateView, changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, isMergedAway, memoryActor, mergedInto, toEntryMeta } from "./facts.js";
 import type { MemoryForgettingApi, MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryDuplicates, createMemoryEdits, createMemoryMoves } from "./mutations.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
@@ -19,13 +20,15 @@ import { assertFormationFacts, assertManagedMemorySession, automaticMemoryHold, 
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
 import { DO_NOT_REMEMBER, theirMessage, uncheckedReason, unsaidReason } from "./spoken.js";
-import { freezeCaller, isErrorCode, memoryErrors, optSignal, placeOf, projectOf, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
+import { freezeCaller, isErrorCode, memoryErrors, optSignal, placeOf, projectOf, withoutContent, type MemoryBackendCandidate, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 import { looksLikeInstruction } from "./text.js";
 
 /** Interface signals: at least this many, from at least this many different occasions, before a candidate is made. */
 export const SIGNAL_THRESHOLD = { count: 3, distinct: 2 } as const;
 const REDACTED_PATH = "[path]";
 const AUTOMATIC_SOURCES: readonly MemorySource[] = ["auto", "plugin"];
+/** An automatic change rests on the evidence its own version keeps; the log only says so. */
+const ownEvidence = ({ evidence }: MemoryMetaRecord) => evidence.length ? { trigger_evidence: evidence, content: { evidence: true as const } } : {};
 
 interface MemoryCommitInput {
   scope: MemoryScope; text: string; kind: MemoryFormalKind; applies: MemoryApplies; expires_at: string | null; source: MemorySource; basis: MemoryBasis | null;
@@ -45,7 +48,8 @@ export interface MemoryWritesPorts {
   projectTitle?(projectId: string): Promise<string | null>;
   isForgotten(scope: MemoryScope, owner: string, kind: "memory" | "memory-candidate", id: string): boolean;
   recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; scope: MemoryScope; owner: string; project_id?: string | null; memory_id: string | null; text: string;
-    by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number }): MemoryChangeRecord;
+    by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number;
+    content?: MemoryChangeRecord["content"] }): MemoryChangeRecord;
 }
 
 /** Write gate, policy promotion, single-memory change/undo, purge, and interface signal intake. */
@@ -73,10 +77,13 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
     try {
       await ports.forgetting.prepare(caller, where, [{ memory_id: located.entry.memory_id, version: expectedVersion }]);
       accepted = true;
-      const backend = ports.backend.withCaller(caller);
-      const removal = await ports.operations.tombstoneFirst(caller, where, located.entry.memory_id, condition,
-        at => backend.tombstone({ ...where, memory_id: located.entry.memory_id, ...at }));
-      await backend.remove({ ...where, memory_id: located.entry.memory_id, ...removal });
+      // Another clear may have removed it for good since this deletion stopped; what is left is only its record.
+      if (!ports.ledger.marker("", `memory-forgotten:${located.entry.memory_id}`)) {
+        const backend = ports.backend.withCaller(caller);
+        const removal = await ports.operations.tombstoneFirst(caller, where, located.entry.memory_id, condition,
+          at => backend.tombstone({ ...where, memory_id: located.entry.memory_id, ...at }));
+        await backend.remove({ ...where, memory_id: located.entry.memory_id, ...removal });
+      }
       await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
       return ports.ledger.transaction(() => {
         ports.ledger.forget(located.entry.memory_id, "related", movedTo ? { moved_to: movedTo } : undefined);
@@ -93,7 +100,8 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
     preferences: ports.preferences, date: ports.date, bindTarget: ports.bindChangeTarget,
     purge: (caller, target, version, movedTo) => purge(caller, target, version, undefined, movedTo),
     record: (caller, target, kind) => ports.recordChange(caller, { kind: kind === "move" ? "moved" : "edited", scope: target.scope, owner: target.owner,
-      project_id: target.project ?? null, memory_id: target.entry.memory_id, text: target.entry.text, by: kind === "move" ? "person" : memoryActor(caller), rule: null,
+      project_id: target.project ?? null, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
+      by: kind === "move" ? "person" : memoryActor(caller), rule: null,
       reason: kind === "erase"
         ? tryUiText("workbench.memory.change.erased") ?? "Removed a sensitive part; the original memory and its history were cleared"
         : target.scope === "personal"
@@ -167,8 +175,8 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
         if (!automatic) disableEarlierContentUndo(ports.ledger, updated.memory_id, updated.version);
         return ports.recordChange(caller, { kind: automatic ? "auto_replaced" : "replaced", scope: input.scope, owner: where.owner, project_id: where.project, memory_id: updated.memory_id, text,
           applied_version: updated.version, by, rule: automatic ? rule : null,
-          ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...(meta.evidence.length ? { trigger_evidence: meta.evidence } : {}) } : {}),
-          reason: input.why ? tryUiText("workbench.memory.change.reason-basis", { why: input.why }) ?? `Basis: ${input.why}` : null, undo: automatic || personalWrite ? { action: "restore", version: before } : null });
+          ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...ownEvidence(meta) } : {}),
+          reason: null, undo: automatic || personalWrite ? { action: "restore", version: before } : null });
       });
       return { outcome: "replaced",
         reason: personalWrite
@@ -213,9 +221,8 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       if (automatic && input.candidate_id) ports.candidates.markKept(caller.actor_id, input.candidate_id, entry.memory_id);
       return ports.recordChange(caller, { kind, scope: input.scope, owner: where.owner, project_id: where.project, memory_id: entry.memory_id, text,
         applied_version: creation.result?.version ?? entry.version, by, rule: automatic ? rule : null,
-        ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...(meta.evidence.length ? { trigger_evidence: meta.evidence } : {}) } : {}),
-        reason: input.why ? tryUiText("workbench.memory.change.reason-basis", { why: input.why }) ?? `Basis: ${input.why}`
-          : input.said ? tryUiText("workbench.memory.change.reason-said", { said: input.said }) ?? `You said: "${input.said}"` : null,
+        ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...ownEvidence(meta) } : {}),
+        ...(input.said ? { reason: saidReason(input.said), content: { reason: "said" as const } } : { reason: null }),
         undo: automatic || personalWrite ? { action: "remove" } : null });
     });
     return { outcome: "written",
@@ -312,7 +319,9 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
     if (ports.bindEditTargets) {
       if (!caller.person && !["update", "restore", "enable", "disable", "erase"].includes(request.action))
         throw memoryErrors.forbidden("Memory management requires a direct human caller", { key: "workbench.memory.error.person-only" });
-      ports.bindEditTargets([request.memory_id], request.action === "erase" && !caller.person ? "destructive" : "local_write");
+      // An erase also deletes the duplicates merged into the memory it names, so whoever asks must be allowed to edit those too.
+      const taken = request.action === "erase" ? mergedInto(ports.ledger, caller.actor_id, [request.memory_id]) : [];
+      ports.bindEditTargets([request.memory_id, ...taken], request.action === "erase" && !caller.person ? "destructive" : "local_write");
     } else if (!caller.person && !(caller.consumer === "assistant" && request.action === "disable")) {
       throw memoryErrors.forbidden("Caller cannot edit this memory", { key: "workbench.memory.error.edit-forbidden" });
     }
@@ -374,6 +383,25 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
     }
   };
 
+  /**
+   * Switches the merged duplicate back on as it was. When an earlier attempt already did and only its record is missing, what
+   * the person has done with it since stays, and the record is completed.
+   */
+  const unmerge = async (caller: MemoryCaller, record: MemoryChangeRecord, finish: () => MemoryChangeRecord): Promise<void> => {
+    const { scope, owner } = record, { memory_id, version } = record.merged!, resumed = version + 1;
+    const twin = (await ports.scopes.located(caller, scope, owner, { merged: true, anySession: true })).find(one => one.entry.memory_id === memory_id);
+    if (!twin) throw memoryErrors.not_found("Merged duplicate is unavailable", { key: "workbench.memory.error.not-found" });
+    const step = ports.operations.child({ ...caller, operation_id: record.change_id }, "unmerge"), at = ports.now().toISOString(), by = memoryActor(caller);
+    // Attributed before it exists: stopped anywhere from here on, the version upkeep will meet is one the log knows.
+    ports.ledger.addRevision(memory_id, { version: resumed, change: "edited", by, at });
+    if (isMergedAway(twin.entry)) await ports.backend.withCaller(step).resume({ scope, owner, memory_id, ...ports.operations.formal(step, twin, "resume", version) });
+    await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
+    ports.ledger.transaction(() => {
+      ports.recordChange(step, { kind: "enabled", scope, owner, project_id: record.project_id, memory_id, text: twin.entry.text, applied_version: resumed, by, rule: null, reason: null, undo: null });
+      finish();
+    });
+  };
+
   return {
     commit,
     write: async (caller: MemoryCaller, request: MemoryWriteRequest, options: { originals?: readonly string[]; sources?: readonly AgentMemorySourceRef[] } = {}): Promise<MemoryWriteResult> => {
@@ -417,7 +445,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       if (!record || record.actor_id !== caller.actor_id) throw memoryErrors.not_found("Memory change not found", { key: "workbench.memory.error.change-missing" });
       if (!ports.scopes.scopesFor(caller, undefined, true).some(scope => scope.scope === record.scope && scope.owner === record.owner))
         throw memoryErrors.scope("Original change is outside the current scope", { key: "workbench.memory.error.operation-scope" });
-      if (record.memory_id) ports.bindEditTargets?.(record.undo?.action === "recreate" ? [record.memory_id, record.undo.memory_id] : [record.memory_id]);
+      if (record.memory_id) ports.bindEditTargets?.([record.memory_id, ...(record.undo?.action === "unmerge" ? [record.merged!.memory_id] : [])]);
       if (!caller.person && (!record.memory_id || !(record.undo?.action === "enable" || record.undo?.action === "restore" || record.kind === "enabled" && record.undo?.action === "disable")))
         throw memoryErrors.forbidden("Caller cannot undo this memory edit", { key: "workbench.memory.error.undo-forbidden" });
       const holder: MemoryCaller = { ...caller, project_id: projectOf(record.scope, record.owner, record.project_id ?? caller.project_id) };
@@ -425,39 +453,47 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
       const classificationUndo = originalEdit?.kind === "reclassify";
       if (classificationUndo && !isDeepStrictEqual(originalEdit.session_binding, holder.memory_session))
         throw memoryErrors.forbidden("Reclassification undo requires the original management context", { key: "workbench.memory.error.undo-classification" });
-      if (record.state === "undone") return { change: changeView(record) };
-      const finish = (removing = false) => {
-        const { trigger_evidence, ...current } = ports.ledger.change(changeId) ?? record;
-        const undone: MemoryChangeRecord = { ...current, state: "undone", undone_by: memoryActor(holder), undoable: false,
-          ...(removing ? { text: "", reason: null, undo: null } : trigger_evidence ? { trigger_evidence } : {}) };
+      const shown = async (change: MemoryChangeRecord) => {
+        const [read] = await readChangeContent({ backend: ports.backend.withCaller(holder), forgetting: ports.forgetting }, [change], caller.signal);
+        return { change: changeView(read!) };
+      };
+      if (record.state === "undone") return shown(record);
+      const finish = (removing = false): MemoryChangeRecord => {
+        const current = ports.ledger.change(changeId) ?? record;
+        const undone: MemoryChangeRecord = { ...(removing ? withoutContent(current) : current), state: "undone", undone_by: memoryActor(holder), undoable: false };
         ports.ledger.saveChange(undone);
-        return { change: changeView(undone) };
+        return undone;
       };
       if (!record.undoable && !record.undo && (record.kind === "auto_kept" || record.kind === "kept") && record.memory_id
         && Number.isSafeInteger(record.applied_version) && record.applied_version! > 0) {
         const accepted = ports.ledger.forgetting.read().decisions.find(one => one.actor_id === holder.actor_id && one.operation_id === holder.operation_id
-          && one.scope === record.scope && one.owner === record.owner && one.selection_mode === "related" && one.memories.length === 1
-          && one.memories[0]!.memory_id === record.memory_id && one.memories[0]!.version === record.applied_version);
+          && one.scope === record.scope && one.owner === record.owner && one.selection_mode === "related"
+          && one.memories.some(item => item.memory_id === record.memory_id && item.version === record.applied_version));
         if (accepted) {
           const target = ports.operations.purgeRecovery(holder, record.memory_id, `undo:${changeId}`, "undo", ports.scopes.scopesFor(caller, undefined, true), record.applied_version);
           if (target.scope !== record.scope || target.owner !== record.owner || target.scope !== accepted.scope || target.owner !== accepted.owner)
             throw memoryErrors.conflict("Undo cleanup scope differs from the accepted decision", { key: "common.error.conflict" });
-          return (await purge(holder, target, record.applied_version!, () => finish(true)))!;
+          return shown((await purge(holder, target, record.applied_version!, () => finish(true)))!);
         }
       }
-      if (!record.undoable || !record.undo || (!record.memory_id && record.undo.action !== "recreate"))
+      if (!record.undoable || !record.undo || !record.memory_id)
         throw memoryErrors.invalid("Memory change is not undoable", { key: "workbench.memory.error.undo-unavailable" });
-      const located = record.memory_id ? await ports.scopes.find(holder, record.memory_id, classificationUndo).catch(error => {
-        if (!isErrorCode(error, "memory.not_found") || record.undo?.action === "restore") throw error;
-        return null;
-      }) : null;
       const plan: MemoryUndoPlan = record.undo;
+      if (plan.action === "unmerge") {
+        ports.preferences.assertEnabled(caller.actor_id, { ...record, project: holder.project_id });
+        await unmerge(holder, record, finish);
+        return shown(ports.ledger.change(changeId)!);
+      }
+      const located = await ports.scopes.find(holder, record.memory_id, classificationUndo).catch(error => {
+        if (!isErrorCode(error, "memory.not_found") || plan.action === "restore") throw error;
+        return null;
+      });
       if (plan.action === "enable" && (plan.clear_expiry || located?.meta.expires_at && Date.parse(located.meta.expires_at) <= ports.now().getTime()))
         throw memoryErrors.invalid("Undo cannot extend an expired memory", { key: "workbench.memory.error.undo-expired" });
       const priorUndo = ports.operations.find(holder, `undo:${changeId}`);
-      if (plan.action !== "recreate" && located && record.applied_version !== undefined && located.entry.version !== record.applied_version && !priorUndo)
+      if (located && record.applied_version !== undefined && located.entry.version !== record.applied_version && !priorUndo)
         throw memoryErrors.conflict("Newer memory version blocks undo", { key: "workbench.memory.error.undo-newer" });
-      const undoMark = plan.action !== "recreate" && located ? ports.operations.begin(holder, `undo:${changeId}`, { kind: "undo", scope: located.scope, owner: located.owner,
+      const undoMark = located ? ports.operations.begin(holder, `undo:${changeId}`, { kind: "undo", scope: located.scope, owner: located.owner,
         memory_id: located.entry.memory_id, expected_version: record.applied_version ?? located.entry.version }) : undefined;
       if (plan.action !== "remove") ports.preferences.assertEnabled(caller.actor_id, { ...record, project: holder.project_id });
       const ownWrite = (record.kind === "kept" || record.kind === "replaced") && (located?.meta.source === "said" || located?.meta.source === "manual");
@@ -467,11 +503,8 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
         throw memoryErrors.invalid("Personal adoption blocks undo of an automatic save", { key: "workbench.memory.error.undo-adopted" });
       }
       if (plan.action === "remove") {
-        const target = located ?? ports.operations.purgeRecovery(holder, record.memory_id!, `undo:${changeId}`, "undo", ports.scopes.scopesFor(caller, undefined, true), record.applied_version);
-        return (await purge(holder, target, undoMark?.expected_version ?? target.entry.version, () => finish(true)))!;
-      } else if (plan.action === "recreate") {
-        await commit(ports.operations.recreate({ ...holder, person: true }, record), { scope: record.scope, text: plan.text, kind: plan.kind, applies: plan.applies,
-          source: plan.source === "auto" ? "manual" : plan.source, ...restoredEntryFacts(plan.snapshot), sources: plan.source_refs ?? [] });
+        const target = located ?? ports.operations.purgeRecovery(holder, record.memory_id, `undo:${changeId}`, "undo", ports.scopes.scopesFor(caller, undefined, true), record.applied_version);
+        return shown((await purge(holder, target, undoMark?.expected_version ?? target.entry.version, () => finish(true)))!);
       } else if (located) {
         const memoryId = located.entry.memory_id;
         if (plan.action === "restore") await applyChange(holder, { memory_id: memoryId, action: "restore", version: plan.version, expected_version: undoMark!.expected_version }, classificationUndo ? "classification" : true);
@@ -487,7 +520,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
           });
         } else await applyChange(holder, { memory_id: memoryId, action: plan.action, expected_version: undoMark!.expected_version }, true);
       }
-      return finish();
+      return shown(finish());
     },
     signal: async (caller: MemoryCaller, report: MemorySignalReport): Promise<MemorySignalResult> => {
       const scope = report.scope ?? "personal", where = placeOf(caller, scope), prefs = ports.scopes.prefsAt(caller.actor_id, where);

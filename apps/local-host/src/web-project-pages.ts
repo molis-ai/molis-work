@@ -257,6 +257,8 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
           // The plugins that draft and that keep documents, by name, only when there are several to choose from (contract-design §2.5).
           draft_takers: choiceTakers(ports, "drafts"),
           document_takers: choiceTakers(ports, "documents"),
+          // Those that work in a code folder: a ready-made scene that opens one is asked for the folder before its plan.
+          folder_takers: namedTakers(ports, "code_root"),
         });
         return true;
       }

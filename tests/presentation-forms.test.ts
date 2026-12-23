@@ -86,6 +86,17 @@ test("SSC-14: the real composition row and a direct owner values read use the sa
   assert.match(direct, /R&amp;D &lt;draft&gt;.*Needs your decision.*12,345\.6/u);
   assert.doesNotMatch(direct, /First &amp; second|not-declared-secret|private-provider-id|internal-subject-id|private-revision-id/u);
   assert.equal(ui.renderPresentationForm({ ...object, forms: { row: object.forms.row } }, "peek", display), direct);
+  // In the narrow time column of a home row a due day says how far off it is; a card has room for the day itself.
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA");
+  const due = { ...object, fields: [{ key: "due", role: "due_at" } as const], forms: { row: { fields: ["due"] }, card: { fields: ["due"] } } };
+  const drawn = (form: "row" | "card", at: string) => /<time[^>]*>([^<]*)<\/time>/u.exec(ui.renderPresentationForm(due, form, { ...display, compactTime: true, read: { ...current, values: { due: at } } }))?.[1];
+  assert.deepEqual([-1, 0, 3].map(offset => drawn("row", day(offset))), ["yesterday", "today", "in 3 days"]);
+  // With a time in the day it is still that day: neither tomorrow night nor yesterday morning is two days off.
+  assert.deepEqual([[-1, "00:01"], [0, "23:59"], [1, "23:59"]].map(([offset, time]) => drawn("row", `${day(Number(offset))}T${time}`)), ["yesterday", "today", "tomorrow"]);
+  assert.equal(drawn("card", "2026-11-08"), "Nov 8, 2026");
+  // A cancelled thing is drawn with the paused ring's family and is not paused.
+  const cancelled = { ...object, status: { field: "status", map: { off: { ring: "cancelled" } } } } as const;
+  assert.match(ui.renderPresentationForm(cancelled, "row", { ...display, read: { ...current, values: { title: "Old plan", status: "off" } } }), />Canceled</u);
 });
 
 test("IUI-10: denied, deleted and invalid stale reads never read the object, values, actions or notices", t => {

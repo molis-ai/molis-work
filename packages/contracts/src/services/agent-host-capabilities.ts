@@ -159,7 +159,7 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   ] }),
   compaction: shape(["prompt_id", "hash", "above_tokens"], { prompt_id: string, hash: string, above_tokens: number }),
   model_context: shape(["window_tokens", "prompt_includes_cache"], { window_tokens: number, prompt_includes_cache: { type: "boolean" }, stated_window_tokens: number, window_unknown: { const: true }, compact_at_percent: number }),
-  history: { const: "digest" }, thinking: { anyOf: [{ const: "adaptive" }, shape(["type", "budget_tokens"], { type: { const: "enabled" }, budget_tokens: number })] }, reasoning_effort: { enum: ["low", "medium", "high"] } });
+  thinking: { anyOf: [{ const: "adaptive" }, shape(["type", "budget_tokens"], { type: { const: "enabled" }, budget_tokens: number })] }, reasoning_effort: { enum: ["low", "medium", "high"] } });
 const offerOutput = shape(["offer_id", "title", "summary", "reference", "offered_at"], { offer_id: string, title: string, summary: string, offered_at: string, input: {}, editable: strings,
   reference: shape(["capability_id", "provider_id"], { capability_id: string, provider_id: string }),
   missing: list(shape(["field", "question"], { field: string, question: string })) });
@@ -184,6 +184,7 @@ const sessionViewOutput = { type: "object", required: ["owner", "session", "titl
   checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } },
   owner: { type: "object", required: ["project_id", "plugin_id", "install_id"], properties: { project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, actor_id: { type: "string" } } },
   session: sessionRefOutput, title: { type: "string" }, continues: sessionRefOutput, forked_from: { type: "object", required: ["session"], properties: { session: sessionRefOutput, run: runRefOutput } }, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
+  compactions: shape(["calls", "tokens"], { calls: number, tokens: shape(["input", "output"], { input: number, output: number }), after_run: string }), compacting: { const: true }, compact_missed: { const: true },
   queued_inputs: queuedInputsOutput } } as const;
 const reviewRequestOutput = { type: "object", required: ["review_id", "reference", "run", "project_id", "plugin_id", "kind", "document", "requested_at"], properties: {
   review_id: { type: "string" }, reference: REVIEW_REFERENCE_SCHEMA, run: { anyOf: [runRefOutput, { type: "null" }] }, operation: object, project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, kind: { type: "string" },
@@ -236,7 +237,6 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
       id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,
       story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string } } } } },
   continue_plan_of: entryId, queued_wait_id: entryId, background_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string,
-  history: { enum: ["session", "digest"] },
   subagent_workspaces: { type: "array", items: { type: "object", required: ["worktree_id", "directory"], properties: { worktree_id: entryId, directory: directoryInput } } },
   character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },

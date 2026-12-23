@@ -98,7 +98,7 @@ const THINKING_OUTPUT_TOKENS = 32_768;
 const ANSWER_TOKENS = 4_096;
 
 /** Whether `@prologue/sdk`'s protocol adapter declares support for a given model knob. */
-export function protocolSupportsKnob(protocol: string | undefined, knob: "thinking" | "thinkingOff" | "reasoningEffort"): boolean {
+export function protocolSupportsKnob(protocol: string | undefined, knob: "thinking" | "thinkingOff" | "reasoningEffort" | "reasoningReplay" | "dynamicSystem"): boolean {
   if (!protocol) return false;
   return listBuiltInProtocols().some(entry => entry.protocol === protocol && entry.supports.includes(knob));
 }

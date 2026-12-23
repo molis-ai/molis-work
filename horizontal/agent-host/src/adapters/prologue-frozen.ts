@@ -41,32 +41,35 @@ export function fitsModelInput(contextTokens: number | undefined, outputTokens: 
   return messages.reduce((tokens, text) => tokens + counter.count(text).tokens, reserve) < window;
 }
 
+type CompactionContext = Pick<NonNullable<AgentRunView["frozen"]["model_context"]>, "window_tokens" | "window_unknown" | "compact_at_percent">;
+
 /**
- * How much context a Run takes before its earlier part is compacted. The person's rate for the model comes first: that share of the
- * window (the runtime's default one while the model states none), less when the reply needs the room. Otherwise the Agent's declared
- * share of a known window, or its fixed line.
+ * The line before the reply is counted. The person's rate for the model comes first: that share of the window (the runtime's default
+ * one while the model states none). Otherwise the Agent's declared share of a known window, or its fixed line.
  */
+export function declaredCompactionLine(compaction: { above_tokens: number; window_ratio?: number }, context: CompactionContext | undefined): number {
+  if (context?.compact_at_percent !== undefined) return Math.floor(context.window_tokens * context.compact_at_percent / 100);
+  return context && compaction.window_ratio !== undefined && !context.window_unknown ? Math.floor(context.window_tokens * compaction.window_ratio) : compaction.above_tokens;
+}
+
+/** How much context a Run takes before its earlier part is compacted: the declared line, or less when the reply needs the room. */
 export function effectiveCompactionAboveTokens(
   compaction: { above_tokens: number; window_ratio?: number },
-  context: Pick<NonNullable<AgentRunView["frozen"]["model_context"]>, "window_tokens" | "window_unknown" | "compact_at_percent"> | undefined,
+  context: CompactionContext | undefined,
   reply?: { protocol?: string; thinking?: ModelThinking; max_output_tokens?: number; budget?: AgentRunBudget | null },
 ): number {
-  if (!context) return compaction.above_tokens;
-  const { window_tokens: window, window_unknown, compact_at_percent: percent } = context;
-  if (percent !== undefined) {
-    const room = reservedOutputTokens(window, reply);
-    return Math.max(1, Math.min(Math.floor(window * percent / 100), window - room));
-  }
-  return compaction.window_ratio !== undefined && !window_unknown ? Math.max(1, Math.floor(window * compaction.window_ratio)) : compaction.above_tokens;
+  const line = declaredCompactionLine(compaction, context);
+  return context ? Math.max(1, Math.min(line, context.window_tokens - reservedOutputTokens(context.window_tokens, reply))) : line;
 }
 
 /**
  * The runtime clears a lookup's result a few turns after it was read, however empty the window is, and tells the model to call it again.
- * A run whose own compaction starts past a whole default window, and before its own window is full, has the room: its results stay until that compaction, which goes by
- * their size. Screenshots still expire. A smaller run keeps the runtime's rule, or its lookups would bring on one compaction after another.
+ * Each clearing also changes what was sent before, so everything after it is read again at full price. A run with a default window or a
+ * larger one has the room: its results stay until its own compaction, which goes by their size. Screenshots still expire. A smaller run
+ * keeps the runtime's rule, or its lookups would bring on one compaction after another.
  */
-export function observationRetention(compactAboveTokens: number, windowTokens: number | undefined): { microCompaction?: { minBytes: number } } {
-  return compactAboveTokens >= DEFAULT_CONTEXT_WINDOW_TOKENS && compactAboveTokens < (windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS) ? { microCompaction: { minBytes: Number.MAX_SAFE_INTEGER } } : {};
+export function observationRetention(windowTokens: number | undefined): { microCompaction?: { minBytes: number } } {
+  return (windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS) >= DEFAULT_CONTEXT_WINDOW_TOKENS ? { microCompaction: { minBytes: Number.MAX_SAFE_INTEGER } } : {};
 }
 
 /**
@@ -133,7 +136,6 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     ...(imageMaterials.length ? { image_materials: imageMaterials.map(({ material_id, title, media_type, attachment }) => ({ material_id, title, media_type, attachment: structuredClone(attachment) })) } : {}),
     ...(request.execution_plan ? { execution_plan: request.execution_plan } : {}),
     ...(request.continue_plan_of ? { continues_plan_of: request.continue_plan_of } : {}),
-    ...(request.history === "digest" ? { history: "digest" as const } : {}),
     ...(model.thinking ? { thinking: model.thinking } : {}),
     ...(request.reasoning_effort ? { reasoning_effort: request.reasoning_effort } : {}),
     ...(modelContext ? { model_context: modelContext } : {}),

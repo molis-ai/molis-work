@@ -279,8 +279,10 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
     assert.equal(view.usage.tokens.input, 5 * 30 + (1 + sides.length) * 50);
     assert.equal(view.usage.tokens.output, 5 * 8 + (1 + sides.length) * 15);
     assert.equal(view.activity.filter(item => item.name === "compaction" && item.state === "completed").length, sides.length);
-    assert.equal(compactionPath(sides[0]!.body), "cold", "the pre-switch prefix belongs to a different model");
-    assert.ok(sides.some(({ body }) => compactionPath(body) === "prefix"));
+    // The first step's result and the correction came after the last request: the model has not seen them, so nothing is compacted yet.
+    assert.equal(parents.indexOf(sides[0]!.parent), 1, "the first compaction follows the first request the new model was sent");
+    for (const [n, request] of parents.slice(1).entries()) assert.ok(JSON.stringify(request.messages).includes(`"tool_use_id":"read-${n + 1}"`), "the model saw every result at least once");
+    assert.ok(sides.every(({ body }) => compactionPath(body) === "prefix"));
     const origins = new Set<string>();
     for (const [i, { body, parent, key }] of sides.entries()) {
       assert.equal(body.model, "second");
@@ -295,7 +297,7 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
         assert.deepEqual(body.tools, parent.tools);
         assert.ok(body.tools?.length);
         assert.deepEqual(body.system, parent.system);
-        assert.deepEqual(body.tool_choice, { type: "none" });
+        assert.equal(body.tool_choice, undefined, "refusing tools would make some providers read the whole prefix again");
       }
       const turn = parents.indexOf(parent) + 1;
       const next = parents[turn]!;
@@ -305,13 +307,12 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
       origins.add(snapshot.origin);
       const blocks = userBlocks(next);
       for (const text of [task, correction]) assert.ok(blocks.some(block => block.text === text), "the actual words survived outside the generated snapshot");
-      // On turn one the steer is the newest record. The progress report and read together
-      // exceed the short tail budget. On later turns the newest record is the read itself.
+      // The newest record is the read itself. It stays whole whatever the tail budget.
       const toolBlocks = next.messages.flatMap(message => Array.isArray(message.content) ? message.content : []);
       const ids = toolBlocks.filter(block => block.type === "tool_use").map(block => block.id);
       const results = toolBlocks.filter(block => block.type === "tool_result").map(block => block.tool_use_id);
       assert.deepEqual(ids, results, "the SDK never splits a tool turn");
-      assert.deepEqual(ids, turn === 1 ? [] : ["read-" + turn]);
+      assert.deepEqual(ids, ["read-" + turn]);
     }
     assert.equal(origins.size, sides.length);
   } finally { release.resolve(); await adapter.close(); await rm(root, { recursive: true, force: true }); }

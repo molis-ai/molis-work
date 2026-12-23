@@ -11,7 +11,7 @@ const post = { path: "/v1/search", fixed: {}, parameters: ["query", "start_curso
 const search = serviceAction("notion.content.search", {
   title: "Search Notion titles", description: "Search shared pages and data sources by title.",
   title_text: { key: "notion.content.search" }, description_text: { key: "notion.content.search.help" },
-  account: { ...account, post }, effect: "read", finds: true,
+  account: { ...account, post }, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "title" },
   input: objectSchema({ query: str, cursor }, ["query"]), output: objectSchema({ items: arraySchema(hit), next_cursor: cursor }),
 }, async ({ query }, { request, cursor, refuse }) => {
   const start_cursor = cursor.read();
@@ -34,7 +34,7 @@ const row = objectSchema({ id: str, url: str, properties: objectSchema({}) });
 const query = serviceAction("notion.data-source.query", {
   title: "Query a Notion data source", description: "Read rows and their properties, optionally filtering and sorting them.",
   title_text: { key: "notion.data-source.query" }, description_text: { key: "notion.data-source.query.help" },
-  account: { ...account, post: dataSource }, effect: "read", finds: true,
+  account: { ...account, post: dataSource }, effect: "read", finds: true, result_items: { list: "items", id: "id" },
   input: objectSchema({ data_source_id: segment, filter: objectSchema({}), sorts: arraySchema(objectSchema({})), cursor }, ["data_source_id"]),
   output: objectSchema({ items: arraySchema(row), next_cursor: cursor, incomplete: { type: "boolean" } }),
 }, async ({ filter, sorts }, { request, cursor, refuse }) => {

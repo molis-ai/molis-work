@@ -685,6 +685,8 @@ export interface AgentActionClient {
   offer?(offer: AgentActionOffer, signal?: AbortSignal): Promise<{ offer_id: string }>;
   /** Validate an input exactly as dispatch will, running nothing; throws the contract's own error. */
   check?(reference: ExactActionReference, input: unknown): Promise<void>;
+  /** This round names Skills by the handles its own list gives them, so a refused Skill read is explained by the handle and not by the contract. */
+  readonly skillHandles?: true;
   /** Pin the selected original registration and grant while forming a review, before waiting for a decision. */
   prepareReview?(view: ActionView, input: unknown, automaticPolicy?: "reversible"): Promise<AgentActionReviewAuthority>;
   /**

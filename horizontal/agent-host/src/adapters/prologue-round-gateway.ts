@@ -137,9 +137,11 @@ export function roundGateway(
     : prologueActionTools(actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
       hasExtensionTools, reviews, pinnedRevisions, results, feedback, queryGateway);
-  const gateway = gatewayForRun && { ...gatewayForRun, meet: gatewayTools?.meet, declare: gatewayTools?.declare };
+  const gateway = gatewayForRun && { ...gatewayForRun, meet: gatewayTools?.meet, declare: gatewayTools?.declare, drop: gatewayTools?.drop };
   if (gateway) {
     state.gatewayRuns.set(input.session_id, gateway);
+    // An identity from an earlier round's lookup is still in the conversation: gone since, it was taken away, not guessed.
+    if (gatewayTools) for (const identity of state.gatewayOffered.get(input.session_id) ?? []) gatewayTools.offered.add(identity);
     if (gatewayTools) { state.gatewayKnown.set(input.session_id, gatewayTools.known); state.gatewayOffered.set(input.session_id, gatewayTools.offered); }
   }
   let hookId: string | undefined;

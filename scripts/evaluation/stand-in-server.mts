@@ -20,7 +20,7 @@ const REPLY = "评测摘要：本批补齐样本留存豁免清理与隔离回�
 export async function startEvaluationStandInServer(): Promise<StandInModelServer> {
   return startStandInModelServer(request => {
     const asked = judgedIn(request);
-    return asked ? judgeAnswer(asked, (point, text) => text.includes(point.requirement.replace(/^提到/u, ""))) : { text: REPLY, usage: { input: 48, output: 24 } };
+    return asked ? judgeAnswer(asked, (point, text) => text.includes(point.statement.replace(/^提到/u, ""))) : { text: REPLY, usage: { input: 48, output: 24 } };
   });
 }
 

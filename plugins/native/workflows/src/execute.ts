@@ -142,6 +142,11 @@ const listGoneThrough = (run: WorkflowRun, stepId: string) => run.definition.fin
 
 /** As long as an id can be for the platform to keep and sync it. */
 const ITEM_ID_CHARACTERS = 2_000;
+/** What tells one thing in a list from the others; nothing when a part of that is missing. */
+const itemIdOf = (paths: string | readonly string[], value: unknown): string => {
+  const parts = [paths].flat().map(path => asText(actionDotPathValue(value, path)));
+  return parts.length === 1 ? parts[0]! : parts.every(Boolean) ? JSON.stringify(parts) : "";
+};
 /** What a step done for each thing hands on: how many went which way. */
 const counts = (items: readonly Pick<RunItem, "state">[]) => { const settled = items.filter(isSettled), skipped = settled.filter(item => item.state === "skipped").length; return { done: settled.length - skipped, skipped }; };
 
@@ -200,6 +205,8 @@ export function createExecutor(ports: ExecutionPorts) {
     // One that counts instead goes on until a page brings nothing.
     else if (takes.offset) for (let from = Number(input.offset ?? 0) + listOf(first).length; listOf(pages.at(-1)).length; from += listOf(pages.at(-1)).length) await more({ offset: from });
     else if (goes(nextOf(first))) unread();
+    // The last page says itself that it is not the end, and gives no way to ask for the rest.
+    if ((pages.at(-1) as { more?: unknown } | null)?.more === true) unread();
     if (pages.length === 1) return first;
     return { ...withListAt(first as Record<string, unknown>, list.split("."), pages.flatMap(listOf)), next_cursor: null };
   };
@@ -315,7 +322,7 @@ export function createExecutor(ports: ExecutionPorts) {
     const found = new Map<string, Pick<RunItem, "id" | "title" | "value">>();
     let unknown = 0;
     list.forEach((value: unknown, at) => {
-      const id = by ? asText(actionDotPathValue(value, by.id)) : String(at + 1);
+      const id = by ? itemIdOf(by.id, value) : String(at + 1);
       // Without an id, or with one that another has or that is no id at all, nothing could say later whether it was done.
       if (!id || id.length > ITEM_ID_CHARACTERS || found.has(id)) { unknown++; return; }
       found.set(id, { id, title: asText(by?.title ? actionDotPathValue(value, by.title) : typeof value === "object" ? "" : value), value });

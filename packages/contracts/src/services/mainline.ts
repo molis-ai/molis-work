@@ -391,6 +391,7 @@ const holds = { kinds: [], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 export const mainlineItemActions = {
   read: { capability_id: "mainline.read", operation: "query", action: { ...reads,
     title: "View mainline", description: "Read the person's mainline in this project with items, groups, order, current selection, recent switches and completed items. Request counts to include running and waiting totals per group and item.",
+    result_items: { list: "mainline.items", id: "item_id", title: "name" },
     input_schema: inputSchemaFor<MainlineReadRequest>()({ type: "object", properties: { counts: { type: "boolean" } } } as const),
     output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA, sources: SOURCES_SCHEMA, counts: { type: "object", properties: { items: tally, groups: tally, task_items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, item_id: { type: "string" } }, required: ["subject", "item_id"] } } }, required: ["items", "groups"] } },
       required: ["mainline", "sources"] } } } as ActionDefinition<MainlineReadRequest, MainlineReadResult>,
@@ -433,6 +434,7 @@ export const mainlineItemActions = {
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineSwitchRequest, MainlineResult>,
   contents: { capability_id: "mainline.items.contents", operation: "query", action: { ...reads,
     title: "View linked objects", description: "List references to objects held in this item and objects the source plugin reports as related. The composition service supplies titles and presentation separately.",
+    result_items: { list: "held", id: ["kind", "id"] },
     input_schema: inputSchemaFor<MainlineContentsRequest>()({ type: "object", properties: { item_id: ITEM_ID_SCHEMA, ...PAGE_REQUEST_PROPERTIES }, required: ["item_id"] } as const),
     output_schema: { type: "object", properties: { held: { type: "array", items: ACTION_SUBJECT_SCHEMA }, next_cursor: NEXT_CURSOR_SCHEMA,
       related: { type: "array", items: { type: "object", properties: { source, subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["source", "subjects"] } },

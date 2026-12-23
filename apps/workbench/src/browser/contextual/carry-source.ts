@@ -30,6 +30,14 @@ const OWN_DRAG = EDITOR + ', input, textarea, [draggable="true"]';
 /** Words of a page that tells by itself what is in hand. */
 const OWN_WORDS = OWN_DRAG + ', [data-surface-focus="own"]';
 
+/** Tells files that come from another app. A picture dragged within a page is offered as a file too, and stays that page's own. */
+export function filesFromOutside(signal?: AbortSignal): (event: DragEvent) => boolean {
+  let own: Event | null = null;
+  window.addEventListener("dragstart", event => { own = event; }, { capture: true, signal });
+  for (const over of ["dragend", "pointerdown"]) window.addEventListener(over, () => { own = null; }, { capture: true, signal });
+  // One that was refused never began, and never ends either: it is followed by its pointer instead.
+  return event => !(own && !own.defaultPrevented) && !!event.dataTransfer?.types.includes("Files");
+}
 /** The kind a folder goes by, as the Shelf writes it. A page is given it as a file with nothing in it. */
 export const FOLDER = "inode/directory";
 /** What was let go, in order. The browser says a folder is one only while the drop is being handled. */

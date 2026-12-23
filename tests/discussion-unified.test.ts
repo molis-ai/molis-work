@@ -133,7 +133,7 @@ async function openDiscussion(body: string, search?: () => Promise<unknown>, bri
     molisWorkRequest: Object.assign(async (path: string, options?: { body?: unknown }) => {
       if (path === "/im/api/session") {
         if (project.projectId === "offline") throw new Error("connection lost");
-        return { member: { id: "me" } };
+        return { member: { id: "me" } as { id: string } | null };
       }
       if (path.endsWith("/room")) return { room: { id: "room-1" } };
       if (path.includes("/messages?")) return { messages: [{ id: "m-1", body }] };
@@ -384,6 +384,88 @@ test("IM-12 a connection answered after the person changed project opens nothing
   session.resolve();
   assert.equal(await left, false);
   assert.deepEqual(rooms, ["/im/api/projects/three/room"]);
+});
+
+/** The same page moved to a project where the person has no session: the name form is on it, and `service` answers for the discussion. */
+async function arrive() {
+  const opened = await openDiscussion("hello"), { page, project, document, api } = opened;
+  const form = new FakeNode(), gate = new FakeNode({ hidden: true }), all = document.querySelectorAll, request = page.molisWorkRequest;
+  document.querySelectorAll = selector => selector.includes("name-form") ? [form] : selector.includes("name-gate") ? [gate] : all(selector);
+  const service = { connect: async () => {}, member: null as { id: string } | null, named: [] as string[] };
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (path.endsWith("/api/im/connect")) {
+      await service.connect();
+      return {};
+    }
+    if (path !== "/im/api/session") return request(path, options);
+    if (options?.body) {
+      service.named.push((options.body as { display_name: string }).display_name);
+      service.member = { id: "me" };
+    }
+    return { member: service.member };
+  }, { show: request.show });
+  project.projectId = "new";
+  (api as typeof api & { bind(): void }).bind();
+  return { ...opened, form, gate, service, name: form.querySelector("input") };
+}
+
+test("IM-12 a connection that fails says so and can be tried again; only someone nobody knows is asked for a name", async () => {
+  const { api, gate, service, status, dockStatus } = await arrive();
+  service.connect = async () => { throw new Error("not connected"); };
+  assert.equal(await api.ensureReady(), false);
+  assert.equal(status.textContent, "not connected");
+  assert.equal(gate.hidden, true, "who they are could not be asked, so they are not taken for someone new");
+  // The connection is back, and with it who they are.
+  service.connect = async () => { service.member = { id: "me" }; };
+  dockStatus.children[0]!.dispatch("click");
+  await settle();
+  assert.equal(status.hidden, true);
+  assert.equal(gate.hidden, true);
+  assert.equal(await api.ensureReady(), true, "the discussion is open");
+
+  const first = await arrive();
+  assert.equal(await first.api.ensureReady(), false);
+  assert.equal(first.gate.hidden, false, "nobody has used a discussion here yet");
+  assert.equal(first.status.hidden, true, "which is not an error");
+});
+
+test("IM-12 giving a name twice in a row names one person, and someone recognised meanwhile is not named again", async () => {
+  const twice = await arrive();
+  await twice.api.ensureReady();
+  twice.name.value = " Lee ";
+  for (let press = 0; press < 2; press += 1) twice.form.dispatch("submit");
+  await settle();
+  assert.deepEqual(twice.service.named, ["Lee"]);
+  assert.equal(twice.gate.hidden, true);
+  assert.equal(await twice.api.ensureReady(), true);
+
+  // The form was left open here while the person gave their name in the desktop app.
+  const late = await arrive();
+  await late.api.ensureReady();
+  assert.equal(late.gate.hidden, false);
+  late.service.connect = async () => { late.service.member = { id: "me" }; };
+  late.name.value = "Lee";
+  late.form.dispatch("submit");
+  await settle();
+  assert.deepEqual(late.service.named, []);
+  assert.equal(late.gate.hidden, true);
+
+  // The connection fails just then: nobody is named, and the name is still there once it is back.
+  const cut = await arrive();
+  await cut.api.ensureReady();
+  cut.service.connect = async () => { throw new Error("not connected"); };
+  cut.name.value = "Lee";
+  cut.form.dispatch("submit");
+  await settle();
+  assert.deepEqual(cut.service.named, []);
+  assert.equal(cut.status.textContent, "not connected");
+  cut.service.connect = async () => {};
+  cut.dockStatus.children[0]!.dispatch("click");
+  await settle();
+  assert.equal(cut.gate.hidden, false);
+  cut.form.dispatch("submit");
+  await settle();
+  assert.deepEqual(cut.service.named, ["Lee"]);
 });
 
 // 决定 91: a topic takes the person's title and refers to the whole message by id.

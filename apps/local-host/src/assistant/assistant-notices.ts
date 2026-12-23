@@ -43,8 +43,8 @@ export class AssistantNotices {
     if (before === state) return;
     this.store.observed.set(this.actorId, work.work_id, state);
     if (before === null) return;
-    // What waits in the approval queue is told, and over, from there.
-    if (!assistantAsksPerson(state)) this.store.notices.over("confirm", `${work.work_id}:`);
+    // What it asked before is answered, or asked anew below. What waits in the approval queue is told, and over, from there.
+    this.store.notices.over("confirm", `${work.work_id}:`);
     if (state === "running") {
       // The last round's end is old news once another starts; what a job, a sub-task or a plugin handed back stays until the person sees it.
       this.store.notices.settle({ work_id: work.work_id, kinds: ["stuck"] }, "over");

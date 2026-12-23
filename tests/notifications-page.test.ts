@@ -161,6 +161,17 @@ test("以后再说 offers this evening only while there is one, and says when ea
   assert.equal(new Date(put[1]!).getDate(), 24, "the next morning, not the one after");
 });
 
+test("how something stands is what its tasks ask, whether the page shows it as an event or as a task", () => {
+  const { waitingOf } = pageProgram("notifications/put-offs");
+  const subject = { kind: "assistant_work", id: "w1" }, task = (id: string, updated_at: string, ...decisions: string[]) => ({ subject: { kind: "assistant_work", id }, updated_at, decisions: decisions.map(one => ({ id: one })) });
+  const mark = (behind: object[], said?: string[]) => waitingOf(subject, "", behind, said).mark;
+  assert.equal(mark([task("w1", "10:00", "r1"), task("w2", "10:00")], ["answer", ""]), mark([task("w2", "10:00"), task("w1", "10:05", "r1")]), "in either order, and with the task moved on behind the same approval");
+  assert.notEqual(mark([task("w1", "10:00", "r1")]), mark([task("w1", "10:00", "r1", "r2")]));
+  assert.notEqual(mark([task("w1", "10:00")]), mark([task("w1", "10:05")]), "one that names no answer has only its time to tell another question by");
+  assert.notEqual(mark([], ["answer", ""]), mark([], ["blocked", ""]));
+  assert.deepEqual({ ...waitingOf(subject, "Trip", [task("w2", "10:00", "r1")]) }, { subject, title: "Trip", asks: ["r1"], also: ["w2"], mark: '[["w2","r1"]]' });
+});
+
 test("what is put off stays away while it stands the same, comes back when it does not, and when that could not be kept", async () => {
   const { createPutOffs } = pageProgram("notifications/put-offs", { performance, document: { body: { dataset: { projectId: "p" } }, querySelector: () => null } });
   const one = { subject: { kind: "task", id: "a" }, title: "改样式", mark: "asks 1", asks: ["r1"], also: ["w1"] }, sent: unknown[] = [];

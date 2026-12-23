@@ -62,7 +62,7 @@ export const notificationActions = {
     withPersonNotices(home, true, ({ all }) => {
       if (notification_id) { const kept = all.later(notification_id, until); if (kept) keepLater(home, partition_id, notification_id, until); }
       else if (object_id && until !== null) keepLater(home, partition_id, all.putOff({ owner_id: PLATFORM }, { partition_id, object_id, mark, until }, [...also, ...asks.flatMap(id => placeOf(id) ?? [])]), until);
-      else if (object_id) { const id = all.takeBack({ owner_id: PLATFORM, partition_id }, object_id); if (id) keepLater(home, partition_id, id, null); }
+      else if (object_id) for (const id of all.takeBack({ owner_id: PLATFORM, partition_id }, object_id)) keepLater(home, partition_id, id, null);
     });
     return {};
   }),

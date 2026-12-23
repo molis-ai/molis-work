@@ -88,7 +88,8 @@ export class Notifications<Content extends object> {
 
   /**
    * Says something happened. The same key with the same words changes nothing, whatever the person did with it; with other words it has
-   * arrived again: unseen, at the level its kind has now, also when it was put off, and without another banner.
+   * arrived again: unseen, at the level its kind has now, also when it was put off, and without another banner. One that waits for the person
+   * brings back what they put off about the same thing.
    */
   post(input: NotificationOccurrence<Content>): NotificationReceipt {
     const id = randomUUID(), partition = input.partition_id ?? NOWHERE;
@@ -103,6 +104,8 @@ export class Notifications<Content extends object> {
       .get(id, input.owner_id, input.install_id ?? null, partition, input.channel_id, input.key, this.#chosen().get(kindId(input)) ?? input.recommended,
         input.waits ? 1 : 0, input.work_id ?? null, input.object_id ?? null, JSON.stringify(input.content), sha256Json(input.content), this.#now().toISOString());
     if (written) {
+      // Something else about it waits for the person now: it does not stay where they put it before.
+      if (input.waits && input.object_id !== undefined) this.takeBack(input, input.object_id);
       this.options.changed?.();
       return { notification_id: String(written.notification_id), outcome: written.notification_id === id ? "new" : "changed" };
     }
@@ -172,14 +175,17 @@ export class Notifications<Content extends object> {
     return String(row.notification_id);
   }
 
-  /** The person takes back what they put off where it waits, as it was. Answers the id its time was kept under. */
-  takeBack(of: { readonly owner_id: string; readonly partition_id: string | null }, objectId: string): string | undefined {
+  /**
+   * What the person put off where it waits is back, as it was, with what was told about it: they took it back, or it stands otherwise now.
+   * `objectId` names it, or something it was put off with. Answers the ids its time was kept under.
+   */
+  takeBack(of: { readonly owner_id: string; readonly partition_id: string | null }, objectId: string): string[] {
     const where = [of.owner_id, of.partition_id ?? NOWHERE];
-    const row = this.db.prepare("DELETE FROM notifications WHERE owner_id = ? AND partition_id = ? AND object_id = ? AND channel_id = ? RETURNING notification_id, object_id, content_json").get(...where, objectId, PUT_OFF);
-    if (!row) return undefined;
-    this.db.prepare(`UPDATE notifications SET later_until = NULL WHERE owner_id = ? AND partition_id = ? AND ${OBJECTS} AND later_until IS NOT NULL`).run(...where, putOffIds(row));
-    this.options.changed?.();
-    return String(row.notification_id);
+    const rows = this.db.prepare(`DELETE FROM notifications WHERE owner_id = ? AND partition_id = ? AND channel_id = ?
+      AND (object_id = ? OR EXISTS (SELECT 1 FROM json_each(content_json, '$.also') WHERE value = ?)) RETURNING notification_id, object_id, content_json`).all(...where, PUT_OFF, objectId, objectId);
+    for (const row of rows) this.db.prepare(`UPDATE notifications SET later_until = NULL WHERE owner_id = ? AND partition_id = ? AND ${OBJECTS} AND later_until IS NOT NULL`).run(...where, putOffIds(row));
+    if (rows.length) this.options.changed?.();
+    return rows.map(row => String(row.notification_id));
   }
 
   /** What is put off where it waits. */

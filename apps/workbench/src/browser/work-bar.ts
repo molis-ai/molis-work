@@ -13,7 +13,7 @@ import {
   type LineEventState, type LineEventView, type LineOwnerView, type WorkListId,
 } from "../work-line-parts.js";
 import { afterPress } from "./browser-utils.js";
-import { createPutOffs, type Waiting } from "./notifications/put-offs.js";
+import { createPutOffs, type Waiting, waitingOf } from "./notifications/put-offs.js";
 import { installAcceptance, installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-acceptance.js";
 import { installLists, installStack, installWorkLineLayout, type StackItem } from "./work-line-layout.js";
 import { ASKS, FAILED, installTasks, type SubtaskRef, type WorkTasks } from "./work-tasks.js";
@@ -197,10 +197,8 @@ function bindEventSystemPages(line: HTMLElement, cards: ReturnType<typeof instal
   });
 }
 
-/** What waits, with how it stands now in short: what is asked, and since when. */
-const waitingAs = (subject: ActionSubject, title: string, asks: readonly string[], also: readonly string[], ...stands: string[]): Waiting => ({ subject, title, asks, also, mark: JSON.stringify([...stands, ...asks]) });
-const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingAs(event.subject, event.title, tasks.questions(event.subject).map(one => one.id), tasks.asking(event.subject), event.line_state ?? "", event.occurred_at);
-const taskWaiting = (task: BackgroundTaskRow) => waitingAs(task.subject, task.title, task.decisions.map(one => one.id), [], task.state, task.updated_at ?? "");
+const eventWaiting = (event: WorkLineEvent, tasks: WorkTasks) => waitingOf(event.subject, event.title, tasks.asking(event.subject), [event.state ?? "", event.summary]);
+const taskWaiting = (task: BackgroundTaskRow, tasks: WorkTasks) => waitingOf(task.subject, task.title, tasks.asking(task.subject));
 
 function buildStackItems(
   dialog: HTMLElement, line: HTMLElement, focused: string, waiting: readonly WorkLineEvent[], loose: readonly BackgroundTaskRow[],
@@ -216,7 +214,7 @@ function buildStackItems(
       const qs = tasks.questions(event.subject), said = viewOf(event, false, focused);
       return renderStackCard({ id: event.id, title: event.title, owner: said.owner, more, ask: qs[0]?.ask ?? (said.stateLabel || event.summary || uiText.text("workbench.work-line.waiting-for-you")), later: true, ...decisionOf(qs) });
     } })),
-    ...loose.map(task => ({ id: `task:${task.id}`, later: later(taskWaiting(task)), draw: (more: number) => {
+    ...loose.map(task => ({ id: `task:${task.id}`, later: later(taskWaiting(task, tasks)), draw: (more: number) => {
       const qs = tasks.questions(task);
       return renderStackCard({ id: `task:${task.id}`, title: task.title, owner: ownerOf(task.origin), more, ask: qs[0]?.ask ?? (task.step?.text || uiText.text("workbench.work-line.waiting-for-you")), later: true, ...decisionOf(qs) });
     } })),
@@ -329,9 +327,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const eventOf = (subject: ActionSubject) => eventOfSubject(events, subject);
   const wing = (id: WorkListId) => wingOf(events, id);
   const askingEvents = () => waitingEventsOf(events);
-  const putOffs = createPutOffs(request, () => [...askingEvents().map(event => eventWaiting(event, tasks)), ...tasks.loose().map(taskWaiting)], () => { list.draw(); cardStack.paint(); }, again);
+  const putOffs = createPutOffs(request, () => [...askingEvents().map(event => eventWaiting(event, tasks)), ...tasks.loose().map(task => taskWaiting(task, tasks))], () => { list.draw(); cardStack.paint(); }, again);
   const waitingEvents = () => askingEvents().filter(event => !putOffs.has(eventWaiting(event, tasks)));
-  const looseTasks = () => tasks.loose().filter(task => !putOffs.has(taskWaiting(task)));
+  const looseTasks = () => tasks.loose().filter(task => !putOffs.has(taskWaiting(task, tasks)));
   const toLook = () => (host.attention?.() ?? []).filter(subject =>
     (!itemScope() || taskItems[keyOf(subject)]?.item_id === activeItemId)
     && !askingEvents().some(e => keyOf(e.subject) === keyOf(subject)) && !tasks.loose().some(t => keyOf(t.subject) === keyOf(subject)));

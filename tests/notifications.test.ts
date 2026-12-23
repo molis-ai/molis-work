@@ -152,6 +152,18 @@ test("something put off where it waits hides what its owner said about it, says 
   }
 });
 
+test("something else that waits about what was put off brings it back; news that waits for nobody does not", t => {
+  const { all, clock, texts } = setup(t), until = new Date(clock.at + HOUR).toISOString(), of = { owner_id: OWNER };
+  all.post(occurrence({ object_id: "work", waits: true, content: { text: "First question" } }));
+  all.putOff(of, { partition_id: "project-a", object_id: "event", mark: "", until }, ["work"]);
+  all.post(occurrence({ key: "done", object_id: "work", content: { text: "A part is done" } }));
+  assert.deepEqual([texts(), all.putOffs().length], [["A part is done"], 1]);
+  all.post(occurrence({ key: "elsewhere", partition_id: "project-b", object_id: "work", waits: true, content: { text: "Elsewhere" } }));
+  assert.equal(all.putOffs().length, 1, "another space's is another thing");
+  all.post(occurrence({ key: "second", object_id: "work", waits: true, content: { text: "Second question" } }));
+  assert.deepEqual([texts().sort(), all.putOffs()], [["A part is done", "Elsewhere", "First question", "Second question"], []]);
+});
+
 test("a banner goes to the first window that asks, within a minute, and never twice", t => {
   const { all, clock } = setup(t), strong = (key: string, text = key) => occurrence({ key, recommended: "strong", content: { text } });
   const due = () => all.current().filter(row => row.banner_due).map(row => row.key);

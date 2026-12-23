@@ -221,6 +221,8 @@ test("a plugin handing a result back links it to the work as a result; a reply w
       f.service.notices.notice(now, "running");
       assert.equal(asks(), 1);
     }
+    for (const state of ["waiting-input", "waiting-review", "waiting-input"] as const) { f.service.notices.notice(now, state); await new Promise(resolve => setTimeout(resolve, 2)); }
+    assert.equal(asks(), 2, "one question is one notice, whatever was asked in between");
   } finally { await f.close(); }
 });
 

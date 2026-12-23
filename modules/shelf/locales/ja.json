@@ -34,6 +34,7 @@
     "shelf.bar.actions-need-model": "要約や翻訳などにはモデルが必要ですが、使えるものがありません。",
     "shelf.bar.choose-model": "モデルを選ぶ",
     "shelf.bar.cannot-use": "「{name}」は使えません：{reason}",
+    "shelf.bar.device-only": "「{name}」は文字の抽出だけできます：モデルはこの形式を読めません",
     "shelf.bar.format-unread": "「{name}」は使えません：この形式には対応していません",
     "shelf.bar.is-sensitive": "機密扱いのため処理しません",
     "shelf.bar.is-reference": "元の場所だけが保存され、Shelf にコピーがありません",

@@ -449,6 +449,14 @@ test("every format the Host's own readers take can be turned into text here and 
   assert.equal(f.requests.length, asked);
   await assert.rejects(f.actions.invoke(a.extract, { recipe: "extract_text", item_id: table.item_id }), { text_key: "shelf.recipe.unsupported-kind" }, "it is text already");
   await f.actions.invoke(a.generate, { recipe: "summarize", item_id: table.item_id });
+
+  // A name that tells no format goes by what the file holds, alone and in a folder alike.
+  const license = await admit("LICENSE", Buffer.from("Permission is hereby granted"), "application/octet-stream"), opaque = await admit("core.dump1", Buffer.from([0, 1, 2, 3]));
+  assert.deepEqual([license.kind, opaque.kind], ["text", "file"]);
+  await f.actions.invoke(a.generate, { recipe: "combine", item_ids: [license.item_id, table.item_id] });
+  assert.match(JSON.stringify(f.requests.at(-1)!.messages), /Permission is hereby granted/u);
+  const { item: folder } = await f.actions.invoke(a.admitFolder, { name: "repo", entries: [["Dockerfile", "FROM node"], ["core.dump1", "\u0000\u0001"]].map(([relative, text]) => ({ relative: relative!, bytes_base64: Buffer.from(text!).toString("base64") })) });
+  assert.deepEqual(folder.children.map(child => [child.name, child.kind]), [["Dockerfile", "text"], ["core.dump1", "file"]]);
 }));
 
 // The content is checked once when the run starts; before each file only the cheap withdrawal checks run. Reads grow with the number of

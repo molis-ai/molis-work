@@ -102,6 +102,10 @@ export interface ShelfPage {
   editDraft: string;
   editBase?: { id: string; hash: string; text: string };
   textCache: Map<string, string>;
+  /** The documents shown on this page, drawn: a document's copy never changes, so a refresh does not read it again. */
+  readonly documents: Map<string, string>;
+  /** Ends the document reads of the preview that is going away. */
+  documentReads: AbortController;
   textVersion: number;
   editTimer: number;
   arranging: boolean;
@@ -231,7 +235,7 @@ function moreButton(page: ShelfPage): string {
 }
 
 /** What stands in the way of reading an item (`ShelfReadable`), in words. */
-const UNREAD = {
+export const UNREAD = {
   sensitive: "shelf.bar.is-sensitive",
   reference_only: "shelf.bar.is-reference",
   no_ocr: "shelf.bar.this-mac-has-no-on",
@@ -239,8 +243,10 @@ const UNREAD = {
 } as const;
 type Unread = keyof typeof UNREAD;
 
-function chipTitle(page: ShelfPage, action: Shortcut | null, recipe: Recipe | null, enough: boolean, unread: Unread | undefined): string {
-  if (unread) return uiText.text(UNREAD[unread]);
+const cannotUse = (item: Item, reason: Unread): string => uiText.text("shelf.bar.cannot-use", { name: item.name, reason: uiText.text(UNREAD[reason]) });
+
+function chipTitle(page: ShelfPage, action: Shortcut | null, recipe: Recipe | null, enough: boolean, unread: string): string {
+  if (unread) return unread;
   if (!enough && recipe?.recipe === "combine") return uiText.text("shelf.bar.combine-needs-at-least-two");
   if (action) return ai(page).available === true ? uiText.text("shelf.bar.run-on-a-copy-and") : ai(page).reason || uiText.text("shelf.bar.configure-an-ai-model-first");
   return recipe?.available === false ? recipe.reason ?? "" : recipe?.blurb ?? "";
@@ -257,7 +263,8 @@ function actionChip(page: ShelfPage, slot: string, picked: ShelfSnapshotItem[], 
   if (!spec || !picked.length) return "";
   const against = picked.map((item) => unfit({ accepts: spec.accepts, requires_agent: !recipe || recipe.requires_agent }, item, item.readable));
   if (against.includes("kind")) return "";
-  const unread = against.find((reason): reason is Unread => reason !== null);
+  const at = against.findIndex(reason => reason !== null), reason = against[at] as Unread | undefined;
+  const unread = !reason ? "" : picked.length > 1 ? cannotUse(picked[at]!, reason) : uiText.text(UNREAD[reason]);
   const enough = picked.length >= spec.minimum;
   if (hidden.has(slot)) {
     return page.arranging ? '<button type="button" class="shelf-act" data-shelf-restore-act="' + escapeAttr(slot) + '">' + recipeSvg(spec.id, spec.tone) + escText(uiText.text("shelf.bar.add-back-to-bar")) + "</button>" : "";
@@ -276,11 +283,11 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
     return;
   }
   const material = !["empty", "none", "result", "clipboard"].includes(kind);
-  // One that nothing here can read is named: the actions stay off until it is let go.
-  const stuck = material ? batch(page).find(({ readable }) => readable.device !== "yes" && readable.model !== "yes") : undefined;
-  if (stuck) {
+  // The one that turns the actions off is named: nothing here can read it, or no model can and only its text can be taken out.
+  const unread = material ? batch(page).filter(({ readable }) => readable.model !== "yes") : [], stuck = unread.find(({ readable }) => readable.device !== "yes");
+  if (stuck || (unread[0] && !agentMissing(page))) {
     hint.hidden = false;
-    hint.textContent = uiText.text("shelf.bar.cannot-use", { name: stuck.name, reason: uiText.text(UNREAD[stuck.readable.device as Unread]) });
+    hint.textContent = stuck ? cannotUse(stuck, stuck.readable.model as Unread) : uiText.text("shelf.bar.device-only", { name: unread[0]!.name });
     return;
   }
   const reason = ai(page).reason;

@@ -34,6 +34,7 @@
     "shelf.bar.actions-need-model": "Summaries, translations and the like need a model, and none is available.",
     "shelf.bar.choose-model": "Choose one",
     "shelf.bar.cannot-use": "“{name}” can’t be used: {reason}",
+    "shelf.bar.device-only": "“{name}” can only have its text extracted: models can’t read this format",
     "shelf.bar.format-unread": "“{name}” can’t be used: this format isn’t supported",
     "shelf.bar.is-sensitive": "It is marked sensitive, so it is never processed",
     "shelf.bar.is-reference": "Only the location of the original was saved, with no copy in Shelf",

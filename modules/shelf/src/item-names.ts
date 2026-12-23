@@ -60,6 +60,17 @@ export function classify(filename: string, mime: string): ShelfItemKind {
   return "file";
 }
 
+/**
+ * The kind of a copy whose bytes are here. A name no format claims (`LICENSE`, `Dockerfile`, `movie.srt`) goes by what the file holds: the
+ * platform's text reader takes UTF-8 without control characters, and so does this.
+ */
+export function copyKind(filename: string, mime: string, bytes: Uint8Array): ShelfItemKind {
+  const kind = classify(filename, mime);
+  if (kind !== "file" || materialFormatOf(filename)) return kind;
+  try { return /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) ? kind : "text"; }
+  catch { return kind; }
+}
+
 export function mimeFor(kind: ShelfItemKind, filename: string): string {
   if (kind === "pdf") return "application/pdf";
   if (kind === "markdown") return "text/markdown";

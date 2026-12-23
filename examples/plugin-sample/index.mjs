@@ -179,10 +179,11 @@ function sampleNotes(storage, projectDatabase, pluginId, materials) {
     },
     "notes.create": context => add(context, state => t.text("notes.note.title", { number: state.notes.length + 1 })),
     // The platform picks the reader by the file name's suffix, on this machine. `reads` says beforehand whether there is one: the platform's
-    // own readers have no `plugin_uuid`, and `documents` is what `readDocuments` takes. The bytes are in memory here, so the SDK makes the
+    // own readers have no `plugin_uuid`, and `documents` is what `readDocuments` takes. A picture also needs a machine that recognizes text. The bytes are in memory here, so the SDK makes the
     // handle; a fixed version or an own file has one already (`fixedVersions.open`, `ownerFiles.open`), passed on without reading it.
     "notes.from-file": async (context, { file_name, data_base64 }) => {
-      const reads = materials.extractors({ path: file_name }).some(reader => reader.plugin_uuid === null && reader.extractor !== "documents");
+      const reads = materials.extractors({ path: file_name }).some(reader => reader.plugin_uuid === null && reader.extractor !== "documents"
+        && (reader.extractor !== "image" || materials.imageTextAvailable?.()));
       if (!reads) throw noteErrors.file_unsupported("No platform reader takes this file format", { key: "notes.error.file-unsupported", args: { name: file_name } });
       const { text, coverage } = await materials.extract({ file_name, blob: blobFromBytes(Buffer.from(data_base64, "base64")) }, { signal: context.signal, textFormat: "markdown" });
       if (!text.trim()) throw noteErrors.file_empty("The file has no text to read", { key: "notes.error.file-empty", args: { name: file_name } });

@@ -9,6 +9,7 @@ import test from "node:test";
 import type { ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
 import { createExtractablePdf, openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { createShelfRouteHandlers, ShelfRouteJobRegistry, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
+import { wordDocument } from "./fixtures/office-files.js";
 import { directShelfActions, openTestShelfFiles, platformReads } from "./shelf-direct-actions.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -82,6 +83,23 @@ test("PG-026-S1-S3-4 missing original header keeps the copy and returns partial 
   const admissions = env.host.callLog.list(null).filter(row => row.capability_id === "shelf.items.admit");
   assert.equal(admissions.length, 1);
   assert.equal(admissions[0]!.ok, true, "saved bytes remain a successful action");
+});
+
+test("the page reads what a document says through the document reader, from its start, and says whether there is more", async t => {
+  const env = await serveHomeRuntime(t);
+  const add = async (filename: string, bytes: Uint8Array) => {
+    const response = await env.request(API + "/items", { method: "POST", body: { filename, bytes_base64: Buffer.from(bytes).toString("base64") } });
+    return (await response.json() as Receipt).item!.item_id;
+  };
+  const text = async (id: string) => await (await env.request(API + `/items/${encodeURIComponent(id)}/text`)).json() as { text: string; truncated: boolean };
+  assert.deepEqual(await text(await add("short.docx", wordDocument("Doors open at 18:30"))), { text: "Doors open at 18:30", truncated: false });
+  const long = await text(await add("long.docx", wordDocument("word ".repeat(6_000))));
+  assert.deepEqual([[...long.text].length, long.truncated], [20_000, true]);
+  // A web page file whose type nobody told reads whole: its markup is not a part left out.
+  assert.deepEqual(await text(await add("page.html", Buffer.from("<h1>Rules</h1><p>No open fire</p>"))), { text: "Rules\nNo open fire", truncated: false });
+  assert.match((await text(await add("film.mp4", Buffer.from("film")))).text, /不支持这种文件格式/u);
+  const { materials } = (await (await env.request(API + "/")).json()) as ShelfSnapshot;
+  assert.equal(materials.find(item => item.name === "short.docx")!.preview_text, null, "an item is read with shelf:read alone, so a document's text is never on it");
 });
 
 test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, cancels strictly that job while sibling keeps running, and notifies SSE invalidation", async t => {

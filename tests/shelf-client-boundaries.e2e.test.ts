@@ -24,7 +24,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { bindShelfPreferences } from "../modules/shelf/dist/surface/device-preferences.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
-import { wordDocument } from "./fixtures/office-files.js";
+import { wordDocument, xlsx } from "./fixtures/office-files.js";
 import { shelfTestAi } from "./shelf-test-ai.js";
 import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles, saveShelfSettings, platformReads } from "./shelf-direct-actions.js";
 
@@ -497,6 +497,9 @@ test("an action takes what the platform can read: Word shows its text and runs h
   const { shelf, evaluate, waitFor } = page;
   await shelf.admitFile({ filename: "报价.docx", bytes: wordDocument("椅子 120 把，周五前送到") });
   await shelf.admitFile({ filename: "彩排.mp4", bytes: Buffer.from("not a film") });
+  await shelf.admitFile({ filename: "报价.xlsx", bytes: Buffer.from(xlsx([["价格|元", "A&amp;B"], ["8", "2 * 3 * 4"]])) });
+  await shelf.admitFile({ filename: "长文.docx", bytes: Buffer.from(wordDocument("长".repeat(21_000))) });
+  await shelf.admitFile({ filename: "录屏.mov", reference_only: true, size_bytes: 900_000_000 });
   await shelf.admitFile({ filename: "IMG_0042.HEIC", bytes: Buffer.from("not a photo") });
   await shelf.admitFolder({ name: "资料", entries: [{ relative: "录音.m4a", bytes: Buffer.from([0, 1, 2]) }] });
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
@@ -520,13 +523,34 @@ test("an action takes what the platform can read: Word shows its text and runs h
   // The photo's format is this Mac's to read and not a model's: one action stays, the others say why they do not.
   await evaluate(`${row("IMG_0042.HEIC")}.click()`);
   await waitFor(`${act("extract")} && !${act("extract")}.disabled`);
-  assert.deepEqual(await evaluate(`[${act("summarize")}.disabled, ${act("summarize")}.title, ${hint}.hidden]`), [true, "不支持这种格式", true]);
+  assert.deepEqual(await evaluate(`[${act("summarize")}.disabled, ${act("summarize")}.title, ${hint}.textContent]`), [true, "不支持这种格式", "「IMG_0042.HEIC」只能提取文字：模型看不了这种格式"]);
+  await back();
+
+  // A table's cells keep what was typed in them: the escapes the reader writes are never shown, and none of them opens a column.
+  await evaluate(`${row("报价.xlsx")}.click()`);
+  await waitFor("document.querySelector('[data-shelf-preview] table')");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-shelf-preview] tr')].map(line => [...line.children].map(cell => cell.textContent))"), [["价格|元", "A&B"], ["8", "2 * 3 * 4"]]);
+  await back();
+  await evaluate(`${row("长文.docx")}.click()`);
+  await waitFor(`${shown}.includes('这里只显示开头一部分')`);
+  // A refresh of the shelf draws it again from what was read: no second read, and nothing blinks.
+  const reads = () => page.requests.filter(request => request.endsWith("/text")).length, before = reads();
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  await waitFor(`${shown}.includes('这里只显示开头一部分')`);
+  assert.equal(reads(), before);
+  await back();
+
+  // Kept by its place only: the pane must not say that a copy is here.
+  await evaluate(`${row("录屏.mov")}.click()`);
+  await waitFor(`${shown}.includes('置物架里没有副本')`);
+  assert.doesNotMatch(await evaluate<string>(shown), /副本已经存好/u);
+  assert.equal(reads(), before);
   await back();
 
   for (const name of ["报价.docx", "彩排.mp4"]) await evaluate(`${row(name)}.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,metaKey:true}))`);
   await evaluate(`${row("报价.docx")}.click()`);
   await waitFor(`${hint}.textContent.includes('彩排.mp4')`);
-  assert.equal(await evaluate(`${act("combine")}.disabled`), true);
+  assert.deepEqual(await evaluate(`[${act("combine")}.disabled, ${act("combine")}.title]`), [true, "「彩排.mp4」用不了：不支持这种格式"]);
   await back();
 
   // Inside a folder a file is shown by the same rule.
@@ -666,7 +690,7 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   await waitFor("document.querySelector('[data-shelf-recipe-said]').textContent === '给这个做法起个名字。'");
   assert.deepEqual(shelf.settings().shortcuts, []);
   await type("recipe-name", "要准备的东西");
-  for (const kind of ["pdf", "text", "website"]) await press(`[data-shelf-recipe-kind="${kind}"]`);
+  for (const kind of ["pdf", "text", "website", "file"]) await press(`[data-shelf-recipe-kind="${kind}"]`);
   await evaluate("document.body.innerHTML = window.drawnPage; mountShelf = remountShelf(); bootShelf()");
   await waitFor("document.querySelector('[data-shelf-recipe-name]')?.value === '要准备的东西' && document.querySelectorAll('[data-shelf-recipe-kind]:checked').length === 1");
   // Saved, though the list cannot be read again right after: the editor is not left locked.

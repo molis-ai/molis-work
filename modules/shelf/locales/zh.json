@@ -34,6 +34,7 @@
     "shelf.bar.actions-need-model": "总结、翻译这些做法要用模型，现在没有能用的。",
     "shelf.bar.choose-model": "去选一个",
     "shelf.bar.cannot-use": "「{name}」用不了：{reason}",
+    "shelf.bar.device-only": "「{name}」只能提取文字：模型看不了这种格式",
     "shelf.bar.format-unread": "「{name}」用不了：不支持这种格式",
     "shelf.bar.is-sensitive": "标为敏感，不会拿去处理",
     "shelf.bar.is-reference": "只记了原件的位置，置物架里没有副本",

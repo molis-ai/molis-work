@@ -70,9 +70,9 @@ test("words dragged out of a page in the side panel go where they are let go, an
   const words = `[...document.querySelectorAll('[data-shelf-preview] p')].find(line => line.textContent.includes('${said}'))`;
   await side.waitFor(`${words}?.getClientRects().length`);
   /** Selects them, waits until the side tool shows its bar beside them, and presses on them. */
-  const take = async () => {
+  const take = async (part: string) => {
     const at = await side.evaluate<{ x: number; y: number }>(`(() => {
-      const text = ${words}.firstChild; getSelection().removeAllRanges(); getSelection().setBaseAndExtent(text, 0, text, ${said.length});
+      const text = ${words}.firstChild; getSelection().removeAllRanges(); getSelection().setBaseAndExtent(text, 0, text, ${part.length});
       const r = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 };
     })()`);
     await waitFor(`document.querySelector('${owner}').contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]')`);
@@ -81,7 +81,7 @@ test("words dragged out of a page in the side panel go where they are let go, an
     await mouse("mousePressed", from.x, from.y);
     return from;
   };
-  const from = await take(), near = { x: from.x + 40, y: from.y + 160 };
+  const from = await take(said), near = { x: from.x + 40, y: from.y + 160 };
   await carry(from, near);
   await waitFor("document.querySelector('.mw-carry')");
   assert.equal(await evaluate("document.querySelectorAll('[data-dropping]').length"), 0);
@@ -89,8 +89,9 @@ test("words dragged out of a page in the side panel go where they are let go, an
   await waitFor(clean);
   assert.deepEqual([await shelf(), await evaluate("document.querySelectorAll('.placement-toast').length")], [kept, 0]);
 
-  await carry(await take(), box);
-  await chip(said);
+  const part = said.slice(0, -1);
+  await carry(await take(part), box);
+  await chip(part);
   await waitFor("document.querySelector('[data-carry-place=\"assistant\"]')?.hasAttribute('data-dropping')");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);

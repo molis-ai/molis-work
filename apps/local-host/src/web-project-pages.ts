@@ -17,8 +17,9 @@ import { sessionReviewModel } from "./configured-text-port.js";
 import { connectorLoginReady, listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
 import { draftPartition, verifySessionReview } from "./context-onboarding-adopt.js";
 import { contextOnboardingActions, contextOnboardingDoor, contextReferenceText, readContextJourney, sameSessionReview, type ContextOnboardingEntry, type ContextOnboardingPorts } from "./context-onboarding-service.js";
-import { codeRoot, sessionReadRefusal } from "./context-onboarding-sources.js";
+import { sessionReadRefusal } from "./context-onboarding-sources.js";
 import { contextFailure, presentContextJourney, withContextJourneys, type ContextJourney } from "./context-onboarding-store.js";
+import { pickedDirectory, pickLocalDirectory } from "./directory-picker.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { sameInstalledRelease } from "./installed-stage-identity.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
@@ -257,7 +258,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
           // The plugins that draft and that keep documents, by name, only when there are several to choose from (contract-design §2.5).
           draft_takers: choiceTakers(ports, "drafts"),
           document_takers: choiceTakers(ports, "documents"),
-          // Those that work in a code folder: a ready-made scene that opens one is asked for the folder before its plan.
+          // Those that work in a code folder: a plan that opens one says where the code goes, and the person can choose a folder there.
           folder_takers: namedTakers(ports, "code_root"),
         });
         return true;
@@ -267,7 +268,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
         sendJson(res, 201, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.create.definition, { id: String(input.id ?? ""), ...(typeof input.project_id === "string" ? { project_id: input.project_id } : {}) })));
         return true;
       }
-      const match = url.pathname.match(/^\/api\/onboarding\/context\/([a-z0-9-]+)(?:\/(selection|start|say|adopt|draft|reopen|files|secret|words|space)|\/text\/([0-9a-f]{64}))?$/u);
+      const match = url.pathname.match(/^\/api\/onboarding\/context\/([a-z0-9-]+)(?:\/(selection|start|say|adopt|draft|reopen|files|folder|secret|words|space)|\/text\/([0-9a-f]{64}))?$/u);
       if (!match) { sendLocalWebRefusal(res, new ActionError("actions.missing", "Unknown onboarding endpoint", { text_key: "common.error.endpoint-not-found" })); return true; }
       const id = match[1]!;
       // One chosen file per request, as the raw body (no size limit, user 2026-10-22); the selection names it by the digest returned.
@@ -281,11 +282,10 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
         sendJson(res, 200, { text: text.slice(0, end), chars, shown });
       }
       else if (req.method === "GET" && !match[2]) {
-        // The plugins that declare they take a code folder, by name, only while this round has one to hand over (batch12-design §7.3).
         const journey = readScopedJourney(home, id, url.searchParams.get("project"));
         // A round for an existing project shows that project's name; the page cannot read the catalog itself.
         const project = journey.existing ? await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(journey.project_id).display_name).catch(() => null) : null;
-        sendJson(res, 200, { ...await publish(journey), ...(journey.existing ? { project_title: project } : {}), takers: codeRoot(journey) ? namedTakers(ports, "code_root") : [] });
+        sendJson(res, 200, { ...await publish(journey), ...(journey.existing ? { project_title: project } : {}) });
       }
       // The drafting plugin's words for the drafts this round shows (surface-composition §14.6): asked once the drafts are there, not on each poll.
       else if (req.method === "GET" && match[2] === "words") sendJson(res, 200, { surface_text: draftWords(home, readScopedJourney(home, id, url.searchParams.get("project")), host) });
@@ -295,6 +295,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
         if (!journey.existing || !ports.space) throw new ActionError("actions.missing", "The round arranges no existing project", { text_key: "common.error.not-found" });
         sendJson(res, 200, await ports.space(home, journey.project_id));
       }
+      else if (req.method === "POST" && match[2] === "folder") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.codeFolder.definition, { journey: id }));
       else if (req.method === "POST" && match[2] === "reopen") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.reopen.definition, { journey: id }));
       else if (req.method === "POST" && match[2] === "selection") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.select.definition, { journey: id, body: await readNativePluginJsonBody(req, 72_000_000) }));
       else if (req.method === "POST" && match[2] === "start") sendJson(res, 202, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.start.definition, { journey: id })));
@@ -388,11 +389,12 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
     folders: async (home, project_id) => {
       return bindLocalWebActions(localHost, await reference(home, project_id), projectDirectoryActions.add.action.permissions, entry);
     },
+    pickFolder: async signal => pickedDirectory(await pickLocalDirectory(undefined, signal)),
     space: async (home, project_id) => {
       const at = await reference(home, project_id), { display_name } = await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(project_id));
       return arrangedSpace(home, project_id, display_name, bindLocalWebAction(localHost, at, characterRoleActions.list, entry).invoke(characterRoleActions.list, {}), projectGuidanceEntries(localHost, at));
     },
-  } satisfies Pick<ContextOnboardingPorts, "converse" | "adopted" | "folders" | "space">;
+  } satisfies Pick<ContextOnboardingPorts, "converse" | "adopted" | "folders" | "space" | "pickFolder">;
 }
 
 /** Who takes a code folder is what Manifests declare; each is called with its own declared action's permissions only (batch12-design §7.7 C1). */

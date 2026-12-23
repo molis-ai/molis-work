@@ -6891,6 +6891,7 @@
     "workbench.arrange.plan.folder": "Folder {folder}: {plugin}.",
     "workbench.arrange.plan.folder-to": "goes to {name}",
     "workbench.arrange.plan.folder-none": "stays with no plugin",
+    "workbench.arrange.plan.folder-personal": "It also becomes your personal space's default folder.",
     "workbench.arrange.plan.unread": "I couldn't read {count}.",
     "workbench.arrange.plan.unread-n": {
       "plural_arg": "n",
@@ -13282,6 +13283,7 @@
     "workbench.capability-library.system-onboarding--onboarding-context-adopt.title": "Use the organized material",
     "workbench.capability-library.system-onboarding--onboarding-context-create.title": "Set up a new collection of materials",
     "workbench.capability-library.system-onboarding--onboarding-context-draft.title": "Save the draft summary",
+    "workbench.capability-library.system-onboarding--onboarding-context-code-folder.title": "Choose the folder for code",
     "workbench.capability-library.system-onboarding--onboarding-context-reopen.title": "Choose material sources again",
     "workbench.capability-library.system-onboarding--onboarding-context-say.title": "Tell the Assistant how to set it up",
     "workbench.capability-library.system-onboarding--onboarding-context-secret.title": "Choose how to send material that may contain secrets",

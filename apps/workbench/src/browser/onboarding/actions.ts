@@ -2,7 +2,7 @@ import type { AskHost } from "./ask.js";
 import type { Flow } from "./flow.js";
 import { setPaths, toggleGroup } from "./materials.js";
 import type { Render } from "./parts.js";
-import { keptDrafts, type PlanHost } from "./plan.js";
+import { folderTaker, keptDrafts, opening as opened, type PlanHost } from "./plan.js";
 import { directory, invalidateSource, invalidateSourceForEdit, type Sessions } from "./selection.js";
 import { keepFailure, native, pickedFile, type Saves, type SourceKind, type UploadFile } from "./state.js";
 import type { TalkHost } from "./talk.js";
@@ -156,7 +156,13 @@ export function bindActions(host: ActionHost) {
     else if (data.draft) { const kept = new Set(keptDrafts(host)); if (!kept.delete(data.draft)) kept.add(data.draft); choices.drafts = kept; render(button.id); }
     else if ("where" in data) void run(() => flow.where());
     else if ("documentsNext" in data) { const all = selection.config.document_takers!; choices.documents = all[(Math.max(0, all.findIndex(one => one.plugin_id === choices.documents)) + 1) % all.length]!.plugin_id; render(); }
-    else if ("takeNext" in data) { const all = ["", ...selection.journey!.takers!.map(one => one.plugin_id)], now = choices.take ?? ""; choices.take = all[(all.indexOf(now) + 1) % all.length]!; render(); }
+    else if ("codeFolder" in data) void run(() => flow.chooseFolder());
+    else if ("takeNext" in data) {
+      const all = ["", ...selection.config.folder_takers!.map(one => one.plugin_id)], next = all[(all.indexOf(folderTaker(host)) + 1) % all.length]!, part = opened(host, next);
+      // Handing the folder to a plugin takes it back into the plan.
+      if (part) choices.left.delete(part.part_id);
+      choices.take = next; render();
+    }
     else return false;
     return true;
   }

@@ -28,7 +28,7 @@ import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { presentContextJourney, withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { prepareContextDocument } from "../apps/local-host/dist/context-onboarding-documents.js";
 import { readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
-import { contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
+import { chooseCodeFolder, contextReferenceText, selectContextSources, stageContextFile, startContextJourney, waitContextJourney, adoptContextJourney, readContextJourney, removeIdleJourneyStaging, reopenContextJourney } from "../apps/local-host/dist/context-onboarding-service.js";
 import { codeRoot, contextSources, readContextSource, readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
 import { contextOnboardingActions, contextOnboardingDoor, contextOnboardingProvider, type ContextOnboardingEntry } from "../apps/local-host/dist/context-onboarding-service.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -854,6 +854,40 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   selectContextSources(dir, plain, { sources: [{ kind: 'directory', selected: true, files: [await staged(dir, plain, 'brief.md', '# Brief\nLaunch')] }] });
   startContextJourney(dir, plain, ports); await waitContextJourney(dir, plain);
   await assert.rejects(adoptContextJourney(dir, plain, { adoption_id: await ports.land('x'), take: taker.plugin_id }, ports), { code: "onboarding.context.invalid", text_key: "common.error.invalid" });
+});
+
+test("118-3 the folder the person chose for the code, in the system's own window, becomes the new space's default one and is handed over, whatever is in it", async t => {
+  const dir = await home(t), folder = join(dir, 'site'), base = pagesPorts(dir), [taker] = onboardingTakers('code_root'), handed: string[] = [];
+  await mkdir(folder); await writeFile(join(folder, 'index.html'), '<h1>Cinema</h1>');
+  await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
+  const ports = { ...base, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id !== taker!.take.capability_id ? base.take(home, project, definition)
+    : fakeBoundActionClient({ discover: async () => [], invoke: async (_definition, input) => { handed.push((input as { code_root: { workspace_id: string } }).code_root.workspace_id); return { open: null } as never; } }) };
+  const guard = { beforeEffect: async () => {}, assertCurrent: () => {} }, id = randomUUID();
+  withContextJourneys(dir, store => store.create(id));
+  assert.equal((await chooseCodeFolder(dir, id, { pickFolder: async () => null }, guard)).code_folder, undefined, 'a closed window changes nothing');
+  await assert.rejects(chooseCodeFolder(dir, id, { pickFolder: async () => folder }, { ...guard, assertCurrent: () => { throw new ActionError('actions.cancelled', 'left', { text_key: 'common.error.cancelled' }); } }), { code: 'actions.cancelled' });
+  assert.equal(readContextJourney(dir, id).code_folder, undefined, 'a page that is gone chooses nothing');
+  await chooseCodeFolder(dir, id, { pickFolder: async () => folder }, guard);
+  // The round is still being chosen: what the page saves of it leaves the folder alone, and names none itself.
+  assert.equal(selectContextSources(dir, id, { sources: [], code_folder: '/tmp/not-the-folder' }).code_folder, folder);
+  const done = await adoptContextJourney(dir, id, { adoption_id: await ports.land('Site'), take: taker!.plugin_id }, ports);
+  assert.equal(done.phase, 'complete', done.error ?? '');
+  const output = await base.withCatalog({ homeDirectory: dir }, catalog => catalog.projectDirectories(done.project_id).directories.find(one => one.default)!);
+  assert.deepEqual([output.canonical_path, handed], [await realpath(folder), [output.workspace_id]]);
+  await assert.rejects(chooseCodeFolder(dir, id, { pickFolder: async () => dir }, guard), { code: 'onboarding.context.invalid' });
+});
+
+test("118-3 a ready-made scene picked after a talk with the Assistant does not take over what was said there: the project's introduction, and what is left to go on with", async t => {
+  const dir = await home(t), ports = pagesPorts(dir), proposal = { source: { kind: 'draft' as const, draft_id: 'd', revision: 1 }, understanding: '像是一次线下放映的筹备', title: '河岸放映会', first_task: 'x', plugins: [], put_away: [], unknown_plugins: [], gaps: [] };
+  await new MolisWorkLocalHost({ homeDirectory: dir, completeText: null }).close();
+  for (const pick of [undefined, { plugin_id: 'scene' }]) {
+    const id = randomUUID();
+    withContextJourneys(dir, store => { const journey = store.create(id); Object.assign(journey, { phase: 'arranging', arrangement: { target: 'new_project', proposal }, wish: '办放映会', ...(pick && { pick }) }); store.save(journey); });
+    assert.equal(withContextJourneys(dir, store => store.latestIncomplete())?.title, pick ? '办放映会' : '河岸放映会');
+    const done = await adoptContextJourney(dir, id, { adoption_id: await ports.land(pick ? '写代码' : '河岸放映会') }, ports);
+    assert.equal(done.phase, 'complete', done.error ?? '');
+    assert.equal(readProjectArrival(dir).projects[done.project_id]?.description ?? null, pick ? null : '像是一次线下放映的筹备');
+  }
 });
 
 

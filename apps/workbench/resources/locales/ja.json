@@ -6442,6 +6442,7 @@
     "workbench.arrange.plan.folder": "フォルダー「{folder}」は{plugin}。",
     "workbench.arrange.plan.folder-to": "{name} に渡します",
     "workbench.arrange.plan.folder-none": "どのプラグインにも渡しません",
+    "workbench.arrange.plan.folder-personal": "個人スペースの既定のフォルダーにもなります。",
     "workbench.arrange.plan.unread": "{count}は読めませんでした。",
     "workbench.arrange.plan.unread-n": {
       "plural_arg": "n",
@@ -12643,6 +12644,7 @@
     "workbench.capability-library.system-onboarding--onboarding-context-adopt.title": "整理した内容を採用",
     "workbench.capability-library.system-onboarding--onboarding-context-create.title": "資料の整理を新しく始める",
     "workbench.capability-library.system-onboarding--onboarding-context-draft.title": "要約の下書きを保存",
+    "workbench.capability-library.system-onboarding--onboarding-context-code-folder.title": "コードを置くフォルダーを選ぶ",
     "workbench.capability-library.system-onboarding--onboarding-context-reopen.title": "資料の取得元を選び直す",
     "workbench.capability-library.system-onboarding--onboarding-context-say.title": "どう整えるかをアシスタントに伝える",
     "workbench.capability-library.system-onboarding--onboarding-context-secret.title": "秘密情報を含む可能性がある資料の送信方法を選択",

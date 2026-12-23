@@ -5,15 +5,14 @@ import { failureText, native, type Page, type Progress, type Selection, type Sou
 
 export type Pack = BlueprintLibraryResult["packs"][number];
 export interface AskHost { selection: Selection; page: Page; progress: Progress; sources: Sources; packs(): readonly Pack[]; space(): Space | null; words(ref: Pack["title"]): string;
-  /** A folder chosen now is for a scene that goes on with it. */
+  /** What is brought now is for a scene the person picked, which goes on with it. */
   planAhead(): boolean }
 
 /** A row that only chooses files opens the system chooser itself: the inputs stay in the page, out of sight. */
 export const picker = (kind: "directory" | "files" | "chat") =>
   `<input id="ob-pick-${kind}" class="mw-sr-only" type="file" multiple tabindex="-1" aria-hidden="true" data-upload="${kind}"${kind === "directory" ? " webkitdirectory directory" : ""}>`;
 
-/** A press that opens a folder and goes on with it, from any step. In a web page it needs the chooser beside it. */
-export const folderPick = { "data-open-folder": true, ...(native ? { "data-bring": "custom" } : { "data-choose": "directory" }) };
+/** Where another folder is chosen past the first step, a web page needs its chooser there. */
 export const folderInput = () => native ? "" : picker("directory");
 
 export function folderName(selection: Selection, source: Source): string {

@@ -1,9 +1,9 @@
 import type { BlueprintAdoptionPreviewResult, BlueprintApplyStep, BlueprintPreviewPart, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { chip, editable, errorLine, esc, layer, layerHead, layerRow, miniWorkbench, opens, primary, say, secondary, sideCard, spoken, ticks, token, type Attributes, type Step, type Tick } from "./parts.js";
-import { folderInput, folderName, folderPick, type AskHost } from "./ask.js";
+import { folderName, type AskHost } from "./ask.js";
 import { historyOf } from "./talk.js";
-import { directory } from "./selection.js";
+import { codeRootFile } from "@molis-ai/molis-work-contracts/services/materials";
 import { failureText, type Choices } from "./state.js";
 
 /** How far the person's yes has come: the scene part by part, then what they brought, then ready to go in. */
@@ -21,8 +21,8 @@ export interface PlanHost extends AskHost {
   preview(): BlueprintAdoptionPreviewResult | null;
   adopting(): Adopting;
   firstTask(): string;
-  /** The plan works in a code folder and the person chose none: it goes into the default one. */
-  noFolder(): boolean;
+  /** The plan opens a plugin that works in a code folder. */
+  usesFolder(): boolean;
   /** A new space goes into the person's own one. */
   personal(): boolean;
   title(): string;
@@ -40,12 +40,32 @@ const named = (host: AskHost, part: BlueprintPreviewPart, own: TextRef | OwnedTe
 export const draftsOf = ({ selection }: AskHost) => (selection.journey!.drafts?.batches ?? []).flatMap(batch => batch.snapshot?.candidates ?? []).filter(one => !one.decision);
 export const keptDrafts = (host: PlanHost) => draftsOf(host).filter(one => host.choices.drafts ? host.choices.drafts.has(one.candidate_id) : one.selected).map(one => one.candidate_id);
 
-/** The person's own code folder, when a plugin on this computer works in one. */
+/** The person's own code folder, when a plugin on this computer works in one: the one they chose for the code, or one they brought that is plainly code. */
 const codeFolder = ({ selection }: AskHost) => {
-  const takers = selection.journey!.takers ?? [], source = selection.picked().find(one => directory(one) || one.kind === "directory");
-  return takers.length && source ? { takers, name: folderName(selection, source) } : null;
+  const { code_folder } = selection.journey!, takers = selection.config.folder_takers ?? [], source = selection.source("custom");
+  if (selection.existing() || !takers.length) return null;
+  if (code_folder) return { takers, name: code_folder.split(/[\\/]/u).filter(Boolean).pop() ?? code_folder };
+  return source?.selected && source.path && source.metadata?.files.some(file => codeRootFile(file.path)) ? { takers, name: folderName(selection, source) } : null;
 };
-export const folderTaker = (host: PlanHost) => host.selection.existing() || !codeFolder(host) ? "" : host.choices.take ?? codeFolder(host)!.takers.find(taker => partsOf(host.preview()!, "plugin").some(part => part.proposal.plugin_uuid === taker.plugin_id))?.plugin_id ?? "";
+/** The part of the plan that opens this plugin. */
+export const opening = (host: PlanHost, plugin: string) => partsOf(host.preview()!, "plugin").find(part => part.proposal.plugin_uuid === plugin && possible(part));
+/** Who takes the folder: whom the person said, or else a plugin the plan opens. One they took out of the plan takes nothing. */
+export function folderTaker(host: PlanHost): string {
+  const folder = codeFolder(host), stays = (plugin: string) => { const part = opening(host, plugin); return part && !host.choices.left.has(part.part_id); };
+  if (!folder || !host.preview()) return "";
+  const said = host.choices.take;
+  if (said !== null) return !opening(host, said) || stays(said) ? said : "";
+  return folder.takers.find(taker => stays(taker.plugin_id))?.plugin_id ?? "";
+}
+/** Where the code goes: the folder that is handed over and to whom, or the default one, with a press to choose another. */
+function codeLine(host: PlanHost): string {
+  const { code_folder } = host.selection.journey!, to = folderTaker(host), folder = code_folder && !to && !host.usesFolder() ? null : codeFolder(host), taker = folder?.takers.find(one => one.plugin_id === to), pick = { "data-code-folder": true, title: say("workbench.arrange.press-to-change") };
+  const handed = folder ? sentence(say("workbench.arrange.plan.folder", { folder: FIRST, plugin: SECOND }), token(folder.name, pick),
+    token(taker ? say("workbench.arrange.plan.folder-to", { name: taker.name }) : say("workbench.arrange.plan.folder-none"), { "data-take-next": true, title: say("workbench.arrange.press-to-change") }))
+    + (taker && host.personal() ? " " + esc(say("workbench.arrange.plan.folder-personal")) : "") : "";
+  const usual = !taker && host.usesFolder() && host.adopting().state === "idle" ? sentence(say("workbench.arrange.plan.code-folder", { folder: FIRST }), token(say("workbench.arrange.talk.folder-pick"), pick)) : "";
+  return [handed, usual].filter(Boolean).map(line => `<p>${line}</p>`).join("");
+}
 
 /** Who keeps the materials: the one the plan names, until the person presses it for the next. */
 export const documentsKeeper = ({ selection: { config: { document_takers: all = [] } }, choices }: PlanHost) => all.find(one => one.plugin_id === choices.documents) ?? all[0];
@@ -53,13 +73,12 @@ export const documentsKeeper = ({ selection: { config: { document_takers: all = 
 function materialsLine(host: PlanHost): string {
   const { selection } = host, journey = selection.journey!, used = selection.picked();
   if (!used.length) return "";
-  const drafts = draftsOf(host), kept = keptDrafts(host).length, issues = used.flatMap(source => source.issues ?? []), folder = selection.existing() ? null : codeFolder(host), taker = folder?.takers.find(one => one.plugin_id === folderTaker(host));
+  const drafts = draftsOf(host), kept = keptDrafts(host).length, issues = used.flatMap(source => source.issues ?? []);
   const press = (attributes: Attributes) => ({ title: say("workbench.arrange.press-to-change"), ...attributes });
   const documents = selection.config.document_takers ?? [], keeper = documentsKeeper(host);
   return `<p>${esc(say("workbench.arrange.plan.materials"))} ${drafts.length ? sentence(say("workbench.arrange.plan.found", { todos: FIRST }), token(kept ? say("workbench.arrange.plan.todos", { n: kept }) : say("workbench.arrange.plan.todos-none"), opens("ob-todos", "dialog")))
     : journey.drafts?.status === "pending" ? `<span class="ob-quiet">${esc(say("workbench.arrange.plan.looking"))}</span>` : ""}${
     documents.length > 1 && keeper ? " " + sentence(say("workbench.arrange.plan.kept-by", { plugin: FIRST }), token(keeper.name, press({ "data-documents-next": true }))) : ""}${
-    folder ? " " + sentence(say("workbench.arrange.plan.folder", { folder: folder.name, plugin: FIRST }), token(taker ? say("workbench.arrange.plan.folder-to", { name: taker.name }) : say("workbench.arrange.plan.folder-none"), press({ "data-take-next": true }))) : ""}${
     issues.length ? ` ${sentence(say("workbench.arrange.plan.unread", { count: FIRST }), token(say("workbench.arrange.plan.unread-n", { n: issues.length }), opens("ob-unread", "dialog")))}` : ""}</p>`;
 }
 /** Puts drawn parts where a sentence of the word list has its slots, so each language keeps its own order. */
@@ -73,7 +92,7 @@ const accountLines = (host: PlanHost, preview: BlueprintAdoptionPreviewResult) =
 function planText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): string {
   const { choices, selection } = host, plugins = partsOf(preview, "plugin").filter(part => !part.proposal.put_away && possible(part) && !choices.left.has(part.part_id)), roles = partsOf(preview, "role").filter(part => possible(part) && !choices.left.has(part.part_id));
   const absent = (reason: string) => preview.parts.filter(part => part.decision === "skip" && part.reason === reason), missing = [...preview.parts.filter(part => part.decision === "needs_install"), ...absent("not_installed")], accounts = accountLines(host, preview), others = preview.parts.filter(part => possible(part) && !choices.left.has(part.part_id) && ["setting", "skill", "content"].includes(part.proposal.kind));
-  const gaps = selection.journey!.arrangement?.proposal?.gaps ?? [], list = (items: readonly string[]) => globalThis.format.list([...items]);
+  const gaps = selection.journey!.pick ? [] : selection.journey!.arrangement?.proposal?.gaps ?? [], list = (items: readonly string[]) => globalThis.format.list([...items]);
   // The person's own space has its name already, so only a new project is given one.
   const place = token(host.personal() ? say("workbench.arrange.plan.personal") : say("workbench.arrange.plan.new-project"), { "data-where": true, title: say("workbench.arrange.press-to-change") });
   const where = selection.existing() ? esc(say("workbench.arrange.plan.into", { name: selection.journey!.project_title ?? "" }))
@@ -81,8 +100,7 @@ function planText(host: PlanHost, preview: BlueprintAdoptionPreviewResult): stri
     : sentence(say("workbench.arrange.plan.called", { name: FIRST, where: SECOND }), editable("ob-title-word", host.title(), say("workbench.arrange.plan.name")), place);
   return `<div class="ob-plan"${host.adopting().state === "idle" ? "" : " inert"}><p>${where}</p><p>${plugins.length ? `${esc(say("workbench.arrange.plan.plugins", { n: plugins.length }))} ${plugins.map(part => chip({ label: named(host, part, part.proposal.name) })).join(" ")} ${
     token(say("workbench.arrange.plan.what"), opens("ob-what", "dialog"))}` : esc(say("workbench.arrange.plan.no-plugins"))}</p>${roles.length ? `<p>${esc(say("workbench.arrange.plan.roles", { roles: list(roles.map(part => named(host, part, part.proposal.template.title))) }))}</p>` : ""}${
-    others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => named(host, part, undefined))) }))}</p>` : ""}${materialsLine(host)}${
-    host.noFolder() && host.adopting().state === "idle" ? `<p>${sentence(say("workbench.arrange.plan.code-folder", { folder: FIRST }), token(say("workbench.arrange.talk.folder-pick"), folderPick))}${folderInput()}</p>` : ""}<p>${sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>${
+    others.length ? `<p>${esc(say("workbench.arrange.plan.others", { items: list(others.map(part => named(host, part, undefined))) }))}</p>` : ""}${materialsLine(host)}${codeLine(host)}<p>${sentence(say("workbench.arrange.plan.first", { task: FIRST }), editable("ob-first-word", host.firstTask(), say("workbench.arrange.plan.first-name")))}</p>${
     accounts.length || missing.length || absent("owner_disabled").length || gaps.length ? `<p class="ob-quiet">${[...accounts,
       ...missing.map(part => say("workbench.arrange.plan.missing", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...absent("owner_disabled").map(part => say("workbench.arrange.plan.switched-off", { name: named(host, part, part.proposal.kind === "plugin" ? part.proposal.name : undefined) })), ...gaps].map(esc).join("<br>")}</p>` : ""}</div>`;
 }
@@ -128,7 +146,7 @@ function shortfalls(host: PlanHost, preview: BlueprintAdoptionPreviewResult): st
 }
 /** The plugin that was to take the folder did not: the folder is the project's all the same, so it can be handed over from inside. */
 function notTaken({ selection }: PlanHost): string[] {
-  const { take_result, takers, adoption } = selection.journey!, taker = takers?.find(one => one.plugin_id === adoption?.take?.plugin_id);
+  const { take_result, adoption } = selection.journey!, taker = selection.config.folder_takers?.find(one => one.plugin_id === adoption?.take?.plugin_id);
   return take_result?.not_taken ? [say("workbench.arrange.adopt.not-taken", { name: taker?.name ?? say("workbench.arrange.adopt.plugins") })] : [];
 }
 

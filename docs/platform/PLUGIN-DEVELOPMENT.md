@@ -875,7 +875,7 @@ A content package that carries a scene puts it in `blueprint.json` beside `pack-
 - `place: "personal"`: it goes into the person's own space until they say otherwise. Without it, it gets a project of its own.
 - `ask`: the one question worth asking before the plan. `prompt` and `options` are shown in the platform's question shape, and the person can always write their own answer or leave it. `title` and `first_task` are the sentences used once it is answered; write `{answer}` where the answer goes; a package whose sentence has no place for it is refused. It needs no model, and the answer is used exactly as given.
 
-Do not ask for a code folder in `ask`. When a plugin the scene opens takes one (`accepts: [{ kind: "code_root" }]`), setup asks for it by itself.
+Do not ask for a code folder in `ask`. When a plugin the scene opens takes one (`accepts: [{ kind: "code_root" }]`), the plan says that the code goes in the default folder and lets the person choose one of their own, which then becomes the space's default folder and is handed to that plugin.
 
 To import a distribution package that Plugin Studio published, use the plugin settings. The preview lists the author, scope and permissions. When the content under the same UUID has changed, it replaces the installed copy after the person confirms.
 

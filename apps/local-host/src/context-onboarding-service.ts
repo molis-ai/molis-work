@@ -13,7 +13,7 @@ import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { sessionReviewModel, type TextModelPort } from "./configured-text-port.js";
 import { draftMaterials } from "./model-draft.js";
 import {
-  contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, readStagedText,
+  contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, proposalOf, readStagedText,
   removeJourneyStaging, secretDecision, stageContextUpload, stagedJourneyIds, withContextJourneys,
   type ContextJourney, type ContextReference, type ScenePick, type SecretDecision,
 } from "./context-onboarding-store.js";
@@ -53,6 +53,8 @@ export interface ContextOnboardingPorts {
   folders?: (home: string, projectId: string) => Promise<BoundActionClient>;
   /** What a space the person has looks like now: what is open in it, its roles and what it is told. */
   space?: (home: string, projectId: string) => Promise<NonNullable<ArrangementState["space"]>>;
+  /** The system's own folder window on this computer: the folder the person chose, null when they closed it. */
+  pickFolder?: (signal?: AbortSignal) => Promise<string | null>;
   readSource?: typeof readContextSource;
   /**
    * The actions of an existing project's AI (not the person): the round reads the external sessions filed to that project through them,
@@ -342,6 +344,28 @@ export async function contextReferenceText(home: string, id: string, sha256: str
 }
 
 /**
+ * The folder for the code of what the round sets up, chosen in the system's own window; closing it changes nothing. It is not read as
+ * material, so any folder will do, and the round stays where it is. A project the person has keeps its folders.
+ */
+export async function chooseCodeFolder(home: string, id: string, ports: Pick<ContextOnboardingPorts, "pickFolder">,
+  guard: { readonly signal?: AbortSignal; readonly beforeEffect: () => Promise<void>; readonly assertCurrent: () => void }): Promise<ContextJourney> {
+  const changeable = () => {
+    const journey = loadContextJourney(home, id);
+    if (journey.existing || journey.session_keys || journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("The code folder of this round cannot change", { key: "common.error.invalid" });
+    return journey;
+  };
+  const before = changeable();
+  if (!ports.pickFolder) throw new ActionError("actions.service_unavailable", "No folder window", { text_key: "workbench.settings-skills.directory-unavailable" });
+  const path = await ports.pickFolder(guard.signal);
+  if (path === null) return presentContextJourney(before);
+  await guard.beforeEffect();
+  guard.assertCurrent();
+  const journey = changeable();
+  journey.code_folder = path;
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
+}
+
+/**
  * Returns a round to source selection (`ONB-40`, `ONB-45`, `C8`, `C11`): refused once adoption was accepted. A reading under way stops
  * there and what it had read stays for the next one.
  */
@@ -500,7 +524,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   const landed = arranged ? await ports.adopted?.(home, arranged, typeof input.space === "string" ? input.space : journey.existing ? journey.project_id : null) : undefined;
   if (arranged && (!landed || (journey.existing && landed.project_id !== journey.project_id))) throw contextOnboardingErrors.invalid("The adopted scene is not this round's", { key: "common.error.invalid" });
   const title = journey.adoption?.title ?? landed?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
-  const body = journey.adoption?.body ?? (input.blank === true || landed ? journey.arrangement?.proposal?.understanding ?? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
+  const body = journey.adoption?.body ?? (input.blank === true || landed ? proposalOf(journey)?.understanding ?? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
   if (!title) throw contextOnboardingErrors.invalid("Project name is required", { key: "common.error.invalid" });
   // A round for an existing project only adds what it read: no blank start, and no folder handed on as a new project's.
   if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw contextOnboardingErrors.invalid("Existing project requires the organized result", { key: "common.error.invalid" });
@@ -665,6 +689,10 @@ export const contextOnboardingActions = {
     title: "跟助理说想怎么摆", description: "整理会话：把本人说的话原样发给这一轮的助理；第一句话开出这一轮的对话。",
     input_schema: { type: "object", properties: { journey: journeySchema, body: { type: "object", properties: { text: { type: "string", minLength: 1 }, request_id: { type: "string", minLength: 1 } }, required: ["text", "request_id"] } }, required: ["journey", "body"] } },
   async (entry, input, caller) => sayToArrangement(entry.home, input.journey, input.body, entry.ports, { beforeEffect: () => caller.beforeEffect(), assertCurrent: () => assertCallerCurrent(caller) })),
+  codeFolder: contextOnboardingDoor.define({ capability_id: "onboarding.context.code_folder", scope: actionScope, effect: "local_write",
+    title: "选放代码的文件夹", description: "首次引导：打开系统的文件夹窗口，把本人选的文件夹定为放代码的地方。",
+    input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
+  (entry, input, caller) => chooseCodeFolder(entry.home, input.journey, entry.ports, { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => assertCallerCurrent(caller) })),
   reopen: contextOnboardingDoor.define({ capability_id: "onboarding.context.reopen", scope: actionScope, effect: "local_write",
     title: "回到选择来源", description: "首次引导：这一轮回到选择阶段。",
     input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },

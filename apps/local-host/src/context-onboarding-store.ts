@@ -163,6 +163,8 @@ export interface ContextJourney {
   /** What the person wrote before the conversation started, exactly as typed, and the ready-made scene they picked instead. */
   wish?: string;
   pick?: ScenePick;
+  /** The folder the person chose for the code of what they are setting up, from the system's own window. None: the default folder. */
+  code_folder?: string;
   /** Set only for a workbench selection. Its original read authorization also binds review and adoption after restart. */
   session_keys?: string[];
   session_revision?: string;
@@ -178,7 +180,7 @@ export interface ContextJourney {
   secret_decisions?: Record<string, SecretSendDecision>;
   /**
    * `take`: the person's own code folder, made the project's output and handed to the plugin they picked among those that declare they
-   * take one (ONB-44, batch12-design §7); `code_root` is the folder as this round read it, never a path from a request.
+   * take one (ONB-44, batch12-design §7); `code_root` is the folder this round was given or read (`codeRoot`), never a path from a request.
    */
   adoption?: {
     title: string; body: string; blank: boolean;
@@ -229,6 +231,9 @@ export async function timedCall<T>(timing: CallTiming, call: () => Promise<T>): 
 }
 
 /** The page still receives strings. Only this projection supplies them, after the saved checkpoint was read. */
+/** What the Assistant proposed, while that is what the round is for: a ready-made scene the person picked says everything itself. */
+export const proposalOf = (journey: Pick<ContextJourney, "arrangement" | "pick">): ArrangementProposal | null => journey.pick ? null : journey.arrangement?.proposal ?? null;
+
 export function presentContextJourney(journey: ContextJourney): ContextJourney {
   const words = (failure: ContextFailure) => resolveActionErrorText(failure) ?? readErrorWord("common.error.internal");
   const issues = (items: ContextReadIssue[]) => items.map(item => ({ ...item, reason: item.reason ?? words(item.failure) }));
@@ -302,7 +307,7 @@ class ContextJourneyStore {
       ORDER BY updated_at DESC, rowid DESC LIMIT 1`).get(projectId ?? null, projectId ?? null) as { body: string } | undefined;
     if (!row) return null;
     const j = JSON.parse(row.body) as ContextJourney;
-    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? j.arrangement?.proposal?.title ?? j.wish?.trim() ?? j.summary?.title ?? null };
+    return { id: j.id, phase: j.phase, updated_at: j.updated_at, title: j.adoption?.title ?? proposalOf(j)?.title ?? j.wish?.trim() ?? j.summary?.title ?? null };
   }
   /** Only the two most recent pointers for this project. Reopened (cancelled) selections never resume on their own. */
   sessionJourneys(projectId: string) {

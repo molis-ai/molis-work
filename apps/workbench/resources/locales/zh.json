@@ -6492,6 +6492,7 @@
     "workbench.arrange.plan.folder": "文件夹「{folder}」{plugin}。",
     "workbench.arrange.plan.folder-to": "交给 {name}",
     "workbench.arrange.plan.folder-none": "先不交给插件",
+    "workbench.arrange.plan.folder-personal": "它也会成为个人空间的默认文件夹。",
     "workbench.arrange.plan.unread": "有{count}没读成。",
     "workbench.arrange.plan.unread-n": {
       "plural_arg": "n",
@@ -12783,6 +12784,7 @@
     "workbench.capability-library.system-onboarding--onboarding-context-adopt.title": "采用整理结果",
     "workbench.capability-library.system-onboarding--onboarding-context-create.title": "新建一次材料整理",
     "workbench.capability-library.system-onboarding--onboarding-context-draft.title": "保存整理草稿",
+    "workbench.capability-library.system-onboarding--onboarding-context-code-folder.title": "选放代码的文件夹",
     "workbench.capability-library.system-onboarding--onboarding-context-reopen.title": "重新选择材料来源",
     "workbench.capability-library.system-onboarding--onboarding-context-say.title": "跟助理说想怎么摆",
     "workbench.capability-library.system-onboarding--onboarding-context-secret.title": "选择如何发送可能含密钥的材料",

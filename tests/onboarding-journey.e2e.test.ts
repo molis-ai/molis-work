@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
@@ -85,6 +85,14 @@ async function openPage(t: TestContext, options: { mode?: true | "empty"; round?
   await command("DOM.enable", {}, sessionId);
   await view(1440);
   return { ...browser, model, connect, view, press, go, write, setFiles, seed, round, id, projects, everyWidth };
+}
+/** The person's answer in the system's own folder window: the command that opens it here, standing in for the window. */
+async function folderWindow(t: TestContext) {
+  const dir = await mkdtemp(join(tmpdir(), "molis-folder-window-")), answer = join(dir, "answer"), path = process.env.PATH;
+  for (const command of ["osascript", "zenity"]) { await writeFile(join(dir, command), `#!/bin/sh\ncat "${answer}"\n`); await chmod(join(dir, command), 0o755); }
+  process.env.PATH = dir + delimiter + path;
+  t.after(async () => { process.env.PATH = path; await rm(dir, { recursive: true, force: true }); });
+  return { chooses: (folder: string) => writeFile(answer, folder ? folder + "\n" : "") };
 }
 type JourneyPage = NonNullable<Awaited<ReturnType<typeof openPage>>>;
 const on = (view: string) => `!!document.querySelector('[data-ob-view=${JSON.stringify(view)}]') && document.querySelector('#cx-app').getAttribute('aria-busy') !== 'true'`;
@@ -326,50 +334,74 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
   assert.ok((await evaluate<string[]>(offered)).includes(uuid));
 });
 
-test("118-3 a scene that opens a plugin working in a code folder goes into the default one, and the person can choose theirs from the plan", { timeout: 180_000 }, async t => {
+const PLAN_WORDS = "document.querySelector('.ob-plan').textContent", CHOOSE = ".ob-plan [data-code-folder]";
+/** Where the project's work goes by default, as its settings say. */
+const defaultFolder = async ({ evaluate, web }: JourneyPage) => {
+  const at = (await evaluate<string>("location.pathname")).split("/")[2]!;
+  return (await web.get<{ directories: { default: boolean; canonical_path: string }[] }>(`/projects/${at}/api/project-settings/directories`)).directories.find(one => one.default)!.canonical_path;
+};
+
+test("118-3 the code of a scene goes in the default folder, or in the person's own once they choose it in the plan: any folder, read by nobody, and the work starts in it", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
-  const { go, waitFor, evaluate, click, setFiles, everyWidth } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21";
+  const { go, waitFor, evaluate, click, press, everyWidth } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21", window = await folderWindow(t);
   await installScene(page, { uuid, name: "写程序", plugins: [builtinPluginUuid("coding"), todo], first: "读一遍代码" });
   await go(NEW); await waitFor(on("ask"));
   await click(PICKED(uuid)); await waitFor(on("plan"));
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, document.querySelector('.ob-plan').textContent.includes('代码放在默认文件夹里'), document.querySelector('[data-where]').textContent]`), ["读一遍代码", true, "一个新项目"]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-where]")}]`), ["读一遍代码", true, "一个新项目"]);
   await everyWidth("scene-no-folder");
 
+  await window.chooses("");
+  await click(CHOOSE); await waitFor(on("plan"));
+  assert.equal(await evaluate(`${PLAN_WORDS}.includes('代码放在默认文件夹里')`), true, "the window was closed");
   const dir = await mkdtemp(join(tmpdir(), "molis-scene-code-")), folder = join(dir, "放映站"); t.after(() => rm(dir, { recursive: true, force: true }));
-  await mkdir(folder); await writeFile(join(folder, "README.md"), "# 放映站\n"); await writeFile(join(folder, "index.ts"), "export const seats = 48;\n");
-  await setFiles("#ob-pick-directory", [folder]);
-  await waitFor(on("materials"));
-  // Taken off again, the scene goes back to the default one, and its plan still has the way to choose.
-  await click("[data-action=back]"); await waitFor(on("ask"));
-  await click("[data-remove=directory]"); await waitFor("!document.querySelector('[data-remove=directory]')");
-  await click(PICKED(uuid)); await waitFor(on("plan"));
-  assert.equal(await evaluate("Boolean(document.querySelector('.ob-plan [data-choose=directory]'))"), true);
-  await setFiles("#ob-pick-directory", [folder]);
-  await waitFor(on("materials"));
-  await click("[data-action=read]");
-  await waitFor(on("plan"), 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, !!document.querySelector('.ob-plan [data-choose=directory]')]`), ["读一遍代码", false]);
+  await mkdir(folder); await writeFile(join(folder, "index.html"), "<h1>放映站</h1>\n");
+  await window.chooses(folder);
+  await click(CHOOSE); await waitFor(`${on("plan")} && ${PLAN_WORDS}.includes('放映站')`);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-take-next]")}]`), ["读一遍代码", false, "交给 Coding"]);
+  await everyWidth("scene-folder");
+  // Out of the plan, the plugin takes no folder; back in it, it does.
+  const coding = await evaluate<string>("[...document.querySelectorAll('#ob-what [data-part]')].find(row => row.textContent.includes('Coding')).id");
+  await evaluate(`document.getElementById(${JSON.stringify(coding)}).click()`); await waitFor(`!${PLAN_WORDS}.includes('放映站')`);
+  await evaluate(`document.getElementById(${JSON.stringify(coding)}).click()`); await waitFor(`${PLAN_WORDS}.includes('放映站')`);
+  await press("Escape"); await waitFor(on("plan"));
+  await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
+  assert.equal(await defaultFolder(page), await realpath(folder));
+  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '读一遍代码')", 20_000);
 });
 
-test("118-3 a plan of the Assistant's own choice takes a code folder too, comes back to it, and has its first task with one or without", { timeout: 180_000 }, async t => {
+test("118-3 in the personal space the person's own folder takes the place of its default one, and the plan says so before the yes", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click } = page, uuid = "6e1d3f4b-7a2c-4b66-8b1f-3a9a6b5c8d21", window = await folderWindow(t);
+  await installScene(page, { uuid, name: "写程序", plugins: [builtinPluginUuid("coding")], first: "读一遍代码" });
+  const dir = await mkdtemp(join(tmpdir(), "molis-own-space-")); t.after(() => rm(dir, { recursive: true, force: true }));
+  await window.chooses(dir);
+  await go(NEW); await waitFor(on("ask")); await click(PICKED(uuid)); await waitFor(on("plan"));
+  await click(CHOOSE); await waitFor(`${on("plan")} && !!document.querySelector('[data-take-next]')`);
+  const said = `${PLAN_WORDS}.includes('它也会成为个人空间的默认文件夹')`;
+  assert.equal(await evaluate(said), false);
+  await click("[data-where]"); await waitFor(`${on("plan")} && ${said}`);
+  await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
+  assert.equal(await defaultFolder(page), await realpath(dir));
+});
+
+test("118-3 a plan of the Assistant's own choice takes a code folder too, stays as it is, and has its first task with one or without", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { round: inOrder([propose({ understanding: "写一个只在本机用的小工具", title: "小工具", plugins: [builtinPluginUuid("coding"), todo], first_task: "先读一遍，再搭好目录" })]) });
   if (!page) return;
-  const { go, waitFor, evaluate, write, press, setFiles, everyWidth, model } = page;
+  const { go, waitFor, evaluate, write, press, click, everyWidth, model } = page, window = await folderWindow(t);
   await go(NEW); await waitFor(on("ask"));
   await write("#ob-wish", "写个小工具，别放 Git"); await press("Enter");
   await waitFor(on("plan"), 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, document.querySelector('.ob-plan').textContent.includes('代码放在默认文件夹里'), !!document.querySelector('.ob-plan [data-choose=directory]')]`), ["先读一遍，再搭好目录", true, true]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里')]`), ["先读一遍，再搭好目录", true]);
   await everyWidth("own-plan-no-folder");
   const dir = await mkdtemp(join(tmpdir(), "molis-own-plan-")), folder = join(dir, "小工具"), asked = model.bodies.length; t.after(() => rm(dir, { recursive: true, force: true }));
-  await mkdir(folder); await writeFile(join(folder, "index.ts"), "export const seats = 48;\n");
-  await setFiles("#ob-pick-directory", [folder]);
-  await waitFor(on("materials"));
-  await evaluate("document.querySelector('[data-action=read]').click()");
-  await waitFor(on("plan"), 20_000);
-  assert.deepEqual([await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}, !!document.querySelector('.ob-plan [data-choose=directory]')]`), model.bodies.length], [["小工具", "先读一遍，再搭好目录", false], asked], "the same plan, and nothing is asked of the model again");
+  await mkdir(folder); await window.chooses(folder);
+  await click(CHOOSE); await waitFor(`${on("plan")} && !!document.querySelector('[data-take-next]')`);
+  assert.deepEqual([await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}, ${text("[data-take-next]")}]`), model.bodies.length], [["小工具", "先读一遍，再搭好目录", "交给 Coding"], asked], "the same plan, and nothing is asked of the model again");
   await everyWidth("own-plan-folder");
-  await press("Enter"); await enter(page);
+  await evaluate("document.querySelector('[data-action=adopt]').click()"); await enter(page);
+  assert.equal(await defaultFolder(page), await realpath(folder));
   await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value === '先读一遍，再搭好目录')", 20_000);
 });
 

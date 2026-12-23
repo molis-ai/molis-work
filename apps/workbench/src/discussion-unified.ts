@@ -224,6 +224,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-dock-status:not(:empty){order:-1;flex-basis:100%;overflow-wrap:anywhere}
 .mw-disc-dock-status{flex:1 1 auto;min-width:0;font-size:var(--type-note-size,12px);color:var(--muted)}
 .mw-disc-dock-status.is-error{color:var(--red)}
+.mw-disc-dock-status>.mw-btn{margin-inline-end:8px}
 .mw-disc-status{margin:0;padding:6px 12px;font-size:var(--type-note-size,12px);color:var(--red);background:var(--surface);border-bottom:1px solid var(--line)}
 .mw-disc-status[hidden]{display:none}
 .mw-disc-side{display:flex;flex-direction:column;gap:14px;padding:10px 12px;overflow:auto;min-height:0;flex:1 1 auto}

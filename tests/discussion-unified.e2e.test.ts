@@ -2780,7 +2780,10 @@ test("IM-02 IM-11 what others say while a conclusion is written is seen or count
   await page.viewport(1440, 900);
   const { topic } = await decided(page, kim);
   const lines = kim.say(numbered("line", 70), topic);
-  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${lines.at(-1)}'}}).then(() => molisWorkDiscussion.openInBottom('${topic}')).then(() => molisWorkDiscussion.dockRight())`);
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${lines.at(-1)}'}})`);
+  // Opened anew it starts with the newest page: there are older ones to go back to.
+  await reload(page);
+  await page.evaluate(`molisWorkDiscussion.openInBottom('${topic}').then(() => molisWorkDiscussion.dockRight())`);
   const inView = (id: string) => `(box => { const at = ${said(side, id)}.getBoundingClientRect(); return at.top >= box.top - 1 && at.bottom <= box.bottom + 1; })(document.querySelector('${side}').getBoundingClientRect())`;
   await page.wait(`${said(side, lines[69]!)} && ${inView(lines[69]!)}`);
   const latest = "document.querySelector('[data-discussion-dock-latest]')";

@@ -105,6 +105,8 @@ function createBindings(
           state.booted = false;
           await ensureReady();
           paintAll();
+          // The name is given and its field is gone: on to what they came to write.
+          if (!document.activeElement?.closest("input, textarea")?.checkVisibility()) focusBox(state);
         } catch (error) {
           setError({ cause: error });
         }
@@ -179,15 +181,12 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     loadOlder: () => room.loadOlder(),
     loadNewer: () => room.loadNewer(),
     openLatest: () => room.openLatest(),
-    ended: () => {
-      state.origin = null;
-    },
+    ended: () => trail.end(),
   });
   const view = createView(
     state,
     drafts,
     {
-      selectTarget: (id) => room.selectTarget(id),
       roomPath: () => room.roomPath(),
       settle: () => sender.settle,
       steps: () => steps,
@@ -270,6 +269,8 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       state.bottomActive = false;
       state.dockedRight = true;
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
+      // What was being written has moved here, and so has whoever writes it.
+      focusBox(state);
       await show();
     },
     openInSide: async () => {

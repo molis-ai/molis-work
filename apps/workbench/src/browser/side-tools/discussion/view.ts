@@ -195,7 +195,7 @@ function paintStatusBars(state: DiscussionState): void {
 function paintTopicsList(
   state: DiscussionState,
   listEl: HTMLElement,
-  selectTarget: (threadId: string) => Promise<void>,
+  choose: (threadId: string) => void,
 ): void {
   const known = new Map([...listEl.querySelectorAll<HTMLElement>("[data-discussion-topic]")].map((row) => [row.dataset.discussionTopic!, row]));
   const rowFor = (id: string, label: string) => {
@@ -206,7 +206,7 @@ function paintTopicsList(
       const made = (btn = el("button", "mw-disc-topic-item"));
       made.type = "button";
       made.dataset.discussionTopic = key;
-      made.addEventListener("click", () => void selectTarget(id));
+      made.addEventListener("click", () => choose(id));
     }
     btn.toggleAttribute("data-unread", isUnread);
     if (state.target.threadId === id) btn.setAttribute("aria-current", "true");
@@ -296,6 +296,7 @@ function paintSubjectChips(state: DiscussionState, saveAttached: () => void, pai
           return bar.querySelector(chip + `[data-move="${by}"]`) ? chip + `[data-move="${by}"]` : chip + `[data-move="${-by}"]`;
         },
       );
+    const had = bar.childElementCount;
     replaceChanged(
       bar,
       state.subjects.map((subject, index) => {
@@ -329,6 +330,8 @@ function paintSubjectChips(state: DiscussionState, saveAttached: () => void, pai
       }),
     );
     bar.hidden = state.subjects.length === 0;
+    // What was just put in is in view, however many there are.
+    if (state.subjects.length === had + 1) bar.scrollTop = bar.scrollHeight;
   }
 }
 
@@ -354,7 +357,6 @@ function syncPrimaryYield(): void {
 }
 
 interface ViewActions {
-  selectTarget(threadId: string): Promise<void>;
   roomPath(): string;
   settle(): Sender["settle"];
   steps(): Steps;
@@ -367,7 +369,7 @@ interface ViewActions {
 export function createView(
   state: DiscussionState,
   drafts: Drafts,
-  { selectTarget, roomPath, settle, steps, trail, notes, conclusions }: ViewActions,
+  { roomPath, settle, steps, trail, notes, conclusions }: ViewActions,
   reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
@@ -432,10 +434,7 @@ export function createView(
   const drawTopics = () => {
     for (const list of document.querySelectorAll<HTMLElement>(topicLists)) {
       watchHand(list, paintTopics);
-      paintTopicsList(state, list, async (threadId) => {
-        steps().leave();
-        await selectTarget(threadId);
-      });
+      paintTopicsList(state, list, trail().choose);
     }
   };
   const paintTopics = () => oncePressed(drawTopics);

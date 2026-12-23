@@ -1,6 +1,6 @@
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, searchFailure, smallButton, type DiscussionState, type Room } from "./room.js";
-import { focusBox } from "./steps.js";
+import { askName, focusBox } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
 /** The one place to look for something of the project to send along, opened from the right and from the bottom's box. */
@@ -13,7 +13,8 @@ export function createObjectPicker(
   const open = async () => {
     const dialog = document.querySelector<HTMLDialogElement>("[data-discussion-object-dialog]"),
       query = document.querySelector<HTMLInputElement>("[data-discussion-object-query]");
-    if (!dialog || !query || !(await ensureReady()) || !state.room) return;
+    if (!dialog || !query) return;
+    if (!(await ensureReady()) || !state.room) return void askName(state, view.setError);
     // It is drawn in the right side, which can be folded away while the bottom is in use.
     if (dialog.parentElement !== document.body) document.body.append(dialog);
     query.value = "";

@@ -13467,6 +13467,7 @@
     "workbench.discussion.main-title": "项目主讨论",
     "workbench.discussion.member-count": "{count} 位成员",
     "workbench.discussion.members-heading": "成员",
+    "workbench.discussion.name-first": "先填好名字，才能在这里发言。写好的内容还在。",
     "workbench.discussion.name-placeholder": "你的名字",
     "workbench.discussion.name-prompt": "首次进入项目讨论，先填一个大家认识的名字。",
     "workbench.discussion.name-save": "进入讨论",

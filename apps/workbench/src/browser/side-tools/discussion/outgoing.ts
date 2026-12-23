@@ -4,7 +4,7 @@ import { createStore, isNote, type Draft, type Drafts, type NoteDraft, type Topi
 import type { Reading } from "./reading.js";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { accessEnded, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
-import { showMessages } from "./steps.js";
+import { askName, showMessages } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
 /** What is asked of the service. Someone else's words are kept by identity only. */
@@ -271,12 +271,14 @@ export function createSender(
       { quote } = state,
       subjects = state.subjects.slice();
     if (!text.trim() && !subjects.length) return failed(globalThis.t.text("workbench.discussion.write-placeholder"));
-    if (!(await opening) || !state.room)
+    if (!(await opening) || !state.room) {
+      if (askName(state, view.setError)) return { ...failed(globalThis.t.text("workbench.discussion.name-first")), feedback: "page" };
       return failed(
         typeof state.error === "object"
           ? errorText(state.error.cause)
           : state.error || globalThis.t.text("workbench.discussion.request-failed"),
       );
+    }
     if (project !== projectId() || target.threadId !== state.target.threadId)
       return failed(globalThis.t.text("workbench.discussion.request-failed"));
     const draftKey = drafts.draftKey(),

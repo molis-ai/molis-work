@@ -275,7 +275,8 @@ export function createMemoryForgetting(ports: {
       if (expectedCandidates && currentCandidates.some(one => !expectedCandidates.some(item => item.candidate_id === one.candidate_id && item.version === one.version)))
         throw memoryErrors.conflict("Project suggestions changed after the purge preview", { key: "workbench.memory.error.delete-changed" });
       const now = selection(currentCandidates), named = (found: readonly unknown[], all: readonly unknown[]) => found.every(one => all.some(item => isDeepStrictEqual(one, item)));
-      if (entireScope ? !named(now.memories, fixed.memories) || !named(now.candidates, fixed.candidates) || !named(now.source_event_ids, fixed.source_event_ids) : !isDeepStrictEqual(now, fixed))
+      // The memories themselves were compared above, each at the version it has now.
+      if (entireScope ? !named(now.candidates, fixed.candidates) || !named(now.source_event_ids, fixed.source_event_ids) : !isDeepStrictEqual(now, fixed))
         throw memoryErrors.conflict("Related suggestions or sources changed before forgetting", { key: "workbench.memory.error.delete-changed" });
       if (retried) {
         const waiting = new Map(currentCandidates.map(one => [one.candidate_id, one.version]));

@@ -605,9 +605,15 @@ for (const action of ["update", "disable", "enable"] as const) test(`an undo of 
   assert.equal(changes.length, action === "enable" ? 4 : 3, "and the undo has its own line, once");
 });
 
-for (const having of ["nothing more", "a message it came from", "a suggestion about it"] as const) test(`a deleted project's memories all go, though one it had named, with ${having}, was removed meanwhile`, async t => {
+for (const having of ["nothing more", "a message it came from", "a suggestion about it", "a pause it was imported with", "a version nothing recorded"] as const) test(`a deleted project's memories all go, though one it had named, with ${having}, was removed meanwhile`, async t => {
   const originals = originalMemorySources(["project-a"]), f = await memoryServiceHome(t, { projects: ["project-a"], sources: originals.port }), service = await f.open();
-  const one = (await service.write(person("one"), { scope: "project", text: "One", kind: "convention" }, having === "a message it came from" ? { sources: [originals.add("session:x:one", "One")] } : {})).memory!;
+  let one = (await service.write(person("one"), { scope: having === "a pause it was imported with" ? "personal" : "project", text: "One", kind: "convention" }, having === "a message it came from" ? { sources: [originals.add("session:x:one", "One")] } : {})).memory!;
+  if (having === "a pause it was imported with") {
+    await service.change(person("off"), { action: "disable", memory_id: one.memory_id });
+    await service.importScope(person("import"), "project", await service.exportScope(person(), "personal"));
+    one = (await service.list(person(), { scope: "project" })).items[0]!;
+  }
+  if (having === "a version nothing recorded") await f.raw().setMeta({ scope: "project", owner: "project-a", memory_id: one.memory_id, expected_version: one.version, operation_id: "unrecorded", meta: (await f.raw().list("project", "project-a"))[0]!.meta });
   await service.write(person("two"), { scope: "project", text: "Two", kind: "convention" });
   if (having === "a suggestion about it") await service.propose(person("suggest"), { scope: "project", text: "One, but better", kind: "convention", basis: "inferred", why: "Seen", from: "work", supersedes: one.memory_id });
   const deletion = (backend: MemoryBackendPort) => purgeProjectMemories({ backend, ledger: f.ledger(), caller: person("delete-project") }, "project-a"), left = async () => (await f.raw().list("project", "project-a")).map(entry => entry.text);

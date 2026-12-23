@@ -3197,6 +3197,22 @@ test("IM-13 by touch on a phone a chosen topic shows its messages, what goes alo
   await tap(page, "[data-discussion-side] [data-discussion-new-topic]");
   await page.wait(`document.querySelector('${below} ${stepTitle}')?.checkVisibility()`);
   await pointOf(page, `${below} [data-discussion-step] button[type=submit]`);
+  // Refused, the reason is in view right where it was pressed.
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path.endsWith('/threads') && options?.body) throw Object.assign(Error('not taken'), { status: 422, code: 'im.invalid' }); return imRequest(path, options); }, imRequest)`);
+  await page.fill(`${below} ${stepTitle}`, "Retest again");
+  await page.fill(`${below} ${stepFirst}`, "on another phone");
+  await page.evaluate(`document.querySelector('${below} [data-discussion-step]').scrollTop = 0`);
+  await tap(page, `${below} [data-discussion-step] button[type=submit]`);
+  await page.wait(`document.querySelector('${below} .mw-disc-step-status.is-error')?.textContent`);
+  await pointOf(page, `${below} .mw-disc-step-status`);
+
+  // On the right there is as little room: the lists make way there too.
+  await page.evaluate("globalThis.molisWorkRequest = imRequest; molisWorkDiscussion.dockRight()");
+  await page.wait(dockOpen);
+  await tap(page, "[data-discussion-dock-topics-toggle]");
+  await tap(page, "[data-discussion-dock-topics] [data-discussion-topic=main]");
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${dockLists}.hidden && document.querySelector('${side} > [data-message]')?.textContent.includes('who has one?')`);
+  await pointOf(page, `${side} > [data-message]`);
 });
 
 test("IM-13 with the keyboard alone the lists at the bottom are opened, searched and left again", { timeout: 90_000 }, async t => {
@@ -3380,6 +3396,14 @@ test("IM-05 two windows say the same of one message, and one that this device co
   await page.click(rail + noticeButton);
   await page.wait(`!${says("unconfirmed")}`);
   await other.wait(`!${says("unconfirmed")}`);
+
+  // Refused with nothing else begun, it is back in the box it came from, and only there is it said.
+  await page.evaluate(`${hold("refused")}; gate.resolve()`);
+  await page.fill(railInput, "back in the box");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`${says("not-sent")} && document.querySelector('${railInput}').value === 'back in the box'`);
+  await pause(other, 300);
+  assert.equal(await other.evaluate(says("not-sent")), false);
 
   await page.evaluate(`(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key.includes(':sent:')) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, key, value); }; })(); ${hold("taken")}`);
   await other.evaluate(hold("lost"));

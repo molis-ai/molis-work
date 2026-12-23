@@ -299,6 +299,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
       const { text, range } = readDraft(),
         field = bottomField();
       if (range && field && event.target === field && field.value === text) field.setSelectionRange(...range);
+      changed();
     },
     true,
   );
@@ -335,6 +336,8 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
       changed();
     },
     text: () => fieldFor(draftKey())?.value || readDraft().text,
+    /** What is kept for the open conversation is what its box here shows. */
+    inBox: () => (fieldFor(draftKey())?.value ?? readDraft().text) === readDraft().text,
   };
 }
 export type Drafts = ReturnType<typeof createDrafts>;

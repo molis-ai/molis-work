@@ -312,7 +312,8 @@ body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-reco
 .mw-disc-step-status.is-error{color:var(--red)}
 .mw-disc-step-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 /* In a low panel the fields scroll, and what finishes the step stays in reach. */
-.mw-disc-step-form>.mw-disc-step-acts{position:sticky;bottom:0;padding:8px 0;background:var(--paper)}
+.mw-disc-step-form>.mw-disc-step-acts{position:sticky;bottom:-12px;margin-bottom:-12px;padding:8px 0 12px;background:var(--paper)}
+.mw-disc-step-acts>.mw-disc-step-status{flex:1 0 100%}
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
 @media(pointer:coarse){

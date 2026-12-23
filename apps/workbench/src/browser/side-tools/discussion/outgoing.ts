@@ -97,7 +97,7 @@ function parse(raw: string | null): Outgoing | null {
     const { id, path, ask, state, at } = (JSON.parse(raw ?? "null") ?? {}) as Partial<Outgoing> & { at?: number };
     if (typeof id !== "string" || typeof path !== "string" || !isAsk(ask)) return null;
     // Sent from another window a moment ago, it is on its way there. After that, the window closed before an answer came.
-    const going = state === "sending" && Date.now() - (at ?? 0) < ELSEWHERE_MS;
+    const going = state === "sending" && Math.abs(Date.now() - (at ?? 0)) < ELSEWHERE_MS;
     return { id, path, ask: ask!, state: state === "refused" ? "refused" : going ? "sending" : "unsure" };
   } catch {
     return null;
@@ -182,7 +182,7 @@ export function createSender(
   const settled = new Map<string, Outgoing>(),
     /** Why a message came back to the box, by the receipt its draft still carries. */
     reasons = new Map<string, unknown>();
-  let waitedFor = ""; // where the one is kept that the next one was told to wait for
+  let waitedFor = { key: "", state: "" }; // the one that the next one was told to wait for, as it was then
   /** A topic belongs to the project's discussion, the others to the conversation they were written in. */
   const homeOf = (kind: Kind) => (kind === "topic" ? drafts.draftKey("") : drafts.draftKey());
   const keyOf = (kind: Kind) => outgoing.keyOf(homeOf(kind), kind);
@@ -254,7 +254,7 @@ export function createSender(
   /** The last one of its kind is not settled yet: it is shown, and that the next one waits is said until it is. */
   const waitFor = (key: string, last: Outgoing): SendResult => {
     last.slow = true;
-    waitedFor = key;
+    waitedFor = { key, state: last.state };
     view.paintNotices();
     showMessages(state);
     state.waiting = last.asking || last.state === "sending"
@@ -422,7 +422,8 @@ export function createSender(
     /** The open draft is a message that was refused and has not been changed since. */
     returned: (): { cause?: unknown } | null => {
       const { sent } = drafts.readDraft();
-      return sent ? { cause: reasons.get(sent) } : null;
+      // The words are in the box it came back to. Another window has them nowhere to be seen, and says nothing of it.
+      return sent && drafts.inBox() ? { cause: reasons.get(sent) } : null;
     },
     /** Neither what is on its way nor its receipt will outlive this window. */
     onlyHere: () => kinds().some((kind) => outgoing.onlyHere(keyOf(kind))),
@@ -443,16 +444,20 @@ export function createSender(
       view.paintNotices();
     },
   };
+  /** Something may have become of one that another window sent, or that nobody has answered for. */
+  const recheck = () => {
+    if (state.waiting && outgoing.get(waitedFor.key)?.state !== waitedFor.state) stopWaiting();
+    view.paintNotices();
+  };
   let heard: ReturnType<typeof setTimeout> | undefined;
   // Another window writes the same drafts and sends from them: what is said here about either follows.
   window.addEventListener("storage", ({ key }) => {
     if (key && !key.startsWith(DRAFTS)) return;
     heard ??= setTimeout(() => {
       heard = undefined;
-      if (state.waiting && !outgoing.get(waitedFor)) stopWaiting();
-      view.paintNotices();
+      recheck();
     }, 50);
   });
-  return { sendMessage, submit, takeBack, settle };
+  return { sendMessage, submit, takeBack, settle, recheck };
 }
 export type Sender = ReturnType<typeof createSender>;

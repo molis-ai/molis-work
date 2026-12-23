@@ -140,7 +140,7 @@ function renderMessageRow(
   return row;
 }
 
-/** The day on which the times in a stream were last written. */
+/** The day on which what a stream shows was drawn. */
 const days = new WeakMap<HTMLElement, string>();
 export function paintStream(
   state: DiscussionState,
@@ -169,12 +169,16 @@ export function paintStream(
     focusBox(state);
   };
   const keep = new Set(state.messages.map((msg) => msg.id));
-  for (const [id, node] of existing) if (!keep.has(id)) node.remove();
-  let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
-  // Yesterday's page is still open today: what it shows then needs its date.
-  const day = existing.size || keep.size ? today() : "",
+  // Yesterday's page is still open today: what it shows then needs its date, so it is drawn anew.
+  const day = keep.size ? today() : "",
     turned = days.get(scrollEl) !== day;
   days.set(scrollEl, day);
+  for (const [id, node] of existing)
+    if (turned || !keep.has(id)) {
+      node.remove();
+      existing.delete(id);
+    }
+  let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
   const followFrom = (from: string) => (threadId: string, messageId: string, act: string) =>
     trail.follow(threadId, messageId, { message: from, act });
   for (const msg of state.messages) {
@@ -187,7 +191,6 @@ export function paintStream(
       state.conclusions && notes.record,
       followFrom(msg.id),
     );
-    if (old && turned) node.querySelector(".mw-disc-msg-time")!.textContent = formatTime(msg.created_at);
     paintNext(node, msg, state, { follow: followFrom(msg.id), revise: notes.revise, share: steps.share });
     // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
     const above = node.previousElementSibling;

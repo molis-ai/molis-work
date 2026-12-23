@@ -55,7 +55,7 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
       if (controller.signal.aborted) return;
       const items = res?.items || [];
       show(
-        ...(items.length
+        ...(items.length || res?.more
           ? items.map((item) => {
               const btn = el("button", "mw-disc-topic-item mw-disc-result"),
                 from = [item.owner, item.updated_at && globalThis.format.date(item.updated_at, "datetime")].filter(Boolean).join(" · ");

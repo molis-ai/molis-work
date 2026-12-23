@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ImMessage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
-import { createStore, isNote, type Draft, type Drafts, type NoteDraft, type TopicDraft } from "./drafts.js";
+import { DRAFTS, createStore, isNote, type Draft, type Drafts, type NoteDraft, type TopicDraft } from "./drafts.js";
 import type { Reading } from "./reading.js";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { accessEnded, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
@@ -81,12 +81,17 @@ function requestOf(ask: Ask): Record<string, unknown> {
   };
 }
 
+const SLOW_MS = 400,
+  ELSEWHERE_MS = 1_000,
+  CONFIRMED_MS = 4_000;
+
 function parse(raw: string | null): Outgoing | null {
   try {
-    const value = JSON.parse(raw ?? "null") as Outgoing | null;
-    if (typeof value?.id !== "string" || typeof value.path !== "string" || !isAsk(value.ask)) return null;
-    // The window closed before an answer came.
-    return { ...value, state: value.state === "refused" ? "refused" : "unsure" };
+    const { id, path, ask, state, at } = (JSON.parse(raw ?? "null") ?? {}) as Partial<Outgoing> & { at?: number };
+    if (typeof id !== "string" || typeof path !== "string" || !isAsk(ask)) return null;
+    // Sent from another window a moment ago, it is on its way there. After that, the window closed before an answer came.
+    const going = state === "sending" && Date.now() - (at ?? 0) < ELSEWHERE_MS;
+    return { id, path, ask: ask!, state: state === "refused" ? "refused" : going ? "sending" : "unsure" };
   } catch {
     return null;
   }
@@ -97,46 +102,59 @@ function parse(raw: string | null): Outgoing | null {
  * became of it. Each conversation has one of each at a time: the next one waits until the last is settled, so nothing goes out
  * twice or out of order.
  */
-export function createOutgoing(state: DiscussionState) {
+export function createOutgoing(state: DiscussionState, changed: () => void) {
   const store = createStore(),
     here = new Map<string, Outgoing>();
+  let later: ReturnType<typeof setTimeout> | undefined;
   const keyOf = (draftKey: string, kind: Kind) => draftKey + ":sent:" + kind + ":" + (state.member?.id ?? "");
   const put = (key: string, entry: Outgoing) => {
     here.set(key, entry);
     const { id, path, ask, state } = entry;
-    store.write(key, JSON.stringify({ id, path, ask, state }));
+    store.write(key, JSON.stringify({ id, path, ask, state, at: Date.now() }));
   };
+  const shared = (key: string) => parse(store.shared(key));
   return {
     keyOf,
-    /** The one that is not settled yet. Every window of this device shares it, so one that was settled in another is settled here. */
+    /** The one that is not settled yet. Every window of this device shares it, so what became of it in another is so here. */
     get(key: string): Outgoing | null {
       if (!state.member) return null;
       const known = here.get(key);
       if (known && (known.asking || store.onlyHere(key))) return known;
-      const kept = parse(store.read(key));
-      if (known && kept?.id === known.id) return known;
+      const kept = shared(key);
+      if (kept?.state === "sending")
+        later ??= setTimeout(() => {
+          later = undefined;
+          changed();
+        }, ELSEWHERE_MS);
+      if (known && kept?.id === known.id) {
+        if (known.state !== kept.state) Object.assign(known, { state: kept.state, cause: undefined });
+        return known;
+      }
       if (kept) here.set(key, kept);
       else here.delete(key);
       return kept;
     },
     put,
-    /** Still open after it was asked for. Settled in another window meanwhile, it neither comes back nor takes the place of the next one. */
+    /**
+     * Still open after it was asked for. Settled in another window meanwhile, it neither comes back nor takes the place of the
+     * next one; one that is only here stays so while another has that place.
+     */
     keep(key: string, entry: Outgoing) {
-      if (store.onlyHere(key) || parse(store.read(key))?.id === entry.id) put(key, entry);
-      else if (here.get(key) === entry) here.delete(key);
+      const other = shared(key);
+      if (other ? other.id === entry.id : store.onlyHere(key)) put(key, entry);
+      else if (!store.onlyHere(key) && here.get(key) === entry) here.delete(key);
     },
     onlyHere: store.onlyHere,
     drop(key: string, entry: Outgoing) {
-      if (here.get(key) === entry) here.delete(key);
-      if (parse(store.read(key))?.id === entry.id) store.write(key, "");
+      if (here.get(key) === entry) {
+        here.delete(key);
+        store.forget(key);
+      }
+      if (shared(key)?.id === entry.id) store.write(key, "");
     },
   };
 }
 export type OutgoingStore = ReturnType<typeof createOutgoing>;
-
-const SLOW_MS = 400,
-  ELSEWHERE_MS = 1_000,
-  CONFIRMED_MS = 4_000;
 
 /** What the one who asked does with the answer. True means nothing more needs saying about it. */
 interface Asker {
@@ -157,6 +175,7 @@ export function createSender(
   const settled = new Map<string, Outgoing>(),
     /** Why a message came back to the box, by the receipt its draft still carries. */
     reasons = new Map<string, unknown>();
+  let waitedFor = ""; // where the one is kept that the next one was told to wait for
   /** A topic belongs to the project's discussion, the others to the conversation they were written in. */
   const homeOf = (kind: Kind) => (kind === "topic" ? drafts.draftKey("") : drafts.draftKey());
   const keyOf = (kind: Kind) => outgoing.keyOf(homeOf(kind), kind);
@@ -226,11 +245,12 @@ export function createSender(
     return { state: "sent" };
   };
   /** The last one of its kind is not settled yet: it is shown, and that the next one waits is said until it is. */
-  const waitFor = (last: Outgoing): SendResult => {
+  const waitFor = (key: string, last: Outgoing): SendResult => {
     last.slow = true;
+    waitedFor = key;
     view.paintNotices();
     showMessages(state);
-    state.waiting = last.asking
+    state.waiting = last.asking || last.state === "sending"
       ? globalThis.t.text("workbench.discussion.wait-last")
       : last.state === "refused"
         ? globalThis.t.text("workbench.discussion.refused-first")
@@ -296,7 +316,7 @@ export function createSender(
     const draftKey = drafts.draftKey(),
       key = keyOf("message"),
       last = outgoing.get(key);
-    if (last) return waitFor(last);
+    if (last) return waitFor(key, last);
     const before = drafts.readDraft(draftKey),
       draft = { text, quote: quote && { id: quote.id, sequence: quote.sequence }, subjects };
     const entry: Outgoing = {
@@ -304,6 +324,7 @@ export function createSender(
       path: room.roomPath() + "/messages",
       ask: { kind: "message", draft },
       state: "sending",
+      asking: true,
     };
     outgoing.put(key, entry);
     drafts.clear(draftKey, text);
@@ -322,10 +343,10 @@ export function createSender(
       return failed(globalThis.t.text("workbench.discussion.request-failed"));
     const key = keyOf(ask.kind),
       last = outgoing.get(key);
-    if (last) return waitFor(last);
+    if (last) return waitFor(key, last);
     settled.delete(key);
     const path = ask.kind === "topic" ? room.roomPath("") + "/threads" : room.roomPath() + (ask.kind === "share" ? "/share" : "/conclusions"),
-      entry: Outgoing = { id: id || crypto.randomUUID(), path, ask, state: "sending", watched: asker.watched };
+      entry: Outgoing = { id: id || crypto.randomUUID(), path, ask, state: "sending", asking: true, watched: asker.watched };
     outgoing.put(key, entry);
     asker.taken();
     return deliver(key, entry, asker);
@@ -359,8 +380,12 @@ export function createSender(
           const home = drafts.draftKey(threadId),
             open = (["message", "share", "conclusion"] as const)
               .map((kind) => outgoing.get(outgoing.keyOf(home, kind)))
-              .find((entry) => entry && !entry.asking);
-          return open || drafts.readDraft(home).sent ? [{ threadId, refused: open?.state !== "unsure" }] : [];
+              .find((entry) => entry && !entry.asking && entry.state !== "sending"),
+            // What was refused went back to where it is written: to the draft of a message or of a conclusion.
+            returned = () =>
+              Boolean(drafts.readDraft(home).sent) ||
+              Object.values(drafts.readNotes(drafts.notesKey(threadId))).some(({ sent }) => sent);
+          return open || returned() ? [{ threadId, refused: open?.state !== "unsure" }] : [];
         }),
     goTo: (threadId: string) => void room.selectTarget(threadId),
     again: async (entry: Outgoing) => {
@@ -394,7 +419,7 @@ export function createSender(
       for (const kind of kinds()) {
         const key = keyOf(kind),
           entry = outgoing.get(key);
-        if (entry) outgoing.put(key, entry);
+        if (entry) outgoing.keep(key, entry);
       }
       drafts.saveAgain();
     },
@@ -408,17 +433,14 @@ export function createSender(
     },
   };
   let heard: ReturnType<typeof setTimeout> | undefined;
-  window.addEventListener("storage", ({ key, newValue }) => {
-    if (key && !key.includes(":sent:")) return;
-    clearTimeout(heard);
-    // One that another window sends just now is mostly settled there in a moment, and then there is nothing to say here.
-    heard = setTimeout(
-      () => {
-        if (state.waiting && !kinds().some((kind) => outgoing.get(keyOf(kind)))) stopWaiting();
-        view.paintNotices();
-      },
-      newValue ? ELSEWHERE_MS : 0,
-    );
+  // Another window writes the same drafts and sends from them: what is said here about either follows.
+  window.addEventListener("storage", ({ key }) => {
+    if (key && !key.startsWith(DRAFTS)) return;
+    heard ??= setTimeout(() => {
+      heard = undefined;
+      if (state.waiting && !outgoing.get(waitedFor)) stopWaiting();
+      view.paintNotices();
+    }, 50);
   });
   return { sendMessage, submit, takeBack, settle };
 }

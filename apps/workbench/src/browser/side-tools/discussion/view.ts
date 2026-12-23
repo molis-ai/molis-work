@@ -17,6 +17,7 @@ import {
   showError,
   smallButton,
   titleOf,
+  today,
   wordsOf,
   type DiscussionState,
 } from "./room.js";
@@ -121,6 +122,8 @@ function renderMessageRow(
   return row;
 }
 
+/** The day on which the times in a stream were last written. */
+const days = new WeakMap<HTMLElement, string>();
 export function paintStream(
   state: DiscussionState,
   { paintAll, saveAttached, steps, trail, notes, hold }: StreamActions,
@@ -150,6 +153,10 @@ export function paintStream(
   const keep = new Set(state.messages.map((msg) => msg.id));
   for (const [id, node] of existing) if (!keep.has(id)) node.remove();
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
+  // Yesterday's page is still open today: what it shows then needs its date.
+  const day = existing.size || keep.size ? today() : "",
+    turned = days.get(scrollEl) !== day;
+  days.set(scrollEl, day);
   const followFrom = (from: string) => (threadId: string, messageId: string, act: string) =>
     trail.follow(threadId, messageId, { message: from, act });
   for (const msg of state.messages) {
@@ -162,10 +169,7 @@ export function paintStream(
       state.conclusions && notes.record,
       followFrom(msg.id),
     );
-    // Yesterday's page is still open today: what it shows then needs its date.
-    const time = node.querySelector(".mw-disc-msg-time")!,
-      said = formatTime(msg.created_at);
-    if (time.textContent !== said) time.textContent = said;
+    if (old && turned) node.querySelector(".mw-disc-msg-time")!.textContent = formatTime(msg.created_at);
     paintNext(node, msg, state, { follow: followFrom(msg.id), revise: notes.revise, share: steps.share });
     // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
     const above = node.previousElementSibling;
@@ -523,6 +527,13 @@ export function createView(
     reading.settle();
     emitState();
   };
+  /** Come back to on another day, what is on the page is dated anew. */
+  const turnDay = () => {
+    const stream = document.visibilityState !== "hidden" && state.messages.length > 0 && document.querySelector<HTMLElement>("[data-discussion-messages]");
+    if (stream && days.get(stream) !== today()) paintAll();
+  };
+  document.addEventListener("visibilitychange", turnDay);
+  window.addEventListener("focus", turnDay);
   return {
     paintAll,
     paintDraft,

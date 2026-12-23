@@ -46,6 +46,8 @@ export const isNote = (value: unknown): value is NoteDraft => {
   );
 };
 
+/** Everything that is written and not sent, or sent and not settled, is kept under names that begin so. */
+export const DRAFTS = "molis.discussion.draft:";
 const EMPTY: Draft = { text: "", subjects: [], quote: null, range: null, sent: "" };
 
 function parse(raw: string | null): Draft {
@@ -73,16 +75,19 @@ function parse(raw: string | null): Draft {
 /** Storage that refuses costs nothing in this window: what it did not take is held here and still wins over an older copy. */
 export function createStore() {
   const held = new Map<string, string>();
+  /** What the device itself holds, which every window of it shares. */
+  const shared = (key: string): string | null => {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  };
   return {
-    read(key: string): string | null {
-      const here = held.get(key);
-      if (here !== undefined) return here || null;
-      try {
-        return localStorage.getItem(key);
-      } catch {
-        return null;
-      }
-    },
+    shared,
+    read: (key: string): string | null => (held.has(key) ? held.get(key) || null : shared(key)),
+    /** Lets go of what is kept only here. */
+    forget: (key: string) => void held.delete(key),
     /** Whether it will still be there after the window closes. */
     write(key: string, value: string): boolean {
       try {
@@ -110,7 +115,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   const store = createStore();
   // A project has one room, so its draft is known while that room is still opening.
   const draftKey = (threadId = state.target.threadId) =>
-    "molis.discussion.draft:" + (projectId() || "home") + ":" + (threadId || "main");
+    DRAFTS + (projectId() || "home") + ":" + (threadId || "main");
   const readDraft = (key = draftKey()): Draft => parse(store.read(key));
 
   /**
@@ -216,7 +221,7 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     store.write(key, topic.title || topic.text ? JSON.stringify(topic) : "");
 
   /** The conclusions begun in a conversation and not saved to it yet, by name: "new", or the version one revises. */
-  const notesKey = () => draftKey() + ":notes";
+  const notesKey = (threadId?: string) => draftKey(threadId) + ":notes";
   /** Why one was refused, by the receipt its draft still carries. */
   const noteReasons = new Map<string, unknown>();
   const readNotes = (key = notesKey()): Record<string, NoteDraft> => {

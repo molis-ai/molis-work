@@ -169,13 +169,10 @@ export function searchFailure(text: string, retry: HTMLButtonElement): HTMLEleme
   row.append(el("span", "", text), retry);
   return row;
 }
+export const today = () => globalThis.format.date(new Date().toISOString(), "date");
 /** When it was said: the time alone today, with its date on any other day. */
-export function formatTime(iso: string): string {
-  if (!iso) return "";
-  const { date } = globalThis.format,
-    today = date(iso, "date") === date(new Date().toISOString(), "date");
-  return date(iso, today ? "time" : "datetime");
-}
+export const formatTime = (iso: string) =>
+  iso ? globalThis.format.date(iso, globalThis.format.date(iso, "date") === today() ? "time" : "datetime") : "";
 /** A reply shared to the main discussion: the topic it is from, who said it and what. */
 export const sharedLine = (shared: NonNullable<ImMessage["shared_reply"]>) =>
   (shared.thread_title || "") +

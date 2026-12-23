@@ -3163,13 +3163,26 @@ test("IM-01 before there is a name whatever is tried leads to where it is asked 
   await page.wait(`document.querySelector('${side} > [data-message]')?.textContent.includes('good morning')`);
 });
 
-test("IM-05 what is settled in one window is settled in the other, which neither waits for it nor puts it in the place of the next one", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), other = await browsers.get(page)!.page();
+/** The same discussion in a second window of the same browser. */
+async function secondWindow(page: Page) {
+  const other = await browsers.get(page)!.page();
   await other.command("Page.navigate", { url: await page.evaluate<string>("location.href") });
   await other.wait("globalThis.molisWorkDiscussion && document.readyState === 'complete'");
   await other.evaluate("molisWorkDiscussion.dockRight()");
   await other.wait("molisWorkDiscussion.memberCount() === 1");
   await connect(other);
+  return other;
+}
+/** What is sent from here waits for `gate`, and then the service has it, has refused it, or has it without its answer coming back. */
+const hold = (then: "taken" | "refused" | "lost") => `globalThis.gate = Promise.withResolvers(); globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+  if (!path.endsWith('/messages') || !options?.body) return imRequest(path, options);
+  await gate.promise;
+  ${then === "refused" ? "throw Object.assign(Error('not taken'), { status: 422, code: 'im.invalid' });" : "const answer = await imRequest(path, options);"}
+  ${then === "lost" ? "throw Error('no answer');" : then === "taken" ? "return answer;" : ""}
+}, imRequest)`;
+
+test("IM-05 what is settled in one window is settled in the other, which neither waits for it nor puts it in the place of the next one", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), other = await secondWindow(page);
   const unsure = "t.text('workbench.discussion.unconfirmed')";
   await page.evaluate(loseAnswer());
   await page.fill(railInput, "said once");
@@ -3238,6 +3251,57 @@ test("IM-06 IM-12 a message that did not go out after the person went to another
   await page.wait(`molisWorkDiscussion.target().threadId === '${first}' && ${railNotice}.textContent.includes('the date moved')`);
 });
 
+test("IM-05 two windows say the same of one message, and one that this device could not keep does not take the other window's away", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), other = await secondWindow(page);
+  const send = async (from: Page, words: string) => {
+    await from.fill(railInput, words);
+    await from.click("[data-discussion-dock-send]");
+    await from.wait(`document.querySelector('${railInput}').value === ''`);
+  };
+  const says = (key: string) => `${railNotice}.textContent.includes(t.text('workbench.discussion.${key}'))`;
+  // Refused while its writer had gone on to other words, both offer to try again. Tried in one, nobody knows; the other says so too.
+  await page.evaluate(hold("refused"));
+  await send(page, "first words");
+  await page.fill(railInput, "other words");
+  await page.evaluate("gate.resolve()");
+  await page.wait(says("not-sent"));
+  await other.wait(says("not-sent"));
+  await other.evaluate(`${hold("lost")}; gate.resolve()`);
+  await other.click(rail + noticeButton);
+  await other.wait(says("unconfirmed"));
+  await page.wait(`${says("unconfirmed")} && !${says("not-sent")}`);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+  await page.click(rail + noticeButton);
+  await page.wait(`!${says("unconfirmed")}`);
+  await other.wait(`!${says("unconfirmed")}`);
+
+  await page.evaluate(`(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key.includes(':sent:')) throw new DOMException('full', 'QuotaExceededError'); return set.call(this, key, value); }; })(); ${hold("taken")}`);
+  await other.evaluate(hold("lost"));
+  await send(page, "kept only here");
+  await send(other, "kept on this device");
+  await page.evaluate("gate.resolve()");
+  await page.wait(`[...document.querySelectorAll('${side} > [data-message]')].some(row => row.textContent.includes('kept only here'))`);
+  await other.evaluate("gate.resolve()");
+  await other.wait(`${says("unconfirmed")} && ${railNotice}.textContent.includes('kept on this device')`);
+  await reload(other);
+  await other.wait(`${says("unconfirmed")} && ${railNotice}.textContent.includes('kept on this device')`);
+});
+
+test("IM-06 IM-11 a conclusion refused after the person went to another topic is said there too", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page), { agreed, topic } = await decided(page, kim);
+  await page.evaluate(`globalThis.refusing = true; ${holdAnswer}`);
+  await write(page, agreed, "Desktop ships Friday.");
+  await page.click(`${rail} ${noteSave}`);
+  await page.wait("saves.length === 1");
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click("[data-discussion-dock-topics] [data-discussion-topic=main]");
+  await page.wait("!molisWorkDiscussion.target().threadId");
+  await page.evaluate("gate.resolve()");
+  await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.elsewhere-not-sent', { topic: 'Mobile' }))`);
+  await page.click(rail + noticeButton);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && ${railNotice}.textContent.includes('Desktop ships Friday.')`);
+});
+
 test("IM-01 a message says the day it was written unless that is today, and does so once the day is over", { timeout: 90_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page), before = new Date(Date.now() - 3 * 24 * 3600_000), now = new Date();
   const [old] = kim.say(["three days ago"], null, before), [today] = kim.say(["just now"], null, now);
@@ -3247,7 +3311,7 @@ test("IM-01 a message says the day it was written unless that is today, and does
   assert.ok(await page.evaluate(`${shown(old!)} === format.date('${before.toISOString()}', 'datetime')`));
   // The page stays open into the next day.
   await page.evaluate("(() => { const Real = Date; globalThis.Date = class extends Real { constructor(...at) { super(...(at.length ? at : [Real.now() + 864e5])); } }; })()");
-  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
   await page.wait(`${shown(today!)} === format.date('${now.toISOString()}', 'datetime')`);
 });
 

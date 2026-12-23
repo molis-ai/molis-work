@@ -6,13 +6,14 @@ import test from "node:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { codingManifest, codingRouteActions, codingRetryRequest } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -51,6 +52,8 @@ test("W5-01-CODING-70 Coding publishes the protocol's six roles once each, for t
   for (const role of WORK_EXECUTOR_ROLES) {
     assert.equal(roles[role].capability_id, `coding.executor.${role}`);
     assert.deepEqual(roles[role].action.audiences, ["user"], `${role}: no Agent or MCP client reaches a role`);
+    // The Host compares the owner itself; undeclared, each authority check of a running call blocks it on Coding's worker.
+    assert.equal(roles[role].action.owner_only, true, `${role}: the Host answers who may call it`);
   }
   assert.deepEqual(inspectActionDeclarations(Object.values(roles), undefined), []);
   assert.deepEqual(inspectActionCrossReferences(codingManifest.actions!), []);
@@ -132,6 +135,58 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     await host.close();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+// The Host answers whether a role may run without asking Coding's worker. What it answers with is still what holds at that moment (C-09).
+test("C-09 a role under way writes nothing once Coding loses its grant, leaves the project or its caller is withdrawn before the write, and later calls are refused", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "coding-executor-revoked-"));
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+  const project = await catalog.createProject({ display_name: "执行方撤权", actor_id: "web-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: CODING, actor_id: "web-user" });
+  catalog.close();
+  await recordProjectEnabledConsentAtHome(home, project.project_id, [CODING]);
+  const { host, withCatalog } = catalogHost(home);
+  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
+  const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
+  const client = host.actionClient(reference);
+  const titles = async () => ((await client.invoke(owner, find("coding.state"), {})) as { sessions: { title: string }[] }).sessions.map(session => session.title);
+  const open = (caller: ActionCallContext, title: string) => client.invoke(caller, roles["session.open"], { title });
+  /** The call is admitted first; `revoke` runs while the running role waits for the check before its write. */
+  const interrupted = async (title: string, revoke: () => void | Promise<void>, more: Partial<ActionCallContext> = {}) => {
+    let asked = 0, revoking: Promise<void> | undefined;
+    const refused = await open({ ...owner, ...more, validate_authority: async () => { if (++asked === 2) await (revoking = Promise.resolve(revoke())); } }, title)
+      .then(() => null, (error: { code?: string }) => error);
+    assert.ok(revoking, `${title}: taken away while the role was running`);
+    // Stopping a plugin ends its calls at once, so the refusal may come before the stop itself is done.
+    await revoking;
+    assert.ok(refused, `${title}: the role is refused`);
+  };
+  await open(owner, "留下的会话");
+
+  await assert.rejects(open({ ...owner, actor_id: "someone-else" }, "别人的会话"), { code: "actions.owner_mismatch", text_key: "common.error.owner-only" });
+
+  let current = true;
+  await interrupted("换了账号", () => { current = false; }, { assert_authority_current: () => { if (!current) throw new ActionError("actions.forbidden", "signed out", { text_key: "common.error.forbidden" }); } });
+  assert.deepEqual(await titles(), ["留下的会话"]);
+
+  const permissions = host.permissions!.service;
+  await interrupted("撤了授权", () => setServiceSwitch(permissions, CODING, project.project_id, "storage:private", false));
+  await assert.rejects(open(owner, "撤权之后"), { code: "actions.plugin_permission" });
+  await setServiceSwitch(permissions, CODING, project.project_id, "storage:private", true);
+  assert.deepEqual(await titles(), ["留下的会话"]);
+
+  /** As the product does: the project's plugin list is saved, then the running plugins follow it. */
+  const enable = async (change: "addProjectPlugin" | "removeProjectPlugin") => {
+    await withCatalog({ homeDirectory: home }, row => { row[change]({ project_id: project.project_id, plugin_id: CODING, actor_id: "web-user" }); });
+    const state = await host.withProject(reference, runtime => runningProjectPluginState(runtime.store, project.project_id));
+    assert.ok(state?.refreshEnablement);
+    await state.refreshEnablement();
+  };
+  await interrupted("停用了插件", () => enable("removeProjectPlugin"));
+  await assert.rejects(open(owner, "停用之后"), { code: "actions.plugin_disabled" });
+  await enable("addProjectPlugin");
+  assert.deepEqual(await titles(), ["留下的会话"]);
 });
 
 // Covers only the executor's default directory part of CHO-37; telling the two directories apart on the page, "back to the work

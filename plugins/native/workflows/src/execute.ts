@@ -1,0 +1,287 @@
+import {
+  actionDotPathValue, actionResultSubject, declaredUndo, isIrreversible, presentActionResult,
+  type ActionAvailability, type ActionReference, type ActionView, type ExactActionReference,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { ACTION_ERROR_TEXT_KEYS, isActionErrorKind, platformErrorKind, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
+import { assistantHandedActions, type AssistantHandedWork } from "@molis-ai/molis-work-contracts/services/assistant-handed";
+import { pluginTextOwner, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { abilityGap, abilityOf, asksPerson, isAbility, ownerOf, unavailableReason, type Ability } from "./catalog.js";
+import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
+import { currentStep, endedAt, resultsOf, withStep, type RunStep, type Verdict, type WorkflowRun } from "./run.js";
+import { asText, brokenValue, fillValue, passesTest, readValue, type AbilityStep, type AiStep, type JudgeStep, type ReviewStep, type StepValue, type WorkflowStep } from "./steps.js";
+import type { WorkflowsStore, WorkflowsStores } from "./store.js";
+
+/**
+ * Carries a run on: one step after another, until it is over or only the person can move it. Every step is called with the authority of whoever
+ * started the run, checked again each time; nothing here runs as the plugin itself.
+ */
+
+/** The rest of the directory, as the running call reaches it. */
+export interface ActionReach {
+  discover(): Promise<readonly ActionView[]>;
+  find(reference: ActionReference): Promise<ActionView | undefined>;
+  /** One that names no provider is a platform action, answered by the platform's own. */
+  invoke(reference: ActionReference, input: unknown): Promise<unknown>;
+  check(reference: ExactActionReference, input: unknown): Promise<void>;
+}
+
+export interface ExecutionPorts extends WorkflowsStores {
+  reach(control: PluginExecutionControl): ActionReach;
+  textModel(): ActionAvailability;
+  /** A step as a person reads it in a list. */
+  titleOf(step: WorkflowStep): string;
+  complete?(prompt: PromptCall, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<PluginModelResult>;
+  /** Tells open pages, and whoever follows the run, that it moved. */
+  moved(run: WorkflowRun): void;
+  /** Stops a conversation a step handed over, as the plugin itself: whoever stops the run, the work it waits on stops with it. */
+  release(workId: string): Promise<unknown>;
+  /** Reports what a step did to the work records; a report that is refused or lost never changes the step. */
+  report(run: WorkflowRun, index: number, outcome: "succeeded" | "failed" | "refused"): Promise<void>;
+}
+
+const OWN_WORDS = pluginTextOwner({ plugin_uuid: WORKFLOWS_PLUGIN_ID, ui: { locales: { text_prefix: "workflows" } } });
+/** Why a step stands still, as words any page can read later in its own language: this plugin's or the platform's, never another plugin's. */
+export function problemOf(error: unknown): OwnedTextRef {
+  const coded = asCodedError(error);
+  if (coded?.text_key) {
+    const owner = coded.text_key.startsWith("workflows.") ? OWN_WORDS : isPlatformTextKey(coded.text_key) ? WORKBENCH_TEXT_OWNER : undefined;
+    const words = owner && tryOwnedTextRef({ key: coded.text_key, ...(coded.text_args ? { args: textArgs(coded.text_args) } : {}) }, owner);
+    if (words) return words;
+  }
+  const kind = coded && (isActionErrorKind(coded.kind) ? coded.kind : platformErrorKind(coded.code));
+  return kind ? { owner: WORKBENCH_TEXT_OWNER.owner, key: ACTION_ERROR_TEXT_KEYS[kind] } : { owner: WORKFLOWS_PLUGIN_ID, key: "workflows.run.step-failed" };
+}
+
+/**
+ * Whether a send that failed is known not to have gone out. Only an action that sends through the person's account tells the two apart: the
+ * platform turns every answer that does not prove a refusal into `actions.outcome_unknown` (`ActionAccount.send.definite_failures`). Any other
+ * action that sends may have sent before it failed.
+ */
+const surelyNotSent = (view: ActionView, error: unknown): boolean => {
+  const code = asCodedError(error)?.code;
+  return !!view.action.account?.send && !!code && code !== "actions.execution_failed" && !mayHaveHappened(error);
+};
+
+/** Work a step started that its owner says did not succeed: known, so it can be tried again. */
+const endedBadly = new WeakSet<object>();
+/** Whether something may have been changed although the call failed: nobody answered in time, or the answer says to look first. */
+const mayHaveHappened = (error: unknown): boolean => {
+  const { code, recovery } = error as { code?: unknown; recovery?: unknown };
+  return code === "actions.outcome_unknown" || code === "actions.timeout" || recovery === "check_result";
+};
+
+/** What a step did to its run. `go` on with the next one, or `stop` here. */
+type Moved = { readonly run: WorkflowRun; readonly go: boolean };
+
+const now = () => new Date().toISOString();
+const say = (key: string, args?: Record<string, string>): never => { throw workflowsErrors.not_ready("Workflow step is not ready", { key, ...(args ? { args } : {}) }); };
+
+/** The input an ability is called with, every blank filled from what came before. */
+export function inputOf(step: AbilityStep, ability: Ability, run: Pick<WorkflowRun, "steps">): Record<string, unknown> {
+  const results = resultsOf(run);
+  return Object.fromEntries(Object.entries(step.input).flatMap(([name, source]) => {
+    const value = fillValue(source, results, ability.fields.find(field => field.name === name)?.type === "text");
+    return value === undefined ? [] : [[name, value] as const];
+  }));
+}
+
+/** The gap of a step as a refusal the person can act on. */
+export function assertReady(steps: readonly WorkflowStep[], index: number, ability?: Ability): void {
+  const step = steps[index]!, broken = brokenValue(steps, index);
+  if (broken) say(broken.why === "gone" ? "workflows.ready.value-gone" : "workflows.ready.value-later");
+  if (step.type === "ability") {
+    const gap = abilityGap(step, ability);
+    if (gap?.why === "gone") say("workflows.error.action-gone", { action: step.title });
+    if (gap?.why === "account") say("workflows.error.not-connected", { service: ability!.group });
+    if (gap?.why === "off") say("workflows.error.action-unavailable", { action: step.title });
+    if (gap?.why === "blank") say("workflows.error.action-field-required", { action: step.title, field: gap.title });
+    if (gap?.why === "kind") say("workflows.error.action-field-type", { action: step.title, field: gap.title });
+  }
+  if (step.type === "ai" && !step.instructions.trim()) say("workflows.ready.no-instructions");
+  if (step.type === "review" && !step.uses.length) say("workflows.ready.no-review");
+  if (step.type === "judge" && !step.uses.length) say("workflows.ready.no-judged");
+  if (step.type === "judge" && !step.rule && !step.test) say("workflows.ready.no-judgment");
+  if (step.type === "judge" && step.rule && !step.pass?.length) say("workflows.ready.no-pass");
+}
+
+/** What writing answers with: a title, the text, and each further piece the person named. */
+const writingOutput = (step: AiStep): PluginModelSchemaOutput => {
+  const parts = Object.fromEntries((step.parts ?? []).map(part => [part.id, { type: "string", description: part.title }]));
+  return { name: "workflow_text", schema: { type: "object", additionalProperties: false, required: ["title", "text", ...Object.keys(parts)],
+    properties: { title: { type: "string", description: "A short title or subject line." }, text: { type: "string", minLength: 1, pattern: "\\S", description: "The finished text. It may use Markdown." }, ...parts } } };
+};
+
+/** What a step reads, named by the step it came from. */
+const materialsOf = (run: WorkflowRun, uses: readonly StepValue[], titleOf: ExecutionPorts["titleOf"]) => uses.map(use => {
+  const at = run.definition.findIndex(step => step.step_id === use.step);
+  return { from_step: at + 1, from: titleOf(run.definition[at]!), part: use.path, content: asText(readValue(use, resultsOf(run))) };
+});
+
+export function createExecutor(ports: ExecutionPorts) {
+  /** One saved change of a run. A stop that came first is kept, and so is what was done meanwhile to a step this change leaves alone (one taken back). */
+  const save = async (control: PluginExecutionControl, run: WorkflowRun, next: WorkflowRun, check?: () => void): Promise<WorkflowRun> => {
+    const saved = await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); check?.(); return store.mergeRun(run, next); });
+    ports.moved(saved);
+    return saved;
+  };
+  const finish = (run: WorkflowRun, index: number, result: Partial<RunStep>): WorkflowRun =>
+    withStep(run, index, { ...result, state: "done", ended_at: now() }, ["attempted_at", "problem", "send"]);
+
+  /** Background work a step started is followed to its end by the query its action names; the wait grows from one second to fifteen. */
+  const followed = async (control: PluginExecutionControl, reach: ActionReach, view: ActionView, output: unknown): Promise<unknown> => {
+    const job = view.action.background_job;
+    if (!job) return output;
+    const id = actionDotPathValue(output, job.id), status = { capability_id: job.status.capability_id, provider_id: view.provider.provider_id };
+    const input = job.input.split(".").reduceRight<unknown>((value, key) => ({ [key]: value }), id);
+    for (let wait = 1_000; ; wait = Math.min(wait * 2, 15_000)) {
+      const answer = await reach.invoke(status, input), state = actionDotPathValue(answer, job.state);
+      if (job.done.includes(String(state))) return answer;
+      if (job.failed.includes(String(state))) { const failed = workflowsErrors.unavailable("Background work of a step failed", { key: "workflows.run.step-failed" }); endedBadly.add(failed); throw failed; }
+      await pause(wait, control.signal);
+    }
+  };
+
+  const ability = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: AbilityStep): Promise<Moved> => {
+    const view = await reach.find(step.action), known = view && isAbility(view) ? abilityOf(view) : undefined;
+    assertReady(run.definition, index, known);
+    const input = inputOf(step, known!, run);
+    if (asksPerson(view!)) {
+      // Nothing leaves this computer from here: the step waits with what it would send, and only `workflows.runs.send` sends it.
+      const send = { action: step.action, input, version: (run.steps[index]!.send?.version ?? 0) + 1 };
+      return { run: await save(control, run, withStep(run, index, { state: "waiting", send }, ["problem", "attempted_at"])), go: false };
+    }
+    return { run: await perform(control, reach, run, index, view!, input), go: true };
+  };
+
+  /** Calls the action and keeps what it answered. What changes something is marked first, so a run cut off here is checked, never done twice. */
+  const perform = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, view: ActionView, given: Record<string, unknown>): Promise<WorkflowRun> => {
+    const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    // A receiver answers the same request with the same object, so doing it again after a cut-off makes no second one.
+    const input = view.action.workflow_content?.role === "receive" ? { ...given, request_id: `workflow:${run.run_id}:${run.steps[index]!.step_id}` } : given;
+    if (!asksPerson(view)) await reach.check(action, input);
+    const marked = view.action.effect === "read" ? run : await save(control, run, withStep(run, index, { state: "running", attempted_at: now() }, ["problem"]));
+    let output: unknown, answered = false;
+    try { const answer = await reach.invoke(action, input); answered = true; output = await followed(control, reach, view, answer); }
+    catch (error) {
+      if (control.signal?.aborted) throw error;
+      // What was accepted, or may have been, is not started a second time by trying again: the person looks first.
+      const unsure = endedBadly.has(error as object) ? false : asksPerson(view) ? answered || !surelyNotSent(view, error) : view.action.effect !== "read" && (answered || mayHaveHappened(error));
+      if (unsure) return save(control, marked, withStep(marked, index, { state: "checking" }, ["problem"]));
+      const back = asksPerson(view) ? { state: "waiting" as const, problem: problemOf(error) } : undefined;
+      if (!back) throw error;
+      const sent = marked.steps[index]!.send!;
+      return save(control, marked, withStep(marked, index, { ...back, send: { ...sent, version: sent.version + 1 } }, ["attempted_at"]));
+    }
+    const presentation = presentActionResult(view.action.result_view, output, control.project_id ?? undefined), made = actionResultSubject(view.action, input, output);
+    const declared = declaredUndo(view, output), command = declared ? await reach.find(declared.reference) : undefined;
+    const undo = declared && command?.availability.available && !isIrreversible(command.action.effect) ? declared : undefined;
+    return save(control, marked, finish(marked, index, { output: output ?? null, ...(presentation ? { presentation } : {}), ...(made ? { subject: { owner: ownerOf(view), ...made.subject } } : {}), ...(undo ? { undo } : {}) }));
+  };
+
+  /**
+   * Has a role do the step in a conversation of its own and waits for what it answers. The conversation is kept as soon as it is open. While it waits
+   * for the person the step does too, and what they say there moves both on.
+   */
+  const work = async (control: PluginExecutionControl, reach: ActionReach, given: WorkflowRun, index: number, step: AiStep): Promise<Moved> => {
+    let run = given, id = run.steps[index]!.conversation;
+    if (!id) {
+      // Conversations are opened for the person: a run their Assistant or an external tool started stops here until they press.
+      if (!(await reach.find(assistantHandedActions.run))?.availability.available) throw workflowsErrors.not_ready("Work with tools starts from the person's own press", { key: "workflows.work.press" });
+      const title = step.instructions.trim().split("\n")[0]!;
+      const opened = await reach.invoke(assistantHandedActions.run, { request_id: `${run.run_id}:${step.step_id}:${run.steps[index]!.started_at ?? ""}`, title, text: step.instructions,
+        materials: materialsOf(run, step.uses, ports.titleOf).map(item => ({ title: item.from, text: item.content })), ...(step.role ? { character: step.role.ref } : {}) }) as { work_id: string };
+      id = opened.work_id;
+      run = await save(control, run, withStep(run, index, { state: "running", conversation: id }, ["problem"]));
+    }
+    for (let wait = 1_000; ; wait = Math.min(wait * 2, 15_000)) {
+      const { state, reply } = await reach.invoke(assistantHandedActions.read, { work_id: id }) as AssistantHandedWork;
+      if (state === "succeeded") return { run: await save(control, run, finish(run, index, { output: { text: reply ?? "" } })), go: true };
+      if (state === "failed" || state === "gone") throw workflowsErrors.unavailable("Handed work did not finish", { key: state === "gone" ? "workflows.work.gone" : "workflows.work.failed" });
+      if (run.steps[index]!.state !== state) run = await save(control, run, withStep(run, index, { state }));
+      await pause(wait, control.signal);
+    }
+  };
+
+  const write = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: AiStep): Promise<Moved> => {
+    const model = ports.textModel();
+    if (!model.available || !ports.complete) throw workflowsErrors.unavailable("No text model for a workflow step", { key: "workflows.ready.no-model" });
+    // A role lends its way of working. The person chose it, whoever wrote its words, so they go with the request, not with the material.
+    const role = step.role && step.role.ref.kind !== "assistant" ? { name: step.role.title, way_of_working: (await reach.invoke(characterRoleActions.content, { role: step.role.ref }) as { instructions: string }).instructions } : undefined;
+    const prompt: PromptCall = { prompt_id: "workflows.write", data: JSON.stringify({ instructions: step.instructions, ...(role ? { role } : {}) }), materials: materialsOf(run, step.uses, ports.titleOf) };
+    const answer = await ports.complete(prompt, { output: writingOutput(step), ...(control.signal ? { signal: control.signal } : {}), beforeDispatch: () => control.beforeEffect?.() });
+    // A paid answer outside the asked shape is kept whole, for the person to read.
+    const output = answer.json_invalid ? { title: "", text: answer.text } : answer.value as { title: string; text: string };
+    const flags = { ...(answer.json_invalid ? { json_invalid: true as const } : {}), ...(answer.truncated ? { truncated: true as const } : {}) };
+    return { run: await save(control, run, finish(run, index, { output, ...(Object.keys(flags).length ? { flags } : {}) }), () => answer.validateResult()), go: true };
+  };
+
+  const judge = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: JudgeStep): Promise<Moved> => {
+    let verdict: Verdict;
+    if (step.test) verdict = { passed: passesTest(step.test, readValue(step.uses[0]!, resultsOf(run))) };
+    else {
+      const view = await reach.find(step.rule!);
+      if (!view) throw workflowsErrors.not_ready("Judgment rule not found", { key: "workflows.ready.rule-gone" });
+      if (unavailableReason(view) !== undefined) throw workflowsErrors.not_ready("Judgment rule is unavailable", { key: "workflows.ready.rule-unavailable" });
+      const content = materialsOf(run, step.uses, ports.titleOf).map(item => item.content).filter(Boolean).join("\n\n");
+      const answer = await reach.invoke({ capability_id: step.rule!.capability_id, provider_id: step.rule!.provider_id }, { content }) as { status: "ok" | "needs_review"; data?: { choice?: string | null } };
+      const choice = answer.data?.choice ?? undefined;
+      verdict = { passed: answer.status === "ok" && !!choice && step.pass!.includes(choice), ...(choice ? { choice } : {}), ...(answer.status === "needs_review" ? { needs_review: true as const } : {}) };
+    }
+    return verdict.passed ? { run: await save(control, run, finish(run, index, { verdict, output: verdict })), go: true }
+      : { run: await save(control, run, endedAt(run, index, verdict, now())), go: false };
+  };
+
+  const review = async (control: PluginExecutionControl, run: WorkflowRun, index: number, step: ReviewStep): Promise<Moved> => {
+    const text = materialsOf(run, step.uses, ports.titleOf).map(item => item.content).filter(Boolean).join("\n\n");
+    return { run: await save(control, run, withStep(run, index, { state: "waiting", output: { text } }, ["problem"])), go: false };
+  };
+
+  const step = (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number): Promise<Moved> => {
+    const at = run.definition[index]!;
+    if (at.type === "ability") return ability(control, reach, run, index, at);
+    assertReady(run.definition, index);
+    return at.type === "ai" ? at.how === "work" ? work(control, reach, run, index, at) : write(control, reach, run, index, at) : at.type === "judge" ? judge(control, reach, run, index, at) : review(control, run, index, at);
+  };
+
+  return {
+    save, perform, finish,
+    /** Goes on from where the run stands. Returns with the run waiting, over, or held with the reason on its step. */
+    async advance(control: PluginExecutionControl, runId: string): Promise<WorkflowRun> {
+      const reach = ports.reach(control);
+      for (;;) {
+        control.signal?.throwIfAborted();
+        let run = ports.read((store: WorkflowsStore) => store.run(runId));
+        const index = currentStep(run);
+        if (run.state !== "running" || index < 0) return run;
+        if (run.steps[index]!.state === "queued") run = await save(control, run, withStep(run, index, { state: "running", started_at: now() }));
+        try {
+          const moved = await step(control, reach, run, index);
+          await ports.report(moved.run, index, moved.run.state === "ended" ? "refused" : "succeeded");
+          if (!moved.go) return moved.run;
+        } catch (error) {
+          if (control.signal?.aborted) throw error;
+          const stored = ports.read((store: WorkflowsStore) => store.run(runId));
+          if (stored.state !== "running") return stored;
+          const held = await save(control, stored, withStep(stored, index, { state: "failed", problem: problemOf(error) }, ["attempted_at"]));
+          await ports.report(held, index, "failed");
+          return held;
+        }
+      }
+    },
+  };
+}
+export type Executor = ReturnType<typeof createExecutor>;
+
+/** Waits, and stops waiting when the run is stopped. */
+function pause(milliseconds: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(done, milliseconds);
+    function done() { signal?.removeEventListener("abort", stop); resolve(); }
+    function stop() { clearTimeout(timer); reject(signal!.reason); }
+    signal?.addEventListener("abort", stop, { once: true });
+  });
+}

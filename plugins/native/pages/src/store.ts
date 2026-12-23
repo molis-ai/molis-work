@@ -1,6 +1,6 @@
 import type { NewDocument, PagesCreateFolder, PagesImportDocuments, PagesUpdate, PagesUpdateFolder } from "./action-schema.js";
 import type { PagesVersionChoice } from "./operations.js";
-import { PAGES_DATABASE, PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, PagesComments, PagesGenerationStore, allItems, pageSize, pagesDisplayTitle, readPage, readPagesPresentation } from "./store-support.js";
+import { PAGES_DATABASE, PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, PagesComments, PagesGenerationStore, allItems, pageSize, pagesDisplayTitle, readPage, readPagesOverview, readPagesPresentation } from "./store-support.js";
 import type { PendingGenerationSave, RecordChange } from "./store-support.js";
 import { EMPTY_PAGES_BODY, extractFromPagesBody, mergeBody, pagesErrors, parseBlockStamps, parsePagesBody, sameBody, stampBody, unpublishedKnowledgePages } from "./document.js";
 import type { StampedBody } from "./document.js";
@@ -159,6 +159,10 @@ export class PagesStore extends PagesGenerationStore {
 
   presentationValues(input: PresentationValuesInput) {
     return readPagesPresentation(this.db, input);
+  }
+
+  presentationOverview() {
+    return readPagesOverview(this.db);
   }
 
   get(id: string): PagesRecord {

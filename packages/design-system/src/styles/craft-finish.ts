@@ -130,7 +130,7 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .assistant-head-actions { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
   ${ASSIST} .assistant-head .dock-window-action { position: relative; flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
   ${ASSIST} .assistant-head .dock-window-action[hidden] { display: none; }
-  ${ASSIST} .assistant-head .dock-window-action:hover, ${ASSIST} .assistant-head .dock-window-action[aria-expanded="true"] { background: var(--control-fill, var(--nav-hover)); color: var(--ink); }
+  ${ASSIST} .assistant-head .dock-window-action:hover, ${ASSIST} .assistant-head .dock-window-action:is([aria-expanded="true"], [aria-pressed="true"]) { background: var(--control-fill, var(--nav-hover)); color: var(--ink); }
   ${ASSIST} .assistant-head .dock-window-action:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
   ${ASSIST} .assistant-head .dock-window-action svg { width: 14px; height: 14px; }
   /* The marks of a work in a list of works: waiting on you, running, news not yet seen, did not finish. */
@@ -383,10 +383,6 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-subtask .assistant-side-action { position: relative; z-index: 1; }
   /* 步骤: a checklist on the path; the step in hand reads stronger, one set aside is struck through. */
   ${ASSIST} span.assistant-subtask-name { cursor: default; }
-  ${ASSIST} .assistant-step-item:not(.is-attention):hover { background: transparent; }
-  ${ASSIST} .assistant-step-item.is-current .assistant-subtask-name { font-weight: 500; }
-  ${ASSIST} .assistant-step-item.is-abandoned .assistant-subtask-name { color: var(--muted); text-decoration: line-through; }
-  ${ASSIST} .assistant-step-item .assistant-subtask-mark.is-done + .assistant-subtask-name { color: var(--ink-soft); }
   /* The memories an answer was given, folded under it like its steps. */
   ${ASSIST} .assistant-memory { display: flex; align-items: baseline; gap: 6px; }
   ${ASSIST} .assistant-memory-scope { flex: none; padding: 0 5px; border-radius: 5px; box-shadow: 0 0 0 1px var(--line); color: var(--muted); font-size: 11px; line-height: 17px; }

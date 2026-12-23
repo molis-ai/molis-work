@@ -2,7 +2,7 @@ import type { ActionRecovery } from "../platform/action-errors-and-client.js";
 import type { RecurrenceTiming } from "../platform/recurrence.js";
 import type { Page } from "../platform/refresh.js";
 import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview } from "./assistant-parts.js";
-import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
+import type { CharacterChoiceRef, CharacterRoleRef } from "../modules/characters.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { SkillRef, SkillSelection } from "./agent-definitions.js";
@@ -278,6 +278,9 @@ export interface AssistantMaterial {
   url?: string;
   /** From unsaved edits: the saved object says something else. */
   draft?: boolean;
+  /** What the Host read of the person's own terminal in this conversation when they sent: how many lines, and how many secrets it took out first. Never from a page. */
+  terminal?: { lines: number; secrets?: number; /** The person keeps it from the Assistant: nothing was read. */ hidden?: true;
+    /** The message that brought it into a round already running, as its turn names it (`steer.key`). */ input?: string };
 }
 /**
  * Who carries a work. The Assistant itself, or a plugin's own Agent: then the work is that plugin's session, driven through the
@@ -345,14 +348,16 @@ export interface AssistantWork {
   /** Set on a work another work delegated: which one, what it was asked to deliver, optional originating Character label (3C #22), and (`taken_back_at`) when the person took this part back into it (it stopped; what it made stays). */
   delegated_by?: { work_id: string; title: string; acceptance: string; taken_back_at?: string; origin_character?: { character_id: string; title: string } };
   ask_each_step?: true; // 「每步先问我」 (PWA-156): before each step it would go on to by itself (a part handed back, a wait that ended), it asks the person first.
+  /** The person keeps this conversation's terminal from the Assistant (decision 111); unset, the Assistant reads what is new in it when the person sends. */
+  terminal_hidden?: true;
   /** When this work belongs to a project work item (specs/work-mainline §4.3, MLN-16); immutable once created, omitted for whole-project or personal work. */
   work_item_id?: string;
   serves?: Array<{ kind: string; id: string }>; line_event?: true; // On a background task: the events on the work line it is done for (the `serves` relation), and whether it is an event in its own right.
 }
 
-/** A role as the person chose it: one of their originals, or a member of this project. Never a version. */
-export type AssistantCharacterRef = PersonalCharacterRef | ProjectCharacterMemberRef;
-/** The chosen role with its title, and the original it is (a member's original): its memories are keyed by it, per project. */
+/** A role as the person chose it: one of their originals, a member of this project or a role one of its plugins brings. Never a version. */
+export type AssistantCharacterRef = CharacterChoiceRef;
+/** The chosen role with its title, and whose it is (its original, or the plugin's role itself, `characterIdOf`): its memories are keyed by it, per project. */
 export interface AssistantCharacter { ref: AssistantCharacterRef; title: string; character_id: string }
 
 /** One round the person started, with the run's own facts. */
@@ -371,18 +376,13 @@ export interface AssistantRound {
   written_by?: "host";
   /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
   trigger?: "subtask-update";
-  materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired">>;
+  materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired" | "terminal" | "truncated">>;
   context: AssistantContextSnapshot | null;
   started_at: string;
   phase: AgentRunPhase | "unknown";
   turns: AgentTurnView[];
   activity: AssistantActivity[];
   awaiting_input: readonly (AgentPendingQuestion & { delegated_from?: { work_id: string; run_id: string } })[];
-  /**
-   * The step list the round keeps as it goes (the runtime's update-todo, its latest version): what the Agent means to
-   * do, shown as a checklist. It has no authority — what happened is in the activity and the objects.
-   */
-  steps?: Array<{ id: string; text: string; state: "pending" | "in-progress" | "done" | "abandoned" }>;
   usage?: AgentRunUsage;
   /**
    * The model this round really ran on, as the runtime froze it at its start (`model_id`), the one its calls went to after
@@ -492,7 +492,11 @@ export interface AssistantHandoffCheck {
   state: "pending" | "completed" | "failed";
 }
 
+/** The person's terminal in a conversation while it runs: the panel a page attaches to. */
+export interface AssistantTerminal { panel_id: string }
+
 export interface AssistantWorkView {
+  terminal?: AssistantTerminal;
   /** The restored work's grant ended on archive. Only a fresh work grant can reopen it. */
   archived_permission_ended?: true;
   /** Receipt order is stable. The page can name a position, never an arbitrary effect. */

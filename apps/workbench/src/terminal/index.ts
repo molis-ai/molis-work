@@ -114,6 +114,9 @@ export function createTerminalConnection(options: TerminalConnectionOptions) {
   };
 }
 
+/** A terminal of the shell's own page. `plain`: it stands on the page it is in, with no ground of its own. */
+export interface PageTerminalOptions extends UiTerminalMountOptions { readonly plain?: true }
+
 /** What draws a panel's screen (`molisTerminalRenderer`); given the page terminal itself to listen to and write through. */
 export type TerminalRenderer = (element: HTMLElement, options: UiTerminalMountOptions, connection: Pick<UiPageTerminal, "send" | "listen">) => Promise<UiTerminalView>;
 

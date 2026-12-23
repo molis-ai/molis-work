@@ -158,8 +158,12 @@ function candidates(home: string, caller: ActionCallContext, use: ActionAccount,
   return { service, rows, profile };
 }
 
-export function listActionAccounts(home: string, caller: ActionCallContext, use: ActionAccount, permissions: Permissions) {
-  return candidates(home, caller, use, permissions).rows.filter(item => !item.problem).map(item => item.choice);
+/** The accounts that can be used now: of one service, or of every service that has any. */
+export function listActionAccounts(home: string, caller: ActionCallContext, use: Partial<Pick<ActionAccount, "service_id" | "methods">>, permissions: Permissions) {
+  const { methods = ["oauth", "token"] } = use, { integrations } = connectorHost();
+  const services = use.service_id !== undefined ? [use.service_id] : [...new Set(withConnectorConnections(home, store => store.list().map(row => row.service_id), true) ?? [])]
+    .filter(id => { const service = integrations.of(home).connectionService(id); return service && connectorRequestServiceFrom(service.declaration); });
+  return services.flatMap(service_id => candidates(home, caller, { service_id, methods }, permissions).rows.filter(item => !item.problem).map(item => ({ service_id, ...item.choice })));
 }
 
 function selectActionCandidate(home: string, caller: ActionCallContext, use: ActionAccount, provider: ActionProvider, permissions: Permissions, account: string | undefined) {
@@ -417,7 +421,8 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
     },
     open(execution) {
       if (selection.delivery && !direct) {
-        if (caller.audience !== "agent") refuse("forbidden", id);
+        // A plugin's step sends only with the Host's proof of the person's decision about this very send (`approvedSend`).
+        if (caller.audience !== "agent" && !(caller.audience === "workflow" && caller.reviewed_account)) refuse("forbidden", id);
         if (!caller.reviewed_account) {
           if (confirmedPost) refuse("review_required", id, { account: selection.account });
           refuse("forbidden", id);

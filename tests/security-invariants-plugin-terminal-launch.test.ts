@@ -808,7 +808,7 @@ test("RAC-2565 S-103 a session a runtime reports or a record holds reaches the r
     // The Host's own kind of connection: a second SQLite library in this process would drop the Host's file locks when it closes.
     const db = openTestSqlite(join(f.home, "projects", "catalog.db"), { timeout: 5000 });
     try {
-      db.prepare("UPDATE plugin_terminal_panels SET host_session_id = ? WHERE panel_id = ?").run("--dangerously-bypass-approvals-and-sandbox", panelId("recorded-option"));
+      db.prepare("UPDATE terminal_panels SET host_session_id = ? WHERE panel_id = ?").run("--dangerously-bypass-approvals-and-sandbox", panelId("recorded-option"));
     } finally { db.close(); }
     assert.equal(await start("recorded-option"), "[]", "the recorded option never reaches the resume arguments");
     // A session in the format is the one it resumes.
@@ -975,10 +975,10 @@ test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refu
   const catalogPath = await f.withCatalog({ homeDirectory: f.home }, catalog => catalog.databasePath);
   const db = openTestSqlite(catalogPath, { fileMustExist: true });
   t.after(() => db.close());
-  const replaceArgs = db.prepare("UPDATE plugin_terminal_panels SET launch_args = ? WHERE panel_id = ?");
+  const replaceArgs = db.prepare("UPDATE terminal_panels SET launch_args = ? WHERE panel_id = ?");
   const facts = () => ({
-    panels: db.prepare("SELECT * FROM plugin_terminal_panels ORDER BY panel_id").all(),
-    aliases: db.prepare("SELECT * FROM plugin_terminal_panel_aliases ORDER BY panel_id").all(),
+    panels: db.prepare("SELECT * FROM terminal_panels ORDER BY panel_id").all(),
+    aliases: db.prepare("SELECT * FROM terminal_panel_aliases ORDER BY panel_id").all(),
     events: db.prepare("SELECT * FROM project_events WHERE project_id = ? AND type IN ('project.terminal_opened', 'project.terminal_closed') ORDER BY event_id").all(project.project_id),
   });
   const original = facts();
@@ -1028,10 +1028,10 @@ test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real
     // The real cached owner performs its schema/lease checks first; unrelated directory reads remain usable.
     const column = damagedColumn, db = openTestSqlite(catalog.databasePath);
     try {
-      db.exec(`ALTER TABLE plugin_terminal_panels RENAME COLUMN ${column} TO ${column}_hidden`);
+      db.exec(`ALTER TABLE terminal_panels RENAME COLUMN ${column} TO ${column}_hidden`);
       // commit may wait for its turn; keep the fault until the entire callback settles.
       try { return await read(catalog); }
-      finally { db.exec(`ALTER TABLE plugin_terminal_panels RENAME COLUMN ${column}_hidden TO ${column}`); }
+      finally { db.exec(`ALTER TABLE terminal_panels RENAME COLUMN ${column}_hidden TO ${column}`); }
     } finally { db.close(); }
   }));
   let observed: unknown;

@@ -652,8 +652,9 @@ test("the project page works without a desktop shell marker, and the object work
     const origin = `http://127.0.0.1:${address.port}`;
     const prefix = `/projects/${encodeURIComponent(fixture.project.project_id)}`;
     const panelsUrl = `${origin}${prefix}/api/goals/TUI-GOAL/panels`;
-    // Decision 77: a Goal's page carries no object work-terminal pane, in a browser or a desktop shell.
-    const noTerminalPane = /data-tui-|class="tui-pane"|pty-client\.js/;
+    // Decision 77: a Goal's page carries no object work-terminal pane, in a browser or a desktop shell. The page's own program names the
+    // terminal's file for the day the person opens one in a conversation (117-10); the page itself loads none.
+    const noTerminalPane = /data-tui-|class="tui-pane"|<script[^>]+src="[^"]*pty-client\.js/;
 
     const browserPage = await (await webFetch(`${origin}${prefix}/goals/TUI-GOAL`)).text();
     assert.match(await readGoalPage(origin + prefix, fixture.project.project_id, "TUI-GOAL"), /data-goal-id="TUI-GOAL"/);

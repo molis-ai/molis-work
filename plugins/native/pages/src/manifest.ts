@@ -21,6 +21,7 @@ export const ACTION_TEXT = {
   "pages.landing.quote": ["pages.cap.landing-quote.title", "pages.cap.landing-quote.description"],
   "pages.landing.append": ["pages.cap.landing-append.title", "pages.cap.landing-append.description"],
   "pages.presentation.values": ["pages.cap.presentation-values.title", "pages.cap.presentation-values.description"],
+  "pages.presentation.overview": ["pages.cap.presentation-overview.title", "pages.cap.presentation-overview.description"],
   "pages.subject.read": ["pages.cap.subject-read.title", "pages.cap.subject-read.description"],
   "pages.fragment.offers": ["pages.cap.fragment-offers.title", "pages.cap.fragment-offers.description"],
   "pages.intake.offers": ["pages.cap.intake-offers.title", "pages.cap.intake-offers.description"],

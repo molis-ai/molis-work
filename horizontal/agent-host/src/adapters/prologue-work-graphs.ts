@@ -4,8 +4,11 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
+import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACTION_QUERY_CHECKER, jobQueryRef, jobQueryTool, FILE_PRESENT_CHECKER, matchedState } from "./prologue-checkers.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
+import type { RoundState } from "./prologue-node-kit.js";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import type { AgentBackgroundTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -17,6 +20,17 @@ const OVER: readonly Node["state"][] = ["succeeded", "failed", "cancelled", "nee
 
 const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as ExactRef<"task-board">;
 
+/** The Host's wait that ends a followed job's step: the latest one the step was followed by. */
+const jobWait = (runtime: Runtime, graph: string, node: string) => runtime.waits.list({ board: graph, node }).filter(one => one.by === "app" && one.afterwards === "end-step").at(-1);
+
+/** The job a step follows, as its wait asks about it: the owner's status query and its input. None for a step that is not a followed job. */
+export function followedJobOf(runtime: Runtime, graph: string, node: Node): { readonly action: ExactActionReference; readonly input: unknown } | undefined {
+  if (!node.id.startsWith(JOB) || node.assignee !== undefined) return undefined;
+  const on = jobWait(runtime, graph, node.id)?.on.find(one => one.kind === "external");
+  const params = on?.kind === "external" ? on.check.params as { readonly input?: unknown } : undefined, query = params && jobQueryRef(params);
+  return query && { action: query.action, input: params.input };
+}
+
 /**
  * The jobs a work follows (specs/prologue-adoption §6.0o): background work one of its actions started, each a step
  * `job.<key>` under the work's root that no session holds and no round runs. The Host's wait on the step (SDK
@@ -27,8 +41,7 @@ const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as Ex
 function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (graph: string) => Promise<boolean>) {
   const now = async () => (await runtime.readClock()).wallTimeMs;
   const isJob = (node: Node) => node.id.startsWith(JOB) && node.parent === root && node.assignee === undefined;
-  /** The Host's wait that ends the job's step: the latest one, which the step was followed by. */
-  const waitOf = (graph: string, node: string) => runtime.waits.list({ board: graph, node }).filter(one => one.by === "app" && one.afterwards === "end-step").at(-1);
+  const waitOf = (graph: string, node: string) => jobWait(runtime, graph, node);
   /** A step that ended as a followed job: one a Host wait followed (a step whose wait could not be armed was never one). */
   const endedJob = (graph: string, node: Node | undefined) => node !== undefined && isJob(node) && OVER.includes(node.state) && waitOf(graph, node.id) !== undefined;
   const end = async (graph: string, node: string, note: string) => {
@@ -299,6 +312,46 @@ const ROOT = "work";
 export const isWorkRoot = (node: Node, session: string) => node.id === ROOT && !node.parent && !node.addedIn?.modelCall
   && node.assignee?.kind === "session" && node.assignee.id === session;
 
+/** A part of the work the Host handed to another session: a step right under the root that ends as its round ends. */
+const isWorkPart = (node: Node, session: string) => node.parent === ROOT && !node.addedIn?.modelCall
+  && node.assignee?.kind === "session" && node.assignee.id === session;
+
+/**
+ * A round of a work stands on the work's root step for as long as it runs, and a round of a part on the part's. The board lets a round
+ * hold one step and report only that one and its own directly under it. So a step such a round plans without saying whose it is becomes
+ * its own, right under the one it holds: it can then report it running and finished like any round that keeps a board. The step it
+ * holds is the Host's to end, never by a report.
+ */
+export function registerWorkSteps({ runtime, conversationBoards, state }: { readonly runtime: Runtime; readonly conversationBoards: ConversationBoards; readonly state: Pick<RoundState, "activeRuns"> }): void {
+  runtime.hooks.register({ id: "molis-work-steps", event: "tool-before", blocking: true, toolFilter: ["board-open", "board-plan", "board-revise", "board-report"], handler: ({ toolName, origin, input }) => {
+    const { session, run } = origin ?? {}, at = run ? runtime.boards.attemptOf({ kind: "run", id: run, revision: 1 }) : undefined;
+    const owner = at && conversationBoards.owner(at.board.id);
+    if (!session || !run || !at || owner?.kind !== "conversation") return { kind: "allow" };
+    const { nodes } = runtime.boards.get(at.board), held = nodes.find(node => node.id === at.node);
+    if (!held || !nodes.some(node => isWorkRoot(node, owner.session)) || !(isWorkRoot(held, session) || isWorkPart(held, session))) return { kind: "allow" };
+    const refuse = (why: (typeof TOOL_PROMPTS)["workHeld"]) => ({ kind: "deny" as const, why: toolReply(why, state.activeRuns.get(run)?.selectPrompt) });
+    if (toolName === "board-open") return refuse(TOOL_PROMPTS.workHeld);
+    const call = input as { board?: unknown; node?: unknown; state?: unknown; change?: unknown; nodes?: unknown };
+    // A part's round is told its own conversation's board, but its steps belong with the part, where it can report them.
+    const named = typeof call.board === "string" && call.board !== at.board.id ? conversationBoards.owner(call.board) : undefined;
+    const elsewhere = named !== undefined && !(named.kind === "conversation" && named.session === session);
+    if (elsewhere) return { kind: "allow" };
+    if (toolName === "board-report") {
+      if (call.node !== held.id) return { kind: "allow" };
+      // The board the person sees leaves the root out, so progress written there would reach nobody. A part is shown.
+      if (held.id === ROOT) return refuse(TOOL_PROMPTS.workNotes);
+      return call.state !== undefined && call.state !== "running" ? refuse(TOOL_PROMPTS.workEnds) : { kind: "allow" };
+    }
+    if (toolName === "board-revise") return call.change === "add" ? refuse(TOOL_PROMPTS.workAdd) : { kind: "allow" };
+    if (!Array.isArray(call.nodes)) return { kind: "allow" };
+    const planned = call.nodes as ReadonlyArray<{ parent?: unknown; assignee?: unknown; session?: unknown } | null>;
+    if (planned.some(node => node?.parent !== undefined && node.parent !== held.id)) return refuse(TOOL_PROMPTS.workFlat);
+    const { board: _named, ...rest } = call;
+    return { kind: "rewrite", why: "Steps planned in a work are its own, under the step its round holds.",
+      input: { ...(named ? rest : call), nodes: planned.map(node => node && typeof node === "object" ? { ...node, parent: held.id, ...(node.assignee === undefined && node.session === undefined ? { session } : {}) } : node) } };
+  } });
+}
+
 /** A step that changed hands or generation (the person ended it, a restart handed it on) is not the round's to end. */
 const NOT_OURS: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
 
@@ -373,6 +426,9 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       if (withdrawn()) return;
       const node = runtime.boards.get(ref).nodes.find(one => one.id === nodeId);
       if (!node || ENDED.includes(node.state) || node.generation !== generation || node.assignee?.kind !== "session") return;
+      // Its round is over, so the steps it planned under this one and did not finish are nobody's: an unfinished one would hold this one open.
+      for (const under of runtime.boards.get(ref).nodes) if (under.parent === nodeId && !ENDED.includes(under.state) && !under.attempts.length && under.assignee?.kind === "session")
+        await endAs(graph, under.id, under.generation, "cancelled", note, assertCurrent);
       // A step handed back to the work's session by a restart is ready again: under way first, then ended.
       if (node.state === "ready") {
         if (withdrawn()) return;

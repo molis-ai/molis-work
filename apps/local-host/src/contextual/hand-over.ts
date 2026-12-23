@@ -19,6 +19,8 @@ export interface HandOverPlace {
   readonly hint: string;
   /** What letting words go there does. Absent: the place takes files only. */
   readonly text_hint?: string;
+  /** It works from the name alone, so a file of any size and a folder can go there. */
+  readonly name_only?: true;
 }
 
 type Place = ActionView & { action: { intake: PersonIntake } };
@@ -31,9 +33,9 @@ function takesFile(view: ActionView, views: readonly ActionView[]): view is Plac
 
 /** `GET /api/contextual/places`, in the order the directory lists them. `nameOf` is the entry's name in the reader's language. */
 export const handOverPlaces = (views: readonly ActionView[], nameOf: (view: ActionView) => string | undefined): HandOverPlace[] => views.filter(view => takesFile(view, views)).map(view => {
-  const { intake } = view.action as { intake: PersonIntake };
+  const { intake } = view.action as { intake: PersonIntake }, file = intakeMaterial(intake, "file")!;
   return { action: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, intake_id: intake.intake_id,
-    title: nameOf(view) ?? intake.title, hint: intakeMaterial(intake, "file")!.hint, ...(takesSelectedText(intake) && prepareQuery(view, views, "text") ? { text_hint: intake.verb } : {}) };
+    title: nameOf(view) ?? intake.title, hint: file.hint, ...(file.name_only ? { name_only: true } : {}), ...(takesSelectedText(intake) && prepareQuery(view, views, "text") ? { text_hint: intake.verb } : {}) };
 });
 
 type Fragment = FragmentOffersInput["fragment"];
@@ -43,13 +45,17 @@ const words = (text: string, space: string): Fragment => ({ object: { kind: "pro
 
 /**
  * A file, read from its owner as the side panel reads it. Only a file its owner says is not sensitive is handed on, and only whole: an
- * owner that keeps it (C-03), says nothing about it, or can only show the start of it, keeps it where it is.
+ * owner that keeps it (C-03), says nothing about it, or can only show the start of it, keeps it where it is. For an entry that works from
+ * the name alone, the owner is asked only that, and whatever content it answers with all the same goes no further.
  */
-async function fileOf(subject: ActionSubject, views: readonly ActionView[], actions: ContextualDirectory): Promise<Fragment> {
+async function fileOf(subject: ActionSubject, nameOnly: boolean, views: readonly ActionView[], actions: ContextualDirectory): Promise<Fragment> {
   const source = views.find(view => isFileContentSource(view.action) && view.availability.available && view.action.file_source?.kinds.some(entry => entry.kind === subject.kind));
   if (!source) throw contextualErrors.reference_unavailable("No owner reads this file", { key: "workbench.contextual.error.reference-unavailable" });
-  const file = await actions.invoke({ capability_id: source.capability_id, provider_id: source.provider.provider_id }, { subject }) as FileContent;
+  const file = await actions.invoke({ capability_id: source.capability_id, provider_id: source.provider.provider_id }, { subject, ...(nameOnly ? { name_only: true } : {}) }) as FileContent;
   if (file.sensitive !== false) throw contextualErrors.forbidden("Sensitive file is not handed to a plugin", { key: "workbench.contextual.error.file-kept", args: { name: file.title } }, { floor: "C-03" });
+  if (nameOnly) {
+    return { object: { ...subject, version: file.revision, title: file.title }, granularity: "object", targets: [{ kind: "object", text: "" }], file: { media_type: file.media_type } };
+  }
   if (file.truncated) throw contextualErrors.reference_unavailable("Only part of this file can be read", { key: "workbench.contextual.error.reference-unavailable" });
   const text = file.encoding === "utf8";
   return { object: { ...subject, version: file.revision, title: file.title }, granularity: "object",
@@ -57,14 +63,14 @@ async function fileOf(subject: ActionSubject, views: readonly ActionView[], acti
 }
 
 /** What was let go, read when it is asked for: a malformed request is refused before anything is. */
-function readGiven(space: string, { text, subject }: Record<string, unknown>, views: readonly ActionView[], actions: ContextualDirectory): () => Fragment | Promise<Fragment> {
+function readGiven(space: string, { text, subject }: Record<string, unknown>, views: readonly ActionView[], actions: ContextualDirectory): (nameOnly: boolean) => Fragment | Promise<Fragment> {
   if (text !== undefined && subject === undefined) {
     const said = words(readString(text, "text"), space);
     return () => said;
   }
   if (text !== undefined || !isRecord(subject)) throw invalid("subject");
   const file = { kind: readString(subject.kind, "subject.kind"), id: readString(subject.id, "subject.id") };
-  return () => fileOf(file, views, actions);
+  return nameOnly => fileOf(file, nameOnly, views, actions);
 }
 
 /**
@@ -77,7 +83,7 @@ export async function handOver<Made extends object>(space: string, body: Record<
   const view = views.find(item => item.capability_id === entry.capability_id && item.provider.provider_id === entry.provider_id && item.action.intake?.intake_id === entry.intake_id);
   if (view && !view.availability.available) throw unavailableChoice(view.availability);
   if (!view || !takesFile(view, views)) throw contextualErrors.stale("Creation entry no longer takes files", { key: "workbench.contextual.error.place-gone" });
-  const offer = await offerFor(view, views, context.actions, { fragment: await given(), request_id: requestId });
+  const offer = await offerFor(view, views, context.actions, { fragment: await given(intakeMaterial(view.action.intake, "file")?.name_only === true), request_id: requestId });
   if (!offer || offer.missing?.length) throw contextualErrors.not_offered("The entry has nothing to make from this", { key: "workbench.contextual.error.nothing-to-make", args: { place: view.provider.title } });
   context.signal.throwIfAborted();
   return { ...await make(view, offer.input), ...(offer.notice ? { notice: offer.notice } : {}) };

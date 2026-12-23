@@ -63,12 +63,18 @@ test("RAC-254 ROLE-10: forgetting a project clears its role members and its defa
     const doomed = opened.service.roles.addMember("doomed", original.character_id), kept = opened.service.roles.addMember("kept", original.character_id);
     opened.service.roles.setDefault("doomed", { layer: "project", selection: { kind: "project", member_id: doomed.current.member_id } });
     opened.service.roles.setDefault("kept", { layer: "project", selection: { kind: "project", member_id: kept.current.member_id } });
+    for (const project_id of ["doomed", "kept"]) {
+      const ref = { kind: "plugin", plugin_id: "plugin-a", role_id: "reviewer" } as const;
+      const at = openCharacters(directory, "person-a", { project_id, list: () => [{ ref, title: "审阅", purpose: "", plugin_title: "插件" }], read: () => null });
+      try { at.service.roles.setPluginRoleState(project_id, ref, "disabled"); } finally { at.close(); }
+    }
   } finally { opened.close(); }
   const originals = rows(directory, "SELECT * FROM character_records");
   const kept = rows(directory, "SELECT * FROM character_members WHERE project_id = 'kept'");
   forgetCharactersProject(directory, "doomed");
   assert.deepEqual(rows(directory, "SELECT project_id FROM character_members"), [{ project_id: "kept" }]);
   assert.deepEqual(rows(directory, "SELECT project_id FROM character_defaults"), [{ project_id: "kept" }]);
+  assert.deepEqual(rows(directory, "SELECT project_id FROM character_plugin_roles_off"), [{ project_id: "kept" }], "the plugins' roles turned off there");
   assert.equal(kept.length, 1);
   assert.deepEqual(rows(directory, "SELECT * FROM character_members"), kept);
   assert.deepEqual(rows(directory, "SELECT * FROM character_records"), originals);

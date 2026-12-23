@@ -25,7 +25,7 @@ import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-c
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
-import { createWorkflowContentPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { deliverTo } from "./fixtures/workflows-actions.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, createLocalFeedConnectorSync, feedDatabaseOf, pullLocalDueSource, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
@@ -142,13 +142,13 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     assert.equal(localCalls, 1, "rolled-back module events cannot trigger a model call");
 
     const handoffPermissions = [...INBOX_ACTION_PERMISSIONS, ...FEED_ACTION_PERMISSIONS];
-    const ports = createWorkflowContentPorts(bindActionClient(host.actionClient(reference), () => ({ ...caller, audience: "workflow", permissions: handoffPermissions })));
-    const handoff = await ports.receive("inbox", { title: "工作流交接", body: "需要核对的交接内容" }, "workflow:fixture-flow:1");
+    const workflow = bindActionClient(host.actionClient(reference), () => ({ ...caller, audience: "workflow", permissions: handoffPermissions }));
+    const handoff = await deliverTo(workflow, "inbox", { title: "工作流交接", body: "需要核对的交接内容" }, "workflow:fixture-flow:1");
     assert.equal(localCalls, 2);
     assert.equal(history().find(record => record.subject.id === handoff.item_id)!.function_key, unknown.capability_id);
-    const restricted = createWorkflowContentPorts(bindActionClient(host.actionClient(reference), () => ({ ...caller, actor_id: "restricted-workflow", audience: "workflow",
-      permissions: handoffPermissions.filter(permission => permission !== "model:invoke") })));
-    const withoutModel = await restricted.receive("inbox", { title: "只交接材料", body: "没有模型权限也可以保留材料" }, "workflow:restricted-flow:1");
+    const restricted = bindActionClient(host.actionClient(reference), () => ({ ...caller, actor_id: "restricted-workflow", audience: "workflow",
+      permissions: handoffPermissions.filter(permission => permission !== "model:invoke") }));
+    const withoutModel = await deliverTo(restricted, "inbox", { title: "只交接材料", body: "没有模型权限也可以保留材料" }, "workflow:restricted-flow:1");
     assert.ok(feed.getInboxEntry(runtime.project_id, attentionEntryOfKey(withoutModel.item_id)!.entry_id), "the hand-off names the entry by its key");
     assert.equal(localCalls, 2, "a workflow without model permission cannot borrow the native background caller to judge its entry");
     assert.ok(!history().some(record => record.subject.id === withoutModel.item_id));

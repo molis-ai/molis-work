@@ -38,6 +38,7 @@ import {
   assertPinnedMaterialResult,
   computeWeightedStepBoardProgress,
   effectiveCompactionAboveTokens,
+  observationRetention,
   effectiveContextWindow,
   pinnedMaterialRevisions,
   SUBAGENT_DEFAULT_MAX_ATTEMPTS,
@@ -159,6 +160,9 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   // The person's rate for the model wins over the Agent's line, whether or not its window is known, and leaves the reply its room.
   const declared = { above_tokens: 48_000, window_ratio: 0.4 };
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 1_000_000, compact_at_percent: 80 }), 800_000);
+  // Lookups stay only where the run compacts late and still before its window is full.
+  for (const [above, window, keeps] of [[750_000, 1_000_000, true], [120_000, 200_000, true], [119_999, 200_000, false], [150_000, 128_000, false], [150_000, undefined, false]] as const)
+    assert.equal(observationRetention(above, window).microCompaction !== undefined, keeps, `${above} in ${window}`);
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true, compact_at_percent: 80 }), 96_000);
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true }), 48_000);
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 64_000, compact_at_percent: 95 }, { thinking: "adaptive" }), 32_000);

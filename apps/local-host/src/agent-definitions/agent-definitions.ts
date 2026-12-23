@@ -36,6 +36,8 @@ export interface OfferedRoleView {
   role_id: string;
   name: string;
   purpose: string;
+  /** False for the remembered declaration of an installation that does not run now (`offeredRoles` with `stopped`). */
+  offered: boolean;
 }
 
 /** An offered role's material as one read gives it: its own prompt, in the person's version when they edited it. */
@@ -156,16 +158,17 @@ export class AgentDefinitions {
 
   /**
    * The roles each installation of a running Plugin offers, by Plugin id and role id: those with an own prompt (`ownPrompt`). Which
-   * installations count is the caller's scope (the project's and the Home's running install rows).
+   * installations count is the caller's scope (the project's and the Home's running install rows). `stopped` lists the remembered
+   * declarations of installations that do not run too, to say why such a role cannot be chosen.
    */
-  offeredRoles(locale: string | undefined = activeLocale() ?? undefined): OfferedRoleView[] {
-    return installationScopes(this.scopes).filter(([, owner]) => owner.source.kind === "plugin").flatMap(([install_id, owner]) => {
+  offeredRoles(locale: string | undefined = activeLocale() ?? undefined, stopped = false): OfferedRoleView[] {
+    return installationScopes(this.scopes, stopped).filter(([, owner]) => owner.source.kind === "plugin").flatMap(([install_id, owner]) => {
       const display = agentDisplayModel([owner], locale, "role")[owner.owner_id]?.roles;
       return owner.roles.flatMap(role => {
         const prompt = ownPrompt(owner, role);
         const words = display?.[role.role_id] ?? role;
         return prompt ? [{ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-          name: words.name, purpose: words.purpose }] : [];
+          name: words.name, purpose: words.purpose, offered: offering(owner) }] : [];
       });
     });
   }
@@ -173,10 +176,11 @@ export class AgentDefinitions {
   /**
    * One installation's role material, never the settings aggregation's: `effective` is what a round is handed (the person's version
    * when they edited it and the prompt is not internal), `package` what the Plugin ships. No use is recorded here.
+   * `asleep` reads the remembered declaration of an installation whose project sleeps; the caller has checked it is still on there.
    */
-  roleMaterial(installId: string, pluginId: string, roleId: string, edition: "effective" | "package" = "effective"): RoleMaterial {
+  roleMaterial(installId: string, pluginId: string, roleId: string, edition: "effective" | "package" = "effective", asleep = false): RoleMaterial {
     const owner = this.scopes.get(pluginId)?.get(installId);
-    const role = owner && offering(owner) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
+    const role = owner && (asleep || offering(owner)) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
     const prompt = role && ownPrompt(owner!, role);
     if (!prompt) throw agentDefinitionsErrors.not_found("Role prompt no longer available", { key: "common.error.character-removed" });
     const current = this.prompts.inForce(pluginId, prompt.prompt_id, prompt);
@@ -289,9 +293,9 @@ export const openedAgentDefinitions = (homeDirectory: string): AgentDefinitions 
 
 /** Whether an owner's methods are offered: not while its plugin does not run (a remembered declaration, PG-051 RAC-196). */
 const offering = (owner: AgentDefinitionRegistration) => owner.source.kind !== "plugin" || owner.source.state !== "disabled";
-/** Running installations across scopes, each with its install id; the Host's own registrations (scope `""`) are none. */
-const installationScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, AgentDefinitionRegistration>>): Array<[string, AgentDefinitionRegistration]> =>
-  [...scopes.values()].flatMap(scope => [...scope].filter(([installId, owner]) => installId !== "" && offering(owner)));
+/** Running installations across scopes (every remembered one with `stopped`), each with its install id; the Host's own registrations (scope `""`) are none. */
+const installationScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, AgentDefinitionRegistration>>, stopped = false): Array<[string, AgentDefinitionRegistration]> =>
+  [...scopes.values()].flatMap(scope => [...scope].filter(([installId, owner]) => installId !== "" && (stopped || offering(owner))));
 
 /** The Home's remembered installation declarations (PG-051 Q1 b), opened once. */
 export const agentDeclarationsFor = (homeDirectory: string): AgentDeclarations => homeTable(homeDirectory, declarations);

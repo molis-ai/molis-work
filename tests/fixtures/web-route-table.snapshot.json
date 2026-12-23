@@ -701,6 +701,7 @@
       "counts",
       "items",
       "next_cursor",
+      "people",
       "today",
       "total"
     ]
@@ -829,10 +830,8 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "ai_available",
       "items",
-      "next_cursor",
-      "stations"
+      "next_cursor"
     ]
   },
   "GET <project>/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/no-such": {
@@ -1055,6 +1054,7 @@
       "counts",
       "items",
       "next_cursor",
+      "people",
       "today",
       "total"
     ]

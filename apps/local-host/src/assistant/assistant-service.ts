@@ -8,8 +8,8 @@ import { readWorkView, listWorkViews, type WorkSnapshotOptions, AssistantWorkRea
 import { AssistantSdkSubtasks, AssistantWorkSubtasks, AssistantSubtaskReports, subtaskInputSessions } from "./assistant-work-subtasks.js";
 import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-control.js";
 import { changeAssistantSessionLifecycle, assistantEndControl, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
-import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import { assertStoredCharacter, catalogChoice, parseRoleRef, roleKey, storedCharacter, sentOriginal, workPartition, workReference, RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantSendCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
+import { CHARACTER_UNAVAILABLE_KEYS, characterIdOf, parseCharacterChoiceRef, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import { assertStoredCharacter, catalogChoice, roleKey, storedCharacter, sentOriginal, workPartition, workReference, RUNTIME, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantSendCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
 import { memoryInputSource } from "../memory/memory-plugin-scene.js";
 import { assistantFailure, assistantErrors } from "./assistant-errors.js";
 import { AssistantContinuations } from "./assistant-continuations.js";
@@ -33,6 +33,8 @@ import { reaskMaterial, AssistantRoundMaterials, assertRoleMaterials } from "./a
 import { checkMaterialEdition, readComposerMaterials, AssistantMaterialAccess } from "./assistant-attachments.js";
 import { assertSameWorkItem, eventServes, lineEventsFor, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
+import { AssistantHandedWorks } from "./assistant-handed.js";
+import type { HostedPorts } from "./assistant-hosted.js";
 import { AssistantScheduledWorks } from "./assistant-scheduled.js";
 import { recoveryView, stateOf, type CapabilityTitles } from "./assistant-present.js";
 import { AssistantDispatch } from "./assistant-dispatch.js";
@@ -101,6 +103,8 @@ export class AssistantService {
   readonly followUps: AssistantFollowUps<StoredWork>;
   /** Conversations opened when a time a plugin keeps came (`assistant.scheduled.run`). */
   readonly scheduled: AssistantScheduledWorks;
+  /** Conversations a plugin handed a piece of the person's work to (`assistant.handed.run`). */
+  readonly handed: AssistantHandedWorks;
   /** Reading a work, running its rounds, what the person decides, what a round is given, memory, usage and notices (each its own collaborator). */
   readonly reads: AssistantWorkReads;
   readonly dispatcher: AssistantDispatch;
@@ -127,7 +131,7 @@ export class AssistantService {
     ({ continuations: this.continuations, jobs: this.jobs, offers: this.offers, followUps: this.followUps, delegations: this.delegations,
       materialAccess: this.materialAccess, reads: this.reads, handoff: this.handoff, dispatcher: this.dispatcher, outcomes: this.outcomes,
       workSubtasks: this.workSubtasks, materials: this.materials, memory: this.memory, usage: this.usage, notices: this.notices,
-      sdkSubtasks: this.sdkSubtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled } = wired);
+      sdkSubtasks: this.sdkSubtasks, subtaskReports: this.subtaskReports, reports: this.reports, scheduled: this.scheduled, handed: this.handed } = wired);
   }
 
   list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId), this.ports, this.reads, this.notices); }
@@ -462,11 +466,16 @@ function wireAssistantCollaborators(
         .map(work => jobs.followedJobKeys(work)),
     )).flat()),
   });
-  const scheduled = new AssistantScheduledWorks({ actorId, store, projectTitle: async id => ports.projectTitle?.(id),
+  const hosted: HostedPorts = { actorId, store, projectTitle: async id => ports.projectTitle?.(id),
     state: work => reads.stateSafely(work),
     round: async (work, run_id) => (await ports.host()).adapter(RUNTIME).read({ ...sessionRef(work), run_id }),
-    start: (work, text, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, [], context, undefined, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) });
-  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtaskReports, reports, scheduled };
+    start: (work, text, materials, context, intent, caller) => hostStarted(() => dispatcher.dispatch(work, text, materials, context, undefined, "host", undefined, caller.beforeStart, caller.assertBeforeStart, intent)) };
+  const scheduled = new AssistantScheduledWorks(hosted);
+  const handed = new AssistantHandedWorks({ ...hosted,
+    asRole: (work, role, assertCurrent) => role ? chooseCharacter(store, actorId, ports.characters, work, role.kind === "assistant" ? null : role, assertCurrent)
+      : ports.resolveRole ? defaultCharacter(store, actorId, ports.resolveRole, work, assertCurrent) : Promise.resolve(work),
+    stop: async work => { await service.control(work.work_id, { kind: "stop" }); } });
+  return { continuations, jobs, offers, followUps, delegations, materialAccess, reads, handoff, dispatcher, outcomes, workSubtasks, materials, memory, usage, notices, sdkSubtasks, subtaskReports, reports, scheduled, handed };
 }
 
 interface SendDeps {
@@ -576,6 +585,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     materials = await readComposerMaterials(materials, { project_ref: partition }, ports);
     if (caller.thread_context) materials = [...materials, caller.thread_context];
     if (caller.session_handoff) materials = [...materials, ...caller.session_handoff];
+    if (caller.terminal_reading) materials = [...materials, caller.terminal_reading.material];
     await caller.beforeStart?.();
     assertSendCurrent(stillCurrent);
     const assertOrigin = () => {
@@ -635,11 +645,17 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await service.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
     const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(store, actorId, input.subtask.binding); };
     const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
-      delivered: (run_id, outcome) => { delivered = { run_id, outcome }; }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
+      delivered: (run_id, outcome) => {
+        delivered = { run_id, outcome };
+        // A round already running keeps what it started with; what its next message brings of the terminal is kept with it here.
+        const reading = caller.terminal_reading;
+        if (reading) { reading.taken(); store.joinRound(draftWorkId, run_id, { ...reading.material, terminal: { ...reading.material.terminal!, input: `send.${input.request_id}` } }); }
+      }, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
     delivered = undefined;
     if (input.submission_id !== undefined) result.submission_id = input.submission_id;
     try {
       inputHold?.accept();
+      if (result.outcome === "started") caller.terminal_reading?.taken();
       assertInput();
       linkSentMaterials(store.relations, work, methods.chosen);
       if (inputHold) result.work = await service.reads.summary(store.get(actorId, work.work_id));
@@ -659,7 +675,7 @@ async function defaultCharacter(store: AssistantStore, actorId: string, resolveR
   if (!resolved) return work;
   const ref = resolved.selection.kind === "assistant" ? null : resolved.selection;
   if (!ref || !resolved.title || resolved.effective.kind !== "role") return work;
-  const role = resolved.effective.role, character_id = role.kind === "personal" ? role.character_id : role.original.character_id;
+  const character_id = characterIdOf(resolved.effective.role);
   assertCurrent?.();
   return store.update(actorId, work.work_id, null, { character: { ref, title: resolved.title, character_id } }, false);
 }
@@ -675,15 +691,14 @@ async function chooseCharacter(store: AssistantStore, actorId: string, character
     assertCurrent?.();
     return work.character !== undefined ? store.update(actorId, work.work_id, null, { character: undefined }, false) : work;
   }
-  const ref = parseRoleRef(choice);
+  const ref = parseCharacterChoiceRef(choice);
   if (!ref) throw assistantErrors.invalid("Invalid character reference", { key: "common.error.invalid" });
   if (work.executor.kind === "plugin") throw assistantErrors.invalid("Plugin work chooses roles in the plugin", { key: "workbench.assistant.error.plugin-role" });
   if (!characters) throw assistantErrors.invalid("Character service missing", { key: "common.error.invalid" });
   const catalog = await characters(workReference(work)), found = catalog ? catalogChoice(catalog, ref) : null;
   if (!found) throw assistantErrors.invalid("Selected role is no longer available", { key: "common.error.character-removed" });
   if (!found.available) {
-    const originalDisabled = found.reason === "original_disabled";
-    throw assistantErrors.character_unavailable("Selected role disabled", { key: originalDisabled ? "common.error.character-original-disabled" : "common.error.character-disabled" }, { action: readWorkbenchText("workbench.assistant.error.choose-character"), reason: found.reason });
+    throw assistantErrors.character_unavailable("Selected role disabled", { key: CHARACTER_UNAVAILABLE_KEYS[found.reason] }, { action: readWorkbenchText("workbench.assistant.error.choose-character"), reason: found.reason });
   }
   const held = storedCharacter(work.character);
   if (held && roleKey(held.ref) === roleKey(ref) && held.title === found.character.title && held.character_id === found.character.character_id) return work;

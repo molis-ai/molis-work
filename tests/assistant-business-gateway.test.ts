@@ -437,9 +437,9 @@ test("a project work finds, reads and — after the person approves the exact in
     assert.equal(situation.page, "Pages");
     // The gateway and root-free tools include the board and the reader for this round's on-demand supplements.
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
-    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "delegate-work", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
+    assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-read", "board-report", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "delegate-work", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action"]);
     const directory = JSON.parse(capabilities(JSON.stringify(f.requests[0]))!);
-    assert.ok(directory.available.some((entry: { capability_ids: string[]; provider_id: string }) => entry.capability_ids.includes("fixture.notes.write") && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
+    assert.ok(directory.available.some((entry: { capability_ids?: string[]; provider_id: string }) => entry.capability_ids?.includes("fixture.notes.write") && entry.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff"), "the round carries the capability directory");
     const view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
     assert.equal(view.work.state, "waiting-review");
     assert.equal(view.reviews[0]!.summary, "Notes · Save a note");
@@ -1881,6 +1881,19 @@ test("an owner's refusal is stored as its code under the call id before it cross
   assert.deepEqual(order, ["stored call-7 todo.item_locked", "thrown HOST_RESPONSE_INVALID"]);
 });
 
+test("a refusal under an owner's own code reaches the model with the sort its owner declared, and never its diagnostic", async () => {
+  const view = { ...count, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as ActionView;
+  const answer = async (error: ActionError) => {
+    const { executors } = prologueActionGateway({ operate: true, client: { discover: async () => [view], invoke: async () => { throw error; } } });
+    return Promise.resolve(executors["read-capability"]!({ args: { capability_id: view.capability_id, provider_id: view.provider.provider_id, input: {} } } as never)).then(() => assert.fail("refused"), (thrown: Error) => thrown.message);
+  };
+  const text_key = "common.error.internal";
+  assert.equal(await answer(new ActionError("notes.shut", "private diagnostic", { kind: "forbidden", text_key })), "notes.shut: forbidden");
+  assert.equal(await answer(new ActionError("notes.busy", "private diagnostic", { kind: "unavailable", text_key })), "notes.busy: unavailable");
+  // A platform code already says it.
+  assert.equal(await answer(new ActionError("actions.forbidden", "private diagnostic", { text_key })), "actions.forbidden");
+});
+
 test("a dispatched change still waits after a minute and reports an unknown outcome if the runtime stops it", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const view = { capability_id: "fixture.notes.write", operation: "command", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
@@ -2201,12 +2214,39 @@ test("the initial directory groups only equal providers, effects and confirmatio
     offer("first", reversible, "notes.edit"), offer("second", reversible, "notes.edit"), offer("first", send, "notes.send")];
   const { available } = JSON.parse(capabilityDirectory(offered, [], new Set()));
   assert.deepEqual(available, [
-    { provider_id: "first", effect: "read", irreversible: false, capability_ids: ["notes.read", "notes.count"] },
-    { provider_id: "first", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.undo"] },
-    { provider_id: "first", effect: "local_write", irreversible: false, direct_with_undo: true, capability_ids: ["notes.edit"] },
-    { provider_id: "second", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.edit"] },
-    { provider_id: "first", effect: "external_send", irreversible: true, direct_with_undo: false, capability_ids: ["notes.send"] },
+    { provider_id: "first", name: "Notes", effect: "read", irreversible: false, reads: { "notes.read": "How many notes there are", "notes.count": "How many notes there are" } },
+    { provider_id: "first", name: "Notes", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.undo"] },
+    { provider_id: "first", name: "Notes", effect: "local_write", irreversible: false, direct_with_undo: true, capability_ids: ["notes.edit"] },
+    { provider_id: "second", name: "Notes", effect: "local_write", irreversible: false, direct_with_undo: false, capability_ids: ["notes.edit"] },
+    { provider_id: "first", name: "Notes", effect: "external_send", irreversible: true, direct_with_undo: false, capability_ids: ["notes.send"] },
   ]);
+});
+
+// Two plugins the person added. Nothing in their provider ids, and little in the capability ids, says what they hold.
+test("the directory says what each source is and reads, and one lookup by its provider gives the schema", async () => {
+  const activity = "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d06", last = "f0000000-0000-4000-8000-000000000000";
+  const offer = (provider_id: string, title: string, id: string, description: string): ActionView => ({ ...count, capability_id: id, action: { ...count.action, description },
+    provider: { provider_id, plugin_id: provider_id, title, kind: "plugin", summary: `About ${title}` }, availability: { available: true } } as ActionView);
+  const views = [...Array.from({ length: 30 }, (_, index) => offer(`1${String(index).padStart(7, "0")}-0000-4000-8000-000000000000`, `Other ${index}`, "items.list", "Read items.")),
+    offer(activity, "Project activity", "changes.recent", "Read what changed in this project recently."), offer(activity, "Project activity", "waiting.list", "Read what this project waits for."),
+    offer(last, "Signups", "weekly", "Read weekly signups.")];
+  const listed = JSON.parse(capabilityDirectory(views, [], new Set())).available.find((row: { provider_id: string }) => row.provider_id === activity);
+  assert.deepEqual([listed.name, listed.summary, listed.reads], ["Project activity", "About Project activity",
+    { "changes.recent": "Read what changed in this project recently.", "waiting.list": "Read what this project waits for." }]);
+
+  const { executors } = prologueActionGateway({ operate: true, client: { discover: async () => views, invoke: async () => null } });
+  const find = async (args: Record<string, unknown>) => JSON.parse(await executors["find-capabilities"]!({ args } as never) as string);
+  const one = await find({ provider_id: activity, page_size: 1 });
+  assert.deepEqual([one.found, one.capabilities.map((row: { capability_id: string }) => row.capability_id)], [2, ["changes.recent"]]);
+  assert.deepEqual(one.capabilities[0].input_schema, count.action.input_schema);
+  const rest = await find({ provider_id: activity, page_size: 1, cursor: one.next_cursor });
+  assert.deepEqual([rest.capabilities[0].capability_id, rest.next_cursor], ["waiting.list", null]);
+  await assert.rejects(find({ provider_id: last, cursor: one.next_cursor }), { message: "actions.input_invalid" }, "a cursor continues only the listing it came from");
+  // A display name is not an identity: nothing is guessed from it, and the answer says so.
+  const none = await find({ provider_id: "Project activity" });
+  assert.deepEqual([none.found, none.capabilities], [0, []]);
+  assert.match(none.note, /exact id/u);
+  assert.equal((await find({})).found, views.length);
 });
 
 test("system directory, blocked action and round report use the same model contract in all three languages", async () => {
@@ -2364,9 +2404,9 @@ test("the round's capability directory names what cannot run now with its owner'
     assert.deepEqual(directory.unavailable.find((row: { capability_id: string }) => row.capability_id === "fixture.writer.draft"),
       { provider_id: "733c11de-542b-4007-b9ff-1bc0a61a9c7a", capability_id: "fixture.writer.draft", reason: "Connect the drafting service first" });
     const usable = directory.available.filter((row: { provider_id: string }) => row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff");
-    assert.deepEqual(Object.fromEntries(usable.flatMap((row: { capability_ids: string[]; effect: string }) => row.capability_ids.map(id => [id, row.effect]))),
+    assert.deepEqual(Object.fromEntries(usable.flatMap((row: { capability_ids?: string[]; reads?: Record<string, string>; effect: string }) => (row.capability_ids ?? Object.keys(row.reads!)).map(id => [id, row.effect]))),
       { "fixture.notes.write": "local_write", "fixture.notes.count": "read" });
-    assert.ok(!directory.available.some((row: { capability_ids: string[] }) => row.capability_ids.includes("fixture.writer.draft")));
+    assert.ok(!directory.available.some((row: { capability_ids?: string[] }) => row.capability_ids?.includes("fixture.writer.draft")));
   } finally { off(); await f.close(); }
 });
 
@@ -2386,20 +2426,6 @@ test("a suggestion whose fields are partly beside its input records no card and 
     assert.equal(done.cards.length, 1);
     assert.ok(done.cards[0]!.fields.some(field => field.label === "内容" && field.value === "会后发纪要"), JSON.stringify(done.cards[0]!.fields));
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "suggesting runs nothing");
-  } finally { await f.close(); }
-});
-
-test("the steps a round keeps for itself reach the work view, the latest list as a whole", { timeout: 60_000 }, async t => {
-  const f = await fixture(t, [
-    () => reply({ name: "update-todo", input: { items: [{ text: "读取项目里的待办" }, { text: "按截止日期排序" }] } }),
-    () => reply({ name: "update-todo", input: { items: [{ text: "读取项目里的待办" }, { text: "按截止日期排序" }, { text: "把前三条告诉用户" }] } }),
-    () => reply(undefined, "排好了。")]);
-  try {
-    const sent = await f.service.send({ text: "把待办按截止日期排一下", request_id: "req-00000061" }, {});
-    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    const steps = done.rounds[0]!.steps!;
-    assert.deepEqual(steps.map(step => [step.text, step.state]), [["读取项目里的待办", "pending"], ["按截止日期排序", "pending"], ["把前三条告诉用户", "pending"]]);
-    assert.ok(steps.every(step => typeof step.id === "string" && step.id.length > 0));
   } finally { await f.close(); }
 });
 

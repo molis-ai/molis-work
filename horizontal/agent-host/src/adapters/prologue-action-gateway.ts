@@ -151,7 +151,7 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
   };
 }
 
-function capabilityDirectory(items: readonly ActionView[], total: number, next_cursor: string | null, gateway: Gateway, feedback: GatewayFeedback) {
+function capabilityDirectory(items: readonly ActionView[], total: number, next_cursor: string | null, gateway: Gateway, feedback: GatewayFeedback, provider_id?: string) {
   const capabilities: ReturnType<typeof describe>[] = [];
   const candidates = new Map<string, {
     plugin_uuid?: string;
@@ -186,7 +186,7 @@ function capabilityDirectory(items: readonly ActionView[], total: number, next_c
     next_cursor,
     candidates: [...candidates.values()],
     capabilities,
-    ...(total === 0 ? { note: feedback("empty") } : {}),
+    ...(total === 0 ? { note: feedback(provider_id === undefined ? "empty" : "emptyProvider") } : {}),
   });
 }
 
@@ -194,14 +194,15 @@ function capabilityDirectory(items: readonly ActionView[], total: number, next_c
  * Do not declare tools while sizing a page: the model has not received those entries yet. */
 function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string,
   gateway: Gateway, feedback: GatewayFeedback, results?: RoundReadResults) {
-  const catalog = views.filter(view => view.action.audiences.includes("agent"));
+  const provider_id = args.provider_id == null ? undefined : requireText(feedback, args.provider_id, "provider_id");
+  const catalog = views.filter(view => view.action.audiences.includes("agent") && (provider_id === undefined || view.provider.provider_id === provider_id));
   const request = lookupPage(args);
   const maxBytes = results?.maxBytes ?? DEFAULT_ASSISTANT_BUDGETS.observationBytes;
   const key = (view: ActionView) => JSON.stringify([view.availability.available ? 0 : 1, view.provider.provider_id, view.capability_id]);
   let page_size = request.page_size ?? Math.max(1, catalog.length);
   for (;;) {
-    const { items, next_cursor } = pageByKey(catalog, { cursor: request.cursor }, page_size, key, reader, ["capabilities"]);
-    const text = capabilityDirectory(items, catalog.length, next_cursor, gateway, feedback);
+    const { items, next_cursor } = pageByKey(catalog, { cursor: request.cursor }, page_size, key, reader, ["capabilities", provider_id ?? null]);
+    const text = capabilityDirectory(items, catalog.length, next_cursor, gateway, feedback, provider_id);
     const bytes = Buffer.byteLength(text);
     if (bytes <= maxBytes || !items.length) return { items, text };
     if (items.length === 1) {
@@ -358,7 +359,7 @@ function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<ty
   });
   return [
     tool(GATEWAY_TOOLS.find,
-      { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
+      { type: "object", properties: { provider_id: { type: ["string", "null"], description: GATEWAY_GUIDES[GATEWAY_TOOLS.find].provider.body }, ...PAGE_REQUEST_PROPERTIES } }, "read"),
     tool(GATEWAY_TOOLS.read, CAPABILITY_PARAMETERS, "read"),
     changeTool(timeoutMs),
     tool(GATEWAY_TOOLS.direct, CAPABILITY_PARAMETERS, "external_send"),

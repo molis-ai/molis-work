@@ -298,8 +298,7 @@ export function composerMenus(c: Composer): ComposerMenus {
 export function firstScreen(c: ComposerBasics, text: string): MwComposerOptions {
   const { options, ai, labels } = c;
   const common = { text, mentions: Boolean(options.mentions), add: Boolean(options.attachments || options.commands?.length || c.offersSources || (c.toolsInAdd && options.controls?.length)),
-    ...(!c.toolsInAdd && options.controls ? { controls: options.controls } : {}),
-    ...(options.voice ? { voice: options.voice } : {}) };
+    ...(!c.toolsInAdd && options.controls ? { controls: options.controls } : {}) };
   if (!ai) return { kind: "plain", labels, ...common };
   const receiver = ai.receiver?.();
   return { kind: "ai", labels: ai.labels, canStop: Boolean(ai.stop), ...common, ...(receiver ? { receiver: { label: receiver.label, ...(receiver.icon ? { icon: receiver.icon } : {}), ...(receiver.open ? { open: true } : {}), ...(receiver.reset ? { resetLabel: receiver.resetLabel ?? c.fill(labels.remove, { name: receiver.label }) } : {}) } } : {}) };
@@ -376,7 +375,7 @@ function oneLine({ shell, field, toolsInAdd }: Composer) {
  */
 function atRest(c: Composer) {
   const state = shownState(c);
-  return c.delivery === "next-boundary" && !c.field.disabled && !c.items.length && !c.restored && (!state || state === "running" && !c.field.value.trim()) && !status(c) && oneLine(c);
+  return c.delivery === "next-boundary" && !c.dictating && !c.field.disabled && !c.items.length && !c.restored && (!state || state === "running" && !c.field.value.trim()) && !status(c) && oneLine(c);
 }
 
 /** A split or rotation can wrap a draft without an edit. Watch the shell, whose width does
@@ -493,10 +492,11 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
     if (!was) shell.querySelector(".mw-composer__text")!.after(line);
     else if (was.outerHTML !== line.outerHTML) was.replaceWith(line);
   } else was?.remove();
-  // Page destinations share one row with the blocking action, outside the editor's focus ring.
+  // In the bar, who it goes to stands above the input, outside the editor's focus ring, in one row with the blocking action and with
+  // what the page puts there itself (`data-composer-context`: the matter the words are about).
   const to = next.querySelector(".mw-composer__to");
   let context = shell.querySelector<HTMLElement>(":scope > .mw-composer__context");
-  if (to && shell.closest('.mw-capsule[data-receiver="page"]')) {
+  if (to && shell.closest(".mw-capsule")) {
     to.remove();
     if (!context) {
       context = document.createElement("div");
@@ -510,7 +510,7 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
     else if (current.textContent !== to.textContent || current.querySelector("use")?.getAttribute("href") !== to.querySelector("use")?.getAttribute("href")) current.replaceWith(to);
     if (c.box.querySelector(".mw-composer__to")) controls = true;
   } else {
-    context?.remove();
+    if (context?.querySelector(":scope > [data-composer-context]")) context.querySelector(":scope > .mw-composer__to")?.remove(); else context?.remove();
     if (to?.outerHTML !== c.box.querySelector(".mw-composer__to")?.outerHTML) controls = true;
   }
   const end = next.querySelector<HTMLElement>(".mw-composer__end")!;

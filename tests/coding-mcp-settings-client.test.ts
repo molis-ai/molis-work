@@ -260,11 +260,11 @@ test("3C #30: deleting any Coding MCP server always asks for confirmation regard
   const servers = [
     {
       name: "secretless inactive server",
-      mcp: { id: "plain-mcp", version: 1, label: "Plain MCP", transport: "http", endpoint: "https://example.com/mcp", enabled: false, timeout_ms: 30_000, health: "disconnected", credential: "none", tools: [], resources: [] },
+      mcp: { id: "plain-mcp", version: 1, label: "Plain MCP", transport: "http", endpoint: "https://example.com/mcp", enabled: false, connect_timeout_ms: 30_000, idle_timeout_ms: 30_000, health: "disconnected", credential: "none", tools: [], resources: [] },
     },
     {
       name: "connected server with secret and connection",
-      mcp: { id: "auth-mcp", version: 2, label: "Auth MCP", transport: "http", endpoint: "https://auth.example.com/mcp", enabled: true, timeout_ms: 30_000, health: "connected", credential: "present", auth_connection_id: "conn-1", tools: [], resources: [] },
+      mcp: { id: "auth-mcp", version: 2, label: "Auth MCP", transport: "http", endpoint: "https://auth.example.com/mcp", enabled: true, connect_timeout_ms: 30_000, idle_timeout_ms: 30_000, health: "connected", credential: "present", auth_connection_id: "conn-1", tools: [], resources: [] },
     },
   ] as const;
 

@@ -124,13 +124,14 @@ async function collectMcpPages<T>(fetchPage: (cursor?: string) => Promise<{ item
   return collected;
 }
 
-export async function inspectMcpClient(client: Client, signal?: AbortSignal): Promise<McpInspection> {
-  const capabilities = client.getServerCapabilities();
+/** `attempt.answered` hears of every page read, so a wait for each answer starts again. */
+export async function inspectMcpClient(client: Client, attempt: { readonly signal?: AbortSignal; answered?(): void } = {}): Promise<McpInspection> {
+  const capabilities = client.getServerCapabilities(), { signal } = attempt;
   const tools = capabilities?.tools
-    ? await collectMcpPages(async cursor => { const page = await client.listTools(cursor ? { cursor } : undefined, { signal }); return { items: page.tools, nextCursor: page.nextCursor }; }, "Repeated MCP tool cursor")
+    ? await collectMcpPages(async cursor => { const page = await client.listTools(cursor ? { cursor } : undefined, { signal }); attempt.answered?.(); return { items: page.tools, nextCursor: page.nextCursor }; }, "Repeated MCP tool cursor")
     : [];
   const resources = capabilities?.resources
-    ? await collectMcpPages(async cursor => { const page = await client.listResources(cursor ? { cursor } : undefined, { signal }); return { items: page.resources, nextCursor: page.nextCursor }; }, "Repeated MCP resource cursor")
+    ? await collectMcpPages(async cursor => { const page = await client.listResources(cursor ? { cursor } : undefined, { signal }); attempt.answered?.(); return { items: page.resources, nextCursor: page.nextCursor }; }, "Repeated MCP resource cursor")
     : [];
   return { tools, resources };
 }
@@ -294,8 +295,8 @@ export function watchMcpStdioDispatch(transport: Transport, current: () => McpDi
 
 /** Persist canonical paths, so a later symlink change cannot redirect a previously selected launch. */
 export function validateLocalMcpLaunch(input: LocalMcpLaunch): LocalMcpLaunch {
-  if (!isAbsolute(input.executable) || !isAbsolute(input.cwd) || input.args.length > 64 || input.args.some(arg => typeof arg !== "string" || arg.length > 8192 || arg.includes("\0"))) throw localMcpInvalid();
-  if (input.environment_names.length > 32 || new Set(input.environment_names).size !== input.environment_names.length || input.environment_names.some(name => !/^[A-Z_][A-Z0-9_]{0,99}$/u.test(name) || platformEnvironment.has(name))) throw localMcpInvalid();
+  if (!isAbsolute(input.executable) || !isAbsolute(input.cwd) || input.args.some(arg => typeof arg !== "string" || arg.includes("\0"))) throw localMcpInvalid();
+  if (new Set(input.environment_names).size !== input.environment_names.length || input.environment_names.some(name => !/^[A-Z_][A-Z0-9_]{0,99}$/u.test(name) || platformEnvironment.has(name))) throw localMcpInvalid();
   const startupCode = input.environment_names.find(isStartupCodeVariable);
   if (startupCode) throw startupCodeVariableRefused(startupCode);
   if (input.environment_names.some(name => runtimeFamilyEnvironment.test(name))) throw localMcpInvalid();
@@ -392,7 +393,7 @@ export async function connectLocalMcp(home: string, input: { displayName: string
     if (withConnectorConnections(home, store => store.get(id), true)?.updated_at !== previous?.updated_at) throw connectorErrors["connector.connection.invalid"]("Original connection changed during local MCP setup", { key: "workbench.connectors.error.setup-changed" });
   };
   try {
-    const inspection = await withConnectorRequest(home, id, options.signal, signal => useLocalMcpClient(home, config, environment, { signal, beforeDispatch: current }, client => inspectMcpClient(client, signal)));
+    const inspection = await withConnectorRequest(home, id, options.signal, signal => useLocalMcpClient(home, config, environment, { signal, beforeDispatch: current }, client => inspectMcpClient(client, { signal })));
     await current();
     const reference = connectorProtocolSecrets(home, id).reference("environment");
     const completion: ConnectorActivation = { kind: "mcp", target: { connectionId: id, expectedRevision: previous?.updated_at }, protocol: config,

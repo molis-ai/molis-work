@@ -276,6 +276,11 @@ test("content words follow pack TextRefs and SDK-parsed SKILL.md declarations, i
   const result = read(files);
   assert.deepEqual(result.problems, []);
   assert.deepEqual(result.dead.sort(), ["alpha.skill.else.name", "alpha.skill.guide.when-not-to-use"]);
+  // 118-2: a pack's scene names its words by key too; what neither file names is still dead, and a broken scene is reported.
+  const scene = read({ ...files, [root + "blueprint.json"]: JSON.stringify({ title: { key: "alpha.skill.else.name" }, parts: [{ proposal: { name: { key: "alpha.skill.guide.when-not-to-use" } } }] }) });
+  assert.deepEqual([scene.problems, scene.dead], [[], []]);
+  assert.deepEqual(read({ ...files, [root + "blueprint.json"]: JSON.stringify({ title: { literal: "alpha.skill.else.name" } }) }).dead.sort(), result.dead, "only a key reference counts");
+  assert.ok(read({ ...files, [root + "blueprint.json"]: "{" }).problems.some(problem => problem.includes("blueprint.json")));
   const wrongId = read({ ...files, [body]: files[body].replace("name: guide", "name: different") });
   assert.ok(wrongId.problems.some(problem => problem.includes(body)));
   assert.ok(wrongId.dead.includes("alpha.skill.guide.description"));

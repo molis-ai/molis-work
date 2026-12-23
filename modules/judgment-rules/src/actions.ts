@@ -4,7 +4,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import {
   ACTION_REFERENCE_SCHEMA, ACTION_SCENE_TARGETS_SCHEMA, bindActionHandler, requireSynchronous,
-  type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding,
+  type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionMetadata,
   type ActionProviderRegistration, type ActionReference, type ActionSceneReference, type ActionSceneTarget,
   type ActionSceneUsage, type ActionSchema, type InferActionInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -50,14 +50,17 @@ const definePublic = <O>() => <const S extends ActionSchema>(actionId: string, t
     ...(judgment ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}),
   });
 
-const defineAuthoring = <O>() => <const S extends ActionSchema>(suffix: string, title: string, description: string, input_schema: S, output_schema: ActionSchema, shape: ActionShape = "query", preview = false, plugin = false) =>
+const defineAuthoring = <O>() => <const S extends ActionSchema>(suffix: string, title: string, description: string, input_schema: S, output_schema: ActionSchema, shape: ActionShape = "query", preview = false, plugin = false,
+  more: Partial<Pick<ActionMetadata, "audiences" | "plugin" | "undo">> = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`functions.authoring.${suffix}`, shape, {
     // The person's rules are kept in the personal space: writing or reading them reaches a plugin enabled there and no other, ticked or not
     // (统筹 12-05 ruling 2; batch 113 P3).
     title, description, scope: "home", space: "personal", audiences: ["user", "agent", "workflow", "mcp", ...(plugin ? ["plugin" as const] : [])],
     permissions: preview ? ["functions:manage", "functions:invoke"] : ["functions:manage"], subject_kinds: [], input_schema, output_schema,
-    ...(preview ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}),
+    ...(preview ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}), ...more,
   });
+/** Taking something out of the person's rules stays out of reach of a workflow and of plugins (D-16), though it can be taken back. */
+const agentsOnly = { audiences: ["user", "agent", "mcp"], plugin: false } as const;
 
 export const functionsActions = {
   connectionUsages: personOnly(defineConnectorUsagesAction("functions.connection.usages", "判断规则使用的连接", [], "home")),
@@ -80,9 +83,12 @@ export const functionAuthoringActions = {
   create: defineAuthoring<RecordResult>()("create", "新建判断规则", "Save a rule, effective immediately without automatic binding. To undo deletion supply the full definition with its original key and optional samples. Existing references reconnect. Refuse a key already in use.", createInput, recordResult, "local_write", false, true),
   update: defineAuthoring<RecordResult>()("update", "保存判断规则", "Update the decision rule. Saving takes effect immediately and the latest save wins.", objectSchema({ id, patch: patchSchema }, ["id", "patch"]), recordResult, "local_write", false, true),
   preview: defineAuthoring<RecordResult>()("preview", "试跑判断", "Run the decision service on this input. Keep the result with the rule if it still matches its current version. Do not execute recommended business actions. Testing is optional and does not activate the rule.", objectSchema({ id, input: { type: "string", minLength: 1 } }, ["id", "input"]), recordResult, "local_write", true, true),
-  delete: defineAuthoring<RecordResult>()("delete", "删除判断规则", "Delete the rule and return its complete definition. Its uses show it as deleted until recreated with the original key through the creation action.", objectSchema({ id }, ["id"]), recordResult, "destructive"),
+  delete: defineAuthoring<RecordResult>()("delete", "删除判断规则", "Delete the rule and return its complete definition. Its uses show it as deleted until it is created again from that definition under the original key, which takes the deletion back.", objectSchema({ id }, ["id"]), recordResult, "local_write", false, false,
+    { ...agentsOnly, undo: { capability_id: "functions.authoring.create", input: { definition: "function", samples: "function.samples" } } }),
   addSample: defineAuthoring<RecordResult>()("sample.add", "添加试跑样本", "Save this input as a sample for the selected decision rule.", addSampleInput, recordResult, "local_write"),
-  removeSample: defineAuthoring<RecordResult>()("sample.remove", "移除试跑样本", "Remove the specified sample from the rule's test inputs. It can be added again.", objectSchema({ id, sample_id: id }, ["id", "sample_id"]), recordResult, "destructive"),
+  removeSample: defineAuthoring<RecordResult & { removed: { input: string; label: string } }>()("sample.remove", "移除试跑样本", "Remove the specified sample from the rule's test inputs. It can be added again.", objectSchema({ id, sample_id: id }, ["id", "sample_id"]),
+    { type: "object", properties: { function: recordSchema, removed: { type: "object", properties: { input: text, label: text }, required: ["input", "label"] } }, required: ["function", "removed"] }, "local_write", false, false,
+    { ...agentsOnly, undo: { capability_id: "functions.authoring.sample.add", input: { id: "function.id", input: "removed.input", label: "removed.label" } } }),
 } as const;
 
 /** Contextual reads are composed by the Host from the same authorized action and scene clients. */
@@ -239,7 +245,10 @@ function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBi
     bindActionHandler(functionAuthoringActions.delete, (args, caller) => { mayChange(args.id, caller); return ports.read(service => ({ function: service.delete(args.id) })); }),
     bindActionHandler(functionAuthoringActions.addSample, (args, caller) => { mayEdit(args.id, caller);
       return ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }, caller.project_id ?? undefined) })); }),
-    bindActionHandler(functionAuthoringActions.removeSample, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => ({ function: service.removeSample(args.id, args.sample_id, caller.project_id ?? undefined) })); }),
+    bindActionHandler(functionAuthoringActions.removeSample, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => {
+      const sample = service.get(args.id).samples.find(item => item.id === args.sample_id), record = service.removeSample(args.id, args.sample_id, caller.project_id ?? undefined);
+      return { function: record, removed: { input: sample!.input, label: sample!.label } };
+    }); }),
   ];
 }
 

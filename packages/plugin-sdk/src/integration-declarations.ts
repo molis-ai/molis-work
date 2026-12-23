@@ -36,7 +36,8 @@ const SERVICE_FIELDS = new Set([
   "outbound_note", "setup_links", "additional_scopes", "scope_upgrade", "account_reader", "origins", "account_origins", "tenant", "request_credential", "parameter_headers", "refresh",
   "categories", "category", "ui_kind", "mark", "project_hints", "card", "guides",
 ]);
-const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
+const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note", "does"]);
+const DOES_FIELDS = new Set(["things", "writes", "watches"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder", "role"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
 const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters", "setup", "presentation", "hosts"]);
@@ -303,6 +304,10 @@ function cardProblems(id: string, value: unknown, auth: unknown, word: WordCheck
   if (unknown.length > 0) problems.push(`连接服务 ${id} 的 card 不认这些字段：${unknown.join("、")}`);
   for (const field of ["purpose", "provider", "client_note"] as const) {
     if (value[field] !== undefined && !word(value[field])) problems.push(`连接服务 ${id} 的 card.${field} 要写原文、通用键或本插件的无参键`);
+  }
+  const does = value.does;
+  if (does !== undefined && (!isRecord(does) || Object.keys(does).length === 0 || Object.entries(does).some(([field, said]) => !DOES_FIELDS.has(field) || !word(said)))) {
+    problems.push(`连接服务 ${id} 的 card.does 只收 things、writes、watches，每项写原文、通用键或本插件的无参键`);
   }
   const methods = isRecord(auth) && Array.isArray(auth.methods) ? auth.methods.flatMap(method => isRecord(method) ? [method.kind] : []) : [];
   const preferred = value.preferred_method;

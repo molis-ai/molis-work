@@ -99,8 +99,8 @@ export function linksFor(material: Material, all: Material[]): Link[] {
     links.push({ target: raw, label, status: found.length === 1 ? "resolved" : found.length ? "ambiguous" : "missing", ...(found.length === 1 ? { material_id: found[0]!.id } : {}) });
   };
   const linkBody = material.body.replace(/^\s*(```+|~~~+)[^\n]*\n[\s\S]*?^\s*\1\s*$/gmu, "").replace(/`[^`\n]*`/gu, "");
-  for (const m of linkBody.matchAll(/!?\[\[([^\]\n]+)\]\]/gu)) { const [target, label] = m[1]!.split("|"); add(target!, label || target!); }
-  for (const m of linkBody.matchAll(/!?\[([^\]\n]*)\]\(<?([^\s)>]+)>?(?:\s+"[^"]*")?\)/gu)) add(m[2]!, m[1] || m[2]!);
+  for (const m of linkBody.matchAll(/!?\[\[([^\]\n]+)\]\]/gu)) { const [target, label] = m[1]!.split(/\\?\|/u); add(target!, label || target!); }
+  for (const m of linkBody.matchAll(/!?\[([^\]\n]*)\]\((?:<([^<>\n]+)>|([^\s()<>]+(?:\([^\s()<>]*\)[^\s()<>]*)*))(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/gu)) { const target = (m[2] ?? m[3])!; add(target, m[1] || target); }
   return links;
 }
 

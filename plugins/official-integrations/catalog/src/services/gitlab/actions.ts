@@ -20,13 +20,13 @@ async function find(project: string, kind: string, query: string, { request, cur
 const issues = serviceAction("gitlab.issue.search", {
   title: "GitLab · Search issues", description: "Search issues by GitLab project ID and text.",
   title_text: { key: "gitlab.issue.search" }, description_text: { key: "gitlab.issue.search.help" },
-  account, effect: "read", input: searchInput, output: searchOutput,
+  account, effect: "read", finds: true, input: searchInput, output: searchOutput,
 }, ({ project, query }, call) => find(project, "issues", query, call));
 
 const merges = serviceAction("gitlab.merge.search", {
   title: "GitLab · Search merge requests", description: "Search merge requests by GitLab project ID and text.",
   title_text: { key: "gitlab.merge.search" }, description_text: { key: "gitlab.merge.search.help" },
-  account, effect: "read", input: searchInput, output: searchOutput,
+  account, effect: "read", finds: true, input: searchInput, output: searchOutput,
 }, ({ project, query }, call) => find(project, "merge_requests", query, call));
 
 const read = serviceAction("gitlab.issue.read", {

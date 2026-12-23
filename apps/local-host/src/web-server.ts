@@ -13,7 +13,7 @@ import { bindAccountHost, handleAccountHttp } from "./account-host.js";
 import { handleActionGatewayHttp } from "./action-gateway-http.js";
 import { localEnvironmentName } from "./active-release-profile.js";
 import { workspaceRefFor } from "./agent-host-composition.js";
-import { assistantServiceFor } from "./assistant/assistant-http.js";
+import { bindHomeAssistant, assistantServiceFor } from "./assistant/assistant-http.js";
 import { installedPagesPort } from "./assistant/assistant-http-routes.js";
 import { attachMolisWorkBrowserSocket, handleBrowserHttp } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
@@ -155,7 +155,7 @@ function createCoreRequestHandler(env: CoreRequestEnv): (request: http.IncomingM
   const {
     storageHome, serverOptions, fixture, localHost, withCatalog, catalogAccess, appearance, appearanceHttp, account,
     runtimeIntegrations, webService, agents, composition, controlToken, sessions, mutationKeys, webViewCache, pty,
-    storageResources: { im, browserHost, sites, computer, projectExists }, activeWorkCount, listening, origin,
+    storageResources: { im, browserHost, sites, computer, voice, projectExists }, activeWorkCount, listening, origin,
   } = env;
   return (request, response) => withWebSessionRequest(request, () => runWithMolisWorkHome(storageHome, () => withCallId(newCallId(), async () => {
     const requested = parseLocalRequestUrl(request.url);
@@ -199,6 +199,7 @@ function createCoreRequestHandler(env: CoreRequestEnv): (request: http.IncomingM
         if (await handleBrowserHttp(request, response, url, { browsers: browserHost, projectExists, sites, decideSite: decision => agents.decideSurfaceSite(decision) })) return;
         if (await handlePluginStudioSandboxPreviewHttp(request, response, url, storageHome, origin(), webPageToken(request))) return;
         if (await computer.handleHttp(request, response, url)) return;
+        if (await voice.handleHttp(request, response, url)) return;
         if (await im.handle(request, response, url, origin(), () => webRequestAuthenticated(request, controlToken))) return;
         if (await handleActionGatewayHttp(request, response, url, {
           home: storageHome, host: localHost, withCatalog, credentialHome: serverOptions.mcpCredentialHomeDirectory ?? storageHome,
@@ -272,6 +273,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     const storageResources = createWebStorageResources({
       home: storageHome, cloudImLease: serverOptions.cloudImLease, onTeamRevoked: serverOptions.onTeamRevoked, teamReadOnly: serverOptions.teamReadOnly,
       localHost, withCatalog, fixture, periodic, webViewCache, resources, listening,
+      ...(serverOptions.voiceHelper ? { voiceHelper: serverOptions.voiceHelper } : {}),
       endComputerRound: computerRoundStop({ ready: () => agents.ready, assistant: () => assistant(), runtime: () => agents.agentHost.adapter("prologue") }),
     });
     const activeWorkCount = (): number => {
@@ -297,6 +299,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     })().catch(error => { disposal = undefined; throw error; });
     attachMolisWorkBrowserSocket(attachments, controlToken, storageResources.browserHost, { projectExists: storageResources.projectExists });
     storageResources.computer.attach(attachments, controlToken);
+    storageResources.voice.attach(attachments, controlToken);
     pty.host = attachMolisWorkPtySocket(attachments, controlToken, storageHome);
     closed.signal.addEventListener("abort", bindPluginTerminalHost(storageHome, pty.host, { webUrl: origin }), { once: true });
     const assistant = () => assistantServiceFor({
@@ -305,6 +308,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
       projectTitle: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null),
       pages: installedPagesPort(withCatalog, storageHome),
     }).service;
+    closed.signal.addEventListener("abort", bindHomeAssistant(storageHome, assistant), { once: true });
     attachWebAssistant(closed.signal, storageHome, assistant, agents, appearance.locale.lastUsed);
     if (!fixture && catalogAccess) finishLeftOverDeletions(closed.signal, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
     const core: SpaceWebSurface = {

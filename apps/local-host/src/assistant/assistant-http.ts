@@ -8,6 +8,8 @@ import type { AgentStartAuthority, AgentHost } from "@molis-ai/molis-work-servic
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_DUE_OWNER } from "./assistant-followups.js";
 import { attachPlatformDue, platformDueEntries } from "../partition-platform-services.js";
+import { assistantHandedRegistration } from "./assistant-handed.js";
+import type { HoldFolder } from "./assistant-hosted.js";
 import { assistantScheduledRegistration } from "./assistant-scheduled.js";
 import { holdRoundFolder, RUNTIME, workReference, saveRuleInput, assistantResolveRole, assistantRoleCatalog } from "./assistant-service-shared.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
@@ -29,7 +31,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
-import { hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
+import { homeBinding, hostLog, pageLocale, readText } from "@molis-ai/molis-work-host-base";
 import type { WebLocale } from "../web-locale.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../product-home.js";
 import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
@@ -136,6 +138,15 @@ function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string
     } });
   reports.start();
   return reports;
+}
+
+/** The Assistant of the Home this process serves, for the entries that speak to it outside its own panel (the arranging conversation). */
+const homeAssistants = homeBinding<() => AssistantService>("assistant-service");
+export const bindHomeAssistant = (home: string, assistant: () => AssistantService): (() => void) => homeAssistants.bind(home, assistant);
+export function homeAssistant(home: string): AssistantService {
+  const assistant = homeAssistants.get(home);
+  if (!assistant) throw assistantErrors.executor_unavailable("Assistant not serving this Home", { key: "common.error.unavailable" });
+  return assistant();
 }
 
 /** One Assistant per Home. Its store is opened once and lives as long as the Host that serves it. */
@@ -277,16 +288,17 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
   // The person's attention rules are the Assistant's own actions: found like any capability, changed only on confirmation.
-  const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id),
-    project => {
-      const id = project === PERSONAL_SPACE_PROJECT_ID ? undefined : ports.localHost.assistantDefaultFolder(project);
-      return id === undefined ? undefined : holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
-    });
+  const defaultFolder: HoldFolder = project => {
+    const id = project === PERSONAL_SPACE_PROJECT_ID ? undefined : ports.localHost.assistantDefaultFolder(project);
+    return id === undefined ? undefined : holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
+  };
+  const scheduledActions = assistantScheduledRegistration(() => service.scheduled, id => ports.projectReference(id), defaultFolder);
+  const handedActions = assistantHandedRegistration(() => service.handed, id => ports.projectReference(id), defaultFolder);
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,
     () => undefined, assistantLineAcceptance(ports)));
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,
-    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...lineActions.definitions, ...scheduledActions.definitions],
-      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...lineActions.handlers, ...scheduledActions.handlers] }); }
+    { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...lineActions.definitions, ...scheduledActions.definitions, ...handedActions.definitions],
+      handlers: [...threadActions.handlers, ...relatedActions.handlers, ...lineActions.handlers, ...scheduledActions.handlers, ...handedActions.handlers] }); }
   catch (error) { hostLog.warn("assistant", "rule_actions_registration_failed", error); }
   return entry;
 }

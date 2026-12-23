@@ -39,6 +39,7 @@ const ACTION_TEXT = {
   "risk.create": ["risk.actions.create.title", "risk.actions.create.description"],
   "risk.update": ["risk.actions.update.title", "risk.actions.update.description"],
   "risk.status.set": ["risk.actions.status-set.title", "risk.actions.status-set.description"],
+  "risk.status.restore": ["risk.actions.status-restore.title", "risk.actions.status-restore.description"],
   "risk.links.add": ["risk.actions.links-add.title", "risk.actions.links-add.description"],
   "risk.links.remove": ["risk.actions.links-remove.title", "risk.actions.links-remove.description"],
   "risk.notes.add": ["risk.actions.notes-add.title", "risk.actions.notes-add.description"],

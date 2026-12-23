@@ -33,9 +33,10 @@ function tooLarge(): SearchError {
 
 /**
  * The one way Molis Work reaches AnySearch (the built-in web search source of `connector-web-search.ts`, which a plugin's web query uses too): a public SEL Host
- * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveModelHostname`, so a fake-IP
- * proxy setup (system answer in 198.18.0.0/15 with a proxy variable set) is checked against the system DNS records; every address is
- * still checked to be public. Direct TLS checks the peer; a proxy tunnels to the pinned address.
+ * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveModelHostname`, so with a proxy variable set a
+ * fake-IP answer (198.18.0.0/15) is replaced by the system DNS records where there are real ones. Every address is checked to be public;
+ * that block stands for this one fixed name and counts, with or without the variable (user decision 2026-12-22). Direct TLS checks the
+ * peer; a proxy tunnels to the pinned address.
  */
 export function createAnySearchTransport(control?: AnySearchTransportControl): SearchHostTransportPort {
   const shutdown = new AbortController();
@@ -69,7 +70,7 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
   if (!addresses.length) throw unavailable();
   for (const address of addresses) {
     const family = isIP(address);
-    if (family === 0 || address.includes("%") || !isPublicAddress(address)) throw unavailable();
+    if (family === 0 || address.includes("%") || !isPublicAddress(address, { fakeIpProxy: true })) throw unavailable();
   }
   const pinned = addresses[0]!;
   const family = isIP(pinned) as 4 | 6;

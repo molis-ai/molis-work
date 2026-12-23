@@ -12,7 +12,7 @@ import {
   contextFailure, contextOnboardingErrors, diskFull, hasStagedText, partTitle, readStagedText, stageContextText, stageContextUpload, stagedFilePath, stagedFileSize, textParts, timedCall, withContextJourneys,
   type ContextJourney, type ContextReference, type ContextSource, type ImportFile,
 } from "./context-onboarding-store.js";
-import { prepareContextDocument } from "./context-onboarding-documents.js";
+import { deduplicateSelectedReferences, prepareContextDocument } from "./context-onboarding-documents.js";
 import { readContextSource, readOnboardingSessions, sessionReadRefusal } from "./context-onboarding-sources.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import type { ContextOnboardingPorts } from "./context-onboarding-service.js";
@@ -248,7 +248,6 @@ export async function draftFromMaterials(
   ports: Pick<ContextOnboardingPorts, "withCatalog" | "take">,
   chosen: OnboardingTaker<"drafts"> | undefined,
   save: () => unknown,
-  staleEpoch: symbol,
   sessionGuard?: SessionReadGuard,
 ): Promise<void> {
   if (!ports.take) return;
@@ -295,10 +294,43 @@ export async function draftFromMaterials(
     }
     drafts.status = "ready";
   } catch (error) {
-    if (error === staleEpoch || signal.aborted) return;
+    if (signal.aborted) return;
     drafts.status = "failed"; drafts.failure = contextFailure(error);
   }
   save();
+}
+
+/** What an adoption brings into the project: a session review's kept sessions, else every material the round read once. */
+export function adoptedReferences(journey: ContextJourney): ContextReference[] {
+  if (journey.adoption?.blank) return [];
+  // External sessions whose reading was refused or stopped are kept for the person to see why; the round has no right to use them.
+  return journey.summary?.references ?? journey.sources.filter(source => source.selected && !(source.kind === "sessions" && source.failure))
+    .flatMap(source => (source.references ?? []).filter(ref => !ref.duplicate_of));
+}
+
+/**
+ * The project's external sessions as an adoption may still use them: a guard that asks again before each write, or none when the round has
+ * no session. One the project's AI may no longer read stays out by itself (the source says why when none is left) and the rest goes on.
+ */
+export async function verifyAdoptedSessions(home: string, journey: ContextJourney, ports: Pick<ContextOnboardingPorts, "sessions">): Promise<SessionReadGuard | undefined> {
+  if (journey.session_keys) return verifySessionReview(home, journey, ports);
+  const source = journey.sources.find(one => one.selected && one.kind === "sessions" && !one.failure);
+  const keys = [...new Set((source?.references ?? []).flatMap(ref => ref.session_key ?? []))];
+  if (!source || !keys.length || journey.adoption?.blank) return undefined;
+  try {
+    const client = await sessionClient(home, journey, ports, new AbortController().signal), allowed: string[] = [];
+    let refused: unknown;
+    for (const key of keys) {
+      try { await client.invoke(sessionsActions.historyAuthorize, { session_keys: [key] }); allowed.push(key); }
+      catch (error) { if (!(error instanceof ActionError)) throw error; refused = error; }
+    }
+    if (!allowed.length) throw refused;
+    if (refused) {
+      source.references = source.references!.filter(ref => !ref.session_key || allowed.includes(ref.session_key));
+      deduplicateSelectedReferences(journey.sources.filter(one => one.selected));
+    }
+    return await authorizeSessions(client, allowed, () => {});
+  } catch (error) { source.failure = sessionReadRefusal(error) ?? contextFailure(error); return undefined; }
 }
 
 /**
@@ -320,10 +352,7 @@ export async function importAdoptedMaterialsAndSummary(options: {
   const control = options.beforeEffect ? { beforeEffect: options.beforeEffect } : undefined;
   const keepDocuments = (input: OnboardingDocumentsInput) => options.documents.client.invoke(options.documents.action, input, control);
   const handed: { version: ArtifactReference; title: string }[] = [];
-  const refs = journey.adoption!.blank
-    ? []
-    : journey.summary?.references ?? journey.sources.filter(s => s.selected).flatMap(s => (s.references ?? []).filter(r => !r.duplicate_of));
-  if (!journey.summary) refs.forEach((ref, index) => { ref.label = "S" + (index + 1); });
+  const refs = adoptedReferences(journey);
   journey.artifact_references = refs.flatMap(ref => ref.artifact ? [ref.artifact] : []);
   for (const ref of refs) {
     // A material from an external session is that session's in the project, whichever round read it: the same text comes back as the
@@ -366,6 +395,8 @@ export async function importAdoptedMaterialsAndSummary(options: {
     }
     if (ref.artifact) handed.push({ version: ref.artifact, title: ref.title });
   }
+  // An arranged round has no written summary: its materials are the documents, and the project's own first task goes on from them.
+  if (!journey.summary) return handed;
   // C-05: brackets in a title are escaped so it stays one link's text; the title itself is kept as given.
   const sources = refs.map(r => readWorkbenchText("workbench.context-onboarding.adopted-source-link", undefined, textArgs({
     label: r.label,

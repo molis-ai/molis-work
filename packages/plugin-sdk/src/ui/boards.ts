@@ -197,7 +197,7 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
       id: task.id, name: task.title, state: task.state, stateLabel: options.words.states[task.state],
       ...(worker ? { worker } : {}), ...(note ? { note } : {}), ...(stage ? { phase: true } : {}),
       ...(task.id === options.current ? { current: true } : {}),
-      opens: !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting" || task.holder?.kind === "external"),
+      opens: !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting" || task.holder?.kind === "external" || task.holder?.kind === "job" && task.holder.open !== undefined),
       ...(children.length ? { children } : {}),
     };
   };

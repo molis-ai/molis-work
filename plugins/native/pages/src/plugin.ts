@@ -14,6 +14,7 @@ import { pagesErrors } from "./document.js";
 import type { PagesImportFile } from "./action-schema.js";
 import { preparePagesImport } from "./import-content.js";
 import type { PreparedPagesImport } from "./import-content.js";
+import { pictureRef } from "./picture-refs.js";
 import { PagesStore } from "./store.js";
 import type { PagesStores } from "./store.js";
 import { pagesUiContribution } from "./ui.js";
@@ -39,7 +40,7 @@ export function createPagesPlugin(): PluginDefinition {
     if (!actions) throw new ActionError("actions.unredeemed", "Action service is unavailable", { text_key: "common.error.unavailable" });
     // The generation attempts this instance started (memory only); reads and writes of this instance share them.
     const attempts = new Map<string, boolean>();
-    await database.transaction(transaction => { new PagesStore(transaction, partition, attempts).recoverExpiredGenerations(); });
+    await database.transaction(transaction => { const store = new PagesStore(transaction, partition, attempts); store.recoverExpiredGenerations(); store.sweepPictures(); });
     const fixedOrdinals = (ids: readonly string[]) => new Map([...fixed.latest(PAGES_SUBJECT_KIND, ids)].map(([id, version]) => [id, version.ordinal] as const));
     const pendingChanges = new WeakMap<PagesStore, ReturnType<typeof createPagesChanges>>();
     const pendingSaves: NonNullable<PagesStores["pendingSaves"]> = new Map();
@@ -123,6 +124,7 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
 function pagesRoutes(context: PluginStartContext) {
   const { route, id, identified, page } = createPluginRouteBinder(context, { projectScoped: true });
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
+  const picture = route(pagesActions.picture, "pages.pictures.get", request => ({ src: pictureRef(request.params.id!) }));
   return [
     route(pagesCommentActions.list, "pages.comments.list", request => ({ page_id: request.params.id, ...page(request) })),
     route(pagesCommentActions.append, "pages.comments.append", (request, value) => ({ ...value, page_id: request.params.id })),
@@ -132,6 +134,16 @@ function pagesRoutes(context: PluginStartContext) {
     route(pagesActions.templates, "pages.templates", page),
     route(pagesActions.saveTemplate, "pages.templates.save", identified),
     route(pagesActions.defaultTemplate, "pages.templates.default", fields),
+    route(pagesActions.addPicture, "pages.pictures.add", fields),
+    route(pagesActions.missingPictures, "pages.pictures.missing", fields),
+    { ...picture, async handle(request: PluginRouteRequest) {
+      const result = await picture.handle(request);
+      if (result.status !== 200) return result;
+      const { media_type, base64 } = result.body as { media_type: string; base64: string };
+      // `whole=1` is for the page's own files and clipboard; an <img> takes the bytes.
+      if (request.query.whole === "1") return { status: 200, body: { src: `data:${media_type};base64,${base64}` } };
+      return { status: 200, bytes: Buffer.from(base64, "base64"), mime: media_type, filename: `picture.${media_type.slice("image/".length)}`, disposition: "inline" as const };
+    } },
     route(pagesActions.create, "pages.create", fields),
     route(pagesActions.previewImport, "pages.import.preview", fields),
     route(pagesActions.import, "pages.import", fields),

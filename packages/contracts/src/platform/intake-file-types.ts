@@ -314,7 +314,11 @@ export interface FileEntry {
 }
 export interface FileEntriesPage { entries: FileEntry[]; next_cursor: string | null; collection_revision: string; omitted?: number }
 
-export interface FileContentInput { subject: ActionSubject }
+export interface FileContentInput {
+  subject: ActionSubject;
+  /** Only what the file is: its title, its type and whether it is sensitive, with `data` empty. An owner answers this for a folder, and for a file it holds no copy of. */
+  name_only?: true;
+}
 export interface FileContent {
   subject: ActionSubject;
   revision: string;
@@ -344,7 +348,7 @@ export const FILE_ENTRY_SCHEMA = { type: "object", properties: {
 }, required: ["subject", "revision", "title", "folder", "media_type", "size", "updated_at", "open"] };
 export const FILE_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entries: { type: "array", items: FILE_ENTRY_SCHEMA },
   next_cursor: nullableText, collection_revision: { ...fileSourceId }, omitted: { type: "integer", minimum: 0 } }, required: ["entries", "next_cursor", "collection_revision"] };
-export const FILE_CONTENT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
+export const FILE_CONTENT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, name_only: { const: true } }, required: ["subject"] } as const;
 export const FILE_CONTENT_OUTPUT_SCHEMA = { type: "object", properties: {
   subject: ACTION_SUBJECT_SCHEMA, revision: { ...fileSourceId }, title: { type: "string", minLength: 1 }, media_type: mediaType,
   encoding: { enum: ["utf8", "base64"] }, data: { type: "string" }, truncated: { type: "boolean" }, sensitive: { type: "boolean" },
@@ -553,11 +557,13 @@ export type ActionIntake = PersonIntake | DeliveredIntake;
  * `file` (119-3): dropped on the desktop's edge wheel, one Item for each. Its `prepare`, a query like the entry's own (or that one),
  * computes the whole input from the file (`FragmentOffersInput.fragment.file`). It is named here because reading a file can need a
  * permission that reading a passage does not. The Item is made at once, so the action needs an `undo`.
+ *
+ * With `name_only` the entry works from what the file is called: nothing is read, so a file of any size and a folder can be handed over.
  */
 export type PersonMaterial =
   | { readonly kind: "text" }
   | { readonly kind: "file"; /** What letting go here does, in a few words: 「建一条待办，标题用文件名」. */ readonly hint: string; readonly hint_text?: TextRef;
-      readonly prepare: Pick<ActionReference, "capability_id"> }
+      readonly prepare: Pick<ActionReference, "capability_id">; readonly name_only?: true }
   | { readonly kind: "artifact"; readonly artifact_types: readonly { readonly artifact_type_id: string; readonly schema_version: number }[]; readonly file?: ArtifactFileDeclaration };
 
 /**

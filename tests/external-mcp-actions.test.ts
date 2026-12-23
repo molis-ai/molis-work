@@ -64,7 +64,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
   const client = host.actionClient(reference);
   const notes = async () => (await readFile(join(home, "mcp-notes.jsonl"), "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line).note);
   try {
-    const saved = await library.save(owner, { expected_version: 0, label: "笔记服务", transport: "stdio", enabled: true, timeout_ms: 5000,
+    const saved = await library.save(owner, { expected_version: 0, label: "笔记服务", transport: "stdio", enabled: true, connect_timeout_ms: 5000, idle_timeout_ms: 5000,
       directory: { canonical_path: home, realpath_verified: true }, executable: "node", argv: ["server.mjs"] });
     await library.control(owner, saved.id, "connect");
     await directory.sync(runtime, "prologue", library, owner);
@@ -89,11 +89,9 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     // SDK's listing carries no annotations, so the tool says nothing about itself and counts as delete-class (S-irreversible-callers).
     assert.equal(view.action.effect, "destructive");
     const actions = bindActionClient(client, () => user);
-    assert.ok(!(await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).some(row => row.ref.capability_id === ref.capability_id), "the step list does not offer it");
-    await assert.rejects(actions.invoke(w.create, { title: "消息记成外部笔记", chain: { stations: [{ plugin: "feed" },
-      { plugin: "action", action: { ref, title: view.action.title, group: view.provider.title, mapping: { note: { from: "title" } } } }],
-      links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } }),
-      { code: "workflows.unavailable", text_key: "workflows.error.action-delete", text_args: { action: view.action.title } });
+    assert.ok(!(await workflowChoices(cursor => actions.invoke(w.abilities, { cursor }))).some(row => row.action.capability_id === ref.capability_id), "the step list does not offer it");
+    const { workflow } = await actions.invoke(w.create, { title: "记成外部笔记", steps: [{ step_id: "step-note1", type: "ability", action: ref, title: view.action.title, group: view.provider.title, input: { note: { value: "工作流交来的标题" } } }] });
+    await assert.rejects(actions.invoke(w.start, { id: workflow.workflow_id }), { code: "workflows.not_ready", text_key: "workflows.error.action-gone", text_args: { action: view.action.title } });
     const asWorkflow: ActionCallContext = { ...user, audience: "workflow", principal: simulatedPrincipal("workflow") };
     const blocked = (await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability;
     assert.ok(blocked && !blocked.available);
@@ -162,7 +160,7 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
     assert.equal((await notes()).length, 3);
     // Explicitly disabling the configuration refuses the old reference and starts no process.
     await library.save(owner, { id: saved.id, expected_version: saved.version, label: saved.label, enabled: false,
-      transport: "stdio", timeout_ms: 5000, directory: saved.directory, executable: saved.executable, argv: saved.argv });
+      transport: "stdio", connect_timeout_ms: 5000, idle_timeout_ms: 5000, directory: saved.directory, executable: saved.executable, argv: saved.argv });
     await directory.sync(runtime, "prologue", library, owner);
     await assert.rejects(client.invoke(assistant, ref, { note: "停用后" }), { code: "actions.connection_unavailable" });
     assert.equal((await notes()).length, 3);
@@ -197,7 +195,7 @@ test("D-22 a read-only agent reaches only trusted project reads through the real
   ].map(tool => ({ ...tool, description: tool.name, inputSchema: { type: "object", properties: {} } }));
   const { calls, endpoint } = await mcpToolsHttp(t, tools);
   const library = (await local.host.projectMcp.library())!;
-  const config = { label: "External notes", transport: "http" as const, enabled: true, timeout_ms: 5000,
+  const config = { label: "External notes", transport: "http" as const, enabled: true, connect_timeout_ms: 5000, idle_timeout_ms: 5000,
     endpoint, auth: { kind: "none" as const } };
   const saved = await library.save(owner, { ...config, expected_version: 0 });
   await library.control(owner, saved.id, "connect");
@@ -266,7 +264,7 @@ async function savedExternalTool(t: TestContext) {
   const owner = { project_id: place.project_id, plugin_id: builtinPluginUuid("coding") };
   const user: ActionCallContext = { actor_id: "web-user", project_id: place.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
   const library: AgentMcpLibrary = {
-    list: async () => [{ id: "srv", connection_identity: "stable", label: "Notes", enabled: true, version: 1, health: "connected", transport: "stdio", timeout_ms: 5000, credential: "none", tools: [], resources: [] }],
+    list: async () => [{ id: "srv", connection_identity: "stable", label: "Notes", enabled: true, version: 1, health: "connected", transport: "stdio", connect_timeout_ms: 5000, idle_timeout_ms: 5000, credential: "none", tools: [], resources: [] }],
     tools: async () => [{ server: "srv", trusted_read: false, connection_identity: "stable", server_label: "Notes", configuration_version: 1, tool: "read", version: "v1", description: "Read", input_schema: { type: "object" } }],
     live: () => true, call: async () => ({ text: "done", truncated: false }),
     save: async () => { throw new Error("Unexpected save"); }, control: async () => { throw new Error("Unexpected control"); },
@@ -436,7 +434,7 @@ test("Decision 74 / 97 / KV-Cache: MCP action.description stays stable English w
   const place = { project_id: "mcp-locale", storage_key: join(home, "mcp-locale.db") };
   const owner = { project_id: place.project_id, plugin_id: builtinPluginUuid("coding") };
   const library: AgentMcpLibrary = {
-    list: async () => [{ id: "srv", connection_identity: "stable", label: "Notes", enabled: true, version: 1, health: "connected", transport: "stdio", timeout_ms: 5000, credential: "none", tools: [], resources: [] }],
+    list: async () => [{ id: "srv", connection_identity: "stable", label: "Notes", enabled: true, version: 1, health: "connected", transport: "stdio", connect_timeout_ms: 5000, idle_timeout_ms: 5000, credential: "none", tools: [], resources: [] }],
     tools: async () => [{ server: "srv", trusted_read: false, connection_identity: "stable", server_label: "Notes", configuration_version: 1, tool: "ping", version: "v1", description: "Ping the server", input_schema: { type: "object", properties: {} } }],
     live: () => true, call: async () => ({ text: "pong", truncated: false }),
     save: async () => { throw new Error("Unexpected"); }, control: async () => { throw new Error("Unexpected"); },
@@ -578,7 +576,7 @@ test("62-1A: revoking an active remembered MCP grant with explicit expired: fals
   const tools = [{ name: "write_note", description: "Write a note", inputSchema: { type: "object", properties: { text: { type: "string" } } } }];
   const { endpoint } = await mcpToolsHttp(t, tools);
   const library = (await local.host.projectMcp.library())!;
-  const saved = await library.save(owner, { expected_version: 0, label: "Notes MCP", transport: "http", enabled: true, timeout_ms: 5000, endpoint, auth: { kind: "none" } });
+  const saved = await library.save(owner, { expected_version: 0, label: "Notes MCP", transport: "http", enabled: true, connect_timeout_ms: 5000, idle_timeout_ms: 5000, endpoint, auth: { kind: "none" } });
   await library.control(owner, saved.id, "connect");
   await local.host.projectMcp.refresh(owner);
 

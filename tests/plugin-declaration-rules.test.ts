@@ -7,6 +7,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 // dropped, reworded or reordered fails here, not somewhere downstream.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, contentAdoptionInputSchema, contentAdoptionReadInputSchema,
+  contentAdoptionReadOutputSchema } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import {
   DUE_REMINDERS_INPUT_TYPE, FILE_ENTRIES_INPUT_TYPE, FRAGMENT_OFFERS_INPUT_TYPE, WORK_EVENTS_INPUT_TYPE, PLACEMENT_MOVE_INPUT_TYPE,
   SEARCH_ENTRIES_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, SUBJECT_REFERENCE_TYPE, WORKFLOW_CONTENT_SCHEMAS,
@@ -141,6 +144,8 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "a query whose kind is operation", actions: [defined({ kind: "operation" })], expected: [`Action ${KEY} operation does not match kind`] },
   { rule: "a query whose kind is judgment", actions: [defined({ kind: "judgment" })], expected: [`Action ${KEY} operation does not match kind`] },
   { rule: "a navigation whose operation is command", actions: [defined({ kind: "navigation", effect: "local_write" }, { operation: "command" })], expected: [`Action ${KEY} operation does not match kind`] },
+  { rule: "124-2 a write that says it searches", actions: [defined({ kind: "operation", effect: "local_write", finds: true }, { operation: "command" })], expected: [`Action ${KEY} finds may only be true, on an action whose effect is read`] },
+  { rule: "124-2 a field name that is not a word reference", actions: [defined({ input_schema: { type: "object", properties: { coupon: { type: "string", title_text: "优惠码" } } } })], expected: [`Action ${KEY} input coupon title_text must be a single-line text reference without args`] },
   { rule: "Decision 107 #26 a command claiming effect read", actions: [defined({ kind: "operation", effect: "read" }, { operation: "command" })],
     expected: [`Action ${KEY} cannot declare command with effect "read" (read-only actions must be declared as query)`] },
   { rule: "scenes are not a list", actions: undefined, scenes: {}, expected: ["action_scenes must be an array"] },
@@ -332,8 +337,8 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "a method without a summary", manifest: declarationManifest({ methods: [method({ summary: "" })] }), expected: "方法 summarize 需要适用说明" },
   // RAC-1757: renaming METHOD_TOOLS to SKILL_TOOLS and the SDK check to inspectSkillDeclarations (T-111) leaves these refusals word for word.
   { rule: "RAC-2636: a text-only method explicitly declares an empty tools array", manifest: declarationManifest({ methods: [method({ tools: [] })] }), expected: "" },
-  { rule: "a method omitting its tools array", manifest: declarationManifest({ methods: [method({ tools: undefined })] }), expected: "方法 summarize 只能使用业务工具：find-capabilities、read-capability、change-capability、suggest-action、ask-user、update-todo、find-tools、context-remaining、board-open、board-plan、board-revise、board-wait" },
-  { rule: "a method with a tool outside the business set", manifest: declarationManifest({ methods: [method({ tools: ["find-capabilities", "write"] })] }), expected: "方法 summarize 只能使用业务工具：find-capabilities、read-capability、change-capability、suggest-action、ask-user、update-todo、find-tools、context-remaining、board-open、board-plan、board-revise、board-wait" },
+  { rule: "a method omitting its tools array", manifest: declarationManifest({ methods: [method({ tools: undefined })] }), expected: "方法 summarize 只能使用业务工具：find-capabilities、read-capability、change-capability、suggest-action、ask-user、find-tools、context-remaining、board-read、board-open、board-plan、board-revise、board-report、board-wait" },
+  { rule: "a method with a tool outside the business set", manifest: declarationManifest({ methods: [method({ tools: ["find-capabilities", "write"] })] }), expected: "方法 summarize 只能使用业务工具：find-capabilities、read-capability、change-capability、suggest-action、ask-user、find-tools、context-remaining、board-read、board-open、board-plan、board-revise、board-report、board-wait" },
   { rule: "ASC-19: a business method can declare persistent waiting", manifest: declarationManifest({ methods: [method({ tools: ["board-wait"] })] }), expected: "" },
   // views
   { rule: "conforming views", manifest: declarationManifest({ ui: uiOf() }), expected: "" },
@@ -667,4 +672,34 @@ test("every bundled Manifest passes the same contract a new plugin must meet, in
     }
   });
   assert.deepEqual(failures, []);
+});
+
+// ---- scene content a plugin takes (`adopts`, 118-2) -------------------------------------------------------------------
+
+test("adopts: each content type names the plugin's own actions, in the platform's fixed envelope around the declared body", () => {
+  const body = { type: "object", properties: { text: { type: "string" } }, required: ["text"] } satisfies JsonSchema;
+  const action = (name: string, read: boolean, input_schema: unknown, output_schema: unknown, over: Part = {}) => defined({
+    kind: read ? "query" : "operation", effect: read ? "read" : "local_write", input_schema, output_schema, ...over }, { capability_id: `example.outline.${name}`, operation: read ? "query" : "command" });
+  const actions = (over: Record<string, Part> = {}) => [
+    action("adopt", false, contentAdoptionInputSchema(body), CONTENT_ADOPTION_RESULT_SCHEMA, over.adopt),
+    action("read", true, contentAdoptionReadInputSchema(body), contentAdoptionReadOutputSchema(), over.read),
+    action("revert", false, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, over.revert),
+  ];
+  const declared = (over: Part = {}) => ({ type: "example.outline.v1", title: { key: "common.connect" }, schema: body, adopt: { capability_id: "example.outline.adopt" },
+    read: { capability_id: "example.outline.read" }, revert: { capability_id: "example.outline.revert" }, ...over });
+  const verdict = (adopts: unknown, over?: Record<string, Part>) => manifestProblems(declarationManifest({ actions: actions(over), adopts }));
+  assert.equal(verdict([declared()]), "");
+  const { revert: _revert, ...withoutUndo } = declared();
+  assert.equal(verdict([withoutUndo]), "", "taking content back is optional");
+  for (const [adopts, over, expected] of [
+    [{}, undefined, /adopts 必须是数组/],
+    [[declared(), declared()], undefined, /同一种内容只能声明一次/],
+    [[declared({ type: "outline" })], undefined, /<主人>\.<名字>\.v<正整数>/],
+    [[declared({ adopt: { capability_id: "other.adopt" } })], undefined, /本插件唯一声明的动作/],
+    [[declared({ note: 1 })], undefined, /不认识字段/],
+    [[declared()], { adopt: { audiences: ["agent"] } }, /受众必须有 user/],
+    [[declared()], { adopt: { effect: "external_send" } }, /只能写本机数据/],
+    [[declared()], { read: { input_schema: { type: "object" } } }, /平台固定的采用 schema/],
+    [[declared()], { revert: { scope: "home" } }, /同一个 scope/],
+  ] as const) assert.match(verdict(adopts, over as Record<string, Part> | undefined), expected);
 });

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { createSyncJsonContent, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, setOwnProperty, splitFields, type SyncDocumentStorage } from "@molis-ai/molis-work-plugin-sdk";
 import type { ShelfArtifactSource, ShelfItemRecord, ShelfJobRecord } from "./contract.js";
 import { sha256, shelfFolderDigest } from "./copy-tree.js";
@@ -50,7 +51,7 @@ const text = (value: unknown, max: number): value is string => typeof value === 
 const id = (value: unknown): value is string => text(value, 120) && /^[A-Za-z0-9_-]{1,120}$/.test(value);
 const nullableId = (value: unknown): boolean => value === null || id(value);
 const ids = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 10000 && value.every(id) && new Set(value).size === value.length;
-const size = (value: unknown, max = 32 * 1024 * 1024): value is number => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
+const size = (value: unknown, max = MATERIAL_FILE_MAX_BYTES): value is number => Number.isSafeInteger(value) && Number(value) >= 0 && Number(value) <= max;
 const stamp = (value: unknown): boolean => text(value, 100) && isIsoTimestamp(value);
 const isDigest = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const coverage = (value: unknown): boolean => value === undefined || (Array.isArray(value) && value.length <= 10000 && value.every(row => text(row, 2000)));
@@ -75,7 +76,7 @@ function validatePortableRecord(input: unknown): ShelfPortableRecord {
   if (!id(row.item_id) || !["material", "result"].includes(String(row.group)) || !kinds.includes(String(row.kind))
     || !text(row.name, 1000) || !row.name || !text(row.mime, 200) || !size(row.size_bytes) || typeof row.hidden !== "boolean"
     || !stamp(row.created_at) || !nullableId(row.source_item_id) || !ids(row.source_item_ids) || !nullableId(row.job_id)
-    || !(row.preview_text === null || text(row.preview_text, 32 * 1024 * 1024)) || !["done", "failed"].includes(String(row.status))
+    || !(row.preview_text === null || text(row.preview_text, MATERIAL_FILE_MAX_BYTES)) || !["done", "failed"].includes(String(row.status))
     || !coverage(row.material_coverage)
     || !Array.isArray(row.children) || row.children.length > 10000) return invalid();
   const empty = row.status === "failed" && row.size_bytes === 0;
@@ -91,7 +92,7 @@ function validatePortableRecord(input: unknown): ShelfPortableRecord {
     total += child.size_bytes;
   }
   if (row.kind === "folder" && (!row.children.length || total !== row.size_bytes)) return invalid();
-  if (row.kind !== "folder" && Number(row.size_bytes) > 32 * 1024 * 1024) return invalid();
+  if (row.kind !== "folder" && Number(row.size_bytes) > MATERIAL_FILE_MAX_BYTES) return invalid();
   if (row.artifact_source !== undefined) {
     const source = shelfSyncObject(row.artifact_source, SOURCE_FIELDS, ["project_path"]);
     const reference = shelfSyncObject(source.reference, REFERENCE_FIELDS);
@@ -130,7 +131,7 @@ export function validateShelfPortable(input: unknown, spaceId: string, key: stri
     if (item.files.length !== expected.length) return invalid();
     for (const [index, rawFile] of item.files.entries()) {
       const file = shelfSyncObject(rawFile, FILE_FIELDS), [relative, length] = expected[index]!;
-      if (file.relative !== relative || file.size !== length || !isDigest(file.digest) || !size(file.size, 32 * 1024 * 1024)) return invalid();
+      if (file.relative !== relative || file.size !== length || !isDigest(file.digest) || !size(file.size, MATERIAL_FILE_MAX_BYTES)) return invalid();
       if (representation === "bytes") {
         if (typeof file.data !== "string" || file.data.length > 90 * 1024 * 1024 || Buffer.from(file.data, "base64").toString("base64") !== file.data
           || Buffer.from(file.data, "base64").byteLength !== file.size) return invalid();
@@ -226,7 +227,7 @@ export function readShelfPortableFiles(port: Files, relative: string, record: Sh
     try {
       const stat = port.stat(entry.source);
       if (!stat) throw shelfErrors.sync_unavailable("Shelf sync source is missing", { key: "workbench.shelf.error.sync-unavailable" });
-      if (stat.kind !== "file" || stat.size !== entry.size || stat.size > 32 * 1024 * 1024) {
+      if (stat.kind !== "file" || stat.size !== entry.size || stat.size > MATERIAL_FILE_MAX_BYTES) {
         throw shelfErrors.hash_changed("Shelf sync source type or size changed", { key: "workbench.shelf.error.sync-changed" });
       }
       const data = port.read(entry.source);

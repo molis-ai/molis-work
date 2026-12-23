@@ -10,7 +10,7 @@ import { createSessionMessages, sessionsReach } from "./prologue-messages.js";
 import { applyUnknownCommandOutcomes, createConfirmedPlanBoards, mergeStepFacts, shape, type PlanPlace, type StepFactLog } from "./prologue-confirmed-plan.js";
 import { restorePrologueRun, matchCommandReceipts, readCommandReceipt } from "./prologue-run-store.js";
 import { readSdkRunEvents } from "./prologue-refusals.js";
-import { createPrologueWaits, createWorkGraphs } from "./prologue-work-graphs.js";
+import { createPrologueWaits, createWorkGraphs, registerWorkSteps } from "./prologue-work-graphs.js";
 import { unexecutedApprovalCallOf, type DispatchGuards, type NodeHost, type PrologueNodeAdapterOptions, type RoundState, readResource, readResourceText, createRoundState } from "./prologue-node-kit.js";
 import { type SessionIndexStore, createSessionIndexStore } from "./prologue-session-index.js";
 import { commandEndOf, acquirePrologueStorageOwner } from "./prologue-common.js";
@@ -323,13 +323,14 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   let network: RoundNetwork | undefined;
   const node = createNodeHost({
     storageRoot: options.storageRoot,
-    ...commandBoundary(options.storageRoot, root => network?.commandHosts(root) ?? []),
+    ...commandBoundary(options.storageRoot, { commandHosts: root => network?.commandHosts(root) ?? [], commandLocalPorts: root => network?.localPorts(root) === true,
+      ...(options.privatePaths ? { privatePaths: options.privatePaths } : {}) }),
     // Only on a computer without a working system sandbox, and only after the person's informed consent (D-28).
     ...(options.commandSandboxConsent === true ? { sandboxUnavailable: "user-approved" as const } : {}),
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
     // A single call checks the target of each model send it makes (104-1); an Agent round or a probe sets no check.
     beforeModelDispatch: attempt => attempt && dispatchGuards.getStore()?.approveModelAttempt?.(attempt),
-    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, root => network?.assertCommand(root)),
+    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, command => network?.starting(command)),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.
     retryUnansweredModelCalls: true,
@@ -548,6 +549,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeBoardFollowing = onFailureClose(async () => stopFollowing());
   if (options.reviewQueue) registerStepPause({ runtime, index, conversationBoards, state, queue: options.reviewQueue });
   const workGraphs = createWorkGraphs(runtime, index, conversationBoards);
+  registerWorkSteps({ runtime, conversationBoards, state });
   // Recover the owner’s own steps now. Cross-session work waits for its owner to recheck the assignment (§6.0n).
   await workGraphs.reconcile();
   const { messages, waitsPort, stepBoards } = createNodeCoordination(runtime, index, state, conversationBoards, roundNetwork.leavesOffline);

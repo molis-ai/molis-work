@@ -24,6 +24,9 @@
     "monday.task.search": "monday · Search items",
     "monday.task.search.help": "Find items by name on a monday board.",
     "monday.task.read": "monday · Read an item",
-    "monday.task.read.help": "Read a monday item and its updates by item ID."
+    "monday.task.read.help": "Read a monday item and its updates by item ID.",
+    "monday.does.things": "tasks",
+    "monday.does.writes": "creating, changing or commenting",
+    "monday.does.watches": "task updates"
   }
 }

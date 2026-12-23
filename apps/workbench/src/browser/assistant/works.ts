@@ -96,7 +96,7 @@ export function createWorkItem({
   display, readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input,
 }: WorkItemOptions) {
   const pill = document.createElement("span");
-  pill.className = "work-item-pill"; pill.dataset.workItemPill = ""; pill.hidden = true;
+  pill.className = "work-item-pill"; pill.dataset.workItemPill = ""; pill.dataset.composerContext = ""; pill.hidden = true;
   const pillLabel = document.createElement("span"); pillLabel.className = "work-item-pill-label";
   const pillClear = document.createElement("button"); pillClear.type = "button"; pillClear.dataset.workItemPillClear = ""; pillClear.innerHTML = icon("x");
   pill.append(pillLabel, pillClear);
@@ -105,14 +105,17 @@ export function createWorkItem({
     const wi = !editorState.boundPage && !display.discussionMode && session.project && !editorState.itemScopeDismissed ? session.currentWorkItem : null;
     const clearText = readText("workbench.assistant-composer.clear-work-item");
     pillClear.setAttribute("aria-label", clearText); pillClear.title = clearText;
-    if (!wi) { pill.hidden = true; return; }
+    if (!wi) { pill.hidden = true; const row = pill.parentElement; pill.remove(); if (row && !row.childElementCount) row.remove(); return; }
     const labelText = readText("workbench.assistant-composer.in-work-item", { name: wi.name });
     if (pillLabel.textContent !== labelText) { pillLabel.textContent = labelText; pillLabel.title = labelText; }
     pill.hidden = false;
-    const to = compose.querySelector<HTMLElement>(".mw-composer__to"), start = compose.querySelector<HTMLElement>(".mw-composer__start"), foot = compose.querySelector<HTMLElement>(".mw-composer__foot");
-    if (to && pill.previousElementSibling !== to) to.after(pill);
-    else if (!to && start && pill.parentElement !== start) start.append(pill);
-    else if (!to && !start && foot && pill.parentElement !== foot) foot.prepend(pill);
+    const shell = compose.querySelector<HTMLElement>(".mw-composer");
+    if (!shell) return;
+    // The row above the input, after who it goes to; the composer keeps the row while this is in it.
+    let row = shell.querySelector<HTMLElement>(":scope > .mw-composer__context");
+    if (!row) { row = document.createElement("div"); row.className = "mw-composer__context"; shell.prepend(row); }
+    const to = row.querySelector(":scope > .mw-composer__to");
+    if (pill.parentElement !== row || pill.previousElementSibling !== to) { if (to) to.after(pill); else row.prepend(pill); }
   }
   const pillObserver = new MutationObserver(() => { if (!pill.hidden && !pill.isConnected) paintItemPill(); });
   pillObserver.observe(compose, { childList: true, subtree: true });

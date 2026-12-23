@@ -66,7 +66,7 @@ function seed(home: string, projectId: string): void {
 
   const datasets = openDatasetStore(home, projectId); datasets.create({ title: "数据表" }); datasets.close();
   const ppt = openPptStore(home, projectId); ppt.create({ title: "演示稿" }); ppt.close();
-  const workflows = openWorkflowsStore(home, projectId); workflows.create({ title: "流程", chain: { stations: [], links: [] } }); workflows.close();
+  const workflows = openWorkflowsStore(home, projectId); workflows.create({ title: "流程", steps: [] }); workflows.close();
 
   // Todo keeps a library in each partition (batch 108): the project's todos are in the project's, the person's own in the personal space's.
   const todo = openTodoStore(home, undefined, projectId);
@@ -113,7 +113,7 @@ function held(home: string, projectId: string): Record<string, number> {
     answers: countIn(home, projectId, "form", "SELECT COUNT(*) n FROM submissions"),
     datasets: countIn(home, projectId, "dataset", "SELECT COUNT(*) n FROM datasets"),
     ppt: countIn(home, projectId, "ppt", "SELECT COUNT(*) n FROM presentations"),
-    workflows: countIn(home, projectId, "workflows", "SELECT COUNT(*) n FROM workflows"),
+    workflows: countIn(home, projectId, "workflows", "SELECT COUNT(*) n FROM workflow_definitions"),
     todos: countIn(home, projectId, "todo", "SELECT COUNT(*) n FROM todo_items"),
     todoHistory: countIn(home, projectId, "todo", "SELECT COUNT(*) n FROM todo_changes"),
     sparks: countIn(home, projectId, "lingguang", "SELECT COUNT(*) n FROM sparks"),

@@ -172,7 +172,7 @@ function addPluginControlStep(
     } catch (failure) {
       if (name !== "uninstall") {
         node.disabled = false; node.removeAttribute("aria-busy");
-        fail(name === "enable" && Object.hasOwn(START_REFUSAL, (failure as UiRequestFailure)?.code) ? new Error(readText(START_REFUSAL[(failure as UiRequestFailure).code])) : failure);
+        fail(name === "enable" && (failure as UiRequestFailure)?.code !== "plugin.integration_declaration_conflict" && Object.hasOwn(START_REFUSAL, (failure as UiRequestFailure)?.code) ? new Error(readText(START_REFUSAL[(failure as UiRequestFailure).code])) : failure);
         return;
       }
       ctx.broken = { install_id: plugin.install_id, failure, fresh: true };
@@ -314,7 +314,8 @@ function buildInstalledPluginRow(ctx: PluginTrustCtx, plugin: Plugin, act?: type
       el(
         "span",
         "settings-form-error",
-        readText("workbench.settings-plugins.could-not-start-error", { error: readText(errorKey) }),
+        readText("workbench.settings-plugins.could-not-start-error", { error: plugin.recovery_holder
+          ? globalThis.t.text("workbench.settings-plugins.integration-id-taken-by", { plugin: plugin.recovery_holder }) : readText(errorKey) }),
       ),
     );
   }

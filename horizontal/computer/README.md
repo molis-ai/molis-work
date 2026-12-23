@@ -5,7 +5,7 @@ Computer use the Host offers. The desk takes the person's or the Assistant's des
 ## Integration and boundaries
 
 `ComputerDesk` is made by the Host's assembly (`installComputerDesk` in `apps/local-host/src/computer/computer-http.ts`), which hands it everything that is the Host's:
-- the connection to the native helper (`HelperConnection`), whose program stays in `apps/local-host/native/computer` and is found by the Host;
+- the connection to the native helper (`HelperConnection`, on the shared `NativeHelperConnection` of `packages/host-base`), whose program stays in `apps/local-host/native/computer` and is found by the Host;
 - the person's settings, through `ComputerSettingsView` (the settings themselves are grants in the Host's permission service, `apps/local-host/src/computer/computer-settings.ts`);
 - the model-backed risk assessor (`DesktopActionRiskAssessor`; the Host's `createDesktopActionRiskAssessor` calls the protected `COMPUTER_ACTION_RISK` prompt).
 

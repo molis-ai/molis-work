@@ -3,4 +3,4 @@ import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform
 
 export const WORKFLOWS_UI_CONTRIBUTION_ID = "io.molis.work.workflows.ui.v1";
 
-export const workflowsUiContribution: UiPageContribution = definePrimaryPageContribution(WORKFLOWS_UI_CONTRIBUTION_ID, "工作流程");
+export const workflowsUiContribution: UiPageContribution = definePrimaryPageContribution(WORKFLOWS_UI_CONTRIBUTION_ID, "工作流");

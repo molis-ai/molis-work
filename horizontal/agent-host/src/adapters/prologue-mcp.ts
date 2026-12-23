@@ -1,4 +1,4 @@
-import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
+import { mcpConnectWait, validMcpWait } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import { AsyncResource } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, isPrologueError, type ExactRef, type McpRequestGuard, type Runtime, type ToolAbort } from "@prologue/sdk";
@@ -119,7 +119,7 @@ function serverView(runtime: Runtime, saved: Saved, version: number, transports:
   const conn = findConnection(runtime, mcpConnectionId({ server: saved.id, configuration_version: version }));
   const tools = conn?.health === "connected" ? runtime.mcp.snapshotOf(conn.ref).tools.map(tool => ({ server: saved.id, tool: tool.name, version: mcpToolVersion(tool), configuration_version: version, description: tool.description })) : [];
   const connection_identity = conn && transports.get(conn.id)?.identity || projectIdentity(saved);
-  return { id: saved.id, version, connection_identity, label: saved.label, enabled: saved.enabled, transport: saved.transport, timeout_ms: saved.timeout_ms,
+  return { id: saved.id, version, connection_identity, label: saved.label, enabled: saved.enabled, transport: saved.transport, connect_timeout_ms: saved.connect_timeout_ms, idle_timeout_ms: saved.idle_timeout_ms,
     ...(saved.transport === "stdio" ? { directory: saved.directory, executable: saved.executable, argv: saved.argv } : { endpoint: saved.endpoint }),
     credential: saved.credential_ref || saved.auth_connection_id ? "present" : "none",
     ...(saved.auth_connection_id ? { auth_connection_id: saved.auth_connection_id } : {}),
@@ -138,14 +138,14 @@ async function resolveHostCredential(options: McpLibraryOptions, saved: Saved, c
   exchange.assertCurrent();
   const credentialRef = ref ? await options.credentialRefFor!(ref, exchange) : undefined;
   exchange.assertCurrent();
-  return { credentialRef, revision: typeof resolved === "string" ? undefined : resolved.revision, assertCurrent,
+  return { credentialRef, credentialHeader: typeof resolved === "string" ? undefined : resolved.credentialHeader, revision: typeof resolved === "string" ? undefined : resolved.revision, assertCurrent,
     identity: typeof resolved === "string" ? undefined : resolved.identity,
     assertSourceCurrent: typeof resolved === "string" ? undefined : resolved.assertSourceCurrent };
 }
 
 /** The configuration a save stores, checked per transport; an HTTP server's new credential is handed back to discard if the save fails. */
 async function savedConfiguration(owner: AgentSkillOwner, id: string, input: AgentMcpServerInput, previous: Saved | undefined, options: McpLibraryOptions, control: McpControl): Promise<{ saved: Saved; discard?: () => void | Promise<void>; assertCurrent?: () => void }> {
-  const base = { ...owner, id, label: mcpText(input.label, "workbench.agent-host.error.service-name"), enabled: input.enabled, timeout_ms: input.timeout_ms };
+  const base = { ...owner, id, label: mcpText(input.label, "workbench.agent-host.error.service-name"), enabled: input.enabled, connect_timeout_ms: input.connect_timeout_ms, idle_timeout_ms: input.idle_timeout_ms };
   if (input.transport === "stdio") {
     if (!input.directory?.realpath_verified || !input.directory.canonical_path) throw agentErrors.mcp_refused("MCP requires a verified workspace", { key: "workbench.agent-host.error.service-folder" });
     const count = 64, length = 4096;
@@ -179,17 +179,22 @@ interface McpState {
   refreshSelected(saved: Saved, options?: AgentMcpOperationControl): Promise<void>;
 }
 
-async function connectTransport(state: McpState, transport: McpTransport, dispatch: McpControl,
-  connect: () => ReturnType<Runtime["connectMcp"]>) {
+async function connectTransport(state: McpState, saved: Saved, transport: McpTransport, signal: AbortSignal, dispatch: McpControl,
+  connect: (attempt: { readonly signal: AbortSignal; readonly guard: McpRequestGuard }) => ReturnType<Runtime["connectMcp"]>) {
   state.transports.set(transport.connection, transport);
+  const wait = mcpConnectWait(saved.connect_timeout_ms,
+    () => agentErrors.mcp_refused("MCP server did not answer while connecting", { key: "workbench.connectors.error.mcp-no-answer", args: { seconds: saved.connect_timeout_ms / 1000 } }), signal);
+  const requests = state.requestGuard(transport);
+  // The next request goes out only once the one before it was answered.
+  const guard: McpRequestGuard = { ...requests, authorizeRequest: request => { wait.answered(); return requests.authorizeRequest(request); } };
   try {
     await dispatch.beforeEffect();
-    await state.withDispatchGuard({ ...sdkDispatchControl(dispatch), mcp: { maintenance: transport } }, connect);
+    await state.withDispatchGuard({ ...sdkDispatchControl(dispatch), mcp: { maintenance: transport } }, () => connect({ signal: wait.signal, guard }));
     dispatch.assertCurrent();
   } catch (error) {
     await closeConnections(state, transport.connection).catch(() => undefined);
-    throw error;
-  }
+    throw wait.failure() ?? error;
+  } finally { wait.done(); }
 }
 
 /** Connect one saved configuration over its transport and adopt its tools; a changed account or a cancel closes it again. */
@@ -207,19 +212,19 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
     const root = await runtime.workspace.authorize({ path: saved.directory!.canonical_path });
     const identity = projectIdentity(saved, control.identity);
     const transport: Extract<McpTransport, { kind: "stdio" }> = { source: id, connection: connectionId, kind: "stdio", control, identity };
-    await connectTransport(state, transport, dispatch,
-      () => runtime.connectMcp({ ref: conn.ref, signal: abort.signal, transport: { kind: "stdio", rootRef: root.ref,
-        executable: saved.executable!, argv: saved.argv!, cwd: ".", requestTimeoutMs: saved.timeout_ms,
-        guard: state.requestGuard(transport),
+    await connectTransport(state, saved, transport, abort.signal, dispatch,
+      ({ signal, guard }) => runtime.connectMcp({ ref: conn.ref, signal, transport: { kind: "stdio", rootRef: root.ref,
+        executable: saved.executable!, argv: saved.argv!, cwd: ".", requestTimeoutMs: saved.idle_timeout_ms, guard,
       } }));
   } else {
     if (saved.credential_ref) throw agentErrors.mcp_refused("MCP credentials were not persisted", { key: "workbench.agent-host.error.service-auth-missing" });
-    let credentialRef: ExactRef<"credential"> | undefined;
+    let credentialRef: ExactRef<"credential"> | undefined, credentialHeader: string | undefined;
     let sourceCurrent: (() => void) | undefined, sourceIdentity: string | undefined;
     if (saved.auth_connection_id) {
       linked.set(saved.id, { account: saved.auth_connection_id });
       const host = await state.resolveHost(saved, dispatch);
       credentialRef = host.credentialRef;
+      credentialHeader = host.credentialHeader;
       sourceCurrent = host.assertCurrent;
       sourceIdentity = host.identity;
       linked.set(saved.id, { account: saved.auth_connection_id, credential: JSON.stringify(credentialRef), revision: host.revision,
@@ -233,9 +238,8 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
     const identity = !saved.auth_connection_id || sourceIdentity && sourceCurrent ? projectIdentity(saved, sourceIdentity) : undefined;
     const transport: McpTransport = { source: id, connection: connectionId, kind: "http", endpoint: saved.endpoint_url!, credential: credentialRef, identity,
       control: { beforeEffect: assertCurrent, assertCurrent } };
-    await connectTransport(state, transport, dispatch,
-      () => runtime.connectMcp({ ref: conn.ref, signal: abort.signal, transport: { kind: "http", endpoint: saved.endpoint_url!, requestTimeoutMs: saved.timeout_ms,
-        guard: state.requestGuard(transport), ...(credentialRef ? { credentialRef } : {}) } }));
+    await connectTransport(state, saved, transport, abort.signal, dispatch,
+      ({ signal, guard }) => runtime.connectMcp({ ref: conn.ref, signal, transport: { kind: "http", endpoint: saved.endpoint_url!, requestTimeoutMs: saved.idle_timeout_ms, guard, ...(credentialRef ? { credentialRef, ...(credentialHeader ? { credentialHeader } : {}) } : {}) } }));
   }
   if (invalidated.has(id)) { await closeConnections(state, id).catch(() => undefined); throw agentErrors.mcp_refused("MCP account changed", { key: "workbench.agent-host.error.service-account-changed" }); }
   if (abort.signal.aborted) { await closeConnections(state, id).catch(() => undefined); throw cancelledFromSignal(abort.signal, "MCP connection cancelled."); }
@@ -613,8 +617,8 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
         if ((input.auth?.kind === "replace-secret" || input.auth?.kind === "connection") && input.expected_version !== (previous?.version ?? 0)) {
           throw agentErrors.mcp_refused("MCP configuration changed before credential binding", { key: "workbench.agent-host.error.service-settings-changed" });
         }
-        // [L5] Clamp timeout only to JS 32-bit timer physical ceiling (Decision 70); no single-user CAS refusal.
-        if (typeof input.enabled !== "boolean" || !Number.isInteger(input.timeout_ms) || input.timeout_ms < 1000 || input.timeout_ms > MAX_TIMER_MS) throw agentErrors.mcp_refused("Invalid MCP enabled flag or timeout", { key: "workbench.agent-host.error.service-timeout" });
+        // [L5] The waits are bounded only by the JS 32-bit timer (Decision 70); no single-user CAS refusal.
+        if (typeof input.enabled !== "boolean" || !validMcpWait(input.connect_timeout_ms) || !validMcpWait(input.idle_timeout_ms)) throw agentErrors.mcp_refused("Invalid MCP enabled flag or timeout", { key: "workbench.agent-host.error.service-timeout" });
         const { saved, discard, assertCurrent } = await savedConfiguration(owner, id, input, previous?.saved, options, control);
         const commitControl = { beforeEffect: control.beforeEffect, assertCurrent: () => { control.assertCurrent(); requireSynchronous(assertCurrent?.()); } };
         // Changing configuration first closes the old transport; a failed save never implies it is still connected.

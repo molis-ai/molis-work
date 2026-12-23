@@ -1,55 +1,91 @@
-import { emptyFixedVersions } from "./published-object.js";
+import { DatabaseSync } from "node:sqlite";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
-import { ActionError, bindActionClient, type ActionAvailability, type ActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type BoundActionClient, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import { createWorkflowContentPorts, createWorkflowsActionHandlers, workflowsManifest, type WorkflowsActionPorts, type WorkflowsStore } from "@molis-ai/molis-work-plugin-workflows";
+import { createWorkflowsActionHandlers, workflowsManifest, WorkflowsStore, WORKFLOWS_DATABASE, type WorkflowRun, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 
 export const noWorkflowModel = { available: false, code: "actions.model_required", reason: "No text model configured", text_key: "common.error.model-required" } as const;
 
-/** What the Runtime plugin gives the handlers that a test replaces: the text model and its answer. */
+/** Publishing has its own tests; these never fix a version. */
+const noFixedVersions = new Proxy({}, { get: () => () => { throw new Error("not under test"); } }) as WorkflowsActionPorts["fixedVersions"];
+
+/** What the Runtime gives the handlers that a test replaces. */
 export interface WorkflowsPortOptions {
   readonly textModel?: ActionAvailability;
   readonly complete?: WorkflowsActionPorts["complete"];
-  /** Receives what the handlers announce to open pages (`services.ui.invalidate`). */
-  readonly invalidate?: WorkflowsActionPorts["invalidate"];
+  /** Hears every saved change of a run. */
+  readonly moved?: (run: WorkflowRun) => void;
 }
 
-const asWorkflow = (caller: ActionExecutionContext): ActionExecutionContext => ({ ...caller, audience: "workflow" });
+/** A store over a library of its own, as the Runtime opens one for a partition. */
+export function memoryWorkflowsStore(): WorkflowsStore {
+  const db = new DatabaseSync(":memory:");
+  db.exec(WORKFLOWS_DATABASE.schema);
+  return new WorkflowsStore({ get: (sql, values = []) => db.prepare(sql).get(...values) as Record<string, unknown> | undefined,
+    all: (sql, values = []) => db.prepare(sql).all(...values) as Record<string, unknown>[], run: (sql, values = []) => db.prepare(sql).run(...values) }, () => db.close());
+}
 
 /**
- * The ports the Workflows plugin builds from the Runtime's services, over a store a test opened and an action service it registered the
- * other plugins on: every nested call is the original caller's, under the workflow audience, which is what the delegation service does.
+ * The ports the plugin builds from the Runtime's services, over a store a test opened and an action service it registered other plugins on. A
+ * nested call is the original caller's under the workflow audience, handed on by this plugin, which is what the delegation service does; one
+ * from the background carries no proof that the person pressed anything, as the Runtime's background scope does not (`source`).
  */
-export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient, options: WorkflowsPortOptions = {}): WorkflowsActionPorts {
-  return { ...ownPartitionStores(run => run(store)), fixedVersions: emptyFixedVersions,
-    content: caller => createWorkflowContentPorts(bindActionClient(service, () => asWorkflow(caller))),
-    actions: caller => ({ discover: async () => service.discover(asWorkflow(caller)), invoke: (reference, input) => service.invoke(asWorkflow(caller), reference, input),
-      check: async (reference, input) => {
-        const view = (await service.discover(asWorkflow(caller))).find(row => row.capability_id === reference.capability_id);
+export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient, caller: () => ActionCallContext, options: WorkflowsPortOptions = {}) {
+  const running = new Set<Promise<unknown>>(), background = new WeakSet<PluginExecutionControl>();
+  const nested = (control: PluginExecutionControl): ActionCallContext => ({ ...caller(), ...(control.signal ? { signal: control.signal } : {}), audience: "workflow",
+    delegated_by: workflowsManifest.plugin_uuid, delegated_audience: caller().audience, ...(background.has(control) ? {} : { delegated_from_person: true as const }) });
+  const ports: WorkflowsActionPorts = { ...ownPartitionStores<WorkflowsStore>(run => run(store)), fixedVersions: noFixedVersions,
+    background: { async start(work, { signal } = {}) {
+      const control: PluginExecutionControl = { ...(signal ? { signal } : {}), beforeEffect: async () => { signal?.throwIfAborted(); }, assert_authority_current: () => signal?.throwIfAborted() };
+      background.add(control);
+      const result = Promise.resolve().then(() => work(control));
+      running.add(result); void result.finally(() => running.delete(result)).catch(() => undefined);
+      return { result, cancel: () => undefined };
+    } },
+    reach: control => ({
+      discover: async () => service.discover(nested(control)),
+      find: async reference => (await service.discover(nested(control))).find(row => row.capability_id === reference.capability_id && (!reference.provider_id || row.provider.provider_id === reference.provider_id)),
+      invoke: (reference, input) => service.invoke(nested(control), reference, input),
+      check: async (reference: ActionReference, input: unknown) => {
+        const view = (await service.discover(nested(control))).find(row => row.capability_id === reference.capability_id);
         if (!view) throw new ActionError("actions.dependency_missing", "这项动作不可用", { text_key: "" });
         assertActionInput(view.action.input_schema, input);
-      } }),
-    textModel: () => options.textModel ?? noWorkflowModel,
-    ...(options.complete ? { complete: options.complete } : {}), ...(options.invalidate ? { invalidate: options.invalidate } : {}) };
+      },
+    }),
+    textModel: () => options.textModel ?? noWorkflowModel, moved: run => options.moved?.(run), report: async () => undefined,
+    release: work_id => service.invoke({ ...caller(), audience: "plugin", principal: { kind: "plugin", plugin_uuid: workflowsManifest.plugin_uuid } }, assistantHandedActions.stop, { work_id }),
+    ...(options.complete ? { complete: options.complete } : {}) };
+  return { ports, /** Waits until nothing is carried on any more. */ settled: async () => { while (running.size) await Promise.allSettled([...running]); } };
 }
 
 /** A fresh action service with the Workflows actions registered over `store`, for a project. */
-export function workflowsTestService(store: WorkflowsStore, projectId: string, options: WorkflowsPortOptions = {}) {
-  const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: workflowsManifest.plugin_uuid, title: workflowsManifest.name, kind: "plugin", project_id: projectId },
-    definitions: workflowsManifest.actions!, handlers: createWorkflowsActionHandlers(projectId, workflowsTestPorts(store, service, options)) });
-  return service;
+export function workflowsTestService(store: WorkflowsStore, projectId: string, caller: () => ActionCallContext, options: WorkflowsPortOptions = {}) {
+  // The Host's permission service has its own tests; here every plugin this one hands a call to is allowed.
+  const service = new ActionService(undefined, { pluginPermits: () => true }), { ports, settled } = workflowsTestPorts(store, service, caller, options);
+  service.registerProvider({ provider: { provider_id: workflowsManifest.plugin_uuid, plugin_id: workflowsManifest.plugin_uuid, title: workflowsManifest.name, kind: "plugin", project_id: projectId },
+    definitions: workflowsManifest.actions!, handlers: createWorkflowsActionHandlers(projectId, ports) });
+  return { service, settled };
 }
 
-/** Read through the same cursors used by the workflow step picker before checking which choices a caller can see. */
+/** Read through the same cursors the step picker uses. */
 export async function workflowChoices<T>(get: (cursor: string | null) => Promise<Page<T>>): Promise<T[]> {
   const rows: T[] = [];
   let cursor: string | null = null;
   do {
     const page: Page<T> = await get(cursor);
-    for (const row of page.items) rows.push(row);
+    rows.push(...page.items);
     cursor = page.next_cursor;
   } while (cursor !== null);
   return rows;
+}
+
+/** Hands text to a content station the way a step does: through the receiver it declares, under the delivery's own request. */
+export async function deliverTo(actions: BoundActionClient, station: string, payload: { title: string; body: string; url?: string | null; source?: string | null }, request_id: string): Promise<{ readonly item_id: string; readonly title: string }> {
+  const receive = (await actions.discover()).find(view => view.action.workflow_content?.id === station && view.action.workflow_content.role === "receive" && view.availability.available);
+  if (!receive) throw new Error(`No station receives as ${station}`);
+  const { subject, title } = await actions.invoke({ capability_id: receive.capability_id, provider_id: receive.provider.provider_id } as ActionDefinition<WorkflowPayload & { request_id: string }, { subject: { id: string }; title: string }>, { ...payload, request_id });
+  return { item_id: subject.id, title };
 }

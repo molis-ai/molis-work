@@ -29,7 +29,7 @@ Molis Work 是本地优先的 **Agent OS**、**人机与团队协作工作台**�
 - **一个 Home，一个常驻宿主。** `~/.molis-work` 下只有一个执行进程，管项目数据库、插件、动作目录和 AI 运行时。浏览器和 macOS App 打开同一个 loopback 工作台；CLI 与 MCP 入口不自己执行，转发给常驻宿主。
 - **项目按插件组织。** 当前随产品交付的插件由各包声明，[构建脚本](scripts/build-builtin-plugins.mjs)生成标准包和预装清单。安装范围和数据归属见[事实归属表](docs/SSOT-MATRIX.md)。
   - 每个分区从同一目录按需启用插件（当前基线初始启用 Schedule；按决定 79 `A4`，`118-2` 起新建项目默认常用预设卡统一为 `Pages + Todo + Jelly`，并支持自选或空白）。插件移除后保留数据，重新启用后恢复。协作类插件包括 Goals（拥有 Goal 的事实；新项目不默认装，与其余项目插件同等地位）、Inbox、Feed、Schedule、风险，以及 Coding 一族（Coding、Git、Diff）。原来的参考插件 Text stats 已退役删除，插件作者的样板是 `examples/plugin-sample`，平台端口连线的测试用 `tests/fixtures/` 下的夹具。项目文件夹的浏览、阅读和固定快照、选区是平台的资料服务（侧栏与主区的「资料」），不是插件；原来的 Files 插件第 06 批退役。
-  - 个人空间和项目可以分别启用这些插件，各自保存内容：Cognia、图片、Jelly、灵光、待办、Issue、Pages、Forms、Dataset、PPT、工作流程与 Work Brief。Work Brief 将本分区的简报摘要提供给平台总览。成果库、插件创作台与置物架 Shelf 是平台能力（Shelf 第 44B 批起是平台部件，入口在右栏）；角色（Character）是设置里的一节。
+  - 个人空间和项目可以分别启用这些插件，各自保存内容：Cognia、图片、Jelly、灵光、待办、Issue、Pages、Forms、Dataset、PPT、工作流与 Work Brief。Work Brief 将本分区的简报摘要提供给平台总览。成果库、插件创作台与置物架 Shelf 是平台能力（Shelf 第 44B 批起是平台部件，入口在右栏）；角色（Character）是设置里的一节。
   - 个人空间里的东西可以发布给项目：项目只读引用固定的一版，有新版时自己决定换不换，要改就另存一份。本人可以撤回发布。
 - **每项事实一个主人。** 项目指导归平台项目服务（`modules/projects`），可信用户决定与项目审批规则归平台审批服务（`horizontal/permissions`），要求/证据/逐项认可归平台认可模块（`modules/acceptance`），插件终端服务归宿主装配（`services.terminal`，底层 PTY 宿主归 `horizontal/runtime-host`）；Goal、关系和工作事件历史归 Goals，来源配置归来源（Sources）、信息流条目归 Feed、需要用户介入的事项归 Inbox；固定版本由产出它的插件自己保存，成果库只列出指向它们的引用，本人导入的文件和从工作资产包还原的版本由成果库自己保存；内容插件各管自己的内容（日历与笔记归 Jelly，待办归待办插件，知识库归 Cognia，文档归 Pages，演示稿归 PPT，等等），内容保存在启用它的分区里。其他插件不复制这些事实；完整归属与成熟度以 `docs/SSOT-MATRIX.md` 为准。
 - **能力注册一次，到处可用。** 插件把查询和操作登记到动作目录；页面、工作流、Agent 和外部 MCP 客户端从同一目录发现并调用，权限按调用方和每个 MCP 客户端的授予裁决，执行过的调用留下记录。被取消或撤权的调用不再产生任何写入。

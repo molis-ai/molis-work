@@ -1306,9 +1306,10 @@ test("113 P3b C-08 S-irreversible-callers workflowIrreversibleRefusal blocks non
   for (const [label, caller] of blocked) {
     for (const target of [erase, send]) {
       const avail = service.discoverOne(caller, target)?.availability;
-      const text_key = target === erase ? "workbench.kernel.error.workflow-delete" : "workbench.kernel.error.workflow-send";
-      assert.partialDeepStrictEqual(avail, { available: false, code: "actions.unavailable", text_key }, `${label} -> ${target.capability_id} discoverOne`);
-      await assert.rejects(service.invoke(caller, target, {}), { code: "actions.unavailable", text_key }, `${label} -> ${target.capability_id} invoke`);
+      // A deletion is not a workflow's to do; a send waits for the person, and says so.
+      const [code, text_key] = target === erase ? ["actions.unavailable", "workbench.kernel.error.workflow-delete"] : ["actions.person_required", "workbench.kernel.error.workflow-send"];
+      assert.partialDeepStrictEqual(avail, { available: false, code, text_key }, `${label} -> ${target.capability_id} discoverOne`);
+      await assert.rejects(service.invoke(caller, target, {}), { code, text_key }, `${label} -> ${target.capability_id} invoke`);
     }
   }
   assert.deepEqual(ran, [] as string[], "no blocked non-human or bare workflow caller may invoke irreversible actions");

@@ -971,7 +971,7 @@ for (const locale of ["zh", "en"] as const) {
     await page.evaluate(aiScript(words));
     await c.ready("#composer-ai");
     assert.match(await page.evaluate<string>("document.querySelector('.mw-composer__to').textContent"), /Coding · 注册接口/);
-    assert.equal(await page.evaluate("document.querySelector('[data-composer-voice]')"), null, "no microphone on a page that takes no voice");
+    assert.equal(await page.evaluate("document.querySelectorAll('#composer-ai [data-composer-voice]').length"), 1, "an input that talks to an AI has its microphone");
     await page.click(".mw-composer__input");
     await type(words.text);
     // UIC-08: while it runs the send is 补充; ▾ shows every mode, the refused one with its reason as its line, not choosable.

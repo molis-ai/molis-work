@@ -26,6 +26,9 @@
     "box.file.read": "Read a Box file",
     "box.file.read.description": "Download the selected Box file as a material.",
     "box.file.upload": "Upload to Box",
-    "box.file.upload.description": "Upload the selected file under a new name in the specified Box folder."
+    "box.file.upload.description": "Upload the selected file under a new name in the specified Box folder.",
+    "box.does.things": "files",
+    "box.does.writes": "uploading or renaming",
+    "box.does.watches": "changed files"
   }
 }

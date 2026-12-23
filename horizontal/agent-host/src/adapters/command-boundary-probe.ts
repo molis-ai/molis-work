@@ -7,8 +7,8 @@ import { commandBoundary } from "./command-boundary.js";
  * For the sandbox isolation test only: a Node Host with exactly this boundary and a Runtime that may write its workspace, so the test
  * runs real commands through the same parameters the Agent Host gives Prologue.
  */
-export async function openCommandBoundary(storageRoot: string) {
-  const host = createNodeHost({ storageRoot, ...commandBoundary(storageRoot, DEVELOPMENT_PACKAGE_HOSTS) });
+export async function openCommandBoundary(storageRoot: string, options: { readonly commandLocalPorts?: () => boolean; readonly privatePaths?: () => readonly string[] } = {}) {
+  const host = createNodeHost({ storageRoot, ...commandBoundary(storageRoot, { commandHosts: DEVELOPMENT_PACKAGE_HOSTS, ...options }) });
   const runtime = await createRuntime({ app: { appId: "molis-work.command-boundary", appVersion: "0.0.0" }, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
   return { host, runtime };
 }

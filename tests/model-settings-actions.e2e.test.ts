@@ -66,7 +66,7 @@ async function settingsAndBack(b: Browser, page: Page, action: string, field: st
   await page.waitFor(`document.querySelector('${field}')`, 15_000);
   await page.evaluate(`(() => {
     const input = document.querySelector('${field}');
-    input.value = ${JSON.stringify(draft)};
+    if (input.isContentEditable) input.textContent = ${JSON.stringify(draft)}; else input.value = ${JSON.stringify(draft)};
     input.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   await click(page, action);
@@ -74,20 +74,20 @@ async function settingsAndBack(b: Browser, page: Page, action: string, field: st
   await click(b, "[data-settings-return-bar] [data-return-bar-back]");
   await b.waitFor("document.body.dataset.desktopSurface !== 'settings' && !document.querySelector('[data-cover-chip=settings]')", 15_000);
   await page.waitFor(`document.querySelector('${action}')?.checkVisibility()`, 15_000);
-  assert.equal(await page.evaluate(`document.querySelector('${field}').value`), draft);
+  assert.equal(await page.evaluate(`(field => field.isContentEditable ? field.textContent : field.value)(document.querySelector('${field}'))`), draft);
 }
 
 test("workflows keeps settings actions below the hint and returns to the same form", async t => {
   const b = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["workflows", "feed", "inbox", "pages"] });
   if (!b) return;
   const id = builtinPluginUuid("workflows"), page = await pluginFrameBrowser(t, b, id);
+  const { workflow } = await b.web.post<{ workflow: { workflow_id: string } }>(`/projects/${b.projectId}/api/plugins/${id}/workflows`, { title: "周报", steps: [{ step_id: "step-write", type: "ai", how: "write", instructions: "写三句话", uses: [] }] });
   await b.setViewport(1440, 960);
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${id}` }, b.sessionId));
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${id}&openItem=${workflow.workflow_id}` }, b.sessionId));
   await b.surfaceReady(id);
-  await click(page, "[data-wf-action=example]");
-  await click(page, '[data-wf-action=link][data-link="1"]');
-  await checkActions(b, page, ["[data-wf-readiness]"]);
-  await settingsAndBack(b, page, "[data-wf-action=model-settings]", "[data-wf-link-field=instructions]");
+  await checkActions(b, page, [".wf-nomodel"]);
+  await b.setViewport(1440, 960);
+  await settingsAndBack(b, page, "[data-wf=model]", "[data-wf-ask]");
 });
 
 test("125-4b schedule goes to the model settings from its one line and returns to the form that was open", async t => {

@@ -12,11 +12,11 @@ import type { ComposerSourceDeclaration } from "./composer.js";
 
 export { actionReachesNetwork } from "./action-network.js";
 export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./shared-helpers.js";
-export { ACTION_SCENE_TARGETS_SCHEMA, sceneConfigurationActions, type SceneConfigurationInput } from "./action-types-meta.js";
+export { ACTION_SCENE_TARGETS_SCHEMA, isSceneConfigurationAction, sceneConfigurationActions, type SceneConfigurationInput } from "./action-types-meta.js";
 export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
 export { actionDotPathValue, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
-export { actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader } from "./action-presentation.js";
+export { actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
 export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
 export { requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
@@ -30,7 +30,7 @@ export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECT
 export { assertRunsWindow, defineRunDecisionAction, defineRunsOverviewAction, MISSED_RUN_SCHEMA, type MissedRun, RUN_DECIDED_SCHEMA, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUN_DECISION_SCHEMA, RUN_MISSED_GRACE_MS, type RunDecided, type RunDecision, type RunDecisionChoice, runIsMissed, type RunNeed, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, RUNS_OVERVIEW_SCHEMA, RUNS_WINDOW_SCHEMA, type RunsOverview, type RunsOwnerScope, type RunsWindow, SCHEDULED_RUN_SCHEMA, type ScheduledRun, withinRunsWindow } from "./work-schedule-types.js";
 export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
 export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
-export { actionInputRevision, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
+export { actionInputRevision, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, ENTITY_REF_SCHEMA, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
 export type { ActionNamedSkills, ActionSkillRound } from "./action-types-meta.js";
 export { bindWorkflowContentHandlers, defineWorkflowContentActions, isWorkflowQueryRole, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type WorkflowAppendColumn, type WorkflowAppendInput, type WorkflowAppendResult, type WorkflowSummary, type WorkflowSummaryColumn, type WorkflowSummaryInput, type WorkflowPicture, type WorkflowPictures, type WorkflowContentActions, type WorkflowContentBinding, type WorkflowContentHandlers, type WorkflowContentRole, type WorkflowContentStation, type WorkflowCreateInput, type WorkflowItemRef, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowSourceContentActions, type WorkflowStartItem, type WorkflowStartPosition, type WorkflowStationCreate } from "./search-workflow-types.js";
 export { defineSearchEntriesAction, isSearchEntriesSource, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, SEARCH_ENTRY_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, SEARCH_SOURCE_AUDIENCES, SEARCH_SURFACE_SCHEMA, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, type SearchOpenTarget, searchRevisionOf, type SearchSourceDeclaration, type SearchSourceKind, searchText } from "./search-workflow-types.js";
@@ -50,6 +50,9 @@ export { actionSchemaForModel, type ActionSchema } from "./action-types-meta.js"
 
 // Keep a named table here so callers' choices are visible to the translation checker.
 export const ACTION_ERROR_TEXT_KEYS = errorTextKeys;
+/** The Assistant's conversations with tools of their own: `arrangement` sets up a space (`services/arrangement.ts`). */
+export type AgentSessionKind = "arrangement";
+
 export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {
@@ -220,6 +223,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * (`S-acceptance-subject-owner`). Never business input.
    */
   readonly acting_for?: { readonly provider_id: string; readonly kind: string; readonly id: string };
+  /** The kind of conversation this Assistant round is in, from its own work's record. It reaches the actions of that kind and no others. Never business input. */
+  readonly agent_session?: AgentSessionKind;
   /** Host-bound installation identity for private Plugin SDK services. */
   readonly plugin_install_id?: string;
   /** Exact Host-issued installations whose code this read passed through; never supplied by business input. */
@@ -286,6 +291,11 @@ export interface RetainedActionAuthority {
   readonly signal?: AbortSignal;
   /** Release any revocation listener attached by this retained authority when the background job ends (`C-09`). */
   readonly dispose?: () => void;
+  /**
+   * Background authority only: the same caller's authority over other actions the accepted work calls, once its handler has answered. The entry that
+   * accepted the work is asked about each of them, this authority must still stand, and nothing in it says the person has just pressed anything.
+   */
+  readonly forTargets?: (references: readonly ActionReference[], options?: { readonly permissions?: readonly string[]; readonly audience?: "workflow" }) => RetainedActionAuthority;
 }
 
 export interface ServiceSelection {
@@ -346,7 +356,9 @@ export interface AgentActionScenario {
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
 }
 
-export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "mcp"] as const;
+export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "workflow", "mcp"] as const;
+/** The platform's query for the accounts the person has connected to one service, as an action's `account` names it. */
+export const CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID = "connectors.accounts.list";
 export const SERVICE_SEND_FAILURES = ["reauth_required", "scope_required", "forbidden", "not_found", "rate_limited", "invalid"] as const;
 
 export interface ActionAccount {
@@ -414,6 +426,8 @@ export interface ActionMetadata {
    * irreversible action is never offered to plugins. `external` below is a separate mark for display and cost, not this class.
    */
   readonly effect: EffectClass;
+  /** A read that looks things up by the words or conditions its caller gives, rather than returning one thing or a whole list already known. */
+  readonly finds?: true;
   /** The provider declares that this action sends content outside the Home. */
   readonly external?: true;
   /**
@@ -459,6 +473,13 @@ export interface ActionMetadata {
   readonly requires_trusted_decision?: true;
   /** Same-provider query that projects the exact request and prepares its option inputs. */
   readonly trusted_decision_request?: Pick<ActionReference, "capability_id">;
+  /**
+   * The one outbound call this protected decision approves: the dot paths in this command's input to the action it calls and the input it sends.
+   * The person decides on the platform's own card alone (`UiRenderHost.sendCard`), which shows that call word for word. The Host lets that call,
+   * with exactly that input and once, use the person's account as an approved send, after the command's first write has saved the decision; nothing
+   * else the command calls gets that. Only with `requires_trusted_decision` (S-irreversible-callers, S-plugin-send-card).
+   */
+  readonly trusted_send?: { readonly action: string; readonly input: string };
   /** Exact row and version check for a command whose project writer is a sandbox process. */
   readonly trusted_decision_row?: import("../services/project-approvals.js").TrustedReviewRow;
   readonly input_schema: ActionSchema;
@@ -491,6 +512,12 @@ export interface ActionMetadata {
   readonly intake?: ActionIntake;
   /** This command puts material into an existing Item of the provider's own kind, at a position in it (context-program §3.4). */
   readonly attach?: ActionAttach;
+  /**
+   * This action belongs to one kind of the Assistant's conversations (118-2): among agents it is seen and called only by a round of that
+   * kind, which the Host writes on the call (`ActionCallContext.agent_session`), and such a round sees no other action. Only the
+   * platform's own actions declare it.
+   */
+  readonly agent_session?: AgentSessionKind;
   /** A trigger action needs an enabled compatible binding in this consumer scene. */
   readonly required_scene?: { readonly scene_id: string; readonly version: number };
   readonly result_scene?: ActionSceneReference;
@@ -529,6 +556,19 @@ export interface ActionMetadata {
     readonly deadline_ms?: number;
   };
   /**
+   * On a background job's status query: how its answer reads to a person, for a task board that shows the job (dot paths into this query's own
+   * output, checked against its schema). `title` is the job's own name, shown instead of the action's; `waiting` lists the states in which it
+   * waits on the person; `steps` leads to its parts, a list of `BackgroundJobStep`; `open` is where the person opens it, the owner's Workbench
+   * surface and the id there. The board asks for them when it is looked at and keeps nothing.
+   */
+  readonly job_report?: {
+    readonly state: string;
+    readonly title?: string;
+    readonly waiting?: readonly string[];
+    readonly steps?: string;
+    readonly open?: { readonly surface: string; readonly id: string };
+  };
+  /**
    * How this change is taken back: another command declared in the same registration and scope, with its input read from this command's
    * output (a path such as "spark.id"; a one-item array wraps the value in an array, e.g. ["spark.id"]). A change that
    * declares it may run without a confirmation when the person asked for exactly this effect (they can set it back to
@@ -538,6 +578,14 @@ export interface ActionMetadata {
     readonly capability_id: string;
     readonly input: Readonly<Record<string, string | readonly [string]>>;
   };
+}
+
+/** One part of a background job as its owner reports it (`job_report.steps`), in the words a person reads. */
+export interface BackgroundJobStep {
+  readonly id: string;
+  readonly title: string;
+  /** `waiting`: only the person can move it on. `checking`: its outcome is not known and it is not done again by itself. */
+  readonly state: "queued" | "running" | "waiting" | "checking" | "held" | "failed" | "skipped" | "done";
 }
 
 /**
@@ -555,7 +603,7 @@ export interface ActionDefinition<Input = unknown, Output = unknown> extends Omi
 export interface ActionProvider {
   /** A Host registration kept only to refuse calls by reference. It contributes no offers to the directory. */
   readonly call_refusal?: Extract<ActionAvailability, { available: false }>;
-  /** On the accepting action's directory entry, the content types this system provider accepts there. */
+  /** On the accepting action's directory entry, the content types this provider accepts there: a system provider's own, or a plugin's from its Manifest. */
   readonly adopts?: readonly import("./blueprints.js").AdoptsDeclaration[];
   readonly provider_id: string;
   readonly title: string;
@@ -612,6 +660,11 @@ export const isIrreversible = (effect: EffectClass): boolean => effect === "exte
 export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "plugin" | "audiences">, audience: ActionAudience): boolean {
   if (action.audiences.includes(audience)) return audience !== "plugin" || !isIrreversible(action.effect);
   return audience === "plugin" && action.audiences.includes("agent") && action.plugin !== false && !isIrreversible(action.effect);
+}
+
+/** Whether an Agent's call is in the kind of conversation the action belongs to (`agent_session`). Other callers are not in one. */
+export function actionReachesSession(action: Pick<ActionMetadata, "agent_session">, caller: Pick<ActionCallContext, "audience" | "agent_session">): boolean {
+  return caller.audience !== "agent" || action.agent_session === caller.agent_session;
 }
 
 export interface ActionView extends ActionReference {

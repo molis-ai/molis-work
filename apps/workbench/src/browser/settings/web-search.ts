@@ -2,7 +2,8 @@ interface SearchEngines {
   engines: { name: string; id: string }[];
   selected: string;
 }
-export function mount(root: HTMLElement) {
+/** The sentences for web search are part of the connections page, which mounts them again each time it is read again. */
+export function mount(root: HTMLElement | null, connected: (id: string, service: string, message: string) => Promise<void>) {
   if (!root || root.dataset.webSearchBound) return;
   root.dataset.webSearchBound = "1";
   const said = root.querySelector<HTMLElement>("[data-web-search-said]")!,
@@ -40,66 +41,64 @@ export function mount(root: HTMLElement) {
       }
     });
   }
-  let seq = 0;
-  const setBusy = (on: boolean) => {
-    root.querySelectorAll<HTMLButtonElement>("[data-web-search-use]").forEach((btn) => {
-      btn.disabled = on;
-      if (!on) btn.removeAttribute("aria-busy");
-    });
+  const pick = root.querySelector<HTMLSelectElement>("[data-web-search-pick]");
+  if (!pick) return;
+  let saved = pick.value;
+  const forms = [...root.querySelectorAll<HTMLFormElement>("[data-web-search-key]")];
+  const say = (message: string) => {
+    said.hidden = !message;
+    said.textContent = message;
   };
-  root.addEventListener("click", async (event) => {
-    const button = (event.target as Element).closest?.<HTMLButtonElement>("[data-web-search-use]");
-    if (!button || !root.contains(button) || button.disabled) return;
-    const id = button.dataset.webSearchUse,
-      name = button.dataset.webSearchName || "",
-      mine = ++seq;
-    // Capture focus before disabling buttons: HTML focus fixup blurs a focused button the moment disabled becomes true.
-    const hadFocus = document.activeElement === button;
+  const use = async (id: string, name: string) => {
+    const view = await molisWorkRequest<{ default_source: string }>("/api/settings/web-search/default", { method: "POST", body: { source_id: id } });
+    saved = view.default_source;
+    root.dataset.webSearchDefault = saved;
+    root.querySelector(".connection-say.is-needed")?.remove();
+    const message = globalThis.t.text("workbench.connection-lines.search-now", { source: name });
+    say(message);
+    return message;
+  };
+  const attempt = async (run: () => Promise<unknown>) => {
+    pick.disabled = true;
     error.hidden = true;
-    said.hidden = true;
-    said.textContent = "";
-    setBusy(true);
-    button.setAttribute("aria-busy", "true");
+    say("");
     try {
-      const view = await molisWorkRequest<{ default_source: string }>("/api/settings/web-search/default", {
-        method: "POST",
-        body: { source_id: id },
-      });
-      if (mine !== seq) return;
-      root.dataset.webSearchDefault = view.default_source;
-      root
-        .querySelectorAll<HTMLElement>("[data-web-search-source]")
-        .forEach((row) => row.classList.toggle("is-default", row.dataset.webSearchSource === view.default_source));
-      root.querySelector<HTMLElement>("[data-web-search-broken]")!?.remove();
-      said.hidden = false;
-      said.textContent = globalThis.t.text("workbench.settings-web-search.switched", { name });
-      const active = document.activeElement;
-      if (
-        hadFocus &&
-        (!active || active === document.body || active === button) &&
-        (!button.isConnected || getComputedStyle(button).display === "none")
-      ) {
-        said.tabIndex = -1;
-        said.focus({ preventScroll: true });
-      }
-      const style = getComputedStyle(root),
-        rawDur = style.getPropertyValue("--dur-hover").trim();
-      const dur = rawDur.endsWith("ms") ? parseFloat(rawDur) : rawDur.endsWith("s") ? parseFloat(rawDur) * 1000 : 130;
-      const easing = style.getPropertyValue("--ease-quint").trim() || "ease";
-      root
-        .querySelector('[data-web-search-source="' + CSS.escape(view.default_source) + '"] .mw-object-row__tile')
-        ?.animate?.(
-          matchMedia("(prefers-reduced-motion: reduce)").matches
-            ? []
-            : [{ transform: "scale(.92)" }, { transform: "scale(1)" }],
-          { duration: dur, easing },
-        );
+      await run();
     } catch (failure) {
-      if (mine !== seq) return;
       error.hidden = false;
       molisWorkRequest.show(error, failure);
     } finally {
-      if (mine === seq) setBusy(false);
+      pick.value = saved;
+      pick.disabled = false;
     }
+  };
+  pick.addEventListener("change", () => {
+    const option = pick.selectedOptions[0]!;
+    const form = option.dataset.state === "not_connected" ? forms.find((entry) => entry.dataset.webSearchKey === option.dataset.service) : undefined;
+    for (const entry of forms) entry.hidden = entry !== form;
+    if (!form) return void attempt(() => use(option.value, option.textContent!));
+    // Searches keep the source they have until this one has a key that works.
+    error.hidden = true;
+    say("");
+    form.querySelector("input")!.focus();
   });
+  for (const form of forms)
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const key = form.querySelector("input")!, service = form.dataset.webSearchKey!, name = form.dataset.serviceTitle!;
+      void attempt(async () => {
+        const made = await molisWorkRequest<{ connection: { connection_id: string } }>("/api/settings/connectors/connections", {
+          method: "POST",
+          body: { service_id: service, generation: form.dataset.serviceGeneration, display_name: name, token: key.value.trim() },
+        });
+        key.value = "";
+        form.hidden = true;
+        const option = [...pick.options].find((entry) => entry.dataset.service === service && entry.dataset.state === "not_connected")!;
+        option.value = made.connection.connection_id;
+        option.dataset.state = "ready";
+        const message = await use(option.value, name);
+        // The key made a new account: the page is read again so that it has its line.
+        await connected(option.value, service, message);
+      });
+    });
 }

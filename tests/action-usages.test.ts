@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { charactersActions as c } from "@molis-ai/molis-work-module-characters";
-import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -19,7 +19,7 @@ test("where a capability is used comes from each owner of saved references: work
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "使用位置", actor_id: "web-user" });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("workflows"), actor_id: "web-user" });
-  // The workflow's first station is Feed's: Feed and the Inbox are Runtime plugins (FI-6), so their actions are there only in a project that uses them.
+  // Feed and the Inbox are Runtime plugins (FI-6), so their actions are there only in a project that uses them.
   for (const plugin_id of ["feed", "inbox"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
   catalog.close();
   // The person turned these plugins on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
@@ -39,10 +39,9 @@ test("where a capability is used comes from each owner of saved references: work
     assert.deepEqual((await usagesOf()).usages, [], "nothing saved yet");
 
     // A workflow step, a Character scope and a client grant each save a reference to the same version.
-    const step = (await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === target.capability_id)!;
-    const { workflow } = await actions.invoke(w.create, { title: "完成事项", chain: { stations: [{ plugin: "feed" },
-      { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { entry_key: { from: "title" }, status: { value: "done" } } } }],
-      links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } });
+    const ability = (await workflowChoices(cursor => actions.invoke(w.abilities, { cursor }))).find(row => row.action.capability_id === target.capability_id)!;
+    const { workflow } = await actions.invoke(w.create, { title: "完成事项", steps: [{ step_id: "step-write", type: "ai", how: "write", instructions: "写一句", uses: [] },
+      { step_id: "step-done1", type: "ability", action: ability.action, title: ability.title, group: ability.group, input: { entry_key: { step: "step-write", path: "title" }, status: { value: "done" } } }] });
     // A saved role takes effect immediately, so grant its action to the built-in Agent first, as the access page does.
     await served.grant("agent:prologue", project.project_id, [status]);
     const { character } = await actions.invoke(c.create, { title: "收尾员", instructions: "只做收尾", host_tools: null });
@@ -52,9 +51,8 @@ test("where a capability is used comes from each owner of saved references: work
     const { usages, issues } = await usagesOf();
     assert.deepEqual(issues, []);
     const byReporter = Object.fromEntries(usages.map(usage => [usage.reporter, usage]));
-    assert.equal(byReporter["工作流程"]?.title, `流程「完成事项」第 2 步`);
-    // The step names each field it fills and the fixed value it passes (the words around them are the language pack's).
-    for (const part of ["entry_key", "status", "done"]) assert.ok(byReporter["工作流程"]!.detail!.includes(part), byReporter["工作流程"]!.detail);
+    const used = usages.find(usage => usage.source.provider_id === WORKFLOWS_PLUGIN_ID);
+    assert.deepEqual([used?.title.includes("完成事项"), used?.detail], [true, `${ability.group} · ${ability.title}`]);
     assert.equal(byReporter["Characters"]?.title, 'Role "收尾员"');
     assert.equal(byReporter["Characters"]?.enabled, true);
     const grant = usages.find(usage => usage.title === "MCP 客户端「client-x」")!;
@@ -66,7 +64,7 @@ test("where a capability is used comes from each owner of saved references: work
     assert.deepEqual((await usagesOf({ ...target, capability_id: inboxActions.list.capability_id })).usages, []);
     // Owners the caller may not read stay out of its answer; an owner that is there but refuses this caller is named.
     const limited = await usagesOf(target, { ...owner, permissions: owner.permissions.filter(permission => permission !== "workflows:read") });
-    assert.ok(!limited.usages.some(usage => usage.title.startsWith("流程")));
+    assert.ok(!limited.usages.some(usage => usage.source.provider_id === WORKFLOWS_PLUGIN_ID));
     const agent = await usagesOf(target, { ...owner, actor_id: "agent:runtime", audience: "agent" });
     assert.ok(!agent.usages.some(usage => usage.reporter === byReporter["Characters"]!.reporter || usage.title.startsWith("MCP")), JSON.stringify(agent.usages));
     assert.ok(agent.issues.some(issue => issue.startsWith(byReporter["Characters"]!.reporter + "：")), JSON.stringify(agent.issues));

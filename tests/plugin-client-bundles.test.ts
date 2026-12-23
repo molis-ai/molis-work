@@ -13,7 +13,6 @@ import { HOTKEY_OCCUPIED, HOTKEY_RECORDING, SHELF_BUTTONS } from "@molis-ai/moli
 import { renderShelfWorkbench, SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
 import * as coding from "@molis-ai/molis-work-plugin-coding";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.js";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { PAGES_TEMPLATES } from "@molis-ai/molis-work-plugin-pages";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
@@ -215,7 +214,7 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/workflows",
     script: readFileSync("plugins/native/workflows/dist/client.mjs", "utf8"),
     module: true,
-    marks: ["data-assistant-context", "molis-work:model-ready", "molis-work:select-item", "molis-work:item-unreadable", "workflows.save.failed", "data-wf-chain"],
+    marks: ["data-assistant-context", "molis-work:model-ready", "molis-work:select-item", "data-wf-step"],
     forbiddenBundle: /molisWorkControlHeaders|738c293f-f4f6-4752-9526-2580d65c2ae4/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
@@ -290,11 +289,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
     extraKeys: SHELF_BUTTONS.flatMap(button => [button.label, button.short_title, button.blurb, button.choice_label,
       ...(button.choice_hint ? [button.choice_hint] : []), ...button.choices.map(choice => choice.title)].map(ref => ref.key)),
   });
-  checkScanOwner("workflows", f => f === "plugins/native/workflows/src/ui.ts" || f.startsWith("plugins/native/workflows/src/browser/"), {
-    allowDynamic: call => ["plugins/native/workflows/src/browser/link.ts", "plugins/native/workflows/src/browser/step.ts"].includes(call.file)
-      && readFileSync(call.file, "utf8").split("\n")[call.line - 1]?.includes("uiText.text(TOKEN_LABELS[") === true,
-    extraKeys: Object.values(TOKEN_LABELS),
-  });
+  checkScanOwner("workflows", f => f === "plugins/native/workflows/src/ui.ts" || f.startsWith("plugins/native/workflows/src/browser/"));
 
   // Issues manifest + prompt + help complete locale pack check (RAC-138)
   const places = promptPlaceKeys(issuesManifest.prompts!);

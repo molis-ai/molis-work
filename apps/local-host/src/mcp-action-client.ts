@@ -1,5 +1,5 @@
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts } from "./project-host-ports.js";
-import { ActionError, isIrreversible, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isIrreversible, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   PERSONAL_CLIENT_PROMPT_KEY, capability, isExternalRuntimeClient, mcpActionReference, permissionScopeKey, subjectKeyOf,
   type CallPrincipal, type PermissionCaller, type PermissionDecision, type PermissionGrantRecord,
@@ -164,8 +164,7 @@ export function mcpBackgroundAuthority(
   assertHost: () => void,
   fence?: McpRevocationFence,
 ): NonNullable<ActionCallContext["retain_background_authority"]> {
-  return (references, additionalPermissions = []) => {
-    caller.signal?.throwIfAborted();
+  const capture = (references: readonly ActionReference[], additionalPermissions: readonly string[], rows: readonly ActionRow[]): RetainedActionAuthority => {
     requireSynchronous(assertHost());
     const required = Object.freeze([...new Set(additionalPermissions)]);
     if (!required.every(permission => caller.permissions.includes(permission))) {
@@ -177,8 +176,8 @@ export function mcpBackgroundAuthority(
     const pinned = references.map(ref => {
       let providerId = ref.provider_id;
       if (!providerId) {
-        const rows = catalog.filter(view => view.capability_id === ref.capability_id);
-        const matches = resolveMcpActionContext(caller, rows, initialService, activeFence).allowed_actions ?? [];
+        const candidates = rows.filter(view => view.capability_id === ref.capability_id);
+        const matches = resolveMcpActionContext(caller, candidates, initialService, activeFence).allowed_actions ?? [];
         if (matches.length > 1) throw new ActionError("actions.provider_ambiguous", "Multiple action providers match", { text_key: "common.error.same-name-choice" });
         providerId = matches[0]?.provider_id;
         if (!providerId) throw mcpGrantErrors.action_revoked("The action this background task relies on is unavailable", { key: "workbench.mcp-access.error.revoked" });
@@ -187,7 +186,7 @@ export function mcpBackgroundAuthority(
     });
     const clientSubject = clientSubjectKey(caller.actor_id);
     const projectScope = caller.project_id ? permissionScopeKey({ kind: "partition", partitionId: caller.project_id }) : undefined;
-    let currentCatalog = catalog, revokedError: Error | undefined, stopListening: (() => void) | undefined;
+    let currentCatalog = rows, revokedError: Error | undefined, stopListening: (() => void) | undefined;
     const dispose = () => { stopListening?.(); stopListening = undefined; };
     const retained: ActionCallContext = { ...caller, signal: controller.signal };
     const checkPermissions = (views: readonly ActionRow[]) => {
@@ -250,8 +249,11 @@ export function mcpBackgroundAuthority(
         assertMcpActionAuthority(retained, currentCatalog, permissions(), reference, activeFence);
       }
       check();
-    }, { assertCurrent: check, signal: controller.signal, dispose });
+    }, { assertCurrent: check, signal: controller.signal, dispose,
+      // Asked after the transport has ended, so of this client's grants as they are now, never of the finished call.
+      forTargets: (targets: readonly ActionReference[], options?: { readonly permissions?: readonly string[] }) => { check(); return capture(targets, options?.permissions ?? [], currentCatalog); } });
   };
+  return (references, additionalPermissions = []) => { caller.signal?.throwIfAborted(); return capture(references, additionalPermissions, catalog); };
 }
 
 /** The permission service as it is now (a Home restore may replace it): every check asks the current one. */

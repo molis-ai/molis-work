@@ -32,6 +32,9 @@
     "teams.channel.send": "在 Teams 频道发帖",
     "teams.channel.send.help": "发送文字消息，在指定的 Teams 频道发起对话。",
     "teams.channel.reply": "回复 Teams 频道帖子",
-    "teams.channel.reply.help": "用文字回复指定的 Teams 频道帖子。"
+    "teams.channel.reply.help": "用文字回复指定的 Teams 频道帖子。",
+    "teams.does.things": "频道、聊天和消息",
+    "teams.does.writes": "发消息、回复",
+    "teams.does.watches": "聊天列表"
   }
 }

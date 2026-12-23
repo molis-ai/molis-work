@@ -15,7 +15,7 @@ import { nodesToMarkdown } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
 import { cutHead, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_ARTIFACT_TYPE_ID, PAGES_PLUGIN_ID } from "./contract.js";
-import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord } from "./contract.js";
+import type { PagesBody, PagesFolder, PagesGenerationRecord, PagesRecord, PagesRemovedFolder } from "./contract.js";
 import { readPagesText } from "./schema-attrs.js";
 import type { PagesAiResult } from "./schema-attrs.js";
 import { aiInput, body, createFolderInput, createInput, createPagesDocument, files, generateInput, id, importDocumentsInput, importInput, markdownInput, pagesDelegations, requestIdentity, snapshot, text, updateFolderInput, updateInput, version } from "./action-schema.js";
@@ -41,6 +41,7 @@ const pageProperties = { id, project_id: id, title: text, body, folder_id: text,
   fixed_ordinal: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: { type: "integer", minimum: 1 } };
 const page = object({ ...pageProperties, template_key: { ...text, description: "Only on a document kept as a template." } }, Object.keys(pageProperties));
 const folder = object({ id, project_id: id, title: text, created_at: text, updated_at: text });
+const removedFolder = object({ id, title: text, document_ids: array(id) });
 const pagesLandingActions = definePagesLandingActions(page);
 /** L5-16: the Markdown converter buffers the source and parsed document together. */
 const MAX_MARKDOWN_CHARS = 1_000_000;
@@ -65,6 +66,7 @@ const artifactDiffOutput = object({
 const generationFields = { request_id: id, project_id: id, request_hash: id, status: { enum: ["running", "failed", "completed"] }, document_id: { type: ["string", "null"] }, inputs: array(snapshot), instructions: text, title: text, error: { type: ["string", "null"] }, updated_at: text };
 const generation = object({ ...generationFields, mode: DOCUMENT_GENERATION_MODE, truncated: { const: true } }, Object.keys(generationFields));
 const read = ["pages:read"], write = ["pages:write"];
+const pictureSource = { type: "string", pattern: "^picture:[0-9a-f]{64}$" } as const;
 /** Parsing uploaded files (Word, ZIP, text) is the platform's material reader, asked from inside the importing action. */
 const MATERIALS_READ = "materials:read";
 const afterCommit = { invalidates: [] } as const;
@@ -150,6 +152,13 @@ export const pagesActions = {
     "Export one fixed version as a Base64 Word file with its title, text, lists, tables and embedded pictures. Comments, block notes and internal marks are excluded. pictures_left_out counts web pictures, which stay links, and formats Word may not open.", "query",
     fixedVersionInput, object({ filename: text, mime_type: { const: DOCX_MIME_TYPE }, content_base64: text, pictures_left_out: count }), [...read, "artifact:read"]),
   get: withAction(define<{ document: PagesRecord }>()("get", "读取文档", "Read one document in this project, including its title, body, folder and version. Keep the returned version for later edits.", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
+  /** Pictures are kept apart from the text (`pictures.ts`): the page adds one before it puts its reference in a body, and shows it by that reference. */
+  addPicture: withAction(define<{ src: string }>()("pictures.add", "保存图片", "Keep one picture, given as a data address, in this space's document library and answer the reference a body shows it by. The same picture is kept once. One no document shows is deleted later.", "local_write",
+    object({ src: { type: "string", minLength: 1 } }), object({ src: pictureSource }), write), { audiences: ["user"], subject_kinds: [] }),
+  picture: withAction(define<{ media_type: string; base64: string }>()("pictures.get", "读取图片", "Read the bytes of one picture kept in this space's document library, by the reference a body shows it by.", "query",
+    object({ src: pictureSource }), object({ media_type: text, base64: text }), read), { audiences: ["user", "workflow"], subject_kinds: [] }),
+  missingPictures: withAction(define<{ missing: string[] }>()("pictures.missing", "查找缺少的图片", "Of these picture references, list the ones this space's document library does not have yet.", "query",
+    object({ srcs: { ...array(pictureSource), maxItems: 20_000 } }), object({ missing: array(pictureSource) }), read), { audiences: ["user"], subject_kinds: [] }),
   // A new document can be taken back while no one has changed it using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
   // Only the call that made it receives `creation_token`: a retry under the same request id returns the document as it is now (maybe edited
   // since) and carries no `creation_token`, so the undo, which reads it, is not offered there.
@@ -166,7 +175,10 @@ export const pagesActions = {
   delete: withAction(define<{ ok: true }>()("delete", "删除文档", "Permanently delete a document from this project. This cannot be undone. Keep existing fixed artifact versions.", "destructive", object({ id }), object({ ok: { const: true } }), write), { delegation: pagesDelegations.delete }),
   createFolder: withAction(define<{ folder: PagesFolder }>()("folders.create", "新建文件夹", "Create and return a folder in this project with an optional name. No document content changes.", "local_write", createFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND], invalidates: ["view:directory"], result_subject: { id: "folder.id" } }),
   updateFolder: withAction(define<{ folder: PagesFolder }>()("folders.update", "修改文件夹", "Rename a folder in this project without moving or changing its documents.", "local_write", updateFolderInput, object({ folder }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
-  deleteFolder: withAction(define<{ ok: true }>()("folders.delete", "删除文件夹", "Delete a folder and move its documents to the root. Keep all documents.", "destructive", object({ id }), object({ ok: { const: true } }), write), { subject_kinds: [PAGES_FOLDER_KIND] }),
+  deleteFolder: withAction(define<{ ok: true; removed: PagesRemovedFolder }>()("folders.delete", "删除文件夹", "Delete a folder and move its documents to the root. Keep all documents. It can be put back with pages.folders.restore.", "local_write", object({ id }), object({ ok: { const: true }, removed: removedFolder }), write),
+    { subject_kinds: [PAGES_FOLDER_KIND], undo: { capability_id: "pages.folders.restore", input: { folder: "removed" } } }),
+  restoreFolder: withAction(define<{ folder: PagesFolder }>()("folders.restore", "恢复文件夹", "Put back a deleted folder, using exactly what pages.folders.delete returned as removed. Documents that are still at the root move back into it; ones filed elsewhere or deleted since stay as they are.", "local_write", object({ folder: removedFolder }), object({ folder }), write),
+    { subject_kinds: [PAGES_FOLDER_KIND], result_subject: { id: "folder.id" } }),
   previewImport: define<PreparedPagesImport>()("import.preview", "预览导入", "Parse an uploaded document for preview without writing to the library.", "query", object({ files }), prepared, [...read, MATERIALS_READ], undefined, "concurrent"),
   import: define<{ documents: PagesRecord[]; warnings: string[] }>()("import", "导入文档", "Import the documents selected in the preview. Retry with the same request ID to preserve edits after import.", "local_write",
     importInput, object({ documents: array(page), warnings: array(text) }), [...write, MATERIALS_READ], undefined, "concurrent"),
@@ -407,6 +419,12 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.version, async input => ({ version_uuid: input.version_uuid, ...await fixedVersionOf(ports, input) })),
     bind(pagesActions.docx, input => exportDocx(ports, input)),
     bind(pagesActions.get, (input) => ports.read(store => ({ document: store.get(input.id) }))),
+    bind(pagesActions.addPicture, ({ src }) => ports.write(store => ({ src: store.keepPicture(src) }))),
+    bind(pagesActions.picture, ({ src }) => ports.read(store => {
+      const { media_type, bytes } = store.picture(src);
+      return { media_type, base64: Buffer.from(bytes).toString("base64") };
+    })),
+    bind(pagesActions.missingPictures, ({ srcs }) => ports.read(store => ({ missing: store.missingPictures(srcs) }))),
     bind(pagesActions.create, async ({ request_id, ...rest }, caller) => {
       const asked = written(rest, caller, true), fields = await withPublishedTemplate(ports, asked);
       return ports.write(store => createPagesDocument(store, fields, request_id, asked));
@@ -429,10 +447,8 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     })),
     bind(pagesActions.createFolder, (input) => ports.write(store => ({ folder: store.createFolder(input) }))),
     bind(pagesActions.updateFolder, (input) => ports.write(store => ({ folder: store.updateFolder(input.id, input) }))),
-    bind(pagesActions.deleteFolder, (input) => ports.write(store => {
-      store.deleteFolder(input.id);
-      return { ok: true };
-    })),
+    bind(pagesActions.deleteFolder, (input) => ports.write(store => ({ ok: true as const, removed: store.deleteFolder(input.id) }))),
+    bind(pagesActions.restoreFolder, (input) => ports.write(store => ({ folder: store.restoreFolder(input.folder) }))),
     bind(pagesActions.previewImport, (input, caller) => ports.prepareImport(input.files, caller)),
     bind(pagesActions.import, async (input, caller) => {
       const prepared = await ports.prepareImport(input.files, caller);
@@ -494,7 +510,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bindArtifactCompare(pagesActions.artifactCompare, PAGES_ARTIFACT_TYPE_ID,
       // A document moved to another partition is not in this library: the 成果库 asks placement whether it moved (`artifact-library-http.ts`).
       // Strip `room_checkpoint` the same way `pinPagesDocument` does so collab documents never falsely report "source changed".
-      (id) => objectOrMissing(() => ports.read(store => fixedPagesContent(store.get(id)))),
+      (id) => objectOrMissing(() => ports.read(store => fixedPagesContent(store.whole(id, { partial: true })))),
       (payload, object) => sameArtifactFields(payload, object, ["title", "body", "template_key"]), undefined, ports.kept),
     bind(pagesActions.extract, (input) => ports.write(store => store.extract(input.id))),
   ];

@@ -97,6 +97,7 @@ export { WorkDelegationStore, workDelegationKey } from "./delegations.js";
 export { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";
 export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";
+export { onRoundStopped } from "./adapters/prologue-round-over.js";
 export { runtimeFailureClass, usageFactDetail } from "./adapters/prologue-effects.js";
 export { screenModelMaterial } from "./adapters/prologue-common.js";
 export { boundReferenceKinds, type ReferenceKindCandidate, type ReferenceKindProblem, type ReferenceKindsFor } from "./adapters/prologue-model-switch.js";
@@ -625,5 +626,6 @@ function goalCheckOf(authority: AgentStartAuthority, runtimeId: string, { plugin
 }
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason } from "./inference.js";
+export { TRANSCRIPTION_MAX_BYTES } from "./adapters/prologue-inference.js";
 export { reportedTokenTotal, reportedPromptTotal, promptIncludesCache, checkPrologueLocalStructure } from "./inference.js";
 export type { PrologueAttemptReceipt, PrologueTextInput, PrologueInputImage, PrologueTextResult, PrologueExecutionReceipt, PrologueStructuredRequest, PrologueTextProgress, PrologueInferenceClient } from "./inference.js";

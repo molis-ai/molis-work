@@ -24,7 +24,7 @@ function blueprint(language: "zh" | "en" = "zh"): Blueprint {
     parts: [
       { part_id: "home", required: true, layer: "project", proposal: { kind: "content", type: SAMPLE_CONTENT_TYPE, body: translated ? "Outline" : "提纲" } },
       { part_id: "policy", required: true, layer: "project", proposal: { kind: "setting", key: "unknown.settings", value: false } },
-      { part_id: "provider", required: false, layer: "project", proposal: { kind: "capability", requires: { capability_id: "future.calendar.read", optional: true, reason: "查询空闲" } } },
+      { part_id: "provider", required: false, layer: "project", proposal: { kind: "plugin", plugin_uuid: "9b0f3c1e-52a4-4d0b-8c55-0c6a1f7e2d11", name: title } },
       { part_id: "writer", required: true, layer: "project", proposal: { kind: "role", template: {
         title, instructions: translated ? "Write an outline." : "起草提纲。", action_tools: null,
       } } },
@@ -118,10 +118,10 @@ test("SPC-C04/SPC-C05: missing and extra files, UTF-8, translation drift and loc
   for (const [field, change] of [
     ["steps[0].title", (value: Blueprint) => { value.steps[0]!.title = { literal: "raw text" }; }],
     ["steps[1].step_id", (value: Blueprint) => { value.steps[1]!.step_id = "other"; }],
-    ["parts[2].proposal.requires.capability_id", (value: Blueprint) => {
+    ["parts[2].proposal.plugin_uuid", (value: Blueprint) => {
       const proposal = value.parts[2]!.proposal;
-      assert.equal(proposal.kind, "capability");
-      proposal.requires.capability_id = "other.capability";
+      assert.equal(proposal.kind, "plugin");
+      proposal.plugin_uuid = "1d7f6a52-6a0e-4b39-9f5b-7a1e0c9d4b22";
     }],
     ["parts[1].proposal.value", (value: Blueprint) => {
       const proposal = value.parts[1]!.proposal;

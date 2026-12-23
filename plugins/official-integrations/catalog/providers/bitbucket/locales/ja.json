@@ -24,6 +24,8 @@
     "bitbucket.pull.read": "Bitbucket · プルリクエストを読む",
     "bitbucket.pull.read.help": "Bitbucket のプルリクエストの説明とコメントを読み取ります。",
     "bitbucket.pull.comment": "Bitbucket · プルリクエストにコメント",
-    "bitbucket.pull.comment.help": "指定した Bitbucket のプルリクエストにコメントを投稿します。"
+    "bitbucket.pull.comment.help": "指定した Bitbucket のプルリクエストにコメントを投稿します。",
+    "bitbucket.does.things": "PR",
+    "bitbucket.does.writes": "PR へのコメント"
   }
 }

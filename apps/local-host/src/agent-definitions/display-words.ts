@@ -70,6 +70,7 @@ function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean
 }
 
 const ASSISTANT_ROLES = {
+  "assistant-arrange": { name: "workbench.agent-assistant-role.assistant-arrange.name", purpose: "workbench.agent-assistant-role.assistant-arrange.purpose" },
   "assistant-delegated": { name: "workbench.agent-assistant-role.assistant-delegated.name", purpose: "workbench.agent-assistant-role.assistant-delegated.purpose" },
   "assistant-report": { name: "workbench.agent-assistant-role.assistant-report.name", purpose: "workbench.agent-assistant-role.assistant-report.purpose" },
   "assistant-scheduled": { name: "workbench.agent-assistant-role.assistant-scheduled.name", purpose: "workbench.agent-assistant-role.assistant-scheduled.purpose" },
@@ -176,7 +177,6 @@ export function promptWords(owner: AgentDefinitionRegistration, prompt: PromptDe
 }
 
 const SOURCE_TITLES: Readonly<Record<string, string>> = {
-  onboarding: "workbench.agent-onboarding.source-title",
   memory: "workbench.agent-memory.source-title",
   contextual: "workbench.agent-contextual.source-title",
   knowledge: "workbench.agent-knowledge.source-title",

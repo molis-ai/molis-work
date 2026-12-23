@@ -15,6 +15,7 @@ import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions, localWebActionContext } from "./local-web-actions.js";
 import type { PageActionRequest } from "./plugin-actions-client.js";
 import { pageConnectionNeed, pageConnectionSlot } from "./plugin-connection-slots-http.js";
+import { pageSendCard } from "./plugin-send-card-http.js";
 import { pageMountSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
 import type { HostActionClients, HostProjects } from "./project-host-ports.js";
@@ -442,7 +443,8 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const slot = url.pathname === "/api/host/plugin-page-slot" && request.method === "POST";
   const need = url.pathname === "/api/host/plugin-page-connection" && request.method === "POST";
   const install = url.pathname === "/api/host/plugin-page-install" && request.method === "POST";
-  if (!realtime && !runStream && !boardStream && !drafts && !invalidate && !install && !slot && !need && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
+  const sending = url.pathname === "/api/host/plugin-page-send" && request.method === "POST";
+  if (!realtime && !runStream && !boardStream && !drafts && !invalidate && !install && !slot && !need && !sending && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "Plugin pages require a Home", { text_key: "common.error.unavailable" });
     const pages = pluginPagesFor(serverOptions.homeDirectory);
@@ -459,6 +461,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
       }
       return true;
     }
+    if (sending) { sendLocalWebJson(response, 200, await pageSendCard(context, project, body)); return true; }
     if (need) { sendLocalWebJson(response, 200, await pageConnectionNeed(context, project, body)); return true; }
     if (slot) { sendLocalWebJson(response, 200, await pageConnectionSlot(context, project, body)); return true; }
     if (close) {

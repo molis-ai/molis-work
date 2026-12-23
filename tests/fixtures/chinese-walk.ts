@@ -69,7 +69,7 @@ export async function writeLongChinese(evaluate: Evaluate, projectId: string, op
       ppt: await api(plugin("ppt", "/ppt"), { title: short }),
       form: await api(plugin("form", "/forms"), { title: short }),
       workflows: await api(plugin("workflows", "/workflows"), { title, ...(options.runnableWorkflow && !opened.workflows
-        ? { chain: { stations: [{ plugin: "pages" }, { plugin: "ppt" }], links: [{ kind: "manual" }] } } : {}) }),
+        ? { steps: [{ step_id: "step-write", type: "ai", how: "write", instructions: `${LONG}。${MARKS}`, uses: [] }, { step_id: "step-look1", type: "review", uses: [{ step: "step-write", path: "text" }] }] } : {}) }),
     };
     for (const [id, reply] of Object.entries(made)) opened[id] ??= idOf(reply);
   }

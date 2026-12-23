@@ -8,7 +8,7 @@ import { SHELF_PLUGIN_ID, shelfManifest, shelfMethods } from "@molis-ai/molis-wo
 import { pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { readKeptPackage, type KeptPackage } from "../plugin-package.js";
+import { readKeptPackage, type ContentKeptPackage, type KeptPackage } from "../plugin-package.js";
 import { platformSurfaceText } from "../ui-text-provider.js";
 import { skillDisplayWords, type SkillDisplayWords } from "./display-words.js";
 
@@ -92,6 +92,8 @@ export interface SystemSkillPack {
   digest: string;
   bodies: readonly PluginAgentBody[];
   localePacks: KeptPackage["localePacks"];
+  /** The scene the pack carries, when it has one. */
+  blueprint?: ContentKeptPackage["blueprint"];
   default_state: "auto" | "manual";
   skill_default_states?: Readonly<Record<string, "auto" | "manual">>;
   /** A declared resource's bytes, by its package path. */
@@ -131,7 +133,7 @@ export function systemSkillPacks(directory = systemSkillsDirectory()): readonly 
       const kept = readKeptPackage(payload);
       if (!declaresOnly(kept.manifest) || name !== `${kept.manifest.plugin_uuid}.json`) throw new Error("Expected a content-only system skill pack named by plugin UUID");
       const bytes = new Map(files.map(file => [file.path, Buffer.from(file.content_base64, "base64")]));
-      packs.push({ manifest: kept.manifest, digest: pluginPackageDigest(payload), bodies: "agentBodies" in kept ? kept.agentBodies : [], localePacks: kept.localePacks, default_state,
+      packs.push({ manifest: kept.manifest, digest: pluginPackageDigest(payload), bodies: "agentBodies" in kept ? kept.agentBodies : [], localePacks: kept.localePacks, ...("blueprint" in kept && kept.blueprint ? { blueprint: kept.blueprint } : {}), default_state,
         ...(skill_default_states ? { skill_default_states } : {}), file: at => bytes.get(at) });
     } catch (error) { hostLog.warn("skills", "system_pack_unreadable", error, { file: name }); }
   }

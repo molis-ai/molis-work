@@ -223,6 +223,6 @@
     "work-brief.actions.subject-read.title": "读取简报正文与关联",
     "work-brief.actions.subject-read.description": "读取简报的当前内容、版本和关联依据，方便在其他地方准确引用。",
     "work-brief.actions.artifacts-preview.title": "预览简报",
-    "work-brief.actions.artifacts-preview.description": "把一版简报整理成可读文档，供成果库、侧栏预览或工作流程继续使用；不修改数据。"
+    "work-brief.actions.artifacts-preview.description": "把一版简报整理成可读文档，供成果库、侧栏预览或工作流继续使用；不修改数据。"
   }
 }

@@ -1,8 +1,9 @@
+import { SYSTEM_LIBRARY_WORDS } from "../system-action-words.js";
 import { type AgentSubagentConversation, agentHostNoticeText, isAgentPeerNotice, readReviewWords, isTerminalOrReconcilingAgentPhase, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionNextSteps, renderInteractionOperation, type InteractionOperationView, type InteractionField } from "@molis-ai/molis-work-design-system";
-import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantRound, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, renderSkillLine, say as uiSay, say as stored } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
@@ -220,8 +221,6 @@ export interface DeliveryNote {
   record: string;
   end: DeliveryEnd;
   supplements: DeliverySupplement[];
-  /** The step list the latest round keeps for itself: the AI's own report of what it means to do, never a check. */
-  steps: Array<{ text: string; state: NonNullable<AssistantRound["steps"]>[number]["state"] }>;
   changes: Array<Pick<AssistantActivity, "call_id" | "target" | "state">>;
   subtasks: Array<{ title: string; state: AssistantWorkState }>;
   results: DeliveryResult[];
@@ -257,7 +256,7 @@ export function deliveryNote(view: AssistantWorkView): DeliveryNote | null {
     about: steer.about ? { text: sent.get(steer.about)?.text ?? null } : null,
   }));
   return {
-    record: NEXT_STEP.record("delivery", view.work.work_id), end, supplements, steps: (view.rounds.at(-1)?.steps ?? []).map(({ text, state }) => ({ text, state })),
+    record: NEXT_STEP.record("delivery", view.work.work_id), end, supplements,
     changes: view.rounds.flatMap(round => round.activity.filter(item => CHANGES.has(item.verb)).map(({ call_id, target, state }) => ({ call_id, target, state }))),
     subtasks: (view.delegated ?? []).filter(child => !child.taken_back).map(child => ({ title: child.title, state: child.state })),
     results: view.objects.flatMap((object, index): DeliveryResult[] => object.relation !== "result" ? []
@@ -296,8 +295,6 @@ function resultState(result: DeliveryResult, say: (text: string, values?: Record
  */
 export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?: Record<string, string | number>) => string): string {
   const states = workWords(say);
-  // The AI's report of its own steps: done is only "the model reports done".
-  const stepWords = { pending: say("workbench.assistant-delivery.not-started"), "in-progress": say("workbench.assistant-delivery.progress"), done: say("common.input-receipts.step.succeeded"), abandoned: say("common.input-receipts.step.cancelled") };
   const quoted = (text: string) => say("workbench.assistant-delivery.quoted-supplement", { text: clip(text) });
   // The page binds a supplement's button to its receipt (`shared.link`) by the input id.
   const supplement = (one: DeliverySupplement) => `<button class="mw-btn mw-btn--sm mw-btn--link" type="button" data-input="${esc(one.id)}">${esc(quoted(one.text))}</button>`;
@@ -316,7 +313,6 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
   const recorded = note.supplements.map(one => line(supplement(one), esc(say(FACT[one.state])),
     ...one.about ? [esc(say("workbench.assistant-delivery.corrects", { target: one.about.text === null ? say("workbench.assistant-delivery.earlier-one") : quoted(one.about.text) }))] : [],
     ...one.questions.map(question => esc(say("workbench.assistant-delivery.question-about", { state: say(QUESTION[question.state]) })))));
-  const claimed = note.steps.map(item => esc(say("workbench.assistant-delivery.step-ai-reports", { text: clip(item.text, 80), state: stepWords[item.state] })));
   const missing = [
     ...note.supplements.filter(one => one.state !== "read" && one.state !== "withdrawn").map(one => line(supplement(one), esc(say(FACT[one.state])))),
     ...note.supplements.flatMap(one => one.questions.filter(question => question.state === "open" || question.state === "unresolved")
@@ -329,7 +325,7 @@ export function deliveryNoteHtml(note: DeliveryNote, say: (text: string, values?
   ];
   const title = note.end === "completed" ? say("workbench.assistant-delivery.latest-turn-has-ended") : note.end === "failed" ? say("workbench.assistant-delivery.latest-turn-failed") : say("workbench.assistant-delivery.latest-turn-was-stopped");
   return `<div class="mw-receipt" data-ix-record="${esc(note.record)}" aria-live="off"><div class="mw-receipt__body"><p class="mw-receipt__who">${esc(title)}</p>`
-    + group(say("workbench.assistant-delivery.records"), recorded) + group(say("workbench.assistant-delivery.what-ai-says-itself-molis-has-not-checked"), claimed, ' class="mw-receipt__claimed"')
+    + group(say("workbench.assistant-delivery.records"), recorded)
     + group(say("workbench.assistant-delivery.what-was-done"), [...note.changes.filter(item => !unsure(item)).map(change), ...note.subtasks.filter(ended).map(part)])
     + group(say("workbench.assistant-delivery.what-work-made"), note.results.map(result)) + group(say("workbench.assistant-delivery.what-still-missing"), missing) + "</div></div>";
 }
@@ -437,6 +433,12 @@ function cardField(field: AssistantCard["fields"][number], question: string | un
   return { id: field.key, label, control: { kind: "text", value: field.value, multiline: field.value.includes("\n") || field.value.length > 60 } };
 }
 
+/** What a card acts with. A platform action is called what the reader's own language calls it; its registered name is for the model. */
+function cardTarget({ provider_id, capability_id, provider, capability_title }: AssistantCard, say: (text: string) => string): { prefix: string; label: string } {
+  const title = provider_id ? SYSTEM_LIBRARY_WORDS[`${provider_id}/${capability_id}`]?.title : undefined;
+  return title ? { prefix: say("workbench.assistant-card-view.action"), label: "literal" in title ? title.literal : stored.text({ ...title, owner: "workbench" }) } : { prefix: provider, label: capability_title };
+}
+
 /**
  * The card drawn: what it does and to what, the fields the person may change while it can run, the rest as the exact
  * values that would run, and once it ran (or could not), how it stands, with its result's 「打开」 as the control the row's
@@ -464,7 +466,7 @@ export function assistantCardView(card: AssistantCard, say: (text: string, value
     // The badge names one of the five effects. A value outside them (a card stored before 113 W1-d held `write` or `irreversible`; the
     // development Home is rebuilt, not migrated) draws no badge rather than a blank word; running the card reads the action's own effect anyway.
     ...(Object.hasOwn(EFFECT, card.effect) ? { badge: { label: say(EFFECT[card.effect]), tone: isIrreversible(card.effect) ? "failed" as const : "quiet" as const, state: null } } : {}),
-    target: { prefix: card.provider, label: card.capability_title }, ...(origin ? { about: origin } : {}), impact: card.summary,
+    target: cardTarget(card, say), ...(origin ? { about: origin } : {}), impact: card.summary,
     ...(editable.length ? { fields: editable.map(field => cardField(field, asked(field.key), say, zone)) } : {}),
     // The buttons come after everything that would run: under the exact values when there are any, else under the fields.
     ...(shown.length ? { preview: { title: say("workbench.assistant-card-view.what-will-be-used"), rows: shown.map((field): [string, string] => [asked(field.key) ?? field.label, field.value]), ...(actions.length ? { actions } : {}) } }
@@ -495,7 +497,7 @@ export function assistantCardHtml(...args: Parameters<typeof assistantCardView>)
 function adoptionConfirmation(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string): string {
   const title = say("workbench.automation-adoption.review-title");
   return `<div data-assistant-adoption-confirm hidden>${renderInteractionOperation({
-    id: `${card.card_id}-confirm`, kicker: "", title, target: { prefix: card.provider, label: card.capability_title },
+    id: `${card.card_id}-confirm`, kicker: "", title, target: cardTarget(card, say),
     preview: { title: say("workbench.automation-adoption.review-changes"), rows: card.fields.map(field => [field.label, ""]),
       actions: [{ id: "edit-adoption", label: say("common.control.back") },
         { id: "confirm-adoption", label: say("common.control.confirm"), variant: "primary" }] },

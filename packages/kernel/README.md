@@ -63,7 +63,7 @@ node scripts/run-tests.mjs tests/local-host.test.ts
   - `authorship: "session"` refuses contexts flagged `runtime_session_missing` (`kernel.runtime_identity_missing`) on both direct and nested calls.
   - Every call requires a Host-issued `principal`; `bindCall` throws `TypeError` when missing.
   - Only `ActionService` invokes `registry.invoke` / `capabilities.invoke`; `execute` enters handlers via `startHandler` (clearing `expectingRefusal` for nested calls).
-  - `retainBackgroundAuthority(additionalPermissions?)` captures authority inside an active handler and can only narrow permissions; `admit` runs on async calls only.
+  - `retainBackgroundAuthority(additionalPermissions?)` captures authority inside an active handler and can only narrow permissions; its `forTargets(references, options?)` asks the entry that accepted the work about each other action the work calls, and nothing in it counts as the person's own act; `admit` runs on async calls only.
   - `action-resolution.ts` caches provider state and settings once per listing pass (failures are not cached); `requireCapability` and `inCheckPass*` open fresh passes so revocations apply immediately.
   - Scene read callbacks are strictly read-only (including nested calls and paid queries). Post-judgment consumption is refused only on deactivation, unbind, repoint, revocation, cancellation or reload.
   - `stage_scene_metadata` is strictly scoped to the Host-issued binding reference and stripped outside it.

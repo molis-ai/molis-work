@@ -58,6 +58,7 @@ export { CHART_STYLES, COMPOSITION_STYLES, APPEARANCE_PARTS_STYLES, PRESENTATION
 export { WORKSPACE_FRAME_STYLES, CAPSULE_COMPOSER_STYLES } from "./styles/chrome-layout.js";
 export { SUBTASK_CONVERSATION_STYLES } from "./styles/motion-finish.js";
 export { COMPOSER_SWEEP_LIMIT, COMPOSER_DRAFT_PREFIX, composerDeliveries, composerDraft, composerDraftInner, composerDraftKey, composerGenerations, parseComposerDraftKey, pickComposerDelivery, staleComposerDrafts, type ComposerChoice, type ComposerDraftPlace, type ComposerStorage } from "./composer-rules.js";
+export { renderVoiceCard, renderVoiceLine, renderVoiceRow, type VoiceCard, type VoiceView } from "./voice-parts.js";
 export { renderComposerFolderChip, composerShortcuts, renderComposerAddMenu, renderComposerNotice, renderComposerCommands, renderComposerDeliveryMenu, renderComposerMention, renderComposerPick, renderComposerRestore, renderComposerStrip, type ComposerMenuCommand, type ComposerMenuGroups, type ComposerMenuSource, type ComposerStripItem, type Fill as ComposerFill } from "./composer-parts.js";
 export { COMPOSER_STYLES, composerRestRules, composerRestTouch } from "./styles/controls.js";
 export { SELECT_MENU_CLIENT_SCRIPT, SELECT_MENU_STYLES } from "./select-menu-client.js";

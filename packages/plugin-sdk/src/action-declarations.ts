@@ -123,6 +123,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...offerChoiceProblems(key, action),
     ...homeProtocolProblems(key, raw.operation, action),
     ...backgroundJobProblems(key, raw.operation, action),
+    ...jobReportProblems(key, raw.operation, action),
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
@@ -148,6 +149,10 @@ function trustedDecisionProblems(key: string, operation: unknown, action: Action
   if (reader !== undefined && (action.requires_trusted_decision !== true || !isRecord(reader)
     || !isId(reader.capability_id) || Object.keys(reader).length !== 1)) {
     return [`Action ${key} trusted_decision_request must reference a capability_id of the same provider`];
+  }
+  const sends = action.trusted_send;
+  if (sends !== undefined && (action.requires_trusted_decision !== true || !isRecord(sends) || !isOutputPath(sends.action) || !isOutputPath(sends.input))) {
+    return [`Action ${key} trusted_send must give the input paths of the approved action and its input, on an action that requires a trusted decision`];
   }
   if (action.requires_trusted_decision !== true) return [];
   if (reader === undefined) return [`Action ${key} must declare trusted_decision_request for the pending request`];
@@ -221,6 +226,11 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
     problems.push(`Action ${key} description_text must be a single-line text reference without args`);
   }
+  if (a.finds !== undefined && (a.finds !== true || a.effect !== "read")) problems.push(`Action ${key} finds may only be true, on an action whose effect is read`);
+  const fields = isRecord(a.input_schema) && isRecord(a.input_schema.properties) ? Object.entries(a.input_schema.properties) : [];
+  for (const [field, declared] of fields) {
+    if (isRecord(declared) && declared.title_text !== undefined && !validActionTextRef(declared.title_text)) problems.push(`Action ${key} input ${field} title_text must be a single-line text reference without args`);
+  }
   if (Array.isArray(a.fragment_offer_choices)) for (const choice of a.fragment_offer_choices) {
     if (!isRecord(choice)) continue; // The fragment declaration check reports malformed choices.
     for (const field of ["title_text", "hint_text"]) {
@@ -236,6 +246,7 @@ function referenceProblems(key: string, a: ActionBody): string[] {
   if (a.execution !== undefined && !validActionExecutionPolicy(a.execution)) {
     problems.push(`Action ${key} execution policy is invalid`);
   }
+  if (a.agent_session !== undefined && a.agent_session !== "arrangement") problems.push(`Action ${key} names no known agent_session`);
   if (a.required_scene !== undefined && (!isRecord(a.required_scene) || !isId(a.required_scene.scene_id) || !isVersion(a.required_scene.version))) {
     problems.push(`Action ${key} required_scene dependency is invalid`);
   }
@@ -376,13 +387,27 @@ function backgroundJobProblems(key: string, operation: unknown, a: ActionBody): 
   const job = a.background_job;
   const states = (value: unknown) => Array.isArray(value) && value.length > 0 && value.every(item => typeof item === "string" && item.length > 0);
   if (operation !== "command" || !isRecord(job) || !isRecord(job.status) || !isId(job.status.capability_id)
-    || !isOutputPath(job.id) || !isOutputPath(job.input) || !isOutputPath(job.state) || !states(job.done) || !states(job.failed)) {
+    || !isOutputPath(job.id) || !isOutputPath(job.input) || !isOutputPath(job.state) || !states(job.done)
+    // A job whose failures wait for the person has no failed end of its own, and says so with an empty list.
+    || !(states(job.failed) || Array.isArray(job.failed) && !job.failed.length)) {
     return [`Action ${key} background_job must be a command declaring status query, id/input/state paths, and done/failed states`];
   }
   if (job.deadline_ms !== undefined && (typeof job.deadline_ms !== "number" || !Number.isSafeInteger(job.deadline_ms) || job.deadline_ms <= 0)) {
     return [`Action ${key} background_job.deadline_ms must be a positive integer in milliseconds`];
   }
   return [];
+}
+
+/** How a status query's answer reads to a person (`job_report`): paths into the query's own output, checked against its schema with the cross references. */
+function jobReportProblems(key: string, operation: unknown, a: ActionBody): string[] {
+  const report = a.job_report;
+  if (report === undefined) return [];
+  const problem = [`Action ${key} job_report must be on a query and give dot paths into its own output`];
+  if (operation !== "query" || !isRecord(report) || !isOutputPath(report.state)) return problem;
+  if (report.waiting !== undefined && (!Array.isArray(report.waiting) || !report.waiting.length || !report.waiting.every(state => isText(state)))) return problem;
+  if (report.open !== undefined && (!isRecord(report.open) || !isId(report.open.surface))) return problem;
+  const paths = [report.state, report.title, report.steps, isRecord(report.open) ? report.open.id : undefined].filter(path => path !== undefined);
+  return paths.every(isOutputPath) ? [] : problem;
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {

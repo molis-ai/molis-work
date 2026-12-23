@@ -11,7 +11,7 @@ import { pluginProjectsFor } from "./plugin-local-tools-service.js";
 import { pluginAgentsFor } from "./plugin-agent-service.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
 import { pluginPageActions } from "./plugin-actions-client.js";
-import { ActionError, type ActionInvokeTransport } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -433,6 +433,18 @@ function guardPluginControl(
     signals.push(safe);
     return safe;
   };
+  /** An authority the plugin's control handed over, and any it reaches from it. */
+  const guardRetained = (retained: RetainedActionAuthority): RetainedActionAuthority => {
+    if (typeof retained !== "function") return retained;
+    const { assertCurrent, signal: retainedSignal, dispose, forTargets } = retained;
+    const guardedRetainedSignal = retainedSignal !== undefined ? bridgeSignal(retainedSignal) : undefined;
+    return Object.assign(wrap(() => retained()), {
+      assertCurrent: typeof assertCurrent === "function" ? wrap(() => assertCurrent.call(retained)) : assertCurrent,
+      ...(guardedRetainedSignal !== undefined ? { signal: guardedRetainedSignal } : {}),
+      ...(typeof dispose === "function" ? { dispose: wrap(() => dispose.call(retained)) } : dispose !== undefined ? { dispose } : {}),
+      ...(typeof forTargets === "function" ? { forTargets: wrap((...asked: Parameters<NonNullable<RetainedActionAuthority["forTargets"]>>) => guardRetained(forTargets.call(retained, ...asked))) } : {}),
+    });
+  };
   try {
     const {
       signal, beforeEffect, locale, assert_authority_current,
@@ -455,17 +467,7 @@ function guardPluginControl(
         : assert_memory_sources_current !== undefined ? { assert_memory_sources_current } : {}),
       ...(typeof retainBackgroundAuthority === "function"
         ? {
-          retainBackgroundAuthority: wrap(() => {
-            const retained = retainBackgroundAuthority.call(control);
-            if (typeof retained !== "function") return retained;
-            const { assertCurrent, signal: retainedSignal, dispose } = retained;
-            const guardedRetainedSignal = retainedSignal !== undefined ? bridgeSignal(retainedSignal) : undefined;
-            return Object.assign(wrap(() => retained()), {
-              assertCurrent: typeof assertCurrent === "function" ? wrap(() => assertCurrent.call(retained)) : assertCurrent,
-              ...(guardedRetainedSignal !== undefined ? { signal: guardedRetainedSignal } : {}),
-              ...(typeof dispose === "function" ? { dispose: wrap(() => dispose.call(retained)) } : dispose !== undefined ? { dispose } : {}),
-            });
-          }),
+          retainBackgroundAuthority: wrap(() => guardRetained(retainBackgroundAuthority.call(control))),
         }
         : retainBackgroundAuthority !== undefined ? { retainBackgroundAuthority } : {}),
     };

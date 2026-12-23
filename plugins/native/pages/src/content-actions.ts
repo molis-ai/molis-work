@@ -8,6 +8,7 @@ import { PAGES_SUBJECT_KIND, pagesActions } from "./actions.js";
 import { nodeFromUnknown, pagesNodeJSON } from "./schema.js";
 import { nodesToMarkdown } from "./markdown.js";
 import { blocksFromMarkdown } from "./written-markdown.js";
+import { dataPicture, isPictureRef } from "./picture-refs.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPagesText as localized, safePagesImageSrc } from "./schema-attrs.js";
 
@@ -50,12 +51,16 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
     pictures: async ({ item_id }, caller) => {
       const { document: page } = await invoke(pagesActions.get, { id: item_id }, caller), pictures: WorkflowPicture[] = [];
       let linked = 0;
+      const shown: Array<{ readonly src: string; readonly alt: string }> = [];
       nodeFromUnknown(page.body).descendants(node => {
         const src = node.type.name === "image" ? safePagesImageSrc(node.attrs.src) : "";
-        const held = /^data:([^;]+);base64,(.+)$/su.exec(src);
-        if (held) pictures.push({ alt: String(node.attrs.alt ?? ""), media_type: held[1]!.toLowerCase(), data: held[2]! });
-        else if (src) linked += 1;
+        if (src) shown.push({ src, alt: String(node.attrs.alt ?? "") });
       });
+      for (const { src, alt } of shown) {
+        const held = isPictureRef(src) ? await invoke(pagesActions.picture, { src }, caller) : dataPicture(src);
+        if (held) pictures.push({ alt, media_type: held.media_type, data: held.base64 });
+        else linked += 1;
+      }
       return { title: page.title, pictures, linked };
     },
     create: async ({ title, request_id }, caller) => ref((await invoke(pagesActions.create, { title, ...(request_id ? { request_id } : {}) }, caller)).document),

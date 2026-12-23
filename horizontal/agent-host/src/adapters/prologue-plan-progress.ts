@@ -221,7 +221,7 @@ interface BoardFocusTask {
   readonly parent?: string;
   readonly after?: readonly string[];
   /** Who holds it, relative to this conversation: its own session, a subtask, another conversation, a role, a person or another tool. */
-  readonly holder?: "self" | "subtask" | "conversation" | "role" | "person" | "external";
+  readonly holder?: "self" | "subtask" | "conversation" | "role" | "person" | "external" | "job";
   /** The task this round holds. */
   readonly focus?: true;
 }

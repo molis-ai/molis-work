@@ -155,7 +155,7 @@ test("APR-11: a successful original browser round observes, types, selects files
   const f = await fixture(t), original = context();
   assert.match(new TextDecoder().decode(await observeSurface(f.surface, "dom", original.control)), /Original content/u);
   await performSurface(f.surface, { what: "text", text: "complete input" }, original.control);
-  f.chooser(); for (let n = 0; !f.page.snapshot().file_chooser && n < 1000; n++) await setImmediate();
+  await f.chooser();
   assert.ok(f.page.snapshot().file_chooser);
   await performSurface(f.surface, { what: "upload", from: ["private", "original.txt"] }, original.control);
   assert.deepEqual(f.inputs().map(frame => [frame.method, frame.params]), [
@@ -246,8 +246,7 @@ test("APR-11: a same-URL document replacement invalidates an original field and 
   const barrier = f.holdNext("Runtime.evaluate"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "old document only" }, original.control), loadFailure("workbench.browser.error.page-unavailable"));
   await barrier.reached;
   const before = f.page.documentGeneration, target = (await f.page.session()).targetId;
-  f.event("Page.frameNavigated", { frame: { id: target, url: "https://original.example/" } });
-  for (let n = 0; f.page.documentGeneration === before && n < 1000; n++) await setImmediate();
+  await f.event("Page.frameNavigated", { frame: { id: target, url: "https://original.example/" } });
   assert.ok(f.page.documentGeneration > before);
   barrier.release({ result: { value: JSON.stringify({ label: "Old field", sensitive: false }) } }); await rejected;
   assert.deepEqual(f.inputs(), []); assert.notEqual(await f.surface.identity(original.control), identity);
@@ -282,8 +281,8 @@ test("APR-11: a same-address document replacement during node resolution refuses
   const barrier = f.holdNext("Runtime.evaluate", frame => frame.params.expression === "document");
   const rejected = assert.rejects(performSurface(f.surface, { what: "pointer", node, x: 999, y: 999, button: "left", clicks: 1 }, original.control), loadFailure("workbench.browser.error.page-unavailable"));
   await barrier.reached;
-  f.event("Page.frameNavigated", { frame: { id: "replacement-document", url: "https://original.example/" } });
-  await setImmediate(); await setImmediate(); barrier.release({ result: { objectId: "original-document" } }); await rejected;
+  await f.event("Page.frameNavigated", { frame: { id: "replacement-document", url: "https://original.example/" } });
+  barrier.release({ result: { objectId: "original-document" } }); await rejected;
   assert.deepEqual(f.inputs(), []);
 });
 
@@ -341,7 +340,7 @@ test("APR-11: an isolated focus object received after revocation is released onl
   const f = await fixture(t), original = context(), barrier = f.holdNext("Runtime.evaluate");
   const rejected = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), error => error === original.denial);
   await barrier.reached; original.revoke(); barrier.release({ result: { objectId: "late-isolated-focus" } }); await rejected;
-  for (let n = 0; !f.frames.some(frame => frame.method === "Runtime.releaseObject") && n < 200; n++) await setImmediate();
+  await f.until(() => f.frames.some(frame => frame.method === "Runtime.releaseObject"));
   assert.equal(f.frames.filter(frame => frame.method === "Runtime.releaseObject" && frame.params.objectId === "late-isolated-focus").length, 1);
   assert.equal(f.frames.some(frame => frame.method === "DOM.describeNode"), false); assert.deepEqual(f.inputs(), []);
 });
@@ -371,9 +370,7 @@ test("F-host-subsystems-w2-07 auto-attached popup enables Fetch interception bef
     waitingForDebugger: true,
     targetInfo: { targetId: "owned-popup", type: "page", url: "https://popup.example/", openerId: mainTargetId },
   }, "");
-  for (let n = 0; !f.frames.slice(startIndex).some(frame => frame.method === "Runtime.runIfWaitingForDebugger" && frame.sessionId === "session-owned-popup") && n < 200; n++) {
-    await setImmediate();
-  }
+  await f.until(() => f.frames.slice(startIndex).some(frame => frame.method === "Runtime.runIfWaitingForDebugger" && frame.sessionId === "session-owned-popup"));
   const popupFrames = f.frames.slice(startIndex).filter(frame => frame.sessionId === "session-owned-popup");
   const fetchIndex = popupFrames.findIndex(frame => frame.method === "Fetch.enable");
   const resumeIndex = popupFrames.findIndex(frame => frame.method === "Runtime.runIfWaitingForDebugger");
@@ -386,9 +383,7 @@ test("F-host-subsystems-w2-07 auto-attached popup enables Fetch interception bef
     waitingForDebugger: true,
     targetInfo: { targetId: "foreign-popup", type: "page", url: "https://evil.example/", openerId: "unknown-opener" },
   }, "");
-  for (let n = 0; !f.frames.slice(foreignIndex).some(frame => frame.method === "Target.closeTarget" && frame.params.targetId === "foreign-popup") && n < 200; n++) {
-    await setImmediate();
-  }
+  await f.until(() => f.frames.slice(foreignIndex).some(frame => frame.method === "Target.closeTarget" && frame.params.targetId === "foreign-popup"));
   assert.ok(
     f.frames.slice(foreignIndex).some(frame => frame.method === "Target.closeTarget" && frame.params.targetId === "foreign-popup"),
     "unowned auto-attached popup is closed via Target.closeTarget",

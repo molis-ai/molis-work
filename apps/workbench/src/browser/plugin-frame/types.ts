@@ -13,6 +13,7 @@ import type { frameAssets } from "./frame-assets.js";
 import type { AppearanceProjection } from "../appearance-view.js";
 import type { FrameLanguage } from "./appearance.js";
 import type { ComposerDown, ComposerUp } from "./composer-bridge.js";
+import type { VoiceDown, VoiceUp } from "./voice.js";
 import type { OpenRecordAsk } from "./view.js";
 
 export type Translate = UiClientTranslate;
@@ -149,6 +150,13 @@ export type ConnectionNeedDown = { type: "connection-need-size"; id: number; hei
   | { type: "connection-need-reveal"; id: number }
   | { type: "connection-need-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiConnectionNeedOutcome; error?: string };
 /**
+ * The send card on a place the page keeps for it (send-card.ts, S-plugin-send-card). Up: which pending send, a place and closing; no word of what is
+ * sent. Down: the element's height, a request to scroll it into view, and whether the person decided; nothing of what they read or typed.
+ */
+export type SendCardUp = { type: "send-card-open"; id: number; target: unknown } | { type: "send-card-layout"; id: number; box: FrameBox | null } | { type: "send-card-close"; id: number };
+export type SendCardDown = { type: "send-card-size"; id: number; height: number } | { type: "send-card-shown"; id: number } | { type: "send-card-reveal"; id: number }
+  | { type: "send-card-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiSendCardOutcome; error?: string };
+/**
  * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the
  * package as the page holds it, a place and closing. Down: the element's height (what the package asks adds up to, or 0 when too
  * narrow), that the sheet is shown, a request to scroll the element into view, and the outcome: the installed plugin and version, that
@@ -191,6 +199,7 @@ export type PlacementDown =
   | { type: "placement-material-created"; targetKind: string; targetId: string; kind: string; id: string; title: string };
 
 export type FrameUp =
+  | VoiceUp
   | { type: "refresh-subscribe"; active: boolean } | { type: "invalidate"; target?: InvalidateTarget }
   | { type: "task-open"; id: number; input: Readonly<Record<string, string>> }
   | { type: "task-close" }
@@ -215,7 +224,7 @@ export type FrameUp =
   | { type: "embed-close"; id: number }
   | { type: "open-record-result"; id: number; shown: boolean }
   | { type: "locate-text-result"; id: number; found: boolean }
-  | ConnectionNeedUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
+  | ConnectionNeedUp | SendCardUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
   | { type: "interaction" } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "page-data-cancel"; id: number }
@@ -257,6 +266,7 @@ export type FrameUp =
 export type FrameReadError = { message: string } & Partial<Pick<UiRequestFailure, "code" | "status" | "callId" | "recovery">>;
 
 export type FrameDown =
+  | VoiceDown
   | { type: "refresh"; trigger: RefreshTrigger; target?: InvalidateTarget } | { type: "refresh-revoke" }
   | { type: "task-opened"; id: number; error?: string }
   /** What the page's 「说一句就建」 control asked for was made. */
@@ -276,7 +286,7 @@ export type FrameDown =
   | { type: "review-decided"; id: number; outcome: UiPageReviewOutcome }
   | { type: "workspace-result"; id: number; workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings; error?: string; status?: number }
   | { type: "embedded"; id: number; error?: string }
-  | ConnectionNeedDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
+  | ConnectionNeedDown | SendCardDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; theme: Record<string, string> }
   | { type: "page-column"; insets: string }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }

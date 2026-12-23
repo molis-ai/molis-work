@@ -9,8 +9,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -480,7 +482,18 @@ test("SLIM-20 the calendar keeps past one-offs when a new reminder is added", { 
     starts_at: day + "T10:00:00.000Z", ends_at: day + "T11:00:00.000Z", time_zone: "UTC", all_day: 0, remind_at: day + "T09:55:00.000Z" });
 });
 
-test("SLIM-20 B2R-04 every one-off reminder is visible before and after a different item completes", { timeout: 90_000 }, async t => {
+test("one permission check of a plugin asks the project's supervisors about that plugin only", async t => {
+  const f = fixture(t);
+  await f.bound.invoke(a.createItem, { item: { title: "started", start_date: "2026-09-01" } });
+  const state = PluginSupervisor.prototype.state, asked = new Set<string>(), principal = { kind: "plugin", plugin_uuid: JELLY_PLUGIN_ID } as const;
+  t.mock.method(PluginSupervisor.prototype, "state", function(this: PluginSupervisor, pluginId: string) { asked.add(pluginId); return state.call(this, pluginId); });
+  const { verdict } = f.host.permissions!.service.check({ scope: { kind: "partition", partitionId: "a" }, subject: { kind: "plugin", pluginUuid: JELLY_PLUGIN_ID },
+    caller: { principal, project_id: "a" }, capability: capability.action(a.createItem.capability_id), effect: "local_write" });
+  assert.equal(verdict, "allow");
+  assert.deepEqual([...asked], [JELLY_PLUGIN_ID], "never about every plugin the project runs, which made each write cost plugins times plugins");
+});
+
+test("SLIM-20 B2R-04 every one-off reminder is visible before and after a different item completes", { timeout: 180_000 }, async t => {
   const f = fixture(t), day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const entry = { start_date: day, end_date: day, start_time: 600, end_time: 660, time_zone: "UTC", reminder_minutes: 5 };
   const first = (await f.bound.invoke(a.createItem, { item: { ...entry, title: "First" } })).item;

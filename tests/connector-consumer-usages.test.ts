@@ -32,7 +32,7 @@ test("BL-1050 the connections page counts saved Coding MCP settings in the visib
     store.assertTarget(row.connection_id, "mcp-bearer", endpoint);
     return row.connection_id;
   }));
-  const input = { expected_version: 0, transport: "http" as const, enabled: true, timeout_ms: 1000, endpoint,
+  const input = { expected_version: 0, transport: "http" as const, enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, endpoint,
     label: "Notes", auth: { kind: "connection" as const, connection_id: accounts[0]! } };
   const first = await library.save(owner(a.project_id), input);
   const second = await library.save(owner(b.project_id), { ...input, enabled: false });
@@ -190,7 +190,7 @@ test("projectMcpUsagesHandler falls back to project_id when projectNames() rejec
     return row.connection_id;
   });
   await library.save({ project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {
-    expected_version: 0, transport: "http", enabled: true, timeout_ms: 1000, endpoint, label: "Notes",
+    expected_version: 0, transport: "http", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, endpoint, label: "Notes",
     auth: { kind: "connection", connection_id: account },
   });
   const provider = connectorAccountActionProvider(

@@ -284,7 +284,7 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
       requestAnimationFrame(() => requestAnimationFrame(() => {
         const entries = [];
         const bounds = document.querySelector('[data-assistant-composer]').getBoundingClientRect();
-        for (const [name, selector] of Object.entries({ field: 'textarea', add: '[data-composer-add]', clock: '[data-work-state]', expand: '[data-dialog-open]',
+        for (const [name, selector] of Object.entries({ field: 'textarea', add: '[data-composer-add]', voice: '[data-composer-voice]', clock: '[data-work-state]', expand: '[data-dialog-open]',
           send: '[data-composer-send]', menu: '[data-compose-menu-toggle]', stop: '[data-composer-stop]' })) {
           const el = document.querySelector((name === 'clock' || name === 'expand' ? '.work-line-slot ' : '[data-assistant-composer] ') + selector);
           if (!el?.checkVisibility()) continue;
@@ -297,7 +297,9 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
         resolve(Object.fromEntries(entries));
       })))`);
     assert.equal(await evaluate("!!document.querySelector('[data-assistant-composer] :is(.mw-composer__to, [data-composer-more])')"), false);
-    for (const name of ["field", "add", "clock", "expand", "send", "menu", ...(running ? ["stop"] : [])]) {
+    // Four 44px keys and Send do not fit 320px: the microphone is the one that is left out there.
+    assert.equal(Boolean(boxes.voice), width > 320, `${width} voice`);
+    for (const name of ["field", "add", ...(width > 320 ? ["voice"] : []), "clock", "expand", "send", "menu", ...(running ? ["stop"] : [])]) {
       const box = boxes[name];
       assert.ok(box?.hit && box.x - box.w / 2 >= 0 && box.x + box.w / 2 <= width && (!touch || box.w >= 44 && box.h >= 44), `${width} ${name}: ${JSON.stringify(box)}`);
       if (!["field", "send", "menu"].includes(name)) assert.ok(box.round, `${width} ${name} has a round target`);

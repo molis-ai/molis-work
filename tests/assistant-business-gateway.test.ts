@@ -3070,7 +3070,7 @@ test("a lookup past the limits, made again, sends the same tools; what was used 
   shape = false;
   const other = page[20]!, before = sent();
   assert.ok(!on("suggest-action").includes("r20"));
-  await assert.rejects(async () => round.executors["suggest-action"]!({ args: { title: "t", summary: "s", capability_id: other.capability_id, provider_id, input: [1] } } as never));
+  await assert.rejects(async () => round.executors["suggest-action"]!({ args: { title: "t", summary: "s", capability_id: other.capability_id, provider_id, input: [1] } } as never), { code: "TOOL_ARGUMENTS_INVALID" });
   assert.ok(sent() !== before && on("suggest-action").includes("r20"), "a button offered with the wrong shape gets it as well");
 });
 

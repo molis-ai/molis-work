@@ -5,7 +5,7 @@ import { createAttachedCheck, type Drafts } from "./drafts.js";
 import { paintNotices as drawNotices } from "./notices.js";
 import type { Sender } from "./outgoing.js";
 import type { Reading } from "./reading.js";
-import { el, formatTime, type DiscussionState, type Room } from "./room.js";
+import { el, formatTime, wordsOf, type DiscussionState } from "./room.js";
 import { focusBox, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import type { Trail } from "./trail.js";
@@ -130,7 +130,7 @@ export function paintStream(
       sequence: msg.sequence,
       state: "read",
       author: msg.author?.display_name || "",
-      body: msg.body || "",
+      body: wordsOf(msg),
     };
     saveAttached();
     paintAll();
@@ -225,7 +225,7 @@ function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void
     sourceBar.hidden = !state.sourceMessage;
     if (state.sourceMessage)
       sourceCopy.textContent = globalThis.t.text("workbench.discussion.from-source", {
-        text: state.sourceMessage.body || "",
+        text: wordsOf(state.sourceMessage),
       });
   }
   const quoteBar = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "quote]");
@@ -378,7 +378,11 @@ export function createView(
   const paintAttached = () => {
     paintSourceAndQuote(state, "");
     paintSourceAndQuote(state, "dock-");
-    paintSubjectChips(state, drafts.saveAttached, paintAttached);
+    paintSubjectChips(state, drafts.saveAttached, () => {
+      paintAttached();
+      // The bottom's box can be sent for the objects alone, so it follows what is left of them.
+      emitState();
+    });
   };
   const checkAttached = createAttachedCheck(
     state,
@@ -461,78 +465,3 @@ export function createView(
   };
 }
 export type DiscussionView = ReturnType<typeof createView>;
-
-export function bindObjectDialog(
-  state: DiscussionState,
-  saveAttached: () => void,
-  view: DiscussionView,
-  ensureReady: Room["ensureReady"],
-): void {
-  const objectDialog = document.querySelector<HTMLDialogElement>("[data-discussion-object-dialog]");
-  const objectQuery = document.querySelector<HTMLInputElement>("[data-discussion-object-query]");
-  const objectChoices = document.querySelector<HTMLElement>("[data-im-object-choices]");
-  if (!objectDialog || !objectQuery || !objectChoices || objectDialog.dataset.bound) return;
-  objectDialog.dataset.bound = "1";
-  let searchAbort: AbortController | null = null,
-    searchTimer: ReturnType<typeof setTimeout> | undefined;
-  const runObjectSearch = async () => {
-    const q = objectQuery.value.trim();
-    searchAbort?.abort();
-    if (!q || !state.room) {
-      objectChoices.replaceChildren();
-      return;
-    }
-    const bridge = view.anyBridge();
-    if (!bridge) return;
-    const controller = (searchAbort = new AbortController());
-    try {
-      const res = await bridge.search(state.room.id, q, controller.signal);
-      if (controller.signal.aborted) return;
-      const items = res?.items || [];
-      objectChoices.replaceChildren(
-        ...(items.length
-          ? items.map((item) => {
-              const btn = el("button", "mw-disc-topic-item", item.label || item.id);
-              btn.type = "button";
-              btn.addEventListener("click", () => {
-                state.checked.set(item.kind + ":" + item.id, item.label || item.id);
-                if (!state.subjects.some((s) => s.kind === item.kind && s.id === item.id)) {
-                  state.subjects.push({ kind: item.kind, id: item.id, label: item.label || item.id });
-                  saveAttached();
-                }
-                if (objectDialog.open) objectDialog.close();
-                view.paintAll();
-              });
-              return btn;
-            })
-          : [el("p", "mw-disc-empty", globalThis.t.text("workbench.discussion.object-search-empty"))]),
-      );
-    } catch {
-      if (controller.signal.aborted) return;
-      const row = el("div", "mw-disc-search-error");
-      row.setAttribute("role", "alert");
-      row.dataset.imObjectSearchError = "";
-      const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
-      retry.type = "button";
-      retry.dataset.imObjectSearchRetry = "";
-      retry.addEventListener("click", () => void runObjectSearch());
-      row.append(el("span", "", globalThis.t.text("workbench.discussion.object-search-failed")), retry);
-      objectChoices.replaceChildren(row);
-    }
-  };
-  objectQuery.addEventListener("input", () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => void runObjectSearch(), 80);
-  });
-  for (const addBtn of document.querySelectorAll<HTMLElement>("[data-im-add-object]")) {
-    if (addBtn.dataset.bound) continue;
-    addBtn.dataset.bound = "1";
-    addBtn.addEventListener("click", async () => {
-      if (!(await ensureReady()) || !state.room) return;
-      objectQuery.value = "";
-      objectChoices.replaceChildren();
-      if (!objectDialog.open) objectDialog.showModal();
-      objectQuery.focus();
-    });
-  }
-}

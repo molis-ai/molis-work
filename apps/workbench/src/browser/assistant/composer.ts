@@ -57,8 +57,8 @@ function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, st
     const label = [to, destination].filter(Boolean).join(" · ");
     return label ? { open, icon: "sparkles" as const, label, reset: startNew, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : null;
   };
-  const controlsNow = () => {
-    if (display.discussionMode) return [];
+  const controlsNow = (): ComposerControl[] => {
+    if (display.discussionMode) return [{ kind: "button", id: "object", icon: "plus", label: readText("workbench.discussion.add-object"), run: () => void globalThis.molisWorkDiscussion?.addObject() }];
     const work = getWork(), list: ComposerControl[] = [], needsTo = Boolean(session.project) && !receiverNow();
     const page = materials.pageToAdd();
     if (page) list.push({ kind: "button", id: "page:" + page.key, icon: "file", label: readText("workbench.assistant-composer.quote-page"), title: page.title, disabled: page.disabled, run: () => { page.add(); input.focus(); } });
@@ -172,7 +172,8 @@ export function createComposer(options: Options) {
       return outcome;
     } finally { editorState.sending -= 1; if (id && drafts.going.get(id) === mine) { drafts.going.delete(id); drafts.later.delete(id); } setTimeout(syncComposer, 0); }
   };
-  const shown = () => JSON.stringify([folders.current()?.workspace_id, permissions.needsPermission(), display.discussionMode, display.discussionThreadId, receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
+  const carrying = () => display.discussionMode && Boolean(globalThis.molisWorkDiscussion?.carrying());
+  const shown = () => JSON.stringify([folders.current()?.workspace_id, permissions.needsPermission(), display.discussionMode, display.discussionThreadId, carrying(), receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
   const assistantInputName = () => attr(input, "aria-label", words.input);
   let refreshComposerWords = assistantInputName;
   const mountPage = (target: BarReceiver) => {
@@ -199,9 +200,10 @@ export function createComposer(options: Options) {
       notice: display.discussionMode ? undefined : sender.previousReceipt(() => composer?.refresh("lines"), (edit, id) => { if (session.signal.aborted || editorState.boundPage || display.discussionMode || draftHere?.savedEdit !== edit || hasMaterials()) return; void draftHere.sent?.(); void switchTo(id); }, id => composer?.landed?.(id)),
       sendContext: display.discussionMode ? undefined : () => JSON.stringify([sender.sendContext(), folders.current()?.workspace_id]),
       newDraftOnSend: display.discussionMode ? undefined : { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
-      mentionChoices: folders.choices, chip: folders.chip, receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
-      attachments: upload, onMaterials: () => materials.paintMats(), near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
-      required: () => { if (!display.discussionMode) { if (getWork()?.reply_target) return readText("workbench.assistant-island.return-original-comment-continue"); if (permissions.needsPermission()) return permissions.requirement(); } return !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null; },
+      // The discussion sends words and its own objects. It takes no files or materials, so it offers no way to add them.
+      mentionChoices: display.discussionMode ? undefined : folders.choices, sources: !display.discussionMode, carries: carrying, chip: folders.chip, receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
+      attachments: display.discussionMode ? undefined : upload, onMaterials: () => materials.paintMats(), near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
+      required: () => { if (!display.discussionMode) { if (getWork()?.reply_target) return readText("workbench.assistant-island.return-original-comment-continue"); if (permissions.needsPermission()) return permissions.requirement(); } return !String(input.value || "").trim() && !carrying() ? readText("workbench.assistant-composer.write-something-first") : null; },
       stop: () => {
         const work = getWork(), view = session.view;
         if (work?.executor.kind === "assistant" && !work.delegated_by) {
@@ -236,8 +238,8 @@ export function createComposer(options: Options) {
   return { syncComposer, askAssistant, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
     hasPending: (id: string) => { const draft = drafts.draftAdapters.get(id); return !!draft && (materials.hasPicks(draft) || (draft === draftHere ? Boolean(composer?.files().length || composer?.materials().length) : withFiles.has(draft))); },
     hasMaterials, leaveDiscussion, externalMentions: () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []),
-    /** False when nothing took them. */
-    addFiles: (chosen: File[]): boolean => { if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } composer?.attach(chosen); return !!composer; },
+    /** False when nothing took them. Files are for the assistant: the discussion gives its box back for them. */
+    addFiles: (chosen: File[]): boolean => { if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return false; } leaveDiscussion(); composer?.attach(chosen); return !!composer; },
     pickFile: () => compose.querySelector<HTMLElement>("[data-composer-add]")?.click(),
     getDraft: () => draftHere, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer: () => composer?.destroy() };
 }

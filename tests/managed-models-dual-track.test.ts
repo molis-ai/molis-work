@@ -139,8 +139,8 @@ test("signed-in local space on the managed track calls the local gateway with a 
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     statusRequests.push({ url, authorization: new Headers(init?.headers).get("Authorization") });
     return Response.json({
-      available_credits: 50000,
-      monthly_used_credits: 25,
+      available_credits: "50000",
+      monthly_used_credits: "25",
       monthly_request_count: 1,
       cache_hit_ratio: 0.75,
       plan_name: "个人专业版",
@@ -158,8 +158,8 @@ test("signed-in local space on the managed track calls the local gateway with a 
   assert.equal(view.owner_kind, "USER");
   assert.equal(view.active_track, "managed");
   assert.equal(view.selected_model_id, "molis/deepseek-flash");
-  assert.equal(view.available_credits, 50000);
-  assert.equal(view.monthly_used_credits, 25);
+  assert.equal(view.available_credits, "50000");
+  assert.equal(view.monthly_used_credits, "25");
   assert.equal(view.monthly_request_count, 1);
   assert.equal(view.cache_hit_ratio, 0.75);
   assert.equal(view.plan_name, "个人专业版");
@@ -228,7 +228,11 @@ test("BYOK track errors never silently switch to platform credits", async t => {
   });
   const complete = hostCompleteText({ homeDirectory: home, resolveInference });
   assert.ok(complete);
-  await assert.rejects(complete("hello"));
+  await assert.rejects(complete("hello"), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, "模型请求失败，材料已保留，可重试");
+    return true;
+  });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].endpoint, "http://127.0.0.1:11434/v1/chat/completions");
   assert.ok(!calls.some(call => call.endpoint.includes("sync.example.test")));

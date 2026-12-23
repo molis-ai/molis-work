@@ -11125,6 +11125,8 @@
     "workbench.skill.skill-authoring.when-to-use": "Someone wants to write a new Skill, improve one, or understand why a Skill is not picked or not followed.",
     "workbench.skill.skill-authoring.when-not-to-use": "Carrying out the work a Skill describes.",
     "workbench.model-provider.credits-insufficient": "This space is out of credits. Manage your subscription or switch to BYOK manually.",
+    "workbench.model-provider.output-downgraded": "This space has a low credit balance, so the maximum output for this reply was reduced. Top up credits to restore the full output.",
+    "workbench.model-provider.interrupted-after-spend": "The reply was interrupted after usage was already incurred. Retry manually; the request is not resent automatically.",
     "workbench.model-provider.team-seat-required": "This team has no active seat for you. Ask an administrator to assign one.",
     "workbench.model-provider.tenant-disabled": "This team is disabled.",
     "workbench.model-provider.vision-unsupported": "This model does not accept image input. Choose a vision-capable model.",

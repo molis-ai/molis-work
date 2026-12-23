@@ -107,6 +107,8 @@ export interface AgentRunUsage {
   compaction?: { recorded_calls: number; incomplete: boolean };
   tokens: AgentTokenCount;
   cost_usd?: number;
+  /** Costs reported in CNY stay separate from USD and are never converted or combined. */
+  cost_cny?: number;
   /** Per-field provenance; absent when the runtime reports none. Unknown numeric placeholders must not be displayed. */
   coverage?: Record<"input" | "output" | "cached_input" | "cache_creation" | "cost_usd", AgentUsageCoverage>;
   /** Missing, interrupted or estimated scope; known subtotals remain readable with this warning. */

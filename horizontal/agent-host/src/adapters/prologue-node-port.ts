@@ -15,6 +15,7 @@ import { bindBusinessSubagent } from "./prologue-business-child.js";
 import { rolePromptReader } from "./prologue-role-materials.js";
 import { childPromptDelivery, childRoleRestorer, childTail } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
+import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
 import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-delegations.js";
@@ -552,6 +553,7 @@ async function continueSubagentAttempt(
     : parentAttempt.frozen_model ?? await deps.options.modelConfiguration();
   if (!model) throw agentErrors.model_not_configured("当前未配置可用模型，不能重试子任务");
   const credentialRef = await deps.credentials.modelRefFor(model.credential_ref);
+  if (model.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
   const params = runModelParams(model, parentAttempt.frozen.budget ?? null, parentAttempt.frozen.reasoning_effort);
   const cache = model.prompt_cache === undefined || model.prompt_cache === "off" ? {} : { promptCache: model.prompt_cache };
   await deps.effects.beforeEffect();

@@ -8,7 +8,7 @@ const MIGRATIONS_DIR=new URL('../../server/migrations/',import.meta.url);
 /** Run one sync migration file as separate statements, in file order (D1's local binding takes one statement per prepare). */
 export async function applySql(db,file){
   const sql=readFileSync(new URL('../../server/migrations/'+file,import.meta.url),'utf8');
-  for(const [statement] of sql.matchAll(/CREATE TRIGGER[\s\S]*?\nEND;|CREATE (?:TABLE|VIEW|INDEX|UNIQUE INDEX)[\s\S]*?;|DROP TRIGGER \w+;|INSERT INTO sync_schema[\s\S]*?;/g))await db.prepare(statement).run();
+  for(const [statement] of sql.matchAll(/CREATE TRIGGER[\s\S]*?\nEND;|CREATE (?:TABLE|VIEW|INDEX|UNIQUE INDEX)[\s\S]*?;|DROP TRIGGER \w+;|INSERT (?:OR IGNORE )?INTO (?:sync_schema|ai_pricing_versions)[\s\S]*?;/g))await db.prepare(statement).run();
 }
 
 /** Run every server D1 migration in filename order (`0001_sync.sql`, `0002_...`, ...). */
@@ -55,8 +55,11 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
       './dist/index.js','./src/realtime-worker.mjs','../../server/src/team-content.mjs','../../server/src/realtime/operations.mjs','../../server/src/realtime/protocol.mjs','../../server/src/realtime/room.mjs',
       '../../server/src/team-ai/results.mjs','../../server/src/team-ai/gateway.mjs','../../server/src/team-ai/bindings.mjs','../../server/src/team-ai/invocation.mjs',
       '../../server/src/ai-gateway/router.mjs','../../server/src/ai-gateway/errors.mjs','../../server/src/ai-gateway/pricing.mjs',
+      '../../server/src/ai-gateway/amounts.mjs','../../server/src/ai-gateway/metering.mjs',
+      '../../server/src/ai-gateway/budget.mjs','../../server/src/ai-gateway/identity.mjs','../../server/src/ai-gateway/renewal.mjs',
+      '../../server/src/ai-gateway/settlement.mjs','../../server/src/ai-gateway/recovery.mjs',
       '../../server/src/ai-gateway/auth-client.mjs','../../server/src/ai-gateway/billing-client.mjs','../../server/src/ai-gateway/deepseek.mjs',
-      '../../server/src/ai-gateway/ledger.mjs','../../server/src/ai-gateway/guard-do.mjs','../../server/src/ai-gateway/reconciliation.mjs',
+      '../../server/src/ai-gateway/ledger.mjs','../../server/src/ai-gateway/receipts.mjs','../../server/src/ai-gateway/guard-do.mjs','../../server/src/ai-gateway/reconciliation.mjs',
     ].map(path=>({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})));
     options.durableObjects={REALTIME_ROOMS:{className:'RealtimeRoom',useSQLite:true},TEAM_AI_INVOCATIONS:{className:'TeamAIInvocation',useSQLite:true},AI_BILLING_GUARDS:{className:'AIBillingGuard',useSQLite:true}};
     options.bindings.AUTH_INTERNAL_SECRET='fixture-secret';

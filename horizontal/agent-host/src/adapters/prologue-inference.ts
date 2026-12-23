@@ -6,6 +6,7 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
 import { collectRun, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
 import { modelIdleReason } from "./prologue-model-idle.js";
+import { createManagedResponseMetadata, currentManagedResponseMetadata, managedGatewayErrorMetadata, withManagedResponseMetadata, type ManagedResponseMetadata } from "./prologue-managed-metadata.js";
 import { roundTextReader } from "./prologue-text-reader.js";
 import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
 import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
@@ -107,7 +108,9 @@ export function createPrologueInference(runtime: Runtime,
         });
     } catch (error) { throw refused ?? error; }
   })();
-  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly) => {
+  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => {
+    const metadata = input.managed_response_metadata === true ? createManagedResponseMetadata() : undefined;
+    const run = (): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly) => {
     if (input.max_output_tokens !== undefined && (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1)) {
       throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
     }
@@ -250,7 +253,8 @@ export function createPrologueInference(runtime: Runtime,
           throw new PrologueInferenceError(error instanceof PrologueInferenceError ? error.code : `inference.${result.state}`,
             error instanceof PrologueInferenceError && error.stop_category === "model-idle" ? error.message : "模型未完成，原材料已保留",
             error instanceof PrologueInferenceError ? error.status : undefined, execution,
-            error instanceof PrologueInferenceError ? error.stop_category : undefined);
+            error instanceof PrologueInferenceError ? error.stop_category : undefined,
+            (error instanceof PrologueInferenceError ? error.gateway : undefined) ?? managedGatewayErrorMetadata(currentManagedResponseMetadata()));
         }
         wait.signal.throwIfAborted();
         // Provider-reported output-limit stops (`max-tokens` / `length`) are always surfaced as `kept: "truncated"`.
@@ -276,7 +280,11 @@ export function createPrologueInference(runtime: Runtime,
         return checked ? { ...execution, state: "completed", value, structured: checked.value } : kept("structure_invalid");
       } finally { forget?.(); await session.archive(); }
     });
-  }));
+    }));
+    return metadata
+      ? withManagedResponseMetadata(metadata, run).then(result => attachManagedResultMetadata(result, metadata))
+      : run();
+  };
   return {
     completeTextResult,
     async completeText(input) { return (await completeTextResult(input)).value; },
@@ -358,16 +366,22 @@ export function createPrologueInference(runtime: Runtime,
     async close() { closed = true; for (const controller of active.keys()) controller.abort(); await Promise.allSettled([...active.values()]); },
   };
 }
+function attachManagedResultMetadata<T extends PrologueTextResult>(result: T, metadata: ManagedResponseMetadata): T {
+  if (!metadata.effectiveMaxOutputTokens || result === null || typeof result !== "object") return result;
+  return { ...result, effective_max_output_tokens: metadata.effectiveMaxOutputTokens } as T;
+}
+
 function safeError(error: unknown): Error {
   if (error instanceof PrologueInferenceError || isDispatchRefusal(error)) return error;
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "agent.inference.failed";
   const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" && Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined;
+  const gateway = managedGatewayErrorMetadata(currentManagedResponseMetadata());
   if (code === "MODEL_HTTP_ERROR" && (status === undefined || status === 400 || status === 413 || status === 422)
     && typeof error === "object" && error !== null && "providerReason" in error && error.providerReason === "context-overflow") {
-    return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "模型请求超出可用的上下文，原材料已保留", status);
+    return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "模型请求超出可用的上下文，原材料已保留", status, undefined, undefined, gateway);
   }
   const stopCategory = typeof error === "object" && error !== null && "stop_category" in error && error.stop_category === "model-idle" ? "model-idle" as const : undefined;
-  return new PrologueInferenceError(code, stopCategory === "model-idle" ? modelIdleReason() : "模型请求失败，原材料已保留", status, undefined, stopCategory);
+  return new PrologueInferenceError(code, stopCategory === "model-idle" ? modelIdleReason() : "模型请求失败，原材料已保留", status, undefined, stopCategory, gateway);
 }
 
 /** A cancelled caller need not wait for in-flight work to settle. */

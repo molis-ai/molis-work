@@ -58,6 +58,8 @@ export interface PrologueTextInput extends PrologueCredentialInput {
   signal?: AbortSignal; max_output_tokens?: number; timeout_ms?: number;
   /** When true, cancelling mid-stream after text has arrived returns the paid partial text with `kept: "cancelled"` (unless authority/credential was revoked). */
   keep_partial_on_cancel?: boolean;
+  /** Managed platform gateway only: pass through gateway error `code`/`retryable` and `X-Molis-Effective-Max-Output-Tokens`. */
+  managed_response_metadata?: boolean;
 }
 export interface PrologueInputImage {
   root_path: string;
@@ -87,6 +89,8 @@ export interface PrologueTextResult extends PrologueExecutionReceipt {
    * `"cancelled"`: the stream stopped or was cancelled after paid text had already arrived, so the received prefix is kept.
    */
   kept?: "structure_invalid" | "truncated" | "cancelled";
+  /** Managed platform gateway only: canonical decimal string from `X-Molis-Effective-Max-Output-Tokens` when returned. */
+  effective_max_output_tokens?: string;
 }
 export interface PrologueImageInput extends PrologueCredentialInput {
   protocol: ImageModelApiFormat; endpoint: string; model: string; prompt: string;
@@ -117,8 +121,13 @@ export interface PrologueInferenceClient {
    */
   probeModel(input: PrologueProbeInput): Promise<void>;
 }
+/** Managed platform gateway error metadata, passed through only for managed model calls. */
+export interface PrologueGatewayErrorMetadata {
+  readonly code?: string;
+  readonly retryable?: boolean;
+}
 export class PrologueInferenceError extends Error {
-  constructor(readonly code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt, readonly stop_category?: "model-idle") {
+  constructor(readonly code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt, readonly stop_category?: "model-idle", readonly gateway?: PrologueGatewayErrorMetadata) {
     super(message); this.name = "PrologueInferenceError";
   }
 }

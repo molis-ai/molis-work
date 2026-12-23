@@ -64,14 +64,18 @@ export interface ModelSettingsManaged {
   readonly owner_kind: "USER" | "TENANT";
   readonly active_track: "managed" | "byok";
   readonly selected_model_id: string;
-  readonly available_credits: number | null;
-  readonly monthly_used_credits: number | null;
+  /** Canonical decimal string; balances are never parsed through JS Number. */
+  readonly available_credits: string | null;
+  readonly reserved_credits?: string | null;
+  readonly monthly_used_credits: string | null;
   readonly monthly_request_count: number | null;
   readonly cache_hit_ratio: number | null;
   readonly plan_name: string | null;
   readonly period_ends_at: number | null;
   readonly billing_console_url: string | null;
   readonly unavailable_reason: string | null;
+  readonly output_downgraded?: boolean;
+  readonly balance_insufficient?: boolean;
   readonly models: readonly ModelSettingsManagedModel[];
 }
 
@@ -168,17 +172,30 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
  * With providers, the list and the open provider share the column. With none, there is no list to reserve:
  * the choices (and the first draft) sit in the same centered column as the title, the way other settings pages do.
  */
+const MANAGED_UNITS_PER_CREDIT = 100_000_000n;
+
+/** Canonical minimum-unit amounts render as two-decimal Credits; the integer string itself never passes through Number. */
+function managedCreditText(value: string): string | null {
+  if (!/^(?:0|[1-9][0-9]*)$/u.test(value)) return null;
+  const units = BigInt(value);
+  const whole = units / MANAGED_UNITS_PER_CREDIT;
+  const cents = ((units % MANAGED_UNITS_PER_CREDIT) * 100n + MANAGED_UNITS_PER_CREDIT / 2n) / MANAGED_UNITS_PER_CREDIT;
+  return cents === 100n ? (whole + 1n).toString() : `${whole}.${cents.toString().padStart(2, "0")}`;
+}
+
 function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimitives): string {
   const billingUrl = typeof managed.billing_console_url === "string" && /^https?:\/\//u.test(managed.billing_console_url)
     ? managed.billing_console_url : "";
   const subscribe = billingUrl === "" ? ""
     : `<a class="mw-btn mw-btn--secondary" href="${p.escape(billingUrl)}" target="_blank" rel="noopener noreferrer" data-managed-subscribe>${uiText("workbench.settings-models.managed-manage-subscription")}</a>`;
-  const credits = managed.available_credits === null
+  const availableText = managed.available_credits === null ? null : managedCreditText(managed.available_credits);
+  const usedText = managed.monthly_used_credits === null ? null : managedCreditText(managed.monthly_used_credits);
+  const credits = availableText === null
     ? uiText("workbench.settings-models.managed-credits-unavailable")
-    : uiText("workbench.settings-models.managed-credits-value", { credits: managed.available_credits });
-  const used = managed.monthly_used_credits === null
+    : uiText("workbench.settings-models.managed-credits-value", { credits: availableText });
+  const used = usedText === null
     ? uiText("workbench.settings-models.managed-credits-unavailable")
-    : uiText("workbench.settings-models.managed-credits-value", { credits: managed.monthly_used_credits });
+    : uiText("workbench.settings-models.managed-credits-value", { credits: usedText });
   const usageSub = managed.monthly_request_count === null || managed.monthly_used_credits === null
     ? uiText("workbench.settings-models.managed-monthly-usage-unavailable")
     : uiText("workbench.settings-models.managed-monthly-usage", {
@@ -189,7 +206,8 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
     ? uiText("workbench.settings-models.managed-billed-tenant")
     : uiText("workbench.settings-models.managed-billed-user");
   const options = managed.models.map((entry) => `<option value="${p.escape(entry.model_id)}"${entry.model_id === managed.selected_model_id ? " selected" : ""}>${p.escape(entry.display_name)}</option>`).join("");
-  const lowCredits = managed.signed_in && managed.available_credits === 0;
+  const lowCredits = managed.signed_in && managed.available_credits === "0";
+  const downgraded = managed.signed_in && managed.output_downgraded === true;
   const warning = lowCredits ? `<div class="model-managed-warning" role="status" data-managed-low-credits>
       <p>${uiText("workbench.settings-models.managed-low-credits")}</p>
       <div class="model-managed-warning__actions">
@@ -197,6 +215,9 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
         <button type="button" class="mw-btn mw-btn--secondary" data-managed-switch-byok>${uiText("workbench.settings-models.managed-switch-byok")}</button>
       </div>
     </div>` : "";
+  const downgradeNote = downgraded
+    ? `<p class="model-managed-note" role="status" data-managed-output-downgraded>${uiText("workbench.model-provider.output-downgraded")}</p>`
+    : "";
   const notice = !managed.signed_in ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-signed-out")}</p>`
     : managed.unavailable_reason === "gateway_unavailable" ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-unavailable")}</p>`
       : "";
@@ -219,7 +240,7 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
         <select class="mw-select" data-managed-model aria-label="${uiText("workbench.settings-models.managed-default-model")}">${options}</select>
       </label>
     </div>
-    ${warning}${notice}
+    ${warning}${downgradeNote}${notice}
   </section>`;
 }
 

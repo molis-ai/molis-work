@@ -10342,6 +10342,8 @@
     "workbench.skill.skill-authoring.when-to-use": "要写新技能、改进已有技能，或弄清某个技能为什么没被选中、没被照做。",
     "workbench.skill.skill-authoring.when-not-to-use": "执行技能描述的那件工作本身。",
     "workbench.model-provider.credits-insufficient": "当前空间积分不足，请前往管理订阅或手动切换为 BYOK。",
+    "workbench.model-provider.output-downgraded": "当前积分余额较低，本次回复的最大输出已自动降低；充值后可恢复完整输出。",
+    "workbench.model-provider.interrupted-after-spend": "回复在已产生费用后中断，请手动重试；系统不会自动重复发起请求。",
     "workbench.model-provider.team-seat-required": "当前团队没有有效席位，请联系管理员分配席位。",
     "workbench.model-provider.tenant-disabled": "当前团队已停用。",
     "workbench.model-provider.vision-unsupported": "当前模型不支持图片输入，请换用支持视觉的模型。",

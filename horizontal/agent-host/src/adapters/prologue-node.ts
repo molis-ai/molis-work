@@ -8,6 +8,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { isAbsolute } from "node:path";
 import { isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { withModelIdleWatchdog } from "./prologue-model-idle.js";
+import { withManagedResponseMetadataHost } from "./prologue-managed-metadata.js";
 import { createNodeHost } from "@prologue/sdk/node";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { endedOnPromise, sanitizeRoundReply } from "./prologue-stop-guard.js";
@@ -169,7 +170,10 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   });
   const state = createRoundState();
   let runtime: Awaited<ReturnType<typeof createNodeRuntime>>;
-  const receiptBridge = actionDispatchReceipts(withModelIdleWatchdog(node, dispatchGuards), state, () => runtime);
+  const receiptBridge = actionDispatchReceipts(withManagedResponseMetadataHost(withModelIdleWatchdog(node, dispatchGuards), {
+    ...(options.managedModelRetry === undefined ? {} : { retry: options.managedModelRetry }),
+    ...(options.observeManagedModelResponse === undefined ? {} : { observer: options.observeManagedModelResponse }),
+  }), state, () => runtime);
   const host = receiptBridge.host;
   onFailureClose(() => host.closeStorage(), true);
   const closeReceipts = onFailureClose(receiptBridge.close);

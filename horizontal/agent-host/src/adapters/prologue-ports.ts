@@ -57,6 +57,8 @@ export interface PrologueModelConfiguration {
   reasoning_effort?: true;
   /** What the model settings say about seeing images. Absent means unknown — never guessed. */
   vision?: boolean;
+  /** Managed platform gateway only: enable managed response metadata capture and managed retry control for this model. */
+  managed_response_metadata?: true;
 }
 
 export interface PrologueAdapterPorts {
@@ -91,7 +93,7 @@ export interface PrologueControlPort extends RoundInputs {
   resume(): void;
   /** Revalidate the original invocation after model-selection waits. */ beforeModelSwitch?(): Promise<void>;
   /** Later model calls of this Run go to this target, from its next model boundary. Absent where the runtime cannot. */
-  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref">, beforeAccept: () => void): Promise<void>;
+  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref" | "managed_response_metadata">, beforeAccept: () => void): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 

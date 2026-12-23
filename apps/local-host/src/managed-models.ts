@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelProviderRecord, ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { ManagedModelRetryControl, ManagedResponseSnapshot, PrologueInferenceClient, PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 import { LocalSqliteStorage, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { PersonalAccountLease } from "./personal-auth.js";
@@ -22,32 +23,111 @@ export const MANAGED_PREFERENCE_KEYS = {
   modelId: "model.managed_model_id",
 } as const;
 
+export interface ManagedModelPricing {
+  readonly input_hit_credits_per_1m: string;
+  readonly input_miss_credits_per_1m: string;
+  readonly output_credits_per_1m: string;
+}
+
 export interface ManagedModelDefinition {
   readonly model_id: ManagedModelId;
   readonly display_name: string;
   readonly supports_vision: boolean;
   readonly context_tokens: number;
+  /** Effective default output ceiling for this model (v2026.12 `default_max_output`). */
   readonly max_output_tokens: number;
+  /** Hard provider ceiling for this model (v2026.12 `hard_max_output`). */
+  readonly hard_max_output_tokens: number;
+  readonly pricing: ManagedModelPricing;
   readonly est_credits_hint: string;
 }
 
+/** v2026.12 published pricing in micro-credit units (1 credit = 10^8 units), kept as decimal strings. */
+const MANAGED_PRICING: Readonly<Record<ManagedModelId, ManagedModelPricing>> = {
+  "molis/deepseek-flash": {
+    input_hit_credits_per_1m: "46000000",
+    input_miss_credits_per_1m: "2300000000",
+    output_credits_per_1m: "9200000000",
+  },
+  "molis/deepseek-v4-pro": {
+    input_hit_credits_per_1m: "345000000",
+    input_miss_credits_per_1m: "10350000000",
+    output_credits_per_1m: "31050000000",
+  },
+};
+
+const UNITS_PER_CREDIT = 100_000_000n;
+const TOKENS_PER_MILLION = 1_000_000n;
+
+/** Canonical non-negative decimal integer string (cross-service amounts never arrive as JS numbers). */
+export function isManagedDecimalAmount(value: unknown): value is string {
+  return typeof value === "string" && /^(?:0|[1-9][0-9]*)$/u.test(value);
+}
+
+function parseDecimalAmountOrNull(value: unknown): string | null | "invalid" {
+  if (value === undefined || value === null) return null;
+  return isManagedDecimalAmount(value) ? value : "invalid";
+}
+
+function ceilDiv(numerator: bigint, denominator: bigint): bigint {
+  if (denominator <= 0n) throw new RangeError("denominator must be positive");
+  if (numerator <= 0n) return 0n;
+  return (numerator + denominator - 1n) / denominator;
+}
+
+function formatCredits(units: bigint): string {
+  const whole = units / UNITS_PER_CREDIT;
+  const fraction = ((units % UNITS_PER_CREDIT) * 100n + UNITS_PER_CREDIT / 2n) / UNITS_PER_CREDIT;
+  if (fraction === 100n) return (whole + 1n).toString();
+  return `${whole}.${fraction.toString().padStart(2, "0")}`;
+}
+
+/** Credits for a representative 1M input prompt plus the model's default output, from integer price strings. */
+export function managedEstimateHint(pricing: ManagedModelPricing, defaultMaxOutput: number): string {
+  const outputPerMillion = BigInt(pricing.output_credits_per_1m);
+  const outputUnits = ceilDiv(outputPerMillion * BigInt(defaultMaxOutput), TOKENS_PER_MILLION);
+  const low = BigInt(pricing.input_hit_credits_per_1m) + outputUnits;
+  const high = BigInt(pricing.input_miss_credits_per_1m) + outputUnits;
+  return `≈ ${formatCredits(low)}–${formatCredits(high)} Credits`;
+}
+
+/** Effective output ceiling for a balance expressed as a canonical decimal string; null when balance is unknown. */
+export function managedEffectiveMaxOutput(
+  availableUnits: string | null,
+  pricing: ManagedModelPricing,
+  defaultMaxOutput: number,
+): number | null {
+  if (availableUnits === null || !isManagedDecimalAmount(availableUnits)) return null;
+  const perMillion = BigInt(pricing.output_credits_per_1m);
+  if (perMillion <= 0n) return 0;
+  const allowed = (BigInt(availableUnits) * TOKENS_PER_MILLION) / perMillion;
+  const cap = BigInt(defaultMaxOutput);
+  return Number(allowed < cap ? allowed : cap);
+}
+
+const MODEL_OUTPUT_LIMITS: Readonly<Record<ManagedModelId, { defaultMax: number; hardMax: number }>> = {
+  "molis/deepseek-flash": { defaultMax: 16384, hardMax: 32768 },
+  "molis/deepseek-v4-pro": { defaultMax: 32768, hardMax: 32768 },
+};
+
+function managedDefinition(modelId: ManagedModelId, displayName: string, supportsVision: boolean): ManagedModelDefinition {
+  const pricing = MANAGED_PRICING[modelId];
+  const limits = MODEL_OUTPUT_LIMITS[modelId];
+  return {
+    model_id: modelId,
+    display_name: displayName,
+    supports_vision: supportsVision,
+    context_tokens: 1_000_000,
+    max_output_tokens: limits.defaultMax,
+    hard_max_output_tokens: limits.hardMax,
+    pricing,
+    est_credits_hint: managedEstimateHint(pricing, limits.defaultMax),
+  };
+}
+
 export const MANAGED_MODEL_DEFINITIONS: readonly ManagedModelDefinition[] = [
-  {
-    model_id: "molis/deepseek-flash",
-    display_name: "DeepSeek V4.1 Flash",
-    supports_vision: true,
-    context_tokens: 1_000_000,
-    max_output_tokens: 8192,
-    est_credits_hint: "≈ 25–201 Credits",
-  },
-  {
-    model_id: "molis/deepseek-v4-pro",
-    display_name: "DeepSeek V4 Pro",
-    supports_vision: false,
-    context_tokens: 1_000_000,
-    max_output_tokens: 8192,
-    est_credits_hint: "≈ 202+ Credits",
-  },
+  managedDefinition("molis/deepseek-flash", "DeepSeek V4.1 Flash", true),
+  managedDefinition("molis/deepseek-v4-pro", "DeepSeek V4 Pro", false),
 ];
 
 export function isManagedModelId(value: unknown): value is ManagedModelId {
@@ -64,6 +144,15 @@ export interface ManagedModelChoice {
   readonly display_name: string;
   readonly supports_vision: boolean;
   readonly context_tokens: number;
+  /** Effective default output ceiling (v2026.12 default_max_output). */
+  readonly max_output_tokens: number;
+  readonly hard_max_output_tokens: number;
+  /** Output tokens the current string balance can still afford, capped at the default output. */
+  readonly effective_max_output_tokens: number | null;
+  readonly output_downgraded: boolean;
+  readonly input_hit_credits_per_1m: string;
+  readonly input_miss_credits_per_1m: string;
+  readonly output_credits_per_1m: string;
   readonly est_credits_hint: string;
 }
 
@@ -73,14 +162,20 @@ export interface ManagedSettingsView {
   readonly owner_kind: "USER" | "TENANT";
   readonly active_track: ManagedTrack;
   readonly selected_model_id: string;
-  readonly available_credits: number | null;
-  readonly monthly_used_credits: number | null;
+  /** Canonical decimal string; null only when no status was read. */
+  readonly available_credits: string | null;
+  readonly reserved_credits: string | null;
+  readonly monthly_used_credits: string | null;
   readonly monthly_request_count: number | null;
   readonly cache_hit_ratio: number | null;
   readonly plan_name: string | null;
   readonly period_ends_at: number | null;
   readonly billing_console_url: string | null;
   readonly unavailable_reason: string | null;
+  /** True when the current balance lowers any model's effective output below its default. */
+  readonly output_downgraded: boolean;
+  /** True when the space is signed in and its string balance is exactly zero. */
+  readonly balance_insufficient: boolean;
   readonly models: readonly ManagedModelChoice[];
 }
 
@@ -91,6 +186,10 @@ export interface ManagedAccountAuthority {
 
 function parseIntOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
+}
+
+function parseTokenLimitOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
 function parseRatioOrNull(value: unknown): number | null {
@@ -308,42 +407,73 @@ interface CachedStatus {
   readonly value: ManagedStatusPayload;
 }
 
+interface ManagedStatusModel {
+  readonly display_name?: string;
+  readonly supports_vision?: boolean;
+  readonly context_tokens?: number;
+  readonly default_max_output?: number;
+  readonly hard_max_output?: number;
+  readonly pricing?: { readonly input_hit_credits_per_1m?: string; readonly input_miss_credits_per_1m?: string; readonly output_credits_per_1m?: string };
+}
+
 interface ManagedStatusPayload {
-  available_credits: number;
-  monthly_used_credits: number | null;
+  available_credits: string;
+  reserved_credits: string | null;
+  monthly_used_credits: string | null;
   monthly_request_count: number | null;
   cache_hit_ratio: number | null;
   plan_name: string | null;
   period_ends_at: number | null;
   billing_console_url: string | null;
-  models: ReadonlyMap<string, { display_name?: string; supports_vision?: boolean; context_tokens?: number }>;
+  models: ReadonlyMap<string, ManagedStatusModel>;
 }
 
 const statusCache = new Map<string, CachedStatus>();
 const STATUS_CACHE_TTL_MS = 15_000;
 const STATUS_TIMEOUT_MS = 8_000;
 
+function requiredDecimalAmount(value: unknown, field: string): string {
+  if (!isManagedDecimalAmount(value)) throw new Error(`MANAGED_STATUS_INVALID:${field}`);
+  return value;
+}
+
+function optionalDecimalAmount(value: unknown, field: string): string | null {
+  const parsed = parseDecimalAmountOrNull(value);
+  if (parsed === "invalid") throw new Error(`MANAGED_STATUS_INVALID:${field}`);
+  return parsed;
+}
+
 function parseStatusPayload(json: unknown): ManagedStatusPayload {
   const root = json && typeof json === "object" ? json as Record<string, unknown> : {};
   const data = root.data && typeof root.data === "object" ? root.data as Record<string, unknown> : root;
-  const available = parseIntOrNull(data.available_credits ?? data.availableCredits);
-  if (available === null || available < 0) throw new Error("MANAGED_STATUS_INVALID");
-  const models = new Map<string, { display_name?: string; supports_vision?: boolean; context_tokens?: number }>();
+  const available = requiredDecimalAmount(data.available_credits ?? data.availableCredits, "available_credits");
+  const reserved = optionalDecimalAmount(data.reserved_credits ?? data.reservedCredits, "reserved_credits");
+  const monthlyUsed = optionalDecimalAmount(data.monthly_used_credits ?? data.monthlyUsedCredits, "monthly_used_credits");
+  const models = new Map<string, ManagedStatusModel>();
   const rawModels = Array.isArray(data.models) ? data.models : [];
   for (const item of rawModels) {
     if (!item || typeof item !== "object") continue;
     const row = item as Record<string, unknown>;
     const id = typeof row.id === "string" ? row.id : typeof row.model_id === "string" ? row.model_id : null;
     if (!id || !isManagedModelId(id)) continue;
+    const pricing: { input_hit_credits_per_1m?: string; input_miss_credits_per_1m?: string; output_credits_per_1m?: string } = {};
+    for (const field of ["input_hit_credits_per_1m", "input_miss_credits_per_1m", "output_credits_per_1m"] as const) {
+      if (row[field] === undefined || row[field] === null) continue;
+      pricing[field] = requiredDecimalAmount(row[field], `models.${field}`);
+    }
     models.set(id, {
       ...(typeof row.display_name === "string" ? { display_name: row.display_name } : {}),
       ...(typeof row.supports_vision === "boolean" ? { supports_vision: row.supports_vision } : {}),
       ...(typeof row.context_tokens === "number" && Number.isSafeInteger(row.context_tokens) ? { context_tokens: row.context_tokens } : {}),
+      ...(parseTokenLimitOrNull(row.default_max_output ?? row.defaultMaxOutput) === null ? {} : { default_max_output: parseTokenLimitOrNull(row.default_max_output ?? row.defaultMaxOutput)! }),
+      ...(parseTokenLimitOrNull(row.hard_max_output ?? row.hardMaxOutput) === null ? {} : { hard_max_output: parseTokenLimitOrNull(row.hard_max_output ?? row.hardMaxOutput)! }),
+      ...(Object.keys(pricing).length ? { pricing } : {}),
     });
   }
   return {
     available_credits: available,
-    monthly_used_credits: parseIntOrNull(data.monthly_used_credits ?? data.monthlyUsedCredits),
+    reserved_credits: reserved,
+    monthly_used_credits: monthlyUsed,
     monthly_request_count: parseIntOrNull(data.monthly_request_count ?? data.monthlyRequestCount),
     cache_hit_ratio: parseRatioOrNull(data.cache_hit_ratio ?? data.cacheHitRatio),
     plan_name: parseTextOrNull(data.plan_name ?? data.planName),
@@ -402,15 +532,31 @@ export async function managedSettingsView(home: string, options: ManagedSettings
     }
   }
   const available = payload ? payload.available_credits : null;
-  const activeTrack = preferences.active_track ?? (signedIn && (available ?? 0) > 0 ? "managed" : "byok");
+  const balance = available === null ? null : BigInt(available);
+  const activeTrack = preferences.active_track ?? (signedIn && balance !== null && balance > 0n ? "managed" : "byok");
   const models: ManagedModelChoice[] = MANAGED_MODEL_DEFINITIONS.map(definition => {
     const remote = payload?.models.get(definition.model_id);
+    const defaultMax = remote?.default_max_output ?? definition.max_output_tokens;
+    const hardMax = remote?.hard_max_output ?? definition.hard_max_output_tokens;
+    const pricing: ManagedModelPricing = {
+      input_hit_credits_per_1m: remote?.pricing?.input_hit_credits_per_1m ?? definition.pricing.input_hit_credits_per_1m,
+      input_miss_credits_per_1m: remote?.pricing?.input_miss_credits_per_1m ?? definition.pricing.input_miss_credits_per_1m,
+      output_credits_per_1m: remote?.pricing?.output_credits_per_1m ?? definition.pricing.output_credits_per_1m,
+    };
+    const effectiveMax = managedEffectiveMaxOutput(available, pricing, defaultMax);
     return {
       model_id: definition.model_id,
       display_name: remote?.display_name ?? definition.display_name,
       supports_vision: remote?.supports_vision ?? definition.supports_vision,
       context_tokens: remote?.context_tokens ?? definition.context_tokens,
-      est_credits_hint: definition.est_credits_hint,
+      max_output_tokens: defaultMax,
+      hard_max_output_tokens: hardMax,
+      effective_max_output_tokens: effectiveMax,
+      output_downgraded: effectiveMax !== null && effectiveMax < defaultMax,
+      input_hit_credits_per_1m: pricing.input_hit_credits_per_1m,
+      input_miss_credits_per_1m: pricing.input_miss_credits_per_1m,
+      output_credits_per_1m: pricing.output_credits_per_1m,
+      est_credits_hint: managedEstimateHint(pricing, defaultMax),
     };
   });
   return {
@@ -420,6 +566,7 @@ export async function managedSettingsView(home: string, options: ManagedSettings
     active_track: activeTrack,
     selected_model_id: preferences.model_id,
     available_credits: available,
+    reserved_credits: payload?.reserved_credits ?? null,
     monthly_used_credits: payload?.monthly_used_credits ?? null,
     monthly_request_count: payload?.monthly_request_count ?? null,
     cache_hit_ratio: payload?.cache_hit_ratio ?? null,
@@ -427,6 +574,8 @@ export async function managedSettingsView(home: string, options: ManagedSettings
     period_ends_at: payload?.period_ends_at ?? null,
     billing_console_url: payload?.billing_console_url ?? null,
     unavailable_reason: unavailableReason,
+    output_downgraded: models.some(model => model.output_downgraded),
+    balance_insufficient: signedIn && balance !== null && balance === 0n,
     models,
   };
 }
@@ -447,3 +596,221 @@ export function managedChoiceList(home: string, selectedModelId: ManagedModelId 
   });
 }
 
+
+/** Maximum extra attempts a managed call may make after the first one (never SDK-driven). */
+export const MANAGED_MAX_EXTRA_RETRIES = 2;
+
+const MANAGED_RETRY_MARK = Symbol.for("molis-work.managed-retry-client");
+
+export interface ManagedRetryAttempt {
+  readonly attempt: number;
+  readonly willRetry: boolean;
+  readonly status?: number;
+  readonly code?: string;
+}
+
+export interface ManagedRetryOptions {
+  readonly lease?: () => ReturnType<typeof managedAccountLease>;
+  /** Base backoff delay between attempts; tests may pass 0. */
+  readonly retryDelayMs?: number;
+  readonly sleep?: (delayMs: number, signal?: AbortSignal) => Promise<void>;
+  /** Structured attempt observation only: never receives prompt, reply or credentials. */
+  readonly onAttempt?: (attempt: ManagedRetryAttempt) => void;
+}
+
+export interface ManagedFailureFacts {
+  readonly contentReceived: boolean;
+  readonly aborted: boolean;
+}
+
+/** Why an attempt is a managed call: only the trusted managed credential reaches this wrapper. */
+export function isManagedInferenceInput(input: { readonly credential_ref?: unknown } | null | undefined): boolean {
+  return Boolean(input) && input!.credential_ref === MANAGED_CREDENTIAL_REF;
+}
+
+export function isManagedRetryClient(client: unknown): boolean {
+  return Boolean(client && typeof client === "object" && (client as Record<symbol, unknown>)[MANAGED_RETRY_MARK] === true);
+}
+
+function errorRecord(error: unknown): Record<string, unknown> | undefined {
+  return error && typeof error === "object" ? error as Record<string, unknown> : undefined;
+}
+
+function errorStatus(error: unknown): number | undefined {
+  const record = errorRecord(error);
+  const status = record?.status;
+  return typeof status === "number" && Number.isInteger(status) ? status : undefined;
+}
+
+function errorCode(error: unknown): string | undefined {
+  const record = errorRecord(error);
+  const gateway = errorRecord(record?.gateway);
+  const gatewayCode = gateway?.code;
+  if (typeof gatewayCode === "string" && gatewayCode) return gatewayCode;
+  const code = record?.code;
+  return typeof code === "string" && code ? code : undefined;
+}
+
+function explicitRetryable(error: unknown, depth = 0): boolean | undefined {
+  if (!error || typeof error !== "object" || depth > 2) return undefined;
+  const record = error as Record<string, unknown>;
+  const gateway = errorRecord(record.gateway);
+  if (gateway && typeof gateway.retryable === "boolean") return gateway.retryable;
+  if (typeof record.retryable === "boolean") return record.retryable;
+  const detail = errorRecord(record.error) ?? errorRecord(record.details);
+  if (detail && typeof detail.retryable === "boolean") return detail.retryable;
+  return record.cause === undefined ? undefined : explicitRetryable(record.cause, depth + 1);
+}
+
+const MANAGED_FEE_KEYS = ["settledCredits", "billedUnits", "chargedCredits", "fee", "feeUnits"] as const;
+
+function feeFieldState(value: unknown): "zero" | "positive" | "unknown" {
+  if (typeof value === "string") {
+    if (!isManagedDecimalAmount(value)) return "unknown";
+    return BigInt(value) === 0n ? "zero" : "positive";
+  }
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value) || value < 0) return "unknown";
+    return value === 0 ? "zero" : "positive";
+  }
+  return "unknown";
+}
+
+/** Any fee evidence that is not an explicit zero blocks managed retry; unknown fee is not confirmed zero. */
+function feeBlocksRetry(error: unknown): boolean {
+  const record = errorRecord(error);
+  if (!record) return false;
+  for (const key of MANAGED_FEE_KEYS) {
+    if (!(key in record)) continue;
+    const value = record[key];
+    if (value === undefined || value === null) continue;
+    if (feeFieldState(value) !== "zero") return true;
+  }
+  const details = errorRecord(record.details);
+  return details ? feeBlocksRetry(details) : false;
+}
+
+function isAbortFailure(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  const record = errorRecord(error);
+  if (!record) return false;
+  if (record.name === "AbortError" || record.code === "ABORT_ERR") return true;
+  const cause = errorRecord(record.cause);
+  return Boolean(cause && (cause.name === "AbortError" || cause.code === "ABORT_ERR"));
+}
+
+/**
+ * Managed-only retry gate: only an explicit gateway `retryable:true`, no fee evidence other than explicit zero,
+ * and no content received. Missing metadata or unknown result never retries; no HTTP status or error-name fallback.
+ */
+export function isManagedRetryableFailure(error: unknown, facts: ManagedFailureFacts): boolean {
+  if (facts.aborted || facts.contentReceived) return false;
+  if (error instanceof ActionError) return false;
+  if (isAbortFailure(error)) return false;
+  if (feeBlocksRetry(error)) return false;
+  return explicitRetryable(error) === true;
+}
+
+/**
+ * Managed retry control injected into the system agent runtime adapter. The retry decision and backoff stay owned here;
+ * the adapter only executes attempts and reports bounded gateway metadata (never body or credentials).
+ */
+export function managedModelRetryControl(): ManagedModelRetryControl {
+  return {
+    maxExtraRetries: MANAGED_MAX_EXTRA_RETRIES,
+    shouldRetry: failure => isManagedRetryableFailure(
+      failure.gateway === undefined ? { status: failure.status } : { status: failure.status, gateway: failure.gateway },
+      { contentReceived: failure.contentReceived, aborted: failure.aborted },
+    ),
+    retryDelayMs: attempt => 200 * attempt,
+  };
+}
+
+const runtimeResponseSnapshots = new Map<string, ManagedResponseSnapshot>();
+
+/** Last managed gateway metadata observed by the real system agent runtime for one Home (never body or credentials). */
+export function recordManagedRuntimeResponse(home: string, snapshot: ManagedResponseSnapshot): void {
+  runtimeResponseSnapshots.set(home, snapshot);
+}
+
+export function managedRuntimeResponseSnapshot(home: string): ManagedResponseSnapshot | undefined {
+  return runtimeResponseSnapshots.get(home);
+}
+
+function abortableWait(delayMs: number, signal?: AbortSignal, sleep?: ManagedRetryOptions["sleep"]): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  if (delayMs <= 0) return Promise.resolve();
+  if (sleep) return sleep(delayMs, signal);
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => { clearTimeout(timer); reject(signal!.reason); };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function progressTracker(input: PrologueTextInput, state: { contentReceived: boolean }): PrologueTextInput {
+  const original = input.onProgress;
+  return {
+    ...input,
+    onProgress: event => {
+      const typed = event as { type?: string; text?: unknown };
+      if (typed.type === "text-delta" && typeof typed.text === "string" && typed.text.length > 0) state.contentReceived = true;
+      original?.(event);
+    },
+  };
+}
+
+async function runManagedWithRetry<T extends { value?: unknown } | string>(
+  input: PrologueTextInput,
+  call: (input: PrologueTextInput) => Promise<T>,
+  options: ManagedRetryOptions,
+): Promise<T> {
+  const signal = input.signal;
+  const maxAttempts = 1 + MANAGED_MAX_EXTRA_RETRIES;
+  const baseDelay = options.retryDelayMs ?? 200;
+  for (let attempt = 1; ; attempt += 1) {
+    signal?.throwIfAborted();
+    options.lease?.()?.assertCurrent();
+    const state = { contentReceived: false };
+    const attemptInput = progressTracker(input, state);
+    try {
+      const result = await call(attemptInput);
+      options.onAttempt?.({ attempt, willRetry: false });
+      return result;
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason ?? error;
+      const canRetry = attempt < maxAttempts && isManagedRetryableFailure(error, { contentReceived: state.contentReceived, aborted: false });
+      const status = errorStatus(error);
+      const code = errorCode(error);
+      options.onAttempt?.({ attempt, willRetry: canRetry, ...(status === undefined ? {} : { status }), ...(code === undefined ? {} : { code }) });
+      if (!canRetry) throw error;
+      options.lease?.()?.assertCurrent();
+      await abortableWait(baseDelay * attempt, signal, options.sleep);
+    }
+  }
+}
+
+/**
+ * Managed-only retry control around a Prologue inference client. Each attempt is a fresh SDK call,
+ * so the gateway mints a new requestId for every retry; BYOK inputs pass through untouched and the
+ * wrapper is idempotent so binders and resolvers never stack retries.
+ */
+export function managedRetryClient<T extends PrologueInferenceClient>(client: T, options: ManagedRetryOptions = {}): T {
+  if (isManagedRetryClient(client)) return client;
+  const wrapped: PrologueInferenceClient = {
+    completeText: input => isManagedInferenceInput(input)
+      ? runManagedWithRetry(input, attemptInput => client.completeText(attemptInput), options)
+      : client.completeText(input),
+    completeTextResult: input => isManagedInferenceInput(input)
+      ? runManagedWithRetry(input, attemptInput => client.completeTextResult(attemptInput), options)
+      : client.completeTextResult(input),
+    generateImages: input => client.generateImages(input),
+    evaluateTypeSafe: input => client.evaluateTypeSafe(input),
+    probeModel: input => client.probeModel(input),
+  };
+  Object.defineProperty(wrapped, MANAGED_RETRY_MARK, { value: true });
+  return wrapped as T;
+}

@@ -205,7 +205,7 @@ test("a card in a plugin's page is the object it lists", { timeout: 180_000 }, a
   await mouse("mousePressed", from.x, from.y);
   await carry(from, box);
   await b.chip("入场指引");
-  await b.chip("放进输入框，先不发出");
+  await b.chip("放给助理，先不发出");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.equal(await list.evaluate(`Boolean(${row}?.getClientRects().length)`), true, "letting go is not a press on the card");

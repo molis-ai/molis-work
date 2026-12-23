@@ -148,7 +148,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   const release = () => { if (!held) return; held = false; boxes.end(); row.remove(); document.documentElement.classList.remove("is-carrying"); };
   const end = () => { cancelAnimationFrame(frame); leave(); chip.remove(); release(); };
   /** What takes seconds (a plugin that has to start first, an owner that is asked): what was let go stays in sight until it is there. */
-  const putting = () => setTimeout(() => { hint.textContent = globalThis.t.text("workbench.carry.putting"); hint.hidden = false; document.body.append(chip); }, 300);
+  const putting = () => setTimeout(() => { hint.textContent = globalThis.t.text("workbench.carry.putting"); hint.hidden = false; chip.removeAttribute("data-refused"); document.body.append(chip); }, 300);
 
   const drop = async (x: number, y: number) => {
     cancelAnimationFrame(frame);

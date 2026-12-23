@@ -1,0 +1,133 @@
+{
+  "title": {
+    "key": "coding-project.title"
+  },
+  "purpose": {
+    "audience": {
+      "key": "coding-project.audience"
+    },
+    "work": {
+      "key": "coding-project.work"
+    },
+    "inputs": {
+      "key": "coding-project.inputs"
+    },
+    "outputs": {
+      "key": "coding-project.outputs"
+    },
+    "first_result": {
+      "key": "coding-project.first-result"
+    }
+  },
+  "parts": [
+    {
+      "part_id": "coding",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
+        "name": {
+          "key": "coding-project.plugin.coding"
+        }
+      }
+    },
+    {
+      "part_id": "git",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "920e5488-c8d1-41dc-a336-5bcfd3581a69",
+        "name": {
+          "key": "coding-project.plugin.git"
+        }
+      }
+    },
+    {
+      "part_id": "diff",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb",
+        "name": {
+          "key": "coding-project.plugin.diff"
+        }
+      }
+    },
+    {
+      "part_id": "todo",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "plugin",
+        "plugin_uuid": "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
+        "name": {
+          "key": "coding-project.plugin.todo"
+        }
+      }
+    },
+    {
+      "part_id": "source-control",
+      "required": false,
+      "layer": "project",
+      "proposal": {
+        "kind": "connection",
+        "category": "source-control",
+        "purpose": {
+          "key": "coding-project.connection"
+        }
+      }
+    }
+  ],
+  "steps": [
+    {
+      "step_id": "understand",
+      "title": {
+        "key": "coding-project.step.understand"
+      },
+      "part_ids": [
+        "coding"
+      ]
+    },
+    {
+      "step_id": "change",
+      "title": {
+        "key": "coding-project.step.change"
+      },
+      "part_ids": [
+        "coding",
+        "git",
+        "diff",
+        "todo"
+      ]
+    },
+    {
+      "step_id": "share",
+      "title": {
+        "key": "coding-project.step.share"
+      },
+      "part_ids": [
+        "git"
+      ]
+    }
+  ],
+  "example_task": {
+    "title": {
+      "key": "coding-project.task.title"
+    },
+    "input": {
+      "key": "coding-project.task.input"
+    },
+    "step_ids": [
+      "understand"
+    ],
+    "result": {
+      "part_id": "coding",
+      "location": {
+        "key": "coding-project.task.location"
+      }
+    }
+  }
+}

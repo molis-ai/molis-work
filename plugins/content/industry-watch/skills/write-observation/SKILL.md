@@ -1,0 +1,36 @@
+---
+name: write-observation
+description: "Write an observation from sourced material: say what changed and why it matters, then what it rests on, keep facts apart from judgment, and end with what to watch next."
+when_to_use: "Material from several sources is ready and is to become a weekly piece, an observation or a short comment on a field."
+when_not_to_use: "There is no material yet (use compare-sources first); rewriting or translating a passage; meeting notes; a report on one's own work."
+argument_hint: "The subject, the period, and who it is for"
+applies_to: assistant
+---
+
+# Write an observation
+
+An observation tells a reader who knows the field a little what changed in it and what to make of that. It is short, it takes a position, and it shows what the position rests on.
+
+## Before writing
+
+Read the findings and find the one thing that matters most in them. If it cannot be said in a sentence, the piece is not ready: look at the material again, or ask for what is missing. Decide what to leave out; a piece that mentions everything observes nothing.
+
+## Shape
+
+1. **Title**: the change itself, not the topic.
+2. **Opening**: what changed and why it matters to this reader, in two or three sentences.
+3. **What it rests on**: three to five facts that carry the view, each linked to the page it comes from where it is stated; the name of a publication alone is not a source. Copy each link exactly as the material gave it. Where there is none, name the publication and say that the link is missing; a made-up link is worse than none. Bring in the strongest fact against the view too. Everything else you read is left out, however new it is.
+4. **Reading**: what you take from it, worded as a judgment. Say how sure it is and what would change it.
+5. **What to watch**: one to three things that will show whether the reading holds, with dates when they are known.
+
+Use another shape when the material asks for one. A comparison of several players may need a table; a single event may need three paragraphs.
+
+## Keep to the material
+
+- Every figure, name, date and quotation comes from the findings. What is not there is left out or named as unknown.
+- Say when a fact comes from one source only, or from the party it concerns.
+- Do not turn "may" into "will" or a plan into a result.
+
+## Deliver
+
+Write it as a document in this space, so the person can edit it; in Pages that is pages.create. As soon as it is saved, reply: in a sentence or two what the view is, which point is weakest, and which sources could not be read. Nothing else is done after saving. When they change the text, continue from their version.

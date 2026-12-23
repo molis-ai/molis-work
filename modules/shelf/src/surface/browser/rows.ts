@@ -2,7 +2,8 @@ import { clipLabel, splitDisplayFilename } from "../../action-schema.js";
 import { emptyMaterials, glyphForKind, SHELF_GLYPH, toneForKind } from "../glyphs.js";
 import { escText, escapeAttr, read } from "./dom.js";
 import { chordLabel } from "../../hotkeys.js";
-import { batch, clipById, clockLabel, hasFile, isFailed, itemById, items, useNote, useOf, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
+import { useNote } from "./material-use.js";
+import { batch, clipById, clockLabel, hasFile, isFailed, itemById, items, useOf, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
 import { paintPreview, syncShelfStage } from "./preview.js";
 
 const uiText = globalThis.t;

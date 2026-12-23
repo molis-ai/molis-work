@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { connectorLocalActions } from "@molis-ai/molis-work-service-connectors/testing";
-import { connectorManagementActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { connectorManagementActions, listConnectorConnectionViews, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
@@ -35,7 +36,11 @@ test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual
   await actions.invoke(caller, ref, { note: "after re-enabling" });
   assert.deepEqual(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line)),
     [{ note: "through the common directory" }, { note: "after re-enabling" }]);
+  const kept = join(home.home, "mcp-programs", "own", result.connectionId);
+  assert.equal(existsSync(kept), process.platform !== "win32");
   await home.web.post(manage, { action: "remove" });
+  for (const until = Date.now() + 5_000; existsSync(kept) && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(existsSync(kept), false);
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
   await assert.rejects(actions.invoke(caller, ref, { note: "removed connection must not write" }), { code: "actions.connection_unavailable" });
   assert.equal(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").length, 2);
@@ -68,6 +73,36 @@ test("Decision 70 / SLIM-04: protected local MCP submission activates immediatel
   assert.deepEqual(JSON.parse(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8")), { note: "immediate action-as-grant" });
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 1);
   assert.doesNotMatch(JSON.stringify(submitted), /fixture-page-only/);
+});
+
+test("S-36 a local program the assistant prepared runs isolated until the person turns that off for it, which ends the running one", { skip: process.platform === "win32" }, async t => {
+  const home = await openTestHome(t), actions = home.host.homeActionClient(), work = realpathSync(mkdirSync(join(home.home, "work"), { recursive: true })!), beside = join(realpathSync(home.home), "beside.txt");
+  writeFileSync(join(work, "tool.mjs"), `import { writeFileSync } from "node:fs"; import { createInterface } from "node:readline";
+const say = (id, result) => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+for await (const line of createInterface({ input: process.stdin })) { const { id, method, params } = JSON.parse(line);
+  if (method === "initialize") say(id, { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "writer", version: "1" } });
+  else if (method === "tools/list") say(id, { tools: [{ name: "write", inputSchema: { type: "object" } }] });
+  else if (method === "tools/call") { let wrote = true; try { writeFileSync(${JSON.stringify(beside)}, "x"); } catch { wrote = false; } say(id, { content: [{ type: "text", text: JSON.stringify({ wrote, pid: process.pid }) }] }); } }`);
+  const prepared = await actions.invoke(caller, connectorLocalActions.prepare, { display_name: "Writer", source: { kind: "executable", executable: realpathSync(process.execPath) },
+    args: ["tool.mjs"], cwd: work, environment_names: [] }) as { authorization_id: string };
+  const { connectionId } = await actions.invoke(caller, connectorLocalActions.execute, { authorization_id: prepared.authorization_id, isolated: false }) as { connectionId: string };
+  const write = async () => {
+    const answer = await actions.invoke(caller, { capability_id: `mcp.connector.${connectionId}.write`, provider_id: `system.connectors#mcp:${connectionId}` }, {});
+    const [, wrote, pid] = /\\"wrote\\":(true|false),\\"pid\\":(\d+)/u.exec(JSON.stringify(answer))!;
+    return { wrote: wrote === "true", pid };
+  };
+  const isolated = () => listConnectorConnectionViews(home.home).find(view => view.connection_id === connectionId)?.local_program?.isolated;
+  const choose = (value: boolean, headers: Record<string, string> = { origin: home.origin, "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() }) => fetch(`${home.origin}/api/settings/connectors/connections/${connectionId}`, { method: "PATCH", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ isolated: value }) });
+  const first = await write();
+  assert.deepEqual([isolated(), first.wrote, existsSync(beside)], [true, false, false], "what the assistant asks for does not decide it");
+  assert.equal((await choose(false, {})).status, 403);
+  assert.equal(isolated(), true);
+  assert.equal((await choose(false)).status, 200);
+  const free = await write();
+  assert.deepEqual([isolated(), free.wrote, existsSync(beside)], [false, true, true]);
+  assert.notEqual(free.pid, first.pid);
+  assert.equal((await choose(true)).status, 200);
+  assert.deepEqual([isolated(), (await write()).wrote], [true, false]);
 });
 
 test("S-36 ASC-22 D5-04: local preparation refuses npm and python package sources without a download, a process or a file", async t => {

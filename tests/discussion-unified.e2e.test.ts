@@ -993,6 +993,150 @@ test("project discussion restores attached objects, then reads their cards from 
   }
 });
 
+test("IM-09 the bottom sends objects without words and in order, keeps a refused one attached, and offers nothing it would not send", { timeout: 150_000 }, async t => {
+  const page = await discussion(t, "Release scope"), f = homes.get(page)!;
+  const project = await page.evaluate<string>("document.body.dataset.projectId");
+  assert.equal((await f.request("/projects/" + project + "/api/plugins/" + builtinPluginUuid("goals") + "/goals", {
+    method: "POST", body: { title: "Mobile retest", outcome: "Know whether drafts survive", idempotency_key: randomUUID() },
+  })).status, 201);
+  await page.viewport(1440, 900);
+  await returnToBottom(page);
+  const send = "[data-assistant-composer] [data-composer-send]", chips = "document.querySelector('[data-discussion-subjects]')";
+  const attach = async (title: string) => {
+    await page.click("[data-assistant-composer] [data-composer-add]");
+    await page.wait("document.querySelector('[data-composer-control=object]')?.checkVisibility()");
+    assert.equal(await page.evaluate("document.querySelector('[data-composer-files], [data-composer-source], [data-composer-parent-sources]')"), null, "a file or a material would be left behind, so neither is offered");
+    await page.click("[data-composer-control=object]");
+    await page.fill("[data-discussion-object-query]", title);
+    await page.wait(`document.querySelector('[data-im-object-choices] button')?.textContent.includes('${title}')`, { timeoutMs: 20_000 });
+    await page.click("[data-im-object-choices] button");
+    await page.wait(`${chips}.checkVisibility() && ${chips}.textContent.includes('${title}')`);
+  };
+  assert.ok(await page.evaluate(`document.querySelector('${send}').disabled`), "nothing to send yet");
+  await attach("Release scope");
+  await page.click(send);
+  const card = (row: number) => `document.querySelectorAll('${bottom} > [data-message]')[${row}]?.querySelector('[data-im-object-part=message]')`;
+  await page.wait(`${card(0)}?.textContent.includes('Release scope') && ${chips}.hidden`, { timeoutMs: 20_000 });
+  assert.deepEqual(await page.evaluate("readMessages()"), [""]);
+  assert.ok(await page.evaluate(`document.querySelector('${send}').disabled`), "sent with the message, not kept for the next one");
+
+  await attach("Mobile retest");
+  await attach("Release scope");
+  await page.fill(bottomInput, "both of these");
+  await page.click(send);
+  await page.wait(`${card(1)}?.textContent.includes('Mobile retest') && ${card(1)}.textContent.includes('Release scope')`, { timeoutMs: 20_000 });
+  const db = openTestSqlite(join(f.home, "server", "server.sqlite"));
+  t.after(() => db.close());
+  const sent = (db.prepare("SELECT subjects_json FROM im_messages ORDER BY sequence").all() as { subjects_json: string }[]).map(row => (JSON.parse(row.subjects_json) as { id: string }[]).map(one => one.id));
+  assert.equal(sent[1]!.length, 2);
+  assert.equal(sent[1]![1], sent[0]![0], "in the order they were attached");
+
+  // Access that ended before sending: the message is not quietly sent without what it was about.
+  await page.evaluate(`globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path.endsWith('/messages') && options?.body?.subjects) throw Object.assign(Error('no longer yours to share'), {status:403});
+    return imRequest(path, options);
+  }, imRequest)`);
+  await attach("Mobile retest");
+  await page.click(send);
+  await page.wait(`${bottomNotice}.textContent.includes('no longer yours to share') && ${chips}.textContent.includes('Mobile retest')`);
+  assert.equal(await page.evaluate("readMessages().then(rows => rows.length)"), 2);
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+
+  // What only carries objects is said in words wherever it is looked at, without naming them there.
+  await page.evaluate(`document.querySelector('${bottom} > [data-message] [data-discussion-act=quote]').click()`);
+  await page.wait("document.querySelector('[data-discussion-quote-copy]').textContent.includes(t.text('workbench.discussion.objects-only'))");
+
+  // A file dropped on the box is refused in words, and the page stays.
+  assert.deepEqual(await page.evaluate(`(() => {
+    const data = new DataTransfer(); data.items.add(new File(['words'], 'dropped.txt', {type:'text/plain'}));
+    const box = document.querySelector('[data-assistant-composer] .mw-composer__box');
+    return ['dragover', 'drop'].map(type => box.dispatchEvent(new DragEvent(type, {bubbles:true,cancelable:true,dataTransfer:data})));
+  })()`), [false, false]);
+  await page.wait("document.body.textContent.includes(t.text('workbench.discussion.no-files'))");
+  // A copied file comes with its name as text and is refused the same way. Words that come with a picture of themselves are words.
+  assert.deepEqual(await page.evaluate(`[false, true].map(rich => {
+    const data = new DataTransfer(); data.items.add(new File(['x'], 'pasted.png', {type:'image/png'})); data.setData('text/plain', 'pasted'); if (rich) data.setData('text/html', '<b>pasted</b>');
+    return document.querySelector('${bottomInput}').dispatchEvent(new ClipboardEvent('paste', {bubbles:true,cancelable:true,clipboardData:data}));
+  })`), [false, true]);
+
+  // What is given to the assistant from elsewhere goes to the assistant's box, never along with the discussion's next message.
+  const strip = "document.querySelector('[data-assistant-context-strip]')", receiver = "document.querySelector('[data-assistant-island]').dataset.receiver";
+  await page.evaluate("document.querySelector('[data-discussion-quote-clear]').click()");
+  assert.equal(await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', {cancelable:true,detail:{materials:[{title:'Handed words',text:'read this too'}]}}))`), false);
+  await page.wait(`${receiver} !== 'discussion' && ${strip}.textContent.includes('Handed words')`);
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', {detail:{threadId:''}}))");
+  await page.wait(`${receiver} === 'discussion' && !${strip}.textContent.includes('Handed words')`);
+  assert.equal(await page.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', {cancelable:true,detail:{files:[new File(['words'], 'handed-over.txt', {type:'text/plain'})]}}))"), false);
+  await page.wait(`${receiver} !== 'discussion' && document.querySelector('[data-assistant-composer]').textContent.includes('handed-over.txt') && ${strip}.textContent.includes('Handed words')`);
+});
+
+test("IM-09 what is given to the assistant while the discussion has the box joins what was written to it, and the page in front gets none of it", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  await returnToBottom(page);
+  const receiver = "document.querySelector('[data-assistant-island]').dataset.receiver", box = `document.querySelector('${bottomInput}')`;
+  const toDiscussion = async () => {
+    await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', {detail:{threadId:''}}))");
+    await page.wait(`${receiver} === 'discussion'`);
+  };
+  await page.click("[data-assistant-composer] [data-tag-remove]");
+  await page.wait(`${receiver} !== 'discussion'`);
+  await page.fill(bottomInput, "my own words");
+  await pause(page, 800);
+  await toDiscussion();
+  await page.wait(`${box}.value === ''`);
+  await page.fill(bottomInput, "to the group");
+
+  // A page suggests something to ask. Taking it is asking the assistant, with what was already written there.
+  await page.evaluate("window.dispatchEvent(new CustomEvent('molis:assistant-message', {detail:{message_id:'suggested-1',purpose:'suggest',source:{surface:'home'},text:'from the page'}}))");
+  await page.wait("[...document.querySelectorAll('.mw-ix-step')].some(n => n.checkVisibility())");
+  await page.evaluate("[...document.querySelectorAll('.mw-ix-step')].find(n => n.checkVisibility()).click()");
+  await page.wait(`${receiver} !== 'discussion' && ${box}.value.includes('from the page')`);
+  await pause(page, 800);
+  assert.equal(await page.evaluate(`${box}.value`), "my own words\nfrom the page");
+  await toDiscussion();
+  await page.wait(`${box}.value === 'to the group'`);
+
+  // A page with an input of its own came to the front meanwhile. A file for the assistant does not end up there.
+  await page.evaluate(`globalThis.frontAsked = 0; globalThis.molisBarReceivers = Object.assign(Object.create(globalThis.molisBarReceivers ?? null), {
+    front: () => globalThis.fakePage ??= { key: 'fake-page', placeholder: 'the page', itemTabId: () => null, bind() {}, get options() { globalThis.frontAsked++; return { kind: 'ai', entry: 'fake', labels: {}, submit: async () => ({state:'sent'}) }; } },
+  })`);
+  assert.equal(await page.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', {cancelable:true,detail:{files:[new File(['words'], 'for-assistant.txt', {type:'text/plain'})]}}))"), false);
+  await page.wait("document.querySelector('[data-assistant-composer]').textContent.includes('for-assistant.txt')");
+  assert.ok(await page.evaluate(`${receiver} !== 'discussion' && ${receiver} !== 'page' && frontAsked === 0`), "its input was never put up");
+});
+
+test("IM-09 opening an object from the discussion and folding the discussion meanwhile keep the line being read and the reply being written", { timeout: 120_000 }, async t => {
+  const page = await discussion(t, "Release scope");
+  await page.viewport(1440, 900);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.click("[data-im-add-object]");
+  await page.fill("[data-discussion-object-query]", "Release scope");
+  await page.wait("document.querySelector('[data-im-object-choices] button')", { timeoutMs: 20_000 });
+  await page.click("[data-im-object-choices] button");
+  await page.click("[data-discussion-dock-send]");
+  const card = `document.querySelector('${side} [data-im-object-part=message]')`;
+  await page.wait(`${card}?.textContent.includes('Release scope')`, { timeoutMs: 20_000 });
+  await page.evaluate(`(async () => { for (let i = 1; i <= 20; i++) await imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'line ' + i}}); await molisWorkDiscussion.openInSide(); })()`);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 21`);
+  await page.fill(railInput, "half a reply");
+  await wheel(page, side, -5000);
+  const opener = `${card}.querySelector('[data-presentation-action$=":open"]')`;
+  await page.wait(`${card} && ${opener}`, { timeoutMs: 20_000 });
+  const before = await view(page, side);
+  assert.equal(await page.evaluate("document.querySelector('iframe[title=Goals]')"), null);
+  await page.evaluate(`(window.sameWindow = true, ${opener}.click())`);
+  await page.wait("[...document.querySelectorAll('[role=tab][aria-selected=true]')].some(n => n.textContent.includes('Release scope')) && document.querySelector('iframe[title=Goals]')?.checkVisibility()", { timeoutMs: 20_000 });
+  assert.ok(await page.evaluate("window.sameWindow === true"), "the original opens beside the discussion, in this window");
+  await page.click(fold);
+  await page.wait(`!document.querySelector('${side}').checkVisibility()`);
+  await page.click(fold);
+  await page.wait(`document.querySelector('${side}').checkVisibility()`);
+  await pause(page, 200);
+  const after = await view(page, side);
+  assert.deepEqual([after.first, after.lastId], [before.first, before.lastId]);
+  assert.equal(await page.evaluate(`document.querySelector('${railInput}').value`), "half a reply");
+});
+
 /** A second member. This machine's room admits one person, so their words go straight into its store. */
 async function colleague(t: TestContext, page: Page) {
   const db = openTestSqlite(join(homes.get(page)!.home, "server", "server.sqlite"));

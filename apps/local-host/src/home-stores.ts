@@ -9,6 +9,7 @@ import { matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath } f
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
 import { SYNC_HOME_TABLES } from "@molis-ai/molis-work-module-sync-replication";
 import { PLUGIN_STUDIO_HOME_TABLES } from "@molis-ai/molis-work-plugin-studio";
+import { MCP_PROGRAMS_HOME_STORE } from "@molis-ai/molis-work-service-agent-host";
 import { APPEARANCE_HOME_TABLES, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints";
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
@@ -112,7 +113,7 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("packages/storage", ...at(HOME_SECURITY_DIRNAME)),
     ...owned("modules/local-collab", DISCUSSION_HOME_STORE),
     ...owned("horizontal/appearance", ...at(UI_LOCALE_RELATIVE_PATH)),
-    ...owned("horizontal/agent-host", ...at("agent-runtime")),
+    ...owned("horizontal/agent-host", ...at("agent-runtime"), MCP_PROGRAMS_HOME_STORE),
     ...owned("horizontal/installer", ...at("runtime-config-backups", "runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", ...at("browser", "cache", "computer", OWNER_FILES_DIRECTORY, "config/onboarding.json",
       "config/project-arrival.json", AUTOMATION_PREFERENCES_PATH, AUTOMATION_OFFERS_PATH)),

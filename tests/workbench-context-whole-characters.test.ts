@@ -309,7 +309,7 @@ function assistantStrip() {
   const { createPageMessages, pageRequestKey } = assistantModule("page-messages", globals);
   const { tidyMessage, take } = createPageMessages({
     session, heading, threadReply, info: {}, tray: { files, materialRevision: 0, delegatedMaterials: new WeakSet() },
-    materials: { paintMats: noop }, setPanel: noop, input: { focus: noop },
+    materials: { paintMats: noop }, composer: { toAssistant: noop }, editorState: {}, setPanel: noop, input: { focus: noop },
   });
   return { get files() { return structuredClone(files); }, begun, flights,
     open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: structuredClone(detail), preventDefault() {} }),
@@ -331,7 +331,7 @@ function assistantMaterials(text: string, context?: { object: { kind: string; id
   const materials = assistantModule("materials", { document, getSelection, AbortController, t: { text: readText } }).createMaterials({
     tray, readText, session: { signal: new AbortController().signal }, kit: { kindGlyphs: {} }, blocks: {},
     api: async (path: string) => path === "/surface-kinds" ? { kinds: {}, glyphs: {} } : { works: [] },
-    island: { contains: () => false, querySelector: () => null, addEventListener() {} },
+    island: { dataset: {}, contains: () => false, querySelector: () => null, addEventListener() {} },
     conversation: { sidePanelHere: () => false }, heading: { paintEmpty() {} }, externalMentions: () => [], stripPending: () => [],
   });
   return { selection() { select(); return tray.sel; }, sendMaterials: materials.sendMaterials };

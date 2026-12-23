@@ -46,7 +46,7 @@ export function bindBox({ box, click, openService, resultFor, connectionAddress 
     const area = mcp.querySelector<HTMLElement>("[data-protocol]")!;
     delete area.dataset.connectionId;
     delete area.dataset.connectionRevision;
-    field("authentication").value = field("transport").value = "";
+    field("authentication").value = "";
   };
   input.addEventListener("input", read);
   input.addEventListener("keydown", (event) => {

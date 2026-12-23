@@ -413,6 +413,25 @@ test("a session clear takes the suggestions it decided on, though the ledger has
   assert.deepEqual([await f.raw().candidates.list(project.scope, project.owner), (await service.sessionClear.clear(who)).complete], [[], true]);
 });
 
+test("suggestions a session clear decided on, and a pause, wait for a project in the trash; its deletion settles both", async t => {
+  const f = await memoryServiceHome(t, { projects: ["project-a"] }), service = await f.open(), who = await sessionCaller(f);
+  const memory = (await service.write(person("write"), { scope: "project", text: TEXT, kind: "convention" })).memory!, pause = { scope: "project", action: "disable", items: [{ memory_id: memory.memory_id }] } as const;
+  const stopped = new MemoryService({ ledger: f.ledger(), backend: observeMemoryBackend(f.raw(), bound => ({ ...bound, ...cutShort })) });
+  await f.raw(who).candidates.propose({ ...project, text: "Suggested words", origin: "Seen", expected_version: 0, operation_id: "raw",
+    meta: { kind: "convention", source: "accepted", ...inSession, session_ref: { kind: "session", id: who.session_id!, revision: 1 } } });
+  assert.equal((await stopped.sessionClear.clear(who)).complete, false);
+  await assert.rejects(stopped.changeBatch(person("pause"), pause), /stopped/); await f.close();
+  const open = (home: Awaited<ReturnType<typeof memoryServiceHome>>) => (["batch", "session-clear"] as const).filter(kind => home.ledger().tasks(kind, LOCAL_PERSON_ACTOR_ID).some(row => !(row.body as { complete: boolean }).complete));
+  const trash = await memoryServiceHome(t, { projects: [], home: f.home });
+  assert.deepEqual((await (await trash.open()).resumeUnfinished(person(undefined, null), [])).failures, []);
+  assert.deepEqual(open(trash), ["batch", "session-clear"]); await trash.close();
+  const back = await memoryServiceHome(t, { projects: ["project-a"], home: f.home });
+  await purgeProjectMemories({ backend: (await back.open(), back.raw()), ledger: back.ledger(), caller: person("delete-project") }, "project-a"); await back.close();
+  const gone = await memoryServiceHome(t, { projects: [], home: f.home });
+  assert.deepEqual((await (await gone.open()).resumeUnfinished(person(undefined, null), [])).failures, []);
+  assert.deepEqual(open(gone), []); await gone.close();
+});
+
 test("a personal memory moved into a project that is gone since is still given up", async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a", "project-b"] }), service = await f.open();
   await service.write(person("keep", null), { scope: "personal", text: "Answer in short sentences", kind: "preference" });

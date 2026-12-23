@@ -142,16 +142,16 @@ test("118-3 a scene picked while an older plan is still being filled in asks its
   assert.deepEqual([page.at, flow.asking()?.questions.length], ["talk", 1], "a late read does not open the older plan over the question");
 });
 
-test("118-3 a scene that works in a code folder starts nothing without one, picked or proposed, and asks its own question before it goes on with one", async t => {
+test("118-3 a scene that works in a code folder goes into the default one unless the person chooses, picked or proposed, with its first task either way", async t => {
   const round = openRound(t), { flow, page, selection } = round;
   await flow.load();
   selection.journey!.wish = "写代码"; await flow.begin();
   await round.proposes({ plugin_id: CODE });
-  assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", true, ""]);
+  assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", true, "它说的第一件事"]);
 
   await flow.back(); await flow.choosePack(CODE);
-  assert.deepEqual([page.at, flow.asking()?.folder], ["talk", true]);
-  round.bring("directory", "放映站/index.ts"); await flow.toMaterials();
+  assert.deepEqual([page.at, flow.asking(), flow.noFolder(), flow.firstTask()], ["plan", undefined, true, "先做这件"], "nothing is asked first");
+  await round.folder("放映站/index.ts");
   assert.equal(page.at, "materials");
   await flow.onward();
   assert.deepEqual([page.at, flow.noFolder(), flow.firstTask()], ["plan", false, "先做这件"]);
@@ -174,7 +174,7 @@ test("118-3 a folder chosen from the plan of a proposed scene comes back to that
   assert.deepEqual([page.at, flow.title(), flow.personal(), flow.firstTask(), round.said], ["plan", "我的站点", true, "它说的第一件事", ["写代码"]]);
 });
 
-test("118-3 a plan of the Assistant's own choice asks for the code folder too, a reload included, keeps its first task meanwhile, and does not ask once that plugin is left out", async t => {
+test("118-3 a plan of the Assistant's own choice takes a code folder too, a reload included, and has no word of it once that plugin is left out", async t => {
   const round = openRound(t), { flow, page, selection, choices } = round, TODO = "55555555-5555-4555-8555-555555555555";
   await flow.load();
   selection.journey!.wish = "写个小工具，别放 Git"; await flow.begin();
@@ -256,16 +256,14 @@ test("118-3 a reload while a proposed scene is given its folder goes on with tha
 const drawnPlan = ({ selection, page, choices }: Pick<ReturnType<typeof openRound>, "selection" | "page" | "choices">, parts: object[], state: "idle" | "done", steps: [string, object][], rest: object = {}) => planView({ selection, page, choices,
   words: (ref: { literal: string }) => ref.literal, packs: () => [], space: () => null, talk: () => null, replies: new Map(), asking: () => undefined, waiting: () => false,
   preview: () => ({ preview_id: "p", target: { kind: "current_project" }, parts }), adopting: () => ({ state, steps: new Map(state === "done" ? steps : []) }),
-  firstTask: () => "", title: () => "", noFolder: () => false, waitsForFolder: () => false, personal: () => false, planAhead: () => false, ...rest } as unknown as PlanHost).left;
+  firstTask: () => "", title: () => "", noFolder: () => false, personal: () => false, planAhead: () => false, ...rest } as unknown as PlanHost).left;
 
-test("118-3 a code folder is asked for only while the plan can still be changed", t => {
+test("118-3 a code folder can be chosen only while the plan can still be changed", t => {
   const round = openRound(t), PLAN = "workbench.arrange.plan.";
   round.selection.journey = { id: "round", phase: "arranging", sources: [], model: null, error: null, summary: null, project_id: "" };
-  for (const [scene, asks] of [[true, "first-folder"], [false, "code-folder"]] as const) {
-    const drawn = (state: "idle" | "done") => { const left = drawnPlan(round, [{ part_id: "coding", decision: "create", proposal: { kind: "plugin", plugin_uuid: CODING, name: words("写代码") } }], state, [["coding", { state: "applied" }]], { noFolder: () => true, waitsForFolder: () => scene });
-      return ["first-folder", "code-folder", "first"].filter(key => new RegExp(`${PLAN}${key}(?![\\w-])`, "u").test(left)); };
-    assert.deepEqual([drawn("idle"), drawn("done")], [scene ? [asks] : [asks, "first"], scene ? [] : ["first"]]);
-  }
+  const drawn = (state: "idle" | "done") => { const left = drawnPlan(round, [{ part_id: "coding", decision: "create", proposal: { kind: "plugin", plugin_uuid: CODING, name: words("写代码") } }], state, [["coding", { state: "applied" }]], { noFolder: () => true });
+    return ["code-folder", "first"].filter(key => new RegExp(`${PLAN}${key}(?![\\w-])`, "u").test(left)); };
+  assert.deepEqual([drawn("idle"), drawn("done")], [["code-folder", "first"], ["first"]]);
 });
 
 test("118-3 an account still to be connected is said as that: never set up, never failed, for a new space and for one being tidied", t => {

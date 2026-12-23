@@ -1,13 +1,15 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { randomUUID } from "node:crypto";
 import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_INSTALL_ID, type AssistantHandoffPreview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { holdRoundFolder } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_INSTALL_ID, type AssistantFolder, type AssistantHandoffPreview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 
@@ -78,7 +80,7 @@ test("MEM-35: absent Host proof and page text still run without a personal origi
   } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
 });
 
-test("one-round folder writes require approval, read-only refuses the change and a later send has no root", { timeout: 90_000 }, async t => {
+test("one-round folder writes require approval, read-only refuses the change and a later send is back in the default folder", { timeout: 90_000 }, async t => {
   const home = await openTestHome(t);
   const { project_id } = await home.createProject("Cinema");
   const api = `/projects/${project_id}/api`, folders = api + "/project-settings/directories";
@@ -123,8 +125,49 @@ test("one-round folder writes require approval, read-only refuses the change and
   assert.equal(await readFile(file, "utf8"), "Sunday");
   await send({});
   const later = await settled();
-  assert.equal(later.rounds.at(-1)?.folder, undefined);
-  assert.deepEqual(tools(6).filter(name => ["read", "list", "search", "write", "edit", "run-command"].includes(name)), []);
-  assert.equal(later.reviews.length, 0);
-  assert.equal(await readFile(file, "utf8"), "Sunday");
+  const own = linked.directories.find(row => row.default)!, [again] = later.reviews;
+  assert.deepEqual(later.rounds.at(-1)?.folder, { workspace_id: own.workspace_id, name: own.display_name, access: "read_write", default: true });
+  assert.deepEqual(tools(6).filter(name => ["read", "list", "search", "write", "edit", "run-command"].includes(name)).sort(), ["edit", "list", "read", "search", "write"]);
+  await home.web.post(path + "/reviews/" + again!.review_id, { decision: "approve", version: again!.version });
+  assert.equal((await settled()).work.state, "completed");
+  assert.deepEqual([await readFile(file, "utf8"), await readFile(join(own.canonical_path, "programme.txt"), "utf8")], ["Sunday", "Monday"], "the folder chosen for one round is not the next one's");
+});
+
+test("a round the person starts without naming a folder works in the project's default one, made then, and each change waits for them", { timeout: 90_000 }, async t => {
+  const home = await openTestHome(t), { project_id } = await home.createProject("Cinema"), api = `/projects/${project_id}/api`;
+  const [own] = (await home.web.get<ProjectDirectories>(api + "/project-settings/directories")).directories;
+  assert.deepEqual([own!.default, own!.state, existsSync(own!.canonical_path)], [true, "not_created", false]);
+  const offered = await home.web.get<AssistantFolder[]>(api + "/assistant/folders");
+  assert.deepEqual(offered, [{ workspace_id: own!.workspace_id, name: own!.display_name, access: "read_write", default: true }]);
+  assert.equal(existsSync(own!.canonical_path), false, "looking makes nothing");
+  const model = await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 ? { name: "write", input: { path: "index.html", text: "<h1>Cinema</h1>" } } : "Done.", home.withCatalog);
+  const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Start the site", request_id: randomUUID() });
+  const path = api + "/assistant/works/" + sent.work.work_id;
+  const settled = () => untilSetup(async () => {
+    const view = await home.web.get<AssistantWorkView>(path);
+    return view.work.state === "running" ? undefined : view;
+  }, "round arrived at review or completion");
+  const first = await settled(), [review] = first.reviews;
+  assert.ok(review, JSON.stringify(first.problem ?? first.rounds.at(-1)?.activity));
+  assert.deepEqual(first.rounds[0]?.folder, { workspace_id: own!.workspace_id, name: own!.display_name, access: "read_write", default: true });
+  assert.match(JSON.stringify(model.requests[0]), /This turn works in a project folder/u);
+  assert.deepEqual(await readdir(own!.canonical_path), [], "the folder is there for the round, and nothing is written before the person agrees");
+  await home.web.post(path + "/reviews/" + review.review_id, { decision: "approve", version: review.version });
+  assert.equal((await settled()).work.state, "completed");
+  assert.equal(await readFile(join(own!.canonical_path, "index.html"), "utf8"), "<h1>Cinema</h1>");
+});
+
+test("work handed over or due in a new project or the personal space is done in its default folder, made when the round starts", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t), { project_id } = await home.createProject("Cinema");
+  await owner(home);
+  for (const id of [project_id, PERSONAL_SPACE_PROJECT_ID]) {
+    const [folder] = await home.withCatalog({ homeDirectory: home.home }, catalog => catalog.projectDirectories(id).directories);
+    assert.deepEqual([folder!.state, home.host.assistantDefaultFolder(id)], ["not_created", folder!.workspace_id], id);
+    const held = holdRoundFolder((partition, selected) => home.host.assistantFolders(partition, selected), id, folder!.workspace_id);
+    assert.equal(existsSync(folder!.canonical_path), false, "holding it makes nothing");
+    await held.authority.prepareFolder!(folder!.canonical_path);
+    assert.equal(existsSync(folder!.canonical_path), true);
+    held.assertCurrent();
+    assert.deepEqual(held.folder, { workspace_id: folder!.workspace_id, name: folder!.display_name, access: "read_write" });
+  }
 });

@@ -330,7 +330,7 @@ function renderRoundHeader(
       sourcesChanged = carried.hasAttribute("data-signature"); carried.dataset.signature = signature;
       carried.setAttribute("aria-label", readText("workbench.assistant-source.attached"));
       carried.replaceChildren(...shown.map(material => attachmentChip(material, round)));
-      if (round.folder) carried.prepend(folderReceipt(round.folder, readText));
+      if (round.folder && !round.folder.default) carried.prepend(folderReceipt(round.folder, readText));
     }
   }
   if (update || !round.text) { if (carried) { put(carried); carried = null; } }

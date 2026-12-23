@@ -379,6 +379,11 @@ test("a plugin page cannot send or answer with a one-round folder or invoke work
   }
   assert.equal((await f.request("/api/assistant/folders", { headers })).status, 403);
   assert.equal((await f.request(work + "/handoff", { headers })).status, 403);
+  // What a plugin page sends has no folder, not even the default one a person's own send works in.
+  const paged = await f.request("/api/assistant/send", { method: "POST", body: { request_id: crypto.randomUUID(), text: "Read it" }, headers });
+  assert.equal(paged.status, 200);
+  const theirs = "/api/assistant/works/" + (await paged.json() as AssistantSendResult).work.work_id;
+  assert.deepEqual([(await f.web.get<AssistantWorkView>(f.prefix + work)).rounds[0]?.folder?.default, (await f.web.get<AssistantWorkView>(f.prefix + theirs)).rounds[0]?.folder], [true, undefined]);
   const next = await f.web.post<{ work_id: string }>(f.prefix + work + "/handoff", choice);
   const successor = "/api/assistant/works/" + next.work_id;
   assert.equal((await f.web.get<AssistantWorkView>(f.prefix + successor)).handoff_checks?.[0]?.state, "pending");

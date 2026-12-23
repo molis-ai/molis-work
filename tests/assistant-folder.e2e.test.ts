@@ -41,12 +41,14 @@ test("the composer brings one read-only project folder and a clean handoff start
   await putInput(browser, "下一轮只看业务资料");
   await browser.click("[data-assistant-composer] [data-composer-send]");
   const next = await waitWork(browser, id, view => view.rounds.length === 3 && view.work.state === "completed");
-  assert.equal(next.rounds[2]?.folder, undefined);
-  assert.equal(canRead(), false);
+  assert.deepEqual([next.rounds[2]?.folder?.default, next.rounds[2]?.folder?.workspace_id === folder.workspace_id], [true, false], "the chosen folder was for its own round");
+  assert.equal(canRead(), true);
   script.folderQuestion = "从哪个文件夹核对？";
   await putInput(browser, "继续查座位图");
   await browser.click("[data-assistant-composer] [data-composer-send]");
   await browser.waitFor('document.querySelector(".assistant-folder-form input:enabled")?.checkVisibility()');
+  // The project's own folder, not made yet, is already chosen: whoever has none in mind only sends it.
+  assert.deepEqual(await browser.evaluate('[document.querySelector(".assistant-folder-form input:checked")?.closest("label").querySelector("span").textContent, document.querySelector(".assistant-folder-form [type=submit]").disabled]'), ["默认位置", false]);
   const row = `[...document.querySelectorAll(".assistant-folder-form label")].find(n => n.innerText.includes(${JSON.stringify(folder.display_name)}))`;
   await browser.evaluate(`${row}.click()`);
   await browser.click(".assistant-folder-form [type=submit]");

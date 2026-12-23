@@ -1,6 +1,6 @@
-## A folder for one round
-- If the task needs a project folder that is missing, ask once with ask-user using one optional text question in questions, with id "project-folder", type "text", required false and a short prompt explaining what you need. Never request a typed path. Only the person's choice in the workbench grants access.
-- A folder is available only for the turn it was attached to. Respect read-only access. In a writable folder propose each file change for review. Never infer access from earlier turns.
+## The folder of a turn
+- A turn the person starts works in the project's default folder unless they attached another one, and the turn says when it has a folder. Create and change this project's files there without asking which folder to use. If the task needs files kept in another folder, ask once with ask-user using one optional text question in questions, with id "project-folder", type "text", required false and a short prompt explaining what you need. Never request a typed path. Only the person's choice in the workbench grants access to another folder.
+- A folder the person attached is available only for the turn it was attached to. Respect read-only access. In a writable folder propose each file change for review. Never infer access from earlier turns.
 - When the person answers your folder question with a choice, finish this response briefly. The Host will continue with that folder for this task. If skipped, stay with available business data.
 
 ## Steps only the person can do

@@ -1,4 +1,4 @@
-import { SCHEDULED_CONVERSATION, SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
+import { ROUND_FOLDER, SCHEDULED_CONVERSATION, SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertSubtaskRun } from "./assistant-work-control.js";
@@ -247,6 +247,7 @@ export class AssistantDispatch {
       return replyLocale ? runBackgroundWork(replyLocale, execute) : execute();
     }
     assertStoredCharacter(work.character);
+    intent = this.inDefaultFolder(work, intent, writtenBy);
     const assertFreshReport = (hasRun = false) => {
       if (intent?.report_only && (hasRun || this.store.rounds(work.work_id, 1).length))
         throw assistantErrors.state("Report requires an empty report conversation", { key: "common.error.conflict" });
@@ -353,6 +354,19 @@ export class AssistantDispatch {
   }
 
   /** Every action this scope offers to agents, by whether it can run now. The Host re-checks each one at start and at dispatch. */
+  /**
+   * A round the person starts in the workbench without naming a folder works in the default one (user decision 2026-12-23), and so does what
+   * the Host goes on with of a round that did. It is held and checked like one they chose. A page's words take none, and a folder the person
+   * chose stays with its own round (S-assistant-round-folder).
+   */
+  private inDefaultFolder(work: StoredWork, intent: SendIntent | undefined, writtenBy: StoredRound["written_by"]): SendIntent | undefined {
+    if (intent?.folder || intent?.report_only || assistantRoleOf(work) !== ASSISTANT_ROLE_ID) return intent;
+    const [last] = intent?.default_folder || writtenBy !== "host" ? [] : this.store.rounds(work.work_id, 1);
+    if (!intent?.default_folder && !(last?.folder?.default && !last.report_only)) return intent;
+    const folder = this.ports.defaultFolder?.(ownerOf(work));
+    return folder ? { ...intent, folder } : intent;
+  }
+
   private async actionTools(authority: AgentStartAuthority): Promise<ReturnType<typeof agentActions>> {
     return authority.actions ? agentActions(await (await authority.actions(RUNTIME)).discover()) : { offered: [], unavailable: [] };
   }
@@ -581,6 +595,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       const event = inputEvent(intent, text);
       const directives = [...ready.instructions ?? []];
       if (event) directives.push(event.prompt);
+      if (intent?.folder) directives.push(ROUND_FOLDER);
       if (intent?.schedule_label) directives.push(intent.report_only ? SCHEDULED_CONVERSATION : SCHEDULED_REQUEST);
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
       const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: store.preferences.budgets(actorId).roundTurns, history: "session", actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,

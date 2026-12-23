@@ -74,6 +74,8 @@ export async function askFolder(card: HTMLElement, key: string, prompt: string, 
       const label = el("label"), radio = el("input", "mw-radio");
       radio.type = "radio"; radio.name = "folder"; radio.disabled = !row.access;
       radio.onchange = () => { selected = row.workspace_id; send.disabled = skip.disabled; };
+      // The default folder is there for whoever has none of their own in mind; sending it is still their press.
+      if (row.default && row.access) { radio.checked = true; selected = row.workspace_id; send.disabled = skip.disabled; }
       label.append(radio, el("span", "", row.name), el("small", "", accessOf(row, say)));
       list.append(label);
     }

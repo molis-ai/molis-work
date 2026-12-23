@@ -576,9 +576,10 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && input.delivery !== "after-run"
       ? await holdExistingWorkLifetime(ports, existing) : undefined;
     const partition = existing ? workReference(existing) : await service.partitionOf(caller.project_ref, input.scope);
-    if (input.workspace_id !== undefined && (!caller.holdFolder || !original_input || author || caller.thread_context || input.subtask
-      || input.delivery || input.steer_run_id || input.about || choice?.kind === "plugin" || existing?.reply_target || existing?.delegated_by
-      || existing?.executor.kind === "plugin" || caller.project_ref?.project_id !== partition.project_id))
+    const own = caller.holdFolder && original_input && !author && !caller.thread_context && !input.subtask
+      && !input.delivery && !input.steer_run_id && !input.about && choice?.kind !== "plugin" && !existing?.reply_target && !existing?.delegated_by
+      && existing?.executor.kind !== "plugin" && caller.project_ref?.project_id === partition.project_id;
+    if (input.workspace_id !== undefined && !own)
       throw assistantErrors.scope("A project folder requires a personal Assistant send in this project", { key: "common.error.forbidden" });
     const folder = input.workspace_id !== undefined ? caller.holdFolder!(partition.project_id, input.workspace_id) : undefined;
     materials = await service.materialAccess.documentInputs(materials);
@@ -644,7 +645,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     assertInput();
     const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await service.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
     const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(store, actorId, input.subtask.binding); };
-    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
+    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, ...(own && !folder ? { default_folder: true as const } : {}), submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
       delivered: (run_id, outcome) => {
         delivered = { run_id, outcome };
         // A round already running keeps what it started with; what its next message brings of the terminal is kept with it here.

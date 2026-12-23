@@ -184,7 +184,7 @@ export function bindProjectDirectories(root: HTMLElement): void {
     if (again) root.querySelector<HTMLElement>(again)?.focus({ preventScroll: true });
     drawDefaultDirectory(defaultRow, names, state);
     drawInstructions(reading, readingNote, say, state.instructions);
-    void checkers.load?.(state.directories.filter(item => item.state === "ok"));
+    void checkers.load?.(state.directories.filter(item => item.state !== "missing"));
   }
 
   async function read(): Promise<void> {

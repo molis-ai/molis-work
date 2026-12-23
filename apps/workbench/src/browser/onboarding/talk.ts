@@ -1,14 +1,14 @@
 import type { AgentPendingQuestion, AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { bar, btn, chip, errorLine, esc, glyph, pick, picks, primary, say, saidBefore, secondary, sideCard, spoken, thinking, type Step } from "./parts.js";
 import { BLUEPRINT_ANSWER } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { folderInput, folderPick, sourceLabel, type AskHost, type Pack } from "./ask.js";
+import { sourceLabel, type AskHost, type Pack } from "./ask.js";
 import { uploadLine } from "./materials.js";
 import { sourceIcons } from "./selection.js";
 import { failureText, type Journey, type Talk, type TalkRound } from "./state.js";
 
 export interface Reply { indexes: Set<number>; words: string; own?: boolean }
-/** What is asked now: by the Assistant in its round, or by the ready-made scene the person picked. `folder`: the scene opens a plugin that works in one. */
-export interface Asking { prompt: string; questions: readonly AgentQuestion[]; folder?: true }
+/** What is asked now: by the Assistant in its round, or by the ready-made scene the person picked. */
+export interface Asking { prompt: string; questions: readonly AgentQuestion[] }
 export interface TalkHost extends AskHost {
   talk(): Talk | null;
   asking(): Asking | undefined;
@@ -81,14 +81,12 @@ export function talkView(host: TalkHost): Step {
     left: before + spoken(esc(say("workbench.arrange.talk.unread")), journey.error ?? "", failure), actions: primary(say("workbench.arrange.talk.again"), "read-again") };
   if (page.error && !pending) return { id: "talk", view: "failed", back: true, left: before + spoken(esc(say("workbench.arrange.talk.failed")), say("workbench.arrange.talk.kept"), failure), actions: packs + again };
   if (pending && !host.waiting()) {
-    const { questions, folder } = pending, answered = questions.some(question => given(host.replies.get(question.index)));
+    const { questions } = pending, answered = questions.some(question => given(host.replies.get(question.index)));
     // What the Assistant makes of it is the headline. One that runs on is read as the paragraph it is.
-    const why = pending.prompt.trim(), short = why && fitsHeadline(why), lead = short ? why : say("workbench.arrange.talk.ask", { n: questions.length + (folder ? 1 : 0) });
+    const why = pending.prompt.trim(), short = why && fitsHeadline(why), lead = short ? why : say("workbench.arrange.talk.ask", { n: questions.length });
     const leave = say(questions.some(question => question.required) ? "workbench.arrange.talk.needed" : "workbench.arrange.talk.leave"), long = why && !short;
-    if (folder && !questions.length) return { id: "talk", view: "asking", back: true, left: before + spoken(esc(say("workbench.arrange.talk.folder")), say("workbench.arrange.talk.folder-sub"), folderField() + failure),
-      actions: primary(say("workbench.arrange.talk.folder-later"), "answer") };
     return { id: "talk", view: "asking", back: true, left: before + spoken(esc(lead), long ? why : leave,
-      `${long ? `<p class="ob-quiet">${esc(leave)}</p>` : ""}<div class="ob-questions">${questions.map(question => `<section><h2>${esc(question.prompt)}</h2>${question.help ? `<p class="ob-quiet">${esc(question.help)}</p>` : ""}${field(question, host.replies.get(question.index))}</section>`).join("")}${folder ? `<section><h2>${esc(say("workbench.arrange.talk.folder"))}</h2>${folderField()}</section>` : ""}</div>` + failure),
+      `${long ? `<p class="ob-quiet">${esc(leave)}</p>` : ""}<div class="ob-questions">${questions.map(question => `<section><h2>${esc(question.prompt)}</h2>${question.help ? `<p class="ob-quiet">${esc(question.help)}</p>` : ""}${field(question, host.replies.get(question.index))}</section>`).join("")}</div>` + failure),
       ...(packs ? { right: otherWays(host) } : {}),
       actions: primary(say(answered ? "workbench.arrange.talk.done" : "workbench.arrange.talk.decide"), "answer", { disabled: !canGoOn(questions, host.replies) }) };
   }
@@ -100,9 +98,6 @@ export function talkView(host: TalkHost): Step {
   return { id: "talk", view: "reply", back: true, left: before + spoken(esc(say("workbench.arrange.talk.replied")), "", `<p class="ob-reply">${esc(replyText(round))}</p>
     <div class="ob-compose"><textarea data-fit id="ob-more" rows="2" aria-label="${esc(say("workbench.arrange.talk.more"))}" placeholder="${esc(say("workbench.arrange.talk.more"))}"></textarea><div class="ob-compose__foot"><span class="ob-grow"></span>${primary(say("workbench.arrange.talk.send"), "say-more")}</div></div>`) };
 }
-
-/** The folder is chosen the way it is anywhere here, and goes through the materials step: what is in it is looked over before anything reads it. */
-const folderField = () => btn({ icon: "folder", label: say("workbench.arrange.talk.folder-pick"), attrs: folderPick }) + folderInput();
 
 /** Beside the questions: the other ready-made scenes, for whoever meant something else. */
 const otherWays = ({ packs, words, selection }: AskHost) => sideCard(say("workbench.arrange.talk.other"), `<div class="ob-packs">${packs().filter(pack => pack.source.plugin_id !== selection.journey!.pick?.plugin_id).map(pack => `<button type="button" class="ob-pack" data-pack="${esc(pack.source.plugin_id)}"><span class="ob-pack__mark">${glyph("grid")}</span><span><strong>${esc(words(pack.title))}</strong><small>${esc(words(pack.work))}</small></span>${glyph("chevron-right")}</button>`).join("")}${

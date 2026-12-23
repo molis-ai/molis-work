@@ -13,6 +13,7 @@ const SHELF_API: &str = "/api/platform/shelf";
 const ORIGINAL_PATH_HEADER: &str = "sec-molis-work-original-path";
 const FILE_MAX_BYTES: u64 = 32 * 1024 * 1024;
 const FOLDER_MAX_BYTES: u64 = 32 * 1024 * 1024;
+const FOLDER_MIME: &str = "inode/directory";
 pub(crate) const ORIGINAL_NOT_REGISTERED_CODE: &str = "original-not-registered";
 
 pub(crate) fn original_not_registered_message() -> &'static str {
@@ -190,6 +191,86 @@ pub fn admit_file(path: &Path) -> Result<AdmitReceipt, String> {
     )
 }
 
+/// For a place that works from the name alone: what the Shelf cannot copy (a folder too large, an empty file, one that cannot be read) is
+/// kept there by its name, and its row noted in `named`. Dropped on the Shelf itself it is refused, since the person would take it for a copy.
+pub fn admit_by_name(path: &Path, named: &mut Vec<String>) -> Result<AdmitReceipt, String> {
+    admit_by_name_with(
+        path,
+        &crate::web_service::molis_work_home(),
+        named,
+        |target, body, original| {
+            post_json_offering(target, body, original).and_then(parse_admit_receipt)
+        },
+    )
+}
+
+fn admit_by_name_with<F>(
+    path: &Path,
+    molis_home: &Path,
+    named: &mut Vec<String>,
+    mut send: F,
+) -> Result<AdmitReceipt, String>
+where
+    F: FnMut(&str, &serde_json::Value, Option<&str>) -> Result<AdmitReceipt, String>,
+{
+    let refused = match admit_file_with(path, molis_home, &mut send) {
+        Ok(receipt) => return Ok(receipt),
+        Err(refused) => refused,
+    };
+    let (Ok(real), Some(name)) = (
+        fs::canonicalize(path),
+        path.file_name().and_then(|name| name.to_str()),
+    ) else {
+        return Err(refused);
+    };
+    let sensitive = is_credential_path(name) || holds_credential(&real, molis_home)?;
+    let mime = if real.is_dir() {
+        FOLDER_MIME
+    } else {
+        mime_for(name)
+    };
+    let receipt =
+        send_reference_only(name, mime, 0, sensitive, None, &mut send).map_err(|_| refused)?;
+    named.push(receipt.item_id.clone());
+    Ok(receipt)
+}
+
+/// C-03: whether a file, or anything in a folder at any depth, is a credential by its name. All of it is looked through and nothing opened,
+/// so the answer does not depend on what comes first. Molis Work Home, and a folder that holds it, is refused.
+fn holds_credential(real: &Path, molis_home: &Path) -> Result<bool, String> {
+    if fs::canonicalize(molis_home).is_ok_and(|home| home.starts_with(real)) {
+        return Err(blocked_home_err());
+    }
+    let judge = |path: &Path| match sensitive_path_reason(path, molis_home) {
+        Some(SensitivePathReason::MolisHome) => Err(blocked_home_err()),
+        Some(SensitivePathReason::Credential) => Ok(true),
+        None => Ok(false),
+    };
+    if judge(real)? {
+        return Ok(true);
+    }
+    let mut folders = vec![real.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        // One that cannot be listed was judged by its own name, with the folder it is in.
+        for child in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let Ok(kind) = child.file_type() else {
+                continue;
+            };
+            // As when copying: a link leads out of the folder or into a cycle.
+            if kind.is_symlink() {
+                continue;
+            }
+            if judge(&child.path())? {
+                return Ok(true);
+            }
+            if kind.is_dir() {
+                folders.push(child.path());
+            }
+        }
+    }
+    Ok(false)
+}
+
 fn read_file_err() -> String {
     text(words::SHELF_COULDNT_READ_FILE_CHECK_STILL).to_string()
 }
@@ -233,7 +314,14 @@ where
     let original = real.to_str().map(str::to_owned);
     let size = meta.len();
     if size > FILE_MAX_BYTES {
-        return send_reference_only(filename, size, sensitive, original.as_deref(), &mut send);
+        return send_reference_only(
+            filename,
+            mime_for(filename),
+            size,
+            sensitive,
+            original.as_deref(),
+            &mut send,
+        );
     }
     let file = fs::File::open(&real).map_err(|error| {
         eprintln!("shelf_http::admit_file open error: {error}");
@@ -253,6 +341,7 @@ where
         drop(bytes);
         return send_reference_only(
             filename,
+            mime_for(filename),
             latest_size,
             sensitive,
             original.as_deref(),
@@ -275,6 +364,7 @@ where
 
 fn send_reference_only<F>(
     filename: &str,
+    mime: &str,
     size_bytes: u64,
     sensitive: bool,
     original: Option<&str>,
@@ -287,7 +377,7 @@ where
         "filename": filename,
         "reference_only": true,
         "size_bytes": size_bytes,
-        "mime": mime_for(filename),
+        "mime": mime,
     });
     if sensitive {
         body["sensitive"] = serde_json::Value::Bool(true);
@@ -750,11 +840,11 @@ fn encode_base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        encode_base64, finish_capture, folder_entries, http_payload, notify_admissions,
-        parse_admit_receipt, percent_encode_path,
+        admit_by_name_with, encode_base64, finish_capture, folder_entries, http_payload,
+        notify_admissions, parse_admit_receipt, percent_encode_path, AdmitReceipt, FOLDER_MIME,
     };
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -1069,6 +1159,68 @@ mod tests {
         assert_eq!(
             error,
             "这个文件夹超过 32 MB，拆成小一点的文件夹再放进来吧。"
+        );
+    }
+
+    #[test]
+    fn what_the_shelf_cannot_copy_is_kept_by_its_name_for_a_place_that_needs_only_that() {
+        let temp = TestDirectory::new();
+        let folder = temp.0.join("布展素材");
+        fs::create_dir(&folder).unwrap();
+        let molis_home = temp.0.join("molis-home");
+        fs::create_dir(&molis_home).unwrap();
+        // The Shelf answers as the Host does: it takes neither an empty folder nor an empty file.
+        let kept = |path: &Path| {
+            let (mut sent, mut named) = (Vec::new(), Vec::new());
+            let answer = admit_by_name_with(path, &molis_home, &mut named, |target, body, _| {
+                sent.push(body.clone());
+                if body["entries"] == serde_json::json!([]) || body["bytes_base64"] == "" {
+                    return Err("空的".into());
+                }
+                Ok(AdmitReceipt {
+                    item_id: target.into(),
+                    original_registered: None,
+                })
+            });
+            (
+                answer.map(|_| sent.pop().unwrap()),
+                named == ["/api/platform/shelf/items"],
+            )
+        };
+        let by_name = |name: &str, mime: &str, sensitive: bool| {
+            let mut body = serde_json::json!({"filename": name, "reference_only": true, "size_bytes": 0, "mime": mime});
+            if sensitive {
+                body["sensitive"] = true.into();
+            }
+            (Ok(body), true)
+        };
+        assert_eq!(kept(&folder), by_name("布展素材", FOLDER_MIME, false));
+        let empty = temp.0.join("会议.md");
+        fs::write(&empty, b"").unwrap();
+        assert_eq!(kept(&empty), by_name("会议.md", "text/markdown", false));
+
+        fs::write(folder.join("a.txt"), b"x").unwrap();
+        let (copied, named) = kept(&folder);
+        assert_eq!(
+            copied.unwrap()["entries"][0]["relative"],
+            "a.txt",
+            "one that fits is copied as before"
+        );
+        assert!(!named);
+
+        fs::File::create(folder.join("b-large.bin"))
+            .unwrap()
+            .set_len(32 * 1024 * 1024)
+            .unwrap();
+        assert_eq!(kept(&folder), by_name("布展素材", FOLDER_MIME, false));
+        // C-03: after the file that made it too large, and deep in it, a credential still marks the folder.
+        fs::create_dir_all(folder.join("infra/keys")).unwrap();
+        fs::write(folder.join("infra/keys/id_rsa"), b"-").unwrap();
+        assert_eq!(kept(&folder), by_name("布展素材", FOLDER_MIME, true));
+        assert_eq!(
+            kept(&temp.0).0,
+            Err(super::blocked_home_err()),
+            "a folder that holds Molis Work Home"
         );
     }
 

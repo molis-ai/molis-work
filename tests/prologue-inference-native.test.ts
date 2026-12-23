@@ -244,7 +244,7 @@ test("#2693 a model check's temporary key is destroyed after success, a refusal 
 });
 
 test("#2693 a keyless model is refused past this machine with its own reason, and reached on loopback", { timeout: 20_000 }, async () => {
-  const { modelCheckReason } = await import("../apps/local-host/dist/model-provider-setup.js");
+  const { modelCheckReason } = await import("@molis-ai/molis-work-service-models");
   const home = await mkdtemp(join(tmpdir(), "prologue-keyless-probe-"));
   let requests = 0, authorization: string | undefined;
   const server = createServer((request, response) => {

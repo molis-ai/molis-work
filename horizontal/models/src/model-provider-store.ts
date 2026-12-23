@@ -1,4 +1,3 @@
-import type { ModelTemplateChoice } from "@molis-ai/molis-work-app-workbench";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -11,6 +10,7 @@ import type {
   ModelPromptCacheMode,
   ModelAuthMode,
   ModelRecord,
+  ModelTemplateChoice,
   ModelThinkingMode,
 } from "@molis-ai/molis-work-contracts/services/models";
 import {

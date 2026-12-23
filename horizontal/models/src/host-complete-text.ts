@@ -1,25 +1,22 @@
 import { withModelPriceCatalog } from "./model-provider-setup.js";
 import { randomUUID } from "node:crypto";
-import { platformPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationBackgroundOrigin } from "@molis-ai/molis-work-contracts/services/observation";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { resolveConfiguredHome } from "./product-home.js";
 import { DEFAULT_PROMPT_CACHE_MODE, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelEndpointUrl, modelProviderCheckErrors, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/services/models";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, runtimeFailureClass, usageFactDetail, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate, type ModelProviderStore } from "./model-provider-store.js";
 import { configuredTextModelSnapshot, modelSendBinding, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
 import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences, isManagedRetryClient, runManagedWithRetry } from "./managed-models.js";
+import { modelHost } from "./model-host.js";
 import { savedModelFallback } from "./model-settings.js";
 import type { ModelFallbackSelection } from "@molis-ai/molis-work-contracts/services/models";
 import { currentCallId, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { hostLog } from "@molis-ai/molis-work-host-base";
-import { liveObservation } from "./observation-live.js";
+import { hostLog, hostProcess } from "@molis-ai/molis-work-host-base";
 import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
@@ -134,12 +131,12 @@ export function hostHasTextModel(options: HostTextOptions = {}): boolean {
  */
 export function hostTextGeneration(options: HostTextOptions = {}): HostTextGeneration | undefined {
   if (options.env !== undefined || options.resolveInference) return readHostTextGeneration(options);
-  const home = options.homeDirectory ?? resolveConfiguredHome();
+  const home = options.homeDirectory ?? hostProcess().configuredHome();
   return rememberInDirectoryPass(hostTextGeneration, JSON.stringify([home, options.selection ?? null]), () => readHostTextGeneration({ ...options, homeDirectory: home }));
 }
 
 function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | undefined {
-  const home = options.homeDirectory ?? resolveConfiguredHome();
+  const home = options.homeDirectory ?? hostProcess().configuredHome();
   const opened = openConfiguredModels(home);
   if (opened) try {
     const selected = selectConfiguredTextModel(home, opened.store, options.selection);
@@ -405,7 +402,7 @@ const ENVIRONMENT_CREDENTIAL = "environment:text-model";
  */
 function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; key: string } | undefined {
   // R8 (R7, H): the packaged profile controls access to the development/test provider environment.
-  if (!allowsEnvironmentModelCredentials(env)) return undefined;
+  if (!modelHost().allowsEnvironmentCredentials(env)) return undefined;
   const generic = env.MOLIS_WORK_TEXT_API_KEY?.trim();
   const key = generic || env.MINIMAX_API_KEY?.trim();
   if (!key) return undefined;
@@ -435,9 +432,8 @@ function assertVisionInput(request: HostTextRequestOptions | undefined, vision: 
 function withUnmarkedImagesNote(home: string, request: HostTextRequestOptions | undefined, vision: boolean | undefined): HostTextRequestOptions | undefined {
   if (!request?.images?.length || vision !== undefined) return request;
   if (request.prepared) return { ...request, system: request.prepared.withInternal(UNMARKED_IMAGES) };
-  const note = platformPrompt(home, UNMARKED_IMAGES, "");
-  const { beforeDispatch } = promptRequest(note, request);
-  return { ...request, beforeDispatch, system: composePrompt(request.system ?? "", note.system) };
+  const { system, beforeDispatch } = modelHost().instruction(home, UNMARKED_IMAGES, request);
+  return { ...request, beforeDispatch, system: composePrompt(request.system ?? "", system) };
 }
 
 const taskReader = (id: string) => ({ id, reader: TEXT_MATERIAL_READER });
@@ -727,7 +723,7 @@ export function mergeHostTextReceipts(
 
 /** Bounded text calls use the same work records as Agent runs. The calling action or origin gives each receipt its project and entry. */
 export function observeHostTextUsage(home: string, caller: HostTextObservationOrigin, promptId: string): HostTextRequestOptions["onReceipt"] {
-  const recorder = liveObservation(home)?.sink("agent").bind(caller);
+  const recorder = modelHost().observation(home)?.bind(caller);
   if (!recorder) return undefined;
   return ({ run_ref, attempts }: HostTextReceipt) => {
     // One record per request actually sent (104-1): the model it went to, whether it was the first, a retry or the backup, the

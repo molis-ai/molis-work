@@ -1,6 +1,6 @@
 import {
   managedPreferences, managedSettingsView, withModelChecks, modelTemplatePageData, modelAddressFromTemplate, modelKeyHint,
-  modelTemplateIdForAddress, typeSafeSetup,
+  modelTemplateIdForAddress, typeSafeSetup, judgmentModelOptions, judgmentModelStatus,
 } from "@molis-ai/molis-work-service-models";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { manifestSettingsViews, platformSettingsAt, type CapabilitySection, type DynamicPluginSettingsNavItem, type MolisWorkSettingsView, type PlatformSettingsPage, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
@@ -25,7 +25,6 @@ import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { readCatalogAccess } from "./team-spaces.js";
-import { judgmentModelOptions, judgmentModelStatus } from "./judgment-model.js";
 import { withFunctionsService } from "./judgment-rules-host.js";
 import type { CatalogRequestContext } from "./web-catalog.js";
 import { responseAbortSignal } from "./web-entry-actions.js";

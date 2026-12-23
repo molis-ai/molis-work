@@ -47,7 +47,6 @@ export {
   formatContext,
   renderModelSettingsDocument,
   type ModelSettingsModel,
-  type ModelTemplateChoice,
   type ModelSettingsPrimitives,
 } from "./settings-models.js";
 

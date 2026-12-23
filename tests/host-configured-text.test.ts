@@ -13,11 +13,10 @@ import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWi
 import { keepModelSetting } from "./fixtures/model-settings.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { judgmentModelOptions, judgmentModelStatus } from "../apps/local-host/dist/judgment-model.js";
 import { JUDGMENT_MODEL_SETTING, type JudgmentModelSetting } from "@molis-ai/molis-work-contracts/services/models";
 import {
   configuredRunModel, openConfiguredModels, selectConfiguredTextModel, resolvePrologueInference, hostCompleteText, type HostCompleteText,
-  type HostTextReceipt,
+  type HostTextReceipt, judgmentModelOptions, judgmentModelStatus,
 } from "@molis-ai/molis-work-service-models";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { UNMARKED_IMAGES, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";

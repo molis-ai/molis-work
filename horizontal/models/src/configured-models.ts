@@ -5,8 +5,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { assertCurrentCatalog, assertOwnedCatalog } from "./catalog-schema.js";
 import { type ConnectorConnectionStore, connectorChangeMark, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { modelHost } from "./model-host.js";
 import { ModelProviderStore, modelProvidersChanged, type ModelSecretPort } from "./model-provider-store.js";
 
 import { MANAGED_PROVIDER_ID, isManagedModelId, isTrustedManagedProvider, managedChoiceList, managedModelRecord, managedPreferences } from "./managed-models.js";
@@ -35,8 +35,7 @@ export function openConfiguredModels(home: string): { storage: LocalSqliteStorag
   if (!existsSync(path)) return undefined;
   const storage = new LocalSqliteStorage(path);
   try {
-    assertOwnedCatalog(storage, path);
-    assertCurrentCatalog(storage, path);
+    modelHost().catalog.assertCurrent(storage, path);
     return { storage, store: new ModelProviderStore({ db: storage.db, secrets: createModelSecretPort(home), onChanged: () => modelProvidersChanged(home) }) };
   } catch (error) { storage.close(); throw error; }
 }

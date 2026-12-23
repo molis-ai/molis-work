@@ -1,3 +1,4 @@
+import { judgmentModelStatus } from "@molis-ai/molis-work-service-models";
 import {trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -16,7 +17,6 @@ import { JUDGMENT_MODEL_SETTING, type JudgmentModelSelection } from "@molis-ai/m
 import { keepModelSetting } from "./fixtures/model-settings.js";
 import { CONNECTORS_BASELINE } from "@molis-ai/molis-work-service-connectors/testing";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
-import { judgmentModelStatus } from "../apps/local-host/dist/judgment-model.js";
 import { functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { createMolisWorkWebServer } from "../apps/desktop/launchers/web/server.js";

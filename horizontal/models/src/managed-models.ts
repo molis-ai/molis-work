@@ -6,10 +6,8 @@ import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host"
 import type { ManagedModelRetryControl, ManagedResponseSnapshot, PrologueInferenceClient, PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 import { LocalSqliteStorage, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
-import type { PersonalAccountLease } from "./personal-auth.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
-import { cloudServiceEndpoint } from "./cloud-im-client.js";
-import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog } from "./catalog-schema.js";
+import { modelHost } from "./model-host.js";
 
 export const MANAGED_PROVIDER_ID = "molis-managed";
 export const MANAGED_CREDENTIAL_REF = "molis-account-session";
@@ -180,8 +178,18 @@ export interface ManagedSettingsView {
   readonly models: readonly ManagedModelChoice[];
 }
 
+/** The person's signed-in account as the platform's models need it: who pays, and the token a request carries. */
+export interface ManagedAccountLease {
+  readonly userId: string;
+  readonly applicationId: string;
+  readonly authOrigin: string;
+  readonly signal: AbortSignal;
+  assertCurrent(): void;
+  accessToken(rejectedToken?: string): Promise<string>;
+}
+
 export interface ManagedAccountAuthority {
-  readonly lease: PersonalAccountLease;
+  readonly lease: ManagedAccountLease;
   assertCurrent(): void;
 }
 
@@ -223,11 +231,10 @@ function withPreferenceDatabase<T>(home: string, create: boolean, run: (read: (k
     if (!create) return run(() => null, () => undefined);
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     storage = new LocalSqliteStorage(path);
-    initializeCatalog(storage);
+    modelHost().catalog.initialize(storage);
   } else {
     storage = new LocalSqliteStorage(path);
-    assertOwnedCatalog(storage, path);
-    assertCurrentCatalog(storage, path);
+    modelHost().catalog.assertCurrent(storage, path);
   }
   try {
     const db = storage.db;
@@ -287,7 +294,7 @@ export function managedSpaceOf(home: string): { space: StorageSpace | null; spac
 
 /** Trusted endpoint built only from the configured cloud service and the current Home's space. */
 export function managedEndpoint(home: string): string | undefined {
-  const endpoint = cloudServiceEndpoint()?.endpoint;
+  const endpoint = modelHost().cloudEndpoint();
   if (!endpoint) return undefined;
   const base = endpoint.replace(/\/+$/u, "");
   const { spaceKind, teamId } = managedSpaceOf(home);
@@ -331,7 +338,7 @@ export function bindManagedAccount(home: string, authority: ManagedAccountAuthor
   };
 }
 
-export function managedAccountLease(home: string): PersonalAccountLease | undefined {
+export function managedAccountLease(home: string): ManagedAccountLease | undefined {
   const entry = owners.get(home);
   if (!entry) return undefined;
   const lease = entry.authority.lease;
@@ -485,7 +492,7 @@ function parseStatusPayload(json: unknown): ManagedStatusPayload {
 }
 
 export interface ManagedSettingsOptions {
-  readonly lease?: PersonalAccountLease | null;
+  readonly lease?: ManagedAccountLease | null;
   readonly preferences?: ManagedPreferences;
   readonly fetchImpl?: typeof fetch;
   readonly now?: () => number;
@@ -497,7 +504,7 @@ export async function managedSettingsView(home: string, options: ManagedSettings
   const preferences = options.preferences ?? readManagedPreferences(home);
   const now = options.now ?? Date.now;
   const endpoint = managedEndpoint(home);
-  const serviceBase = cloudServiceEndpoint()?.endpoint?.replace(/\/+$/u, "");
+  const serviceBase = modelHost().cloudEndpoint()?.replace(/\/+$/u, "");
   const signedIn = Boolean(lease);
   let unavailableReason: string | null = null;
   let payload: ManagedStatusPayload | undefined;

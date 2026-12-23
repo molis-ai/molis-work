@@ -36,5 +36,9 @@ export {
   bindManagedAccount, clearManagedStatusCache, isManagedModelId, MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID,
   managedAccountLease, managedEstimateHint, managedModelRetryControl, managedPreferences, managedRuntimeResponseSnapshot,
   managedSettingsView, markManagedRetryClient, readManagedPreferences, recordManagedRuntimeResponse, runManagedWithRetry,
-  saveManagedPreferences, type ManagedModelId, type ManagedTrack,
+  saveManagedPreferences, type ManagedModelId, type ManagedTrack, isManagedRetryableFailure, managedModelRecord, type ManagedAccountLease,
 } from "./managed-models.js";
+export {
+  judgmentAvailable, judgmentConnection, judgmentModelOptions, judgmentModelStatus, readJudgmentTargets, type JudgmentTarget,
+} from "./judgment-choice.js";
+export { provideModelHost, type ModelHost } from "./model-host.js";

@@ -1,7 +1,6 @@
 import { definePlatformPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PrologueInferenceError, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
-import { homeBinding } from "@molis-ai/molis-work-host-base";
-import { resolveConfiguredHome } from "./product-home.js";
+import { homeBinding, hostProcess } from "@molis-ai/molis-work-host-base";
 
 /** References the existing Home owner. This registry never constructs a Runtime. */
 const bindings = homeBinding<PrologueInferenceClient>("prologue-inference");
@@ -12,7 +11,7 @@ export function bindPrologueInference(home: string, inference: PrologueInference
   return bindings.bind(home, inference);
 }
 
-export async function resolvePrologueInference(homeDirectory = resolveConfiguredHome()): Promise<PrologueInferenceClient> {
+export async function resolvePrologueInference(homeDirectory = hostProcess().configuredHome()): Promise<PrologueInferenceClient> {
   const client = bindings.get(homeDirectory);
   if (!client) throw new PrologueInferenceError("agent.inference.unbound", "Inference service not bound to this Home");
   return client;

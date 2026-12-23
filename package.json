@@ -126,6 +126,7 @@
     "@molis-ai/molis-work-service-connectors": "workspace:*",
     "@molis-ai/molis-work-service-installer": "workspace:*",
     "@molis-ai/molis-work-service-materials": "workspace:*",
+    "@molis-ai/molis-work-service-models": "workspace:*",
     "@molis-ai/molis-work-service-blueprints": "workspace:*",
     "@molis-ai/molis-work-service-code-intelligence": "workspace:*",
     "@molis-ai/molis-work-service-evaluation": "workspace:*",

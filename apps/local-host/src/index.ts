@@ -1,4 +1,5 @@
 import "./connector-host.js";
+import "./model-host.js";
 export { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
 export { accountSessionForHost } from "./account-host.js";
 export {syncDocumentFiles} from './sync-owner-connections.js';

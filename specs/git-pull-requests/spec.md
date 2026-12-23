@@ -1,6 +1,6 @@
 # Git 插件的 PR、检查、评论和提交签名（第 115-9 步）
 
-状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看、② 签名 已经做好，③ 到 ⑤ 还没开工。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
+状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看、② 签名、③ 写 已经合入；④ 修 分两次做，先做「去修复」，再做「提交并推送一张卡」；⑤ 还没开工。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
 
 ## 1. 做完是什么样
 
@@ -38,7 +38,7 @@ PR 建好以后不用再去 GitHub 网页，也不用在 Git 里换页：PR 在�
 
 **两种评论。** 代码行上的讨论用 GitHub 自己的回复和「已解决」。PR 对话里的普通评论没有这两样：回复是另发一条，「已处理」只记在这台电脑上，界面照实说。
 
-**去修复。** Git 把一条检查或评论连同提交编号交给 Coding。材料先清洗、再按外来内容围起来，不当指令。PR 的分支就是当前分支时在原文件夹修，否则在独立工作树里修。进展由 Coding 的公开读动作给出（做到哪一步、改了哪些文件），Git 画在那一条下面，不搬对话内容。Coding 没启用时，不显示「去修复」，其余照常。
+**去修复（④ 已做）。** 本人点一下，Git 把一条检查、讨论或评论连同提交编号交给能改项目文件的插件：按平台的接活协议找，不点名 Coding；用平台的 `executors.handed.*`，和工作流把事情交给角色是同一套规矩（只认本人发起，见 `S-executor-handed`）。材料先清洗、再按外来内容围起来，和要它做的话分开放。接活的插件照它自己的设置和审批去做，等于本人在它那里开了一段新对话。Git 只读得到做到哪一步、改了哪些文件、对话在哪，画在那一条下面，不搬对话内容。没有能接活的插件时，不显示「去修复」，其余照常。接活协议现在只会在项目默认文件夹里做，也不能指定规则从哪个分支读，所以先带两条限制：PR 的分支不是默认文件夹的当前分支时先切过去；PR 改了 `AGENTS.md`、`CLAUDE.md`、`.mcp.json`、`.molis/` 时不给修。115-2A-3 补上以后再放开，独立工作树也在那时接。
 
 **只提交这次的修复。** 提交用临时暂存区，只放 AI 这次的改动，不碰本人已经暂存的内容。要改的文件里本来就有没提交的修改时，先说明，再到独立工作树里修，不和本人的修改混在一起。
 

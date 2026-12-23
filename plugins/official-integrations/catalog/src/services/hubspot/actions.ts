@@ -59,9 +59,9 @@ const actions = objects.flatMap(({ object, plural, fields, named, ...words }) =>
       const after = cursor.read();
       const { data } = await request(post.path, { parameters: { query, ...(after && { after }) }, response: page });
       // HubSpot stops paging at 10,000 matches.
-      const next = data.paging?.next.after, goes = !!next && Number(next) < 10_000;
+      const next = data.paging?.next.after;
       return { items: data.results.map(({ id, properties }) => ({ id, properties })), total: data.total,
-        next_cursor: goes ? cursor.next(next) : null, more: goes || data.total > 10_000 };
+        next_cursor: next && Number(next) < 10_000 ? cursor.next(next) : null, more: !!next || data.total > 10_000 };
     }),
     serviceAction(prefix + ".read", {
       title: "Read a " + object, description: "Read one HubSpot " + object + " by ID.",

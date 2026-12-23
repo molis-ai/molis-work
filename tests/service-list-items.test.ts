@@ -62,7 +62,7 @@ test("a service's list that stops at the service's own limit says there is more,
     ["slack.message.search", { query: "a" }, false, "100", slack(10_001)], ["slack.message.search", { query: "a" }, true, "100", slack(10_000)],
     ["box.file.search", { query: "a" }, false, "9990", box(9990, 10_021)], ["box.file.search", { query: "a" }, true, "9990", box(9990, 10_020)],
     ...["contact", "company", "deal"].flatMap(object => [[`hubspot.${object}.search`, { query: "a" }, false, "9990", hubspot(10_001, "10000")],
-      [`hubspot.${object}.search`, { query: "a" }, true, "9990", hubspot(10_000)]] as typeof last),
+      [`hubspot.${object}.search`, { query: "a" }, false, "9990", hubspot(10_000, "10000")], [`hubspot.${object}.search`, { query: "a" }, true, "9990", hubspot(10_000)]] as typeof last),
     ["salesforce.record.search", { query: "a", object: "Account" }, false, "2000", { searchRecords: rows(51) }],
     ["salesforce.record.search", { query: "a", object: "Account" }, false, "1950", { searchRecords: rows(50) }],
     ["salesforce.record.search", { query: "a", object: "Account" }, false, "200", { searchRecords: rows(50) }],
@@ -94,12 +94,13 @@ test("a Zoom caption or timeline file, which has no id or status, is listed with
     { id: "f1", file_type: "MP4", recording_start: start, status: "completed", download_url: "https://example.org/private" },
     { file_type: "TIMELINE", recording_start: start, download_url: "https://example.org/private" },
     { file_type: "CC", recording_start: start }, { file_type: "CC", recording_start: again },
-    { id: "", file_type: "", recording_start: again, recording_end: "", status: "processing" },
+    { id: "", file_type: "", recording_start: again, status: "processing" }, { file_type: "MP4", recording_start: again }, {},
   ] });
   assert.deepEqual(items, [
     { key: "f1", id: "f1", file_type: "MP4", recording_start: start, status: "completed" },
     { key: `TIMELINE ${start}`, file_type: "TIMELINE", recording_start: start },
     { key: `CC ${start}`, file_type: "CC", recording_start: start }, { key: `CC ${again}`, file_type: "CC", recording_start: again },
-    { key: again, file_type: "", recording_start: again, status: "processing" },
+    // Not told apart by a key that would change once Zoom gives an id: a workflow counts these as not known, and does them later.
+    { key: "", recording_start: again, status: "processing" }, { key: "", file_type: "MP4", recording_start: again }, { key: "" },
   ]);
 });

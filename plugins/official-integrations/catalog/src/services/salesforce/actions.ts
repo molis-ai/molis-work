@@ -11,7 +11,7 @@ const record = objectSchema({ Id: str });
 const select = (fields: readonly string[]) => [...new Set(["Id", ...fields])].join(",");
 
 const search = serviceAction("salesforce.record.search", {
-  title: "Search records", description: "Search one Salesforce object by keyword and select fields by API name.",
+  title: "Search records", description: "Search one Salesforce object by keyword and select fields by API name. Salesforce returns at most 250 records for most searches and 2,000 for some. When the list ends exactly there, more is true and the rest cannot be read: narrow the search.",
   title_text: { key: "salesforce.record.search" }, description_text: { key: "salesforce.record.search.description" },
   account, effect: "read", finds: true, result_items: { list: "items", id: "Id" }, input: objectSchema({ query: str, object: name, fields, cursor }, ["query", "object"]),
   output: objectSchema({ items: arraySchema(record), next_cursor: cursor, more: { type: "boolean" } }),

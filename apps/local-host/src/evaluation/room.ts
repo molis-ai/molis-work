@@ -257,7 +257,8 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
         const view = await service.read(work_id), { state } = view.work;
         if (state === "waiting-review") await settle(work_id, view.reviews);
         else if (state === "waiting-input") return "asked";
-        else if (state === "failed") return "failed";
+        // A change whose effect is not known stops the round until the person has checked, and nobody in the room can: it goes no further.
+        else if (state === "failed" || state === "needs-check") return "failed";
         else if (state !== "running" && state !== "unreadable") return "finished";
         if (Date.now() > until) { await service.control(work_id, { kind: "stop" }); return "timed_out"; }
         await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS));

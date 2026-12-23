@@ -52,7 +52,8 @@ const recordedFailures = defineErrorCodes("recorded_capability",
 
 /**
  * A call that failed when it was recorded, failing again as the same sort (`recorded_capability.forbidden`). One whose effect was not known is
- * the platform's own code, which sends the Assistant to check first; one the record could not sort says only that it failed.
+ * the platform's own code: the Assistant reads it after a read, and after a change the round stops there, for the person to check. One the
+ * record could not sort says only that it failed.
  */
 export function recordedFailure(failure: ObservationFailureClass): ActionError {
   const message = `This failed then too: ${failure}`, key = "workbench.evaluation.error.recorded-failure";

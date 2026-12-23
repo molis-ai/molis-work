@@ -136,6 +136,15 @@ test("a recorded failure outside the action error kinds is not passed off as one
   assert.doesNotMatch(unsorted.told, /unavailable/u);
   const unknown = await requestsOf(t, failing("outcome_unknown"), readCash);
   assert.equal(unknown.done.work.records.find(record => record.fact === "action.call")?.detail.failure_class, "outcome_unknown");
+  assert.equal(unknown.done.answer.ended, "finished");
+});
+
+test("a recorded change whose effect was not known ends the question there, not as a finished answer with no words", { timeout: 120_000 }, async t => {
+  const [draft] = sample.task!.capabilities!;
+  const asked: EvaluationSampleView = { ...sample, sample_id: "own-unknown-change", task: { turns: ["把周报存成草稿，先别发。", "存好了吗？"], capabilities: [{ ...draft!, answers: [{ failure_class: "outcome_unknown" }] }] } };
+  const { done } = await requestsOf(t, asked, { name: "change-capability", input: { capability_id: "mail.draft", provider_id: MAIL, input: { body: "本周净流入 4.5 万元" } } });
+  assert.equal(done.answer.ended, "failed", "the second message is not sent over an unchecked change");
+  assert.deepEqual(done.work.records.filter(record => record.fact === "action.call").map(record => [record.detail.action, record.detail.failure_class]), [["mail.draft", "outcome_unknown"]]);
 });
 
 test("63-2a: a platform action the question holds answers of keeps its place and answers with them, recorded as the platform's", { timeout: 120_000 }, async t => {

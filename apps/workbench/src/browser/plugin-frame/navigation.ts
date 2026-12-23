@@ -405,18 +405,20 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
   reportCarry(step => send({ type: "context-carry", step }), scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null);
   // Files from another app: a page that wants them takes them. Of the rest the workbench is told, a few times a second while they are over it.
   const outside = filesFromOutside(scope.signal);
+  // A file field takes what is let go on it by itself, a folder too, and nothing on the event says so.
+  const fileField = (target: EventTarget | null) => target instanceof HTMLInputElement && target.type === "file";
   let told = 0;
   scope.listen(window, "dragover", event => {
     const { dataTransfer, clientX: x, clientY: y } = event as DragEvent;
     if (!outside(event as DragEvent)) return;
-    if (!event.defaultPrevented) { event.preventDefault(); dataTransfer!.dropEffect = "copy"; }
+    if (!event.defaultPrevented && !fileField(event.target)) { event.preventDefault(); dataTransfer!.dropEffect = "copy"; }
     if (event.timeStamp - told < 200) return;
     told = event.timeStamp;
     send({ type: "context-files", x, y });
   });
   scope.listen(window, "drop", event => {
     const { dataTransfer, clientX: x, clientY: y } = event as DragEvent, files = filesOf(dataTransfer);
-    if (event.defaultPrevented || !files.length || !outside(event as DragEvent)) return;
+    if (event.defaultPrevented || fileField(event.target) || !files.length || !outside(event as DragEvent)) return;
     event.preventDefault();
     send({ type: "context-files", files, x, y });
   });

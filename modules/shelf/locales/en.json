@@ -31,6 +31,7 @@
     "shelf.error.material-changed": "This material has changed since you previewed it. Preview it again before saving.",
     "shelf.error.material-unreadable": "This material was removed or has no readable text.",
     "shelf.error.model-invalid": "Choose a valid model.",
+    "shelf.error.model-cannot-read-images": "The chosen model is marked as unable to read images, so the images weren’t sent. Choose a model that can read images in Settings › Models, then try again.",
     "shelf.error.no-output": "This job didn’t produce a file.",
     "shelf.error.not-editable": "This material can’t be edited directly.",
     "shelf.error.not-folder": "This item isn’t a folder.",

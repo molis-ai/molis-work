@@ -31,6 +31,7 @@
     "shelf.error.material-changed": "材料在预览后有了变化，请重新预览后再保存。",
     "shelf.error.material-unreadable": "这份材料已移除，或没有可读取的正文。",
     "shelf.error.model-invalid": "请选择一个有效的模型。",
+    "shelf.error.model-cannot-read-images": "当前模型在模型设置里标为不能看图，图片没有发出去。到「设置 › 模型」换一个能看图的模型后再试。",
     "shelf.error.no-output": "这次任务没有生成文件。",
     "shelf.error.not-editable": "这份材料不能直接编辑。",
     "shelf.error.not-folder": "这份材料不是文件夹。",

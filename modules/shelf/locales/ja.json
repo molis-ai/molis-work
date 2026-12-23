@@ -31,6 +31,7 @@
     "shelf.error.material-changed": "プレビュー後に資料が変更されました。もう一度プレビューしてから保存してください。",
     "shelf.error.material-unreadable": "この資料は削除されたか、読み込める本文がありません。",
     "shelf.error.model-invalid": "利用できるモデルを選んでください。",
+    "shelf.error.model-cannot-read-images": "選択中のモデルは画像を読めない設定のため、画像は送信していません。「設定 › モデル」で画像を読めるモデルを選んでからお試しください。",
     "shelf.error.no-output": "今回の処理ではファイルが作成されませんでした。",
     "shelf.error.not-editable": "この資料は直接編集できません。",
     "shelf.error.not-folder": "この資料はフォルダではありません。",

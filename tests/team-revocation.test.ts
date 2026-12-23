@@ -77,7 +77,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     replica.acknowledge(sent.key, sent.operationId, 1);
     await edit.handle(caller, {...input, guidance_id: entry.guidance_id, action: "edit", idempotency_key: "next", content: "甲共享乙原文丙"});
   } finally { project.close(); }
-  // Confirmed for the team's memory and never answered; another member's words and another team's stay where they are.
+  // Confirmed for the team's memory and never answered; another member's words and another team's are not theirs to keep and go with the replica.
   const confirmed = "  我确认要发给团队的一条\n";
   withHomeDatabase<void>(teamHome, TEAM_PUBLICATION_TABLES, ({writer}) => {
     const wait = writer.prepare("INSERT INTO team_publications_pending VALUES(?,?,?,?)");

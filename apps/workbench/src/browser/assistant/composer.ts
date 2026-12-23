@@ -58,7 +58,7 @@ function buildReceiverAndControls(opts: Options, leaveDiscussion: () => void, st
     return label ? { open, icon: "sparkles" as const, label, reset: startNew, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") } : null;
   };
   const controlsNow = (): ComposerControl[] => {
-    if (display.discussionMode) return [{ kind: "button", id: "object", icon: "plus", label: readText("workbench.discussion.add-object"), run: () => void globalThis.molisWorkDiscussion?.addObject() }];
+    if (display.discussionMode) return [{ kind: "button", id: "object", icon: "package", label: readText("workbench.discussion.add-object"), run: () => void globalThis.molisWorkDiscussion?.addObject() }];
     const work = getWork(), list: ComposerControl[] = [], needsTo = Boolean(session.project) && !receiverNow();
     const page = materials.pageToAdd();
     if (page) list.push({ kind: "button", id: "page:" + page.key, icon: "file", label: readText("workbench.assistant-composer.quote-page"), title: page.title, disabled: page.disabled, run: () => { page.add(); input.focus(); } });
@@ -174,7 +174,7 @@ export function createComposer(options: Options) {
   };
   const carrying = () => display.discussionMode && Boolean(globalThis.molisWorkDiscussion?.carrying());
   const shown = () => JSON.stringify([folders.current()?.workspace_id, permissions.needsPermission(), display.discussionMode, display.discussionThreadId, carrying(), receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
-  const assistantInputName = () => attr(input, "aria-label", words.input);
+  const assistantInputName = () => attr(input, "aria-label", display.discussionMode ? readText("workbench.discussion.write-placeholder") : words.input);
   let refreshComposerWords = assistantInputName;
   const mountPage = (target: BarReceiver) => {
     compose.removeAttribute("data-composer-tools-in-add"); const tab = target.itemTabId();
@@ -188,7 +188,7 @@ export function createComposer(options: Options) {
   };
   const composerKey = () => display.discussionMode && globalThis.molisWorkDiscussion ? globalThis.molisWorkDiscussion.draftKey(display.discussionThreadId) : (session.curId || newDraftKey());
   const mountComposer = () => {
-    compose.toggleAttribute("data-composer-tools-in-add", !display.discussionMode);
+    compose.toggleAttribute("data-composer-tools-in-add", true);
     if (display.discussionMode) island.dataset.receiver = "discussion"; else island.removeAttribute("data-receiver");
     heading.drawHead(); paintAim(false); refreshComposerWords = assistantInputName; refreshComposerWords();
     const mountedKey = composerKey(); editorState.mountedEditor = mountedFor = mountedKey; editorState.draftRestoredMount = null;

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
-  PluginVcsDirectory, PluginVcsFile, PluginVcsReviewedFile, PluginVcsRunResult, PluginVcsScratch, PluginVcsScratchIndex,
+  PluginVcsDirectory, PluginVcsFile, PluginVcsIdentity, PluginVcsReviewedFile, PluginVcsRunResult, PluginVcsScratch, PluginVcsScratchIndex,
 } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { platformClient } from "@molis-ai/molis-work-plugin-runtime";
 import {
@@ -17,24 +17,50 @@ import {
 } from "./plugin-vcs-files.js";
 import {
   GIT, NO_HOOKS, NO_SIGNATURES, VCS_MAX_FILE_BYTES, VCS_OUTPUT_LIMIT, type VcsCall, type VcsProcessResult, type VcsRuntimeCore,
-  exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, isVettingCurrent, plain, probeGit, recheckVcsPlace,
-  resolveVcsPlace, reusableVetting, topLevelOnlyVetting, vcsEnvironment, vetPlace, withVettingEffect,
+  agentSigningKeys, exactKeys, gitIndexEntries, gitObjectFormat, gitPinnedRemote, gitRemotes, isVettingCurrent, plain, probeGit, recheckVcsPlace,
+  resolveVcsPlace, reusableVetting, topLevelOnlyVetting, validSshPublicKey, vcsEnvironment, vetPlace, withVettingEffect,
 } from "./plugin-vcs-process.js";
 import { credentialPathForbidden } from "./workspace-path-permission.js";
 
 /** The presets the plugin may name; it never writes configuration itself. */
-function presetsOf(value: unknown): { hooks: boolean; filters: boolean; pinned: string | undefined } {
-  const chosen = { hooks: false, filters: false, pinned: undefined as string | undefined };
+interface ChosenPresets { hooks: boolean; filters: boolean; pinned: string | undefined; signature: string | false | undefined; identity: PluginVcsIdentity | undefined }
+/** One line that Git keeps as it is: it strips `<`, `>` and line breaks from an identity, so one with them would not be what was reviewed. */
+const identityPart = (value: unknown): value is string => typeof value === "string" && value.trim() === value && value.length > 0 && value.length <= 320 && !/[<>\p{Cc}]/u.test(value);
+function presetsOf(value: unknown): ChosenPresets {
+  const chosen: ChosenPresets = { hooks: false, filters: false, pinned: undefined, signature: undefined, identity: undefined };
   if (value === undefined) return chosen;
-  if (!Array.isArray(value) || value.length > 3) throw vcsErrors.value_invalid("Invalid VCS preset list", { key: "common.error.invalid" });
+  if (!Array.isArray(value) || value.length > 5) throw vcsErrors.value_invalid("Invalid VCS preset list", { key: "common.error.invalid" });
   for (const preset of value as unknown[]) {
     if (preset === "no-hooks") chosen.hooks = true;
     else if (preset === "no-content-filters") chosen.filters = true;
     else if (plain(preset) && exactKeys(preset, ["pinned_push_remote"]) && typeof preset.pinned_push_remote === "string" && validRemoteName(preset.pinned_push_remote) && chosen.pinned === undefined) {
       chosen.pinned = preset.pinned_push_remote;
+    } else if (preset === "no-signature" && chosen.signature === undefined) chosen.signature = false;
+    else if (plain(preset) && exactKeys(preset, ["ssh_signature"]) && validSshPublicKey(preset.ssh_signature) && chosen.signature === undefined) chosen.signature = preset.ssh_signature;
+    else if (plain(preset) && exactKeys(preset, ["identity"]) && plain(preset.identity) && exactKeys(preset.identity, ["name", "email"]) && chosen.identity === undefined
+      && identityPart(preset.identity.name) && identityPart(preset.identity.email) && !preset.identity.email.includes(" ")) {
+      chosen.identity = { name: preset.identity.name, email: preset.identity.email };
     } else throw vcsErrors.value_invalid("Unsupported VCS preset", { key: "common.error.invalid" });
   }
   return chosen;
+}
+
+const MAKES_COMMITS: ReadonlySet<string> = new Set(["commit", "merge", "pull"]);
+/**
+ * Who a commit is by and how it is signed, for the subcommands that make one. The key must be one the agent holds at this moment: a key
+ * taken out since the review is refused before anything runs. `ssh-keygen` is named, so a repository's own `gpg.ssh.program` does not sign.
+ */
+async function authorshipOf(core: VcsRuntimeCore, plan: VcsPlan, { signature, identity }: ChosenPresets): Promise<Array<readonly [string, string]>> {
+  if (signature === undefined && identity === undefined) return [];
+  if (plan.mode !== "write" || !MAKES_COMMITS.has(plan.subcommand)) throw vcsErrors.value_invalid("Signature and identity presets apply to commit, merge and pull only", { key: "common.error.invalid" });
+  const configuration: Array<readonly [string, string]> = [];
+  if (identity) for (const who of ["user", "author", "committer"]) configuration.push([`${who}.name`, identity.name], [`${who}.email`, identity.email]);
+  if (signature === false) configuration.push(["commit.gpgSign", "false"]);
+  else if (signature !== undefined) {
+    if (!(await agentSigningKeys(core)).keys.some(key => key.public_key === signature)) throw vcsErrors.signing_key_missing("The ssh-agent does not hold the reviewed signing key", { key: "workbench.plugin-vcs.error.signing-key-missing" });
+    configuration.push(["commit.gpgSign", "true"], ["gpg.format", "ssh"], ["gpg.ssh.program", "ssh-keygen"], ["user.signingKey", `key::${signature}`]);
+  }
+  return configuration;
 }
 
 /** `branch.<b>.molisWorkOrigin`: exactly `{version:1, owner:<the read-write folder's real path>, base:<object id>}`. */
@@ -179,6 +205,7 @@ export async function executeVcsRun(core: VcsRuntimeCore, call: VcsCall, input: 
     // Reading never runs a program the repository configures: hooks, content filters and signature programs are off (S-53).
     if (!writing) configuration.push(...NO_HOOKS, ...NO_SIGNATURES);
     else if (presets.hooks) configuration.push(...NO_HOOKS);
+    configuration.push(...await authorshipOf(core, plan, presets));
     const filtersOff = plan.program === GIT && (!writing || presets.filters);
     // A write that may change configuration, work tree or HEAD; the three that only fill a scratch index and the object store change none.
     const effecting = writing && plan.scratchIndex !== "required";

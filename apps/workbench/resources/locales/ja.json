@@ -1571,6 +1571,7 @@
     "workbench.plugin-vcs.error.partial-write": "一部の変更は反映されました。続ける前にファイルを確認してください。",
     "workbench.plugin-vcs.error.pr-body-too-large": "プルリクエストの説明が {limit} KiB を超えています。短くしてからもう一度お試しください。",
     "workbench.plugin-vcs.error.program-unavailable": "このパソコンで {program} を使えません。インストールされているか、更新が必要かを確認してください。",
+    "workbench.plugin-vcs.error.signing-key-missing": "確認済みの署名鍵が現在 ssh-agent にないため、コミットしませんでした。鍵を追加し直すか、別の署名方法を選んでください。",
     "workbench.plugin-vcs.error.ref-dash": "ブランチ名やタグ名の先頭にハイフン（-）は使えません。",
     "workbench.plugin-vcs.error.regular-file-only": "ここで変更できるのは通常のファイルだけです。フォルダーや特殊ファイルは変更できません。",
     "workbench.plugin-vcs.error.remote-address": "このリモートには使用できるプッシュ先がありません。リモートの設定を確認してください。",

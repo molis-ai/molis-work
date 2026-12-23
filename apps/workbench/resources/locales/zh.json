@@ -1571,6 +1571,7 @@
     "workbench.plugin-vcs.error.partial-write": "部分改动已写入。请先核对文件，再继续。",
     "workbench.plugin-vcs.error.pr-body-too-large": "合并请求的说明超过了 {limit} KiB。请缩短说明后再试。",
     "workbench.plugin-vcs.error.program-unavailable": "这台电脑上无法使用 {program}。请检查是否已安装或需要更新。",
+    "workbench.plugin-vcs.error.signing-key-missing": "审过的那把签名密钥现在不在 ssh-agent 里，没有提交。把它加回去，或者换一种签名方式再试。",
     "workbench.plugin-vcs.error.ref-dash": "分支名或标签名不能以短横线（-）开头。",
     "workbench.plugin-vcs.error.regular-file-only": "这里只能修改普通文件，不能修改文件夹或特殊文件。",
     "workbench.plugin-vcs.error.remote-address": "这个远端没有可用的推送地址。请检查远端设置。",

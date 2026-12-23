@@ -47,7 +47,26 @@ export type PluginVcsPreset =
   | "no-hooks"
   | "no-content-filters"
   /** Push through an alias the platform builds from the repository's own configuration of this remote. */
-  | { readonly pinned_push_remote: string };
+  | { readonly pinned_push_remote: string }
+  /** For `commit`, `merge` and `pull` only: sign with the private half of this public key, which the person's ssh-agent holds now. */
+  | { readonly ssh_signature: string }
+  /** For `commit`, `merge` and `pull` only: leave the commit unsigned, whatever the configuration says. */
+  | "no-signature"
+  /** For `commit`, `merge` and `pull` only: who the commit is by, in place of the configured identity. */
+  | { readonly identity: PluginVcsIdentity };
+
+export interface PluginVcsIdentity { readonly name: string; readonly email: string }
+
+/** A key the person's ssh-agent holds, as `ssh-add -L` lists it: the public half and the name it was added under. No key file is read. */
+export interface PluginVcsSigningKey {
+  readonly public_key: string;
+  readonly name: string;
+}
+/** `git-too-old`: this machine's Git cannot sign with SSH keys (before 2.34). `no-agent`: no ssh-agent answered. */
+export interface PluginVcsSigningKeys {
+  readonly keys: readonly PluginVcsSigningKey[];
+  readonly missing?: "git-too-old" | "no-agent";
+}
 
 /** An index file in this call's scratch area, the only place `GIT_INDEX_FILE` may point. */
 export interface PluginVcsScratchIndex {
@@ -110,6 +129,8 @@ export interface PluginVcsClient {
    * lock (`index.lock`) now: an index being written is no evidence of what it holds.
    */
   indexState(input: { readonly directory: PluginVcsDirectory }): Promise<{ readonly checksum: string | null; readonly locked: boolean }>;
+  /** The keys a commit can be signed with now (`ssh_signature`). */
+  signingKeys(): Promise<PluginVcsSigningKeys>;
 }
 
 /** One file of an approved review the platform writes, checked against the review document and the file as it was reviewed. */

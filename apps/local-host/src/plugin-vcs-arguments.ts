@@ -31,6 +31,8 @@ export const vcsErrors = defineErrorCodes("vcs", {
   parent_repository: "forbidden",
   not_a_repository: "unavailable",
   unavailable: "unavailable",
+  /** The reviewed signing key is not one the person's ssh-agent holds now. */
+  signing_key_missing: "conflict",
   scratch_invalid: "invalid",
   index_changed: "conflict",
   index_locked: "conflict",
@@ -275,8 +277,11 @@ const formatValue = (forEachRef: boolean) => (value: string) => {
 const CONFIG_REGEXPS = ["^filter\\..*\\.(clean|process|required)$", "^filter\\..*\\.(clean|smudge|process)$"];
 const BRANCH_KEY = /^branch\.(.+)\.(remote|merge|molisWorkOrigin)$/u;
 const REMOTE_KEY = /^remote\.(.+)\.(url|pushurl|fetch)$/u;
+const AUTHORSHIP_KEYS: ReadonlySet<string> = new Set(["user.name", "user.email", "author.name", "author.email", "user.signingkey", "commit.gpgsign", "gpg.format"]);
 function readableConfigKey(key: string): boolean {
   if (key === "core.filemode" || key === "core.autocrlf") return true;
+  // Who a commit will be by and how it will be signed, for the review page to say (115-9).
+  if (AUTHORSHIP_KEYS.has(key)) return true;
   const remote = REMOTE_KEY.exec(key);
   if (remote) return validRemoteName(remote[1]!);
   const branch = BRANCH_KEY.exec(key);

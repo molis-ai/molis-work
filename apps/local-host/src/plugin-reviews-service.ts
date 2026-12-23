@@ -104,6 +104,8 @@ interface ReviewsRuntime {
   readonly declared: readonly PluginReviewKindDeclaration[];
   readonly owner: TextOwner;
   readonly refusals: ReturnType<typeof pluginRefusalDoor>;
+  /** The reviews this activation asked for that have not run, each with what takes it back. */
+  readonly waiting: Map<string, AbortController>;
   kindOf(kind: unknown): PluginReviewKindDeclaration;
   ports(): PluginReviewsHostPorts;
 }
@@ -267,7 +269,9 @@ async function preparePluginReview<Result>(
     const request = structuredClone(given);
     const declaration = runtime.kindOf(request?.kind);
     const grant = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }), capability: PLUGIN_REVIEW_PERMISSION_PREFIX + declaration.kind };
-    const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind, pluginCallSignal(context, undefined, grant));
+    // Taking the review back ends it the way losing its authority does, and only while it still waits (`withdrawPluginReview`).
+    const takenBack = new AbortController(), held = pluginCallSignal(context, undefined, grant);
+    const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind, held ? AbortSignal.any([held, takenBack.signal]) : takenBack.signal);
     // The plugin that called this action, as the Host issued its caller: whose finished run a `source_run` may be. Never from input.
     const calling = scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null;
     let preparing = true;
@@ -341,6 +345,7 @@ async function preparePluginReview<Result>(
         try { await pluginCheck(approval.given); } finally { await approval.close(); }
       },
       async execute(assertCurrent) {
+        runtime.waiting.delete(reviewId);
         const now = await platformCheck();
         assertCurrent();
         // One executor for the whole execution: made before the plugin's last check, closed once `execute` settles.
@@ -364,6 +369,7 @@ async function preparePluginReview<Result>(
     });
     preparing = false;
     reviewId = stored.review_id;
+    runtime.waiting.set(reviewId, takenBack);
     return { review_id: stored.review_id };
   } catch (error) {
     if (error instanceof ActionError && !isPluginRaised(error) && !(callbackFailure && error === callbackFailure.cause)) {
@@ -408,6 +414,30 @@ async function listPluginReviews(
   }
 }
 
+/** Only a review this activation asked for and nobody has decided: anything else is left as it is and answers false. */
+async function withdrawPluginReview(runtime: ReviewsRuntime, input: { readonly review_id: string }): Promise<boolean> {
+  const { context, project_id: projectId, assertActive } = runtime.options;
+  try {
+    const scope = currentPluginInvocation();
+    if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope))
+      throw new ActionError("actions.forbidden", "Taking a review back requires a writable command from this plugin", { text_key: "common.error.forbidden" });
+    if (!plain(input) || typeof input.review_id !== "string" || Object.keys(input).length !== 1) throw invalid("Invalid review reference");
+    const queue = await runtime.ports().queue();
+    await queue.refresh(projectId);
+    await scope.caller.beforeEffect();
+    assertActive();
+    const waiting = runtime.waiting.get(input.review_id);
+    // Nothing comes between this read and the abort: a decision made first stands.
+    if (!waiting || queue.receipt(input.review_id)?.status !== "pending") return false;
+    runtime.waiting.delete(input.review_id);
+    waiting.abort();
+    return true;
+  } catch (error) {
+    if (error instanceof ActionError && !isPluginRaised(error)) platformRefusal(error);
+    throw error;
+  }
+}
+
 /**
  * `services.reviews` (batch 109-2, design §2(b), S-50): a plugin the Host runs itself, whose Manifest declares `reviews.kinds`, asks the
  * platform's review queue for a person's decision on one of its own declared kinds. Who asks is the running call's installation, never
@@ -427,6 +457,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
     declared,
     owner,
     refusals,
+    waiting: new Map(),
     kindOf(kind: unknown): PluginReviewKindDeclaration {
       const found = typeof kind === "string" ? declared.find(entry => entry.kind === kind) : undefined;
       // A kind another plugin declares, or none declares, is never this installation's to ask for (S-50).
@@ -442,6 +473,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
   const client = Object.freeze<PluginReviewsClient>({
     prepare: <Result>(given: PluginReviewRequest, handlers: PluginReviewHandlers<Result>) => preparePluginReview(runtime, given, handlers),
     list: input => listPluginReviews(runtime, input),
+    withdraw: input => withdrawPluginReview(runtime, input),
   });
   return { client };
 }

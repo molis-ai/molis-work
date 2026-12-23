@@ -172,4 +172,9 @@ export interface PluginReviewsClient {
    * installation (from the running call, never from input), of kinds its own Manifest declares, narrowed by `kind` and `workspace_id`.
    */
   list(input?: { readonly kind?: string; readonly workspace_id?: string }): Promise<readonly PluginReviewRecord[]>;
+  /**
+   * Takes back a review this very installation asked for, while the person has not decided it: it ends as `cancelled` and runs nothing. Answers
+   * whether it was still waiting. A proposal cannot be changed once asked, so one that is no longer right is taken back and asked again.
+   */
+  withdraw(input: { readonly review_id: string }): Promise<boolean>;
 }

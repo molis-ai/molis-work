@@ -118,7 +118,7 @@ export const ACCEPTANCE_SCHEMA_SQL = `
     withdrawn INTEGER NOT NULL CHECK (withdrawn IN (0, 1)),
     actor_id TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
-    UNIQUE (evidence_id, withdrawn)
+    UNIQUE (evidence_id, withdrawn, recorded_at)
   );
   CREATE INDEX acceptance_evidence_by_subject ON acceptance_evidence (subject_no, recorded_at);
   CREATE TABLE acceptance_sync_resolving (marker INTEGER PRIMARY KEY CHECK (marker = 1));
@@ -167,7 +167,8 @@ const DECISIONS = new Set(["accepted", "returned"]);
 const nonEmptyText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const positiveInt = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 1;
 const bitFlag = (value: unknown): boolean => value === 0 || value === 1;
-const evidenceKey = (row: Row) => `${row.evidence_id}\u0000${row.withdrawn}`;
+/** Taken off on two devices is taken off, at two times: both are kept, as they were written. */
+const evidenceKey = (row: Row) => `${row.evidence_id}\u0000${row.withdrawn}${row.withdrawn === 1 ? `\u0000${row.recorded_at}` : ""}`;
 const requirementKey = (row: Row) => `${row.requirement_id}\u0000${row.version}`;
 const refExists = (requirements: Set<string>, rounds: Set<number>, row: Row, table: "checks" | "decisions" | "evidence") =>
   requirements.has(`${row.requirement_id}\u0000${row.requirement_version}`)

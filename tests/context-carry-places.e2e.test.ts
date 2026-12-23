@@ -208,13 +208,22 @@ test("what is let go on a requirement is shown first, then attached to look at: 
     }
     await waitFor(until);
   };
+  // What the person is writing in the column stays while evidence is let go on it, attached, or taken off again.
+  const wrote = "document.querySelector('[data-acceptance-new]')?.value === '西门也要有'";
+  await evaluate("document.querySelector('[data-acceptance-add]').click()");
+  await waitFor("document.querySelector('[data-acceptance-new]')");
+  await evaluate("document.querySelector('[data-acceptance-new]').value = '西门也要有'");
+  await drop(photo, "document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：现场照片.txt')");
+  assert.equal(await evaluate(wrote), true);
+  await evaluate("document.querySelector('[data-acceptance-attach-cancel]').click()");
+  await waitFor(`!document.querySelector('[data-acceptance-attach]') && ${wrote}`);
   await drop(photo, "document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：现场照片.txt')");
   await evaluate("document.querySelector('[data-acceptance-attach]').click()");
-  await waitFor("document.querySelectorAll('[data-acceptance-evidence]').length === 2");
+  await waitFor(`document.querySelectorAll('[data-acceptance-evidence]').length === 2 && ${wrote}`);
   await drop(secret, "document.querySelector('.work-reqs [role=alert]')?.innerText.includes('.env')");
   assert.equal(await evaluate("Boolean(document.querySelector('[data-acceptance-attach]'))"), false);
   await evaluate("document.querySelector('[data-acceptance-detach]').click()");
-  await waitFor("document.querySelectorAll('[data-acceptance-evidence]').length === 1");
+  await waitFor(`document.querySelectorAll('[data-acceptance-evidence]').length === 1 && ${wrote}`);
   assert.deepEqual(await stands(), [["现场照片"], "pending", null, false, 0]);
 });
 

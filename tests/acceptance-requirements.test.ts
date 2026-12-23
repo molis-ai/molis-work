@@ -367,6 +367,11 @@ test("119-4 a requirement shows what the person attached, with the way to open a
     assert.equal(shown.includes("data-acceptance-attach="), false);
     assert.ok(asked.includes("附上：报价单") && asked.includes("这条要求仍等你认可") && asked.includes("data-acceptance-attach="));
     assert.equal(asked.includes("data-acceptance-accept"), false, "one thing is asked at a time");
+    // What the person is writing is still there under it, in this requirement or as a new one, with its own way out.
+    for (const [writing, field] of [[{ returning: "r1" }, "data-acceptance-note"], [{ editing: "r1" }, "data-acceptance-text"], [{ adding: true }, "data-acceptance-new"]] as const) {
+      const both = renderRequirementColumn(view, { ...ui, ...writing, attaching: { id: "r1", items: ["报价单"], files: false } });
+      assert.ok(both.includes(`<textarea class="work-decision-note" ${field} `) && both.includes("data-acceptance-attach=") && both.includes("data-acceptance-attach-cancel="), field);
+    }
   });
 });
 

@@ -20,7 +20,7 @@ const PROVIDER = { project_id: "p1", actor_id: "e4f33757-f554-470b-ba29-2d5b1031
 const PERSON = { project_id: "p1", actor_id: "web-user", person: true, session: null };
 const NO_EVIDENCE = { artifactReadable: async () => false, checkRun: async () => "none" as const, stopped: () => false };
 
-function device(t: TestContext) {
+function device(t: TestContext, clock = { at }) {
   const directory = mkdtempSync(join(tmpdir(), "acceptance-sync-"));
   const store = new LocalProjectDatabase(join(directory, "molis-work.db"));
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
@@ -28,7 +28,7 @@ function device(t: TestContext) {
   // The trusted-decision records this device holds; a synced decision counts only once its record is here too (§10.9 question 11).
   const records = new Set<string>();
   let revoked = false;
-  const service = openAcceptance(store.db, "p1", { now: () => at, vouched: id => records.has(id) });
+  const service = openAcceptance(store.db, "p1", { now: () => clock.at, vouched: id => records.has(id) });
   const replica = acceptanceReplica(store.db, "p1", "same-space", () => { if (revoked) throw new ActionError("actions.forbidden", "sync selection revoked", { text_key: "" }); });
   const view = (): AcceptanceView => service.read(PROVIDER, { subjects: [SUBJECT] }).views[0]!;
   const rows = () => ["requirements", "deliveries", "checks", "decisions", "evidence"].map(table =>
@@ -233,6 +233,22 @@ test("119-4 what the person attached travels both ways and comes off on every de
     assert.throws(() => { b.replica.receive({ ...change, value, operationId: name, revision: revision.value }); b.replica.resolve(change.key, "remote"); }, { code: "actions.input_invalid" }, name);
     assert.deepEqual(b.rows(), before, name);
   }
+});
+
+test("119-4 the same evidence taken off on two devices before they meet is taken off, not a conflict", t => {
+  const clocks = [{ at }, { at }] as const, a = device(t, clocks[0]), b = device(t, clocks[1]), revision = { value: 0 }, one = randomUUID();
+  a.service.set(PROVIDER, { subject: SUBJECT, requirements: [{ id: "r1", statement: "能打开", requires_person: true }] });
+  a.service.attach(PERSON, { subject: SUBJECT, requirement: { id: "r1", version: 1 }, evidence_id: one, version_uuid: randomUUID(), title: "照片" });
+  send(a, b, revision);
+  clocks[0].at = "2026-11-18T10:00:00.000Z"; clocks[1].at = "2026-11-18T10:05:00.000Z";
+  a.service.withdraw(PERSON, { subject: SUBJECT, evidence_id: one });
+  b.service.withdraw(PERSON, { subject: SUBJECT, evidence_id: one });
+  // Each has something the other lacks: they send until neither has.
+  for (let turn = 0; turn < 3; turn++) { send(a, b, revision); send(b, a, revision); }
+  assert.deepEqual([a.replica.conflicts(), b.replica.conflicts(), a.replica.next(), b.replica.next()], [[], [], null, null]);
+  assert.deepEqual(a.view(), b.view());
+  assert.deepEqual(b.view().requirements[0]!.attached, []);
+  assert.deepEqual(b.view().requirements[0]!.history.flatMap(entry => entry.type === "evidence" ? [[entry.withdrawn, entry.at]] : []), [[false, at], [true, clocks[0].at]], "said once, from when it was first off");
 });
 
 test("F-modules-server-09 acceptance replica refuses orphan checks and decisions before replacing rows", async t => {

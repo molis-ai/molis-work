@@ -71,7 +71,7 @@ CREATE TABLE acceptance_evidence (
     withdrawn INTEGER NOT NULL CHECK (withdrawn IN (0, 1)),
     actor_id TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
-    UNIQUE (evidence_id, withdrawn)
+    UNIQUE (evidence_id, withdrawn, recorded_at)
   );
 CREATE TABLE acceptance_replica_changes (seq INTEGER PRIMARY KEY AUTOINCREMENT, key TEXT NOT NULL);
 CREATE TABLE acceptance_replica_conflicts (key TEXT PRIMARY KEY, event TEXT NOT NULL, reason TEXT NOT NULL, waiting INTEGER NOT NULL DEFAULT 0);

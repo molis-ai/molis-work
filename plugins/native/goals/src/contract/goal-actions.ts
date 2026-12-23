@@ -195,7 +195,7 @@ export const goalPluginActions = {
     listInput,
     object({ goals: { type: "array", items: goalDirectoryItemSchema },
       // Installed plugins may read the directory and leave notes; nothing else in Goals is open to them.
-      next_cursor: { type: ["string", "null"] }, observed_event_cursor: count }), true), { list: "goals", id: "goal_id", title: "title" }),
+      next_cursor: { type: ["string", "null"] }, observed_event_cursor: count }), true), { list: "goals", id: "goal_id", title: "title", next: "after_cursor" }),
   /** Version 2 (S8): the output no longer carries the board's name. */
   contract: goalAction<GoalContractView>()("goals.contract.read", "读取目标约定与历史资料",
     "Read the original agreement, parent coverage, links, effective policy, project guidance and related proposals, including archived and trashed goals. Use goals.state.read for current work status.", "query", goalInput, goalContractSchema, true),

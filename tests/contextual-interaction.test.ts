@@ -203,7 +203,7 @@ test("119-4: a drag out of a side tool's page reaches the workbench from the too
   const inHand = (context_id: string | null) => document.dispatchEvent(new CustomEvent("molis:surface-focus", { detail: context_id && focus({ context_id }) }));
   const relay = (index = 0) => { for (const message of said.splice(0)) page.fromSide(message, index); };
   raise({ phase: "move", x: 1, y: 1 });
-  assert.deepEqual(said, [], "nothing before it begins");
+  assert.equal(said.length, 0, "nothing before it begins");
   inHand("a");
   raise({ phase: "start", x: 10, y: 20 });
   relay();

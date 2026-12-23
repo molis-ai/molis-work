@@ -1,6 +1,6 @@
 {
-  "revision": "870507a1c26dacbc54452f86f7c90ba0f52950c1",
-  "generatedAt": "2026-12-23T21:49:37Z",
+  "revision": "a0fdd1693cf4d66c7987369be981852fc87ea0eb",
+  "generatedAt": "2026-12-23T21:52:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -6711,16 +6711,13 @@
       "group": "merged",
       "prs": [
         "3739",
-        "3850",
-        "3852"
+        "3852",
+        "3850"
       ],
-      "openPrs": [
-        "3850",
-        "3852"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "日报与周报、接着做两个系统技能、三语文字、7 道试用题和两轮真实模型试用已完成。最终稿用真实模型跑过两次：接着做 7/7、8/9；日报周报 3/10，平台修复合入后 8/12。来源读不到时仍常常没说清，见 BL-assistant-source-finding。 另有对应的开放 PR。",
+      "note": "日报与周报、接着做两个系统技能、三语文字、7 道试用题和两轮真实模型试用已完成。最终稿用真实模型跑过两次：接着做 7/7、8/9；日报周报 3/10，平台修复合入后 8/12。来源读不到时仍常常没说清，见 BL-assistant-source-finding。；#3852 整批评审后的修正：空间清单写全、旧附件标明不完整、技能句柄填错的提示、跨轮关掉的能力、技能正文的保存规则，和过时文档。；#3850 整批评审后的评测修正：被拒的来源再读仍被拒，补一个要点，去掉过期日期，裁判不再把「不许做」判反，对比时注明规则或判分说明变过。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8975,7 +8972,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/870507a1c26dacbc54452f86f7c90ba0f52950c1/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a0fdd1693cf4d66c7987369be981852fc87ea0eb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

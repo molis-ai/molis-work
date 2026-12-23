@@ -84,6 +84,27 @@ test("an erase finished later stays the Assistant's own, and leaves the copy as 
   assert.deepEqual(await f.storedBodies(memory.memory_id), []);
 });
 
+test("an erase is finished even when its copy has been forgotten too", async t => {
+  const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!;
+  await assert.rejects(f.stopping(() => cutShort).change(person("decided"), { action: "erase", passage: "full smoke test", memory_id: memory.memory_id, expected_version: memory.version }), { code: "memory.unavailable" });
+  await f.service().change(person("forget-copy"), { action: "remove", memory_id: (await f.service().list(person(), { scope: "project" })).items[0]!.memory_id });
+  const service = await f.reopen();
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 1, waiting: 0, failures: [] });
+  assert.deepEqual([await f.left(), await f.waiting()], [[], []]);
+  assert.equal((await service.changes(person(), { scope: "project" })).filter(change => change.memory_id === memory.memory_id && change.kind === "removed").length, 1);
+});
+
+test("the twin of an accepted suggestion was never turned down: it is forgotten with the memory", async t => {
+  const f = await fixture(t), propose = (id: string, text: string) => f.service().propose({ ...person(id), work: { work_id: id, title: id } }, { scope: "project", text, kind: "convention", basis: "inferred", why: "Seen in the release work", from: "work" });
+  const first = await propose("one", TEXT), hidden = t.mock.method(f.ledger(), "candidates", () => []), twin = await propose("two", TEXT);
+  hidden.mock.restore();
+  const memory = (await f.service().accept(person("yes"), first.candidate_id)).memory!;
+  assert.equal(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(note => note.candidate_id === twin.candidate_id)!.state, "discarded");
+  await f.service().change(person("forget"), { action: "remove", memory_id: memory.memory_id });
+  assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID), []);
+  assert.equal((await propose("three", TEXT)).state, "pending");
+});
+
 test("one damaged plan keeps nothing else waiting, and what was being cleared in a deleted project goes with it", async t => {
   const f = await fixture(t), memory = (await f.write(TEXT, "write")).memory!, at = new Date().toISOString();
   await assert.rejects(f.stopping(() => cutShort).change(person("decided"), { action: "remove", memory_id: memory.memory_id, expected_version: memory.version }), { code: "memory.unavailable" });

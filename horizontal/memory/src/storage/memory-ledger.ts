@@ -146,7 +146,7 @@ export function hasMemoryLedger(homeDirectory: string): boolean {
 
 interface OperationTaskBody {
   memory_id?: string; drop?: { memory_id?: string }; result?: { memory_id?: string };
-  scope?: string; owner?: string; trigger_evidence?: unknown;
+  scope?: string; owner?: string; trigger_evidence?: unknown; work?: unknown;
 }
 
 function closeMatchingOperations(db: DatabaseSync, matches: (task: OperationTaskBody) => boolean): void {
@@ -154,7 +154,7 @@ function closeMatchingOperations(db: DatabaseSync, matches: (task: OperationTask
   for (const row of db.prepare("SELECT kind, id, actor_id, body FROM memory_tasks WHERE kind IN ('operation', 'upkeep-step')").all()) {
     const task = JSON.parse(String(row.body)) as OperationTaskBody;
     if (!matches(task)) continue;
-    const { trigger_evidence: _evidence, ...rest } = task;
+    const { trigger_evidence: _evidence, work: _work, ...rest } = task;
     update.run(JSON.stringify({ ...rest, phase: "closed" }), String(row.kind), String(row.id), String(row.actor_id));
   }
 }

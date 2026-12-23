@@ -154,8 +154,9 @@ export function createMemoryUpkeep(ports: {
     const drop = step.drop, backend = ports.backend.withCaller(caller);
     const twin = drop && (await backend.list(step.scope, step.owner)).find(entry => entry.memory_id === drop.memory_id);
     if (twin && isMergedAway(twin) && !ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === twin.memory_id))) {
-      const back = await backend.resume({ ...conditionOf(step, caller), memory_id: twin.memory_id, expected_version: twin.version, operation_id: `${drop!.operation_id}:back` });
-      for (const version of [twin.version, back.version]) ports.ledger.addRevision(twin.memory_id, { version, change: "edited", by: "maintenance", at: step.at });
+      // Attributed before it exists: stopped here, the next run still knows the version it meets.
+      for (const version of [twin.version, twin.version + 1]) ports.ledger.addRevision(twin.memory_id, { version, change: "edited", by: "maintenance", at: step.at });
+      await backend.resume({ ...conditionOf(step, caller), memory_id: twin.memory_id, expected_version: twin.version, operation_id: `${drop!.operation_id}:back` });
     }
     saveStep(caller, { ...step, phase: "closed" });
   };

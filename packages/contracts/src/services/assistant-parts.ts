@@ -62,7 +62,8 @@ export interface AssistantRoundResult {
   title?: string;
   /** The owner's revision after this round's last change to it; null when the action does not say one. */
   revision: string | null;
-  /** `created`: the action declares that it creates one (`intake`). `updated`: the call named this object. Absent when neither is declared. */
+  /** `created`: the action declares that it creates one (`intake`). `updated`: the call named this object and the action answers with its new
+   * revision. Absent when neither is declared: a delete, a snapshot or a run started from it names the object too. */
   change?: "created" | "updated";
   /** The steps that made it, in order (`AssistantActivity.call_id`); a subtask's step is named here too and is not among the round's own. */
   call_ids: string[];

@@ -526,6 +526,8 @@ test("a round says what it made: two rounds that touch one document each say so,
     output_schema: { type: "object", properties: { document: note }, required: ["document"], additionalProperties: false }, result_subject: { id: "document.id", revision: "document.version" }, ...extra } });
   const create = define("fixture.documents.create", { intake: { intake_id: "document", item_kind: "fixture_document", title: "Document", verb: "Save as a document", describe: "Make a document", accepts: [{ kind: "text" }], examples: ["Write tomorrow down"] } });
   const update = define("fixture.documents.update", {}), touch = define("fixture.documents.tidy", {});
+  const remove = define("fixture.documents.delete", { output_schema: { type: "object", properties: { ok: { type: "boolean" } } }, result_subject: undefined });
+  const share = define("fixture.documents.share", { result_view: { summary: "Shared", link: { label: "Open", href_template: "/projects/{project_id}/documents/{/document/id}" } } });
   const call = (action: ActionDefinition, input: Record<string, unknown>) => () => reply({ name: "change-capability", input: { capability_id: action.capability_id, ...at, input } });
   const f = await fixture(t, [
     () => reply({ name: "find-capabilities", input: {} }), call(create, { title: "Tomorrow" }), call(update, { id: "d1", title: "Tomorrow, first" }), () => reply(undefined, "Made it."),
@@ -562,6 +564,16 @@ test("a round says what it made: two rounds that touch one document each say so,
     assert.deepEqual(view.objects.filter(item => item.relation === "result").map(item => item.subject.id).sort(), ["d1", "d2", "d3"], "the work still lists every result");
     await f.reopen();
     assert.deepEqual((await f.service.read(work_id)).rounds.map(round => round.made?.length), [1, 2, undefined], "after a restart");
+    // A step of the first round that is only recorded once later rounds are there still belongs to the first, and so does its receipt.
+    const work = f.store.get("web-user", work_id), runs = view.rounds.map(round => round.run_id);
+    const record = (action: ActionDefinition, input: unknown, output: unknown, run_id?: string) => f.service.outcomes.recordResult(work, { ...action, provider: { ...at, kind: "plugin", title: "Documents" }, availability: { available: true } }, input, output, true, run_id ? { run_id, call_id: "late" } : undefined);
+    record(share, { id: "d4" }, { document: { id: "d4", version: 2, title: "Late" } }, runs[0]);
+    record(remove, { id: "d2" }, { ok: true }, runs[1]);
+    record(share, { id: "d5" }, { document: { id: "d5", version: 2, title: "Nobody's" } });
+    const late = await f.service.read(work_id);
+    assert.deepEqual(late.rounds.map(round => round.made?.map(item => [item.subject.id, item.change])), [[["d1", "created"], ["d4", "updated"]], [["d1", "updated"], ["d2", undefined]], undefined],
+      "by the runtime's word, never by which round came last; a delete is not an update; a result without a round has none");
+    assert.deepEqual(f.store.cards(work_id).map(card => card.run_id), [runs[0], null], "a receipt stands with the round that did it");
   } finally { await f.close(); }
 });
 

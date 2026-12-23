@@ -48,9 +48,13 @@ export interface AssistantAnswerExecution {
   beforeEffect(): Promise<void>; assertCurrent(): void; handed(): void; accepted(): void;
 }
 
-/** Whether a change made its object or changed one that was there, by what the action declares: an `intake` for this kind of object, or an input that names it. */
-function changeOf(action: ActionView["action"], subject: ActionSubject, input: unknown): Pick<AssistantRoundResult, "change"> {
-  if (actionDotPathValue(input, action.input_subject?.id ?? "id") === subject.id) return { change: "updated" };
+/**
+ * Whether a change made its object or changed one that was there, by what the action declares. Made: an `intake` for this kind of object.
+ * Changed: the input names the object and the action declares the new revision it answers with. Naming it alone proves nothing: a delete, a
+ * snapshot or a run started from it name it too and leave no new revision of it, so nothing is said for them.
+ */
+function changeOf(action: ActionView["action"], { subject, revision }: { subject: ActionSubject; revision: string | null }, input: unknown): Pick<AssistantRoundResult, "change"> {
+  if (actionDotPathValue(input, action.input_subject?.id ?? "id") === subject.id) return action.result_subject?.revision && revision !== null ? { change: "updated" } : {};
   return action.intake?.item_kind === subject.kind ? { change: "created" } : {};
 }
 
@@ -275,7 +279,7 @@ export class AssistantOutcomes {
     if (title) this.store.rememberObjectTitle(this.actorId, workPartition(work), result.subject, title);
     // Only the runtime says which round it was. Without its word the object stays the work's, under no round.
     if (step?.run_id) this.store.madeInRound(work.work_id, step.run_id, { subject: result.subject, revision: result.revision, call_ids: [step.call_id],
-      ...(title ? { title } : {}), ...changeOf(view.action, result.subject, input) });
+      ...(title ? { title } : {}), ...changeOf(view.action, result, input) });
   }
 
   /**

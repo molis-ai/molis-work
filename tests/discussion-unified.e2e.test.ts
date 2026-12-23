@@ -3100,14 +3100,17 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
 const dockLists = "document.querySelector('[data-discussion-dock-drawer]')", dockOpen = "document.querySelector('[data-discussion-dock]').checkVisibility()";
 /** The middle of it, once it has stood still for a moment (a panel can yet begin to move) and nothing else covers it there. */
 const pointOf = (page: Page, selector: string) => page.evaluate<{ x: number; y: number }>(`(async () => {
+  let seen = "";
   for (let was = "", still = 0, until = Date.now() + 14_000; Date.now() < until; await new Promise(resolve => setTimeout(resolve, 60))) {
     const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find(one => one.checkVisibility()), box = node?.getBoundingClientRect();
     const x = box && box.x + box.width / 2, y = box && box.y + box.height / 2, now = x + "," + y;
-    still = box && now === was && node.contains(document.elementFromPoint(x, y)) ? still + 1 : 0;
+    const top = box && document.elementFromPoint(x, y);
+    still = box && now === was && node.contains(top) ? still + 1 : 0;
+    seen = !box ? "it is not shown" : "at " + now + " stands " + (top?.outerHTML.slice(0, 200) ?? "nothing") + ", the window is " + innerWidth + " by " + innerHeight;
     if (still >= 5) return { x, y };
     was = now;
   }
-  throw Error("Nothing to press at " + ${JSON.stringify(selector)});
+  throw Error("Nothing to press at " + ${JSON.stringify(selector)} + ": " + seen);
 })()`);
 /** Turns this page into a phone someone holds, with the conversation at the bottom. */
 async function onPhone(page: Page) {

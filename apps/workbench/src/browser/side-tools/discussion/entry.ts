@@ -12,7 +12,7 @@ import {
   type DiscussionState,
   type Room,
 } from "./room.js";
-import { createSteps, focusBox, type Steps } from "./steps.js";
+import { createSteps, focusBox, setDrawer, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import { createTrail, type Trail } from "./trail.js";
 import {
@@ -148,10 +148,7 @@ function createBindings(
       dockDrawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
     if (dockToggle && dockDrawer && !dockToggle.dataset.bound) {
       dockToggle.dataset.bound = "1";
-      dockToggle.addEventListener("click", () => {
-        dockDrawer.hidden = !dockDrawer.hidden;
-        dockToggle.setAttribute("aria-expanded", String(!dockDrawer.hidden));
-      });
+      dockToggle.addEventListener("click", () => setDrawer(dockDrawer.hidden));
     }
     const returnBtn = document.querySelector<HTMLElement>("[data-discussion-return-bottom]");
     if (returnBtn && !returnBtn.dataset.bound) {
@@ -202,6 +199,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   const trail = createTrail(state, reading, room, () => steps);
   const steps = createSteps(state, drafts, {
     submit: sender.submit,
+    takeBack: sender.takeBack,
     ensureReady: room.ensureReady,
     selectTarget: room.selectTarget,
     setError: view.setError,

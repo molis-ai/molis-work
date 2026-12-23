@@ -1,29 +1,29 @@
 import type { Drafts } from "./drafts.js";
 import type { Outgoing, Sender } from "./outgoing.js";
-import { el, errorText, replaceChanged, wordsOf, type DiscussionState } from "./room.js";
+import { el, replaceChanged, showError, smallButton, wordsOf, type DiscussionState } from "./room.js";
 import { focusBox } from "./steps.js";
 
 type Action = [label: string, run: (button: HTMLButtonElement) => void];
 
-/** A line above the box with what can be done about it, and the words it is about. */
-function noticeRow(line: string, text: string, actions: Action[]) {
+/** A line above the box with what can be done about it, the words it is about, and why when something went wrong. */
+function noticeRow(line: string, text: string, actions: Action[], cause?: unknown) {
   const row = el("div", "mw-disc-notice"),
-    acts = el("div", "mw-disc-notice-acts");
-  row.append(el("span", "", line));
-  if (text) row.append(el("p", "mw-disc-notice-text", text));
-  for (const [label, run] of actions) {
-    const button = el("button", "mw-btn mw-btn--ghost mw-btn--sm", label);
-    button.type = "button";
-    button.addEventListener("click", () => run(button));
-    acts.append(button);
+    acts = el("div", "mw-disc-notice-acts"),
+    said = el("span", "", line);
+  if (cause) {
+    const why = el("span", "");
+    showError(why, { cause });
+    said.append(" ", why);
   }
+  row.append(said);
+  if (text) row.append(el("p", "mw-disc-notice-text", text));
+  acts.append(...actions.map(([label, run]) => smallButton(label, run)));
   if (actions.length) row.append(acts);
   return row;
 }
-const copyAction = (text: () => string): Action => [
-  globalThis.t.text("common.control.copy"),
-  (button) => void window.molisCopy?.(button, text),
-];
+/** Objects alone leave no words to copy, and copying none would empty the clipboard. */
+const copyAction = (words: () => string): Action[] =>
+  words() ? [[globalThis.t.text("common.control.copy"), (button) => void window.molisCopy?.(button, words)]] : [];
 
 /** What is said about each kind: on its way, open, not taken, taken, and the way to what it made. */
 function wordsFor({ ask }: Outgoing) {
@@ -53,7 +53,7 @@ function wordsFor({ ask }: Outgoing) {
   };
 }
 /** The person's own words as they wrote them; a shared reply is someone's message, shown only while it can be read here. */
-function textOf({ ask }: Outgoing, state: DiscussionState): string {
+function wordsIn({ ask }: Outgoing, state: DiscussionState): string {
   if (ask.kind === "message") return ask.draft.text;
   if (ask.kind === "topic") return ask.topic.title + (ask.topic.text ? "\n" + ask.topic.text : "");
   const reply = state.messages.find((message) => message.id === ask.reply);
@@ -62,8 +62,9 @@ function textOf({ ask }: Outgoing, state: DiscussionState): string {
 
 function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: DiscussionState): HTMLElement | null {
   const words = wordsFor(entry),
-    text = textOf(entry, state),
-    { t } = globalThis;
+    own = wordsIn(entry, state),
+    { t } = globalThis,
+    text = own || (entry.ask.kind === "message" ? t.text("workbench.discussion.objects-only") : "");
   if (entry.state === "confirmed")
     return noticeRow(
       words.confirmed,
@@ -80,21 +81,32 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
     return noticeRow(entry.state === "unsure" ? t.text("workbench.discussion.checking") : words.going, text, []);
   }
   const refused = entry.state === "refused";
-  return noticeRow((refused ? words.refused : words.unsure) + (entry.cause ? " " + errorText(entry.cause) : ""), text, [
+  return noticeRow(
+    refused ? words.refused : words.unsure,
+    text,
     [
-      refused ? t.text("common.control.retry") : t.text("workbench.discussion.check-send"),
-      () => void settle.again(entry),
+      [
+        refused ? t.text("common.control.retry") : t.text("workbench.discussion.check-send"),
+        () => void settle.again(entry),
+      ],
+      ...(entry.ask.kind === "share" ? [] : copyAction(() => own)),
+      [
+        refused ? t.text("workbench.discussion.discard") : t.text("workbench.discussion.stop-checking"),
+        () => settle.dismiss(entry),
+      ],
     ],
-    ...(entry.ask.kind === "share" ? [] : [copyAction(() => text)]),
-    [
-      refused ? t.text("workbench.discussion.discard") : t.text("workbench.discussion.stop-checking"),
-      () => settle.dismiss(entry),
-    ],
-  ]);
+    entry.cause,
+  );
 }
 
-/** Which one a line is about. */
-const about = new WeakMap<Element, Outgoing>();
+/** What a line is about: one of what is not settled, a message that came back to the box, or a draft kept only here. */
+const about = new WeakMap<Element, object>(),
+  RETURNED = {},
+  DRAFT = {};
+const lineOf = (row: HTMLElement | null, what: object) => {
+  if (row) about.set(row, what);
+  return row;
+};
 
 /** Beside the box in both places: what is not settled, a message that came back, and words that could not be saved. */
 export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sender["settle"]): void {
@@ -103,33 +115,29 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
     returned = entries.some(({ ask }) => ask.kind === "message") ? null : settle.returned();
   for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-notices]")) {
     const rows = [
-      returned
-        ? noticeRow(
-            t.text("workbench.discussion.not-sent") + (returned.cause ? " " + errorText(returned.cause) : ""),
-            "",
-            [],
-          )
-        : null,
-      ...entries.map((entry) => {
-        const row = outgoingRow(entry, settle, state);
-        if (row) about.set(row, entry);
-        return row;
-      }),
+      returned ? lineOf(noticeRow(t.text("workbench.discussion.not-sent"), "", [], returned.cause), RETURNED) : null,
+      ...entries.map((entry) => lineOf(outgoingRow(entry, settle, state), entry)),
       drafts.onlyHere() || settle.onlyHere()
-        ? noticeRow(t.text("workbench.discussion.draft-only-here"), "", [
-            [t.text("common.control.retry"), settle.saveAgain],
-            copyAction(() => (drafts.onlyHere() || !entries[0] ? drafts.text() : textOf(entries[0], state))),
-          ])
+        ? lineOf(
+            noticeRow(t.text("workbench.discussion.draft-only-here"), "", [
+              [t.text("common.control.retry"), settle.saveAgain],
+              ...copyAction(() => (drafts.onlyHere() || !entries[0] ? drafts.text() : wordsIn(entries[0], state))),
+            ]),
+            DRAFT,
+          )
         : null,
     ].filter((row) => row !== null);
     const active = place.contains(document.activeElement) ? document.activeElement : null,
-      entry = active && about.get([...place.children].find((row) => row.contains(active))!);
+      line = active && [...place.children].find((row) => row.contains(active)),
+      what = line && about.get(line),
+      at = line ? [...line.querySelectorAll("button")].indexOf(active as HTMLButtonElement) : 0;
     replaceChanged(place, rows, (now, next) => about.get(now) === about.get(next));
     place.hidden = !rows.length;
-    // The line under the keyboard says something else now: its first step, or the box when it has none.
+    // The line under the keyboard was drawn again: the step in the same place in it, or the box when it has none now.
     if (active && !active.isConnected) {
-      const step = [...place.children].find((row) => entry && about.get(row) === entry)?.querySelector("button");
-      if (step) step.focus({ preventScroll: true });
+      const row = [...place.children].find((row) => what && about.get(row) === what),
+        steps = row?.querySelectorAll("button");
+      if (steps?.length) (steps[at] ?? steps[0]!).focus({ preventScroll: true });
       else focusBox(state);
     }
   }

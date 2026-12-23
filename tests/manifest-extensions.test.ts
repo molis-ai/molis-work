@@ -1050,14 +1050,9 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
     panesEl.dispatchEvent(dragOver);
     assert.equal(dragOver.defaultPrevented, true, "tab workspace accepts OS file dragover");
 
-    const dropFoo = new MiniEvent("drop", {
-      bubbles: true,
-      cancelable: true,
-      dataTransfer: {
-        types: ["Files"],
-        files: [{ name: "dropped.foo", type: "application/x-foo", size: 9 }],
-      },
-    });
+    // As a browser hands them over: every file is an item too, and says whether it is a folder.
+    const holding = (...files: object[]) => ({ types: ["Files"], files, items: files.map(file => ({ kind: "file", getAsFile: () => file, webkitGetAsEntry: () => ({ isDirectory: false }) })) });
+    const dropFoo = new MiniEvent("drop", { bubbles: true, cancelable: true, dataTransfer: holding({ name: "dropped.foo", type: "application/x-foo", size: 9 }) });
     panesEl.dispatchEvent(dropFoo);
     await flush();
     assert.equal(dropFoo.defaultPrevented, true);
@@ -1070,15 +1065,12 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
     const dropBar = new MiniEvent("drop", {
       bubbles: true,
       cancelable: true,
-      dataTransfer: {
-        types: ["Files"],
-        files: [{
-          name: "payload.bar",
-          type: "application/octet-stream",
-          size: barBytes.length,
-          arrayBuffer: async () => barBytes.buffer.slice(barBytes.byteOffset, barBytes.byteOffset + barBytes.byteLength),
-        }],
-      },
+      dataTransfer: holding({
+        name: "payload.bar",
+        type: "application/octet-stream",
+        size: barBytes.length,
+        arrayBuffer: async () => barBytes.buffer.slice(barBytes.byteOffset, barBytes.byteOffset + barBytes.byteLength),
+      }),
     });
     panesEl.dispatchEvent(dropBar);
     await flush();
@@ -1092,7 +1084,7 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
     panesEl.dispatchEvent(new MiniEvent("drop", {
       bubbles: true,
       cancelable: true,
-      dataTransfer: { types: ["Files"], files: [{ name: "notes.unknown", type: "", size: 4 }] },
+      dataTransfer: holding({ name: "notes.unknown", type: "", size: 4 }),
     }));
     await flush();
     assert.equal(openFileEvents.length, eventsBeforeUnknown, "unmatched file drop dispatches no handler");

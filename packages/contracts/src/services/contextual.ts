@@ -227,6 +227,8 @@ export interface ContextualCandidate {
   readonly origin?: "subject" | "intake" | "attach";
   /** For `attach`: where in the landing object it would put the thing, as the landing reported it. */
   readonly position?: SurfaceLandingPosition;
+  /** For `attach`: it takes the whole object in hand, as a reference. Absent: words. */
+  readonly takes?: "object";
   /**
    * For a destination: choosing it never creates at once, it always comes back as a card to confirm (the declaration `effect: "proposes"`). Rules without a judgment do not recommend it for a passage: it is for the judgment to name, or for the person to ask.
    * Without a slot, for a passage, it is under 更多 by its intent, so the person can always ask for it.

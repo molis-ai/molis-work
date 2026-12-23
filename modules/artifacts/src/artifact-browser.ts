@@ -116,6 +116,7 @@ export function artifactAnalysisContext(
       created_at: record.created_at, payload: record.payload, metadata: record.metadata,
     }),
     attached_to: related,
+    open: { surface: "artifacts", id: artifactVersionPath(record) },
   });
   return page ? subjectContextPage(context, page.request, page.caller) : context;
 }

@@ -25,6 +25,7 @@
     "pages.offer.merge.hint": "Combine the passages into one coherent paragraph.",
     "pages.offer.proofread.hint": "Correct spelling, grammar and punctuation throughout the document and return the full corrected text.",
     "pages.offer.translate-new.hint": "Translate the whole document. Save the translation as a new document on confirmation and keep the original unchanged.",
+    "pages.attach.link.verb": "Put in a link",
     "pages.attach.insert.verb": "Insert at the cursor",
     "pages.attach.append.verb": "Add to a document",
     "pages.attach.replace.verb": "Replace the selection",

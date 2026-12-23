@@ -124,6 +124,20 @@ test("W1-04: an append names its positions, needs a version for the ones that si
   assert.deepEqual(problems(writing({ attach: attach({ material_field: "body" }) })), [`Action ${KEY} attach.material_field must be a top-level field of input_schema`]);
 });
 
+test("119-4: an append takes words or a whole object; an object needs a field with room for a reference", () => {
+  const field = { type: "object", properties: { kind: { type: "string" }, id: { type: "string" }, title: { type: "string" } } };
+  const taking = (over: Part, object: unknown = field) => problems(writing({ attach: attach(over), input_schema: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, object, expected_version: { type: "integer" } } } }));
+  assert.deepEqual(taking({ accepts: [{ kind: "object" }], material_field: "object" }), []);
+  assert.deepEqual(taking({ accepts: [{ kind: "text" }] }), []);
+  for (const accepts of [[], [{ kind: "file" }], [{ kind: "text" }, { kind: "object" }], [{ kind: "object", item_kinds: ["goal"] }], "object"]) {
+    assert.deepEqual(taking({ accepts, material_field: "object" }), [`Action ${KEY} attach.accepts must name one material: [{ kind: "text" }] or [{ kind: "object" }]`], JSON.stringify(accepts));
+  }
+  const room = `Action ${KEY} attach accepting an object requires a material_field whose schema has kind, id and title`;
+  assert.deepEqual(taking({ accepts: [{ kind: "object" }] }), [room], "text is no reference");
+  assert.deepEqual(taking({ accepts: [{ kind: "object" }], material_field: "object" }, { type: "object", properties: { id: { type: "string" } } }), [room]);
+  assert.deepEqual(taking({ accepts: [{ kind: "object" }], material_field: "object", positions: undefined, find: true }), [`Action ${KEY} attach.find puts words into a found object; an attach accepting an object must not declare it`]);
+});
+
 test("W1-04: the places an offer applies in are the places that exist, without repeats", () => {
   const wrong = `Action example.offers offer places are invalid: must be unique values from main, side, assistant`;
   const offers = (choice: Part, field: string) => ({ capability_id: "example.offers", operation: "query", action: {

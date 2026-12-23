@@ -30,7 +30,7 @@ function spaceOf(home: TestHome, project: TestProject) {
 }
 
 test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo takes back what was made", { timeout: 90_000 }, async t => {
-  const home = await openTestHome(t, { host: { completeText: async (): Promise<never> => assert.fail("no model is asked"), functions: { env: {} } } });
+  const home = await openTestHome(t, { host: { completeText: async (): Promise<never> => assert.fail("no model is asked"), functions: {} } });
   const space = spaceOf(home, await home.createProject("映会", [builtinPluginUuid("todo"), builtinPluginUuid("pages")])), { read } = space;
   const places = await space.places();
   assert.deepEqual(places.map(({ title, hint, text_hint }) => [title, hint, text_hint]).sort(), [["待办", "建一条待办，标题用文件名", "记成待办"], ["文档", "存成一篇文档，放进这里", "存为文档"]]);
@@ -89,7 +89,7 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
 });
 
 test("C-03 119-3 a file the Shelf keeps from plugins is not handed to one, by its path or by its name", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t, { host: { completeText: null, functions: { env: {} } } });
+  const home = await openTestHome(t, { host: { completeText: null, functions: {} } });
   const space = spaceOf(home, await home.createProject("映会", [builtinPluginUuid("todo")])), [todo] = await space.places();
   // 待办 takes the name alone, and a sensitive file is kept from it all the same, copied or not.
   for (const file of [{ filename: "application_default_credentials.json", bytes_base64: b64("{\"private\":1}"), sensitive: true }, { filename: ".env", bytes_base64: b64("TOKEN=1") },

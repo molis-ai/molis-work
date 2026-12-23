@@ -378,7 +378,7 @@ const notThePerson: readonly PermissionCaller[] = [
   { principal: { kind: "scheduled_task", task_id: "t1" }, project_id: "p1" },
   { principal: { kind: "system" }, project_id: "p1" },
   me("p1", { delegated_by: "notes" }),
-  me("p1", { scene_binding: { scene_id: "s", binding_id: "b" } }),
+  me("p1", { judgment_use: { use_id: "s" } }),
 ];
 /** The caller the Host signs for a subject's own call; a `human` subject without the trusted context is one a plugin handed in. */
 function callerOf(subject: PermissionSubject, project_id: string | null): PermissionCaller {
@@ -505,7 +505,7 @@ test("权限服务 C-05：本人与确认只认签名调用方，请求里自称
   const claimed = ask(p1, { kind: "human" }, capability.action("notes.purge"), "destructive");
   assert.equal(service.check(claimed).verdict, "prompt");
   assert.equal(service.check(purge(me("p1", { delegated_by: "notes", ...pressed }))).verdict, "prompt", "确认只在本人直接操作上算数");
-  assert.equal(service.check(purge(me("p1", { scene_binding: { scene_id: "s", binding_id: "b" }, ...pressed }))).verdict, "prompt", "场景代跑不算本人");
+  assert.equal(service.check(purge(me("p1", { judgment_use: { use_id: "s" }, ...pressed }))).verdict, "prompt", "场景代跑不算本人");
   assert.equal(service.check(ask(p1, { kind: "human" }, capability.assetEdit("skill", "s1"), "local_write")).verdict, "deny");
   // The person's own acts: ordinary ones pass, their own destructive act passes on their press, and the act itself is a lasting grant.
   assert.equal(service.check(purge(me())).verdict, "prompt");
@@ -1678,7 +1678,7 @@ test("P0-04 + P1-26 C-09 S-15: Characters create/defaults/subject.read enforce U
   const mcpCaller: ActionCallContext = { actor_id: actorId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, permissions: [] };
   const pluginCaller: ActionCallContext = { actor_id: actorId, project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: pluginUuid }, permissions: [] };
   const delegatedHuman: ActionCallContext = { ...humanCaller, delegated_by: pluginUuid };
-  const sceneHuman: ActionCallContext = { ...humanCaller, scene_binding: { scene_id: "s1", binding_id: "b1" } };
+  const sceneHuman: ActionCallContext = { ...humanCaller, judgment_use: { use_id: "s1" } };
 
   // 1. Plugin audience isolation: create, update, state, defaults, and subject.read must NOT reach plugins (S-15).
   for (const def of [charactersActions.create, charactersActions.update, charactersActions.state, charactersActions.defaults, charactersActions.subject]) {
@@ -2244,7 +2244,7 @@ test("P0-01 C-09: explicit deny on service:functions:manage (partition or home) 
   const guardedActions = new ActionService(undefined, { pluginPermits: permits });
   const holdEditOnlyActions = new ActionService(undefined, { pluginPermits: () => true });
   const providerPorts = {
-    credentialAvailable: () => true,
+    modelAvailable: () => true,
     holdEdit: hostJudgmentRuleEditPermission(service),
     read: <T>(operation: (fn: typeof functionsResource.service) => T) => operation(functionsResource.service),
     run: async <T>(operation: (fn: typeof functionsResource.service) => Promise<T>) => operation(functionsResource.service),

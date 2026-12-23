@@ -233,7 +233,7 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
 
   // PR-01: direct local person check rejects scene_binding and non-human principals even with audience: "user".
   for (const [label, extra] of [
-    ["scene_binding", { scene_binding: { scene_id: "s1", binding_id: "b1" } }],
+    ["judgment_use", { judgment_use: { use_id: "s1" } }],
     ["system principal", { principal: { kind: "system", subsystem: "scheduler" } }],
     ["plugin principal", { principal: { kind: "plugin", plugin_uuid: imagesManifest.plugin_uuid } }],
   ] as const) {

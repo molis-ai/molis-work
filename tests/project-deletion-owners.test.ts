@@ -1,3 +1,4 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { installTestRelease } from "./fixtures/plugin-installations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -94,7 +95,7 @@ function seed(home: string, projectId: string): void {
   risk.prepare("INSERT INTO risk_events (event_id,risk_id,kind,detail_json,actor_id,at) VALUES (?,?,?,?,?,?)").run(`event-${projectId}`, `risk-${projectId}`, "created", "{}", "local-person", at);
   risk.close();
 
-  createFunctionsService({ home, credential: () => null }).close();
+  createFunctionsService({ home, provider: NO_JUDGE }).close();
   const functions = openHomeSqliteDatabase(home, "home");
   applySqliteBaseline(functions, homeSqlitePath(home, "home"), FUNCTIONS_STORE_BASELINE);
   functions.prepare("INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at) VALUES (?,?,?,?,?)")

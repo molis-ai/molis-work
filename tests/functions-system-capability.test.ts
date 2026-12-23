@@ -1,3 +1,4 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -13,7 +14,7 @@ import {
   ruleFunctionAction,
   ruleFunctionReference,
   ruleFunctionKey,
-  type TypeSafeProvider,
+  type JudgmentProvider,
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
@@ -33,13 +34,13 @@ test("FI-1 RAC-482 rule references keep their owner and key without a full defin
   assert.equal(ruleFunctionKey(reference), "next_step_v7");
 });
 
-function fixtureProvider(choice: string | null): TypeSafeProvider {
+function fixtureProvider(choice: string | null): JudgmentProvider {
   return {
     async evaluate(_apiKey, record) {
       return {
         primitive: record.primitive,
         choice: record.primitive === "choice" ? choice : null,
-        noul: null,
+        holds: null, probability: null,
         score: null,
         legend: null,
         probabilities: choice ? { [choice]: 1 } : {},
@@ -62,7 +63,7 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
 void publishChoice;
 async function publishChoice(
   home: string,
-  input: { name: string; function_key: string; keys: readonly string[]; provider?: TypeSafeProvider },
+  input: { name: string; function_key: string; keys: readonly string[]; provider?: JudgmentProvider },
 ) {
   const service = createFunctionsService({
     home,
@@ -130,7 +131,7 @@ test("Feed disposition defaults are offered until a valid choice selects them", 
 
 test("historical judgments retain original object, project and scene scope", async () => {
   await withHome(async home => {
-    const functions = createFunctionsService({ home, credential: () => null });
+    const functions = createFunctionsService({ home, provider: NO_JUDGE });
     try {
       const write = (scene: string, project: string, result: string) => functions.recordSceneJudgment({ function_key: "old-rule",
         subject: { kind: "inbox_entry", id: "same-object", project_id: project }, scene_id: scene, outcome: "ok", suggested_behavior_ids: [result], error_code: null });
@@ -233,7 +234,7 @@ test("authoring names the owning plugin by its plugin id, never by the installat
 
 /** A Home whose project has opened, so the shipped scenes have registered and written the rules they declare (RAC-484). */
 async function openHomeWithRules(t: TestContext) {
-  const home = await openTestHome(t, { host: { functions: { env: {}, credential: () => null } } });
+  const home = await openTestHome(t, { host: { functions: { provider: NO_JUDGE } } });
   const project = await home.createProject("规则", ["feed", "inbox"].map(builtinPluginUuid));
   await home.inspect("owner", project.project_id);
   return home.home;
@@ -252,7 +253,7 @@ test("F-hc2-27: the judgment rule authoring catalog's destinations localize in e
 
 test("built-in function keys exist in the Module store once the scenes that declare them have registered", async (t) => {
   const home = await openHomeWithRules(t);
-  const functions = createFunctionsService({ home, credential: () => null });
+  const functions = createFunctionsService({ home, provider: NO_JUDGE });
   try {
     const keys = functions.list().map((row) => row.function_key);
     assert.ok(keys.includes(SYSTEM_HOME_DOCK_FUNCTION_KEY));
@@ -271,7 +272,7 @@ test("built-in function keys exist in the Module store once the scenes that decl
 
 test("the built-in Home rule is seeded for the Home scene and Inbox entries", async (t) => {
   const home = await openHomeWithRules(t);
-  const functions = createFunctionsService({ home, credential: () => null });
+  const functions = createFunctionsService({ home, provider: NO_JUDGE });
   try {
     assert.equal(functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)?.scene_id, HOME_DOCK_SCENE_ID);
     assert.deepEqual(functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)?.subject_kinds, ["inbox_entry"]);

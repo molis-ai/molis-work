@@ -1,3 +1,4 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
@@ -5,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { PREINSTALLED_LIST, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST, seedUseRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
@@ -16,7 +17,7 @@ import * as feedModule from "@molis-ai/molis-work-plugin-feed/store";
 import * as functionsModule from "@molis-ai/molis-work-module-judgment-rules";
 import { completeDeclaredRuleTargetsIn, createFunctionsService, isReadyToEvaluate } from "@molis-ai/molis-work-module-judgment-rules";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { HOME_DOCK } from "./fixtures/home-dock-scene.js";
+import { HOME_DOCK } from "./fixtures/home-dock-use.js";
 
 const REPOSITORY_NAME = /(?:Repository|Store)$/;
 const ROOT = new URL("../", import.meta.url);
@@ -31,7 +32,7 @@ async function withHome<T>(run: (home: string) => Promise<T> | T): Promise<T> {
 const DECLARING_PROVIDER = { provider_id: "27b2633f-0945-489b-a4b0-8f49094c4183", title: "测试", kind: "system" } as const;
 const shippedScenes = (): ActionSceneDefinition[] => [...PAGE_REGISTRATIONS.flatMap(entry => entry.manifest.action_scenes ?? []), HOME_DOCK];
 /** The subject offers the shipped plugins register on the Host, as `registeredSubjectOffers` reads them: each under its plugin as provider (BL-531). */
-const offerSources = (entries: readonly ProjectRuntimeDeclaration[]): NonNullable<Parameters<typeof seedSceneRules>[4]> => entries.flatMap(entry => (entry.manifest.actions ?? [])
+const offerSources = (entries: readonly ProjectRuntimeDeclaration[]): NonNullable<Parameters<typeof seedUseRules>[4]> => entries.flatMap(entry => (entry.manifest.actions ?? [])
   .filter(definition => definition.action.subject_offer_choices?.length)
   .map(definition => ({ provider_id: entry.manifest.plugin_uuid, capability_id: definition.capability_id, action: definition.action })));
 const shippedOffers = () => offerSources(PREINSTALLED_LIST);
@@ -45,10 +46,10 @@ test("RAC-171 the Functions entry exports no Repository or Store; the service op
   assert.deepEqual(Object.keys(functionsModule).filter(name => REPOSITORY_NAME.test(name)), []);
   for (const name of ["openFunctionsStore", "FunctionsStore", "seedDeclaredRules", "seedBuiltinFunctions"]) assert.equal(name in functionsModule, false, name);
   await withHome(home => {
-    const first = createFunctionsService({ home, credential: () => null });
+    const first = createFunctionsService({ home, provider: NO_JUDGE });
     const created = first.createChoice({ name: "kept" });
     first.close();
-    const second = createFunctionsService({ home, credential: () => null });
+    const second = createFunctionsService({ home, provider: NO_JUDGE });
     try { assert.equal(second.get(created.id).name, "kept"); } finally { second.close(); }
   });
 });
@@ -58,14 +59,14 @@ test("RAC-172 the Home rule is seeded with the targets the Inbox declaration giv
     // How the targets were written before they were found by declaration: the one Inbox provider, spelled out.
     const pinned = (offer_id: string) => subjectOfferChoiceKey({ capability_id: "inbox.actions.prepare", provider_id: "41df8c2c-f1c7-4cd6-8f20-e59848760bc1" },
       { offer_id, title: offer_id, action: { capability_id: "inbox.entry.status" } });
-    seedSceneRules(home, DECLARING_PROVIDER, shippedScenes(), { env: {}, credential: () => null }, shippedOffers());
+    seedUseRules(home, DECLARING_PROVIDER, shippedScenes(), { provider: NO_JUDGE }, shippedOffers());
     withFunctionsService(home, service => {
       assert.deepEqual({ ...service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!.scene_map },
         { [INBOX_DONE_OPTION_ID]: pinned(INBOX_DONE_OPTION_ID), [INBOX_DISMISS_OPTION_ID]: pinned(INBOX_DISMISS_OPTION_ID) });
       for (const key of [SYSTEM_INBOX_ADMIT_FUNCTION_KEY, SYSTEM_INBOX_NEXT_FUNCTION_KEY]) {
         assert.deepEqual({ ...service.getByKey(key)!.scene_map }, {}, `${key} uses behavior ids, not offer keys`);
       }
-    }, { env: {}, credential: () => null });
+    }, { provider: NO_JUDGE });
   });
 });
 
@@ -109,7 +110,7 @@ test("RAC-173 a rule that is already there keeps its stored targets, and the res
   await withHome(home => {
     const asked: string[] = [];
     const open = () => {
-      const service = createFunctionsService({ home, credential: () => null });
+      const service = createFunctionsService({ home, provider: NO_JUDGE });
       service.seedDeclaredRules(declaredRules(), rule => { asked.push(`${rule.function_key}@${rule.scene_id}`); return {}; });
       return service;
     };
@@ -124,14 +125,14 @@ test("RAC-173 a rule that is already there keeps its stored targets, and the res
     db.close();
     withFunctionsService(home, service => {
       assert.deepEqual({ ...service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!.scene_map }, { "inbox.done": "offer.mine" });
-    }, { env: {}, credential: () => null });
+    }, { provider: NO_JUDGE });
   });
 });
 
 test("RAC-173 the resolver is given each rule's scene, subject kinds and option keys", async () => {
   await withHome(home => {
     const seen = new Map<string, unknown>();
-    const service = createFunctionsService({ home, credential: () => null });
+    const service = createFunctionsService({ home, provider: NO_JUDGE });
     service.seedDeclaredRules([{ declarer: DECLARING_PROVIDER.provider_id, scene_id: "home.dock", recommendation_source: "subject-offers", rule: HOME_DOCK.default_rule! }], rule => { seen.set(rule.function_key, rule); return {}; });
     service.close();
     assert.deepEqual(seen.get(SYSTEM_HOME_DOCK_FUNCTION_KEY), { function_key: SYSTEM_HOME_DOCK_FUNCTION_KEY, scene_id: "home.dock", recommendation_source: "subject-offers",
@@ -147,11 +148,11 @@ test("RAC-176 an offer id that two declarations answer to is left unmapped, not 
   assert.ok(offers?.action.subject_offer_choices?.some(choice => choice.offer_id === INBOX_DONE_OPTION_ID), "Inbox declares the Home rule's done option");
   const second: ProjectRuntimeDeclaration = { ...inbox, manifest: { ...inbox.manifest, plugin_uuid: "8763c28d-5a5a-4581-a8b0-caba05d683dd" } };
   await withHome(home => {
-    seedSceneRules(home, DECLARING_PROVIDER, [HOME_DOCK], { env: {}, credential: () => null }, offerSources([inbox, second]));
+    seedUseRules(home, DECLARING_PROVIDER, [HOME_DOCK], { provider: NO_JUDGE }, offerSources([inbox, second]));
     withFunctionsService(home, service => {
       assert.deepEqual({ ...service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!.scene_map }, {},
         "the done and dismiss offers are declared twice, so neither target is picked");
-    }, { env: {}, credential: () => null });
+    }, { provider: NO_JUDGE });
   });
 });
 
@@ -162,7 +163,7 @@ test("RAC-176 an offer id that two declarations answer to is left unmapped, not 
  */
 test("a declared rule names its declarer and is neither changed nor deleted; a person's own rule is", async () => {
   await withHome(home => {
-    const service = createFunctionsService({ home, credential: () => null });
+    const service = createFunctionsService({ home, provider: NO_JUDGE });
     try {
       service.seedDeclaredRules(declaredRules(), () => ({}));
       const declared = service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)!;

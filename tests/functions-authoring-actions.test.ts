@@ -1,10 +1,11 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
+import type { JudgmentRuleRecord, JudgmentProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import {
   actionPermission, createHostPermissions, hostEnabledPlugins, hostJudgmentRuleEditPermission, LocalMcpServer, MolisWorkLocalHost,
 } from "@molis-ai/molis-work-app-local-host";
@@ -30,12 +31,12 @@ test("a rule changed while its save was being checked does not save the unchecke
   let enter!: () => void, release!: () => void, held = false;
   const entered = new Promise<void>(resolve => { enter = resolve; });
   const released = new Promise<void>(resolve => { release = resolve; });
-  const options = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
-  } satisfies TypeSafeProvider };
+  const options = { provider: {
+    async evaluate(record) { return { primitive: record.primitive, holds: true, probability: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" }; },
+  } satisfies JudgmentProvider };
   const service = new ActionService();
   service.registerProvider(functionsActionProvider({ read: operation => withFunctionsService(home, operation, options),
-    run: operation => withFunctionsServiceAsync(home, operation, options), credentialAvailable: () => true, holdEdit: () => () => true,
+    run: operation => withFunctionsServiceAsync(home, operation, options), modelAvailable: () => true, holdEdit: () => () => true,
     checkSave: async () => { if (!held) return {}; held = false; enter(); await released; return {}; },
   }));
   const actions = bindActionClient(service, () => owner);
@@ -70,12 +71,12 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
   // there; the same plugin enabled at Home is served too, so its call from the Home shows the ruling's refusal.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
     shelf: () => ({ lifecycle: supervisor }), beside: id => id === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
-  const rules = createFunctionsService({ home, credential: () => "fixture-only", provider: {
-    async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
+  const rules = createFunctionsService({ home, provider: {
+    async evaluate(record) { return { primitive: record.primitive, holds: true, probability: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" }; },
   } });
   t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
   const service = new ActionService(undefined, { pluginPermits: actionPermission(() => permissions) });
-  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
+  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), modelAvailable: () => true,
     holdEdit: hostJudgmentRuleEditPermission(permissions) }));
   const as = (caller: ActionCallContext) => bindActionClient(service, () => caller);
   const granted = { ...owner, actor_id: "caller" };
@@ -167,7 +168,7 @@ for (const stage of ["while the save is checked", "in the last check before the 
       };
       const service = new ActionService(undefined, { pluginPermits: actionPermission(() => permissions) });
       let checked = false;
-      service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
+      service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), modelAvailable: () => true,
         holdEdit: hostJudgmentRuleEditPermission(permissions), checkSave: async () => { checked = true; await reach("while the save is checked"); return {}; } }));
       const person = bindActionClient(service, () => owner);
       const saving = (signal?: AbortSignal) => bindActionClient(service, () => ({ ...owner, actor_id: "caller", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin",
@@ -210,12 +211,12 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   // The person's rules are kept in the personal space (统筹 12-05 ruling 2): the managing plugin runs and calls there.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
     shelf: () => undefined, beside: partition => partition === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
-  const rules = createFunctionsService({ home, credential: () => "fixture-only", provider: {
-    async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
+  const rules = createFunctionsService({ home, provider: {
+    async evaluate(record) { return { primitive: record.primitive, holds: true, probability: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" }; },
   } });
   t.after(async () => { rules.close(); close(); await rm(home, { recursive: true, force: true }); });
   const service = new ActionService(undefined, { pluginPermits: actionPermission(() => permissions) });
-  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true,
+  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), modelAvailable: () => true,
     holdEdit: hostJudgmentRuleEditPermission(permissions) }));
   const { function: rule } = await bindActionClient(service, () => owner).invoke(authoring.create, { primitive: "noul" });
   const managing = bindActionClient(service, () => ({ ...owner, actor_id: "caller", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: id } }));
@@ -247,8 +248,8 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
 // is answered where it is used (binding); once a binding uses it, a save that would no longer fit or no longer evaluate is refused.
 test("D-16 saving checks and pins the rule's scene; a rule in use keeps fitting it", async () => {
   const home = await mkdtemp(join(tmpdir(), "rule-scene-save-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record) { return { primitive: "noul", noul: .9, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { provider: {
+    async evaluate(record) { return { primitive: "noul", holds: true, probability: .9, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" }; },
   } } });
   const actions = bindActionClient(host.homeActionClient(), () => owner);
   const providerId = "884fd18d-8ea6-41e0-a481-49b57b410149";
@@ -335,13 +336,13 @@ test("D-16 saving checks and pins the rule's scene; a rule in use keeps fitting 
 test("system rule authoring shares the real Host across HTTP and internal calls, preserves data on restart and enforces grants", async () => {
   const home = await mkdtemp(join(tmpdir(), "rule-authoring-"));
   const calls: string[] = [];
-  const provider: TypeSafeProvider = { async evaluate(_key, record, input) {
+  const provider: JudgmentProvider = { async evaluate(record, input) {
     calls.push(input);
     return { primitive: record.primitive, choice: record.primitive === "choice" ? "yes" : null,
       noul: record.primitive === "noul" ? .8 : null, score: record.primitive === "score" ? 1 : null,
       legend: record.primitive === "score" ? ["low", "high"] : null, probabilities: {}, confidence: null, model: "jev-1.13.0" };
   } };
-  const functions = { env: { TYPESAFE_API_KEY: "test-only-not-a-real-key" }, provider };
+  const functions = { provider };
   let host = new MolisWorkLocalHost({ homeDirectory: home, functions });
   const first = await serveTestHost(null, { home, host });
   let second: Awaited<ReturnType<typeof serveTestHost>> | undefined;
@@ -387,7 +388,7 @@ test("system rule authoring shares the real Host across HTTP and internal calls,
     second = await serveTestHost(null, { home, host });
     const reopened = bindActionClient(host.homeActionClient(), () => owner);
     for (const live of published) assert.deepEqual((await reopened.invoke(authoring.get, { id: live.id })).function, live);
-    const library = createFunctionsService({ home, credential: () => null });
+    const library = createFunctionsService({ home, provider: NO_JUDGE });
     try { assert.equal(library.listJudgments().filter(row => row.function_key.startsWith("auth_")).length, 3); } finally { library.close(); }
     // S-08 (batch 113 P3a, user 12-06 「每个空间一个开关（推荐）」): an external MCP client only reaches actions in a space once its
     // switch (`client:use`) is turned on there; granting the Home action leaves each project closed until its per-space switch is turned on.
@@ -412,7 +413,7 @@ test("system rule authoring shares the real Host across HTTP and internal calls,
         assert.equal(result.data.choice, "yes");
       } finally { await mcp.close(); }
     }
-    const history = createFunctionsService({ home, credential: () => null });
+    const history = createFunctionsService({ home, provider: NO_JUDGE });
     try {
       assert.deepEqual(history.listJudgments().filter(row => row.subject.project_id).map(row => row.subject.project_id).sort(), ["client-project-a", "client-project-b"]);
     } finally { history.close(); }
@@ -426,11 +427,11 @@ test("cancelling a registered trial forwards cancellation and does not persist a
   const home = await mkdtemp(join(tmpdir(), "rule-trial-cancel-"));
   let entered!: () => void;
   const started = new Promise<void>(resolve => { entered = resolve; });
-  const provider: TypeSafeProvider = { async evaluate(_key, _record, _input, signal) {
+  const provider: JudgmentProvider = { async evaluate(_record, _input, signal) {
     assert.ok(signal); entered();
     return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
   } };
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: { TYPESAFE_API_KEY: "fixture" }, provider } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { provider } });
   try {
     const actions = bindActionClient(host.homeActionClient(), () => owner);
     const draft = (await actions.invoke(authoring.create, { primitive: "noul" })).function;
@@ -457,12 +458,12 @@ test("cancelling a registered trial forwards cancellation and does not persist a
 
 test("D0289 one fresh Host snapshot serves zero, one or many published usage rows", async t => {
   const home = await mkdtemp(join(tmpdir(), "rule-usage-snapshot-"));
-  const rules = createFunctionsService({ home, credential: () => null });
+  const rules = createFunctionsService({ home, provider: NO_JUDGE });
   let snapshots = 0, available = true;
   const service = new ActionService();
   service.registerProvider(functionsActionProvider({
     read: operation => operation(rules), run: operation => operation(rules), holdEdit: () => () => true,
-    credentialAvailable: () => { assert.fail("a usage row must reuse the Host snapshot"); },
+    modelAvailable: () => { assert.fail("a usage row must reuse the Host snapshot"); },
     connectionStatus: () => { snapshots++; return { connection_id: "account-a", available }; },
   }));
   const actions = bindActionClient(service, () => owner);
@@ -504,7 +505,7 @@ test("D0289 Host reads the bound connection once and respects a disabled binding
     assert.deepEqual(functionsConnectionSnapshot(home, { env: {} }), { connection_id: account.connection_id, available: false });
     assert.equal(binding.mock.callCount(), 2);
     assert.deepEqual(functionsConnectionSnapshot(home, { env: { TYPESAFE_API_KEY: "fixture-env-key" } }), { connection_id: account.connection_id, available: false });
-    assert.deepEqual(functionsConnectionSnapshot(home, { env: {}, credential: () => null }), { connection_id: null, available: false });
+    assert.deepEqual(functionsConnectionSnapshot(home, { provider: NO_JUDGE }), { connection_id: null, available: false });
     withConnectorConnections(home, store => store.unbind("home", "functions", "typesafe"));
     assert.deepEqual(functionsConnectionSnapshot(home, { env: {} }), { connection_id: null, available: false });
   } finally { await rm(home, { recursive: true, force: true }); }

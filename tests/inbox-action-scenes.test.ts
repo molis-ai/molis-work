@@ -198,9 +198,9 @@ test("BFP-05 BL-inbox-update-blocks-host mid-batch permission revocation or plug
 
 test("FI-1 RAC-482 binding a saved rule goes through the plugin's own scene and refuses rules made for no scene, unknown rules, read-only callers and rules of another scene", async () => {
   const home = await mkdtemp(join(tmpdir(), "inbox-rule-identities-"));
-  const options = { credential: () => "fixture-only", provider: { async evaluate(_key, record) {
+  const options = { provider: { async evaluate(record) {
     return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null,
-      model: record.model, noul: null, score: null, legend: null };
+      model: "fixture-model", holds: null, probability: null, score: null, legend: null };
   } } } satisfies FunctionsHostOptions;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options, completeText: null });
   const service = createFunctionsService({ home, ...options });
@@ -268,11 +268,10 @@ test("QEA-147 Inbox consumes a registered judgment, retains the original binding
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
   let duringJudgment: (() => void | Promise<void>) | undefined;
-  const options: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" },
-    provider: { async evaluate(_key, record, content) {
+  const options: FunctionsHostOptions = { provider: { async evaluate(record, content) {
       inputs.push(content); await duringJudgment?.();
       return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null,
-        model: record.model, noul: null, score: null, legend: null };
+        model: "fixture-model", holds: null, probability: null, score: null, legend: null };
     } } };
   let disabled = false, bodyUnavailable = false;
   const makeHost = () => new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options,
@@ -448,10 +447,9 @@ test("admission actions wait for the Inbox next-step judgment beside the project
   // The hand-in reaches feed.content.receive, which pins what the capture rules match in its commit (artifact:write, RAC-510).
   const caller: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read", "feed:write", "inbox:write", "artifact:write"] };
   let gate = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
-  const options: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" },
-    provider: { async evaluate(_key, record) {
+  const options: FunctionsHostOptions = { provider: { async evaluate(record) {
       asked.resolve(); await gate.promise;
-      return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null, model: record.model, noul: null, score: null, legend: null };
+      return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null, model: "fixture-model", holds: null, probability: null, score: null, legend: null };
     } } };
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options });
   const actions = host.actionClient(reference);

@@ -92,7 +92,8 @@ export function readAnswer(answer: JudgmentAnswer | undefined, record: JudgmentR
     if (level === undefined || !Number.isInteger(level) || level < 0 || level >= record.criteria.length) throw refused("no level");
     return { ...blank, primitive: "score", score: level, legend: record.criteria };
   }
-  const choice = answer?.choice ?? null;
+  const choice = answer?.choice;
+  if (choice === undefined) throw refused("no choice");
   if (choice !== null && !record.criteria.some(item => item.key === choice)) throw refused("an undeclared option");
   return { ...blank, primitive: "choice", choice };
 }

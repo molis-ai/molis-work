@@ -39,12 +39,12 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
   await recordProjectEnabledConsentAtHome(home, project.project_id, ["feed", "inbox"].map(builtinPluginUuid));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const inputs: string[] = [];
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record, input) {
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { provider: {
+    async evaluate(record, input) {
       inputs.push(input);
       const choice = record.function_key === "system_admit_inbox" ? "inbox.admit" : "inbox.done";
       return { primitive: "choice", choice, probabilities: { [choice]: 1 }, confidence: null,
-        model: record.model, noul: null, score: null, legend: null };
+        model: "fixture-model", holds: null, probability: null, score: null, legend: null };
     },
   } } });
   // Served so that the client's grants are saved the way a person saves them: in dependency order, each checked against what is saved so far.

@@ -1,4 +1,5 @@
-import { ActionError, actionErrorFromAvailability, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorKind } from "./errors.js";
 import type { PluginJudgmentInput, PluginJudgmentsClient } from "@molis-ai/molis-work-contracts/platform/plugin-judgments";
 
 /** Refusals that say the rule was never asked, or no longer answers for this use: nothing came of it that a record could hold. */
@@ -20,7 +21,7 @@ export async function askForRecord(judgments: PluginJudgmentsClient, input: { re
   } catch (error) {
     signal?.throwIfAborted();
     const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "actions.judgment_failed";
-    if (NOT_ANSWERED.includes(code) || error instanceof ActionError && error.kind === "cancelled") throw error;
+    if (NOT_ANSWERED.includes(code) || actionErrorKind(error) === "cancelled") throw error;
     return { outcome: "needs_review", suggested_behavior_ids: [], error_code: code };
   }
 }

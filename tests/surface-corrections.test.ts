@@ -40,7 +40,7 @@ test("SCS-10 persists separate form, pin and remove choices, with one revision p
     const otherProject = createSurfaceCorrections(other.db, user);
     const plugin = createSurfaceCorrections(first.db, { ...user, audience: "plugin" });
     const delegated = createSurfaceCorrections(first.db, { ...user, delegated_by: "plugin-uuid-1" });
-    const sceneBound = createSurfaceCorrections(first.db, { ...user, scene_binding: { scene_id: "scene-1", binding_id: "b-1" } });
+    const sceneBound = createSurfaceCorrections(first.db, { ...user, judgment_use: { use_id: "scene-1" } });
     const pluginPage = createSurfaceCorrections(first.db, { ...user, principal: { kind: "plugin", plugin_uuid: "00000000-0000-4000-8000-000000000001" } });
     const withCallingPlugin = createSurfaceCorrections(first.db, { ...user, calling_plugin_uuid: "00000000-0000-4000-8000-000000000001" });
     const withPluginInstall = createSurfaceCorrections(first.db, { ...user, plugin_install_id: "install-1" });

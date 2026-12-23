@@ -8,10 +8,10 @@ import { inboxManifest, inboxNextScene } from "@molis-ai/molis-work-plugin-inbox
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { SystemFunctionsActions } from "../apps/local-host/dist/judgment-rules-actions.js";
-import { openFunctionsService, seedSceneRules } from "../apps/local-host/dist/judgment-rules-host.js";
+import { openFunctionsService, seedUseRules } from "../apps/local-host/dist/judgment-rules-host.js";
 import { watchPluginManifests } from "../apps/local-host/dist/effective-plugin-manifests.js";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { declaredRule, declaredScene, declaredRegistration } from "./fixtures/declared-rules.js";
+import { declaredRule, declaredUse, declaredRegistration } from "./fixtures/declared-rules.js";
 import { declarationManifest, DECLARATION_PLUGIN_ID } from "./fixtures/declaration-manifest.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
@@ -706,14 +706,14 @@ test("a scene keeps its library row but sends the calling installation's own reg
       instructions: "Pick the matching action for " + version + (project === "project-b" ? "\n" : ""),
       subject_kinds: [project === "project-b" ? "other_item" : "fixture_item"],
       options: [{ key: "fixture.first", description: version + " option one" }, { key: second, description: version + " option two" }] });
-    const scene = { ...declaredScene(sceneId, rule), subject_kinds: rule.subject_kinds };
+    const scene = { ...declaredUse(sceneId, rule), subject_kinds: rule.subject_kinds };
     assert.ok(scene.configuration_permissions);
     const manifest = parsePluginManifest(declarationManifest({ action_scenes: [scene],
       permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "Choose an action" })) }));
     const registration = pluginAgentRegistration({ manifest, async start() { throw new Error("declarations only"); } })!;
     definitions.register(registration, project);
     const unwatch = watchPluginManifests({ alive: () => true, knownPluginIds: () => [owner], effectiveManifests: () => [manifest] }, project, h.home);
-    seedSceneRules(h.home, declaredRegistration(owner, [scene]).provider, [scene]);
+    seedUseRules(h.home, declaredRegistration(owner, [scene]).provider, [scene]);
     t.after(unwatch);
     return { rule, unwatch };
   };
@@ -764,7 +764,7 @@ test("a scene keeps its library row but sends the calling installation's own reg
   assert.equal(service.getByKey(key, "project-a")?.last_preview, null, "a trial with B's wording is not a trial of A");
   assert.equal(service.getByKey(key)?.config_hash, saved.config_hash, "trials do not replace the original declaration");
   const samples = new ActionService();
-  samples.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true,
+  samples.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), modelAvailable: () => true,
     holdEdit: hostJudgmentRuleEditPermission(testPermissionService()) }));
   const edit = (project_id: string) => bindActionClient(samples, () => ({ actor_id: "owner", project_id, audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage"] }));

@@ -103,7 +103,7 @@ async function failingFunctionsEdge(t: TestContext) {
   const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw failure.current; } };
   const home = await mkdtemp(join(tmpdir(), "host-pages-error-model-functions-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const server = await serveNativeHttp((request, response, url) => hostModule.handleFunctionsHttp(request, response, url, home, { actions }));
+  const server = await serveNativeHttp((request, response, url) => hostModule.handleFunctionsHttp(request, response, url, { actions }));
   t.after(() => server.close());
   return {
     async fail(error: unknown, body = "{}") { failure.current = error; return server.post("/api/functions", body); },

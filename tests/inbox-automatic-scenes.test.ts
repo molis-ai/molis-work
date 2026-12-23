@@ -47,18 +47,18 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
   let failure = false;
-  const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record, input) {
+  const functions: FunctionsHostOptions = { provider: {
+    async evaluate(record, input) {
       inputs.push(input);
       if (failure) throw Object.assign(new Error("private-provider-detail"), { code: "fixture.provider_failed" });
-      return { primitive: "choice", choice: "inbox.done", noul: null, score: null, legend: null,
-        probabilities: { "inbox.done": 1 }, confidence: null, model: record.model };
+      return { primitive: "choice", choice: "inbox.done", holds: null, probability: null, score: null, legend: null,
+        probabilities: { "inbox.done": 1 }, confidence: null, model: "fixture-model" };
     },
   } };
   // Desktop imports the same Catalog through package dist; bridge its nominal private-field type for this source-level Host test.
   const policy = projectActionAvailability((options, run) => withCatalog(options, run), home);
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions, actionAvailability: policy, sceneAvailability: policy });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions, actionAvailability: policy });
   const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const token = "automatic-inbox-01234567890123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
@@ -225,18 +225,18 @@ test("a plugin reminder gets the saved Inbox next step like every other arrival,
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
   const inputs: string[] = [];
   let failure = false;
-  const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record, input) {
+  const functions: FunctionsHostOptions = { provider: {
+    async evaluate(record, input) {
       inputs.push(input);
       if (failure) throw new Error("provider down");
-      return { primitive: "choice", choice: "inbox.done", noul: null, score: null, legend: null,
-        probabilities: { "inbox.done": 1 }, confidence: null, model: record.model };
+      return { primitive: "choice", choice: "inbox.done", holds: null, probability: null, score: null, legend: null,
+        probabilities: { "inbox.done": 1 }, confidence: null, model: "fixture-model" };
     },
   } };
   const policy = projectActionAvailability((options, run) => withCatalog(options, run), home);
   const owner = scheduledOwnerPlugin();
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions, actionAvailability: policy, sceneAvailability: policy, pluginFixtures: { project: [owner.definition] } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions, actionAvailability: policy,  pluginFixtures: { project: [owner.definition] } });
   const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const history = () => withFunctionsService(home, service => service.listJudgments(), functions);
   try {
@@ -597,7 +597,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const admitted = new Set<PluginDefinition>();
   const policy = projectActionAvailability((options, run) => withCatalog(options, run), home);
-  const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: policy, sceneAvailability: policy, pluginFixtures: { installed: admitted } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: policy,  pluginFixtures: { installed: admitted } });
   const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const token = "bfp01-control-token-01234567890123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });

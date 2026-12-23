@@ -8,7 +8,7 @@ import type { FeedHydrate } from "./helpers.js";
 import { feedOutRuleMatches } from "./out-rules.js";
 import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import type { FeedRuleJudgmentSelection } from "./rule-actions.js";
-import type { JudgmentAsked } from "./waiting-judgments.js";
+import { hasLapsed, type JudgmentAsked } from "./waiting-judgments.js";
 
 /** Where Feed asks a judgment: a message a capture rule matched. Each capture rule is a slot of its own. */
 export const feedCaptureUse: JudgmentUse = {
@@ -174,6 +174,7 @@ function throughDirectory<Subject extends { project_id: string }>(options: FeedD
     if (before !== "ready") return before;
     try { await directory.invoke(target, payloadOf(subject)); return "judged"; }
     catch (error) {
+      if (hasLapsed(error)) return "skipped";
       const after = await state();
       if (after !== "ready") return after;
       throw error;

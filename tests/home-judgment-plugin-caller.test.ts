@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { judgeWith } from "./fixtures/judgment-provider.js";
 import { feedHomeJudgmentTrigger, HOME_JUDGMENT_EVALUATE } from "@molis-ai/molis-work-plugin-feed";
 import { createPluginPlatform, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -23,7 +24,7 @@ const WRITE_RULE = { capability_id: "home.judgment.write" }, RECOMMENDATIONS = {
 const PERSON = ["home:read", "home:write", "feed:read", "evidence:read", "inbox:read", "model:invoke", "functions:invoke", "inbox:write", "attention:write"];
 
 /**
- * What a plugin holds to run the dock's judgment as itself: the scene's own (home:read, model:invoke), the subject readers' (feed:read and evidence:read for the text it keeps, inbox:read),
+ * What a plugin holds to run the dock's judgment as itself: the dock's own (home:read, model:invoke), the subject readers' (feed:read and evidence:read for the text it keeps, inbox:read),
  * the rule's (functions:invoke), and what the rule may recommend, which is the permissions of the actions it offers (the Inbox's status change).
  */
 const JUDGE = ["actions:invoke", "home:read", "model:invoke", "feed:read", "evidence:read", "inbox:read", "functions:invoke"];
@@ -33,12 +34,7 @@ async function fixture(t: import("node:test").TestContext) {
   // Registered before the Home's own close, so the plugins stop while the project is still open.
   let stop = async () => {}; t.after(() => stop());
   let judged = 0;
-  const options: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record) {
-      judged++;
-      return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null, model: record.model, noul: null, score: null, legend: null };
-    },
-  } };
+  const options: FunctionsHostOptions = { provider: judgeWith(() => { judged++; return { choice: "inbox.done" }; }) };
   const test = await openTestHome(t, { host: { functions: options } });
   const project = await test.createProject("Home dock plugin caller", ["feed", "inbox"].map(builtinPluginUuid)), reference = project.reference, host = test.host;
   const user: ActionCallContext = { actor_id: "owner", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PERSON, ...GOALS_ACTION_PERMISSIONS] };
@@ -86,10 +82,10 @@ async function fixture(t: import("node:test").TestContext) {
   };
   const refuse = (name: string, capabilityId: string) => refuseCapability(name, capability.action(capabilityId));
   const refuseService = (name: string, permission: string) => refuseCapability(name, capability.service(permission));
-  return { reference, scenes: host.sceneClient(reference), person, feed, item, entry, start, refuse, refuseService, judged: () => judged, caller: () => last! };
+  return { reference, person, feed, item, entry, start, refuse, refuseService, judged: () => judged, caller: () => last! };
 }
 
-test("RAC-1014 113 P 0a PW-4 PW-6: Home's dock judgment is reachable by a plugin only with the grants the scene and its offers ask, and a plugin's own call reaches an Inbox entry's Feed item with its own grants", { timeout: 120_000 }, async t => {
+test("RAC-1014 113 P 0a PW-4 PW-6: Home's dock judgment is reachable by a plugin only with the grants the dock and its offers ask, and a plugin's own call reaches an Inbox entry's Feed item with its own grants", { timeout: 120_000 }, async t => {
   const f = await fixture(t);
   await f.person.invoke(WRITE_RULE, { function_key: "system_pick_home_dock" });
   const judge = await f.start("judge", [...JUDGE, ...OFFERED]), plain = await f.start("plain", JUDGE), nobody = await f.start("nobody", ["actions:invoke", "feed:read", ...OFFERED]);
@@ -98,7 +94,7 @@ test("RAC-1014 113 P 0a PW-4 PW-6: Home's dock judgment is reachable by a plugin
   // plugin reaches the Inbox's status change by default (PW-6), so what takes it away is the person's refusal of that action to this plugin.
   await f.refuse("plain", "inbox.entry.status");
   await assert.rejects(plain.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })), { code: "actions.binding_invalid" });
-  // Without the scene's model permission (refused in UPS per 113 P3 / P1-06 scope_default), the model is never asked.
+  // Without the dock's model permission (refused in UPS per 113 P3 / P1-06 scope_default), the model is never asked.
   await f.refuseService("nobody", "model:invoke");
   await assert.rejects(nobody.run(directory => directory.invoke(HOME_JUDGMENT_EVALUATE, { subjects: [entry] })), { code: "actions.plugin_permission" });
   assert.equal(f.judged(), 0, "the model is never asked when model:invoke is refused");

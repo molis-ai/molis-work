@@ -1904,7 +1904,7 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
     });
     const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
-    const sceneCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", scene_binding: { scene_id: "s1", binding_id: "b1" } };
+    const sceneCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", judgment_use: { use_id: "s1" } };
     const pluginPageCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } };
     try {
       await svc.scopeSet({
@@ -1932,7 +1932,7 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       // Enable project AI read and verify BOTH sceneCaller and agentCaller receive redacted, <=64KiB entries for both claude-code and pi-agent.
       await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       for (const [label, key] of [["claude-code", claudeKey], ["pi-agent", piKey]] as const) {
-        for (const [who, caller] of [["agent", agentCaller], ["scene_binding", sceneCaller], ["plugin-page", pluginPageCaller]] as const) {
+        for (const [who, caller] of [["agent", agentCaller], ["judgment_use", sceneCaller], ["plugin-page", pluginPageCaller]] as const) {
           const hist = await svc.historyRead({ session_key: key }, caller);
           const step = hist.entries.find(e => e.role === "tool_step");
           assert.ok(step, `${label}/${who}: tool_step entry present`);

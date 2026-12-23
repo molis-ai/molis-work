@@ -1,6 +1,7 @@
 // A Home goes back to a snapshot while `sync/` and the server stay where they are (HOME-DATA §7). What the person edits afterwards must
 // still reach the server: a new upload never reuses the identity of one the server already answered, and an item the server holds a newer
 // copy of becomes a conflict to decide, not a queue that stops.
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -85,7 +86,7 @@ async function device(t: TestContext, owner: "judgment_rules" | "copies") {
 const settled = { error: null, pending: 0, conflicts: [], failures: [] };
 
 const rules = <T>(home: string, use: (service: FunctionsService) => T): T => {
-  const service = createFunctionsService({ home, credential: () => null });
+  const service = createFunctionsService({ home, provider: NO_JUDGE });
   try { return use(service); } finally { service.close(); }
 };
 const shelf = (home: string, spaceId: string) => {

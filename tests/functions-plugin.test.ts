@@ -1,3 +1,4 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
@@ -8,7 +9,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-service-connector
 
 function registeredFunctionActions(service: import("@molis-ai/molis-work-module-judgment-rules").FunctionsService) {
   const actions = new ActionService();
-  actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), credentialAvailable: () => true, holdEdit: () => () => true }));
+  actions.registerProvider(functionsActionProvider({ read: run => run(service), run: run => run(service), modelAvailable: () => true, holdEdit: () => () => true }));
   return bindActionClient(actions, () => ({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:invoke", "functions:manage"] }));
 }
 import assert from "node:assert/strict";
@@ -21,7 +22,7 @@ import { INTERACTION_TEXTURE_STYLES } from "@molis-ai/molis-work-design-system";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-navigation.js";
-import { choiceCriteriaFollowContext, HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleAuthoringCatalog, type TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
+import { choiceCriteriaFollowContext, HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleAuthoringCatalog, type JudgmentEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
 import {
   functionsErrors,
@@ -30,7 +31,7 @@ import {
   hashChoiceConfig,
   hashFunctionConfig,
   readAnswer,
-  type TypeSafeProvider,
+  type JudgmentProvider,
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { FunctionsHttpRouteTable } from "../apps/local-host/dist/judgment-rules-http/routes.js";
 import { createFunctionsRouteHandlers } from "../apps/local-host/dist/judgment-rules-http/routes.js";
@@ -47,9 +48,9 @@ const primitives = {
   text: (value: string) => value,
 };
 
-function fixtureProvider(result: { choice?: string | null; noul?: number; score?: number } = { choice: "yes" }, calls: { count: number } = { count: 0 }): TypeSafeProvider {
+function fixtureProvider(result: { choice?: string | null; noul?: number; score?: number } = { choice: "yes" }, calls: { count: number } = { count: 0 }): JudgmentProvider {
   return {
-    async evaluate(_apiKey, record): Promise<TypeSafeEvaluateResult> {
+    async evaluate(_apiKey, record): Promise<JudgmentEvaluateResult> {
       calls.count += 1;
       if (record.primitive === "noul") {
         return {
@@ -67,7 +68,7 @@ function fixtureProvider(result: { choice?: string | null; noul?: number; score?
         return {
           primitive: "score",
           choice: null,
-          noul: null,
+          holds: null, probability: null,
           score: result.score ?? 1,
           legend: [...record.criteria] as string[],
           probabilities: { "0": 0.2, "1": 0.8 },
@@ -78,7 +79,7 @@ function fixtureProvider(result: { choice?: string | null; noul?: number; score?
       return {
         primitive: "choice",
         choice: result.choice === undefined ? "yes" : result.choice,
-        noul: null,
+        holds: null, probability: null,
         score: null,
         legend: null,
         probabilities: { yes: 0.9, no: 0.1 },
@@ -117,7 +118,7 @@ test("config hash ignores criteria order and changes when instructions change", 
 
 test("D-16 a Choice can be saved with empty instructions, and each later save is the rule in effect, with or without a trial", async () => {
   await withHome(async (home) => {
-    const functions = createFunctionsService({ home, credential: () => "sk-test", provider: fixtureProvider({ choice: "billing" }) });
+    const functions = createFunctionsService({ home, provider: fixtureProvider({ choice: "billing" }) });
     const created = functions.createChoice({ name: "账单分流" });
     assert.equal(created.instructions, "");
     assert.equal(created.scene_id, null);
@@ -143,7 +144,7 @@ test("D-16 a Choice can be saved with empty instructions, and each later save is
     assert.equal(renamed.name, "改名");
     assert.equal(renamed.last_preview?.choice, "billing", "a rename keeps the trial of what the rule decides");
     functions.close();
-    const reopenedService = createFunctionsService({ home, credential: () => null });
+    const reopenedService = createFunctionsService({ home, provider: NO_JUDGE });
     try {
       const reopened = reopenedService.get(created.id);
       assert.deepEqual(reopened, renamed);
@@ -156,7 +157,7 @@ test("D-16 a Choice can be saved with empty instructions, and each later save is
 
 test("custom Choice options survive an Inbox destination and bind through a scene map", async () => {
   await withHome(async (home) => {
-    const functions = createFunctionsService({ home, credential: () => null });
+    const functions = createFunctionsService({ home, provider: NO_JUDGE });
     const created = functions.createChoice({ name: "急不急" });
     const drafted = functions.update(created.id, {
       instructions: "这封邮件急吗？",
@@ -271,7 +272,7 @@ test("TypeSafe uses the saved binding for every profile and the environment only
     const env = { MOLIS_WORK_RELEASE_PROFILE: profile, TYPESAFE_API_KEY: "fixture-env-key" };
     const used: string[] = [];
     const fixture = fixtureProvider();
-    const provider: TypeSafeProvider = { evaluate(key, ...args) { used.push(key); return fixture.evaluate(key, ...args); } };
+    const provider: JudgmentProvider = { evaluate(key, ...args) { used.push(key); return fixture.evaluate(key, ...args); } };
     const { service, close } = openFunctionsService(home, { env, provider });
     try {
       const rule = service.createChoice({ name: "Route" });
@@ -627,7 +628,7 @@ test("Noul preview stores probability without confidence and the model that answ
 
 test("samples do not change config_hash, and any rule can be deleted, tried or not", async () => {
   await withHome(async (home) => {
-    const functions = createFunctionsService({ home, credential: () => "sk-test", provider: fixtureProvider({ choice: "yes" }) });
+    const functions = createFunctionsService({ home, provider: fixtureProvider({ choice: "yes" }) });
     const created = functions.create({ primitive: "score", name: "相关程度" });
     const updated = functions.update(created.id, {
       instructions: "材料与主题有多相关",
@@ -712,7 +713,7 @@ test("invoke by key goes through the Functions actions, unfinished rules stay hi
     assert.equal(invoked.status, "ok");
     assert.equal(invoked.data.choice, "no");
     const actionHost = new MolisWorkLocalHost({ homeDirectory: home, functions: {
-      credential: () => "sk-test", provider: fixtureProvider({ choice: "no" }), env: {},
+      provider: fixtureProvider({ choice: "no" }), env: {},
     } });
     const actions = bindActionClient(actionHost.homeActionClient(), () => ({
       actor_id: "test-mcp", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "test-mcp" }, permissions: ["functions:invoke", "functions:manage"],

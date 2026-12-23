@@ -33,12 +33,12 @@ test("Home scene uses original bindings and history, accepts unknown judgments, 
   let effect: (() => void) | undefined;
   let fail = false;
   let calls = 0;
-  const options: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record) {
+  const options: FunctionsHostOptions = { provider: {
+    async evaluate(record) {
       calls++; effect?.();
       if (fail) throw Object.assign(new Error("private error"), { code: "fixture.failed" });
       return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null,
-        model: record.model, noul: null, score: null, legend: null };
+        model: "fixture-model", holds: null, probability: null, score: null, legend: null };
     },
   } };
   let denied: string | undefined;
@@ -207,9 +207,9 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const databasePath = partitionDatabasePath(home, DEMO_PROJECT_ID); seedBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const options: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record) { return { primitive: "noul", noul: 0.9, choice: null, score: null, legend: null,
-      probabilities: {}, confidence: null, model: record.model }; },
+  const options: FunctionsHostOptions = { provider: {
+    async evaluate(record) { return { primitive: "noul", holds: true, probability: 0.9, choice: null, score: null, legend: null,
+      probabilities: {}, confidence: null, model: "fixture-model" }; },
   } };
   const blockedOffers = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions: options,

@@ -10,7 +10,7 @@ import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog
 import { MolisWorkLocalHost, molisWorkHostProjectReference, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, feedCaptureScene, feedContentActions, feedRuleActions, feedSceneBindingId, createFeedCaptureTrigger, type FeedJudgmentCatalog, type FeedOutRuleRecord, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
 import { bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
+import type { JudgmentRuleRecord, JudgmentProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
@@ -30,11 +30,11 @@ async function fixture() {
   const caller: ActionCallContext = { actor_id: "test", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...FEED_ACTION_PERMISSIONS, "functions:invoke"] };
   const inputs: string[] = [];
-  const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture" }, provider: { async evaluate(_key, record, input) {
+  const functions: FunctionsHostOptions = { provider: { async evaluate(record, input) {
     inputs.push(input);
     if (input.includes("failure")) throw Object.assign(new Error("private detail"), { code: "fixture.failure" });
     const choice = input.includes("leave") ? "feed.open" : "inbox.admit";
-    return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities: { [choice]: 1 }, confidence: null, model: record.model };
+    return { primitive: "choice", choice, holds: null, probability: null, score: null, legend: null, probabilities: { [choice]: 1 }, confidence: null, model: "fixture-model" };
   } } };
   catalog.close();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions });
@@ -280,13 +280,13 @@ test("Feed reports a deleted judgment rule in judgments catalog and re-attaches 
 
 test("RAC-2910 Feed respects Functions management permission denials while keeping collection and reading usable", { timeout: 60_000 }, async t => {
   let trials = 0;
-  const provider: TypeSafeProvider = {
-    async evaluate(_key, record) {
+  const provider: JudgmentProvider = {
+    async evaluate(record) {
       trials++;
       return { primitive: record.primitive, choice: null, noul: 0.8, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-judgment" };
     },
   };
-  const f = await serveHomeRuntime(t, { functions: { env: { TYPESAFE_API_KEY: "test-only-not-a-real-key" }, provider } });
+  const f = await serveHomeRuntime(t, { functions: { provider } });
   const space = await f.personal([builtinPluginUuid("feed")]);
   const projectId = space.project_id;
   const feedPluginId = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
@@ -417,13 +417,13 @@ test("RAC-2910 Feed respects Functions management permission denials while keepi
 
 test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses evaluating it, and evaluates the re-attached replacement", { timeout: 60_000 }, async t => {
   const evaluatedKeys: string[] = [];
-  const provider: TypeSafeProvider = {
+  const provider: JudgmentProvider = {
     async evaluate(_apiKey, record) {
       evaluatedKeys.push(record.function_key);
       return { primitive: record.primitive, choice: null, noul: 0.8, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-judgment" };
     },
   };
-  const home = await openTestHome(t, { host: { functions: { env: { TYPESAFE_API_KEY: "test-only-not-a-real-key" }, provider } } });
+  const home = await openTestHome(t, { host: { functions: { provider } } });
   const project = await home.createProject("Deleted noul rule HTTP", [builtinPluginUuid("feed"), rssIntegrationManifest.plugin_uuid]);
   const api = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const { source } = await home.web.post<{ source: FeedSourceRecord }>(api + "/sources", { kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} });

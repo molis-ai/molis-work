@@ -214,12 +214,12 @@ test("an Inbox operation drains only its own queued event with its original call
     const create = (id: string) => feed.ingestItem({ source, externalId: id, title: id, summary: "材料", occurredAt: new Date().toISOString(), attention: false }).item;
     const background = feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, create("background").item_id, "manual").entry;
     const own = feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, create("own").item_id, "manual").entry;
-    await feed.flushPendingInboxJudgments({ actor_id: "workflow-user", project_id: "project", audience: "workflow", principal: { kind: "workflow", workflow_id: "workflow-user" }, permissions: [] }, [own.entry_id]);
+    await feed.flushPendingInboxJudgments([own.entry_id], { actor_id: "workflow-user", project_id: "project", audience: "workflow", principal: { kind: "workflow", workflow_id: "workflow-user" }, permissions: [] });
     assert.deepEqual(received, [{ id: own.entry_id, actor: "workflow-user" }]);
-    await feed.flushPendingInboxJudgments();
+    await feed.flushPendingJudgments();
     assert.deepEqual(received, [{ id: own.entry_id, actor: "workflow-user" }, { id: background.entry_id, actor: undefined }]);
-    await feed.flushPendingInboxJudgments();
-    assert.equal(received.length, 2, "each event is removed once and other producers' events are preserved");
+    await feed.flushPendingJudgments();
+    assert.equal(received.length, 2, "each event is judged once and other producers' events are preserved");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 

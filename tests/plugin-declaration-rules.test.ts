@@ -32,24 +32,27 @@ function defined(over: Part = {}, top: Part = {}): Part {
   };
 }
 
-/** A consumption scene that satisfies every rule. */
-function scene(over: Part = {}): Part {
-  return { scene_id: "example.review", version: 1, title: "Review", description: "Review the note", trigger: "Note submitted",
-    scope: "project", subject_kinds: [], permissions: [], input_schema: { type: "object" }, result_schema: { type: "object" }, ...over };
+/** A judgment use that satisfies every rule. */
+function use(over: Part = {}): Part {
+  return { use_id: "example.review", title: "Review", description: "Review the note", trigger: "Note submitted", subject_kinds: [],
+    options: [{ key: "keep", title: "Keep" }, { key: "skip", title: "Skip" }], ...over };
 }
+const useRule = (over: Part = {}): Part => ({ function_key: "example_review", name: "Review", instructions: "Review it", subject_kinds: [],
+  options: [{ key: "keep", description: "Keep it" }, { key: "skip", description: "Skip it" }], ...over });
+const noOptions = "Judgment use example.review requires two or more worded options, or the subject-offers source", unworded = "Judgment use example.review lacks a title, trigger, description or subject kinds";
 
 // ---- (a) every bundled Manifest -------------------------------------------------------------------------------------
 
 test("every bundled Manifest parses and its action declarations raise no problem", () => {
   const manifests = PAGE_REGISTRATIONS.map(entry => entry.manifest);
   const failures = manifests.flatMap(manifest => {
-    const problems = inspectActionDeclarations(manifest.actions, manifest.action_scenes);
+    const problems = inspectActionDeclarations(manifest.actions, manifest.judgment_uses);
     return problems.length ? [`${manifest.plugin_uuid}: ${problems.join(SEPARATOR)}`] : [];
   });
   assert.deepEqual(failures, []);
   assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_uuid}: ${verdict}`] : []; }), []);
   // The sweep means something only while the bundled set exercises every kind of declaration the rules check.
-  for (const field of ["actions", "action_scenes", "agent", "methods", "ports", "events"] as const) {
+  for (const field of ["actions", "judgment_uses", "agent", "methods", "ports", "events"] as const) {
     assert.ok(manifests.some(manifest => manifest[field] !== undefined && (!Array.isArray(manifest[field]) || manifest[field].length > 0)), `no bundled Manifest declares ${field}`);
   }
 });
@@ -58,7 +61,7 @@ test("every bundled Manifest parses and its action declarations raise no problem
 
 test("the fixture Manifest is clean, so a problem in a case below is the case's own", () => {
   assert.equal(manifestProblems(declarationManifest({})), "");
-  assert.equal(manifestProblems(declarationManifest({ actions: [defined()], action_scenes: [scene()] })), "");
+  assert.equal(manifestProblems(declarationManifest({ actions: [defined()], judgment_uses: [use()] })), "");
 });
 
 // ---- (b) actions: one rule, one violation ---------------------------------------------------------------------------
@@ -74,7 +77,7 @@ const oldReceiveInput = { type: "object", required: ["payload", "context"],
   properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } } };
 const { request_id: _requestId, ...flatWithoutRequestId } = (WORKFLOW_CONTENT_SCHEMAS.receive.input as { properties: Record<string, unknown> }).properties;
 
-const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unknown; expected: string[] }> = [
+const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; uses?: unknown; expected: string[] }> = [
   { rule: "nothing declared", actions: undefined, expected: [] },
   { rule: "an empty list", actions: [], expected: [] },
   { rule: "a conforming definition", actions: [defined()], expected: [] },
@@ -99,17 +102,16 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "plugin: true", actions: [defined({ plugin: true })], expected: incomplete },
   { rule: "no input schema", actions: [defined({ input_schema: undefined })], expected: incomplete },
   { rule: "an output schema that is not an object", actions: [defined({ output_schema: "x" })], expected: incomplete },
-  { rule: "a result scene without a provider", actions: [defined({ result_scene: { scene_id: "example.review", version: 1 } })], expected: [`Action ${KEY} result_scene reference is invalid`] },
-  { rule: "a conforming result scene", actions: [defined({ result_scene: { scene_id: "example.review", version: 1, provider_id: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" } })], expected: [] },
+  { rule: "a result use without an owner", actions: [defined({ result_use: { use_id: "example.review" } })], expected: [`Action ${KEY} result_use reference is invalid`] },
+  { rule: "a conforming result use", actions: [defined({ result_use: { use_id: "example.review", owner: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" } })], expected: [] },
   { rule: "a result view without a summary", actions: [defined({ result_view: { summary: "" } })], expected: [`Action ${KEY} result_view definition is invalid`] },
   { rule: "a conforming result view", actions: [defined({ result_view: { summary: "Done" } })], expected: [] },
   { rule: "a zero timeout", actions: [defined({ execution: { timeout_ms: 0 } })], expected: [`Action ${KEY} execution policy is invalid`] },
   { rule: "a conforming execution policy", actions: [defined({ execution: { timeout_ms: 1000, cost: "none" } })], expected: [] },
-  { rule: "a required scene without a version", actions: [defined({ required_scene: { scene_id: "example.review" } })], expected: [`Action ${KEY} required_scene dependency is invalid`] },
   { rule: "required actions that are not a list", actions: [defined({ required_actions: "x" })], expected: [`Action ${KEY} required_actions dependency is invalid`] },
   { rule: "a required action without a capability id", actions: [defined({ required_actions: [{}] })], expected: [`Action ${KEY} required_actions dependency is invalid`] },
   { rule: "a required action with a blank provider", actions: [defined({ required_actions: [{ capability_id: "other.read", provider_id: " " }] })], expected: [`Action ${KEY} required_actions dependency is invalid`] },
-  { rule: "conforming required actions", actions: [defined({ required_scene: { scene_id: "example.review", version: 1 }, required_actions: [{ capability_id: "other.read", provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }] })], expected: [] },
+  { rule: "conforming required actions", actions: [defined({ required_actions: [{ capability_id: "other.read", provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }] })], expected: [] },
   { rule: "the subject context type with the wrong schemas", actions: [defined({ input_type: SUBJECT_REFERENCE_TYPE })], expected: [`Action ${KEY} does not satisfy the subject context v1 input/output contract`] },
   { rule: "the subject offers type with the wrong schemas", actions: [defined({ output_type: SUBJECT_OFFERS_OUTPUT_TYPE })], expected: [`Action ${KEY} does not satisfy the subject offers v1 input/output contract`] },
   { rule: "subject offer choices on an action that is not the offers query", actions: [defined({ subject_offer_choices: [] })], expected: [`Action ${KEY} subject_offer_choices must declare unique ids, titles, and same-provider target actions`] },
@@ -148,24 +150,26 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "124-2 a field name that is not a word reference", actions: [defined({ input_schema: { type: "object", properties: { coupon: { type: "string", title_text: "优惠码" } } } })], expected: [`Action ${KEY} input coupon title_text must be a single-line text reference without args`] },
   { rule: "Decision 107 #26 a command claiming effect read", actions: [defined({ kind: "operation", effect: "read" }, { operation: "command" })],
     expected: [`Action ${KEY} cannot declare command with effect "read" (read-only actions must be declared as query)`] },
-  { rule: "scenes are not a list", actions: undefined, scenes: {}, expected: ["action_scenes must be an array"] },
-  { rule: "no scene identity", actions: undefined, scenes: [{}], expected: ["Action scene requires a valid scene_id and version"] },
-  { rule: "a conforming scene", actions: undefined, scenes: [scene()], expected: [] },
-  { rule: "a scene event schema that is not an object", actions: undefined, scenes: [scene({ event_schema: "x" })], expected: ["Action scene example.review event_schema is invalid"] },
-  { rule: "an unknown recommendation source", actions: undefined, scenes: [scene({ recommendation_source: "other" })], expected: ["Action scene example.review recommendation_source contract is invalid"] },
-  { rule: "a recommendation source without the recommendation result type", actions: undefined, scenes: [scene({ recommendation_source: "subject-offers" })], expected: ["Action scene example.review recommendation_source contract is invalid"] },
-  { rule: "recommendation labels that are not an object", actions: undefined, scenes: [scene({ recommendation_labels: [] })], expected: ["Action scene example.review recommendation_labels must match options in result_schema"] },
-  { rule: "a scene twice", actions: undefined, scenes: [scene(), scene()], expected: ["Duplicate action scene: example.review@1"] },
-  { rule: "a scene without a title", actions: undefined, scenes: [scene({ title: " " })], expected: ["Action scene example.review@1 has incomplete trigger, input/output, or permission definitions"] },
-  { rule: "a scene with an unknown scope", actions: undefined, scenes: [scene({ scope: "global" })], expected: ["Action scene example.review@1 has incomplete trigger, input/output, or permission definitions"] },
-  { rule: "scene permissions that are not strings", actions: undefined, scenes: [scene({ permissions: [1] })], expected: ["Action scene example.review@1 has incomplete trigger, input/output, or permission definitions"] },
-  { rule: "scene configuration permissions that are not strings", actions: undefined, scenes: [scene({ configuration_permissions: "x" })], expected: ["Action scene example.review@1 has incomplete trigger, input/output, or permission definitions"] },
-  { rule: "a scene without a result schema", actions: undefined, scenes: [scene({ result_schema: undefined })], expected: ["Action scene example.review@1 has incomplete trigger, input/output, or permission definitions"] },
+  { rule: "a conforming judgment use", actions: undefined, uses: [use({ default_rule: useRule() })], expected: [] },
+  { rule: "a use answered with subject offers", actions: undefined, uses: [use({ options: undefined, option_source: "subject-offers" })], expected: [] },
+  { rule: "an unknown option source", actions: undefined, uses: [use({ options: undefined, option_source: "other" })], expected: [noOptions] },
+  { rule: "options beside an option source", actions: undefined, uses: [use({ option_source: "subject-offers" })], expected: [noOptions] },
+  { rule: "one option", actions: undefined, uses: [use({ options: [{ key: "keep", title: "Keep" }] })], expected: [noOptions] },
+  { rule: "an option without words", actions: undefined, uses: [use({ options: [{ key: "keep", title: "Keep" }, { key: "skip" }] })], expected: [noOptions] },
+  { rule: "an option twice", actions: undefined, uses: [use({ options: [{ key: "keep", title: "Keep" }, { key: "keep", title: "Again" }] })], expected: [noOptions] },
+  { rule: "a use twice", actions: undefined, uses: [use(), use()], expected: ["Duplicate judgment use: example.review"] },
+  { rule: "a use without a title", actions: undefined, uses: [use({ title: " " })], expected: [unworded] },
+  { rule: "subject kinds that are not strings", actions: undefined, uses: [use({ subject_kinds: [1] })], expected: [unworded] },
+  { rule: "a default rule that answers outside the use", actions: undefined, uses: [use({ default_rule: useRule({ options: [{ key: "keep", description: "Keep it" }, { key: "other", description: "Else" }] }) })],
+    expected: ["Judgment use example.review default_rule options must be options of the use"] },
+  { rule: "a default rule without instructions", actions: undefined, uses: [use({ default_rule: useRule({ instructions: "" }) })], expected: ["Judgment use example.review default_rule is invalid"] },
+  { rule: "uses are not a list", actions: undefined, uses: {}, expected: ["judgment_uses must be an array"] },
+  { rule: "no use identity", actions: undefined, uses: [{}], expected: ["Judgment use requires a valid use_id"] },
 ];
 
-for (const { rule, actions, scenes, expected } of ACTION_RULES) {
+for (const { rule, actions, uses, expected } of ACTION_RULES) {
   test(`action declarations: ${rule}`, () => {
-    assert.deepEqual(inspectActionDeclarations(actions, scenes), expected);
+    assert.deepEqual(inspectActionDeclarations(actions, uses), expected);
   });
 }
 
@@ -173,10 +177,9 @@ for (const { rule, actions, scenes, expected } of ACTION_RULES) {
 
 // Everything one definition can break that does not depend on its input/output type, in the order the checks run.
 const MANY_IN_ONE = defined({
-  result_scene: { scene_id: "example.review" },
+  result_use: { use_id: "example.review" },
   result_view: { summary: "" },
   execution: { timeout_ms: 0 },
-  required_scene: { scene_id: "example.review" },
   required_actions: "x",
   subject_offer_choices: [],
   background_job: {},
@@ -188,10 +191,9 @@ const MANY_IN_ONE = defined({
   workflow_content: {},
 }, { operation: "command" });
 const MANY_IN_ONE_EXPECTED = [
-  `Action ${KEY} result_scene reference is invalid`,
+  `Action ${KEY} result_use reference is invalid`,
   `Action ${KEY} result_view definition is invalid`,
   `Action ${KEY} execution policy is invalid`,
-  `Action ${KEY} required_scene dependency is invalid`,
   `Action ${KEY} required_actions dependency is invalid`,
   `Action ${KEY} subject_offer_choices must declare unique ids, titles, and same-provider target actions`,
   `Action ${KEY} background_job must be a command declaring status query, id/input/state paths, and done/failed states`,
@@ -228,11 +230,11 @@ test("action declarations: the protocol segments follow the generic ones, whiche
 });
 
 test("action declarations: definitions are reported one after the other, an incomplete one without the checks that need its body", () => {
-  const first = defined({ result_scene: { scene_id: "example.review" } });
-  const broken = defined({ title: " ", result_scene: { scene_id: "example.review" } }, { capability_id: "example.broken" });
+  const first = defined({ result_use: { use_id: "example.review" } });
+  const broken = defined({ title: " ", result_use: { use_id: "example.review" } }, { capability_id: "example.broken" });
   const again = defined({ undo: {} });
   assert.deepEqual(inspectActionDeclarations([first, { nothing: true }, broken, again], undefined), [
-    `Action ${KEY} result_scene reference is invalid`,
+    `Action ${KEY} result_use reference is invalid`,
     "Action requires a valid capability_id",
     "Action example.broken has incomplete input, output, permission, or display metadata",
     `Duplicate action: ${KEY}`,
@@ -240,21 +242,14 @@ test("action declarations: definitions are reported one after the other, an inco
   ]);
 });
 
-test("action declarations: definition problems come before scene problems, and a scene reports its checks in order", () => {
-  const brokenScene = scene({ event_schema: "x", recommendation_source: "other", recommendation_labels: [], title: " " });
-  assert.deepEqual(inspectActionDeclarations([defined({ undo: {} })], [brokenScene, brokenScene]), [
+test("action declarations: definition problems come before those of the judgment uses, and a use reports its checks in order", () => {
+  const broken = use({ options: [], title: " ", default_rule: useRule({ name: "" }) });
+  const own = [unworded, noOptions, "Judgment use example.review default_rule is invalid"];
+  assert.deepEqual(inspectActionDeclarations([defined({ undo: {} })], [broken, broken]), [
     `Action ${KEY} undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input`,
-    "Action scene example.review event_schema is invalid",
-    "Action scene example.review recommendation_source contract is invalid",
-    "Action scene example.review recommendation_labels must match options in result_schema",
-    "Action scene example.review@1 has incomplete trigger, input/output, or permission definitions",
-    "Action scene example.review event_schema is invalid",
-    "Action scene example.review recommendation_source contract is invalid",
-    "Action scene example.review recommendation_labels must match options in result_schema",
-    "Duplicate action scene: example.review@1",
-    "Action scene example.review@1 has incomplete trigger, input/output, or permission definitions",
+    ...own, "Duplicate judgment use: example.review", ...own,
   ]);
-  assert.deepEqual(inspectActionDeclarations({}, {}), ["actions must be an array", "action_scenes must be an array"]);
+  assert.deepEqual(inspectActionDeclarations({}, {}), ["actions must be an array", "judgment_uses must be an array"]);
 });
 
 // ---- (b) the Manifest-level checks: what `parsePluginManifest` adds around the action declarations ---------------------
@@ -282,7 +277,6 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   // permissions the declarations use
   { rule: "an action permission the Manifest never declared", manifest: declarationManifest({ actions: [defined({ permissions: ["storage:private"] })] }), expected: "Action example.read uses undeclared permission storage:private" },
   { rule: "a declared action permission", manifest: declarationManifest({ permissions: [{ permission: "storage:private", reason: "Keep notes" }], actions: [defined({ permissions: ["storage:private"] })] }), expected: "" },
-  { rule: "scene permissions the Manifest never declared", manifest: declarationManifest({ action_scenes: [scene({ permissions: ["a:one"], configuration_permissions: ["c:two"] })] }), expected: "Action scene example.review uses undeclared permission a:one；Action scene example.review uses undeclared permission c:two" },
   // ports
   { rule: "conforming ports", manifest: withPorts(portsOf({ input_groups: [{ group_id: "only", title: "Only", ports: ["source"] }] })), expected: "" },
   { rule: "an input port with a bad name", manifest: withPorts(portsOf({ inputs: [{ port: "Bad Name", ...INPUT_TYPE }] })), expected: "输入端口名不合法" },
@@ -517,8 +511,8 @@ test("Agent declarations: a block that breaks every segment reports them in the 
 
 test("Manifest declarations: a Manifest that breaks every section reports them in the order the sections are checked", () => {
   const broken = declarationManifest({
-    actions: [defined({ permissions: ["storage:private"], result_scene: { scene_id: "example.review" } })],
-    action_scenes: [scene({ permissions: ["a:one"], configuration_permissions: ["c:two"] })],
+    actions: [defined({ permissions: ["storage:private"], result_use: { use_id: "example.review" } })],
+    judgment_uses: [use({ title: " " })],
     ports: { inputs: [{ port: "Bad Name", ...INPUT_TYPE }], outputs: [] },
     events: { publishes: [{ event_type_id: "host.stopped", type_version: 1 }] },
     agent: { roles: [] },
@@ -528,10 +522,9 @@ test("Manifest declarations: a Manifest that breaks every section reports them i
     requires: [requirement()],
   });
   assert.equal(manifestProblems(broken), [
-    `Action ${KEY} result_scene reference is invalid`,
+    `Action ${KEY} result_use reference is invalid`,
+    unworded,
     "Action example.read uses undeclared permission storage:private",
-    "Action scene example.review uses undeclared permission a:one",
-    "Action scene example.review uses undeclared permission c:two",
     "输入端口名不合法",
     "不能发布宿主保留事件 host.stopped",
     "Agent 至少需要一个角色",
@@ -553,7 +546,7 @@ const BLOCKS: ReadonlyArray<readonly [string, (manifest: BlockFixture) => void]>
   ["requires", manifest => { manifest.requires = []; }],
   ["agent", manifest => { Object.assign(manifest, agentParts(agentOf())); }],
   ["actions", manifest => { manifest.actions = []; }],
-  ["action_scenes", manifest => { manifest.action_scenes = []; }],
+  ["action_scenes", manifest => { manifest.judgment_uses = []; }],
   ["ui.views", manifest => { manifest.ui.views = []; }],
 ];
 

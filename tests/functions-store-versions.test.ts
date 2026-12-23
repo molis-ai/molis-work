@@ -9,16 +9,16 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { mock, type TestContext } from "node:test";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { createFunctionsService, FUNCTIONS_HOME_TABLES, judgmentConfigReplica, type TypeSafeProvider } from "@molis-ai/molis-work-module-judgment-rules";
+import { createFunctionsService, FUNCTIONS_HOME_TABLES, judgmentConfigReplica, type JudgmentProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 
 const criteria = [{ key: "save", description: "Save the note" }, { key: "skip", description: "No change" }];
-const provider: TypeSafeProvider = { async evaluate() { return { primitive: "choice", choice: "save", noul: null, score: null, legend: null,
+const provider: JudgmentProvider = { async evaluate() { return { primitive: "choice", choice: "save", holds: null, probability: null, score: null, legend: null,
   probabilities: { save: 1 }, confidence: 1, model: "fixture" }; } };
 
 async function fixture(t: TestContext, name: string) {
   const home = await mkdtemp(join(tmpdir(), `functions-versions-${name}-`));
-  const store = createFunctionsService({ home, credential: () => "fixture-only", provider });
+  const store = createFunctionsService({ home, provider });
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   return { store, home };
 }
@@ -117,8 +117,8 @@ test("AIC-09: undo cannot take a key another rule took meanwhile", async (t) => 
 test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remote edits and deletes, rejects score+UI scene, and reports key_conflict", async (t) => {
   const homeA = await mkdtemp(join(tmpdir(), "functions-sync-a-"));
   const homeB = await mkdtemp(join(tmpdir(), "functions-sync-b-"));
-  const storeA = createFunctionsService({ home: homeA, credential: () => "fixture-only", provider });
-  const storeB = createFunctionsService({ home: homeB, credential: () => "fixture-only", provider });
+  const storeA = createFunctionsService({ home: homeA, provider });
+  const storeB = createFunctionsService({ home: homeB, provider });
   const dbA = new DatabaseSync(homeSqlitePath(homeA, FUNCTIONS_HOME_TABLES.block));
   const dbB = new DatabaseSync(homeSqlitePath(homeB, FUNCTIONS_HOME_TABLES.block));
   t.after(async () => {

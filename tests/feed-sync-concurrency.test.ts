@@ -79,6 +79,7 @@ test("concurrent manual Feed evaluations consume only the Inbox events they crea
     const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "ownership" })).source;
     const items = ["a", "b"].map(id => feed.ingestItem({ source, externalId: id, title: id, summary: id, occurredAt: new Date().toISOString(), attention: false }).item);
     feed.outRules.create(DEMO_PROJECT_ID, { name: "Own events", match: { source_id: source.source_id }, admission: "inbox" });
+    feed.outRules.create(DEMO_PROJECT_ID, { name: "Judged", match: { source_id: source.source_id }, judgment: { capability_id: "fixture.judge", provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" } });
     const context = (actor_id: string) => ({ actor_id, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] });
     const first = feed.evaluateItems(DEMO_PROJECT_ID, [items[0]!.item_id], context("a"));
     await entered.promise;
@@ -99,7 +100,7 @@ async function cancellableFeed(run: (fixture: {
   const home = mkdtempSync(join(tmpdir(), "feed-judgment-cancel-")), path = join(home, "project.sqlite");
   seedDemoBoard(path); const store = new LocalProjectDatabase(path);
   const calls: string[] = [];
-  const judge = (name: string) => async (subject: { item_id?: string; entry_id?: string; id?: string }, caller?: { actor_id: string }) => {
+  const judge = (name: string) => async (subject: { item_id?: string; entry_id?: string; id?: string }, caller?: { actor_id: string }): Promise<void> => {
     calls.push(`${name} ${subject.item_id ?? subject.entry_id ?? subject.id} ${caller?.actor_id}`);
     if (caller?.actor_id === "gone") throw new ActionError("actions.cancelled", "调用已取消", { text_key: "" });
   };
@@ -107,6 +108,7 @@ async function cancellableFeed(run: (fixture: {
     const feed = createLocalFeedApplication(store.db, { captureJudgment: judge("capture"), homeJudgment: judge("home"), inboxJudgment: judge("inbox") });
     const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "cancel" })).source;
     feed.outRules.create(DEMO_PROJECT_ID, { name: "Every item", match: { source_id: source.source_id }, admission: "inbox" });
+    feed.outRules.create(DEMO_PROJECT_ID, { name: "Judged", match: { source_id: source.source_id }, judgment: { capability_id: "fixture.judge", provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" } });
     await run({ feed, calls, context: actor_id => ({ actor_id, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] }),
       ingest: id => feed.ingestItem({ source, externalId: id, title: id, summary: id, occurredAt: new Date().toISOString(), attention: false }).item.item_id });
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
@@ -118,20 +120,19 @@ test("a cancelled caller stops the Feed judgments it was making, and a flush put
     const record = (item: string) => feed.listInboxEntries(DEMO_PROJECT_ID).find(entry => entry.subject_id === item)!;
     const [ea, eb, ec] = [a, b, c].map(item => record(item).entry_id);
     // The Home names an Inbox entry by its owner's key (the owner plugin's UUID and the entry's id), the Inbox by the entry's id.
-    const [kb, kc] = [b, c].map(item => attentionEntryKey(record(item)));
-    await assert.rejects(feed.flushPendingInboxJudgments(context("gone")), { code: "actions.cancelled" });
+    const [ka, kb, kc] = [a, b, c].map(item => attentionEntryKey(record(item)));
+    await assert.rejects(feed.flushPendingInboxJudgments([ea, eb, ec], context("gone")), { code: "actions.cancelled" });
     assert.deepEqual(calls.splice(0), [`inbox ${ea} gone`], "no model call after the cancel");
     await assert.rejects(feed.flushPendingJudgments(context("gone")), { code: "actions.cancelled" });
     assert.deepEqual(calls.splice(0), [`capture ${a} gone`], "no model call after the cancel, and the entries were never taken");
     await feed.flushPendingJudgments(context("owner"));
-    // What each flush had not started on is back in the queue. The item and the entry it stopped on are not: some of their
-    // judgments may already have taken effect.
-    assert.deepEqual(calls.splice(0), [`capture ${b} owner`, `home ${b} owner`, `capture ${c} owner`, `home ${c} owner`,
-      `inbox ${eb} owner`, `home ${kb} owner`, `inbox ${ec} owner`, `home ${kc} owner`]);
+    // Everything still waits: the question each flush was stopped on, and all it had not reached.
+    assert.deepEqual(calls.splice(0), [`capture ${a} owner`, `home ${a} owner`, `capture ${b} owner`, `home ${b} owner`, `capture ${c} owner`, `home ${c} owner`,
+      `inbox ${ea} owner`, `home ${ka} owner`, `inbox ${eb} owner`, `home ${kb} owner`, `inbox ${ec} owner`, `home ${kc} owner`]);
   });
 });
 
-test("what a cancelled call judging its own work leaves is neither judged nor recorded, and is judged when asked again (D4)", async () => {
+test("what a cancelled call judging its own work leaves is not judged by it, and still waits for whoever judges next", async () => {
   await cancellableFeed(async ({ feed, calls, ingest, context }) => {
     const [p, q] = ["p", "q"].map(ingest);
     await feed.flushPendingJudgments(context("owner"));
@@ -140,7 +141,7 @@ test("what a cancelled call judging its own work leaves is neither judged nor re
     await assert.rejects(feed.evaluateItems(DEMO_PROJECT_ID, [p, q], context("gone")), { code: "actions.cancelled" });
     assert.deepEqual(calls.splice(0), [`capture ${p} gone`], "no model call after the cancel");
     assert.deepEqual(feed.snapshot(DEMO_PROJECT_ID), before, "no judgment or failure is recorded for what the call left");
-    // Not put back: another producer's flush would judge it under its own identity.
+    // It asked for these again and queued nothing new, so nothing waits.
     await feed.flushPendingJudgments(context("other"));
     assert.deepEqual(calls.splice(0), []);
     await feed.evaluateItems(DEMO_PROJECT_ID, [p, q], context("owner"));
@@ -150,8 +151,10 @@ test("what a cancelled call judging its own work leaves is neither judged nor re
       title: "r", summary: "r", occurredAt: new Date().toISOString(), attention: false }, context("gone")), { code: "actions.cancelled" });
     const r = feed.snapshot(DEMO_PROJECT_ID).feed_items.find(item => item.title === "r")!.item_id;
     assert.deepEqual(calls.splice(0), [`capture ${r} gone`], "the entry its ingest created is not judged either");
+    // What was kept and not judged is never lost: the next pull judges it, as the call it runs in.
+    const kept = feed.listInboxEntries(DEMO_PROJECT_ID).find(entry => entry.subject_id === r)!;
     await feed.flushPendingJudgments(context("other"));
-    assert.deepEqual(calls.splice(0), [], "neither the item nor its entry went back to the shared queue");
+    assert.deepEqual(calls.splice(0), [`capture ${r} other`, `home ${r} other`, `inbox ${kept.entry_id} other`, `home ${attentionEntryKey(kept)} other`]);
   });
 });
 
@@ -195,6 +198,7 @@ async function committedPull(refuse: () => ActionError) {
       captureJudgment: async () => { committed = reader.snapshot(DEMO_PROJECT_ID); throw refuse(); },
     });
     const source = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/committed-then-failed.xml" } })).source;
+    service.feed.outRules.create(DEMO_PROJECT_ID, { name: "Judged", match: { source_id: source.source_id }, judgment: { capability_id: "fixture.judge", provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" } });
     return {
       service, source,
       pulls: () => pulls,

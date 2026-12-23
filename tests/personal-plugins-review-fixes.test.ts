@@ -1,3 +1,4 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { hostInstaller, installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
@@ -8,7 +9,7 @@ import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { servePages } from "./fixtures/pages-runtime.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { handleFunctionsHttp, seedSceneRules } from "@molis-ai/molis-work-app-local-host";
+import { handleFunctionsHttp, seedUseRules } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, realpath, rm, writeFile, stat } from "node:fs/promises";
@@ -50,7 +51,7 @@ import { projectPluginPlatform, projectPluginPlatforms } from "../apps/local-hos
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { HOME_DOCK } from "./fixtures/home-dock-scene.js";
+import { HOME_DOCK } from "./fixtures/home-dock-use.js";
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   // The real path: the Home snapshot refuses a Home reached through a link (macOS puts tmpdir() under /var -> /private/var).
@@ -65,11 +66,11 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
 async function listenDispatcher(
   home: string,
 ): Promise<{ origin: string; close(): Promise<void> }> {
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: {} } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: {} });
   const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] }));
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    void handleFunctionsHttp(request, response, url, home, { actions }).then((handled) => {
+    void handleFunctionsHttp(request, response, url, { actions }).then((handled) => {
       if (!handled && !response.headersSent) {
         response.writeHead(404);
         response.end();
@@ -221,7 +222,7 @@ test("客户端使用当前插件路径", () => {
 });
 
 // BFTC-01: FI-2 seeds a rule when its scene registers, after the Host opens the Home; both seeding tests use the same contract input.
-const seedHomeDock = (home: string) => seedSceneRules(home, { provider_id: "27b2633f-0945-489b-a4b0-8f49094c4183", title: "测试", kind: "system" }, [HOME_DOCK], { env: {}, credential: () => null });
+const seedHomeDock = (home: string) => seedUseRules(home, { provider_id: "27b2633f-0945-489b-a4b0-8f49094c4183", title: "测试", kind: "system" }, [HOME_DOCK], { provider: NO_JUDGE });
 
 test("Functions 只在 /api/functions；旧前缀 /api/plugins/functions 不再进它的 handler（W6-01，RAC-1020）", async () => {
   await withHome(async (home) => {
@@ -272,7 +273,7 @@ test("W5-01-PAGES-05 a pin through the HTTP route and through the action write t
 test("再次打开库不改已有内置规则的 instructions", async () => {
   await withHome(async (home) => {
     seedHomeDock(home);
-    const functions = createFunctionsService({ home, credential: () => null });
+    const functions = createFunctionsService({ home, provider: NO_JUDGE });
     try {
       assert.ok(functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY));
     } finally {
@@ -283,7 +284,7 @@ test("再次打开库不改已有内置规则的 instructions", async () => {
     db.close();
     // The Host registers its scenes again on the next start; that seeds nothing over what the person changed.
     seedHomeDock(home);
-    const again = createFunctionsService({ home, credential: () => null });
+    const again = createFunctionsService({ home, provider: NO_JUDGE });
     try {
       assert.equal(again.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)?.instructions, "用户改过");
     } finally {

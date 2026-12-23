@@ -43,8 +43,9 @@ export interface FeedJudgmentReads {
 }
 
 /** Errors that say this question has lapsed (its rule or its subject changed meanwhile); a message already kept does not fail for them. */
-const LAPSED: readonly string[] = ["actions.binding_changed", "actions.binding_missing", "actions.binding_invalid", "actions.judgment_incompatible", "actions.judgment_deleted",
+const LAPSED_CODES: readonly string[] = ["actions.binding_changed", "actions.binding_missing", "actions.binding_invalid", "actions.judgment_incompatible", "actions.judgment_deleted",
   "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable", "actions.subject_incompatible"];
+export const hasLapsed = (error: unknown) => error instanceof ActionError && LAPSED_CODES.includes(error.code);
 const codeOf = (error: unknown) => error instanceof ActionError ? error.code : null;
 const isCancelled = (error: unknown): boolean => error instanceof ActionError && (error.kind ?? platformErrorKind(error.code)) === "cancelled";
 const orMissing = <T>(read: () => T): T | null => {
@@ -176,7 +177,6 @@ export class WaitingJudgments {
         : await this.ports.homeJudgment?.({ kind: "inbox_entry", id: attentionEntryKey(entry), project_id: entry.project_id }, caller)) ?? "judged";
     } catch (error) {
       if (codeOf(error) === "actions.model_required") return "waiting";
-      if (!(strict && question === "capture") && LAPSED.includes(codeOf(error) ?? "")) return "skipped";
       throw error;
     }
   }
@@ -190,7 +190,7 @@ export class WaitingJudgments {
         if (one === "judged") asked = "judged";
       } catch (error) {
         if (isCancelled(error) || codeOf(error) === "actions.model_required") throw error;
-        if (strict || !LAPSED.includes(codeOf(error) ?? "")) failed ??= { error };
+        if (strict || !hasLapsed(error)) failed ??= { error };
       }
     }
     if (failed) throw failed.error;

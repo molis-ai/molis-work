@@ -12,13 +12,13 @@ import { defineSubjectOffersAction, inspectActionDeclarations } from "@molis-ai/
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
-import { DECLARED_RULE_OPTIONS, declaredRegistration, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
+import { DECLARED_RULE_OPTIONS, declaredRegistration, declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { isReadyToEvaluate } from "@molis-ai/molis-work-module-judgment-rules";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
-const OPTIONS = DECLARED_RULE_OPTIONS, rule = declaredRule, scene = declaredScene, registration = declaredRegistration;
+const OPTIONS = DECLARED_RULE_OPTIONS, rule = declaredRule, scene = declaredUse, registration = declaredRegistration;
 
 /** The scenes the shipped plugins declare, from the built-in catalog's public export; the Home dock's is the Host's own and is checked on a started Host. */
 const declared = (): ActionSceneDefinition[] => PAGE_REGISTRATIONS.flatMap(entry => entry.manifest.action_scenes ?? []).filter(candidate => candidate.default_rule);

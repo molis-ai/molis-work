@@ -526,12 +526,12 @@ test("the sample's helper goes on until the sample's own check finds the note, w
 test("Home dock judges with the joins enabled in each project, across install and disable", sandboxTimeout, async t => {
   const evaluations: { keys: string[]; hash: string }[] = [];
   let duringEvaluation: (() => Promise<void>) | undefined;
-  const home = await openTestHome(t, { host: { functions: { credential: () => "fixture", provider: { async evaluate(_credential, record, content) {
+  const home = await openTestHome(t, { host: { functions: { provider: { async evaluate(record, content) {
     assert.equal(record.primitive, "choice");
     evaluations.push({ keys: record.criteria.map(option => option.key).sort(), hash: record.config_hash });
     await duringEvaluation?.();
     const choice = content.includes("Inbox in B") ? INBOX_DONE_OPTION_ID : "revise";
-    return { primitive: "choice", choice, noul: null, score: null, legend: null, probabilities: { [choice]: 1 }, confidence: null, model: record.model };
+    return { primitive: "choice", choice, holds: null, probability: null, score: null, legend: null, probabilities: { [choice]: 1 }, confidence: null, model: "fixture-model" };
   } } } } });
   const plugins = ["feed", "inbox"].map(builtinPluginUuid);
   const project = await home.createProject("Home dock A", plugins);
@@ -629,8 +629,8 @@ test("Home dock judges with the joins enabled in each project, across install an
 
 test("P1-1: signed third-party sandbox package gets settings_entries (Workbench UI), resume_summary (MCP) and placement_relation", { ...sandboxTimeout, timeout: 90_000 }, async t => {
   const sendTitle = "Notebook delivery", sendBody = "Content delivered from the open card";
-  const home = await openTestHome(t, { host: { functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_credential, record) {
-    return { primitive: record.primitive, choice: "revise", noul: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model };
+  const home = await openTestHome(t, { host: { functions: { provider: { async evaluate(record) {
+    return { primitive: record.primitive, choice: "revise", holds: null, probability: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" };
   } } } } });
   const project = await home.createProject("Signed Sandbox Standing");
   const folder = await realpath(await mkdtemp(join(tmpdir(), "signed-wt-ws-")));

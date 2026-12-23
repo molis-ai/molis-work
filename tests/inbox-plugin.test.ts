@@ -8,6 +8,7 @@ import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@moli
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
+import type { JudgmentSlots } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,11 +51,10 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   // Inbox's Pages results read through Pages, which the project adds itself (batch 107).
   catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "test" });
   const project = catalog.getProject(created.project_id);
-  const functionEnv: NodeJS.Dict<string> = {};
   catalog.close();
   let withCatalog!: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]>;
   const actionAvailability = projectActionAvailability((options, operation) => withCatalog(options, operation), homeDirectory);
-  const host = new MolisWorkLocalHost({ homeDirectory, functions: { env: functionEnv }, actionAvailability });
+  const host = new MolisWorkLocalHost({ homeDirectory, functions: {}, actionAvailability });
   withCatalog = host.configurePersonalPlanning(homeDirectory, host.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog);
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const actions = host.actionClient(reference);
@@ -245,14 +245,17 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   });
   assert.equal(mismatched.status, 400);
 
-  const disconnected = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/judgment`, {
+  // A rule may be chosen before there is a model to ask it; the judgment itself says what is missing.
+  const beforeBinding = inboxChanges().length;
+  const modelless = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/judgment`, {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ function_key: "system_pick_inbox_next" }),
   });
-  assert.equal(disconnected.status, 503, "an enabled binding cannot claim readiness without its provider");
-  functionEnv.TYPESAFE_API_KEY = "fixture-not-used-for-network";
+  assert.equal(modelless.status, 200);
+  const evaluateState = async () => (await actions.discover(caller)).find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)!.availability;
+  const withoutModel = await evaluateState();
+  assert.equal(withoutModel.available ? "available" : withoutModel.code, "actions.model_required");
 
-  const beforeBinding = inboxChanges().length;
   const bound = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/judgment`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -262,7 +265,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const afterBinding = (await actions.discover(caller)).find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)!;
   assert.notEqual(afterBinding.availability.available ? "available" : afterBinding.availability.code, "actions.binding_required");
   assert.equal((await bound.json() as { function_key: string }).function_key, "system_pick_inbox_next");
-  const bindingRevision = async () => (await host.sceneClient(reference).usages(caller)).find(usage => usage.scene_id === "inbox.next")?.revision;
+  const bindingRevision = async () => (await actions.invoke(caller, inboxActions.judgmentSlots, {}) as JudgmentSlots).slots[0]?.revision;
   const originalRevision = await bindingRevision();
   assert.ok(originalRevision);
   await actions.invoke(caller, inboxActions.writeJudgment, { function_key: "system_pick_inbox_next" });

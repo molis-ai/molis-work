@@ -278,7 +278,7 @@ const never: BoundActionClient = { discoverOne: async () => undefined, discover:
 test("Functions answers through the SDK: invalid JSON is 400 and an oversized body is 413, with exact codes and messages", async () => {
   // W3-02-G2-BODY-01: Functions has no mapper; platform kinds keep the exact body and never execute the action.
   // The existing body limit is checked before JSON parsing.
-  const server = await serveNativeHttp((request, response, url) => handleFunctionsHttp(request, response, url, "/unused", { actions: never }));
+  const server = await serveNativeHttp((request, response, url) => handleFunctionsHttp(request, response, url, { actions: never }));
   try {
     const notJson = await server.post("/api/functions/settings", "{not json");
     assert.deepEqual([notJson.status, notJson.body.code, notJson.body.text_key, notJson.body.error],
@@ -301,7 +301,7 @@ test("IUI-22: a plugin can name its own refusal key only when the caller supplie
 test("IUI-22: a native route refusal that names the scene-mismatch words answers with them, not with its code", async () => {
   const mismatch = new ActionError("actions.binding_invalid", "scene mismatch: other_scene", { text_key: "common.scene-mismatch.other_scene" });
   const refusing: BoundActionClient = { ...never, invoke: async () => { throw mismatch; } };
-  const server = await serveNativeHttp((request, response, url) => runWithLocale("en", () => handleFunctionsHttp(request, response, url, "/unused", { actions: refusing })));
+  const server = await serveNativeHttp((request, response, url) => runWithLocale("en", () => handleFunctionsHttp(request, response, url, { actions: refusing })));
   try {
     const refused = await server.post("/api/functions/f-1/configure", "{}");
     assert.equal(refused.status, 400, "the refusal keeps the status of its kind");

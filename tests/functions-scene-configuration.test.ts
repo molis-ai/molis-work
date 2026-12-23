@@ -17,8 +17,8 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
   const home = await mkdtemp(join(tmpdir(), "native-scene-config-"));
   const databasePath = join(home, "project.db");
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-  const functions: FunctionsHostOptions = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_key, record) {
-    return { primitive: record.primitive, choice: "inbox.done", noul: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model };
+  const functions: FunctionsHostOptions = { provider: { async evaluate(record) {
+    return { primitive: record.primitive, choice: "inbox.done", holds: null, probability: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" };
   } } };
   let unavailable = false;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions, actionAvailability: (_caller, action) => unavailable && action.action.kind === "judgment"

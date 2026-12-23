@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { functionsActions, ruleFunctionAction, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { JudgmentRuleRecord, TypeSafeProvider, TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
+import type { JudgmentRuleRecord, JudgmentProvider, JudgmentEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -22,7 +22,7 @@ const criteria = {
 
 function fixtureOptions(calls: { value: number }) {
   const env = { TYPESAFE_API_KEY: "fixture-provider-credential" };
-  const provider: TypeSafeProvider = { async evaluate(_key, record, input): Promise<TypeSafeEvaluateResult> {
+  const provider: JudgmentProvider = { async evaluate(record, input): Promise<JudgmentEvaluateResult> {
     calls.value++;
     return { primitive: record.primitive, choice: record.primitive === "choice" ? input === "uncertain" ? null : "yes" : null,
       noul: record.primitive === "noul" ? 0.8 : null, score: record.primitive === "score" ? 1 : null,
@@ -179,10 +179,10 @@ test("system judgments use the selected TypeSafe account and a disconnected sele
   resetSecretStoreCache();
   const calls = { value: 0 }, base = fixtureOptions(calls);
   let expected = "fixture-account-a";
-  const options = { env: {}, provider: { evaluate: (key, record, input) => {
+  const options = { provider: { evaluate: (key, record, input) => {
     assert.equal(key, expected, "only the selected account credential reaches the provider");
     return base.provider.evaluate(key, record, input);
-  } } satisfies TypeSafeProvider };
+  } } satisfies JudgmentProvider };
   const host = new MolisWorkLocalHost({ homeDirectory: home, functions: options });
   try {
     runWithMolisWorkHome(home, () => createLazyFileSecretStore(home).put(OLD_FIXED_SLOT, "fixture-old-key"));

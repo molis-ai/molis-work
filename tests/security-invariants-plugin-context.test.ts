@@ -164,19 +164,19 @@ test("S-plugin-context PCX-06 C-05 a Host field reaches no handler, no availabil
   }
   assert.deepEqual(Object.keys(seen).sort(), ["availability", "handler"]);
   // What stays on a further call is the Host's to read there, and a field nobody listed stays nowhere.
-  const nested = callFieldsFor(caller, "nested"), scene = callFieldsFor(caller, "scene");
+  const nested = callFieldsFor(caller, "nested"), judgment = callFieldsFor(caller, "judgment");
   for (const key of ["acting_for", "memory_session", "memory_read_mode", "memory_operation_id", "named_skills", "skill_round", "calling_plugin_uuid", "field_added_tomorrow"]) {
     assert.equal(Object.hasOwn(nested, key), false, `nested ${key}`);
-    assert.equal(Object.hasOwn(scene, key), false, `scene ${key}`);
+    assert.equal(Object.hasOwn(judgment, key), false, `judgment ${key}`);
   }
-  for (const key of ["runtime_memory", "memory_context_selection", "assert_memory_sources_current"]) assert.equal(Object.hasOwn(scene, key), true, `a scene stays as narrow as its action: ${key}`);
+  for (const key of ["runtime_memory", "memory_context_selection", "assert_memory_sources_current"]) assert.equal(Object.hasOwn(judgment, key), true, `a judgment stays as narrow as its action: ${key}`);
   assert.equal(nested.context_reader, context_reader);
 });
 
-test("S-plugin-context PCX-07 a scene and a further call do not carry the person's original words or a discussion's reply to another plugin", () => {
+test("S-plugin-context PCX-07 a judgment and a further call do not carry the person's original words or a discussion's reply to another plugin", () => {
   const caller = { actor_id: "person", original_input: { text: "原话" }, original_file: { path: "/tmp/a" }, assistant_reply: {}, delegated_action: {} };
   assert.deepEqual(callFieldsFor(caller, "nested"), { actor_id: "person" });
-  assert.deepEqual(callFieldsFor(caller, "scene"), { actor_id: "person" });
+  assert.deepEqual(callFieldsFor(caller, "judgment"), { actor_id: "person" });
 });
 
 test("S-plugin-context PCX-08 the work records keep who read what and when, not the words", async t => {

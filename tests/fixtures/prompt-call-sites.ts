@@ -63,7 +63,7 @@ const DIRECT_MODEL_CALLS = new Set([
   "hostTextForCommit",
   "resolvePrologueInference",
   "createPrologueNodeAdapter",
-  "createPrologueTypeSafeProvider",
+  "askJudgment",
   "generateImages",
   "testConfiguredModel",
 ]);
@@ -497,7 +497,7 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
         // Only declarations seen in this package's actual Manifest own these words. An anonymous lookalike never does.
         const scenario = property === "agent_scenario" && content && manifest?.actions?.some(({ action }) =>
           action.agent_scenario?.instructions === content && action.agent_scenario.id === literalString(fieldValue(node, "id")));
-        const rule = property === "default_rule" && content && manifest?.action_scenes?.some(scene => scene.default_rule?.instructions === content);
+        const rule = property === "default_rule" && content && manifest?.judgment_uses?.some(use => use.default_rule?.instructions === content);
         if (!scenario && !rule) check("instructions", instructions);
       }
       for (const name of ["childInstructions", "base_settings", "project_prompts", "round_instructions"]) check(name, fieldValue(node, name));

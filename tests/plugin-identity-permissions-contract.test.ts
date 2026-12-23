@@ -79,7 +79,7 @@ test("C-05 only a person's own call is direct: not one a plugin handed in, not o
   assert.equal(isDirectHuman({ principal: human, ...at, call_id: "call-1" }), true);
   assert.equal(isDirectHuman({ principal: human, project_id: "personal" }), true, "the personal space is a space like any other here");
   assert.equal(isDirectHuman({ principal: human, ...at, delegated_by: "notes" }), false, "handed in by a plugin");
-  assert.equal(isDirectHuman({ principal: human, ...at, scene_binding: { scene_id: "s", binding_id: "b" } }), false, "run by a scene");
+  assert.equal(isDirectHuman({ principal: human, ...at, judgment_use: { use_id: "s" } }), false, "run by a scene");
   for (const principal of principals) assert.equal(isDirectHuman({ principal, ...at }), false, principal.kind);
   assert.deepEqual(permissionSubjectOf({ kind: "human", entry: "cli" }), { kind: "human" });
   assert.equal(subjectKeyOf(permissionSubjectOf({ kind: "plugin", plugin_uuid: plugin })), `plugin:${plugin}`);

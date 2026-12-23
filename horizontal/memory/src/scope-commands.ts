@@ -204,7 +204,7 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
       }
       items.sort((a, b) => compareCodeUnits(b.updated_at ?? "", a.updated_at ?? ""));
       const weekAgo = ports.now().getTime() - 7 * 24 * 60 * 60 * 1000;
-      const owners = new Set(scopes.map(where => `${where.scope}:${where.owner}`));
+      const owners = new Set(readScopes.map(where => `${where.scope}:${where.owner}`));
       const auto_this_week = ports.ledger.changes(caller.actor_id, 500).filter(change => change.kind === "auto_kept" && change.state === "active"
         && owners.has(`${change.scope}:${change.owner}`) && Date.parse(change.at) >= weekAgo).length;
       const pending = await ports.countPending(caller, request.scope ?? "all");
@@ -343,8 +343,8 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         for (const version of [...byVersion.keys()]) if (version <= sdkHistory.pruned_through_version) byVersion.delete(version);
       }
       const sorted = [...sdkHistory.revisions].sort((a, b) => a.version - b.version);
-      const tracked = sorted.filter(rev => byVersion.has(rev.version));
-      const visible = tracked.length > 0 ? tracked : sorted.slice(-1);
+      // The version in force is always there, also while its line is still missing from the log.
+      const visible = sorted.filter(rev => byVersion.has(rev.version) || rev === sorted.at(-1));
       return { memory_id: found.entry.memory_id,
         ...(sdkHistory.pruned_through_version === undefined ? {} : { pruned_through_version: sdkHistory.pruned_through_version }),
         revisions: visible.map(rev => revisionView(rev, byVersion.get(rev.version))) };
@@ -511,9 +511,10 @@ export function createMemoryScopeCommands(ports: ScopeCommandsPorts): MemoryScop
         const origin = tryUiText("workbench.memory.origin.imported-from", { date, origin: entry.origin }) ?? `${date} · Imported · Source: ${entry.origin}`;
         const result = await (async () => {
           const res = await ports.importEntry(child, scope, entry, origin);
-          if (res.outcome === "written" && res.memory && entry.state?.disabled) {
+          if (res.memory && entry.state?.disabled) {
             const target = (await located(child, scope, where.owner)).find(one => one.entry.memory_id === res.memory!.memory_id);
-            if (target) {
+            // One an earlier import saved and stopped before switching off, untouched since, is switched off now.
+            if (target && (res.outcome === "written" || res.outcome === "duplicate" && target.entry.version === 1 && target.meta.source === "imported" && target.meta.state === "active")) {
               const updated = await ports.backend.withCaller(child).disable({ scope, owner: where.owner, memory_id: target.entry.memory_id,
                 ...ports.operations.formal(child, target, "disabled"), reason: entry.state.disabled.reason });
               ports.ledger.transaction(() => {

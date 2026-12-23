@@ -159,7 +159,9 @@ export function createMemoryCandidates(ports: {
     const prefs = ports.scopes.prefsAt(caller.actor_id, where), keptMeta = new Map(formal.map(located => [located.entry.memory_id, located.entry.meta]));
     earlier = earlier.filter(note => caller.person || callerClassAllowed(prefs, caller, input.scope,
       canonical.get(note.candidate_id)?.meta ?? (note.memory_id ? keptMeta.get(note.memory_id) : undefined) ?? { kind: note.kind, classification: null }, "formation"));
-    const alreadySuggested = (item: MemoryCandidateRecord) => item.state !== "expired" && !(combines && item.candidate_id === options.combines) && sameSuggestion(item, text, input.supersedes);
+    // Clearing what a session learned does not say no to it: what became of an accepted one there may be suggested again.
+    const cleared = (item: MemoryCandidateRecord) => item.state === "accepted" && !!item.memory_id && ports.ledger.removed(item.memory_id);
+    const alreadySuggested = (item: MemoryCandidateRecord) => item.state !== "expired" && !cleared(item) && !(combines && item.candidate_id === options.combines) && sameSuggestion(item, text, input.supersedes);
     if (!replay && earlier.some(alreadySuggested)) throw memoryErrors.invalid("Memory already suggested", { key: "workbench.memory.error.already-suggested" }, { reason: "already-suggested" });
     if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("Memory already kept", { key: "workbench.memory.error.already-kept" }, { reason: "already-kept" });
     if (!replay && work && earlier.filter(item => item.work?.work_id === work.work_id && item.state === "pending").length >= PENDING_PER_WORK)

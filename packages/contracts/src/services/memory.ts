@@ -206,10 +206,12 @@ export interface MemoryChange {
   memory_id: string | null;
   scope: MemoryScope;
   project_id: string | null;
-  /** The memory's text at the change; empty once the memory is deleted, or with `text_expired`. */
+  /** The memory's text at the change; empty once the memory is deleted, or with `text_expired` or `text_unreadable`. */
   text: string;
   /** The memory is still there, but has changed so often since that this version of it is no longer kept. */
   text_expired?: true;
+  /** The memory is still there, but its stored record cannot be read. */
+  text_unreadable?: true;
   by: MemoryActor;
   /** Who took back the original change. */
   undone_by?: MemoryActor;
@@ -539,7 +541,7 @@ const actorSchema = { anyOf: [
   { type: "object", properties: { kind: { const: "scheduled_task" }, task_id: text }, required: ["kind", "task_id"] },
 ] };
 const changeSchema = { type: "object", properties: {
-  change_id: text, kind: text, memory_id: nullableText, scope: scopeSchema, project_id: nullableText, text, text_expired: { const: true }, by: actorSchema, undone_by: actorSchema,
+  change_id: text, kind: text, memory_id: nullableText, scope: scopeSchema, project_id: nullableText, text, text_expired: { const: true }, text_unreadable: { const: true }, by: actorSchema, undone_by: actorSchema,
   rule: nullableText, policy: { type: "object", properties: { policy: text, version: { type: "integer", minimum: 1 } }, required: ["policy", "version"] },
   trigger_evidence: { type: "array", items: evidenceSchema }, reason: nullableText, work: workRef, at: text, undoable: { type: "boolean" }, state: { enum: ["active", "undone"] }, moved_to: { enum: ["personal", "project"] } },
   required: ["change_id", "kind", "memory_id", "scope", "project_id", "text", "by", "rule", "reason", "work", "at", "undoable", "state"] };

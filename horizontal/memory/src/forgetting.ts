@@ -438,8 +438,9 @@ export async function purgeProjectMemories(ports: { backend: MemoryBackendPort |
     try {
       const plan = backend ? await scopePlanFor(backend.withCaller(scopeCaller), ledger, caller, target) : undefined;
       const waiting = new Set(plan?.candidates.map(one => one.candidate_id));
+      // Something else may have finished removing one of them since the deletion named it.
       const decision = await forgetting.prepareProjectScope(scopeCaller, target,
-        (plan?.preview.items ?? []).filter(one => !waiting.has(one.memory_id)), plan?.candidates ?? []);
+        (plan?.preview.items ?? []).filter(one => !waiting.has(one.memory_id) && !ledger.removed(one.memory_id)), plan?.candidates ?? []);
       accepted.set(scopeCaller.operation_id!, decision?.memories ?? []);
     } catch (error) { forgetting.failed(scopeCaller, error); }
   }

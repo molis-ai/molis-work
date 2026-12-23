@@ -2,7 +2,7 @@ import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/pro
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, materialSubjectSchema as material, segment, str } from "../action-helpers.js";
+import { cursor, cutPosition, definite_failures, materialSubjectSchema as material, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "google-drive", methods: ["oauth", "token"] } as const;
 const read = { ...account, scopes: ["https://www.googleapis.com/auth/drive.readonly"] };

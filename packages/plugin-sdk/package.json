@@ -63,6 +63,10 @@
       "types": "./dist/subtask-conversation.d.ts",
       "import": "./dist/subtask-conversation.js"
     },
+    "./conversation-reading": {
+      "types": "./dist/conversation-reading.d.ts",
+      "import": "./dist/conversation-reading.js"
+    },
     "./page-globals": {
       "types": "./dist/page-globals.d.ts",
       "import": "./dist/page-globals.js"

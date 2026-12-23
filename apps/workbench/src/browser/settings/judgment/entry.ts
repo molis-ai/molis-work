@@ -5,7 +5,8 @@ import { createView, type View } from "./view.js";
 
 const USE_FIELDS = ["use_id", "use_owner"];
 
-const ruleTitle = (rec: Rule) => rec.name || globalThis.t.text("workbench.index.untitled");
+/** A plugin's rule also comes with its name in the page's language. */
+const ruleTitle = (rec: Rule & { readonly title?: string }) => rec.title || rec.name || globalThis.t.text("workbench.index.untitled");
 const functionMeta = (rec: Rule) => {
   const bits = [];
   const line = String(rec.instructions || "").trim().split("\n")[0].trim();
@@ -142,7 +143,7 @@ function fillRecordEditor(
   bench.setAttribute("data-expanded", "true");
   workspace.hidden = false;
   titleEl.textContent = ruleTitle(rec);
-  nameInput.value = rec.name;
+  nameInput.value = fixed ? ruleTitle(rec) : rec.name;
   nameInput.placeholder = globalThis.t.text("workbench.index.untitled");
   keyInput.value = rec.function_key;
   promptInput.value = rec.instructions;
@@ -687,6 +688,7 @@ function bindEvents(context: Context, fields: Fields, view: View, records: Recor
     const body = recreateBody(rec);
     // It keeps the name: a rule of one's own under the same name is what may stand in for this one.
     body.definition.function_key = key;
+    body.definition.name = ruleTitle(rec);
     copyBtn.disabled = true;
     try {
       const payload = await write("POST", "/api/functions", body);

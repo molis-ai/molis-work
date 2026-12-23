@@ -375,6 +375,6 @@ export function inOwnWords(declared: JudgmentRuleRecord, own: JudgmentRuleRecord
   if (answers.length < 2 || !own.instructions.trim() || answers.some(answer => !answer.description.trim() || !allowed.has(answer.target))) return null;
   const criteria = answers.map(({ key, description }) => ({ key, description }));
   // Theirs now: the declaring plugin's text is not looked up for it, and it serves every use the declared one does.
-  return { ...declared, declared_by: null, use_owner: null, instructions: own.instructions, criteria, option_map: Object.fromEntries(answers.map(({ key, target }) => [key, target])),
+  return { ...declared, name: own.name, declared_by: null, use_owner: null, instructions: own.instructions, criteria, option_map: Object.fromEntries(answers.map(({ key, target }) => [key, target])),
     config_hash: hashFunctionConfig({ primitive: "choice", instructions: own.instructions, criteria }) };
 }

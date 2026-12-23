@@ -5,21 +5,21 @@ import { subjectOfferChoices, type RegisteredJudgmentUses } from "@molis-ai/moli
 import { judgmentUseOwner } from "./judgment-uses.js";
 import { judgmentSlotUse, type ActionProvider, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { hasHostUiText } from "./ui-text-provider.js";
-import { say, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { actionProviderReaders, manifestWordResolver, workbenchPlatformText } from "./ui-text-provider.js";
+import { providerTextOwner, resolveManifestText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-
-const resolveUseText = (owner: string, ref: TextRef | undefined, fallback: string): string => {
-  if (!ref || !hasHostUiText()) return fallback;
-  const text = say.text("literal" in ref ? ref : { ...ref, owner });
-  return text && text !== UI_TEXT_UNAVAILABLE ? text : fallback;
-};
 
 /** The authoring catalog names a plugin by its plugin id; `provider_id` is the registration (an installation id for a plugin that is not bundled). */
 const pluginIdOf = (provider: ActionProvider): string => provider.plugin_id ?? provider.provider_id;
 
 /** The uses a caller may write a rule for: those whose owner lists its slots to them. */
-export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionView[] = [], registered: readonly RegisteredJudgmentUses[] = []): JudgmentRuleAuthoringCatalog {
+export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionView[] = [], registered: readonly RegisteredJudgmentUses[] = [], homeDirectory?: string): JudgmentRuleAuthoringCatalog {
+  // A plugin's words are in its own package, the platform's in the Workbench's.
+  const readers = actionProviderReaders(() => undefined, undefined, homeDirectory);
+  const wordOf = (provider: ActionProvider, original: string, ref: TextRef | undefined): string => {
+    const reader = provider.kind === "system" ? workbenchPlatformText : readers(pluginIdOf(provider));
+    return resolveManifestText(provider.kind === "system" ? WORKBENCH_TEXT_OWNER : reader?.textOwner ?? providerTextOwner(provider), original, ref, manifestWordResolver(reader));
+  };
   const listing = new Map(directory.flatMap(view => { const use = judgmentSlotUse(view, "slots"); return use === undefined ? [] : [[JSON.stringify([view.provider.provider_id, use]), view.availability] as const]; }));
   const uses = registered.flatMap(({ provider, uses: declared }) => declared.flatMap(use => {
     const availability = listing.get(JSON.stringify([provider.provider_id, use.use_id]));
@@ -48,11 +48,11 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
       // The choice's source is a view of this same directory snapshot, and that view's provider says which plugin owns the offer.
       source: "plugin", plugin_id: pluginIdOf(views.get(JSON.stringify([choice.source.provider_id, choice.source.capability_id]))!.provider), plugin_title: choice.provider_title,
       subject_kinds: choice.subject_kinds, clickable: true, availability: choice.availability });
-    for (const option of use.options ?? []) options.push({ option_id: option.key, title: resolveUseText(pluginIdOf(provider), option.title_text, option.title), destination_id: use.use_id, provider_id: provider.provider_id,
+    for (const option of use.options ?? []) options.push({ option_id: option.key, title: wordOf(provider, option.title, option.title_text), destination_id: use.use_id, provider_id: provider.provider_id,
       hint: use.description, effect: "read", source: provider.kind === "system" ? "system" : "plugin", plugin_id: pluginIdOf(provider),
       plugin_title: provider.title, subject_kinds: use.subject_kinds, clickable: true, availability });
     return { destination_id: use.use_id, provider_id: provider.provider_id, owner: judgmentUseOwner(provider), plugin_title: provider.title,
-      kind: "event" as const, title: resolveUseText(pluginIdOf(provider), use.title_text, use.title), when: use.trigger, effect: use.description,
+      kind: "event" as const, title: wordOf(provider, use.title, use.title_text), when: use.trigger, effect: use.description,
       configure_at: readWorkbenchText("workbench.client-render.results-suggest-page-actions-turn-on-in-project"), subject_kinds: use.subject_kinds.length ? use.subject_kinds : [...new Set(offered.flatMap(choice => choice.subject_kinds))],
       option_ids: use.option_source === "subject-offers" ? offered.map(choice => choice.key) : (use.options ?? []).map(option => option.key), availability };
   });

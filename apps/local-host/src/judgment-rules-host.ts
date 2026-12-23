@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { fencedMaterialText, judgmentRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homePrompts, preparePrompt } from "./agent-definitions/instructions.js";
-import { effectivePluginManifests, installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { resolveActionLibraryWords } from "./action-words.js";
 import { hasHostUiText } from "./ui-text-provider.js";
-import { say, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { askJudgment, judgmentAvailable } from "./judgment-model.js";
 import { HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord, type JudgmentProvider, type JudgmentRuleOptionMap } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionMetadata, type ActionProvider, type JudgmentUse, type JudgmentUseDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -17,7 +17,9 @@ import {
   createFunctionsService,
   createJudgmentProvider,
   functionsErrors,
+  FUNCTIONS_PROVIDER_ID,
   hashChoiceConfig,
+  ruleFunctionAction,
   type DeclaredRuleSubject,
   type DeclaredUseRule,
 } from "@molis-ai/molis-work-module-judgment-rules";
@@ -129,13 +131,10 @@ function useOf(record: JudgmentRuleRecord, manifest?: PluginManifest) {
 }
 
 /** What the person reads a declared rule as, in the language of the page. */
-function declaredRuleTitle(home: string, record: JudgmentRuleRecord): string | undefined {
+export function declaredRuleTitle(home: string, record: JudgmentRuleRecord): string | undefined {
   if (!hasHostUiText() || !record.declared_by) return undefined;
-  const name = isJoinedHomeDock(record) ? undefined
-    : useOf(record, installedPluginDeclarations(home).flatMap(({ manifest }) => manifest ? [manifest] : []).find(manifest => manifest.plugin_uuid === record.declared_by))?.default_rule?.name_text;
-  if (!name) return undefined;
-  const text = say.text("literal" in name ? name : { ...name, owner: record.declared_by });
-  return text && text !== UI_TEXT_UNAVAILABLE ? text : undefined;
+  const view = { ...ruleFunctionAction(record), provider: { provider_id: FUNCTIONS_PROVIDER_ID, title: "", kind: "system" as const } };
+  return resolveActionLibraryWords([view], { homeDirectory: home }).titles.get(view);
 }
 
 /** One manifest read for a whole directory. A call takes a fresh view, independently of directory caching. */

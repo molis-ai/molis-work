@@ -137,7 +137,8 @@ export class FunctionsService {
     return rules.flatMap(declared => {
       if (declared.declared_by === null) return [];
       const title = this.options.declaredTitle?.(declared) ?? declared.name, choice = decided.get(declared.function_key);
-      const fits = own.filter(rule => (rule.name === title || rule.name === declared.name) && inOwnWords(declared, rule));
+      // One in use is shown until they switch back, whatever it is called by now or in the language of this page.
+      const fits = own.filter(rule => (rule.name === title || rule.name === declared.name || choice?.in_use && rule.id === choice.own_id) && inOwnWords(declared, rule));
       // The one they chose, else the one they saved last (`list` gives the newest first).
       const match = fits.find(rule => rule.id === choice?.own_id) ?? fits[0];
       if (!match) return [];

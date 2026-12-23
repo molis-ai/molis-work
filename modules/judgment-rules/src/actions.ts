@@ -107,7 +107,7 @@ export const functionContextActions = {
   configure: defineAuthoring<{ ok: true }>()("configure", "配置判断使用位置", "Use a rule at one of the places its owner lists, replacing the rule used there, or stop using it. The latest local write wins.", objectSchema({
     id, use_id: id, provider_id: id, slot_id: id, enabled: { type: "boolean" },
   }, ["id", "use_id", "provider_id", "slot_id", "enabled"]), { type: "object", properties: { ok: { const: true } }, required: ["ok"] }, "local_write"),
-  catalog: defineAuthoring<{ catalog: JudgmentRuleAuthoringCatalog }>()("catalog", "判断规则可用场景", "List available purposes, objects and result options within the caller's current scope. Include reasons for unavailable options. Listing grants no execution rights.", objectSchema({}, []), {
+  catalog: defineAuthoring<{ catalog: JudgmentRuleAuthoringCatalog }>()("catalog", "判断规则能用在哪", "List available purposes, objects and result options within the caller's current scope. Include reasons for unavailable options. Listing grants no execution rights.", objectSchema({}, []), {
     type: "object", properties: { catalog: { type: "object", properties: {
       subjects: { type: "array", items: { type: "object" } }, destinations: { type: "array", items: { type: "object" } }, options: { type: "array", items: { type: "object" } },
     }, required: ["subjects", "destinations", "options"] } }, required: ["catalog"],

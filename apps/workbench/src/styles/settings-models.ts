@@ -346,7 +346,8 @@ export const CAPABILITIES_STYLES = `
   .capabilities-system-editor[data-expanded="true"] > .plugin-stage-list { display: none; }
   .capabilities-system-editor > .plugin-stage-workspace { position: absolute; inset: 0; overflow: hidden; }
   .capabilities-system-editor .plugin-stage-list .mw-stage-entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 12px; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); text-align: left; }
-  .capabilities-system-editor .mw-stage-leading { flex: 1; min-width: 0; }
+  .capabilities-system-editor .mw-stage-leading { flex: 1 0 min(240px, 40%); min-width: 0; }
+  .capabilities-system-editor .plugin-stage-list .plugin-stage-fact { flex: none; max-width: 160px; }
   .capabilities-system-editor .mw-stage-entry:hover { background: var(--nav-hover); }
   .capabilities-system-editor .mw-stage-entry strong { font-size: 15px; font-weight: 500; }
   .capabilities-system-editor .mw-empty { padding: 32px; }

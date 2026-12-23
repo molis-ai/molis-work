@@ -143,7 +143,7 @@ export class SystemFunctionsActions {
         }),
         bindActionHandler(functionContextActions.catalog, async (_input, caller) => {
           const { actions, uses } = context(caller);
-          return { catalog: liveHostJudgmentRuleAuthoringCatalog(await actions.discover(caller), uses) };
+          return { catalog: liveHostJudgmentRuleAuthoringCatalog(await actions.discover(caller), uses, this.home) };
         }),
       ],
     });

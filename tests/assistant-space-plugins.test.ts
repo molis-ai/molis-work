@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { answerInRoom } from "@molis-ai/molis-work-app-local-host";
-import type { EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
+import type { EvaluationSampleView, EvaluationTask } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { PROJECT_GUIDANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { spaceText } from "../apps/local-host/dist/assistant/assistant-round-materials.js";
 import { scriptedModelServer } from "./fixtures/connector-assistant-model.js";
 import { roundMaterial, roundPointers } from "./fixtures/round-parts.js";
 
@@ -15,10 +18,11 @@ const lookup = (body: Record<string, unknown>) => {
   return JSON.parse(last.content.find(part => part.type === "tool_result")!.content!) as { capabilities: { provider_id: string }[] };
 };
 
+const SIGNUPS = "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d07";
 type Listed = { name: string; summary: string; provider_id?: string }[];
 
 /** Asks the Assistant in a room of its own, with Pages on, and gives back every request its model was sent. */
-async function ask(t: TestContext, script: Parameters<typeof scriptedModelServer>[1], task: { turns: string[]; materials?: { title: string; text: string }[] }) {
+async function ask(t: TestContext, script: Parameters<typeof scriptedModelServer>[1], task: Pick<EvaluationTask, "turns" | "materials" | "capabilities">) {
   const room = isolatedEvalHome();
   t.after(() => room.remove());
   const { base, requests } = await scriptedModelServer(t, script);
@@ -33,11 +37,12 @@ async function ask(t: TestContext, script: Parameters<typeof scriptedModelServer
 test("a round is told the plugins of its space in their own words, and which others could be added", { timeout: 120_000 }, async t => {
   const { done, requests } = await ask(t, (body, turn) => turn === 1
     ? { name: "find-capabilities", input: { provider_id: (roundMaterial(JSON.stringify(body), "space") as { in_use: Listed }).in_use.find(row => row.name === pagesManifest.name)!.provider_id } }
-    : "这里能写文档。", { turns: ["这里能帮我做什么？"] });
+    : "这里能写文档。", { turns: ["这里能帮我做什么？"], capabilities: [{ capability_id: "signups.read", provider_id: SIGNUPS, provider_title: "报名表", title: "读取报名", description: "Read signups.",
+      effect: "read", input_schema: { type: "object", properties: {} }, answers: [{ output: { signups: 206 } }] }] });
   assert.equal(done.answer.ended, "finished");
 
   const raw = JSON.stringify(requests[0]);
-  const space = roundMaterial(raw, "space") as { in_use: Listed; can_be_added: Listed; platform: string[] };
+  const space = roundMaterial(raw, "space") as { in_use: Listed; can_be_added: Listed; also_here: Listed; platform: string[] };
   const words = (manifest: { name: string; summary?: string }) => ({ name: manifest.name, summary: manifest.summary });
   const has = (list: Listed, manifest: { name: string }) => list.some(row => row.name === manifest.name);
   const { provider_id, ...pages } = space.in_use.find(row => row.name === pagesManifest.name)!;
@@ -45,11 +50,26 @@ test("a round is told the plugins of its space in their own words, and which oth
   assert.deepEqual(space.can_be_added.find(row => row.name === todoManifest.name), words(todoManifest), "one the person could add");
   assert.ok(!has(space.can_be_added, pagesManifest) && !has(space.in_use, todoManifest), "each is listed once, where it stands");
   assert.ok([...space.in_use, ...space.can_be_added].every(row => row.summary), "nothing is listed without saying what it is for");
+  assert.deepEqual(space.also_here.find(row => row.provider_id === SIGNUPS), { name: "报名表", provider_id: SIGNUPS }, "one with actions and no page of its own is not left out");
+  assert.ok(!space.also_here.some(row => ["GitHub", "Gmail", "Slack"].includes(row.name)), "a service nobody connected is not said to be here");
   assert.ok(space.platform.includes(PROJECT_GUIDANCE_PROVIDER_ID), "the platform's own services are named too");
   // Each id is the one a lookup takes: the answer lists that provider's actions and nothing else.
   const found = lookup(requests[1]!);
   assert.ok(found.capabilities.length && found.capabilities.every(row => row.provider_id === provider_id));
   assert.ok(roundPointers(raw).has("capabilities"), "the exact actions stay in the directory, read when needed");
+});
+
+test("a service connected in settings is listed by the name the person gave it, not as one of the platform's own; a plugin already listed is not repeated", () => {
+  const offered = (provider_id: string, title: string, kind: "system" | "plugin" | "mcp", plugin_id?: string, service_id?: string) =>
+    ({ provider: { provider_id, title, kind, ...(plugin_id ? { plugin_id } : {}) }, action: service_id ? { account: { service_id, methods: ["oauth"] } } : {} }) as unknown as ActionView;
+  const notion = `${CONNECTOR_MCP_PROVIDER_PREFIX}c1`;
+  const text = spaceText({ spacePlugins: () => ({ in_use: [{ plugin_id: "pages", name: "Pages", summary: "Documents" }], can_be_added: [] }), connectedServices: () => new Set(["github"]) }, "project" as never, [
+    offered("system.mainline", "Work line", "system"), offered(notion, "My Notion", "system"), offered("pages", "Pages", "plugin", "pages"), offered("pages.export", "Pages", "plugin", "pages"),
+    offered("outside", "Outside", "mcp"), offered("svc-github", "GitHub", "plugin", "svc-github", "github"), offered("svc-gmail", "Gmail", "plugin", "svc-gmail", "gmail"),
+  ]);
+  const space = JSON.parse(text!) as { also_here: Listed; platform: string[] };
+  assert.deepEqual(space.also_here, [{ name: "Outside", provider_id: "outside" }, { name: "GitHub", provider_id: "svc-github" }, { name: "My Notion", provider_id: notion }], "Gmail has no account");
+  assert.deepEqual(space.platform, ["system.mainline"]);
 });
 
 // A provider that caches by prefix reads everything after the first changed byte again. DeepSeek puts the instructions ahead of the tools,

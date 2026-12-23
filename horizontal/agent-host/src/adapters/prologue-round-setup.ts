@@ -14,7 +14,6 @@ import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progres
 import { conversationBoardPort, goalOf } from "./prologue-board-view.js";
 import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { addMaterialBytes } from "./prologue-frozen.js";
-import { randomUUID } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -352,9 +351,9 @@ export async function roundCharacter(deps: RunDeps, input: PrologueStartInput, i
   const pinnedMemory = input.memory?.pinned.map(item => ({ scope: item.scope, owner: item.owner,
     ref: { kind: "memory" as const, id: item.memory_id, revision: 1 as const }, ...(item.version === undefined ? {} : { version: item.version }) })) ?? [];
   const character = runtime.characters.create({
-    // This is a projection of the frozen role, not a user-managed Character: one per round, so a project prompt that
-    // changed meanwhile never reaches a round already under way.
-    id: `molis-role-${randomUUID()}`,
+    // This is a projection of the frozen role, not a user-managed Character. A round under way holds its own frozen copy, so
+    // registering the next one over it never reaches that round.
+    id: conversationCharacterId(input.session_id),
     name: input.character.name,
     role: input.character.role,
     ...(instructions === undefined ? {} : { instructionsRef: instructions }),
@@ -364,6 +363,12 @@ export async function roundCharacter(deps: RunDeps, input: PrologueStartInput, i
   });
   return { character, runTools, pinnedMemory, delivery, tail };
 }
+
+/**
+ * The one Character id a conversation's rounds run under. The runtime lets a conversation read its own earlier outputs, and use the
+ * summary made from them, only under the same id: a fresh one each round lost both.
+ */
+export const conversationCharacterId = (sessionId: string): string => `molis-role-${sessionId}`;
 
 /** How long a round's working resources stay readable after the round ends: someone may open a large output right then. */
 export const ROUND_RESOURCE_WINDOW_MS = 10 * 60 * 1000;

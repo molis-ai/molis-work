@@ -48,12 +48,12 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
   // The tenant token reports no grants. The provider checks the app's chat, message history and document permissions.
   const account = { service_id, methods: ["token"] } as const;
   const chats = serviceAction(service_id + ".chat.list", {
-    ...words.chats, account, effect: "read",
+    ...words.chats, account, effect: "read", result_items: { list: "items", id: "chat_id", title: "name" },
     input: objectSchema({ cursor }, []), output: objectSchema({ items: arraySchema(chat), next_cursor: cursor }),
   }, (_, call) => list("/open-apis/im/v1/chats", new URLSearchParams(), chat, call));
 
   const history = serviceAction(service_id + ".chat.messages", {
-    ...words.history, account, effect: "read",
+    ...words.history, account, effect: "read", result_items: { list: "items", id: "message_id" },
     input: objectSchema({ chat_id: str, cursor }, ["chat_id"]), output: objectSchema({ items: arraySchema(message), next_cursor: cursor }),
   }, ({ chat_id }, call) => list("/open-apis/im/v1/messages",
     new URLSearchParams({ container_id_type: "chat", container_id: chat_id }), message, call));

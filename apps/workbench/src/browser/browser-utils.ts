@@ -254,3 +254,7 @@ export function acceptedAnswers() {
   };
 }
 export type AcceptedAnswers = ReturnType<typeof acceptedAnswers>;
+
+/** The same file as the browser knows files: a second reading of it is a new object. */
+export const sameFile = (one: Pick<File, "name" | "size" | "type" | "lastModified">, other: Pick<File, "name" | "size" | "type" | "lastModified">) =>
+  one.name === other.name && one.size === other.size && one.type === other.type && one.lastModified === other.lastModified;

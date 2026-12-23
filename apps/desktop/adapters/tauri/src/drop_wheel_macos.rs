@@ -1045,7 +1045,7 @@ fn poke_watchdog(app: AppHandle) {
     });
 }
 
-fn mouse_button_down() -> bool {
+pub(crate) fn mouse_button_down() -> bool {
     NSEvent::pressedMouseButtons() & 1 != 0
 }
 

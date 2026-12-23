@@ -16,7 +16,9 @@ import { DatabaseSync } from "node:sqlite";
 
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, withRoundSkillHandles } from "@molis-ai/molis-work-service-agent-host";
 import { resolveSkillHandleInput } from "@molis-ai/molis-work-service-agent-host/testing";
+import { gatewayProblem } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAutoChars, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -93,10 +95,11 @@ test("a method a Plugin offers for business work is declared with business tools
 // turns its Skill on; before 9-2 it was offered only when its plugin had an available action here (expected change, not a looser check).
 test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant; one the person chose goes with that round only, by its SkillSelection, and its use is recorded", { timeout: 120_000 }, async t => {
   const h = await installedPackageHost();
-  const requests: string[] = [];
+  const requests: string[] = [], calls: { name: string; input: unknown }[] = [];
   const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    return reply();
+    const call = calls.shift();
+    return call ? cogniaScriptedResponse(call) : reply();
   }));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-methods-test", appVersion: "1.0.0" }, storageRoot: join(h.home, "sdk"), reviewQueue: queue,
@@ -164,6 +167,16 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 3 && view.work.state === "completed"; }, "third round");
     const plain = methods(requests.at(-1)!);
     assert.ok(plain === undefined || !methodRows(plain).some(row => row.kind === "skill"), "a round told not to pick Skills is not shown any skill handles");
+
+    // A Skill read of the wrong shape, all the way through the Host: told how to pass the handle, never the contract, and the tools stay as they were.
+    calls.push({ name: "read-capability", input: { provider_id: SKILLS_PROVIDER_ID, capability_id: skillCatalogActions.readBodies.capability_id, input: { refs: [{ handle: listedSkill.handle }] } } });
+    const before = requests.length;
+    await service.send({ text: "按方法整理", request_id: "method-send-shape", work_id: sent.work.work_id }, {});
+    await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 4 && view.work.state === "completed"; }, "fourth round");
+    const [asked, corrected] = requests.slice(before).map(raw => JSON.parse(raw) as { tools: unknown; messages: unknown[] });
+    const told = JSON.stringify(corrected!.messages.at(-1));
+    assert.ok(told.includes("<handle>") && !told.includes("install_id"), told);
+    assert.deepEqual(corrected!.tools, asked!.tools);
 
     // A choice that is no longer in the catalog (an installation that is gone) is refused, never swapped for another Skill.
     const stale: SkillSelection = { ...skill.ref, install_id: "gone-install" };
@@ -322,6 +335,9 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const catalog = first.materials[methodsIndex]!;
   assert.equal(catalog.delivery, "on-demand");
   assert.deepEqual(methodRows(catalog.text).map(row => [row.name, row.handle]), skills.map((skill, i) => [skill.name, `s${i + 1}`]));
+  // The first round's list is still in the conversation: naming one Skill takes it off this round's list and leaves the others' handles as they were.
+  const picked = await roundMaterials([{ material_id: "picked", kind: "method", title: skills[0]!.name, explicit: true, text: "body", method: { kind: "skill", ref: skills[0]!.ref, name: skills[0]!.name } }]);
+  assert.deepEqual([...picked.skillHandles!], [...first.skillHandles!].slice(1));
   // Minute-level local timestamp: advancing seconds within the same minute keeps `situation` byte-identical.
   const firstSituation = first.materials[sitIndex]!.text;
   assert.ok(firstSituation.includes("2026-11-22T23:59:00-08:00"), "the round gives the local day and the offset for its own zone");
@@ -394,6 +410,28 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.deepEqual(seen.checked, { refs: [skills[0]!.ref] }, "check resolves handle to exact frozen SkillSelection");
   assert.deepEqual(seen.invoked, { refs: [fullRef] }, "invoke resolves handle to exact frozen SkillSelection");
   assert.deepEqual(seen.offered, { refs: ["s1"] }, "offer never resolves ephemeral handles");
+  // The contract asks for parts of a reference the list leaves out: whatever was wrong, what comes back is how to pass a handle and a path, and what was sent.
+  const catalogViews = [skillCatalogActions.readBodies, skillCatalogActions.readResource].map((definition): ActionView => ({ capability_id: definition.capability_id, operation: "query",
+    provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, availability: { available: true }, action: definition.action }));
+  const refused = async (reference: typeof readBodiesRef, call: Record<string, unknown>, client = { discover: async () => catalogViews, invoke: async () => ({ results: [] }),
+    check: async (at: { capability_id: string }, input: unknown) => assertActionInput(catalogViews.find(view => view.capability_id === at.capability_id)!.action.input_schema, input) }) => {
+    let declared = 0;
+    const gateway = { client: withRoundSkillHandles(client as never, handles), operate: true, declare: () => { declared++; } };
+    return { problem: await gatewayProblem(gateway as never, "read-capability", { ...reference, ...call }), declared };
+  };
+  const cases: [typeof readBodiesRef, Record<string, unknown>, RegExp][] = [
+    [readBodiesRef, { input: { refs: [{ handle: "s1" }] } }, /handle/u], [readBodiesRef, { input: { refs: "s1" } }, /"refs":"s1"/u], [readBodiesRef, { input: { refs: ["s999"] } }, /s999/u],
+    [readBodiesRef, { refs: ["s1"] }, /^.*refs .*<handle>/u], [readResourceRef, { input: { ref: "s1", path: "references/a.md" } }, /references\/a\.md/u],
+  ];
+  for (const [reference, call, said] of cases) {
+    const { problem, declared } = await refused(reference, call), label = JSON.stringify(call);
+    assert.equal(problem?.code, "actions.input_invalid", label);
+    assert.match(problem!.why, said, label);
+    assert.ok(problem!.why.includes('{"refs":["<handle>"]}') && problem!.why.includes("lists in resources"), label);
+    assert.doesNotMatch(problem!.why, /install_id/u, label);
+    assert.equal(declared, 0, "the contract is not put on the tool either");
+  }
+  assert.equal((await refused(readBodiesRef, { input: { refs: ["s1"] } })).problem, null);
 });
 
 test("BL-1002 a named method from an installed code package reaches the SDK reader through the final sentence", { timeout: 90_000 }, async t => {

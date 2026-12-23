@@ -296,11 +296,13 @@ test("a query that lists things says where the list is and what tells one item f
   assert.deepEqual(problems(list({}, item)), ["能力 notes.list 的列表 found.items 里，每一项没有写明 id", "能力 notes.list 的列表 found.items 里，每一项没有写明 note.title"], "one thing is not a list of them");
   for (const kind of [{ type: "object" }, { properties: { a: ID } }, { type: "boolean" }, {}]) assert.deepEqual(problems(list({ id: "key", title: undefined }, { type: "array", items: { properties: { key: kind } } })), ["能力 notes.list 的列表 found.items 里，每一项没有写明 key"], "only a text or a number tells one from another");
   assert.deepEqual(problems(list({ id: "key", title: undefined }, { type: "array", items: { properties: { key: { anyOf: [{ type: "null" }, { type: "integer" }] } } } })), []);
+  assert.deepEqual(problems(list({ id: ["note.title", "id"] })), []);
+  assert.deepEqual(problems(list({ id: ["id", "key"] })), ["能力 notes.list 的列表 found.items 里，每一项没有写明 key"], "each of the fields that only together tell it apart");
   const paged = (input: Part, answer: Part = { next_cursor: ID }) => defined("notes.list", "query", { input_schema: { type: "object", properties: input }, output_schema: { type: "object", properties: { items: { type: "array", items: item }, ...answer } }, result_items: { list: "items", id: "id", next: "after" } });
   assert.deepEqual(problems(paged({ after: ID })), []);
   for (const wrong of [paged({ cursor: ID }), paged({ after: ID }, {})]) assert.deepEqual(problems(wrong), ["能力 notes.list 翻页要用的输入 after 或输出 next_cursor 没有写明"]);
   const shape = ["Action notes.list result_items must be on a query and give the dot path of a list in its output, and of the id (and title) inside one item; next names an input"];
-  for (const wrong of ["items", { list: "found.items" }, { list: "found.items[]", id: "id" }, { list: "found.items", id: "id", next: "" }]) assert.deepEqual(inspectActionDeclarations([defined("notes.list", "query", { output_schema: output({ type: "array", items: item }), result_items: wrong })], undefined), shape);
+  for (const wrong of ["items", { list: "found.items" }, { list: "found.items[]", id: "id" }, { list: "found.items", id: "id", next: "" }, { list: "found.items", id: [] }, { list: "found.items", id: ["id"] }]) assert.deepEqual(inspectActionDeclarations([defined("notes.list", "query", { output_schema: output({ type: "array", items: item }), result_items: wrong })], undefined), shape);
   assert.deepEqual(inspectActionDeclarations([defined("notes.list", "command", { output_schema: output({ type: "array", items: item }), result_items: { list: "found.items", id: "id" } })], undefined), shape);
 });
 

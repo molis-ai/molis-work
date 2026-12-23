@@ -130,6 +130,20 @@ test("a question's title never reaches the model, and a recorded refusal reaches
   assert.doesNotMatch(told, /unavailable/u);
 });
 
+test("a recorded source that refused refuses again when read again, and is never told as one with nothing kept", { timeout: 120_000 }, async t => {
+  const told: string[] = [];
+  const { base } = await scriptedModelServer(t, (body, turn) => {
+    if (turn > 1) told.push(JSON.stringify((body.messages as Array<{ content: unknown }>).at(-1)?.content));
+    return turn <= 2 ? readCash : "这周的数读不到。";
+  });
+  const given = await model(t), room = isolatedEvalHome();
+  t.after(() => room.remove());
+  const done = await answerInRoom(room.home, failing("forbidden"), { ...given, provider: { ...given.provider, base_url: base } });
+  assert.equal(told.length, 2);
+  for (const result of told) assert.match(result, /recorded_capability\.forbidden/u);
+  assert.deepEqual(done.work.records.filter(record => record.fact === "action.call").map(record => record.outcome), ["failed", "failed"]);
+});
+
 test("an action refused before it reached its owner is on record only as the tool call that named it", { timeout: 120_000 }, async t => {
   // A change asked for through the tool that only reads is turned down on the way: nothing of it reaches the mail.
   const { done } = await requestsOf(t, sample, { name: "read-capability", input: { capability_id: "mail.draft", provider_id: MAIL, input: { body: "本周净流入 4.5 万元" } } });

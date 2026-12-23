@@ -19,7 +19,7 @@ function details({ id, status, summary, description, location, start, end }: Inf
 const list = serviceAction("google-calendar.event.list", {
   title: "List Google Calendar events", description: "List events in the primary Google calendar between two timestamps with offsets.",
   title_text: { key: "google-calendar.event.list" }, description_text: { key: "google-calendar.event.list.description" },
-  account: read, effect: "read", input: objectSchema({ timeMin: timestamp, timeMax: timestamp, cursor }, ["timeMin", "timeMax"]),
+  account: read, effect: "read", result_items: { list: "items", id: "id", title: "summary" }, input: objectSchema({ timeMin: timestamp, timeMax: timestamp, cursor }, ["timeMin", "timeMax"]),
   output: objectSchema({ items: arraySchema(event), next_cursor: cursor }),
 }, async ({ timeMin, timeMax }, { request, cursor }) => {
   const params = new URLSearchParams({ timeMin, timeMax, singleEvents: "true", orderBy: "startTime", fields: `nextPageToken,items(${fields})` });

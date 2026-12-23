@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { handoffPageFiles } from "../apps/workbench/src/browser/plugin-frame/native-files.js";
+import { dragOutLeave, handoffPageFiles } from "../apps/workbench/src/browser/plugin-frame/native-files.js";
 import type { FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
@@ -22,8 +22,10 @@ test("S-14 PG-113 a page's files reach the shell only as relative paths with the
   const posted: Array<{ id: number; error?: string }> = [];
   const port = { postMessage: (message: { id: number; error?: string }) => { posted.push(message); } } as unknown as MessagePort;
   const scope = { alive: true, assertCurrent() {} } as unknown as FrameScope;
+  let now = 0;
+  const leave = dragOutLeave(() => now);
   const hand = (message: Record<string, unknown>, gesture = () => true) =>
-    handoffPageFiles(port, scope, "page-1", path => `/projects/p1${path}`, { type: "native-files", ...message } as Extract<FrameUp, { type: "native-files" }>, gesture);
+    handoffPageFiles(port, scope, "page-1", path => `/projects/p1${path}`, { type: "native-files", ...message } as Extract<FrameUp, { type: "native-files" }>, gesture, leave);
   await hand({ id: 1, operation: "open", paths: ["notes/a.txt"] });
   await hand({ id: 2, operation: "copy", paths: ["a.txt", "b.txt"] });
   await hand({ id: 3, operation: "drag", paths: ["a.txt"], itemIds: ["item-1"] });
@@ -38,4 +40,14 @@ test("S-14 PG-113 a page's files reach the shell only as relative paths with the
   await hand({ id: 5, operation: "admit", paths: ["/etc/passwd"] });
   assert.equal(invoked.length, 3);
   assert.deepEqual(posted.map(message => [message.id, typeof message.error]), [[1, "undefined"], [2, "undefined"], [3, "undefined"], [4, "string"], [5, "string"]]);
+  // A row dragged to the edge of the window goes on by the press that began it: one drag, soon, and nothing else.
+  const refused = async (operation: string) => { const before = invoked.length; await hand({ id: 6, operation, paths: ["a.txt"] }, () => false); return invoked.length === before; };
+  assert.equal(await refused("drag"), true, "none was given");
+  assert.equal(leave.give(), true);
+  assert.deepEqual([await refused("copy"), await refused("open"), await refused("drag"), await refused("drag")], [true, true, false, true]);
+  leave.give();
+  now = 5_000;
+  assert.equal(await refused("drag"), true, "too late");
+  delete (globalThis.window as unknown as Record<string, unknown>).__TAURI__;
+  assert.equal(leave.give(), false, "a browser has nowhere to go with it");
 });

@@ -81,14 +81,14 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       return await handle(input, retainActionAuthority(caller, definition, caller.beforeEffect));
     });
   const a = feedSourceActions;
-  const sync = async (input: InferActionInput<typeof syncInput>, caller: ActionExecutionContext, explicitKey?: string) => {
+  const sync = async (input: InferActionInput<typeof syncInput>, caller: ActionExecutionContext, explicitKey?: string, beforeEffect = caller.beforeEffect) => {
     const idempotencyKey = explicitKey ?? (input.idempotency_key?.trim() || crypto.randomUUID());
     const current = ports.feed().sources.get(board, input.source_id);
     if (current.sync_kind === "public_source") {
-      return await ports.sources(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal });
+      return await ports.sources(caller).sync(input.source_id, { idempotencyKey, beforeEffect, signal: caller.signal });
     }
     if (isAccountConnectorSyncKind(current.sync_kind)) {
-      return await ports.connectorSync(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal,
+      return await ports.connectorSync(caller).sync(input.source_id, { idempotencyKey, beforeEffect, signal: caller.signal,
         mode: input.mode === "rebuild_cursor" ? "rebuild_cursor" : "normal", retry_set_aside: input.retry_set_aside });
     }
     throw feedErrors.source_not_syncable("Source does not support pulling", { key: "feed.error.source-not-syncable" });
@@ -120,7 +120,8 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       // Only Feed itself, woken by the platform for this source, pulls it on its plan: another plugin is refused before anything is read.
       if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== FEED_PLUGIN_ID) throw new ActionError("actions.forbidden", "Only Feed can wake its source pulls", { text_key: "common.error.forbidden" });
       try {
-        return { outcome: await pullDueSource(ports.sources(caller), (source, key, authority) => sync({ source_id: source.source_id }, { ...caller, beforeEffect: authority.beforeEffect }, key), input.source_id, input.due_at, caller) };
+        // The plan's guard holds the pull's own writes only: what the pull brought in is judged after it, when the source has moved on.
+        return { outcome: await pullDueSource(ports.sources(caller), (source, key, authority) => sync({ source_id: source.source_id }, caller, key, authority.beforeEffect), input.source_id, input.due_at, caller) };
       } finally { ports.afterWake?.(); }
     }),
   ];

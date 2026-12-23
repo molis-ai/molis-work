@@ -168,7 +168,7 @@ function throughDirectory<Subject extends { project_id: string }>(options: FeedD
     const state = async (): Promise<"ready" | JudgmentAsked> => {
       const views = (await directory.discover()).filter(view => view.capability_id === target.capability_id);
       if (views.some(view => view.availability.available)) return "ready";
-      return views.some(view => !view.availability.available && view.availability.code === "actions.model_required") ? "waiting" : "skipped";
+      return views.some(view => !view.availability.available && view.availability.code === "actions.model_required") ? "waiting" : "nobody";
     };
     const before = await state();
     if (before !== "ready") return before;

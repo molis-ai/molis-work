@@ -8,20 +8,24 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
-import { FEED_ACTION_PERMISSIONS, feedCaptureScene, feedContentActions, feedRuleActions, feedSceneBindingId, createFeedCaptureTrigger, type FeedJudgmentCatalog, type FeedOutRuleRecord, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
-import { bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { JudgmentRuleRecord, JudgmentProvider } from "@molis-ai/molis-work-contracts/modules/functions";
+import { FEED_ACTION_PERMISSIONS, feedCaptureUse, feedContentActions, feedRuleActions, type FeedJudgmentCatalog, type FeedOutRuleRecord, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
+import { bindActionClient, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
-import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
+import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
+import { judgeWith } from "./fixtures/judgment-provider.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
+const CAPTURE_INPUT = { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] };
+const CAPTURE_ANSWER = { type: "object", required: ["status", "suggested_behavior_ids"], properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: feedCaptureUse.options!.map(option => option.key) } } } };
+
 async function fixture() {
-  const home = await mkdtemp(join(tmpdir(), "feed-capture-scenes-"));
+  const home = await mkdtemp(join(tmpdir(), "feed-capture-judgments-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "捕捉判断", actor_id: "test" });
   const project = catalog.getProject(created.project_id);
@@ -30,12 +34,12 @@ async function fixture() {
   const caller: ActionCallContext = { actor_id: "test", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: [...FEED_ACTION_PERMISSIONS, "functions:invoke"] };
   const inputs: string[] = [];
-  const functions: FunctionsHostOptions = { provider: { async evaluate(record, input) {
+  const functions = { provider: judgeWith((_record, input) => {
     inputs.push(input);
     if (input.includes("failure")) throw Object.assign(new Error("private detail"), { code: "fixture.failure" });
     const choice = input.includes("leave") ? "feed.open" : "inbox.admit";
-    return { primitive: "choice", choice, holds: null, probability: null, score: null, legend: null, probabilities: { [choice]: 1 }, confidence: null, model: "fixture-model" };
-  } } };
+    return { choice, probabilities: { [choice]: 1 } };
+  }) };
   catalog.close();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", functions });
   const history = () => withFunctionsService(home, service => service.listJudgments(), functions);
@@ -43,7 +47,7 @@ async function fixture() {
     close: async () => { await host.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-test("Feed capture runs through the common scene, keeps judgment history and survives a reopen", async () => {
+test("Feed capture asks its rules, keeps judgment history and survives a reopen", async () => {
   const f = await fixture();
   try {
     // A rule saved before the project runtime opens, with a judgment already on record.
@@ -52,28 +56,28 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
     const source = (await createLocalFeedSourceService(store.db, f.project.project_id).register({ kind: "web_query", query: "capture" })).source;
     const judgment = { capability_id: "functions.rule.system_admit_inbox", provider_id: "system.functions" };
     const original = saved.outRules.create(f.project.project_id, { name: "原捕捉规则", match: { source_id: source.source_id }, admission: "inbox", judgment });
-    withFunctionsService(f.home, service => service.recordSceneJudgment({ function_key: "system_admit_inbox",
-      subject: { kind: "feed_item", id: "old-item", project_id: f.project.project_id }, scene_id: "feed.capture", outcome: "ok", suggested_behavior_ids: ["feed.open"], error_code: null }), f.functions);
+    withFunctionsService(f.home, service => service.recordUseJudgment({ function_key: "system_admit_inbox",
+      subject: { kind: "feed_item", id: "old-item", project_id: f.project.project_id }, use_id: "feed.capture", outcome: "ok", suggested_behavior_ids: ["feed.open"], error_code: null }), f.functions);
     store.close();
     const runtime = await f.host.withProject(f.reference, runtime => runtime);
-    const scenes = f.host.sceneClient(f.reference);
     // The project's Runtime plugins (Feed) attach as it opens; a discovery waits for them.
     await f.host.actionClient(f.reference).discover(f.caller);
-    const feed = createLocalFeedApplication(runtime.store.db, { captureJudgment: createFeedCaptureTrigger({ scenes, context: () => f.caller, projectId: runtime.project_id }) });
+    const feed = createLocalFeedApplication(runtime.store.db);
+    const actions = bindActionClient(f.host.actionClient(f.reference), () => f.caller);
     const opened = feed.outRules.list(runtime.project_id).find(rule => rule.rule_id === original.rule_id)!;
     assert.deepEqual(opened.judgment, judgment);
     assert.ok(f.history().some(record => record.subject.id === "old-item"));
-    assert.ok((await scenes.usages(f.caller)).some(use => use.binding_id === feedSceneBindingId(original.rule_id) && use.availability.available));
+    assert.ok((await actions.invoke(feedRuleActions.judgments, {})).uses.some(use => use.rule_id === original.rule_id && use.available));
     const ids = ["admit", "leave", "failure"].map(title => feed.ingestItem({ source, externalId: title, title, summary: "原消息正文", occurredAt: new Date().toISOString(), attention: false }).item.item_id);
-    await feed.flushPendingJudgments();
+    await actions.invoke(feedRuleActions.evaluate, { item_ids: ids });
     assert.equal(f.inputs.length, 3);
     const entries = feed.listInboxEntries(runtime.project_id).filter(entry => ids.includes(entry.subject_id));
     assert.equal(entries.length, 2);
     assert.equal(entries.find(entry => entry.subject_id === ids[2])!.detail.needs_review, true);
     assert.equal(f.history().find(record => record.subject.id === ids[2])!.error_code, "fixture.failure");
     assert.ok(!JSON.stringify(f.history()).includes("private detail"));
-    await bindActionClient(f.host.actionClient(f.reference), () => f.caller).invoke(feedRuleActions.update, { rule_id: original.rule_id, patch: { enabled: false } });
-    await feed.evaluateItems(runtime.project_id, ids, f.caller);
+    await actions.invoke(feedRuleActions.update, { rule_id: original.rule_id, patch: { enabled: false } });
+    await actions.invoke(feedRuleActions.evaluate, { item_ids: ids });
     assert.equal(f.inputs.length, 3, "paused rules cannot invoke the model");
     const savedRevision = opened.revision;
     await f.host.close();
@@ -87,7 +91,7 @@ test("Feed capture runs through the common scene, keeps judgment history and sur
   } finally { await f.close(); }
 });
 
-test("Feed binds unknown judgments and rejects stale rule, item, provider and authority results", { timeout: 30000 }, async () => {
+test("Feed uses unknown judgments and rejects stale rule, item, provider and authority results", { timeout: 30000 }, async () => {
   const f = await fixture();
   try {
     const runtime = await f.host.withProject(f.reference, runtime => runtime);
@@ -95,13 +99,13 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
     const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "web_query", query: "capture" })).source;
     const definition: ActionDefinition = { capability_id: `fixture.capture.${f.project.project_id}`, operation: "command", action: {
       title: "陌生判断", description: "Plugin-owned decision", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: ["feed_item"],
-      input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type } };
+      input_schema: CAPTURE_INPUT, output_schema: CAPTURE_ANSWER, output_type: JUDGMENT_RESULT_TYPE } };
     let started!: () => void, release!: () => void;
     let delayed = false, calls = 0;
     const provider = `provider.${f.project.project_id}`;
     const stop = f.host.actionRegistry(f.reference).registerProvider({ provider: { provider_id: provider, title: "陌生插件", kind: "plugin", project_id: f.project.project_id },
       definitions: [definition], handlers: [{ ...definition, handle: async () => { calls++; if (delayed) { started(); await new Promise<void>(resolve => { release = resolve; }); } return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] });
-    const actions = bindActionClient(f.host.actionClient(f.reference), () => f.caller), scenes = f.host.sceneClient(f.reference);
+    const actions = bindActionClient(f.host.actionClient(f.reference), () => f.caller);
     await assert.rejects(f.host.actionClient(f.reference).invoke({ ...f.caller, permissions: f.caller.permissions.filter(permission => permission !== "inbox:write") }, feedRuleActions.create,
       { name: "无权自动入箱", match: { source_id: source.source_id }, admission: "inbox" }), { code: "actions.forbidden" });
     assert.ok(!feed.outRules.list(runtime.project_id).some(rule => rule.name === "无权自动入箱"));
@@ -109,12 +113,11 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
       judgment: { capability_id: definition.capability_id, provider_id: provider } })).rule;
     assert.deepEqual(rule.judgment, { capability_id: definition.capability_id, provider_id: provider });
     const item = feed.ingestItem({ source, externalId: "item", title: "需要处理", summary: "原文", occurredAt: new Date().toISOString(), attention: false }).item;
-    const run = (caller = f.caller) => scenes.runScene(caller, feedCaptureScene, feedSceneBindingId(rule.rule_id), { rule_id: rule.rule_id, item_id: item.item_id });
+    const run = (caller = f.caller) => f.host.actionClient(f.reference).invoke(caller, feedRuleActions.evaluate, { item_ids: [item.item_id] });
     await run();
     assert.equal(f.history().length, 1); assert.equal(feed.listInboxEntries(runtime.project_id).filter(entry => entry.subject_id === item.item_id).length, 1);
     assert.equal(f.history()[0]!.function_key, definition.capability_id);
-    await assert.rejects(scenes.runScene({ ...f.caller, permissions: f.caller.permissions.filter(permission => permission !== "inbox:write") }, feedCaptureScene,
-      feedSceneBindingId(rule.rule_id), { rule_id: rule.rule_id, item_id: item.item_id }), { code: "actions.forbidden" });
+    await assert.rejects(run({ ...f.caller, permissions: f.caller.permissions.filter(permission => permission !== "inbox:write") }), { code: "actions.forbidden" });
     assert.equal(calls, 1);
     const race = async (change: () => unknown | Promise<unknown>, code: string) => {
       const before = f.history().length;
@@ -127,17 +130,17 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
     const entry = () => feed.listInboxEntries(runtime.project_id).filter(value => value.subject_id === item.item_id);
     const kept = async (change: () => unknown | Promise<unknown>) => {
       const before = new Set(f.history().map(record => record.judgment_id));
-      const readRevision = f.history().find(record => record.subject.id === item.item_id)!.scene_provenance!.subject_revision;
+      const readRevision = f.history().find(record => record.subject.id === item.item_id)!.provenance!.subject_revision;
       delayed = true; const ready = new Promise<void>(resolve => { started = resolve; }); const pending = run();
       await ready; await change();
       const settled = entry().map(value => [value.entry_id, value.status]);
       release(); await pending;
       const added = f.history().filter(record => !before.has(record.judgment_id));
-      assert.equal(added.length, 1); assert.equal(added[0]!.scene_provenance?.subject_revision, readRevision, "the history names the version the model read");
+      assert.equal(added.length, 1); assert.equal(added[0]!.provenance?.subject_revision, readRevision, "the history names the version the model read");
       assert.deepEqual(entry().map(value => [value.entry_id, value.status]), settled);
       assert.ok(settled.every(([, status]) => status !== "open" && status !== "in_progress"), "the change itself handled the entry");
     };
-    // Renaming the rule moves its binding revision; the rule is still on and still the same judgment, so the platform keeps the answer too
+    // Renaming the rule moves its revision; the rule is still on and still the same judgment, so the platform keeps the answer too
     // (decision 70, D-34).
     const beforeRename = f.history().length;
     delayed = true; const renaming = new Promise<void>(resolve => { started = resolve; }); const renamed = run();
@@ -163,7 +166,7 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
     await manualPending;
     assert.equal(f.history().length, beforeRevoke + 1, "a manual judgment made while the rule was renamed is kept (decision 70, D-34)");
     await race(() => stop(), "actions.binding_invalid");
-    assert.equal((await scenes.usages(f.caller)).find(use => use.binding_id === feedSceneBindingId(rule.rule_id))!.availability.available, false);
+    assert.equal((await actions.invoke(feedRuleActions.judgments, {})).uses.find(use => use.rule_id === rule.rule_id)!.available, false);
     await actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { name: "失效后仍能编辑", enabled: false } });
     await assert.rejects(actions.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: { enabled: true } }), { code: "actions.binding_invalid" });
     assert.equal((await actions.invoke(feedRuleActions.list, {})).items.find(value => value.rule_id === rule.rule_id)!.enabled, false);
@@ -171,10 +174,10 @@ test("Feed binds unknown judgments and rejects stale rule, item, provider and au
   } finally { await f.close(); }
 });
 
-test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run after its provider changes", { timeout: 30_000 }, async t => {
+test("BRC-05 S-89 a Feed choice from a real GET cannot be used, preview, or run after its provider changes", { timeout: 30_000 }, async t => {
   const home = await openTestHome(t);
   const host: MolisWorkLocalHost = home.host;
-  const project = await home.createProject("Stale scene candidate", [builtinPluginUuid("feed"), rssIntegrationManifest.plugin_uuid]);
+  const project = await home.createProject("Stale judgment choice", [builtinPluginUuid("feed"), rssIntegrationManifest.plugin_uuid]);
   const api = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const rules = api + "/out-rules", preview = rules + "/preview-judgment";
   const { source } = await home.web.post<{ source: FeedSourceRecord }>(api + "/sources", { kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} });
@@ -183,7 +186,7 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
   }).item);
   const definition: ActionDefinition = { capability_id: "fixture.n49.stale_judgment", operation: "command", action: {
     title: "Original judgment", description: "Judges a Feed item", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [],
-    subject_kinds: ["feed_item"], input_schema: feedCaptureScene.input_schema, output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type,
+    subject_kinds: ["feed_item"], input_schema: CAPTURE_INPUT, output_schema: CAPTURE_ANSWER, output_type: JUDGMENT_RESULT_TYPE,
   } };
   let invoked = 0;
   const register = (provider_id: string) => host.actionRegistry(project.reference).registerProvider({
@@ -204,21 +207,19 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
 
   remove();
   t.after(register("fixture.replacement"));
-  // The HTTP client exposes the rendered message. The scene call below exposes its key.
+  // The HTTP client exposes the rendered message. The action call below exposes its key.
   const { messages } = JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8"));
-  const invalid = { code: "actions.binding_invalid", message: messages["common.scene-mismatch.judgment_provider_changed"] };
+  const invalid = { code: "actions.binding_invalid", message: messages["common.judgment-mismatch.judgment_provider_changed"] };
   await assert.rejects(home.web.post(rules, { ...input, name: "Refused binding" }), invalid);
   await assert.rejects(home.web.post(preview, previewInput), invalid);
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };
-  await assert.rejects(host.sceneClient(project.reference).runScene(caller, feedCaptureScene, feedSceneBindingId(saved.rule_id), {
-    rule_id: saved.rule_id, item_id: item.item_id,
-  }), { code: "actions.binding_invalid", text_key: "common.scene-mismatch.judgment_provider_changed" });
+  await assert.rejects(host.actionClient(project.reference).invoke(caller, feedRuleActions.evaluate, { item_ids: [item.item_id] }), { code: "actions.binding_invalid", text_key: "common.judgment-mismatch.judgment_provider_changed" });
   assert.deepEqual(await home.web.get(rules), { rules: [saved] }, "no new rule and the existing binding revision is unchanged");
   assert.deepEqual(history(), before, "no judgment record was written");
   assert.equal(invoked, 1, "neither the removed judgment nor its replacement ran");
   const latest = await home.web.get<FeedJudgmentCatalog>(rules + "/judgments");
   assert.ok(latest.choices.some(row => row.reference.provider_id === "fixture.replacement" && row.available));
-  assert.equal(latest.usages.find(row => row.binding_id === feedSceneBindingId(saved.rule_id))?.availability.available, false);
+  assert.equal(latest.uses.find(row => row.rule_id === saved.rule_id)?.available, false);
 });
 
 test("Feed reports a deleted judgment rule in judgments catalog and re-attaches the capture rule via update", async () => {
@@ -230,7 +231,6 @@ test("Feed reports a deleted judgment rule in judgments catalog and re-attaches 
     const item = feed.ingestItem({ source, externalId: "rechoose-item", title: "重新挂上规则后的消息", summary: "原文", occurredAt: new Date().toISOString(), attention: false }).item;
     const manageCaller: ActionCallContext = { ...f.caller, permissions: [...f.caller.permissions, "functions:manage"] };
     const actions = bindActionClient(f.host.actionClient(f.reference), () => manageCaller);
-    const scenes = f.host.sceneClient(f.reference);
     await f.host.actionClient(f.reference).discover(manageCaller);
     const createRule = async (function_key: string, name: string) => {
       const created = (await actions.invoke(functionAuthoringActions.create, { primitive: "choice", function_key, name })).function;
@@ -239,9 +239,9 @@ test("Feed reports a deleted judgment rule in judgments catalog and re-attaches 
         patch: {
           instructions: "判断是否加入收件箱",
           criteria: [{ key: "inbox.admit", description: "加入收件箱" }, { key: "feed.open", description: "留在 Feed" }],
-          scene_id: feedCaptureScene.scene_id,
+          use_id: feedCaptureUse.use_id,
           subject_kinds: ["feed_item"],
-          scene_map: { "inbox.admit": "inbox.admit", "feed.open": "feed.open" },
+          option_map: { "inbox.admit": "inbox.admit", "feed.open": "feed.open" },
         },
       })).function;
     };
@@ -258,12 +258,12 @@ test("Feed reports a deleted judgment rule in judgments catalog and re-attaches 
     await actions.invoke(functionAuthoringActions.delete, { id: original.id });
 
     const afterDelete = await actions.invoke(feedRuleActions.judgments, {});
-    const brokenUsage = afterDelete.usages.find(use => use.binding_id === feedSceneBindingId(saved.rule_id));
+    const brokenUsage = afterDelete.uses.find(use => use.rule_id === saved.rule_id);
     assert.ok(brokenUsage);
     assert.equal(brokenUsage.enabled, true);
-    assert.equal(brokenUsage.availability.available, false);
-    assert.equal(brokenUsage.availability.code, "actions.judgment_deleted");
-    assert.equal(brokenUsage.availability.text_key, "common.scene-mismatch.judgment_deleted");
+    assert.equal(brokenUsage.available, false);
+    assert.equal(brokenUsage.code, "actions.judgment_deleted");
+    assert.equal(brokenUsage.text_key, "common.judgment-mismatch.judgment_deleted");
     assert.equal(afterDelete.items.some(choice => choice.reference.capability_id === originalRef.capability_id), false);
     assert.equal(afterDelete.items.some(choice => choice.reference.capability_id === replacementRef.capability_id && choice.available), true);
 
@@ -271,21 +271,16 @@ test("Feed reports a deleted judgment rule in judgments catalog and re-attaches 
     assert.deepEqual(updated.judgment, replacementRef);
     assert.equal(updated.enabled, true);
     const afterRechoose = await actions.invoke(feedRuleActions.judgments, {});
-    const restoredUsage = afterRechoose.usages.find(use => use.binding_id === feedSceneBindingId(saved.rule_id));
-    assert.equal(restoredUsage?.availability.available, true);
-    await scenes.runScene(manageCaller, feedCaptureScene, feedSceneBindingId(saved.rule_id), { rule_id: saved.rule_id, item_id: item.item_id });
+    const restoredUsage = afterRechoose.uses.find(use => use.rule_id === saved.rule_id);
+    assert.equal(restoredUsage?.available, true);
+    await actions.invoke(feedRuleActions.evaluate, { item_ids: [item.item_id] });
     assert.equal(f.history().some(record => record.subject.id === item.item_id && record.function_key === replacement.function_key), true);
   } finally { await f.close(); }
 });
 
 test("RAC-2910 Feed respects Functions management permission denials while keeping collection and reading usable", { timeout: 60_000 }, async t => {
   let trials = 0;
-  const provider: JudgmentProvider = {
-    async evaluate(record) {
-      trials++;
-      return { primitive: record.primitive, choice: null, noul: 0.8, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-judgment" };
-    },
-  };
+  const provider = judgeWith(() => { trials++; return { holds: true }; });
   const f = await serveHomeRuntime(t, { functions: { provider } });
   const space = await f.personal([builtinPluginUuid("feed")]);
   const projectId = space.project_id;
@@ -327,9 +322,9 @@ test("RAC-2910 Feed respects Functions management permission denials while keepi
     patch: {
       instructions: "捕捉需要关注的消息",
       criteria: { true_description: "值得关注", false_description: "日常消息" },
-      scene_id: feedCaptureScene.scene_id,
+      use_id: feedCaptureUse.use_id,
       subject_kinds: ["feed_item"],
-      scene_map: { true: "inbox.admit", false: "feed.open" },
+      option_map: { true: "inbox.admit", false: "feed.open" },
     },
   });
   assert.equal(configured.status, 200, JSON.stringify(configured));
@@ -374,7 +369,7 @@ test("RAC-2910 Feed respects Functions management permission denials while keepi
   }
   assert.equal(trials, 1, "refused sample trial never reaches the provider");
   assert.deepEqual(await f.web.get<{ functions: JudgmentRuleRecord[] }>("/api/functions"), before, "refused authoring leaves rules unchanged");
-  assert.deepEqual(feed.outRules.list(projectId), bindingsBefore, "refused save creates no Feed binding");
+  assert.deepEqual(feed.outRules.list(projectId), bindingsBefore, "refused save creates no Feed rule");
 
   // 3. Feed collection and reading remain completely usable while Functions management is denied.
   const spaceActions = typedActionClient(f.host.actionClient(space.reference));
@@ -417,12 +412,7 @@ test("RAC-2910 Feed respects Functions management permission denials while keepi
 
 test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses evaluating it, and evaluates the re-attached replacement", { timeout: 60_000 }, async t => {
   const evaluatedKeys: string[] = [];
-  const provider: JudgmentProvider = {
-    async evaluate(_apiKey, record) {
-      evaluatedKeys.push(record.function_key);
-      return { primitive: record.primitive, choice: null, noul: 0.8, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-judgment" };
-    },
-  };
+  const provider = judgeWith(record => { evaluatedKeys.push(record.function_key); return { holds: true }; });
   const home = await openTestHome(t, { host: { functions: { provider } } });
   const project = await home.createProject("Deleted noul rule HTTP", [builtinPluginUuid("feed"), rssIntegrationManifest.plugin_uuid]);
   const api = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
@@ -446,9 +436,9 @@ test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses 
       patch: {
         instructions: "判断这条消息是否值得加入收件箱",
         criteria: { true_description: "值得关注", false_description: "日常消息" },
-        scene_id: feedCaptureScene.scene_id,
+        use_id: feedCaptureUse.use_id,
         subject_kinds: ["feed_item"],
-        scene_map: { true: "inbox.admit", false: "feed.open" },
+        option_map: { true: "inbox.admit", false: "feed.open" },
       },
     })).function;
   };
@@ -465,18 +455,18 @@ test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses 
   await actions.invoke(functionAuthoringActions.delete, { id: deletedRule.id });
 
   const catalogAfterDelete = await home.web.get<FeedJudgmentCatalog>(api + "/out-rules/judgments");
-  const broken = catalogAfterDelete.usages.find(use => use.binding_id === feedSceneBindingId(saved.rule_id));
+  const broken = catalogAfterDelete.uses.find(use => use.rule_id === saved.rule_id);
   assert.ok(broken);
   assert.equal(broken.enabled, true);
-  assert.equal(broken.availability.available, false);
-  assert.equal(broken.availability.code, "actions.judgment_deleted");
-  assert.equal(broken.availability.text_key, "common.scene-mismatch.judgment_deleted");
+  assert.equal(broken.available, false);
+  assert.equal(broken.code, "actions.judgment_deleted");
+  assert.equal(broken.text_key, "common.judgment-mismatch.judgment_deleted");
   assert.equal(catalogAfterDelete.choices.some(choice => choice.reference.capability_id === `functions.rule.${deletedRule.function_key}`), false);
   assert.equal(catalogAfterDelete.choices.some(choice => choice.reference.capability_id === `functions.rule.${replacementRule.function_key}` && choice.available), true);
 
   await assert.rejects(
     actions.invoke(feedRuleActions.evaluate, { item_ids: [item.item_id] }),
-    { code: "actions.binding_invalid", text_key: "common.scene-mismatch.judgment_deleted" },
+    { code: "actions.binding_invalid", text_key: "common.judgment-mismatch.judgment_deleted" },
   );
   assert.deepEqual(evaluatedKeys, [] as string[], "evaluating while bound judgment rule is deleted invokes nothing");
 
@@ -488,7 +478,7 @@ test("Feed HTTP judgments catalog detects a deleted noul judgment rule, refuses 
   assert.deepEqual(reattached.judgment, { capability_id: `functions.rule.${replacementRule.function_key}`, provider_id: "system.functions" });
 
   const catalogAfterReattach = await home.web.get<FeedJudgmentCatalog>(api + "/out-rules/judgments");
-  assert.equal(catalogAfterReattach.usages.find(use => use.binding_id === feedSceneBindingId(saved.rule_id))?.availability.available, true);
+  assert.equal(catalogAfterReattach.uses.find(use => use.rule_id === saved.rule_id)?.available, true);
   await actions.invoke(feedRuleActions.evaluate, { item_ids: [item.item_id] });
   assert.ok(evaluatedKeys.includes(replacementRule.function_key), "evaluating after re-attachment runs the replacement noul rule");
 });

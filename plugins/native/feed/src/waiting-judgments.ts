@@ -18,8 +18,8 @@ export const FEED_JUDGMENTS_WAITING_SCHEMA_SQL = `
     );
 `;
 
-/** What came of asking: judged, nothing here to ask, or no model to ask yet. */
-export type JudgmentAsked = "judged" | "skipped" | "waiting";
+/** What came of asking: judged, nothing to ask about this one, nobody here who judges its kind, or no model to ask yet. */
+export type JudgmentAsked = "judged" | "skipped" | "nobody" | "waiting";
 /** `capture`: a message its capture rules judge; `home_*`: the home page's next step; `inbox`: Inbox's. */
 type Question = "capture" | "home_item" | "inbox" | "home_entry";
 const ITEM_QUESTIONS: readonly Question[] = ["capture", "home_item"];
@@ -137,7 +137,7 @@ export class WaitingJudgments {
    */
   private async judge(rows: readonly Waiting[], caller: ActionCallContext | undefined, strict = false): Promise<boolean> {
     let failed: { error: unknown } | undefined, done: string[] = [];
-    const unanswered = new Set<Question>();
+    const unanswered = new Set<Question>(), nobody = new Set<Question>();
     const settle = async () => {
       const tickets = done;
       done = [];
@@ -151,9 +151,11 @@ export class WaitingJudgments {
       if (row.ticket !== null) this.taken.add(row.ticket);
       try {
         let asked: JudgmentAsked = "judged";
-        try { asked = await this.ask(row, caller, strict); }
+        // Nobody judges one of a kind for this caller, so nobody the next: a pull of many messages looks once.
+        try { asked = nobody.has(row.question) ? "nobody" : await this.ask(row, caller, strict); }
         catch (error) { if (isCancelled(error)) throw error; failed ??= { error }; }
         if (asked === "waiting") { unanswered.add(row.question); continue; }
+        if (asked === "nobody") nobody.add(row.question);
         if (row.ticket !== null) done.push(row.ticket);
         if (asked === "judged") await settle();
       } finally { if (row.ticket !== null) this.taken.delete(row.ticket); }

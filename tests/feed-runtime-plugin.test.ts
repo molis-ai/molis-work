@@ -63,7 +63,7 @@ const WRITE = ["feed:read", "feed:write", "inbox:write", "evidence:read"];
 /** Setting a source up (adding, changing, scheduling, pausing it) changes what Feed pulls on the clock, so the call holds every pull a source makes (batch 113 P3). */
 const CONFIGURE = [...WRITE, "sources:pull_public_feed", "sources:pull_query", "sources:read_repository", "sources:pull_connector"];
 /** A hand-in is judged by the capture rules in its own commit: a rule may open the item's Inbox entry (FI-C-08) and pin what it captures (RAC-510). */
-const RECEIVE = [...WRITE, "attention:write", "artifact:write"];
+const RECEIVE = [...WRITE, "attention:write", "artifact:write", "judgments:write"];
 /** Saving a rule asks whether the caller may use the capture scene for its judgment, so it declares the scene's permissions and the caller holds them. */
 const RULES = [...WRITE, "attention:write", "judgments:write"];
 
@@ -374,7 +374,7 @@ test("RAC-506 a Runtime Feed registers a source from the platform's vocabulary, 
 // 4c-4: an account source is pulled with the person's bound account, so a sync also holds connections:use and sources:pull_connector,
 // and records a source that needs the person in the Inbox.
 const CONNECTOR = ["connections:use", "sources:pull_connector"];
-const SYNC = [...WRITE, "evidence:collect", "sources:pull_public_feed", "sources:pull_query", "sources:read_repository", ...CONNECTOR, "attention:write", "artifact:write"];
+const SYNC = [...WRITE, "evidence:collect", "sources:pull_public_feed", "sources:pull_query", "sources:read_repository", ...CONNECTOR, "attention:write", "artifact:write", "judgments:write"];
 /**
  * Deleting a source also removes its items' Inbox entries and links to Goals, so the call holds what those ledgers ask; it gives its
  * bodies back in the platform's evidence ledger, which only an action that declares `evidence:collect` may do (S-98, batch 109).
@@ -479,8 +479,8 @@ test("RAC-518 a caller revoked at any point leaves every held body named by a ru
   const asked = probe.checks();
   assert.ok(asked >= 6, "a sync asks its caller many times: " + asked);
   let refused = 0, completed = 0;
-  // An interrupted predecessor adds authority checks when its orphaned holds are reclaimed.
-  for (let from = 1; from <= asked + 2 || (!completed && from < asked * 2); from += 3) {
+  // An interrupted predecessor adds authority checks when its orphaned holds are reclaimed, and when what it brought in is judged.
+  for (let from = 1; from <= asked + 2 || (!completed && from < asked * 4); from += 3) {
     f.feeds.set(f.entry.feed_url, feedXml([{ id: `sweep-${from}-a`, title: `Sweep ${from} a` }, { id: `sweep-${from}-b`, title: `Sweep ${from} b` }]));
     const outcome = await f.client.invoke(caller(SYNC, from).context, feedSourceActions.sync, { source_id: f.sourceId }).then(() => "done" as const, () => "refused" as const);
     if (outcome === "done") completed += 1; else refused += 1;
@@ -1207,7 +1207,7 @@ test("RAC-1025 each Runtime Feed action that uses an account declares what it ne
   const scheduling = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.scheduling;
   for (const definition of [feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate, feedNotificationActions.receive]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
   assert.deepEqual(feedManifest.judgment_uses!.map(use => use.use_id), ["feed.capture"]);
-  for (const permission of ["scenes:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
+  for (const permission of ["judgments:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
   // The status is a pure read, asked of the permission service as one (总规范 §5.9 统筹口径二十四): it names no pull permission, no source and nothing of an account.
   assert.ok(!declared(feedQueryActions.connections).includes("sources:pull_connector"), "the status names no pull permission");
   assert.ok(!declared(feedQueryActions.connections).includes("connections:use"), "the status names no source and nothing of an account");
@@ -1339,7 +1339,7 @@ test("RAC-1030 a Runtime Feed gives an item's retained text through the platform
 // Inbox's are the platform's `services.judgments` and action directory, called as the action's caller; every write is a commit.
 /** What a caller holds when Feed judges as it: judging writes Inbox entries and the judgment ledger, and the model answers. */
 const JUDGING = [...WRITE, "model:invoke", "attention:write", "judgments:write", "artifact:write"];
-const JUDGING_SYNC = [...SYNC, "model:invoke", "judgments:write"];
+const JUDGING_SYNC = [...SYNC, "model:invoke"];
 const JUDGE = { capability_id: "feed.test.capture-judge" };
 const JUDGE_PROVIDER = "feed-test-judgments";
 
@@ -1849,7 +1849,8 @@ async function sweepSourceChanges(store: LocalProjectDatabase, feedDb: SqliteDat
   const feedTables = (feedDb.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'feed%' OR name LIKE '%listener%' OR name LIKE '%signal%' OR name IN ('${ATTENTION_ENTRIES_TABLE}', 'events')) ORDER BY name`)
     .all() as Array<{ name: string }>).map(row => row.name);
   assert.ok(["feed_items", "feed_source_runs", ATTENTION_ENTRIES_TABLE, "listener_deliveries"].every(name => feedTables.includes(name)), feedTables.join());
-  const tables = feedTables;
+  // What still waits to be judged is settled after the pull: taking a question off is not the pull writing.
+  const tables = feedTables.filter(name => name !== "feed_judgments_waiting");
   const snapshot = () => JSON.stringify(tables.map(table => feedDb.prepare(`SELECT * FROM "${table}"`).all()));
   /** The rows that differ between two snapshots, by table: `+table row` written, `-table row` removed. */
   const differences = (before: string, after: string) => tables.flatMap((table, index) => {
@@ -2338,7 +2339,7 @@ test("F-pm3-09 feed.items.inbox flushes the exact manual Inbox entry rather than
   assert.deepEqual(f.seen.inbox.flat(), [feedKey(manualEntry.entry_id)], "manual admission judges the manual entry, not the older source_rule entry");
 });
 
-test("F-pm3-09 judgeOwn rolls back items and entries queued during a throwing synchronous step", async t => {
+test("F-pm3-09 a step that throws inside its write leaves neither its item nor anything to judge", async t => {
   const directory = mkdtempSync(join(tmpdir(), "feed-judgeown-rollback-"));
   const file = join(directory, "project.db");
   seedDemoBoard(file);
@@ -2375,7 +2376,7 @@ test("F-pm3-09 judgeOwn rolls back items and entries queued during a throwing sy
     imported_at: now,
     updated_at: now,
   });
-  assert.throws(() => {
+  assert.throws(() => feedDatabaseOf(store.db, DEMO_PROJECT_ID).transaction(() => {
     void feed.ingestItemJudged({
       source,
       externalId: "rollback-ext-1",
@@ -2386,7 +2387,7 @@ test("F-pm3-09 judgeOwn rolls back items and entries queued during a throwing sy
     }, undefined, () => {
       throw new ActionError("actions.cancelled", "aborted inside step", { text_key: "" });
     });
-  }, { code: "actions.cancelled" });
+  })(), { code: "actions.cancelled" });
 
   await feed.flushPendingJudgments();
   assert.deepEqual(judgedItems, []);
@@ -2559,12 +2560,12 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
 test("P1-64: what a rolled-back write would have had judged is never judged; the committed one is judged once", async t => {
   const f = await judging(t);
   await f.rule({ contains: "judge" });
-  const commit = f.feedDb.exec.bind(f.feedDb);
+  const db = feedDatabaseOf(f.store.db, DEMO_PROJECT_ID);
   const asked: string[] = [];
   const feed = createDemoFeedApplication(f.store.db, { captureJudgment: async event => { asked.push(event.item_id); }, homeJudgment: async subject => { asked.push(subject.id); } }, DEMO_PROJECT_ID);
   const source = feed.sources.get(DEMO_PROJECT_ID, f.sourceId);
   const bring = (externalId: string) => feed.ingestItem({ source, externalId, title: "judge me", summary: "s", occurredAt: new Date().toISOString(), attention: false }).item.item_id;
-  commit("BEGIN"); bring("undone"); commit("ROLLBACK");
+  db.exec("BEGIN"); bring("undone"); db.exec("ROLLBACK");
   await feed.flushPendingJudgments();
   assert.deepEqual(asked, [], "a rolled-back message leaves nothing to judge");
   const kept = bring("kept");

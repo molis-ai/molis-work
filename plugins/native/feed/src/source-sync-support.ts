@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_CODE, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderItem, IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationAccountPresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { SOURCE_PULL_EVIDENCE_KEY_MISSING, type ConnectorSourceCatalogEntry, type PluginSourcePullClient, type SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -26,6 +26,8 @@ export interface FeedSyncExecution {
 export interface FeedSourcePorts {
   acquireSync?(projectId: string, sourceId: string): () => void;
   feed: FeedApplication;
+  /** Whose call this is; what it brought in is judged as them. */
+  caller?: ActionCallContext;
   sourcePull?: Pick<PluginSourcePullClient, "plan" | "pull" | "connector" | "vocabulary">;
   transaction<T>(operation: () => T): T;
   commit?<T>(operation: () => T): Promise<T>;
@@ -50,6 +52,8 @@ export interface FeedConnectorListener {
 }
 export interface FeedConnectorSyncPorts {
   feed: FeedApplication;
+  /** Whose call this is; what it brought in is judged as them. */
+  caller?: ActionCallContext;
   acquireSync?(projectId: string, sourceId: string): () => void;
   connectionAuthority?(source: FeedSourceRecord): () => void | Promise<void>;
   sourceMetadata?(source: FeedSourceRecord, cursor: unknown): Pick<FeedSourceRecord, "account_label" | "config"> | Record<string, never>;

@@ -1,4 +1,4 @@
-import { functionsActions, functionAuthoringActions, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { functionsActions, functionAuthoringActions, functionContextActions, functionNamesakeActions } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 
 type FunctionsHttpMethod = "GET" | "POST";
@@ -47,6 +47,8 @@ const FUNCTIONS_HTTP_ROUTES = [
   route("functions.list", "GET", /^\/api\/functions$/u),
   route("functions.create", "POST", /^\/api\/functions$/u),
   route("functions.catalog", "GET", /^\/api\/functions\/catalog$/u),
+  route("functions.namesakes", "GET", /^\/api\/functions\/namesakes$/u),
+  route("functions.namesakes.choose", "POST", /^\/api\/functions\/namesakes$/u),
   route("functions.published", "GET", /^\/api\/functions\/published$/u),
   route("functions.get", "GET", /^\/api\/functions\/([^/]+)$/u, ["id"]),
   route("functions.update", "POST", /^\/api\/functions\/([^/]+)$/u, ["id"]),
@@ -54,9 +56,8 @@ const FUNCTIONS_HTTP_ROUTES = [
   route("functions.delete", "POST", /^\/api\/functions\/([^/]+)\/delete$/u, ["id"]),
   route("functions.sample.add", "POST", /^\/api\/functions\/([^/]+)\/samples$/u, ["id"]),
   route("functions.sample.delete", "POST", /^\/api\/functions\/([^/]+)\/samples\/delete$/u, ["id"]),
-  route("functions.targets", "GET", /^\/api\/functions\/([^/]+)\/targets$/u, ["id"]),
+  route("functions.places", "GET", /^\/api\/functions\/([^/]+)\/places$/u, ["id"]),
   route("functions.configure", "POST", /^\/api\/functions\/([^/]+)\/configure$/u, ["id"]),
-  route("functions.usages", "GET", /^\/api\/functions\/([^/]+)\/usages$/u, ["id"]),
 ] as const satisfies readonly FunctionsHttpRouteDefinition[];
 
 function decodeRouteParams(binding: FunctionsHttpRouteDefinition, matched: RegExpExecArray): Record<string, string> {
@@ -103,6 +104,8 @@ const FUNCTIONS_ACTION_BINDINGS: Readonly<Record<(typeof FUNCTIONS_HTTP_ROUTES)[
   "functions.list": { definition: functionAuthoringActions.list, args: () => ({}) },
   "functions.create": { definition: functionAuthoringActions.create, args: ({ request }) => request.body },
   "functions.catalog": { definition: functionContextActions.catalog, args: () => ({}) },
+  "functions.namesakes": { definition: functionNamesakeActions.list, args: () => ({}) },
+  "functions.namesakes.choose": { definition: functionNamesakeActions.choose, args: ({ request }) => request.body },
   "functions.published": { definition: functionsActions.list, args: () => ({}) },
   "functions.get": { definition: functionAuthoringActions.get, args: ({ params }) => ({ id: params.id }) },
   "functions.update": { definition: functionAuthoringActions.update, args: ({ params, request }) => ({ id: params.id, patch: request.body }) },
@@ -110,9 +113,8 @@ const FUNCTIONS_ACTION_BINDINGS: Readonly<Record<(typeof FUNCTIONS_HTTP_ROUTES)[
   "functions.delete": { definition: functionAuthoringActions.delete, args: revisionArgs },
   "functions.sample.add": { definition: functionAuthoringActions.addSample, args: revisionArgs },
   "functions.sample.delete": { definition: functionAuthoringActions.removeSample, args: revisionArgs },
-  "functions.targets": { definition: functionContextActions.targets, args: ({ params }) => ({ id: params.id }) },
+  "functions.places": { definition: functionContextActions.places, args: ({ params }) => ({ id: params.id }) },
   "functions.configure": { definition: functionContextActions.configure, args: revisionArgs },
-  "functions.usages": { definition: functionContextActions.usages, args: ({ params }) => ({ id: params.id }) },
 };
 
 const FUNCTIONS_DISPATCH_TABLE = FUNCTIONS_HTTP_ROUTES.map(routeDef => ({

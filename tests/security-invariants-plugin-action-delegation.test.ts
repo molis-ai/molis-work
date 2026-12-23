@@ -358,22 +358,6 @@ test("113 W1-e C-05 a plugin that rewrites the principal on its view of the call
   assert.equal(nested.delegated_by, s.probe.id);
 });
 
-test("T405-FULL17-D S-43 directory delegation removes stage metadata before target availability or dispatch", async t => {
-  const s = await setup(t); s.offer([OPEN]);
-  const entry = (await s.client.discover(s.caller)).find(view => view.capability_id === s.probe.action.capability_id)!;
-  const install = s.installation(s.probe);
-  const original: ActionCallContext = { ...s.caller, stage_scene_metadata: { actor_id: s.caller.actor_id, audience: s.caller.audience, project_id: s.caller.project_id,
-    entry: { capability_id: entry.capability_id, provider_id: entry.provider.provider_id },
-    owner: { plugin_id: s.probe.id, install_id: install.install_id, installation_generation: install.installation_generation, scope: "project" }, scenes: [],
-    actions: [{ ...ref(OPEN), provider_id: "delegation-targets" }] } };
-  s.availabilitySeen.length = 0;
-  assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }, original), "done");
-  const downstream = s.availabilitySeen.filter(context => context.delegated_by === s.probe.id);
-  assert.ok(downstream.length > 0, "the delegated target availability was checked");
-  assert.ok(s.targetsSeen.length > 0); assert.ok(s.probe.seen.length > 0);
-  for (const context of [...downstream, ...s.targetsSeen, ...s.probe.seen]) assert.equal(Object.hasOwn(context, "stage_scene_metadata"), false);
-});
-
 test("W5-01-DELEGATE-05 S-43 a target not open to workflow, a permission the original caller lacks, and a pinned provider that is not the owner are refused", async t => {
   const s = await setup(t); s.offer([OPEN, NO_WORKFLOW, NEEDS_MORE]);
   await assert.rejects(s.run({ op: "invoke", reference: ref(NO_WORKFLOW) }), { code: "actions.dependency_missing" });

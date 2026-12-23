@@ -163,7 +163,7 @@ export function authorizedBlob(blob: BlobSource | null, current: () => void): Bl
  * action and its original caller decide. Outside every action and job (`start`, a route, a timer set up there) there is no caller to
  * ask, and the installation's current grants alone decide, as for every other service (`assertPluginActionCurrent`): a plugin whose
  * installation is stopped, disabled, uninstalled or without the grants can neither read nor write. Inside another instance's action,
- * or a scene, it is refused.
+ * it is refused.
  */
 export function createPluginOwnerFilesClient(manifest: PluginManifest, declaration: PluginOwnerFilesDeclaration,
   port: PluginOwnerFilesWriter, gate: PluginOwnerFilesGate, rootPath?: string): { client: PluginOwnerFilesClient } {
@@ -177,7 +177,7 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
   };
   const check = (scope: ReturnType<typeof currentPluginInvocation>, permission: string, write: boolean) => {
     if (!scope) { permit(permission); return; }
-    if (scope !== currentPluginInvocation() || "scene" in scope || !inPluginInstance(scope, gate)) {
+    if (scope !== currentPluginInvocation() || !inPluginInstance(scope, gate)) {
       throw new ActionError("actions.forbidden", "File service requires the owning plugin or its original action", { text_key: "common.error.forbidden" });
     }
     if (write && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A query cannot write files", { text_key: "common.error.forbidden" });

@@ -21,7 +21,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import {
   createFeedRuleHandlers, feedRuleActions,
 } from "@molis-ai/molis-work-plugin-feed";
-import { FEED_CAPTURE_SCENE_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_CAPTURE_USE_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 import { readFeedFrame } from "./workbench-renderer-fixture.js";
@@ -99,7 +99,7 @@ test("out-rule judgment records a suggestion without admitting the Feed Item", a
       attention: false,
     });
     await data.feed.flushPendingJudgments();
-    assert.equal(fixture.history[0]?.scene_id, FEED_CAPTURE_SCENE_ID);
+    assert.equal(fixture.history[0]?.use_id, FEED_CAPTURE_USE_ID);
     assert.equal(
       data.feed.listInboxEntries(DEMO_PROJECT_ID).filter((entry) => entry.subject_id === ingested.item.item_id).length,
       0,
@@ -278,7 +278,7 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ name: "坏判断", contains: "launch", judgment: published("not_a_published_function") }),
   });
-  assert.equal(unpublished.status, 400);
+  assert.equal(unpublished.status, 404, "a rule no longer in the library is said as deleted");
   const emptyAfterUnpublished = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`);
   assert.equal(((await emptyAfterUnpublished.json()) as { rules: unknown[] }).rules.length, 0);
 
@@ -396,8 +396,9 @@ test("Feed rule saves the fields it gives and keeps a field edited elsewhere whi
     const ready = new Promise<void>(resolve => { entered = resolve; });
     service.registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID },
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item, {
-        catalog: async () => ({ choices: [], usages: [] }), recommendations: async () => ({ recommendations: [] }),
+        catalog: async () => ({ choices: [], uses: [] }), recommendations: async () => ({ recommendations: [] }),
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
+        slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => ({ use_id: "feed.capture", slots: [] }),
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
     const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
@@ -422,8 +423,9 @@ test("Feed rule save checks what it writes after the wait: no field it did not g
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID },
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item, {
-        catalog: async () => ({ choices: [], usages: [] }), recommendations: async () => ({ recommendations: [] }),
+        catalog: async () => ({ choices: [], uses: [] }), recommendations: async () => ({ recommendations: [] }),
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
+        slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => ({ use_id: "feed.capture", slots: [] }),
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
     const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));

@@ -4,7 +4,7 @@ import { homeSqlitePath, openHomeSqliteDatabase, rollbackPreservingError } from 
 import { existsSync } from "node:fs";
 import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt, assertJsonMatches, isTimeZone, bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import type { JsonValue, JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
-import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_FALLBACK_SETTING, MODEL_IDLE_SETTING, isModelFallbackSetting, type ModelFallbackSelection, isModelIdleMinutes, MODEL_FALLBACK_SCHEMA, MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_MODEL_IDLE_MINUTES, MODEL_FALLBACK_SETTING, MODEL_IDLE_SETTING, isModelFallbackSetting, type ModelFallbackSelection, isModelIdleMinutes, MODEL_FALLBACK_SCHEMA, MODEL_IDLE_MINUTES_SCHEMA, JUDGMENT_MODEL_SCHEMA, JUDGMENT_MODEL_SETTING, isJudgmentModelSetting, type JudgmentModelSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { assistantErrors } from "./assistant-errors.js";
 import { AGENT_EXECUTION_REMINDERS_SETTING, DEFAULT_AGENT_EXECUTION_REMINDERS, type AgentExecutionReminders, isAgentExecutionReminders, AGENT_EXECUTION_REMINDERS_SCHEMA } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
 import type { ActionCallContext, ActionHandlerBinding, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -22,11 +22,16 @@ function checkedFallback(value: unknown) {
   return value;
 }
 
+function checkedJudgmentModel(value: unknown) {
+  if (!isJudgmentModelSetting(value)) throw assistantErrors.setting_invalid("Invalid judgment model setting", { key: "workbench.connection-lines.judgment-invalid" });
+  return value;
+}
+
 export const LOOKBACK_KEY = "assistant.lookback";
 
 export const REPORT_SCHEDULE_KEY = "assistant.report_schedule";
 
-const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"], [MODEL_IDLE_SETTING, "model_idle_minutes"], [MODEL_FALLBACK_SETTING, "model_fallback"],
+const names = new Map([[ASSISTANT_BUDGET_SETTING, "budgets"], [LOOKBACK_KEY, "lookback"], [REPORT_SCHEDULE_KEY, "report_schedule"], [MODEL_IDLE_SETTING, "model_idle_minutes"], [MODEL_FALLBACK_SETTING, "model_fallback"], [JUDGMENT_MODEL_SETTING, "judgment_model"],
   [AGENT_EXECUTION_REMINDERS_SETTING, "execution_reminders"]]);
 
 export const assistantReceiptPrefix = (projectId: string | null) => "preferences/receipt/" + JSON.stringify(projectId) + "/";
@@ -36,6 +41,13 @@ export function savedModelFallback(home: string, actor: string): ModelFallbackSe
   if (!existsSync(homeSqlitePath(home, "home"))) return null;
   const db = openHomeSqliteDatabase(home, "home");
   try { return new AssistantSettingRecords(db).modelFallback(actor); } finally { db.close(); }
+}
+
+/** The model the person picked for judgments (124-3a), read the same way; none while judgments follow the default model. */
+export function savedJudgmentModel(home: string, actor: string): JudgmentModelSelection | null {
+  if (!existsSync(homeSqlitePath(home, "home"))) return null;
+  const db = openHomeSqliteDatabase(home, "home");
+  try { return new AssistantSettingRecords(db).judgmentModel(actor); } finally { db.close(); }
 }
 
 /** The active preferences, their revisions and accepted requests share the Assistant's original SQLite table. */
@@ -95,6 +107,12 @@ export class AssistantSettingRecords {
     return value.provider_id === undefined ? null : value;
   }
 
+  /** The model the person picked for judgments, or null while judgments follow their default model. */
+  judgmentModel(actor: string): JudgmentModelSelection | null {
+    const value = checkedJudgmentModel(this.effectiveValue(actor, JUDGMENT_MODEL_SETTING));
+    return value.provider_id === undefined ? null : value;
+  }
+
   budgets(actor: string) {
     return checkedBudgets(this.effectiveValue(actor, ASSISTANT_BUDGET_SETTING));
   }
@@ -105,7 +123,7 @@ export class AssistantSettingRecords {
     const row = this.row(actor, name), revision = String(row?.revision ?? 0);
     const observed = { key, revision, layer_revisions: { personal: revision } };
     const fallback = key === ASSISTANT_BUDGET_SETTING ? DEFAULT_ASSISTANT_BUDGETS : key === REPORT_SCHEDULE_KEY ? defaultReportSchedule()
-      : key === MODEL_IDLE_SETTING ? DEFAULT_MODEL_IDLE_MINUTES : key === MODEL_FALLBACK_SETTING ? {}
+      : key === MODEL_IDLE_SETTING ? DEFAULT_MODEL_IDLE_MINUTES : key === MODEL_FALLBACK_SETTING || key === JUDGMENT_MODEL_SETTING ? {}
       : key === AGENT_EXECUTION_REMINDERS_SETTING ? structuredClone(DEFAULT_AGENT_EXECUTION_REMINDERS) : LOOKBACK_DEFAULT;
     if (!row || this.get(actor, "inherited/" + name) === revision) return { ...observed, state: "ok", layers: { provider_default: fallback } };
     try {
@@ -113,6 +131,7 @@ export class AssistantSettingRecords {
       if (key === ASSISTANT_BUDGET_SETTING) checkedBudgets(value);
       if (key === MODEL_IDLE_SETTING) modelIdleMinutes(value);
       if (key === MODEL_FALLBACK_SETTING) checkedFallback(value);
+      if (key === JUDGMENT_MODEL_SETTING) checkedJudgmentModel(value);
       if (key === AGENT_EXECUTION_REMINDERS_SETTING) executionReminders(value);
       if (key === LOOKBACK_KEY) lookbackHours(value);
       if (key === REPORT_SCHEDULE_KEY) validateReportSchedule(value);
@@ -144,6 +163,8 @@ export class AssistantSettingRecords {
           encoded = String("set" in change ? modelIdleMinutes(value) : DEFAULT_MODEL_IDLE_MINUTES);
         } else if (key === MODEL_FALLBACK_SETTING) {
           encoded = JSON.stringify("set" in change ? checkedFallback(value) : {});
+        } else if (key === JUDGMENT_MODEL_SETTING) {
+          encoded = JSON.stringify("set" in change ? checkedJudgmentModel(value) : {});
         } else if (key === AGENT_EXECUTION_REMINDERS_SETTING) {
           encoded = JSON.stringify("set" in change ? executionReminders(value) : DEFAULT_AGENT_EXECUTION_REMINDERS);
         } else {
@@ -223,6 +244,8 @@ const declaration: SettingsDeclaration = {
       schema: MODEL_IDLE_MINUTES_SCHEMA },
     { key: MODEL_FALLBACK_SETTING, title: { key: "workbench.settings-models.fallback" }, summary: { key: "workbench.settings-models.fallback-effect" },
       layers: ["personal"], consequence: ["external", "cost"], schema: MODEL_FALLBACK_SCHEMA },
+    { key: JUDGMENT_MODEL_SETTING, title: { key: "workbench.connection-lines.judgment-model" }, summary: { key: "workbench.connection-lines.judgment-model-effect" },
+      layers: ["personal"], consequence: ["external", "cost"], schema: JUDGMENT_MODEL_SCHEMA },
     // One set of switches for every Agent's rounds (62-4B-1f); the repeat notice takes effect when the Home next starts its runtime.
     { key: AGENT_EXECUTION_REMINDERS_SETTING, title: { key: "workbench.settings-assistant.execution-reminders" }, layers: ["personal"],
       schema: AGENT_EXECUTION_REMINDERS_SCHEMA },

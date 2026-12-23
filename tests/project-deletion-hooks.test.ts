@@ -277,7 +277,7 @@ test("an English request gets the dialog's sentence and every plugin's data labe
   assert.equal(labels.get(builtinPluginUuid("ppt")), "PPT presentations");
   assert.equal(labels.get(builtinPluginUuid("workflows")), "Workflows and their past runs");
   assert.equal(labels.get(builtinPluginUuid("todo")), "Todos here and their change history");
-  assert.equal(labels.get("functions"), "Function bindings and judgments made in this project");
+  assert.equal(labels.get("functions"), "Which judgment rules this project uses, and the judgments made in it");
   assert.equal(labels.get(builtinPluginUuid("images")), "Image jobs and the pictures they made");
 
   const dialog = (response: string) => response.slice(response.indexOf("data-project-delete-scope"));

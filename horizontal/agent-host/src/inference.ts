@@ -301,44 +301,55 @@ export function inferenceServiceUnavailableReason(error: unknown): string | unde
 }
 
 /**
- * A short structured judgment (62-4B-1c): questions about one piece of material, each answered by picking one of its listed options.
- * The Host runs it on the person's default text model through the one model path every Host call takes (`hostTextGeneration`);
- * this module only says what is asked and how the answer reads. A yes/no or a level is a question whose options say so: the answer
- * is always one listed key, never a probability held against a threshold.
+ * A short structured judgment (62-4B-1c, 124-3a): questions about one piece of material, each answered by picking one of its listed
+ * options, by saying whether something holds, or by giving a level on a scale. The Host runs it on a text model through the one model
+ * path every Host call takes (`hostTextGeneration`); this module only says what is asked and how the answer reads. A text model gives
+ * the answer alone, never how likely it is: a percentage it wrote would be words, not a probability.
  */
-interface AgentJudgmentQuestion {
+interface AgentQuestionBase {
   /** What to decide, in the caller's own wording. It is the request, outside the fence: untrusted text belongs in `material`. */
   readonly instructions: string;
-  /** The answers to pick from, by key, each with what it means; the same rule as `instructions`. */
-  readonly options: Readonly<Record<string, string>>;
   /** An answer that leaves this one out still counts for the others. */
   readonly optional?: true;
 }
+export type AgentJudgmentQuestion =
+  /** The answers to pick from, by key, each with what it means; the same rule as `instructions`. */
+  | AgentQuestionBase & { readonly options: Readonly<Record<string, string>> }
+  /** Whether it holds, with what each answer means where the caller says so. */
+  | AgentQuestionBase & { readonly holds: { readonly yes?: string; readonly no?: string } }
+  /** A level, lowest first; the answer is its position from 0. */
+  | AgentQuestionBase & { readonly levels: readonly string[] };
+type AgentJudgmentAnswer<Q extends AgentJudgmentQuestion> = Q extends { readonly options: unknown } ? string : Q extends { readonly levels: unknown } ? number : boolean;
 
-interface AgentJudgmentRequest {
-  readonly questions: Readonly<Record<string, AgentJudgmentQuestion>>;
+export interface AgentJudgmentRequest<Questions extends Readonly<Record<string, AgentJudgmentQuestion>> = Readonly<Record<string, AgentJudgmentQuestion>>> {
+  readonly questions: Questions;
   /** What is judged, sent as it is and fenced off from the questions as untrusted evidence (S-13). */
   readonly material: string;
   readonly signal?: AbortSignal;
   /** The caller's own authority, checked before each send and again on the answer: a judgment reaches no further than whoever asks for it. */
   beforeDispatch?(): void | Promise<void>;
+  /** The same source's synchronous fence at the transport boundary. */
+  assertDispatchCurrent?(): void;
   /** The call's terminal receipt (run, attempts, usage), for the caller's work record; no question or answer crosses it. */
   onReceipt?(receipt: Readonly<PrologueExecutionReceipt>): void;
 }
 
 /**
- * Each question's picked key (an optional one may be missing); or, when the answer that came back does not pick one for every other question, that answer as it is and why
+ * Each question's answer (an optional one may be missing); or, when the answer that came back does not answer every other question, that answer as it is and why
  * (decision 70): it does not fit the structure, it was cut off at the output limit, or the run stopped part way.
  */
-type AgentJudgmentResult =
-  | { readonly answers: Readonly<Record<string, string>> }
+export type AgentJudgmentResult<Questions extends Readonly<Record<string, AgentJudgmentQuestion>> = Readonly<Record<string, AgentJudgmentQuestion>>> =
+  | { readonly answers: { readonly [Name in keyof Questions]: AgentJudgmentAnswer<Questions[Name]> } }
   | { readonly answers: null; readonly kept: "structure_invalid" | "truncated" | "cancelled"; readonly reply: string };
 
-export type AgentJudgment = (request: AgentJudgmentRequest) => Promise<AgentJudgmentResult>;
+export type AgentJudgment = <const Questions extends Readonly<Record<string, AgentJudgmentQuestion>>>(request: AgentJudgmentRequest<Questions>) => Promise<AgentJudgmentResult<Questions>>;
 
 /** The one fixed instruction of every judgment; what each question asks is its caller's. */
 export const JUDGMENT_ANSWER = internalPrompt("system:agent-host", "judgment.answer",
-  "Answer every question in the request about the material that follows it. For each question, follow its instructions and answer with the key of the one listed option that fits best.");
+  "Answer every question in the request about the material that follows it. For each question, follow its instructions. With `options`, answer with the key of the one listed option that fits best. With `holds`, answer true or false. With `levels`, answer with the position of the level that fits best, counting from 0.");
+
+/** The option a model that can only pick is given, so it can say that none of the caller's fits; the judgment then waits for a person. */
+export const JUDGMENT_UNSURE = internalPrompt("system:agent-host", "judgment.unsure", "None of the other options clearly fits the material.");
 
 /** The call's data: the questions as the caller's request, then the material inside its fence. */
 export function judgmentInput({ questions, material }: Pick<AgentJudgmentRequest, "questions" | "material">): MaterialText {
@@ -346,17 +357,20 @@ export function judgmentInput({ questions, material }: Pick<AgentJudgmentRequest
   return promptCallData({ data: JSON.stringify({ questions: asked }), materials: { material } });
 }
 
-/** The answer asked for: every question named, each with one of its own keys. */
+const answerSchema = (question: AgentJudgmentQuestion): JsonSchema => "options" in question ? { type: "string", enum: Object.keys(question.options) }
+  : "levels" in question ? { type: "integer", enum: question.levels.map((_, index) => index) } : { type: "boolean" };
+
+/** The answer asked for: every question named, each with one of its own answers. */
 export function judgmentStructure(questions: AgentJudgmentRequest["questions"]): PrologueStructuredRequest {
   const names = Object.keys(questions);
   return { name: "judgment", schema: { type: "object", required: names.filter(name => !questions[name]!.optional),
-    properties: Object.fromEntries(names.map(name => [name, { type: "string", enum: Object.keys(questions[name]!.options) }])) } };
+    properties: Object.fromEntries(names.map(name => [name, answerSchema(questions[name]!)])) } };
 }
 
 /** The answers a reply gives, one per question it answered: a `structured` value has already been checked against `judgmentStructure`. */
-export function judgmentResult(questions: AgentJudgmentRequest["questions"],
-  reply: { readonly value: string; readonly structured?: unknown; readonly kept?: "structure_invalid" | "truncated" | "cancelled" }): AgentJudgmentResult {
+export function judgmentResult<Questions extends AgentJudgmentRequest["questions"]>(questions: Questions,
+  reply: { readonly value: string; readonly structured?: unknown; readonly kept?: "structure_invalid" | "truncated" | "cancelled" }): AgentJudgmentResult<Questions> {
   if (reply.structured === undefined) return { answers: null, kept: reply.kept ?? "structure_invalid", reply: reply.value };
-  const picked = reply.structured as Record<string, string>;
-  return { answers: Object.fromEntries(Object.keys(questions).filter(name => picked[name] !== undefined).map(name => [name, picked[name]!])) };
+  const given = reply.structured as Record<string, unknown>;
+  return { answers: Object.fromEntries(Object.keys(questions).filter(name => given[name] !== undefined).map(name => [name, given[name]])) } as AgentJudgmentResult<Questions>;
 }

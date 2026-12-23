@@ -121,7 +121,7 @@ export function personAsked(caller: ActionCallContext, source?: string): boolean
   if (isDirectGoalHuman(caller)) return true;
   const expected = source === undefined ? undefined : PERSON_SOURCE_ACTIONS[source], ran = caller.delegated_action;
   return expected !== undefined && ran !== undefined && caller.principal.kind === "human" && caller.audience === "workflow" && caller.delegated_by === expected.provider_id
-    && caller.delegated_audience === "user" && caller.scene_binding === undefined && ran.direct_person_entry === true
+    && caller.delegated_audience === "user" && caller.judgment_use === undefined && ran.direct_person_entry === true
     && ran.capability_id === expected.capability_id && ran.provider_id === expected.provider_id;
 }
 

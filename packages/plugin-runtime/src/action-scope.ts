@@ -7,7 +7,6 @@ import {
   type ActionCallContext,
   type ActionDefinition,
   type ActionExecutionContext,
-  type ActionSceneDefinition,
   type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -52,7 +51,7 @@ export interface PluginActionScope extends PluginInstance {
    */
   readonly caller: ActionExecutionContext;
   /**
-   * The signal this call runs with, taken when it begins: its caller's and, for an action handler or a writable scene callback, its
+   * The signal this call runs with, taken when it begins: its caller's and, for an action handler, its
    * activation's too (`pluginCallSignal`, C-09). Every service and nested call asks this one, never `caller.signal`.
    */
   readonly signal: AbortSignal | undefined;
@@ -71,22 +70,6 @@ export interface PluginActionScope extends PluginInstance {
   readonly source?: Readonly<ExactActionReference & { readonly direct_person_entry?: true }>;
 }
 
-interface PluginSceneScope extends PluginInstance {
-  readonly activation: PluginInstance;
-  readonly scene: ActionSceneDefinition;
-  readonly read_only: boolean;
-  readonly caller: ActionCallContext;
-  /** As `PluginActionScope.signal`; a read-only callback runs with its caller's alone. */
-  readonly signal: AbortSignal | undefined;
-  readonly begun: number;
-  /**
-   * Set only when the `beforeEffect` the callback was handed returned (`pluginSceneBeforeEffect`), never by a service's own check: a
-   * writable scene callback writes through a platform service only after the plugin waited for the kernel's recheck of the binding,
-   * the judgment and the caller (PG-032 P4, user decision 2026-10-26). Read-only callbacks have none.
-   */
-  readonly effect?: { passed: boolean };
-}
-
 /**
  * A job an activation keeps (`services.background.keep`, PG-038). Its caller is the installation itself in the job's project, with the
  * job's own lifetime and checks: it names neither the call that kept the job nor that call's audience.
@@ -101,13 +84,13 @@ interface PluginJobScope extends PluginInstance {
   readonly permission_checks?: object;
 }
 
-type PluginInvocationScope = PluginActionScope | PluginSceneScope | PluginJobScope;
+type PluginInvocationScope = PluginActionScope | PluginJobScope;
 const running = new AsyncLocalStorage<PluginInvocationScope>();
 let lastBegun = 0;
 
 /**
  * The place of the last call begun so far: every call begun later has a greater `begun`. A background job keeps the place of the
- * action that accepted it, and a call made inside another one (a nested action, a scene its handler asks for) the place of the call
+ * action that accepted it, and a call made inside another one (a nested action) the place of the call
  * it is part of. A service that must refuse whatever was already under way at some moment (the library of a project being deleted)
  * takes this then and refuses every scope whose `begun` is not greater.
  */
@@ -270,7 +253,7 @@ export function endPluginRoute(route: PluginRouteCall): void {
 }
 
 /**
- * Whether the calling code runs for a call still under way: an action, scene or job whose handler has not yet settled
+ * Whether the calling code runs for a call still under way: an action or job whose handler has not yet settled
  * (`pluginInvocationOpen`), or a route that is still open (`PluginRouteCall`), whichever instance's it is.
  */
 export function insideOpenPluginCall(): boolean {
@@ -278,33 +261,14 @@ export function insideOpenPluginCall(): boolean {
   return (!!scope && !ended.has(scope)) || (!!route && !ended.has(route));
 }
 
-/**
- * The `beforeEffect` a writable scene callback is given: the kernel's own, and once it returns the callback has passed the recheck
- * its scene's writes need (`pluginSceneEffectPassed`). `signal` is the one the callback runs with (`pluginCallSignal`): its caller's and
- * its activation's, so a callback whose plugin was stopped or had a grant revoked does not pass (C-09).
- */
-export function pluginSceneBeforeEffect(before: () => Promise<void>, effect: { passed: boolean }, signal: AbortSignal | undefined): () => Promise<void> {
-  return async () => { signal?.throwIfAborted(); await before(); signal?.throwIfAborted(); assertHeldPluginResults(effect); effect.passed = true; };
-}
-
-/** Whether the callback `scope` runs for is a scene callback whose `beforeEffect` already returned. */
-export function pluginSceneEffectPassed(scope: PluginInvocationScope): boolean {
-  return "scene" in scope && scope.effect?.passed === true;
-}
-
-/** Scene callbacks retain their real declaration and control, never an invented action. */
-export function runInPluginScene<T>(scope: Omit<PluginSceneScope, "begun" | "signal"> & { readonly signal?: AbortSignal }, handle: () => T): T {
-  return runOpen(running, { ...scope, signal: scope.signal ?? scope.caller.signal, begun: place(undefined) }, handle);
-}
-
-/** Common authority for services and nested calls, whether the caller is an action or a scene callback. */
+/** Common authority for services and nested calls, whether the caller is an action or a job. */
 export function currentPluginInvocation(): PluginInvocationScope | undefined {
   return running.getStore();
 }
 
 /** Only the captured Runtime context and declared callback purpose determine this narrowing. */
 export function pluginInvocationReadOnly(scope: PluginInvocationScope | undefined): true | undefined {
-  return scope && (scope.caller.query_only || isReadOnlyEffects(scope.caller.allowed_effects) || ("scene" in scope && scope.read_only)
+  return scope && (scope.caller.query_only || isReadOnlyEffects(scope.caller.allowed_effects)
     || ("definition" in scope && scope.definition.operation === "query")) ? true : undefined;
 }
 
@@ -362,7 +326,7 @@ export function assertPluginActionCurrent(instance: PluginInstance, destination?
   const report = scope.caller.plugin_round_report;
   const reportStorage = destination === "private-storage" && report && "definition" in scope && scope.definition.operation === "command"
     && scope.definition.capability_id === report.capability_id && scope.caller.current_action?.provider_id === report.provider_id;
-  if (!reportStorage && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A read-only scene cannot write business records", { text_key: "common.error.forbidden" });
+  if (!reportStorage && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A read-only call cannot write business records", { text_key: "common.error.forbidden" });
   assertCapturedPluginActionCurrent(scope, instance);
   markPluginActionChecked(scope);
 }
@@ -370,7 +334,7 @@ export function assertPluginActionCurrent(instance: PluginInstance, destination?
 /**
  * Waited by a service right before it writes for a Plugin, ahead of `assertPluginActionCurrent`: the running call's own `beforeEffect`,
  * which may ask what only an asynchronous check can (a remote grant, a discussion's members). Inside an action it is the action's; on a
- * page's route outside every action, the request's. A scene callback waits for its own (`pluginSceneEffectPassed`), a job's checks are
+ * page's route outside every action, the request's. A job's checks are
  * all synchronous, and elsewhere there is no caller to ask.
  */
 export async function awaitPluginEffect(): Promise<void> {
@@ -499,7 +463,7 @@ function checkedPermissionResult(scope: object, result: unknown): unknown {
   check(); return result;
 }
 
-/** An SDK consume call outside an action/scene/job/route still owns a request-local permission fence. */
+/** An SDK consume call outside an action/job/route still owns a request-local permission fence. */
 export function withPluginPermissionChecks<T>(instance: PluginInstance, run: () => T): T {
   const scope = permissionScope(instance);
   if (scope) return checkedPermissionResult(scope, run()) as T;
@@ -554,7 +518,7 @@ export function pluginActionChecked(scope: PluginActionScope): boolean {
 export function enterPluginRead(gate: PluginInstance & { assertActive(): void; requireGrant(permission: string): void; requireRead?(permission: string): void },
   permission: string, refused: (message: string) => Error): () => void {
   const scope = currentPluginInvocation();
-  if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw refused("Read requires an action or job of this plugin");
+  if (!scope || !inPluginInstance(scope, gate)) throw refused("Read requires an action or job of this plugin");
   const current = () => { gate.assertActive(); if (gate.requireRead) gate.requireRead(permission); else gate.requireGrant(permission); assertCapturedPluginActionCurrent(scope, gate); };
   current();
   return current;

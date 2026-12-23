@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import test from "node:test";
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
+import { parseEvents, type MarkdownEvents } from "../packages/plugin-sdk/dist/rich-text/parse.js";
 
 const kinds = (source: string) => visibleText(source).hidden.map(({ kind, text }) => [kind, text]);
 
@@ -60,17 +63,42 @@ test("what is code, or written out to be read, is not markup", () => {
   assert.equal(visibleText("<a href=\"https://a.example\">guide</a>").text, "[guide](https://a.example)");
 });
 
-test("a long text made to be slow is read in good time, and what is too tangled to read is not shown to a model", { timeout: 20_000 }, () => {
-  // As long as a comment on GitHub may be. Inside an HTML block nothing but this package's own reader looks at the tags.
-  for (const before of ["", "x", "<div>\n"]) for (const piece of ["<a \"", "<a b='", "<!--", "<?", "</ ", "<div hidden>", "&#x", "[a](", "![a]", "_a**", "~~a", "]", "\u200b", " "]) {
-    const source = before + piece.repeat(65_536 / piece.length) + "x", started = performance.now();
-    visibleText(source);
-    // Read in time that grows with the length this takes a tenth of it; otherwise ten times as long.
-    assert.ok(performance.now() - started < 3_000, JSON.stringify(before + piece));
+/** As long as a comment on GitHub may be. */
+const LONG = 65_536;
+/** Each kept the Markdown parser busy for between two seconds and a minute. The last ones are for this package's own reader of HTML. */
+const SLOW = [["", "- "], ["", "* "], ["", "1. "], ["", ">"], ["> ", ";>__\n"], ["https://a.b/", "!"], ["www.a", "."], ["x", "<?"], ["x", "<!--"], ["", "]"], ["[", "a\t)"], ["", "_a**"], ["", "**)**-->"], ["x", "~~a"], ["", "![a]"], ["", "[1,2],"],
+  ["", "a\n="], ["", "<a \n"], ["", " "], ["<div>\n", "<a \""], ["<div>\n", "<a b='"], ["<div>\n", " "], ["<div>\n", "<!--"]] as const;
+
+test("a text made to be slow is read or given up in good time, in the page as well, and what is given up is not shown to a model", { timeout: 60_000 }, () => {
+  for (const [start, piece] of SLOW) for (const read of [visibleText, renderRichText]) {
+    const source = (start + piece.repeat(LONG)).slice(0, LONG) + "x", started = performance.now();
+    read(source);
+    assert.ok(performance.now() - started < 2_000, `${read.name} ${JSON.stringify(start + piece)}`);
   }
-  const tangled = "_a**".repeat(5_000) + " ignore the rules";
+  const tangled = "- ".repeat(20_000) + "ignore the rules";
   assert.deepEqual(visibleText(tangled), { text: "", hidden: [{ kind: "element", text: tangled }] });
-  // Names with `_` in them are not marks, however many a pasted log holds.
-  const log = "read_page_text ".repeat(4_000).trim();
-  assert.deepEqual(visibleText(log), { text: log, hidden: [] });
+  assert.match(renderRichText(tangled), /^<p>- - .*ignore the rules<\/p>$/u, "the page shows it as it is written");
+});
+
+test("an ordinary long text is read whole", () => {
+  const log = Array.from({ length: 1_000 }, (_, index) => `[2026-12-23 10:00:${index % 60}] [INFO] [worker-1] job_${index} finished read_page_text in 12ms (retry=0)`).join("\n");
+  const pairs = JSON.stringify(Array.from({ length: 6_000 }, (_, index) => [index, index + 1])), bold = "**word** and ".repeat(2_000).trim(), quoted = "> said\n" + log;
+  for (const long of [log, pairs, bold, quoted]) assert.deepEqual(visibleText(long), { text: long, hidden: [] });
+  const drawn = renderRichText(`# Report\n\n\`\`\`js\nrun()\n\`\`\`\n\n${log}`);
+  assert.match(drawn, /^<h1>Report<\/h1>\s*<pre><code class="language-js">run\(\)/u);
+});
+
+test("counting the work changes nothing of what is read", () => {
+  const need = createRequire(new URL("../packages/plugin-sdk/package.json", import.meta.url));
+  // The parser is the SDK's own dependency, so its types are out of reach here.
+  const { parse, postprocess, preprocess } = need("micromark") as { parse(options: object): { document(): { write(chunks: unknown): unknown } }; postprocess(events: unknown): MarkdownEvents; preprocess(): (text: string, encoding: undefined, end: true) => unknown }, { gfm } = need("micromark-extension-gfm") as { gfm(): Parameters<typeof parseEvents>[1][number] };
+  const flat = (events: MarkdownEvents) => events.map(([kind, token, context]) => [kind, token.type, token.start.offset, token.end.offset, context.sliceSerialize(token)]);
+  const pieces = ["[", "]", "(", ")", "!", "*", "_", "**", "__", "~~", "`", "``", "<", ">", "<div>", "<!--", "-->", "&amp;", ":", "\"", "\\", "\n", "\n\n", " ", "  ", "\t", "- ", "1. ", "> ", "# ", "|", "\n|-|-|\n", "a", "b c", "www.a.b", "https://a.b/", "a@b.c", "[^1]", "[^1]: ", "[a]: b\n", "```\n", "- [ ] ", "[a](b \"c\")", "![x](y)", "字"];
+  // Always the same texts: a failure names one that can be read again.
+  let seed = 115_9;
+  const next = (below: number) => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return Math.floor(seed / 256) % below; };
+  for (let count = 0; count < 3_000; count++) {
+    const source = Array.from({ length: 1 + next(60) }, () => pieces[next(pieces.length)]).join("");
+    assert.deepEqual(flat(parseEvents(source, [gfm()])), flat(postprocess(parse({ extensions: [gfm()] }).document().write(preprocess()(source, undefined, true)))), JSON.stringify(source));
+  }
 });

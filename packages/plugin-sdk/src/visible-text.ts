@@ -1,14 +1,14 @@
-import { micromark, parse, postprocess, preprocess } from "micromark";
+import { micromark } from "micromark";
 import { gfm } from "micromark-extension-gfm";
 import { NON_TEXT_TAGS } from "./browser.js";
-import { boundedMarks, TangledMarkdownError } from "./rich-text/marks.js";
+import { parseEvents, TangledMarkdownError, type MarkdownEvents } from "./rich-text/parse.js";
 
 /**
  * Text someone else wrote, as a reader of the page would see it, and what it carried that they would not. A model is given `text`; the person
  * can be shown `hidden`. It goes by the structure of Markdown and HTML, never by words. Taken out: comments, elements that are not shown,
  * attributes that say something, characters without a shape, picture descriptions, link titles, definitions nothing refers to, and what a table
- * or a code block's opening line has no place for. Code is what it says, so nothing inside it is markup. The time it takes grows with the
- * length of the text, whatever the text is.
+ * or a code block's opening line has no place for. Code is what it says, so nothing inside it is markup. A text made so that reading it takes
+ * far more work than its length explains is not read: all of it is `hidden`.
  */
 export interface VisibleText { readonly text: string; readonly hidden: readonly HiddenText[] }
 export interface HiddenText {
@@ -172,9 +172,9 @@ const labelled = (label: string): string => label.replace(/\s+/gu, " ").trim().t
 /** `source` as a reader sees it once drawn as GitHub-flavoured Markdown, still in Markdown. */
 export function visibleText(source: string): VisibleText {
   const hidden: HiddenText[] = [], marked = source.replace(/^\uFEFF/u, "");
-  let events: ReturnType<typeof postprocess>;
+  let events: MarkdownEvents;
   // Not read is not shown: what it says cannot be told apart from what it hides.
-  try { events = postprocess(parse({ extensions: [gfm(), boundedMarks()] }).document().write(preprocess()(marked, undefined, true))); }
+  try { events = parseEvents(marked, [gfm()]); }
   catch (error) { if (error instanceof TangledMarkdownError) return { text: "", hidden: [{ kind: "element", text: marked.trim() }] }; throw error; }
   // A footnote's label and a link's are two sets of names: `^` marks the first here, and no link's label can start with it.
   const used = new Set<string>(), defined = new Set<string>();

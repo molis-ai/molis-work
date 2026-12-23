@@ -113,8 +113,8 @@ export async function readPulls(page: GitPage, asked = false): Promise<void> {
     state.answer = answer; state.failed = false; state.readAt = Date.now();
     const opened = answer.state === "ready" ? [...answer.open, ...answer.merged].find(pull => pull.number === state.open) : undefined;
     if (!opened) close(state);
-    // The list is newer than what is on show of the open one: a push, a comment or a check since.
-    else if (!asked && state.detail && (opened.head_sha !== state.detail.head_sha || opened.updated_at > state.detail.updated_at)) void readDetail(page, state, opened.number);
+    // The list is newer than what is on show of the open one: a push, a comment or a check since. A check that ends does not move the time of the last change.
+    else if (!asked && state.detail && (opened.head_sha !== state.detail.head_sha || opened.updated_at > state.detail.updated_at || JSON.stringify(opened.checks) !== JSON.stringify(state.detail.checks))) void readDetail(page, state, opened.number);
   } catch (error) {
     if (!current(page, state) || ticket !== state.ticket || isAbort(error)) return;
     state.failed = true;

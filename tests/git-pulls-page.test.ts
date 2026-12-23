@@ -49,6 +49,11 @@ test("a pull request that can be merged is said to be ready only by what was rea
   const optional = said({ reviewers: [{ name: "lixiang", state: "requested", current: true }] });
   assert.match(optional, /检查都过了.*lixiang 还没同意/u);
   assert.doesNotMatch(optional, /还差/u);
+  const objected = { reviewers: [{ name: "lixiang", state: "changes_requested", current: true }] };
+  assert.match(said(objected), /检查都过了.*lixiang 要求修改/u);
+  assert.match(said({ ...objected, review: "changes_requested" }), /还差 1 件才能合并.*lixiang 要求修改/u);
+  // GitHub counts all the checks and lists a hundred.
+  assert.match(said({ checks: { total: 130, passed: 128, failed: 2, running: 0, skipped: 0 } }, { items: new Set(["checks"]) }), /2 项检查没过.*还有 2 项没过的没有列出/u);
 });
 
 test("what others wrote and named reaches the page as text", () => {

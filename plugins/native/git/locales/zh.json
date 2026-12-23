@@ -605,6 +605,7 @@
     "git.pulls.reading-check": "正在读取原因…",
     "git.pulls.check-failed": "没能读到原因。",
     "git.pulls.check-silent": "这项检查没有写原因，要看日志。",
+    "git.pulls.more-checks": "还有 {count} 项没过的没有列出。",
     "git.pulls.full-log": "在 GitHub 上看完整日志",
     "git.pulls.live": "{environment} 已上线",
     "git.pulls.deploying": "{environment} 还不是最新的提交",

@@ -625,6 +625,7 @@
     "git.pulls.reading-check": "理由を読み込んでいます…",
     "git.pulls.check-failed": "理由を読み込めませんでした。",
     "git.pulls.check-silent": "このチェックには理由の記載がありません。ログを確認してください。",
+    "git.pulls.more-checks": "ほかに失敗したチェックが {count} 件あります。",
     "git.pulls.full-log": "GitHub で全ログを見る",
     "git.pulls.live": "{environment} は公開中",
     "git.pulls.deploying": "{environment} はまだ最新のコミットではありません",

@@ -9,7 +9,7 @@ import {
   createLocalCollabService, createServerRequestHandler, ImError,
   type ContinuityService, type DiscussionMessagePart, type Identity, type ImDomain, type ImRequest, type ImSession, type ServerOptions,
 } from "@molis-ai/molis-work-module-local-collab";
-import { actionHttpStatus, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, actionHttpStatus, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { CloudImClient } from "./cloud-im-client.js";
 import { cloudImHttp } from "./cloud-im-http.js";
 import { DISCUSSION_HOME_STORE } from "./home-plugin-store.js";
@@ -90,11 +90,8 @@ function discussionSourcesOf(body: Record<string, unknown>): DiscussionSources |
 }
 
 /** All this is asked before a message is written: whatever fails here, it did not go out and can be sent again, which is said as such. */
-const notSent = (error: unknown) => {
-  if (error instanceof ImError || error instanceof ActionError && (error.recovery || actionHttpStatus(error) < 500)) return error;
-  const { code, message, kind, text_key, text_args } = error instanceof ActionError ? error : new ActionError("actions.execution_failed", "Reading what the message brings along failed", { text_key: "common.error.internal" });
-  return new ActionError(code, message, { ...(kind ? { kind } : {}), text_key: text_key ?? "common.error.unavailable", ...(text_args ? { text_args } : {}), recovery: "retry", cause: error });
-};
+const notSent = (error: unknown) => error instanceof ImError || error instanceof ActionError && (error.recovery || actionHttpStatus(error) < 500) ? error
+  : new ActionError(error instanceof ActionError ? error.code : "actions.execution_failed", "What the message brings along was not read", { kind: actionErrorKind(error), text_key: "workbench.im.error.brought-unread", recovery: "retry", cause: error });
 
 export function discussionSurfaces(
   host: HostHomeParts,
@@ -156,7 +153,7 @@ export function discussionSurfaces(
           const read = await host.surfaceSources(reference, sources, signal, current);
           if (!read) throw discussionDenied();
           if (read.sources.some(({ state }) => state === "gone" || state === "none")) throw new ActionError("actions.subject_unavailable", "Where the quoted words came from cannot be read", { text_key: "workbench.im.error.excerpt-source" });
-          if (read.sources.some(({ state }) => state !== "read")) throw new ActionError("actions.timeout", "Where the quoted words came from was not read in time", { text_key: "workbench.im.error.excerpt-unread" });
+          if (read.sources.some(({ state }) => state !== "read")) throw new ActionError("actions.timeout", "Where the quoted words came from was not read in time", { text_key: "workbench.im.error.brought-unread", recovery: "retry" });
           proofs.push(read.current);
         }
         const proved = () => { for (const proof of proofs) proof(); };

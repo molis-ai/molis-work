@@ -1,6 +1,6 @@
 {
   "revision": "a81ad8cd14a24c7b69f878c6e13c985cce977934",
-  "generatedAt": "2026-12-23T04:38:39Z",
+  "generatedAt": "2026-12-23T04:42:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6719,8 +6719,8 @@
       "batch": "118",
       "title": "行业观察与写作、写代码两套场景包",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

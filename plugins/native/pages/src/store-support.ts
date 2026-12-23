@@ -1,7 +1,7 @@
 import type { PartitionPluginDatabaseDeclaration, PluginModelResult, PluginModelRetry, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PRESENTATION_VALUES_INPUT_SCHEMA, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
-import type { PresentationDeclaration, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { PRESENTATION_VALUES_INPUT_SCHEMA, definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { PresentationDeclaration, PresentationOverview, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PagesSql, PagesSqlValue } from "./store.js";
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -67,25 +67,32 @@ export function pagesDisplayTitle(subject: { id: string; title: string }, kind =
   return subject.title || tryUiText(key) || subject.id;
 }
 
+/** The project home's part of Pages: the documents edited last, and `pages.create` as the place to start. */
+export const pagesPresentationOverview = definePresentationOverviewAction("pages.presentation.overview", "Pages 首页概况", ["pages:read"]);
+const PAGES_STARTS = [{ capability_id: "pages.create" }];
+
+const DISPLAY_FIELDS = ["title", "updated_at"] as const;
 export const pagesPresentation: PresentationDeclaration = {
   objects: [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND].map(kind => ({ kind,
-    fields: [{ key: "title", role: "title" }], forms: { chip: { fields: ["title"] } }, text: { lines: ["title"] } })),
+    fields: [{ key: "title", role: "title" }, { key: "updated_at", role: "updated_at" }],
+    forms: { chip: { fields: ["title"] }, row: { fields: DISPLAY_FIELDS }, card: { fields: DISPLAY_FIELDS } }, text: { lines: DISPLAY_FIELDS } })),
+  overview: { capability_id: pagesPresentationOverview.capability_id, start: PAGES_STARTS },
 };
-const valuesReader = definePresentationValuesAction("pages.presentation.values", 
-  [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND], "文档与文件夹名称", ["pages:read"]);
+const valuesReader = definePresentationValuesAction("pages.presentation.values",
+  [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND], "文档与文件夹的名称和修改时间", ["pages:read"]);
 
 // Pages grants metadata access for up to 50 targets in a single delegated read (S-pages-delegation).
 export const pagesPresentationValues: typeof valuesReader = { ...valuesReader, action: { ...valuesReader.action,
   input_schema: { ...PRESENTATION_VALUES_INPUT_SCHEMA, properties: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties,
     subjects: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties.subjects, maxItems: 50 } } } } };
 
-/** One bounded metadata read for both kinds. Never load document bodies just to name a permission target. */
+/** One bounded metadata read for both kinds. Never load document bodies just to name or date a document. */
 export function readPagesPresentation(db: PagesSql, input: PresentationValuesInput): PresentationValues {
   const selects: string[] = [], parameters: PagesSqlValue[] = [];
   for (const [kind, table, revision] of [[PAGES_SUBJECT_KIND, "pages", "version"], [PAGES_FOLDER_KIND, "folders", "updated_at"]]) {
     const ids = [...new Set(input.subjects.filter(subject => subject.kind === kind).map(subject => subject.id))];
     if (!ids.length) continue;
-    selects.push(`SELECT ? AS kind, id, title, ${revision} AS revision FROM ${table} WHERE id IN (${sqlPlaceholders(ids.length)})`);
+    selects.push(`SELECT ? AS kind, id, title, updated_at, ${revision} AS revision FROM ${table} WHERE id IN (${sqlPlaceholders(ids.length)})`);
     parameters.push(kind, ...ids);
   }
   const rows = new Map((selects.length ? db.all(selects.join(" UNION ALL "), parameters) : []).map(row => [JSON.stringify([row.kind, row.id]), row]));
@@ -93,13 +100,29 @@ export function readPagesPresentation(db: PagesSql, input: PresentationValuesInp
     if (subject.kind !== PAGES_SUBJECT_KIND && subject.kind !== PAGES_FOLDER_KIND) return { subject, revision: "0", state: "forbidden" };
     const row = rows.get(JSON.stringify([subject.kind, subject.id]));
     if (!row) return { subject, revision: "0", state: "deleted" };
-    return { subject, revision: String(row.revision), state: "ok", values: input.fields.includes("title") ? { title: pagesDisplayTitle({ id: subject.id, title: String(row.title) }, subject.kind) } : {} };
+    // `bindPresentationValuesHandler` keeps only the fields the caller asked for.
+    return { subject, revision: String(row.revision), state: "ok",
+      values: { title: pagesDisplayTitle({ id: subject.id, title: String(row.title) }, subject.kind), updated_at: String(row.updated_at) } };
   }) };
+}
+
+/** The home opens a plugin's section with five rows, which is what the other plugins' overviews give. Every document is on the Pages page. */
+const HOME_DOCUMENTS = 5;
+
+/**
+ * The documents edited last, in the list's own order of time (its index answers this without a body). Templates are left out: the
+ * Pages page and the workbench directory keep them in a group of their own, apart from the documents.
+ */
+export function readPagesOverview(db: PagesSql): PresentationOverview {
+  const recent = db.all(`SELECT id FROM pages WHERE id NOT IN (SELECT page_id FROM page_templates)
+    ORDER BY -unixepoch(updated_at), lower(title), id LIMIT ?`, [HOME_DOCUMENTS]);
+  return { summary: { key: recent.length ? "pages.presentation.summary" : "pages.presentation.empty" },
+    subjects: recent.map(row => ({ kind: PAGES_SUBJECT_KIND, id: String(row.id) })), start: PAGES_STARTS };
 }
 
 export const PAGES_GENERATION_KIND = "pages_generation";
 const destinations = {
-  document: { kind: PAGES_SUBJECT_KIND, topics: ["self", "search"] },
+  document: { kind: PAGES_SUBJECT_KIND, topics: ["self", "search", "home"] },
   folder: { kind: PAGES_FOLDER_KIND, topics: ["view:directory"] },
   comments: { kind: PAGES_SUBJECT_KIND, topics: ["view:comments"] },
   generation: { kind: PAGES_GENERATION_KIND, topics: ["self"] },

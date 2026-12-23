@@ -34,6 +34,7 @@ import { isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -264,7 +265,7 @@ test("AEG-02 Assistant revisits a proposal after checking new evidence and acts 
       const original = "The original project entry";
       const notes = () => f.notes.prepare("SELECT body FROM notes ORDER BY rowid").all().map(row => row.body);
       const register = homePrompts(f.home);
-      const policies = ["work.advice", "work.intent", "work.delivery", "work.design", "work.continuity"];
+      const standing = ["assistant-base", "assistant-round", "assistant-work"].map(id => ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === id)!);
       let work_id: string | undefined;
       const run = async (text: string, reply_locale: "zh" | "en" | "ja", execute = false) => {
         const before = f.requests.length;
@@ -299,7 +300,7 @@ test("AEG-02 Assistant revisits a proposal after checking new evidence and acts 
           assert.equal(system.split(language).length, 2);
           assert.ok(system.endsWith(language));
           assert.ok(!system.includes(text));
-          for (const policy of policies) assert.equal(system.split(register.inForce("system:agent-host", policy).body).length, 2, policy);
+          for (const part of standing) assert.equal(system.split(part.body).length, 2, part.prompt_id);
         }
         const result = wires[1].messages.flatMap((message: { content: unknown }) => Array.isArray(message.content) ? message.content : [])
           .filter((block: { type: string }) => block.type === "tool_result").at(-1);
@@ -320,7 +321,7 @@ test("AEG-02 Assistant revisits a proposal after checking new evidence and acts 
       assert.deepEqual(notes(), [original, selected]);
       assert.equal(f.calls.length, 3);
       assert.equal(f.seen.length, 1);
-      for (const key of policies) assert.equal(register.uses(`system:agent-host/${key}`).length, 3);
+      for (const part of standing) assert.equal(register.uses(`system.assistant/${part.prompt_id}`).length, 3, part.prompt_id);
     } finally { await f.close(); }
   });
 

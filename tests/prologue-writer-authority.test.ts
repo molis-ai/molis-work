@@ -383,8 +383,8 @@ test("production writers role runs two isolated children concurrently with indep
     }
     // The coordinator checks what its children actually wrote by reading their directories, read-only.
     if (step === 4) {
-      const guidance = homePrompts(root).inForce("system:agent-host", "children.isolated");
-      assert.ok(JSON.stringify(body.system).includes(guidance.body), "the parent received the registered workspace verification rule");
+      const system = JSON.stringify(body.system), at = ["children.lead", "children.isolated"].map(id => system.indexOf(JSON.stringify(homePrompts(root).inForce("system:agent-host", id).body).slice(1, -1)));
+      assert.ok(at[0]! >= 0 && at[1]! > at[0]!, "the parent is told first whom these rules are about, then the registered workspace verification rule");
       return toolResponse("read", { path: "sample.txt", workspace: "writer-0" }, "-a");
     }
     if (step === 5) { assert.match(JSON.stringify(body.messages), /CHILD 0/); return toolResponse("read", { path: "sample.txt", workspace: "writer-1" }, "-b"); }

@@ -52,7 +52,7 @@ function appendOpenMaterials(tray: Tray, detail: Partial<Open>, source: ReturnTy
   brought.forEach((item) => {
     if (item.ref) { const { kind, id } = item.ref.subject; tray.files.push({ material_id: "mat-" + uuid(), kind: "object", title: item.title, explicit: true, reference: { material: item.ref }, object: { kind, id, title: item.title }, ...(source ? { source } : {}) }); }
     else if (item.subject) { const { kind, id } = item.subject; tray.files.push({ material_id: "kn-" + uuid(), kind: "object", title: item.title, explicit: true, reference: { subject: { kind, id } }, object: { kind, id, title: item.title }, ...(source ? { source } : {}) }); }
-    else tray.files.push({ material_id: "open-" + uuid(), kind: "text", title: item.title, text: item.text, explicit: true, ...(source ? { source } : {}), ...(object ? { object } : {}) });
+    else tray.files.push({ material_id: "open-" + uuid(), kind: "text", title: item.title, text: item.text, explicit: true, ...(webAddress(item.url) ? { url: item.url } : {}), ...(source ? { source } : {}), ...(object ? { object } : {}) });
   });
   return brought.length;
 }

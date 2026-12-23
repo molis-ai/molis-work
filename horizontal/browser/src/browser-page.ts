@@ -4,18 +4,21 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type {
   BrowserAssistantActivity, BrowserClientMessage, BrowserControlMode, BrowserDownload,
-  BrowserLoadFailureDetail, BrowserPageCapture, BrowserPageProblem, BrowserPageState, BrowserViewport,
+  BrowserLifted, BrowserLoadFailureDetail, BrowserPageCapture, BrowserPageProblem, BrowserPageState, BrowserPicture, BrowserViewport,
 } from "@molis-ai/molis-work-contracts/services/browser";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { BrowserHost } from "./browser-host.js";
 import { CdpConnection, CdpError, type CdpParams } from "./cdp.js";
 import { browserErrors } from "./errors.js";
+import { liftedFrom, pictureOf, WHAT_IS_IN_HAND, type PageDrag } from "./page-drag.js";
 
 export interface BrowserListener {
   state(state: BrowserPageState): void;
   frame(jpeg: Buffer): void;
   copied?(text: string): void;
+  /** The person began to drag something of the page. */
+  lifted?(what: BrowserLifted): void;
 }
 
 type BrowserDialogType = "alert" | "confirm" | "prompt" | "beforeunload";
@@ -58,6 +61,10 @@ export interface BrowserPage {
   closePopup(): Promise<void>;
   input(message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void>;
   selectedText(): Promise<string>;
+  /** The words selected on the page, or the link that has its focus; null when there is neither. */
+  inHand(): Promise<BrowserLifted | null>;
+  /** The picture last lifted, by the key it was told with. */
+  picture(key: string): Promise<BrowserPicture>;
   answerDialog(id: string, accept: boolean, promptText?: string): Promise<void>;
   chooseFiles(id: string, files: readonly string[], assertCurrent?: () => void, onDispatch?: () => void): Promise<void>;
   cancelFileChooser(id: string): void;
@@ -101,6 +108,10 @@ interface PageState {
   knownSource: boolean;
   readonly pendingSessions: Set<string>;
   readonly pendingTargets: Set<string>;
+  /** The person's button is down on this session's page: a drag it begins is given to the Host. */
+  press: string | null;
+  drag: PageDrag | null;
+  picture: { readonly key: string; readonly url: string; readonly sessionId: string } | null;
   /** Files handed to a page through its chooser, by the session that took them: it may read them for as long as it is open. */
   readonly given: Map<string, string[]>;
 }
@@ -281,6 +292,7 @@ function listenToCdp(page: PageState, cdp: CdpConnection): void {
       const jpeg = Buffer.from(String(params.data), "base64");
       for (const [listener, held] of page.listeners) if (held.visible) listener.frame(jpeg);
     }),
+    cdp.on("Input.dragIntercepted", (params, sessionId) => { if (mine(sessionId)) dragBegan(page, params.data as CdpParams, sessionId!); }),
     cdp.on("Page.frameStartedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.loading = true; emitPageState(page); } }),
     cdp.on("Page.frameStoppedLoading", (params, sessionId) => { if (isTop(sessionId) && params.frameId === topLayer(page)?.targetId) { page.loading = false; void readHistory(page); } }),
     cdp.on("Page.frameNavigated", (params, sessionId) => {
@@ -448,11 +460,62 @@ async function adoptPopup(page: PageState, targetId: string, preAttached?: { ses
   }
 }
 
+/**
+ * What a page begins to drag under the person's press goes to the Host (`Input.setInterceptDrags`), which then has the whole of it: over the page
+ * every step is given back to it, so its own dragging works as before. A drag that is not dropped has to be called off, whatever ends it:
+ * a page left in one takes no more input at all.
+ */
+const OUTSIDE = { x: -1, y: -1 };
+const dragStep = (page: PageState, drag: PageDrag, type: "dragEnter" | "dragOver" | "drop" | "dragCancel", at: { readonly x: number; readonly y: number }) =>
+  page.connection!.send("Input.dispatchDragEvent", { type, x: at.x, y: at.y, data: drag.data }, drag.sessionId).catch((error: unknown) => inputFailure(error, "Input.dispatchDragEvent"));
+
+async function callOffDrag(page: PageState): Promise<void> {
+  const { drag, press, connection } = page;
+  page.drag = null; page.press = null;
+  if (!connection || connection.closed) return;
+  if (drag) await dragStep(page, drag, "dragCancel", OUTSIDE);
+  if (press) await connection.send("Input.setInterceptDrags", { enabled: false }, press).catch(() => undefined);
+}
+
+function dragBegan(page: PageState, data: CdpParams, sessionId: string): void {
+  const drag: PageDrag = { sessionId, data, over: false };
+  // The button is up already, or another page has come over this one: nobody carries it.
+  if (page.press !== sessionId) { void dragStep(page, drag, "dragCancel", OUTSIDE).catch(() => undefined); return; }
+  page.drag = drag;
+  const { picture, ...what } = liftedFrom(data, { url: page.url, title: page.title });
+  page.picture = picture ? { key: randomUUID(), url: picture, sessionId } : null;
+  if (what.text || what.link) for (const listener of page.listeners.keys()) listener.lifted?.({ ...what, ...(page.picture ? { picture: page.picture.key } : {}) });
+}
+
+/** A step of the pointer while the page's own drag is held. True when it was that drag's, and the page is to hear nothing else of it. */
+async function dragInput(page: PageState, message: Extract<BrowserClientMessage, { type: "mouse" }>): Promise<boolean> {
+  const { drag } = page;
+  if (!drag || message.event === "down" || message.event === "wheel") return false;
+  const inside = message.x >= 0 && message.y >= 0 && message.x < page.viewport.width && message.y < page.viewport.height;
+  if (message.event === "move") {
+    if (inside) {
+      if (!drag.over) await dragStep(page, drag, "dragEnter", message);
+      await dragStep(page, drag, "dragOver", message);
+    } else if (drag.over) await dragStep(page, drag, "dragOver", OUTSIDE);
+    drag.over = inside;
+    return true;
+  }
+  if (inside && drag.over) { await dragStep(page, drag, "dragOver", message); await dragStep(page, drag, "drop", message); }
+  return false;
+}
+
 async function dispatchPageInput(page: PageState, message: Extract<BrowserClientMessage, { type: "mouse" | "key" | "text" | "compose" }>): Promise<void> {
   const top = topLayer(page);
   if (!top || !page.connection) return;
   const send = (method: string, params: CdpParams) => page.connection!.send(method, params, top.sessionId).catch((error: unknown) => inputFailure(error, method));
   if (message.type === "mouse") {
+    if (message.event === "down" && message.button === "left") {
+      await callOffDrag(page);
+      page.press = top.sessionId;
+      await send("Input.setInterceptDrags", { enabled: true });
+    }
+    if (await dragInput(page, message)) return;
+    if (message.event === "up") await callOffDrag(page);
     const type = { down: "mousePressed", up: "mouseReleased", move: "mouseMoved", wheel: "mouseWheel" }[message.event];
     await send("Input.dispatchMouseEvent", {
       type, x: message.x, y: message.y, button: message.button, buttons: message.buttons, clickCount: message.click_count,
@@ -519,7 +582,7 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     control: { mode: "person", work_id: null, activity: null }, takeovers: 0,
     screencasting: null, screencastTurn: Promise.resolve(), emitQueued: false, unsubscribe: [],
     connection: null, resumeUrl: "", navigation: 0, knownSource: true,
-    pendingSessions: new Set(), pendingTargets: new Set(), given: new Map(),
+    pendingSessions: new Set(), pendingTargets: new Set(), given: new Map(), press: null, drag: null, picture: null,
   };
   const resolveAddress = (input: string) => {
     const address = browserAddress(input);
@@ -541,7 +604,8 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
       state.viewport = clampViewport(viewport);
       listener.state(pageSnapshot(state));
       void ensurePage(state).then(() => refreshScreencast(state)).catch(() => emitPageState(state));
-      return () => { state.listeners.delete(listener); void refreshScreencast(state); };
+      // Whoever was dragging on it says no more.
+      return () => { state.listeners.delete(listener); void callOffDrag(state).catch(() => undefined); void refreshScreencast(state); };
     },
     watch(listener) {
       if (!state.listeners.has(listener)) state.listeners.set(listener, { visible: false });
@@ -602,6 +666,18 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     async closePopup() { if (state.stack.length >= 2) await state.connection!.send("Target.closeTarget", { targetId: topLayer(state)!.targetId }).catch(() => undefined); },
     input: message => dispatchPageInput(state, message),
     async selectedText() { const value = await evaluatePage(state, "String(getSelection?.() ?? '')"); return typeof value === "string" ? value : ""; },
+    async inHand() {
+      const value = await evaluatePage(state, WHAT_IS_IN_HAND), page = { url: state.url, title: state.title };
+      const { text, link } = typeof value === "string" ? JSON.parse(value) as Omit<BrowserLifted, "page"> : {};
+      return text || link ? { page, ...(text ? { text } : {}), ...(link ? { link } : {}) } : null;
+    },
+    async picture(key) {
+      const { picture, connection } = state;
+      if (!picture || picture.key !== key || !connection) throw browserErrors.load_failed("Picture is no longer held", { key: "workbench.browser.error.picture" });
+      const found = await pictureOf(picture.url, (method, params) => connection.send(method, params, picture.sessionId)).catch(() => null);
+      if (!found) throw browserErrors.load_failed("Picture is not among what the page has loaded", { key: "workbench.browser.error.picture" });
+      return { ...found, name: safeFilename(found.name) };
+    },
     async answerDialog(id, accept, promptText) {
       const top = topLayer(state);
       if (!state.dialog || state.dialog.id !== id || !top) return;

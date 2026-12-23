@@ -3,8 +3,12 @@ import {
   type BrowserClientMessage,
   type BrowserPageCapture,
   type BrowserPageState,
+  type BrowserPicture,
   type BrowserServerMessage,
 } from "@molis-ai/molis-work-contracts/services/browser";
+import { SURFACE_LANDING_AT_EVENT, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { CarriedHere, CarryDetail } from "../../contextual/carry-source.js";
+import { webLink, webWords } from "../../contextual/carry-web.js";
 import type { SideShown } from "../reviews.js";
 import { bindBrowserReviews, bindSites, browserButton, createBrowserView, setSite } from "./chrome.js";
 
@@ -18,6 +22,64 @@ interface InputHost {
   connected(): boolean;
   sendRaw(message: BrowserClientMessage): void;
   fail(error: unknown, fallback?: string): void;
+  picture(key: string): Promise<File>;
+}
+type Lifted = Extract<BrowserServerMessage, { type: "lifted" }>;
+
+/**
+ * What the page gave up under the pointer, carried on by the workbench (119-4). Over the page it stays the page's own, which hears every step as
+ * before; anywhere else it is let go like anything dragged in the workbench. Which of the two is under the pointer is the workbench's to say:
+ * the message box may stand over the panel, so off the page the page is told that the pointer has left it.
+ */
+function carryFromPage({ view, picture }: Pick<InputHost, "view" | "picture">, putBack: () => void) {
+  let held: AbortController | null = null, last = { x: 0, y: 0 };
+  const say = (detail: CarryDetail) => view.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail }));
+  const here = ({ text, link, page, picture: key }: Lifted): CarriedHere => ({
+    held: link ? webLink(link.url, link.title) : webWords(page, text!), ...(key ? { picture: picture(key) } : {}) });
+  const over = ({ x, y }: { readonly x: number; readonly y: number }) => view.contains(document.elementFromPoint(x, y));
+  const end = (phase: "drop" | "cancel") => {
+    if (!held) return;
+    // The page is asked about the point it is let go at before it is nobody's any more.
+    say(phase === "drop" ? { phase, ...last } : { phase });
+    held.abort();
+    held = null;
+    view.removeAttribute("data-carry-home");
+  };
+  const giveUp = () => { if (!held) return; end("cancel"); putBack(); };
+  view.addEventListener(SURFACE_LANDING_AT_EVENT, (event) => {
+    if (!held) return;
+    event.preventDefault();
+    const { point, answer } = (event as CustomEvent<SurfaceLandingAt>).detail;
+    if (point) answer(null, "");
+  });
+  return {
+    /** Whether the page is to hear of a pointer at this point. */
+    leaves: (at: { readonly x: number; readonly y: number }) => !!held && !over(at),
+    start(what: Lifted) {
+      held?.abort();
+      const life = (held = new AbortController());
+      view.setAttribute("data-carry-home", "");
+      window.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        giveUp();
+      }, { capture: true, signal: life.signal });
+      window.addEventListener("blur", (event) => { if (event.target === window) giveUp(); }, { capture: true, signal: life.signal });
+      window.addEventListener("pagehide", giveUp, { signal: life.signal });
+      say({ phase: "start", ...last, ...here(what) });
+    },
+    moved(event: MouseEvent) {
+      last = { x: event.clientX, y: event.clientY };
+      if (held) say({ phase: "move", ...last });
+    },
+    end,
+    /** With no pointer: where what is in hand on the page can go. */
+    choose(what: Lifted, under: Element) {
+      const { left, bottom } = under.getBoundingClientRect();
+      say({ phase: "put", x: left, y: bottom + 4, held: here(what).held });
+    },
+  };
 }
 
 const modifiers = (event: MouseEvent | KeyboardEvent) =>
@@ -29,7 +91,7 @@ function bindCanvasPointer(
   focusPage: (event?: PointerEvent) => void,
   invalidateCopy: () => void,
   readSelection: () => void,
-): void {
+): (what: Lifted) => void {
   const { canvas, view, cover, current, sendRaw } = host;
   const point = (event: MouseEvent) => {
     const state = current(),
@@ -44,8 +106,24 @@ function bindCanvasPointer(
   let moveFrame = 0,
     lastMove: PointerEvent | null = null,
     down = false;
+  const up = (event: MouseEvent, at: { x: number; y: number }) => {
+    down = false;
+    sendRaw({
+      type: "mouse",
+      event: "up",
+      ...at,
+      button: buttonName(event.button),
+      buttons: event.buttons,
+      click_count: Math.max(1, event.detail || 1),
+      modifiers: modifiers(event),
+    });
+  };
+  const away = { x: -1, y: -1 };
+  const carried = carryFromPage(host, () => up(new MouseEvent("mouseup"), away));
   canvas.addEventListener("pointerdown", (event) => {
     if (!current() || !cover.hidden) return;
+    carried.end("cancel");
+    carried.moved(event);
     invalidateCopy();
     event.preventDefault();
     canvas.setPointerCapture(event.pointerId);
@@ -62,6 +140,7 @@ function bindCanvasPointer(
     });
   });
   canvas.addEventListener("pointermove", (event) => {
+    if (down) carried.moved(event);
     if (!current() || !cover.hidden) return;
     lastMove = event;
     if (moveFrame) return;
@@ -72,7 +151,7 @@ function bindCanvasPointer(
       sendRaw({
         type: "mouse",
         event: "move",
-        ...point(e),
+        ...(carried.leaves({ x: e.clientX, y: e.clientY }) ? away : point(e)),
         button: down ? buttonName(0) : "none",
         buttons: e.buttons,
         click_count: 0,
@@ -82,16 +161,10 @@ function bindCanvasPointer(
   });
   const release = (event: PointerEvent) => {
     if (!down) return;
-    down = false;
-    sendRaw({
-      type: "mouse",
-      event: "up",
-      ...point(event),
-      button: buttonName(event.button),
-      buttons: event.buttons,
-      click_count: Math.max(1, event.detail || 1),
-      modifiers: modifiers(event),
-    });
+    if (event.type === "pointerup") carried.moved(event);
+    const gone = event.type === "pointercancel" || carried.leaves({ x: event.clientX, y: event.clientY });
+    up(event, gone ? away : point(event));
+    carried.end(event.type === "pointercancel" ? "cancel" : "drop");
     readSelection();
   };
   canvas.addEventListener("pointerup", release);
@@ -117,6 +190,11 @@ function bindCanvasPointer(
     },
     { passive: false },
   );
+  // Told a moment after the pointer moved: let go meanwhile, it was only a click that slipped.
+  return (what) => {
+    if (what.held) carried.choose(what, host.root.querySelector('[data-browser-action="give"]')!);
+    else if (down) carried.start(what);
+  };
 }
 
 export function bindPageInput(host: InputHost) {
@@ -150,7 +228,7 @@ export function bindPageInput(host: InputHost) {
     }
     keys.focus({ preventScroll: true });
   };
-  bindCanvasPointer(host, focusPage, invalidateCopy, readSelection);
+  const lifted = bindCanvasPointer(host, focusPage, invalidateCopy, readSelection);
 
   const forwardKey = (event: KeyboardEvent, type: "down" | "up") => {
     const text =
@@ -179,6 +257,12 @@ export function bindPageInput(host: InputHost) {
     }
     const mod = event.metaKey || event.ctrlKey;
     if (mod && (event.key === "v" || event.key === "V")) return;
+    if (mod && event.key === "." && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) sendRaw({ type: "lift" });
+      return;
+    }
     if (mod && ["c", "x"].includes(event.key.toLowerCase())) return;
     if (!["Meta", "Control", "Shift", "Alt"].includes(event.key)) invalidateCopy();
     event.preventDefault();
@@ -247,7 +331,7 @@ export function bindPageInput(host: InputHost) {
   };
   keys.addEventListener("copy", copyFromPage);
   keys.addEventListener("cut", copyFromPage);
-  return { copied, invalidateCopy, focusPage };
+  return { copied, lifted, invalidateCopy, focusPage };
 }
 
 interface BrowserSession {
@@ -527,6 +611,7 @@ function createBrowserSocket(opts: {
   follow: (state: BrowserPageState) => void;
   watchReview: () => void;
   copied: (message: Extract<BrowserServerMessage, { type: "copied" }>) => void;
+  lifted: (message: Lifted) => void;
   invalidateCopy: () => void;
   fail: (error: unknown, fallback?: string) => void;
 }) {
@@ -541,6 +626,7 @@ function createBrowserSocket(opts: {
     follow,
     watchReview,
     copied,
+    lifted,
     invalidateCopy,
     fail,
   } = opts;
@@ -618,6 +704,7 @@ function createBrowserSocket(opts: {
         session.chrome.picker.hidden = false;
         session.chrome.picker.querySelector("button")?.focus();
       } else if (message.type === "copied") copied(message);
+      else if (message.type === "lifted") lifted(message);
       else if (message.type === "error") {
         invalidateCopy();
         fail(new Error(message.message));
@@ -711,7 +798,7 @@ function mountBrowser() {
   });
   const { renderSites, toggle } = bindSites(sitesBox, current, chrome.say, fail);
   let ws: ReturnType<typeof createBrowserSocket>;
-  const { copied, invalidateCopy, focusPage } = bindPageInput({
+  const { copied, lifted, invalidateCopy, focusPage } = bindPageInput({
     root,
     canvas,
     view: chrome.view,
@@ -721,6 +808,10 @@ function mountBrowser() {
     connected: () => ws.isConnected(),
     sendRaw: (msg) => ws.sendRaw(msg),
     fail,
+    picture: async (key) => {
+      const { name, mime, bytes_base64 } = (await session.post<{ picture: BrowserPicture }>("picture", { key })).picture;
+      return new File([Uint8Array.from(atob(bytes_base64), (char) => char.charCodeAt(0))], name, { type: mime });
+    },
   });
   ws = createBrowserSocket({
     root,
@@ -733,6 +824,7 @@ function mountBrowser() {
     follow,
     watchReview,
     copied,
+    lifted,
     invalidateCopy,
     fail,
   });

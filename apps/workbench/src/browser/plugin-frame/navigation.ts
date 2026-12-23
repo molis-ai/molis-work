@@ -1,5 +1,5 @@
 import { SURFACE_LANDING_AT_EVENT, type ContextActionChosen, type SurfaceLanding, type SurfaceLandingAt } from "@molis-ai/molis-work-contracts/services/contextual";
-import { filesFromOutside, filesOf, isCarryStep, isDroppedFiles, reportCarry, stepIn, type CarryDetail, type CarryStep } from "../contextual/carry-source.js";
+import { filesFromOutside, filesOf, isCarryStep, isDroppedFiles, putIn, reportCarry, stepIn, type CarryDetail, type CarryPut, type CarryStep } from "../contextual/carry-source.js";
 import { playToEditor } from "./editor-playback.js";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import { createPortRpc, errorMessage, plainRecord } from "./port-rpc.js";
@@ -212,7 +212,7 @@ export type ContextUp = { type: "context-key" } | { type: "context-report"; repo
   | { type: "context-call"; choice: string; id: number; operation: "prepare" | "run" }
   | { type: "context-landing-answer"; id: number; value: unknown; refused?: unknown }
   /** The first step carries the credential of the press it comes from. */
-  | { type: "context-carry"; step: CarryStep; credential?: string }
+  | { type: "context-carry"; step: CarryStep | CarryPut; credential?: string }
   | { type: "context-files"; files?: readonly File[]; x: number; y: number }
   | { type: "context-placement-flushed"; id: number; error?: string };
 export type ContextDown = { type: "context-choice"; choice: string; value: Omit<ContextActionChosen, "prepare" | "run" | "handled">; runnable: boolean }
@@ -342,13 +342,17 @@ export function frameContext(
     }
     if (message.type === "context-carry") {
       if (!isCarryStep(message.step)) return;
-      const { phase } = message.step;
+      const said = message.step, { phase } = said, pressed = () => scope.visible && (options?.consumeGesture ?? fallbackGestureCheck)(message.credential, { requirePress: true });
+      if (said.phase === "put") {
+        if (pressed()) root.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: putIn(said, frame.getBoundingClientRect()) }));
+        return;
+      }
       // Letting go writes for the person: a drag begins with a press of theirs in this page (C-05, C-08), and nothing else a page says is one.
-      if (phase === "start") carrying = scope.visible && (options?.consumeGesture ?? fallbackGestureCheck)(message.credential, { requirePress: true });
+      if (phase === "start") carrying = pressed();
       if (!carrying) return;
       if (phase === "drop" || phase === "cancel" || !scope.visible) carrying = false;
       // Out of sight meanwhile: it ends there, and what began is not left behind.
-      const step: CarryStep = scope.visible ? stepIn(message.step, frame.getBoundingClientRect()) : { phase: "cancel" }, row = "row" in step ? step.row : undefined;
+      const step: CarryStep = scope.visible ? stepIn(said, frame.getBoundingClientRect()) : { phase: "cancel" }, row = "row" in step ? step.row : undefined;
       // A page's row is an object of that page's own plugin, whatever the page says.
       root.dispatchEvent(new CustomEvent<CarryDetail>("molis:context-carry", { bubbles: true, detail: row && step.phase !== "cancel" ? { phase: step.phase, x: step.x, y: step.y, item: { plugin: pluginId, ...row } } : step }));
       return;
@@ -386,7 +390,7 @@ export function frameContext(
 }
 
 /** Surface events stay in the child; only their data and callbacks for a choice the shell actually offered cross the port. */
-export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement, takeCredential?: TakeInteractionCredential, rows?: FrameConfig["recordRow"]): void {
+export function childContext(port: MessagePort, scope: FrameScope, root: HTMLElement, takeCredential?: TakeInteractionCredential, rows?: FrameConfig["recordRow"], origin?: string): void {
   let returnFocus: HTMLElement | null = null, inHand = false;
   let landing: Element | null = null, tools: Element | null = null;
   const send = (message: ContextUp) => port.postMessage(message);
@@ -424,8 +428,8 @@ export function childContext(port: MessagePort, scope: FrameScope, root: HTMLEle
     tools = event.target instanceof Element ? event.target : null;
     send({ type: "context-report", report: "tools", value: (event as CustomEvent).detail });
   });
-  reportCarry(step => { const credential = step.phase === "start" ? takeCredential?.() : undefined; send({ type: "context-carry", step, ...(credential ? { credential } : {}) }); }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null,
-    target => { const row = recordRowAt(target, rows); return row && !row.control ? row : null; });
+  reportCarry(step => { const credential = step.phase === "start" || step.phase === "put" ? takeCredential?.() : undefined; send({ type: "context-carry", step, ...(credential ? { credential } : {}) }); }, scope.signal, (start, editor) => inHand ? playToEditor(start, editor) : null,
+    target => { const row = recordRowAt(target, rows); return row && !row.control ? row : null; }, origin);
   // Files from another app: a page that wants them takes them. Of the rest the workbench is told, a few times a second while they are over it.
   const files = filesFromOutside(scope.signal), outside = (event: DragEvent) => event.isTrusted && files(event);
   // A file field takes what is let go on it by itself, a folder too, and nothing on the event says so.

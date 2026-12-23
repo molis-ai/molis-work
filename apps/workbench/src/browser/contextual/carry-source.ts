@@ -1,3 +1,5 @@
+import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
+
 /**
  * The hand's side of a drag (119-4). The page and every plugin frame run it; a side tool hands on what the frame inside it says. It says only
  * where the pointer is; what is being dragged is what that document already reported to be in hand, so nothing new crosses a frame.
@@ -5,14 +7,21 @@
  * A pointer keeps reporting to the document it was pressed in, over other frames and outside the window too. A native drag would not:
  * its events go to whatever document is under it, and none of them can be told what is coming.
  */
-export type CarryStep = { readonly phase: "start" | "move" | "drop"; readonly x: number; readonly y: number; readonly row?: CarriedRow } | { readonly phase: "cancel" };
+export type CarryStep = { readonly phase: "start" | "move" | "drop"; readonly x: number; readonly y: number; readonly row?: CarriedRow; readonly link?: CarriedLink } | { readonly phase: "cancel" };
+/** With no pointer: where this link can go is asked under it. */
+export interface CarryPut { readonly phase: "put"; readonly x: number; readonly y: number; readonly link: CarriedLink }
 /** With the first step: a row or a card a page lists one of its own objects in (`record_row`, `search_row`). Whose page it is, the workbench knows. */
 export interface CarriedRow { readonly id: string; readonly title: string }
+/** With the first step: a link, by its whole address and what it is called where it stands. It is carried in place of the words in hand. */
+export interface CarriedLink { readonly href: string; readonly title: string }
 
 /** A tab or a row of the directory: an object by where it opens. Only the workbench's own page says this. */
 export interface CarriedItem { readonly plugin: string; readonly id: string; readonly title: string }
-/** `put`: straight into the message box, from a menu. */
-export type CarryDetail = (CarryStep & { readonly item?: CarriedItem }) | { readonly phase: "put"; readonly item: CarriedItem };
+/** What a part of the workbench's own page says is dragged from it: the side panel's browser. A picture goes where files go as itself, and into a page as `held`. */
+export interface CarriedHere { readonly held: SurfaceFocus; readonly picture?: Promise<File> }
+/** `put`: from a menu or a key, to choose where it goes from a list. */
+export type CarryDetail = (CarryStep & { readonly item?: CarriedItem } & Partial<CarriedHere>) | CarryPut | { readonly phase: "put"; readonly item: CarriedItem }
+  | { readonly phase: "put"; readonly x: number; readonly y: number; readonly held: SurfaceFocus };
 
 /**
  * A part of the workbench's own page that takes what is dragged and shows first what that means (a requirement takes evidence). It is asked
@@ -71,15 +80,19 @@ export const isCarriedItem = (value: unknown): value is CarriedItem => {
   const item = value as Partial<CarriedItem> | null | undefined;
   return namesRow(item) && typeof (item as Partial<CarriedItem>).plugin === "string" && !!(item as Partial<CarriedItem>).plugin;
 };
-export function isCarryStep(value: unknown): value is CarryStep {
+export function isCarryStep(value: unknown): value is CarryStep | CarryPut {
   const step = value as { phase?: unknown; x?: unknown; y?: unknown } | null;
   if (!step || typeof step !== "object") return false;
-  return step.phase === "cancel" || ["start", "move", "drop"].includes(step.phase as string) && Number.isFinite(step.x) && Number.isFinite(step.y);
+  return step.phase === "cancel" || (["start", "move", "drop"].includes(step.phase as string) || step.phase === "put" && isCarriedLink((value as { link?: CarriedLink }).link)) && Number.isFinite(step.x) && Number.isFinite(step.y);
 }
 
-/** A frame's step in the viewport around it, with the row it starts from, and nothing else it may have written there. */
+/** A frame's step in the viewport around it, with the row or the link it starts from, and nothing else it may have written there. */
 export const stepIn = (step: CarryStep, { left, top }: { readonly left: number; readonly top: number }): CarryStep => step.phase === "cancel" ? { phase: "cancel" }
-  : { phase: step.phase, x: step.x + left, y: step.y + top, ...(step.phase === "start" && namesRow(step.row) ? { row: { id: step.row.id, title: step.row.title } } : {}) };
+  : { phase: step.phase, x: step.x + left, y: step.y + top, ...(step.phase !== "start" ? {} : namesRow(step.row) ? { row: { id: step.row.id, title: step.row.title } }
+    : isCarriedLink(step.link) ? { link: { href: step.link.href, title: step.link.title } } : {}) };
+export const putIn = ({ x, y, link: { href, title } }: CarryPut, { left, top }: { readonly left: number; readonly top: number }): CarryPut => ({ phase: "put", x: x + left, y: y + top, link: { href, title } });
+/** An address of the web or of the workbench, with a name. */
+const isCarriedLink = (link: Partial<CarriedLink> | null | undefined): link is CarriedLink => typeof link?.href === "string" && /^https?:\/\/[^/]/i.test(link.href) && typeof link.title === "string" && !!link.title;
 const namesRow = (row: Partial<CarriedRow> | null | undefined): row is CarriedRow => typeof row?.id === "string" && !!row.id && typeof row.title === "string" && !!row.title;
 /** Pressing and moving on words selects them, and that stays so: a row is lifted beside its words, or by them where they cannot be selected. */
 const onWords = (target: Element, { clientX: x, clientY: y }: MouseEvent) => !target.closest("button, [role=button]") && getComputedStyle(target).getPropertyValue("-webkit-user-select") !== "none"
@@ -90,6 +103,26 @@ const onWords = (target: Element, { clientX: x, clientY: y }: MouseEvent) => !ta
     return [...words.getClientRects()].some(box => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom);
   });
 const LIFT = 6;
+
+/** The object a workbench address opens (`objectLink`): by reference, or by the page it is on. */
+const opensObject = ({ searchParams }: URL) => !!searchParams.get("openItem") && (!!searchParams.get("openObject") || !!searchParams.get("openPlugin"));
+/** The link as it is carried. One that only leads to a page of the workbench, or within its own, is no thing to put anywhere: it stays the browser's. */
+function carriedLink(link: HTMLAnchorElement | null | undefined, origin: string): CarriedLink | null {
+  const href = link?.getAttribute("href");
+  if (!href || href.startsWith("#")) return null;
+  try {
+    const url = new URL(href, origin), title = (link!.textContent!.replace(/\s+/g, " ").trim() || link!.getAttribute("aria-label") || link!.querySelector("img")?.alt || url.href);
+    return !/^https?:$/.test(url.protocol) || url.origin === origin && !opensObject(url) ? null : { href: url.href, title };
+  } catch { return null; }
+}
+/** The link whose words are selected, all of them and no others. Lifted, they are that link: its words alone would lose where it leads. */
+function selectedLink(): HTMLAnchorElement | null {
+  const selection = getSelection(), range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+  if (!range) return null;
+  const at = range.commonAncestorContainer, inside = (at instanceof Element ? at : at.parentElement)?.closest<HTMLAnchorElement>("a[href]");
+  const [link, another] = inside ? [inside] : range.cloneContents().querySelectorAll<HTMLAnchorElement>("a[href]");
+  return link && !another && String(selection).trim() === link.textContent!.trim() ? link : null;
+}
 
 /** Where a pointer is and what it holds down, read as the browser says it: what reads them is taken before a plugin's scripts could put their own in its place. */
 export function pointerReader() {
@@ -105,9 +138,9 @@ export function pointerReader() {
 
 /**
  * `from`, with the first step: what was pressed. `own` takes over what an editor drags; without it, or when it gives nothing, that drag stays the browser's.
- * `rowAt`: the object the page lists where it was pressed.
+ * `rowAt`: the object the page lists where it was pressed. `origin`: the workbench's, which addresses written without one are at.
  */
-export function reportCarry(say: (step: CarryStep, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null) {
+export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null, origin = location.origin) {
   let pressed: PointerEvent | null = null, moved = false;
   const always = { capture: true, signal };
   // A plugin's scripts share this document. Only the person's own pointer drags, and it is listened to by what was here before them.
@@ -122,7 +155,7 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     if (!now.pressed || Math.hypot(now.x - then.x, now.y - then.y) < LIFT) return;
     moved = true;
     const target = pressed.target instanceof Element && !pressed.target.closest(OWN_DRAG) && !onWords(pressed.target, pressed) ? pressed.target : null, row = target && rowAt(target);
-    if (row) follow(pressed.pointerId, pressed, row.element, undefined, { id: row.id, title: row.title });
+    if (row) follow(pressed.pointerId, pressed, row.element, undefined, { row: { id: row.id, title: row.title } });
   }, always);
 
   /** Where a selection was lifted from: a page that says what it shows. */
@@ -131,21 +164,42 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     const node = event.target as Node | null, from = node instanceof Element ? node : node?.parentElement, selection = getSelection();
     return pressed && selection && !selection.isCollapsed && selection.containsNode(node!, true) && from?.closest("[data-assistant-context]") ? from : null;
   };
+  /** The link the drag stands for: the one whose words were lifted, or the one that was pressed with nothing selected on it. */
+  const linkOf = (event: DragEvent, from: Element | null) => {
+    const pulled = from || !event.isTrusted || !pressed || !(event.target instanceof HTMLAnchorElement) || event.target.closest(OWN_DRAG) ? null : event.target;
+    const link = carriedLink(from ? selectedLink() : pulled, origin);
+    return link && { link, element: from ?? pulled! };
+  };
   document.addEventListener("dragstart", event => {
-    const from = lifted(event);
-    if (!from || from.closest(OWN_WORDS)) return;
+    const from = lifted(event), link = linkOf(event, from), at = from ?? link?.element;
+    if (!at || from?.closest(OWN_WORDS)) return;
     event.preventDefault();
-    follow(pressed!.pointerId, event, from);
+    // The row it is in was lifted already, with this same press.
+    if (!from && moved) return;
+    follow(pressed!.pointerId, event, at, undefined, link ? { link: link.link } : undefined);
   }, always);
   // On the way back up: the editor has by then said what it drags.
   if (own) window.addEventListener("dragstart", event => {
     const from = event.defaultPrevented ? null : lifted(event), editor = from?.closest(EDITOR), drag = editor && own(event, editor);
     if (!drag) return;
     event.preventDefault();
-    follow(pressed!.pointerId, event, from!, drag);
+    const link = linkOf(event, from!)?.link;
+    follow(pressed!.pointerId, event, from!, drag, link && { link });
   }, { signal });
 
-  function follow(pointer: number, start: MouseEvent, from: Element, drag?: OwnDrag, row?: CarriedRow) {
+  // The same without a pointer: a link that has the focus, by the key that opens the bar of what is in hand.
+  listen("keydown", event => {
+    const at = document.activeElement;
+    if (!event.isTrusted || event.key !== "." || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.repeat || event.isComposing || getSelection()?.isCollapsed === false) return;
+    const link = at instanceof HTMLAnchorElement && !at.closest(EDITOR) ? carriedLink(at, origin) : null;
+    if (!link) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    const { left, bottom } = at!.getBoundingClientRect();
+    say({ phase: "put", x: left, y: bottom + 4, link });
+  }, always);
+
+  /** `named`: what is carried when it is not what the page has said is in hand. */
+  function follow(pointer: number, start: MouseEvent, from: Element, drag?: OwnDrag, named?: Pick<CarryStep & { readonly phase: "start" }, "row" | "link">) {
     moved = true;
     // One signal, which the outer one ends through `cancel`: WebKit leaves listeners of an `AbortSignal.any` in place, to take the next drag's keys.
     const held = new AbortController(), during = { capture: true, signal: held.signal };
@@ -184,7 +238,7 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     try { root.setPointerCapture(pointer); } catch { return; }
     style.setProperty("-webkit-user-select", "none");
     const { x, y } = where(start);
-    say({ phase: "start", x, y, ...(row ? { row } : {}) }, from);
+    say({ phase: "start", x, y, ...named }, from);
     listen("pointermove", event => {
       if (!event.isTrusted || event.pointerId !== pointer) return;
       const { x, y, pressed } = where(event);

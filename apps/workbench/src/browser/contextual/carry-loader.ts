@@ -1,6 +1,6 @@
 import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
-import type { ContextApi, ContextHost } from "./api.js";
-import type { CarryStep, DroppedFiles } from "./carry-source.js";
+import type { ContextApi, ContextHost, KnownSurfaces } from "./api.js";
+import type { CarriedItem, CarriedLink, CarryStep, DroppedFiles } from "./carry-source.js";
 import type { MadeReport } from "./make-loader.js";
 
 /** A step in the workbench's own viewport. */
@@ -27,11 +27,14 @@ export interface CarryPorts {
 }
 
 export interface CarryClient {
-  /** The same places without a pointer: a list under `bar`, while the same thing is `still` in hand. Closing it gives the focus back. */
-  places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, bar: Element, still?: () => boolean, left?: () => void): Promise<void>;
+  /** The same places without a pointer: a list under `bar`, which is where the thing in hand is shown, while the same thing is `still` in hand. Closing it gives the focus back. */
+  places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, bar: Pick<Element, "getBoundingClientRect">, still?: () => boolean, left?: () => void): Promise<void>;
   /** Files from outside the window. Without any: they are still over it, and the row stays. With them: they were let go where nothing took them. */
   files(ports: CarryPorts, dropped?: DroppedFiles): void;
-  begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts): { step(at: CarryAt): void };
+  /** `picture`: what is dragged is this picture. It goes where files go as itself, and into a page as `focus`, the link to it. */
+  begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, picture?: Promise<File>): { step(at: CarryAt): void };
+  /** What a link stands for, as something in hand; null when it is nothing that can be carried. `home`: this project's own page. */
+  linked(link: CarriedLink, here: { readonly home: string; readonly known: KnownSurfaces; item(item: CarriedItem): Promise<SurfaceFocus | null> }): Promise<SurfaceFocus | null>;
 }
 declare global { var molisWorkCarry: CarryClient | undefined }
 
@@ -58,7 +61,7 @@ export function createCarrying(ports: CarryPorts) {
   const over = (at: CarryAt) => at.phase === "drop" || at.phase === "cancel";
   return {
     /** `null`: it turned out to be nothing that can be carried, which is said when it is let go. */
-    start(focus: SurfaceFocus | Promise<SurfaceFocus | null>, from: Element | null, at: CarryAt) {
+    start(focus: SurfaceFocus | Promise<SurfaceFocus | null>, from: Element | null, at: CarryAt, picture?: Promise<File>) {
       current?.step({ phase: "cancel" });
       current = null;
       const mine = waiting = { last: at };
@@ -66,7 +69,7 @@ export function createCarrying(ports: CarryPorts) {
         if (waiting !== mine) return;
         waiting = null;
         if (mine.last.phase === "cancel") return;
-        const run = held ? client.begin(held, from, ports) : { step: (at: CarryAt) => { if (at.phase === "drop") ports.refused(globalThis.t.text("workbench.carry.no-object"), ""); } };
+        const run = held ? client.begin(held, from, ports, picture) : { step: (at: CarryAt) => { if (at.phase === "drop") ports.refused(globalThis.t.text("workbench.carry.no-object"), ""); } };
         run.step(mine.last);
         current = over(mine.last) ? null : run;
       }, reason => { if (waiting === mine) { waiting = null; ports.failed(reason); } });

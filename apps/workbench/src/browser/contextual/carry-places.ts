@@ -6,6 +6,7 @@ import { readBase64 } from "../browser-utils.js";
 import { newRequestId, type Destination } from "./api.js";
 import type { CarryPorts } from "./carry-loader.js";
 import { FOLDER } from "./carry-source.js";
+import { asWords, linkedPage } from "./carry-web.js";
 
 /**
  * Where a drag can be let go at once (119-1 「拖：轻的」): a row in place of the message box while something is carried. Whoever the box is for, the
@@ -28,7 +29,8 @@ export type Pick = (label: string, choices: readonly Choice[], at: Point) => voi
 /** From the pictures the page already carries. */
 export const glyph = (name: string) => `<svg class="ui-icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
 const words = (focus: SurfaceFocus) => focus.selection_text ?? focus.targets.map(target => target.text).join("\n\n");
-const whole = (focus: SurfaceFocus) => focus.granularity === "object";
+/** Something somebody here owns. A link to the web goes wherever words go. */
+export const whole = (focus: SurfaceFocus) => focus.granularity === "object" && !linkedPage(focus);
 /** What went somewhere flies there from the pointer (spatial transfer, T-15). */
 const fly = (kind: "shelf" | "work-item") => document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: { to: { kind }, count: 1 } }));
 const face = (selector: string, otherwise: string) => document.querySelector(selector)?.querySelector("svg")?.outerHTML ?? otherwise;
@@ -44,7 +46,7 @@ const onShelf = (put: LightPlace["put"], refused?: string): LightPlace[] => {
 function shelf(focus: SurfaceFocus, ports: CarryPorts): LightPlace[] {
   const text = globalThis.t.text;
   return onShelf(async () => {
-    const made = await admit({ text: words(focus), title: focus.object.title ?? "" });
+    const made = await admit({ text: linkedPage(focus) ?? words(focus), title: focus.object.title ?? "" });
     fly("shelf");
     ports.said(text("workbench.carry.on-shelf"), () => void takeBack(made).catch(ports.failed), "[data-assistant-island]");
   }, whole(focus) ? text("workbench.carry.text-only") : undefined);
@@ -108,7 +110,7 @@ function toPublish({ object: { kind, id, title } }: SurfaceFocus, ports: CarryPo
 
 export const placesAtOnce = (focus: SurfaceFocus, ports: CarryPorts, pick: Pick): LightPlace[] => [...shelf(focus, ports), ...(whole(focus) ? [workItem(focus, ports, pick), ...toPublish(focus, ports)] : [])];
 /** The plugins' own, best fitting first: the bar's order. */
-export const pluginPlaces = async (focus: SurfaceFocus, ports: CarryPorts) => whole(focus) ? [] :
+export const pluginPlaces = async (carried: SurfaceFocus, ports: CarryPorts, focus = asWords(carried)) => whole(focus) ? [] :
   (await molisWorkRequest<{ destinations: Destination[] }>(ports.route("/api/contextual/destinations"), { body: { pane_id: "carry", focus } })).destinations.map(one => entry(focus, one, ports));
 
 /** Places as a list to choose from. The one the message box is for is there also when it takes nothing of this, with why. */

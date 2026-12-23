@@ -4,7 +4,8 @@ import {
 import { assistantBox, messageBox } from "./carry-box.js";
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
 import { filesOf, FOLDER, OWN_PLACE_EVENT, OWN_PLACES, type OwnPlace, type OwnPlaceAsked } from "./carry-source.js";
-import { BOX, closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
+import { BOX, closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, whole, type Choice, type LightPlace } from "./carry-places.js";
+import { webLink } from "./carry-web.js";
 
 /**
  * A drag across the workbench (119-4): what follows the pointer, what lights up under it, and what letting go does. A light place takes
@@ -64,7 +65,7 @@ const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: Carry
   (await ports.api.candidates({ pane_id: "carry", focus, landing })).plan.candidates.filter(item => item.origin === "attach" && item.available && (focus.granularity !== "object" || item.takes === "object"));
 const focusOn = (element: Element | null) => { if (element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }); };
 
-function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
+function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, picture?: Promise<File>) {
   style();
   const chip = document.createElement("div"), name = document.createElement("b"), hint = document.createElement("span");
   chip.className = "mw-carry";
@@ -74,16 +75,19 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   document.body.append(chip);
   document.documentElement.classList.add("is-carrying");
 
-  const boxes = theBox(focus, ports, box => { row.change(box); if (place?.kind === "light" && place.place.id === BOX) place = { ...place, place: box }; say(); }), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
-  const row = placesRow([...boxes.places(), ...placesAtOnce(focus, ports, choose)], focus.granularity === "object" ? null : pluginPlaces(focus, ports), ports, choose);
+  // Said when it is let go, if it is: until then it is only on its way.
+  picture?.catch(() => undefined);
+  const boxes = theBox(picture ? "files" : focus, ports, box => { row.change(box); if (place?.kind === "light" && place.place.id === BOX) place = { ...place, place: box }; say(); }), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
+  const row = picture ? placesRow(filePlaces(ports, boxes.places()), pluginFilePlaces(ports), ports, choose)
+    : placesRow([...boxes.places(), ...placesAtOnce(focus, ports, choose)], whole(focus) ? null : pluginPlaces(focus, ports), ports, choose);
   const placeAt = (x: number, y: number): Place | null => {
     const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]");
     // Let go in the panel it was dragged out of, it stays where it was.
     if (light) return from && light.element.contains(from) ? null : { kind: "light", ...light };
-    const own = ownPlace(hit, focus.granularity === "object" ? "object" : "words", ports, focus.object);
+    const own = ownPlace(hit, picture ? "files" : whole(focus) ? "object" : "words", ports, focus.object);
     if (own) return { kind: "light", element: own.element, place: own.place };
     if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: boxes.now() };
-    const surface = hit?.closest<HTMLElement>("[data-work-surface]");
+    const surface = hit?.closest<HTMLElement>("[data-work-surface], [data-carry-home]");
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
   };
   let place: Place | null = null, answer: Answer | null = null, asked = 0, reached = 0, answered = 0, frame = 0, spoken = "";
@@ -175,7 +179,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       if (at.place.refused && at.place.id !== BOX) ports.refused(at.place.refused, "");
       else {
         const waiting = putting();
-        try { await at.place.put({ x, y }); } catch (reason) { ports.failed(reason); }
+        try { await at.place.put({ x, y }, picture && [{ file: await picture }]); } catch (reason) { ports.failed(reason); }
         clearTimeout(waiting);
         chip.remove();
       }
@@ -300,7 +304,7 @@ const places: CarryClient["places"] = async (focus, target, ports, bar, still = 
   const [ways, plugins, boxes] = await Promise.all([target ? waysAt(focus, target.value, ports) : [], pluginPlaces(focus, ports), theBox(focus, ports, () => undefined).settled()]);
   if (!still()) return;
   const light = [...boxes, ...placesAtOnce(focus, ports, (label, choices, where) => pick(label, choices, where, back)), ...plugins];
-  const own = focus.granularity !== "object" ? [] : [...document.querySelectorAll<HTMLElement>(OWN_PLACES)].filter(element => element.checkVisibility()).flatMap(element => ownPlace(element, "object", ports, focus.object) ?? []);
+  const own = !whole(focus) ? [] : [...document.querySelectorAll<HTMLElement>(OWN_PLACES)].filter(element => element.checkVisibility()).flatMap(element => ownPlace(element, "object", ports, focus.object) ?? []);
   pick(globalThis.t.text("workbench.carry.where"), [
     ...listed(light, point, ports).map(choice => ({ ...choice, run: () => { left(); choice.run(); } })),
     ...ways.map(way => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(focus, way, target!) })),
@@ -348,4 +352,16 @@ const files: CarryClient["files"] = (ports, dropped) => {
   holding.beat();
 };
 
-globalThis.molisWorkCarry = { begin, places, files };
+/** What a link stands for: the object of this project it opens (`objectLink`), or a page of the web. A page of another project's opens nothing here. */
+const linked: CarryClient["linked"] = async ({ href, title }, { home, item, known }) => {
+  const url = new URL(href), part = (name: string) => url.searchParams.get(name);
+  if (url.origin !== location.origin) return webLink(url.href, title);
+  if (url.pathname !== home) return null;
+  const id = part("openItem"), plugin = part("openPlugin"), kind = part("openObject");
+  if (!id || !plugin && !kind) return null;
+  if (plugin) return item({ plugin, id, title });
+  const owner = Object.values(await known()).find(one => one.kind === kind)?.plugin_id ?? kind!;
+  return { context_id: ("link:" + kind + ":" + id).slice(0, 240), plugin_id: owner, activity: "browsing", granularity: "object", object: { kind: kind!, id, title }, targets: [{ kind: "object", role: "object", text: title }] };
+};
+
+globalThis.molisWorkCarry = { begin, places, files, linked };

@@ -1,9 +1,11 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { webPageAddress } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { ComposerReference } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import { inHand, selectionMaterial } from "./api.js";
 import type { CarryPorts } from "./carry-loader.js";
+import { asWords, linkedPage } from "./carry-web.js";
 
 /**
  * The message box as a place to put things (119-5). It has one receiver at a time — the Assistant, the page in front (a Coding session), or
@@ -32,7 +34,7 @@ type Carried = SurfaceFocus | "files";
 
 const ISLAND = "[data-assistant-island]", receiverNow = () => document.querySelector<HTMLElement>(ISLAND)?.dataset.receiver;
 
-const objectsOf = (focus: SurfaceFocus): readonly SurfaceFocus["object"][] | null => focus.granularity === "object" ? [focus.object]
+const objectsOf = (focus: SurfaceFocus): readonly SurfaceFocus["object"][] | null => linkedPage(focus) ? null : focus.granularity === "object" ? [focus.object]
   : focus.granularity === "objects" && focus.targets.every(target => target.ref) ? focus.targets.map(target => target.ref!) : null;
 
 const giveTo = (name: string) => globalThis.t.text("workbench.carry.give-to", { name });
@@ -65,9 +67,11 @@ export function assistantBox(carried: Carried, ports: CarryPorts): MessageBox {
   return { assistant: true, name, title: name === plain ? globalThis.t.text("workbench.carry.say") : giveTo(name), checks: false, current: () => !receiverNow(), refuses: async () => null,
     put: async (files = []) => {
       if (carried === "files") { open({ files }); return; }
-      const { new: _new, ...given } = inHand(carried), { object: { kind, id, title }, granularity } = carried;
-      // A whole object goes as itself: its owner is asked for its text when the message is sent.
-      const detail = granularity === "object" ? { source: given.source, materials: [{ title: title || id, subject: { kind, id } }] } : given;
+      const { new: _new, ...given } = inHand(asWords(carried)), { object: { kind, id, title }, granularity } = carried, url = webPageAddress(carried.object);
+      // A whole object goes as itself: its owner is asked for its text when the message is sent. Nobody here has a page of the web: what is
+      // given is its words or its name, with where it is.
+      const detail = url ? { source: given.source, materials: given.materials.map(one => ({ ...one, ...(linkedPage(carried) ? { title: title || id } : {}), url })) }
+        : granularity === "object" ? { source: given.source, materials: [{ title: title || id, subject: { kind, id } }] } : given;
       open({ ...detail, placed: (undo: () => void) => said(name, undo, ports) });
     } };
 }
@@ -107,7 +111,7 @@ function pageBox(page: BarReceiver, box: ReturnType<NonNullable<BarReceiver["box
 
 async function excerptOf(page: BarReceiver, focus: SurfaceFocus): Promise<ComposerReference> {
   const { object: { kind, id, title }, plugin_id } = focus;
-  const kept = await page.options.excerpts!.keep({ text: selectionMaterial(focus, "").text, source: { kind, id, ...(title ? { title } : {}), ...(plugin_id ? { plugin_id } : {}) } }, new AbortController().signal);
+  const kept = await page.options.excerpts!.keep({ text: selectionMaterial(asWords(focus), "").text, source: { kind, id, ...(title ? { title } : {}), ...(plugin_id ? { plugin_id } : {}) } }, new AbortController().signal);
   return { kind: "material", ref: kept.ref, title: kept.title, from: globalThis.t.text("workbench.context-actions.selection"), source: { capability_id: "composer.excerpt", provider_id: page.key.split(":")[0]! } };
 }
 

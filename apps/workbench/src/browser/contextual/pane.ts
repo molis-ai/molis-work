@@ -79,9 +79,9 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
   let carried: string | null = null;
   const carry = (step: CarryDetail) => {
     if (step.phase === "start") carried = shown?.context_id ?? "";
-    if (carried === null) return;
-    parent.postMessage({ type: "workbench-context-carry", context_id: carried, step }, location.origin);
-    if (step.phase !== "start" && step.phase !== "move") carried = null;
+    if (carried === null && step.phase !== "put") return;
+    parent.postMessage({ type: "workbench-context-carry", context_id: carried ?? "", step }, location.origin);
+    if (step.phase === "drop" || step.phase === "cancel") carried = null;
   };
   document.addEventListener("molis:context-carry", event => carry((event as CustomEvent<CarryDetail>).detail));
   window.addEventListener("pagehide", () => carry({ phase: "cancel" }));

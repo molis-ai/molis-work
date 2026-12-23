@@ -12,6 +12,7 @@ import { gitActions, type GitIndexInput, type GitOperation, type GitOperationInp
 import { gitErrors, gitFailureText, gitRefusal, gitSays, indexResultKey, vcsUnavailable } from "./errors.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./events.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex, prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
+import { gitPulls } from "./pulls.js";
 import { gitDirectorySections, pageByKey, pageGitChanges, parsePorcelainStatus, projectGit } from "./porcelain.js";
 import { GIT_OPERATION_META_KEY, gitPlatform, notRepository, operationMetaKey, proposalFingerprint, readStatusOrDiff, type GitPlatform, type OperationMeta } from "./vcs.js";
 import { listWriters, prepareIntegration, prepareWriter, prepareWriterRemoval, readIntegration, readIntegrationResults, removedWriters } from "./writers.js";
@@ -253,7 +254,7 @@ function createActionScope(platform: GitPlatform) {
 
 export function gitActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
   const services = context.services!, platform = gitPlatform(context);
-  const scope = createActionScope(platform);
+  const scope = createActionScope(platform), pulls = gitPulls(platform);
   const browsing = [projectDirectoryActions.get], reading = [...browsing, workspaceReadActions.file];
   let selectionSequence = 0;
   return [
@@ -299,6 +300,11 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     }, reading),
     bindOwnerPluginAction(context, gitActions.prSupport, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "pr-support" })).result, reading),
     bindOwnerPluginAction(context, gitActions.conflict, async input => (await scope.read({ workspace_id: (await scope.workspace(input.workspace_id)).workspace_id, kind: "conflict", path: input.path })).result, reading),
+    bindOwnerPluginAction(context, gitActions.pullsList, async input => pulls.list((await scope.workspace(input.workspace_id)).workspace_id), reading),
+    bindOwnerPluginAction(context, gitActions.pullsRead, async input => pulls.read((await scope.workspace(input.workspace_id)).workspace_id, input.number), reading),
+    bindOwnerPluginAction(context, gitActions.pullsDiscussion, async input => pulls.talk((await scope.workspace(input.workspace_id)).workspace_id, input.number), reading),
+    bindOwnerPluginAction(context, gitActions.pullsFile, async input => pulls.file((await scope.workspace(input.workspace_id)).workspace_id, input.number, input.path, input.position), reading),
+    bindOwnerPluginAction(context, gitActions.pullsCheck, input => pulls.check(input.id), reading),
     bindOwnerPluginAction(context, gitActions.operations, async input => {
       const current = await scope.workspace(input.workspace_id);
       const page = await readOperations(platform, current.workspace_id, input);

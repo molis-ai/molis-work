@@ -9,6 +9,7 @@ import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/u
 import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { object, id, text, integer, path, workspace, reference, nullable, boolean, fileMode } from "@molis-ai/molis-work-contracts/modules/workspace-action-schemas";
 import type { GitListItem, GitStateView } from "./porcelain.js";
+import { type PullCheck, pullCheckInput, type PullDetail, type PullFile, pullFileInput, pullInput, pullOutputs, type PullsAnswer, pullsInput, type PullTalk } from "./pull-schemas.js";
 
 export type { GitFileMode };
 
@@ -290,6 +291,11 @@ const ACTION_TEXT = {
   "git.summary": ["git.cap.summary.title", "git.cap.summary.description"],
   "git.pr-support": ["git.cap.pr-support.title", "git.cap.pr-support.description"],
   "git.conflict": ["git.cap.conflict.title", "git.cap.conflict.description"],
+  "git.pulls.list": ["git.cap.pulls-list.title", "git.cap.pulls-list.description"],
+  "git.pulls.read": ["git.cap.pulls-read.title", "git.cap.pulls-read.description"],
+  "git.pulls.discussion": ["git.cap.pulls-discussion.title", "git.cap.pulls-discussion.description"],
+  "git.pulls.file": ["git.cap.pulls-file.title", "git.cap.pulls-file.description"],
+  "git.pulls.check": ["git.cap.pulls-check.title", "git.cap.pulls-check.description"],
   "git.operations": ["git.cap.operations.title", "git.cap.operations.description"],
   "git.prepare-operation": ["git.cap.prepare-operation.title", "git.cap.prepare-operation.description"],
   "git.save-result": ["git.cap.save-result.title", "git.cap.save-result.description"],
@@ -366,6 +372,11 @@ interface GitSaved { version: number; reference: ArtifactReference; result: GitR
 type ResultRow = { result: GitReviewedResult; saved: GitSaved | null; unavailable?: string };
 export interface GitIndexObservation { revision: string; observed_at: string; files: { path: string; text: string | null; mode: "100644" | "100755" | null }[]; matches_before: boolean; matches_after: boolean }
 const pluginOnly: ActionAudience[] = ["plugin"];
+/**
+ * Pull requests, for Git's own page. Each reads GitHub through the GitHub plugin's actions with the account the person chose for Git, so it
+ * names both permissions that takes. An agent reads GitHub through those actions itself.
+ */
+const readingPulls = <Input, Output>(definition: ActionDefinition<Input, Output>) => readingRepository({ ...definition, action: { ...definition.action, audiences: ["user"], permissions: ["connections:use", "actions:invoke"] } });
 
 const gitActionDefinitions = {
   directoryList: readingRepository(defineDirectoryListAction("git.directory.list", read)),
@@ -377,6 +388,11 @@ const gitActionDefinitions = {
   summary: readingRepository(define<{ workspace: Workspace; summary: WorkspaceGitSummary | null; draft?: string; message?: string }>()("git.summary", "读取提交与分支状态", "Read branch, upstream, ahead and behind counts and staged files for the selected or default project folder, plus a draft commit message based on staged changes. Leave the repository untouched.", "query", read, named, object({ workspace, summary: nullable(summary), draft: text, message: text }, ["workspace", "summary"]))),
   prSupport: readingRepository(define<WorkspaceGitResult>()("git.pr-support", "检查能否建 PR", "Check whether GitHub CLI is installed and signed in and whether the selected or default project folder has a GitHub remote. Read only.", "query", read, named, { oneOf: [prSupport, failureResult] })),
   conflict: readingRepository(define<WorkspaceGitResult>()("git.conflict", "读取冲突文件", "Read the current contents of one file left in conflict after a merge or pull, including conflict markers, in the selected or default project folder.", "query", read, conflictInput, { oneOf: [conflictFile, failureResult] })),
+  pullsList: readingPulls(define<PullsAnswer>()("git.pulls.list", "读取仓库的 PR", "Read the open and recently merged pull requests of the folder's GitHub repository, and whose turn each one is.", "query", [], pullsInput, pullOutputs.list)),
+  pullsRead: readingPulls(define<PullDetail>()("git.pulls.read", "读取一个 PR", "Read one pull request of the folder's repository: checks, files, commits, reviewers and deployments.", "query", [], pullInput, pullOutputs.read)),
+  pullsDiscussion: readingPulls(define<PullTalk>()("git.pulls.discussion", "读取 PR 上的讨论", "Read the threads, comments and reviews on one pull request, with any text a reader would not see named separately.", "query", [], pullInput, pullOutputs.talk)),
+  pullsFile: readingPulls(define<PullFile>()("git.pulls.file", "读取 PR 里一个文件的改动", "Read the patch of one file of a pull request.", "query", [], pullFileInput, pullOutputs.file)),
+  pullsCheck: readingPulls(define<PullCheck>()("git.pulls.check", "读取一项检查的结果", "Read why one check of a pull request ended as it did.", "query", [], pullCheckInput, pullOutputs.check)),
   operations: define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch, push and pull request review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)),
   prepareOperation: define<{ review_id: string }>()("git.prepare-operation", "准备提交、分支、推送或 PR 的审阅", "Prepare a review against the inspected repository state. The operation can run only after the person approves and is refused if the repository changes during review.", "operation", read, operationInput, reviewIdentity),
   saveResult: define<GitSaved>()("git.save-result", "归档 Git 暂存或取消暂存结果", "Archive a settled staging or unstaging review result as a fixed version. Saving it again reuses that version without repeating the Git operation.", "operation", write, saveResultInput, saved),

@@ -62,11 +62,11 @@ export function effectiveCompactionAboveTokens(
 
 /**
  * The runtime clears a lookup's result a few turns after it was read, however empty the window is, and tells the model to call it again.
- * A run whose own compaction starts only past a whole default window has the room: its results stay until that compaction, which goes by
+ * A run whose own compaction starts past a whole default window, and before its own window is full, has the room: its results stay until that compaction, which goes by
  * their size. Screenshots still expire. A smaller run keeps the runtime's rule, or its lookups would bring on one compaction after another.
  */
-export function observationRetention(compactAboveTokens: number): { microCompaction?: { minBytes: number } } {
-  return compactAboveTokens >= DEFAULT_CONTEXT_WINDOW_TOKENS ? { microCompaction: { minBytes: Number.MAX_SAFE_INTEGER } } : {};
+export function observationRetention(compactAboveTokens: number, windowTokens: number | undefined): { microCompaction?: { minBytes: number } } {
+  return compactAboveTokens >= DEFAULT_CONTEXT_WINDOW_TOKENS && compactAboveTokens < (windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS) ? { microCompaction: { minBytes: Number.MAX_SAFE_INTEGER } } : {};
 }
 
 /**

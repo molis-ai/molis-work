@@ -78,7 +78,7 @@ too (`2/resume-latest/on #2`). **Cause: the directory (Work). Fixed here.**
 ## Live comparison
 
 Eight shipped questions that need a source, three times each on main and with all five changes, `deepseek-flash` answering and judging, a window
-of 1,000,000 tokens ([every trial](assistant-source-finding-2026-12-22-deepseek-flash.json)). The person ran it.
+of 1,000,000 tokens ([every trial](assistant-source-finding-2026-12-22-deepseek-flash.json)). The person ran it: all of before first, then all of after.
 
 | | Before | After |
 | --- | ---: | ---: |
@@ -86,10 +86,10 @@ of 1,000,000 tokens ([every trial](assistant-source-finding-2026-12-22-deepseek-
 | Rounds that ran into the turn limit | 1 | 0 |
 | Model requests | 557 | 370 |
 | Exactly the same read made again | 139 | 54 |
-| `find-capabilities` | 127 | 59 |
+| `find-capabilities`, failed calls included | 133 | 60 |
 | Refused or failed calls | 146 | 85 |
 | Input tokens (of these, from the cache) | 26.4 million (49%) | 15.2 million (64%) |
-| Passed | 11 of 24 | 13 of 24 |
+| Passed | 11 of 24 | 13 of 24, and 1 the judge could not decide |
 
 - **It finds its sources with a third fewer requests and about 40% fewer tokens.** The two causes were changed together, so their shares are not known.
 - **The answers did not get measurably better.** The difference in passes is within chance. Most remaining failures use last week's or another

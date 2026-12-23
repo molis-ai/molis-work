@@ -181,7 +181,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       // The repository's own instruction files come in only when the Host trusted the project (S-project-instructions-trust).
       ...(input.project_trusted ? { projectTrusted: true } : {}),
       // A failed early compaction does not end a round whose history still fits the window (the person chose this).
-      ...(input.compaction ? { compactAboveTokens: input.compaction.above_tokens, continueWhenCompactionFails: true, ...observationRetention(input.compaction.above_tokens) } : {}),
+      ...(input.compaction ? { compactAboveTokens: input.compaction.above_tokens, continueWhenCompactionFails: true, ...observationRetention(input.compaction.above_tokens, input.provenance.frozen.model_context?.window_tokens) } : {}),
       ...(input.provenance.frozen.model_context ? { windowTokens: input.provenance.frozen.model_context.window_tokens } : {}),
     } } : {}),
     ...(input.compaction ? {

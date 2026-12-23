@@ -1,11 +1,11 @@
 {
-  "revision": "b299ff7679c43fe94bf7b6cc1ac3e06211a2801c",
-  "generatedAt": "2026-12-23T14:44:49Z",
+  "revision": "78d119cb52d28e8364388d7a61002c7d30b4ad51",
+  "generatedAt": "2026-12-23T14:49:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
+    "active": 3,
     "next": 1,
-    "ready": 11,
+    "ready": 10,
     "design": 1,
     "check": 0,
     "paused": 3
@@ -13,7 +13,8 @@
   "groups": {
     "active": [
       "119-4",
-      "119-5"
+      "119-5",
+      "132-5"
     ],
     "next": [
       "124-5"
@@ -28,8 +29,7 @@
       "123-6",
       "124-6",
       "124-8",
-      "125-3",
-      "132-5"
+      "125-3"
     ],
     "design": [
       "134-1"
@@ -6855,20 +6855,21 @@
       "batch": "119",
       "title": "跨窗格拖放与撤销",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
       "condition": "",
       "group": "active",
       "prs": [
         "3748",
-        "3778"
+        "3778",
+        "3785"
       ],
       "openPrs": [
-        "3778"
+        "3785"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3778 lane/119-4-light。此前已做跨窗格拖放底座、键盘与取消、拖进助理输入框和打开着的文稿，来源含编辑中的文稿、整个对象和右栏；剩余：Shelf、事项、intake 插件、页签等轻落点，验收依据与个人空间到项目等重落点",
+      "note": "开放 PR：#3785 lane/119-4-refer。此前已做跨窗格拖放底座、键盘与取消、拖进助理输入框和打开着的文稿，来源含编辑中的文稿、整个对象和右栏；剩余：Shelf、事项、intake 插件、页签等轻落点，验收依据与个人空间到项目等重落点；已做底栏去处：助理、Shelf、插件 intake、放进事项，松手就放并可撤销，键盘同样的去处；Shelf 与插件页签也作落点；访达的文件也能拖；剩余：对象引用，以及验收依据与个人空间到项目等重落点",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7786,15 +7787,19 @@
       "batch": "132",
       "title": "IM · 可追溯的结论与按需整理",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3819"
+      ],
+      "openPrs": [
+        "3819"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3819 lane/132-5-contract",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8935,7 +8940,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b299ff7679c43fe94bf7b6cc1ac3e06211a2801c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/78d119cb52d28e8364388d7a61002c7d30b4ad51/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10055,10 +10060,6 @@
     {
       "number": 3811,
       "title": "同步个人分支的空间能力与 AI 计费到 main"
-    },
-    {
-      "number": 3814,
-      "title": "docs(roadmap): 124-8 定稿与范围，工作流自己开始由本人打开（决定 119）"
     },
     {
       "number": 3816,

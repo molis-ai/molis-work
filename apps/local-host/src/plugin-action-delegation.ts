@@ -485,7 +485,8 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
         const effect = scope.definition.action.trusted_send ? (await options.client.discoverOne(shared.caller, pinned))?.action.effect : undefined;
         await shared.check();
         const reviewed_account = effect && approvedSend(scope, { reference: pinned, effect }, input);
-        const result = await options.client.invoke(reviewed_account ? { ...shared.caller, reviewed_account, delegated_from_person: true } : shared.caller, pinned, input);
+        // It names this installation, whose own account the person may have picked for it (C-09): the card offered that one.
+        const result = await options.client.invoke(reviewed_account ? { ...shared.caller, reviewed_account, delegated_from_person: true, plugin_install_id: context.install_id } : shared.caller, pinned, input);
         try { await shared.verifyPostAwait(); }
         // An approved send that was answered has gone out, whatever changed about its caller or its target meanwhile (C-08).
         catch (cause) { throw reviewed_account ? serviceOutcomeUnknown() : cause; }

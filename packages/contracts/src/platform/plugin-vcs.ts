@@ -14,7 +14,7 @@
 export const PLUGIN_VCS_PERMISSION = "vcs:run";
 
 /** The programs the executor knows. A Manifest names the ones it runs; anything else is refused when the Manifest is read. */
-export const PLUGIN_VCS_PROGRAMS = ["git", "gh"] as const;
+export const PLUGIN_VCS_PROGRAMS = ["git"] as const;
 export type PluginVcsProgram = (typeof PLUGIN_VCS_PROGRAMS)[number];
 
 /** Manifest `vcs`: which of the executor's programs this plugin runs. */

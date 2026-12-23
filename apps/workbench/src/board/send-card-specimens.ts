@@ -14,13 +14,13 @@ function letter(accounts: SendCardContent["accounts"]): SendCardContent {
   return {
     title: uiText.text("workbench.send-card-specimens.send-a-letter"), provider: "Gmail", accounts,
     input: { to: "lin@example.com", subject: uiText.text("workbench.send-card-specimens.subject"), body: uiText.text("workbench.send-card-specimens.body"), ...(accounts?.[0] ? { account: accounts[0].account } : {}) },
-    labels: { to: uiText.text("workbench.send-card-specimens.to"), subject: uiText.text("workbench.send-card-specimens.title-field"), body: uiText.text("workbench.send-card-specimens.body-field") },
+    rows: [{ at: ["to"], label: uiText.text("workbench.send-card-specimens.to"), kind: "line" }, { at: ["subject"], label: uiText.text("workbench.send-card-specimens.title-field"), kind: "line" }, { at: ["body"], label: uiText.text("workbench.send-card-specimens.body-field"), kind: "text" }],
   };
 }
 
 /** One card as the shell holds it. The shell puts the words in as values; a still specimen has them written into the same fields. */
 function card(readText: Say, view: SendCardView, width: number): string {
-  const { content } = view, words = (name: string) => escapeHtml(String(content!.input[name]));
+  const { content } = view, words = (index: string) => escapeHtml(String(content!.input[content!.rows[Number(index)]!.at[0]!]));
   const html = sendCardHtml(readText, view)
     .replace(/(<input [^>]*data-send-field="([^"]+)"[^>]*)>/g, (_all, start: string, name: string) => `${start} value="${words(name)}">`)
     .replace(/(<textarea [^>]*)rows="1"([^>]*data-send-field="([^"]+)"[^>]*>)/g, (_all, start: string, rest: string, name: string) => `${start}rows="5"${rest}${words(name)}`)

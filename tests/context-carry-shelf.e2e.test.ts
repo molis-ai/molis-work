@@ -108,6 +108,7 @@ test("text on the Shelf goes into the document beside it as text, shown there fi
 
   // A result made here: one press puts it into the page that is open, shown first in the same way.
   await evaluate(`(async () => { const send = (path, body) => molisWorkRequest('/api/platform/shelf/' + path, { body }); const { item } = await send('sample', {}); await send('jobs', { recipe: 'extract_text', item_ids: [item.item_id], option_id: '', shortcut_id: '' }); return true; })()`);
+  await side.evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   await side.waitFor("document.querySelector('[data-shelf-list=results] [data-shelf-entry]')");
   const result = await side.evaluate<string>("document.querySelector('[data-shelf-list=results] [data-shelf-entry]').dataset.shelfName");
   await side.click("[data-shelf-list=results] [data-shelf-entry] .shelf-name");

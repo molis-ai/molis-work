@@ -165,6 +165,12 @@ export function declaredCapabilities(gateway: Gateway) {
     if (view.availability.available) met.set(key, view);
     keep(met);
   };
+  /** No longer offered here: a shape already on the tools leaves with the next request. */
+  const drop = (reference: ExactActionReference): void => {
+    const key = identityKey(reference);
+    met.delete(key);
+    if (given.delete(key)) stale = true;
+  };
   const branches = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
     if (!stale) return answer;
     stale = false;
@@ -183,7 +189,7 @@ export function declaredCapabilities(gateway: Gateway) {
     const view = met.get(identityKey({ provider_id, capability_id }));
     return view !== undefined && actionReads(view) && view.action.scheduling === "concurrent";
   };
-  return { meet, declare, parameterBranches, effects, concurrentRead };
+  return { meet, declare, drop, parameterBranches, effects, concurrentRead };
 }
 
 type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;
@@ -512,6 +518,10 @@ export function assertPinnedMaterialResult(
     throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("mixedRevision"), { key: "common.error.conflict" }));
   }
 }
+
+/** The two reads that take a Skill by the handle this round's list gives it. */
+export const takesSkillHandle = (reference: ExactActionReference): boolean => reference.provider_id === SKILLS_PROVIDER_ID
+  && (reference.capability_id === skillCatalogActions.readBodies.capability_id || reference.capability_id === skillCatalogActions.readResource.capability_id);
 
 /**
  * Translate per-round compact skill handles (`s1`..`sN`) into their frozen `SkillSelection`s

@@ -463,7 +463,7 @@ export const GATEWAY_FEEDBACK = {
   sent: internalPrompt("system:agent-host", "tool.feedback.sent",
     "you sent {{kind}}"),
   skillHandle: internalPrompt("system:agent-host", "tool.feedback.skill-handle",
-    "Unknown skill handle. Use a handle (s1..sN) from this round's methods catalog, or a complete ref exactly as this round lists it."),
+    "That is not how a Skill is named here. Pass a handle from this round's Methods directory as a string: input {\"refs\":[\"s1\"]} for skills.body.read, {\"ref\":\"s1\",\"path\":\"<path>\"} for skills.resource.read. A complete ref works only exactly as this round lists it."),
   readRevision: internalPrompt("system:agent-host", "tool.feedback.read-revision",
     "This material is pinned to the opening revision. Continue with that read_revision."),
   expectedRevision: internalPrompt("system:agent-host", "tool.feedback.expected-revision",

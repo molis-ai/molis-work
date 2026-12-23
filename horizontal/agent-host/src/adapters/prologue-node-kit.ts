@@ -4,7 +4,7 @@ import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type ExactRef, type ModelDispatchAttem
 import type { createNodeHost } from "@prologue/sdk/node";
 import type { McpDispatch, RoundMcp } from "./prologue-mcp-dispatch.js";
 import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial, AgentRuntimeAdapter, AgentRecalledMemory, AgentMemoryUseReceipt, AgentMcpLibrary, AgentMcpToolRef, AgentMcpSourceRef, AgentCommandOutput, AgentWriteCheckResult, AgentCommandOutputRef, AgentCreateSessionRequest, AgentRunControl, AgentRunRef, AgentSubagentView, AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
 import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfacePorts } from "./prologue-surfaces.js";
@@ -138,10 +138,10 @@ export interface RoundState {
   readonly sessions: Map<string, ExactRef<"session">>;
   readonly actionToolSessions: Set<string>;
   /** The gateway a session's latest round runs with, for describing a held change to the person. */
-  readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void }>;
+  readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void }>;
   /** Per session, the capability ids the round now running has seen offered (its replies do not show them to the person). */
   readonly gatewayKnown: Map<string, Set<string>>;
-  /** Per session, the exact identities the round now running has seen offered (so one gone later reads as taken away). */
+  /** Per session, the exact identities its rounds have seen offered since the Host started (so one gone later reads as taken away). */
   readonly gatewayOffered: Map<string, Set<string>>;
   readonly gatewayHooks: Set<string>;
   readonly actionReviews: Map<string, PrologueActionReviews>;

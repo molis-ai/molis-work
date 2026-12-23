@@ -322,6 +322,9 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   const catalog = first.materials[methodsIndex]!;
   assert.equal(catalog.delivery, "on-demand");
   assert.deepEqual(methodRows(catalog.text).map(row => [row.name, row.handle]), skills.map((skill, i) => [skill.name, `s${i + 1}`]));
+  // The first round's list is still in the conversation: naming one Skill takes it off this round's list and leaves the others' handles as they were.
+  const picked = await roundMaterials([{ material_id: "picked", kind: "method", title: skills[0]!.name, explicit: true, text: "body", method: { kind: "skill", ref: skills[0]!.ref, name: skills[0]!.name } }]);
+  assert.deepEqual([...picked.skillHandles!], [...first.skillHandles!].slice(1));
   // Minute-level local timestamp: advancing seconds within the same minute keeps `situation` byte-identical.
   const firstSituation = first.materials[sitIndex]!.text;
   assert.ok(firstSituation.includes("2026-11-22T23:59:00-08:00"), "the round gives the local day and the offset for its own zone");
@@ -394,6 +397,16 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   assert.deepEqual(seen.checked, { refs: [skills[0]!.ref] }, "check resolves handle to exact frozen SkillSelection");
   assert.deepEqual(seen.invoked, { refs: [fullRef] }, "invoke resolves handle to exact frozen SkillSelection");
   assert.deepEqual(seen.offered, { refs: ["s1"] }, "offer never resolves ephemeral handles");
+  // The contract asks for parts of a reference the list leaves out: whatever shape was wrong, what comes back is how to pass a handle.
+  const strict = withRoundSkillHandles({ discover: async () => offered, invoke: async () => ({ results: [] }), check: async (reference, input) => {
+    if (reference.provider_id !== SKILLS_PROVIDER_ID) throw new ActionError("actions.input_invalid", "/day type", { text_key: "common.error.invalid" });
+    if (!(input as { refs?: { install_id?: string }[] }).refs?.every?.(ref => ref.install_id)) throw new ActionError("actions.input_invalid", "/refs/0 install_id", { text_key: "common.error.invalid" });
+  } }, handles);
+  for (const input of [{ refs: [{ handle: "s1" }] }, { refs: "s1" }, { ref: "s1" }]) {
+    await assert.rejects(async () => strict.check!(readBodiesRef, input), (e: unknown) => e instanceof ActionError && e.code === "actions.input_invalid" && e.message.includes('{"refs":["s1"]}') && !e.message.includes("install_id"), JSON.stringify(input));
+  }
+  await strict.check!(readBodiesRef, { refs: ["s1"] });
+  await assert.rejects(async () => strict.check!({ capability_id: "notes.read", provider_id: "other.provider" }, {}), /\/day type/u, "another capability keeps its own contract error");
 });
 
 test("BL-1002 a named method from an installed code package reaches the SDK reader through the final sentence", { timeout: 90_000 }, async t => {

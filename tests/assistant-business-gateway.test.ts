@@ -536,6 +536,28 @@ test("an action the person switched off for the Assistant is neither found nor r
   } finally { await f.close(); }
 });
 
+test("one found in an earlier round and switched off since is said to be taken away, not taken for a wrong name", { timeout: 60_000 }, async t => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff";
+  const f = await fixture(t, [
+    () => reply({ name: "find-capabilities", input: {} }),
+    () => reply(undefined, "I can store notes here."),
+    () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id, input: { text: "x" } } }),
+    () => reply(undefined, "Could not save."),
+  ]);
+  try {
+    const ended = (work_id: string, rounds: number) => until(async () => { const view = await f.service.read(work_id); return view.rounds.length === rounds && ["completed", "failed"].includes(view.work.state) ? view : undefined; }, "end");
+    const { work: { work_id } } = await f.service.send({ text: "What can you do?", request_id: "req-00000621" }, { project_ref: f.project });
+    await ended(work_id, 1);
+    f.store.setActionEnabled("web-user", actionKey({ capability_id: "fixture.notes.write", provider_id }), false);
+    await f.service.send({ work_id, text: "Save x", request_id: "req-00000622" }, { project_ref: f.project });
+    await ended(work_id, 2);
+    const told = JSON.stringify(f.requests[3].messages.at(-1));
+    assert.match(told, /not offered here any more/u);
+    assert.match(told, /Do not use a different capability/u);
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
+  } finally { await f.close(); }
+});
+
 // PWA-127 PWA-129: an answered question starts nothing else; a retry takes the order once, a supplement reaches the round it belongs to.
 test("a repeated Send starts nothing twice; a new Send while running reaches the same round", { timeout: 60_000 }, async t => {
   let release!: () => void;
@@ -3008,11 +3030,11 @@ test("finding a capability, using it, or finding it again leaves the tools the m
   const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff", provider = { provider_id, kind: "plugin" as const, title: "Notes" };
   const reader = (name: string): ActionView => ({ capability_id: `fixture.notes.${name}`, operation: "query", provider,
     action: { ...count.action, title: `Read ${name}`, input_schema: { type: "object", properties: { day: { type: "string" } } }, scheduling: "concurrent" }, availability: { available: true } });
-  const first = reader("first"), second = reader("second"), known = reader("known"), views = [first, second, known];
+  const first = reader("first"), second = reader("second"), known = reader("known"); let views = [first, second, known];
   const client = { discover: async () => views, invoke: async () => 0,
     check: async (_ref: unknown, input: unknown) => { if (Array.isArray(input)) throw new ActionError("actions.input_invalid", "wrong shape", { text_key: "common.error.invalid" }); } };
   const round = prologueActionGateway({ client, operate: true } as never);
-  const gateway = { client, operate: true, meet: round.meet, declare: round.declare } as never;
+  const gateway = { client, operate: true, meet: round.meet, declare: round.declare, drop: round.drop } as never;
   const sent = () => JSON.stringify(["read-capability", "change-capability", "change-reversible", "suggest-action"].map(tool => round.parameterBranches(tool) ?? null));
   const titles = () => ((round.parameterBranches("read-capability")?.input ?? []) as Array<{ title: string }>).map(one => one.title);
   const call = (view: ActionView, input: unknown) => ({ capability_id: view.capability_id, provider_id, input });
@@ -3048,6 +3070,9 @@ test("finding a capability, using it, or finding it again leaves the tools the m
   assert.ok(sent().includes('"month"'), "found again after its owner changed the shape mid-round, it is given as it is now");
   round.meet({ ...changed, availability: { available: false, code: "actions.unavailable", reason: "off" } } as ActionView);
   assert.ok(!titles().includes(first.capability_id), "one that can no longer run is not offered");
+  views = [first, known];
+  assert.equal((await gatewayProblem(gateway, "read-capability", call(second, {}), new Set(), round.offered))?.code, "actions.unavailable");
+  assert.ok(!titles().includes(second.capability_id), "nor one that left the directory");
 });
 
 test("the same capabilities got wrong again past the limits send the same tools; what was used lasts longest, and the person's own switch moves a change to the right tool", async () => {

@@ -464,14 +464,76 @@ test("a step reads what surely ran before it: never what is inside a path, unles
   const { workflow } = await s.call(w.create, { title: "", steps: reads({ step: WRITE, path: "title" }) as never });
   const gaps = (await s.call(w.get, { id: workflow.workflow_id })).gaps;
   assert.deepEqual(gaps, { "step-last1": "要用的结果在一条分路里面，不一定会跑到，换一个" });
+  const across = parseSteps(forked({ paths: [{ path_id: "path-few-1", when: ["yes"], steps: [FILE("step-few-1", "", { title: { step: WRITE, path: "title" } })] }, { path_id: "path-many1", when: ["no"], steps: [steps[2]!] }] }));
+  assert.equal(brokenValue(across, flatSteps(across)[2]!)?.why, "apart", "moving it up would not bring it onto this path");
   await assert.rejects(s.call(w.start, { id: workflow.workflow_id }), { code: "workflows.not_ready" });
   const copy = withFreshIds(tree), ids = flatSteps(copy);
   assert.deepEqual([ids.map(step => brokenValue(copy, step)), ids.some(one => flatSteps(tree).some(old => old.step_id === one.step_id))], [ids.map(() => undefined), false]);
 });
 
+const RULE = { capability_id: "rules.worth", provider_id: "rules" }, RULED = { test: undefined, rule: { ...RULE, title: "值不值得" } };
+/** A judgment rule that answers what the test says; `gives` publishes it with these choices, in place of what it gave before. */
+function ruled(s: ReturnType<typeof world>) {
+  let answer: { status: string; data: { choice: string | null } } = { status: "ok", data: { choice: "值得" } }, withdraw = () => {};
+  const gives = (...choices: string[]) => {
+    withdraw();
+    const made = define<{ content: string }, typeof answer>(RULE.capability_id, "local_write", "值不值得", object({ content: text }), { type: "object", properties: { status: text, data: { type: "object", properties: { choice: { enum: [...choices, null] } } } } });
+    const definition = { ...made, action: { ...made.action, kind: "judgment" as const } };
+    withdraw = s.service.registerProvider({ provider: { provider_id: RULE.provider_id, title: "规则", kind: "system" }, definitions: [definition], handlers: [bindActionHandler(definition, async () => answer)] });
+  };
+  gives("值得", "不值得");
+  return { gives, says: (choice: string | null, status = "ok") => { answer = { status, data: { choice } }; } };
+}
+const byRule = (extra: object = {}) => { const list = forked({ ...RULED, ...extra }), judge = list[1] as { paths: { when: string[] }[] }; judge.paths[0]!.when = ["值得"]; judge.paths[1]!.when = ["不值得"]; return list; };
+
+test("a rule sends the run down the path of its answer, and takes none when it is not sure of it", async () => {
+  const s = world(), rule = ruled(s), start = async (list: object[]) => { const { workflow } = await s.call(w.create, { title: "", steps: list as never }), { run } = await s.call(w.start, { id: workflow.workflow_id }); await s.settled(); return s.call(w.run, { id: run.run_id }); };
+  assert.deepEqual([(await start(byRule())).run.state, s.filed.splice(0)], ["done", ["周六提醒", "理完了"]]);
+  rule.says("不值得");
+  assert.deepEqual([(await start(byRule())).run.state, s.filed.splice(0)], ["done", ["还很空", "理完了"]]);
+  rule.says("值得", "needs_review");
+  const unsure = await start(byRule()), shown = await start(byRule({ otherwise: "show" }));
+  assert.deepEqual([unsure.run.state, unsure.run.steps[1]!.verdict], ["ended", { passed: false, choice: "值得", needs_review: true }]);
+  assert.deepEqual([shown.run.state, stands(shown), s.filed], ["waiting", ["done", "waiting", "queued", "queued", "queued", "queued"], []], "nothing on a path is done on a guess");
+});
+
+test("an answer its rule no longer gives is named under the step, and the run does not start until it is chosen again", async () => {
+  const s = world(), rule = ruled(s), { workflow } = await s.call(w.create, { title: "", steps: byRule() as never }), gaps = async () => (await s.call(w.get, { id: workflow.workflow_id })).gaps;
+  assert.deepEqual(await gaps(), {});
+  rule.gives("很值得", "不值得");
+  assert.deepEqual(await gaps(), { [JUDGE]: "规则里已经没有「值得」这个结果了，重新选一下" });
+  await assert.rejects(s.call(w.start, { id: workflow.workflow_id }), { code: "workflows.not_ready" });
+  const { workflow: plain } = await s.call(w.create, { title: "", steps: [steps[0]!, { step_id: JUDGE, type: "judge", uses: [{ step: QUERY, path: "left" }], rule: RULED.rule, pass: ["值得"] }] as never });
+  assert.deepEqual(Object.keys((await s.call(w.get, { id: plain.workflow_id })).gaps), [JUDGE], "the same where it only goes on or ends");
+});
+
+test("a judge step inside a path that has no way on ends the whole run, and a step that failed on a path is tried again and the run goes on below", async () => {
+  let fails = true;
+  const s = world({ complete: async () => { if (fails) throw new Error("no answer"); return { text: "", validateResult() {}, value: { title: "周六提醒", text: "写好了" } }; } });
+  const list = forked(), judge = list[1] as { paths: { steps: object[] }[] };
+  judge.paths[0]!.steps.push({ step_id: "step-inner", type: "judge", uses: [{ step: WRITE, path: "text" }], test: { operator: "contains", than: "周日" }, paths: [{ path_id: "path-inner", when: ["yes"], steps: [FILE("step-deep1", "周日")] }] });
+  const { workflow } = await s.call(w.create, { title: "", steps: list as never }), { run } = await s.call(w.start, { id: workflow.workflow_id });
+  await s.settled();
+  const failed = await s.call(w.run, { id: run.run_id });
+  assert.deepEqual(stands(failed), ["done", "done", failed.run.steps[2]!.state, "queued", "queued", "queued", "skipped", "queued"]);
+  assert.ok(["held", "failed"].includes(failed.run.steps[2]!.state));
+  fails = false;
+  await s.call(w.answer, { id: run.run_id, step: WRITE, answer: "again" });
+  await s.settled();
+  const now = await s.call(w.run, { id: run.run_id });
+  assert.deepEqual([now.run.state, stands(now), s.filed], ["ended", ["done", "done", "done", "done", "done", "skipped", "skipped", "skipped"], ["周六提醒"]], "what the path did before stays done");
+});
+
+test("the steps on a path are found by where an action is used and by search, like any other", async () => {
+  const s = world(), { workflow } = await s.call(w.create, { title: "理报名", steps: forked() as never });
+  const { usages } = await s.call(w.usages, { action: { capability_id: "table.rows.add", provider_id: TABLE } });
+  assert.deepEqual(usages.map(one => one.usage_id), ["step-few-1", "step-many1", "step-last1"].map(id => `${workflow.workflow_id}:${id}`));
+  assert.ok(JSON.stringify(await s.call(w.subject, { subject_id: workflow.workflow_id } as never)).includes("写一段提醒"), "what AI is asked on a path is part of what search reads");
+});
+
 test("a saved path is refused when it cannot mean anything, and kept when it is only unfinished", async () => {
   const s = world(), create = (paths: object[], extra: object = {}) => s.call(w.create, { title: "", steps: forked({ paths, ...extra }) as never }), path = (when: string[], steps: object[] = []) => ({ when, steps });
-  for (const paths of [[path(["yes"]), path(["yes"])], [path(["maybe"])], [{ when: ["yes"], steps: "none" }], [path(["yes"], [FILE("step-last1", "同一个编号")])]]) await assert.rejects(create(paths), { code: "workflows.invalid" });
+  for (const paths of [[path(["yes"]), path(["yes"])], [path(["maybe"])], [{ when: ["yes"], steps: "none" }], [path(["yes"], [FILE("step-last1", "同一个编号")])], []]) await assert.rejects(create(paths), { code: "workflows.invalid" });
   const rule = { capability_id: "rules.worth", provider_id: "rules", title: "值不值得" };
   await assert.rejects(create([path(["值得"])], { test: undefined, rule, pass: ["值得"] }), { code: "workflows.invalid" }, "answers go on, or each has its path, not both");
   await assert.rejects(create(undefined as never, { otherwise: "show" }), { code: "workflows.invalid" }, "without paths it only goes on or ends, as its sentence says");

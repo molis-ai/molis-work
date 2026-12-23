@@ -160,16 +160,17 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     const accounts = await reach.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id }, {}).then(found => found as readonly { readonly service_id: string }[], () => undefined);
     return accounts ? withAccounts(abilities, new Set(accounts.map(one => one.service_id)), uiText.text("workflows.step.not-connected")) : abilities;
   };
-  /** The abilities the steps of one workflow use, as they are now. */
-  const usedBy = async (reach: ActionReach, definition: readonly WorkflowStep[]): Promise<Ability[]> => {
+  /** What each step of one workflow uses, as it is now: the ability it runs, or what its rule can answer. */
+  const usedBy = async (reach: ActionReach, definition: readonly WorkflowStep[]) => {
     const directory = await reach.discover(), uses = new Set(flatSteps(definition).flatMap(step => step.type === "ability" ? [`${step.action.provider_id}\0${step.action.capability_id}`] : []));
-    return known(reach, directory, directory.filter(view => isAbility(view) && uses.has(`${view.provider.provider_id}\0${view.capability_id}`)));
+    const abilities = await known(reach, directory, directory.filter(view => isAbility(view) && uses.has(`${view.provider.provider_id}\0${view.capability_id}`))), rules = judgeRulesOf(directory);
+    const named = <T extends { readonly action: ActionReference }>(list: readonly T[], action: ActionReference | undefined) => action && list.find(one => one.action.capability_id === action.capability_id && one.action.provider_id === action.provider_id);
+    return (step: WorkflowStep) => ({ ability: step.type === "ability" ? named(abilities, step.action) : undefined, answers: step.type === "judge" ? named(rules, step.rule)?.choices : undefined });
   };
 
   /** Every step as it would run now: what it lacks, in words. */
-  const gapsOf = (definition: readonly WorkflowStep[], abilities: readonly Ability[]): StepGaps => Object.fromEntries(flatSteps(definition).flatMap(step => {
-    const known = step.type === "ability" ? abilities.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined;
-    try { assertReady(definition, step, known); return []; }
+  const gapsOf = (definition: readonly WorkflowStep[], used: Awaited<ReturnType<typeof usedBy>>): StepGaps => Object.fromEntries(flatSteps(definition).flatMap(step => {
+    try { assertReady(definition, step, used(step)); return []; }
     catch (error) { return [[step.step_id, refusalReason(asCodedError(error), "workflows.step.action-unavailable")]]; }
   }));
 
@@ -245,9 +246,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.start, async (input, _caller, reach) => {
       const found = ports.read(store => store.get(input.id));
       if (!found.steps.length) throw workflowsErrors.not_ready("Workflow has no steps", { key: "workflows.run.need-step" });
-      const abilities = await usedBy(reach, found.steps);
-      flatSteps(found.steps).forEach(step => assertReady(found.steps, step, step.type === "ability"
-        ? abilities.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined));
+      const used = await usedBy(reach, found.steps);
+      flatSteps(found.steps).forEach(step => assertReady(found.steps, step, used(step)));
       const started = await ports.write(store => store.beginRun(found));
       await carryOn(started);
       return view(started);

@@ -89,8 +89,8 @@ export function inputOf(step: AbilityStep, ability: Ability, run: Pick<WorkflowR
   }));
 }
 
-/** The gap of a step as a refusal the person can act on. */
-export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, ability?: Ability): void {
+/** The gap of a step as a refusal the person can act on. `ability` is what an ability step runs, `answers` what the rule of a judge step can answer, both as they are now. */
+export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, { ability, answers }: { readonly ability?: Ability | undefined; readonly answers?: readonly string[] | undefined } = {}): void {
   const broken = brokenValue(steps, step);
   if (broken?.why === "gone") say("workflows.ready.value-gone");
   if (broken?.why === "later") say("workflows.ready.value-later");
@@ -109,6 +109,9 @@ export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, 
   if (step.type === "judge" && !step.rule && !step.test) say("workflows.ready.no-judgment");
   if (step.type === "judge" && step.rule && !step.paths && !step.pass?.length) say("workflows.ready.no-pass");
   if (step.type === "judge" && step.paths?.some(path => !path.when.length)) say("workflows.ready.path-unset");
+  // An answer the rule no longer gives leads nowhere, and what it gives instead would end the run.
+  const gone = step.type === "judge" && step.rule && answers ? [...step.pass ?? [], ...(step.paths ?? []).flatMap(path => path.when)].find(answer => !answers.includes(answer)) : undefined;
+  if (gone !== undefined) say("workflows.ready.answer-gone", { choice: gone });
 }
 
 /** What writing answers with: a title, the text, and each further piece the person named. */
@@ -152,7 +155,7 @@ export function createExecutor(ports: ExecutionPorts) {
 
   const ability = async (control: PluginExecutionControl, reach: ActionReach, run: WorkflowRun, index: number, step: AbilityStep): Promise<Moved> => {
     const view = await reach.find(step.action), known = view && isAbility(view) ? abilityOf(view) : undefined;
-    assertReady(run.definition, step, known);
+    assertReady(run.definition, step, { ability: known });
     const input = inputOf(step, known!, run);
     if (asksPerson(view!)) {
       // Nothing leaves this computer from here: the step waits with what it would send, and only `workflows.runs.send` sends it.

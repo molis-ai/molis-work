@@ -61,12 +61,14 @@ export function testWords(test: NonNullable<JudgeStep["test"]>): string {
   return test.operator === "at_least" ? t.text("workflows.test.at-least", { than }) : t.text("workflows.test.at-most", { than });
 }
 
-/** What a judge step can answer: what its rule says it can, or whether a comparison holds. */
+/** What a judge step can answer: what its rule says it can, or whether a comparison holds. While the rule is not known, the answers chosen for it. */
 export function answersOf(ui: Ui, step: JudgeStep): readonly string[] {
   if (!step.rule) return TEST_ANSWERS;
   const rule = ui.rules?.find(one => one.action.capability_id === step.rule!.capability_id && one.action.provider_id === step.rule!.provider_id);
   return rule?.choices ?? [...new Set([...step.pass ?? [], ...(step.paths ?? []).flatMap(path => path.when)])];
 }
+/** Of the answers chosen here, those the rule no longer gives. */
+export const answersGone = (ui: Ui, step: JudgeStep, chosen: readonly string[]) => chosen.filter(answer => !answersOf(ui, step).includes(answer));
 export const answerWords = (step: JudgeStep, answer: string): string => step.rule ? answer : answer === "yes" ? t.text("workflows.path.yes") : t.text("workflows.path.no");
 const answersWords = (step: JudgeStep, answers: readonly string[]) => listed(answers.map(answer => esc(answerWords(step, answer))));
 

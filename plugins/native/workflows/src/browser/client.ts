@@ -1,5 +1,6 @@
 import { composing, isAbort, placeOverlay, readStoredJson, statusOf, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { Page as Paged, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { RunView, StepGaps } from "../actions.js";
 import type { Workflow } from "../run.js";
@@ -108,7 +109,8 @@ function flush(page: WorkflowsPage): void {
 
 function change(page: WorkflowsPage, next: readonly WorkflowStep[], { undo = true } = {}): void {
   const { ui } = page, flow = ui.flow;
-  if (!flow || sameSteps(flow.steps, next)) { closeMenu(page); return; }
+  // While a run is shown the steps are only read; one that began elsewhere may find a menu open. Taking a change back is let through.
+  if (!flow || undo && (ui.past || isLive(ui)) || sameSteps(flow.steps, next)) { closeMenu(page); return; }
   flush(page);
   if (undo) ui.undo = flow.steps;
   ui.flow = { ...flow, steps: next };
@@ -340,10 +342,14 @@ function pressed(page: WorkflowsPage, button: HTMLElement): void {
       return openMenu(page, { kind: "add", after }, place ?? button);
     }
     // What went on by itself becomes the first path; the answers that ended the run stay so until they are given one.
-    case "split": return changeJudge(page, step, ({ pass = [], ...judge }) => {
-      const on = { ...judge, paths: [{ path_id: newId(), when: judge.rule ? pass : ["yes"], steps: [] }] };
-      return { ...on, paths: [...on.paths, { path_id: newId(), when: free(page, on), steps: [] }] };
-    });
+    case "split": {
+      const first = newId();
+      changeJudge(page, step, ({ pass = [], ...judge }) => {
+        const on = { ...judge, paths: [{ path_id: first, when: judge.rule ? pass : ["yes"], steps: [] }] };
+        return { ...on, paths: [...on.paths, { path_id: newId(), when: free(page, on), steps: [] }] };
+      });
+      return land(page, `[data-wf="add"][data-path="${first}"]`);
+    }
     case "path-add": return changeJudge(page, step, judge => ({ ...judge, paths: [...judge.paths ?? [], { path_id: newId(), when: free(page, judge), steps: [] }] }));
     case "within": ui.within = { owner: button.dataset.owner!, group: button.dataset.group! }; ui.query = ""; return refreshPicker(page);
     case "within-more": ui.within = { owner: "", group: "", more: true }; ui.query = ""; return refreshPicker(page);
@@ -371,7 +377,8 @@ function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" }>, butto
   if (data.wf === "test") return changeStep(page, menu.step, step => step.type === "judge" ? decided(step, { uses: step.uses.slice(0, 1), test: { operator: data.operator as TestOperator } }) : step);
   if (data.wf === "rule") {
     const rule = ui.rules?.find(one => one.action.capability_id === data.capability && one.action.provider_id === data.provider);
-    if (rule) changeStep(page, menu.step, step => step.type === "judge" ? decided(step, { uses: step.uses, rule: { ...rule.action, title: rule.title } }) : step);
+    // The rule it already decides by: nothing changes, and the answers chosen for it stay.
+    if (rule) changeStep(page, menu.step, step => step.type === "judge" && !(step.rule?.capability_id === rule.action.capability_id && step.rule.provider_id === rule.action.provider_id) ? decided(step, { uses: step.uses, rule: { ...rule.action, title: rule.title } }) : step);
     return;
   }
   if (data.wf === "pass") return changeStep(page, menu.step, step => step.type === "judge" && step.rule ? { ...step, pass: step.pass?.includes(data.choice!) ? step.pass.filter(one => one !== data.choice) : [...step.pass ?? [], data.choice!] } : step);
@@ -379,11 +386,7 @@ function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" }>, butto
     const rest = path.when.filter(one => one !== data.answer);
     return path.path_id !== menu.path || path.when.includes(data.answer!) ? { ...path, when: rest } : { ...path, when: [...rest, data.answer!] };
   }) }));
-  if (data.wf === "path-off" && menu.kind === "answers") return changeJudge(page, menu.step, ({ paths = [], otherwise, ...judge }) => {
-    const left = paths.filter(path => path.path_id !== menu.path);
-    // Without paths it only goes on or ends, so there is no other answer to stop for.
-    return left.length ? { ...judge, paths: left, ...(otherwise ? { otherwise } : {}) } : { ...judge, ...(judge.rule ? { pass: [] } : {}) };
-  });
+  if (data.wf === "path-off" && menu.kind === "answers") return pathOff(page, menu.step, menu.path);
   if (data.wf === "otherwise") return changeJudge(page, menu.step, ({ otherwise: _otherwise, ...judge }) => data.then === "show" ? { ...judge, otherwise: "show" } : judge);
   if (data.wf === "role") {
     const role = data.role === "" ? undefined : ui.roles[Number(data.role)];
@@ -391,11 +394,49 @@ function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" }>, butto
   }
   if (data.wf === "doing") return changeStep(page, menu.step, step => step.type === "ai" ? { ...step, how: data.how === "work" ? "work" : "write" } : step);
   if (data.wf === "part-off") return changeStep(page, menu.step, step => step.type === "ai" ? { ...step, parts: step.parts?.filter(part => part.id !== data.part) ?? [] } : step);
-  if (data.wf === "remove") return change(page, changeList(steps, menu.step, (list, index) => without(list, index)));
+  if (data.wf === "remove") return remove(page, menu.step);
   if (data.wf === "move") change(page, moved(steps, menu.step, Number(data.by)));
 }
 
-const without = (list: readonly WorkflowStep[], index: number) => list.filter((_, at) => at !== index);
+/** Takes a step off with all that is inside it, and offers it back. It comes back where it stood, whatever else was changed meanwhile. */
+function remove(page: WorkflowsPage, id: string): void {
+  const { steps } = page.ui.flow!, list = listOf(steps, id), at = list.findIndex(step => step.step_id === id), step = list[at];
+  if (!step) return;
+  const path = flatSteps(steps).flatMap(one => one.type === "judge" ? one.paths ?? [] : []).find(one => one.steps === list)?.path_id, back = (now: readonly WorkflowStep[]) => backIn(now, step, list.slice(0, at), one => one.step_id);
+  change(page, changeList(steps, id, without));
+  offer(page, t.text("workflows.page.removed-step"), now => path ? changePath(now, path, back) : back(now));
+}
+
+function pathOff(page: WorkflowsPage, id: string, pathId: string): void {
+  const judge = stepOf(page, id), paths = judge?.type === "judge" ? judge.paths ?? [] : [], at = paths.findIndex(path => path.path_id === pathId), path = paths[at];
+  if (judge?.type !== "judge" || !path) return;
+  changeJudge(page, id, ({ paths: _paths, otherwise, ...rest }) => {
+    const left = without(paths, at);
+    // Without paths it only goes on or ends, so there is no other answer to stop for.
+    return left.length ? { ...rest, paths: left, ...(otherwise ? { otherwise } : {}) } : { ...rest, ...(rest.rule ? { pass: [] } : {}) };
+  });
+  land(page, `:is([data-wf="path-add"], [data-wf="split"])[data-step="${CSS.escape(id)}"]`);
+  offer(page, t.text("workflows.path.removed"), now => changeOne(now, id, step => {
+    if (step.type !== "judge") return step;
+    const { pass: _pass, ...rest } = step, others = step.paths ?? [], taken = others.flatMap(one => one.when);
+    return { ...rest, paths: backIn(others, { ...path, when: path.when.filter(answer => !taken.includes(answer)) }, paths.slice(0, at), one => one.path_id), ...(step.paths || !judge.otherwise ? {} : { otherwise: judge.otherwise }) };
+  }));
+}
+
+const without = <T>(list: readonly T[], index: number) => list.filter((_, at) => at !== index);
+/** An item taken out of a list, back after those that stood before it. */
+const backIn = <T>(list: readonly T[], item: T, before: readonly T[], idOf: (item: T) => string): T[] =>
+  withItemBack(list.map(node => ({ id: idOf(node), node })), { id: idOf(item), node: item }, before.map(idOf)).map(one => one.node);
+function offer(page: WorkflowsPage, words: string, back: (steps: readonly WorkflowStep[]) => readonly WorkflowStep[]): void {
+  const id = page.ui.flow!.workflow_id;
+  page.host.showToast(words, { undo: () => {
+    const { ui } = page;
+    if (ui.flow?.workflow_id !== id) return;
+    ui.undo = null; change(page, back(ui.flow.steps), { undo: false });
+  } });
+}
+/** Moves on to what stands where the pressed thing was, once it is drawn. */
+const land = (page: WorkflowsPage, selector: string): void => { requestAnimationFrame(() => page.view.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true })); };
 /** The step moved up or down in its own list; at an end of it, where it was. */
 const moved = (steps: readonly WorkflowStep[], id: string, by: number) => changeList(steps, id, (list, index) => index + by < 0 || index + by >= list.length ? list : [...without(list, index).slice(0, index + by), list[index]!, ...without(list, index).slice(index + by)]);
 
@@ -488,6 +529,7 @@ function follow(page: WorkflowsPage): void {
     const saved = page.typed || ui.menu ? undefined : await page.api<{ workflow: Workflow; gaps: StepGaps }>("/" + encodeURIComponent(flow.workflow_id));
     if (nav !== page.nav || ui.busy) return;
     ui.run = run;
+    if (isLive(ui)) closeMenu(page);
     if (saved && saving === page.saving && !page.typed && !ui.menu && saved.workflow.revision >= ui.flow!.revision) { ui.flow = saved.workflow; ui.gaps = saved.gaps; }
     drawRun(page);
   });

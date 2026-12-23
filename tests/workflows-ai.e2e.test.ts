@@ -161,7 +161,7 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
   await waitFor("document.querySelector('.wf-path .wf-step')");
   for (const end = Date.now() + 15_000; !(await saved()).paths?.[0]?.steps.length; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the step on the path is saved");
   const { paths } = await saved();
-  assert.deepEqual([paths!.map(one => one.when), paths![0]!.steps.map(step => step.type === "review" && step.uses)], [[["yes"], ["no"]], [[{ step: "step-read1", path: "body" }]]], "it reads what ran before the judge step");
+  assert.deepEqual([paths!.map(one => one.when), paths![0]!.steps.map(step => step.type === "review" && step.uses)], [[["yes"], ["no"]], [[{ step: "step-read1", path: "title" }]]], "it reads what ran before the judge step");
   assert.ok(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "nothing slides sideways at a phone's width");
   await click("[data-wf=start]");
   await waitFor("document.querySelector('.wf-path [data-wf-read]')", 20_000);
@@ -171,4 +171,15 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
   await waitFor("!document.querySelector('[data-wf-read]')", 20_000);
   const { items: [last] } = await web.get<{ items: { run_id: string }[] }>(`${path}/${workflow.workflow_id}/runs`);
   assert.equal((await web.get<RunView>(`${path}/runs/${last!.run_id}`)).run.state, "done");
+  // A path taken off goes with the steps on it; the toast brings it back as it was.
+  await click(".wf-path:nth-child(1) [data-about^='answers:']");
+  await waitFor("document.querySelector('[data-wf-pop] [data-wf=path-off]')");
+  await click("[data-wf-pop] [data-wf=path-off]");
+  await waitFor("!document.querySelector('.wf-path .wf-step')");
+  assert.ok(await evaluate("document.activeElement.matches('[data-wf=path-add]')"), "the keyboard stays where the path was");
+  await browser.waitFor("document.querySelector('[data-toast-action]')");
+  await browser.click("[data-toast-action]");
+  await waitFor("document.querySelector('.wf-path:nth-child(1) .wf-step')");
+  for (const end = Date.now() + 15_000; (await saved()).paths?.length !== 2; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "what came back is saved");
+  assert.deepEqual((await saved()).paths, paths);
 });

@@ -1,9 +1,9 @@
 import { escapeHtml as esc, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Ability, HandedValue, ValueType } from "../catalog.js";
-import { isStepValue, TEST_OPERATORS, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
+import { isStepValue, TEST_OPERATORS, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
 import { listsIn, numberOf, stepsBefore } from "../tree.js";
 import { abilityFor, type PickedObject, type Ui } from "./page.js";
-import { answersOf, answerWords, handedBy, testWords } from "./words.js";
+import { answersGone, answersOf, answerWords, handedBy, testWords } from "./words.js";
 
 /** What opens under a word: the same rows everywhere, each a press. */
 
@@ -133,16 +133,18 @@ export function howMenu(ui: Ui, step: WorkflowStep): string {
 
 export function passMenu(ui: Ui, step: WorkflowStep): string {
   if (step.type !== "judge" || !step.rule) return "";
-  const rule = ui.rules?.find(one => one.action.capability_id === step.rule!.capability_id && one.action.provider_id === step.rule!.provider_id);
-  return (rule?.choices ?? step.pass ?? []).map(choice => row(choice, { wf: "pass", choice }, { now: step.pass?.includes(choice) ?? false })).join("");
+  return answersOf(ui, step).map(choice => row(choice, { wf: "pass", choice }, { now: step.pass?.includes(choice) ?? false })).join("") + goneRows(ui, step, step.pass ?? [], choice => ({ wf: "pass", choice }));
 }
+/** Chosen answers the rule no longer gives, each a press to take off. */
+const goneRows = (ui: Ui, step: JudgeStep, chosen: readonly string[], data: (answer: string) => Record<string, string>) =>
+  answersGone(ui, step, chosen).map(answer => row(answer, data(answer), { glyph: "x", note: t.text("workflows.path.answer-gone") })).join("");
 
 /** Which answers take one path. An answer that is on another comes over from there. */
 export function answersMenu(ui: Ui, step: WorkflowStep, pathId: string): string {
   if (step.type !== "judge" || !step.paths) return "";
-  const other = (answer: string) => step.paths!.findIndex(path => path.path_id !== pathId && path.when.includes(answer));
-  return group(t.text("workflows.path.choose")) + answersOf(ui, step).map(answer => row(answerWords(step, answer), { wf: "path-answer", answer }, { now: step.paths!.some(path => path.path_id === pathId && path.when.includes(answer)),
-    note: other(answer) >= 0 ? t.text("workflows.path.in-other", { path: other(answer) + 1 }) : "" })).join("") + row(t.text("workflows.path.remove"), { wf: "path-off" }, { glyph: "x" });
+  const other = (answer: string) => step.paths!.findIndex(path => path.path_id !== pathId && path.when.includes(answer)), mine = step.paths.find(path => path.path_id === pathId)?.when ?? [];
+  return group(t.text("workflows.path.choose")) + answersOf(ui, step).map(answer => row(answerWords(step, answer), { wf: "path-answer", answer }, { now: mine.includes(answer),
+    note: other(answer) >= 0 ? t.text("workflows.path.in-other", { path: other(answer) + 1 }) : "" })).join("") + goneRows(ui, step, mine, answer => ({ wf: "path-answer", answer })) + row(t.text("workflows.path.remove"), { wf: "path-off" }, { glyph: "x" });
 }
 export function otherwiseMenu(step: WorkflowStep): string {
   if (step.type !== "judge") return "";

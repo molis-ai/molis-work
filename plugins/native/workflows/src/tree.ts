@@ -38,6 +38,16 @@ export function stepsBefore(steps: Steps, id: string): Steps | undefined {
   return undefined;
 }
 
+/** The lists a step stands in: its own, then outwards those that hold it. */
+export function listsAround(steps: Steps, id: string): readonly Steps[] {
+  if (steps.some(step => step.step_id === id)) return [steps];
+  for (const list of steps.flatMap(listsIn)) {
+    const inside = listsAround(list, id);
+    if (inside.length) return [...inside, steps];
+  }
+  return [];
+}
+
 /** How a step is named by number: `3`, and `3.1` for the first step inside the third. The numbers go on from one path to the next, so each names one step. `first` is where this list begins. */
 export function numberOf(steps: Steps, id: string, first = 1): string | undefined {
   for (const [index, step] of steps.entries()) {

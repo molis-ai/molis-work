@@ -2,7 +2,7 @@ import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platfo
 import { parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { workflowsErrors } from "./errors.js";
 import { asText, isStepValue, record, TEST_ANSWERS, TEST_OPERATORS, type AbilityStep, type AiStep, type JsonValue, type JudgePath, type JudgeStep, type StepValue, type TestOperator, type ValueSource, type WorkflowStep } from "./shape.js";
-import { flatSteps, stepsBefore } from "./tree.js";
+import { flatSteps, listsAround, stepsBefore } from "./tree.js";
 
 /** The rules of a workflow's steps: reading a value, comparing it, and reading a saved or received workflow. No storage, network or other plugin. */
 
@@ -20,11 +20,11 @@ export function valuesOf(step: WorkflowStep): readonly StepValue[] {
  * taken. The editor says so under the step, and a run does not start on it.
  */
 export function brokenValue(steps: readonly WorkflowStep[], step: WorkflowStep): { readonly value: StepValue; readonly why: "gone" | "later" | "apart" } | undefined {
-  const all = flatSteps(steps), before = stepsBefore(steps, step.step_id) ?? [], here = all.indexOf(step);
+  const before = stepsBefore(steps, step.step_id) ?? [], around = listsAround(steps, step.step_id);
   for (const value of valuesOf(step)) {
     if (before.some(one => one.step_id === value.step)) continue;
-    const at = all.findIndex(one => one.step_id === value.step);
-    return { value, why: at < 0 ? "gone" : at >= here ? "later" : "apart" };
+    // Moving it up helps only where both stand in one list, or the reader stands inside a later part of that list.
+    return { value, why: !flatSteps(steps).some(one => one.step_id === value.step) ? "gone" : around.some(list => list.some(one => one.step_id === value.step)) ? "later" : "apart" };
   }
   return undefined;
 }
@@ -147,7 +147,7 @@ export function parseStep(value: unknown): WorkflowStep {
 const answersIn = (value: unknown): string[] => Array.isArray(value) ? [...new Set(value.filter((answer): answer is string => typeof answer === "string" && !!answer))] : [];
 /** The ways on from a judge step. An answer takes one of them; one whose answers are not chosen yet is kept, and only running asks for them. */
 function parsePaths(value: unknown, compares: boolean): JudgePath[] {
-  if (!Array.isArray(value)) return refuse("The paths of a judge step must be a list");
+  if (!Array.isArray(value) || !value.length) return refuse("The paths of a judge step must be a list with at least one path");
   const paths = value.map((raw): JudgePath => record(raw) && (raw.steps === undefined || Array.isArray(raw.steps))
     ? { path_id: STEP_ID.test(words(raw.path_id)) ? raw.path_id as string : crypto.randomUUID(), when: answersIn(raw.when), steps: (raw.steps ?? []).map(parseStep) } : refuse("Malformed path of a judge step"));
   const answers = paths.flatMap(path => path.when);

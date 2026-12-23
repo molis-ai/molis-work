@@ -131,21 +131,31 @@ function providerAvailability(
     : { available: false, connection_id: null };
 }
 
-export function selectConfiguredTextModel(home: string, store: ModelProviderStore, selection?: TextModelSelection): ConfiguredTextModel | undefined {
+/**
+ * The models a call may use, in the one order every call follows: the platform's while the person has them in use, else their own services'
+ * in turn; a named one is alone. No key is looked at yet.
+ */
+function textModelCandidates(home: string, store: ModelProviderStore, selection?: TextModelSelection): readonly { provider: ModelProviderRecord; model: ModelRecord }[] {
   const preferences = managedPreferences(store);
   const explicitManaged = selection?.provider_id === MANAGED_PROVIDER_ID;
   if (explicitManaged || preferences.active_track === "managed") {
     const modelId = explicitManaged && isManagedModelId(selection?.model_id) ? selection.model_id : preferences.model_id;
     const managed = managedModelRecord(home, modelId);
     // Never silently fall back to a saved BYOK provider when the managed track cannot run.
-    return managed ? { provider: managed.provider, model: managed.model, connection_id: null } : undefined;
+    return managed ? [managed] : [];
   }
-  // Explicit selections never fall back.
-  for (const provider of store.list()) {
-    if (provider.provider_id === MANAGED_PROVIDER_ID || provider.auth_mode === "molis_account") continue;
-    if ((selection && provider.provider_id !== selection.provider_id) || !supportsTextModels(home, provider)) continue;
+  return store.list().flatMap(provider => {
+    if (provider.provider_id === MANAGED_PROVIDER_ID || provider.auth_mode === "molis_account") return [];
+    if ((selection && provider.provider_id !== selection.provider_id) || !supportsTextModels(home, provider)) return [];
     const model = provider.models.find(row => row.enabled && (!selection || row.model_id === selection.model_id));
-    if (!model) continue;
+    return model ? [{ provider, model }] : [];
+  });
+}
+
+/** The first of them whose connection can be used now. It unlocks no key. */
+export function selectConfiguredTextModel(home: string, store: ModelProviderStore, selection?: TextModelSelection): ConfiguredTextModel | undefined {
+  for (const { provider, model } of textModelCandidates(home, store, selection)) {
+    if (provider.auth_mode === "molis_account") return { provider, model, connection_id: null };
     const availability = providerAvailability(home, provider);
     if (availability.available) return { provider, model, connection_id: availability.connection_id };
   }
@@ -171,15 +181,18 @@ export function modelSendBinding(home: string, target: { readonly provider: Mode
     connection_id, connection_id === null ? 0 : connectorChangeMark(home, connection_id)]);
 }
 
-/** What an Agent's round is sent by: the model `selectConfiguredTextModel` picks, as for every other call, with its key; null when none can be used. */
+/**
+ * What an Agent's round is sent by: the first of the same models that has its key, or null when none does. The key is asked of `store`,
+ * which checks its connection first; a store of its own (an evaluation's room) holds keys that no Home has.
+ */
 export function configuredRunModel(home: string, store: ModelProviderStore, selection?: TextModelSelection): { provider: ModelProviderRecord; model: ModelRecord; api_key: string; managed: boolean } | null {
-  const selected = selectConfiguredTextModel(home, store, selection);
-  if (!selected) return null;
-  const { provider, model } = selected, managed = provider.auth_mode === "molis_account";
-  // The managed track carries the account's session, read when the round is sent; a keyless service carries nothing.
-  if (managed || provider.auth_mode === "none") return { provider, model, api_key: "", managed };
-  const api_key = createModelSecretPort(home).get(provider.credential_ref, provider)?.trim();
-  return api_key ? { provider, model, api_key, managed } : null;
+  for (const { provider, model } of textModelCandidates(home, store, selection)) {
+    // The managed track carries the account's session, read when the round is sent.
+    if (provider.auth_mode === "molis_account") return { provider, model, api_key: "", managed: true };
+    const found = store.resolveConfiguration({ provider_id: provider.provider_id, model_id: model.model_id });
+    if (found) return { ...found, managed: false };
+  }
+  return null;
 }
 
 /** The transcription models that can be used now: their service is on, has its key and an address that may be sent to. */

@@ -54,6 +54,16 @@ const reset = (state: Mcp) => {
   transport(state);
 };
 
+/** Selects a saved wait. One that is not on the list, such as one an Agent set, is shown as it is. */
+function chooseWait(select: HTMLSelectElement, ms: number) {
+  if (![...select.options].some(option => Number(option.value) === ms)) {
+    const option = el("option", uiText.text("coding.settings.mcp.wait-seconds", { count: ms / 1000 }));
+    option.value = String(ms);
+    select.append(option);
+  }
+  select.value = String(ms);
+}
+
 /** Puts a server in the form to change it. */
 function edit(state: Mcp, server: McpServer) {
   const { field } = state;
@@ -62,7 +72,8 @@ function edit(state: Mcp, server: McpServer) {
   field("label").value = server.label;
   field<HTMLSelectElement>("transport").value = server.transport;
   field("enabled").checked = server.enabled;
-  field("timeout").value = String(server.timeout_ms);
+  chooseWait(field<HTMLSelectElement>("connect_timeout_ms"), server.connect_timeout_ms);
+  chooseWait(field<HTMLSelectElement>("idle_timeout_ms"), server.idle_timeout_ms);
   field("executable").value = server.executable || "";
   field("argv").value = JSON.stringify(server.argv || []);
   field("endpoint").value = server.endpoint || "";
@@ -197,7 +208,8 @@ async function control(state: Mcp, server: McpServer, action: Control) {
 /** What the form holds, as the Host's save route takes it. */
 function formBody(state: Mcp) {
   const { field, editing } = state, kind = field<HTMLSelectElement>("transport").value;
-  const body: Record<string, unknown> = { ...(editing ? { id: editing.id } : {}), expected_version: editing?.version ?? 0, label: field("label").value, transport: kind, enabled: field("enabled").checked, timeout_ms: Number(field("timeout").value) };
+  const body: Record<string, unknown> = { ...(editing ? { id: editing.id } : {}), expected_version: editing?.version ?? 0, label: field("label").value, transport: kind, enabled: field("enabled").checked,
+    connect_timeout_ms: Number(field<HTMLSelectElement>("connect_timeout_ms").value), idle_timeout_ms: Number(field<HTMLSelectElement>("idle_timeout_ms").value) };
   if (kind === "stdio") {
     body.workspace_id = field<HTMLSelectElement>("workspace").value;
     body.executable = field("executable").value;

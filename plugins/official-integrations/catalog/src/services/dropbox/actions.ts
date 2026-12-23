@@ -14,7 +14,7 @@ const post = { path: "/2/files/search_v2", fixed: {}, parameters: ["query"], cur
 const search = serviceAction("dropbox.file.search", {
   title: "Search Dropbox files", description: "Find files by name or content. Dropbox returns up to 10,000 matches including folders.",
   title_text: { key: "dropbox.file.search" }, description_text: { key: "dropbox.file.search.description" },
-  account: { ...account, scopes: ["files.metadata.read"], post }, effect: "read",
+  account: { ...account, scopes: ["files.metadata.read"], post }, effect: "read", finds: true,
   input: objectSchema({ query: str, cursor }, ["query"]), output: objectSchema({ items: arraySchema(hit), next_cursor: cursor }),
 }, async ({ query }, { request, cursor, refuse }) => {
   const position = cursor.read();

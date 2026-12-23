@@ -27,6 +27,7 @@ import { activeUiIntlLocale, firstDayOfWeek, format } from "@molis-ai/molis-work
 import { hoverHandlePlugin } from "./editor-block-handle.js";
 import { absorbBlocks, blockIdsPlugin, withBlockIds } from "./editor-block-ids.js";
 import { createBlockForms, createEditorAi, createEditorPopup, createTextForms } from "./editor-popup.js";
+import { carriedPicturesPlugin, heldPicturesPlugin, usePictures } from "./editor-pictures.js";
 import { editorRoom } from "./realtime-room.js";
 import { peerCursorPlugin } from "./realtime-presence.js";
 
@@ -40,7 +41,7 @@ export function pagesNodeViews(options: PagesEditorMountOptions, openCalloutStyl
   const cell = withTranslate(cellNodeView);
   return {
     column: withTranslate(columnNodeView),
-    image: withTranslate(imageNodeView),
+    image: (node: Node, current: EditorView, getPos: () => number | undefined) => imageNodeView(node, current, getPos, translate, options.pictures),
     bookmark: withTranslate(bookmarkNodeView),
     table_cell: cell,
     table_header: cell,
@@ -329,6 +330,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     pagesFocusPlugin({ onFocus: options.onFocus }),
     blockIdsPlugin(options.translate),
     peerCursorPlugin(options.translate),
+    ...(options.pictures ? [carriedPicturesPlugin(options.pictures), heldPicturesPlugin(options.pictures)] : []),
     ...(options.plugins ?? []),
   ];
 
@@ -384,6 +386,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
       blur(current) { input = undefined; return previews.blur(current,pop); },
     },
   });
+  if (options.pictures) usePictures(view, options.pictures);
   popup.mounted(view);
 
 

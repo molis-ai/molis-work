@@ -4,7 +4,7 @@ import { renderButton, icon, type StateRingState, renderStateRing } from "./stat
 import { renderStatusMark, type MwStatusTone } from "./feedback.js";
 import { renderSelect } from "./field.js";
 import { type AttrValue, escapeHtml, renderAttrs, cx } from "./html.js";
-import { t as uiText } from "./text.js";
+import { t as uiText, uiTextOrFallback } from "./text.js";
 
 /**
  * The unified input's first screen (specs/unified-input-voice/implementation-plan.md §3.1, slice K0c, UIC-13): the composer's
@@ -131,8 +131,6 @@ export type MwComposerOptions = {
   mentions?: boolean;
   /** Scene controls, the same ones the client is given, drawn in the bottom bar from the first paint. */
   controls?: readonly ComposerControl[];
-  /** The microphone's name, given only by a page that takes voice (batch 54): without it nothing is drawn in its place. */
-  voice?: string;
   attrs?: Record<string, AttrValue>;
 } & (
   | { kind: "plain"; labels: MwComposerLabels; state?: "sending" | "failed" | "unknown" }
@@ -233,12 +231,13 @@ function sendControl(options: MwComposerOptions, state: ShellState | undefined, 
 
 /**
  * Pause (where the target takes it), stop and send at the end, while a turn runs; with nothing written then, stop stands in send's
- * place (user 2026-12-17: the input keeps its one row while a turn runs). The microphone's place is first, before them: a page that takes voice gives its name and it is drawn
- * there, `aria-disabled` (so it keeps its focus stop and tooltip) until voice input is connected; without it nothing is drawn.
+ * place (user 2026-12-17: the input keeps its one row while a turn runs). The microphone is first, before them, in every input that talks to an AI (120-2): the platform's
+ * own control in the platform's words, so no page asks for it or words it.
  */
 function endGroup(options: MwComposerOptions, state: ShellState | undefined): string {
-  const mic = options.voice ? renderButton({ label: options.voice, variant: "ghost", size: "icon", icon: "mic", iconOnly: true,
-    attrs: { title: options.voice, "aria-disabled": "true", "data-composer-voice": "" } }) : "";
+  const speak = uiTextOrFallback("Voice input", () => uiText.text("common.voice.input"));
+  const mic = options.kind === "ai" ? renderButton({ label: speak, variant: "ghost", size: "icon", icon: "mic", iconOnly: true, disabled: state === "disabled",
+    attrs: { title: speak, "data-composer-voice": "" } }) : "";
   // A supplement's receipt does not change the target run or the position of Stop.
   const running = options.kind === "ai" && (state === "running" || options.running) && state !== "disabled";
   const pause = running && options.pause ? renderButton({ label: options.pause.label, variant: "ghost", size: "sm", disabled: options.pause.busy === true,

@@ -24,6 +24,9 @@
     "onedrive.setup.register-azure-app": "注册 Azure 应用",
     "onedrive.permission.network.reason": "读取 OneDrive 文件，经授权后上传和重命名文件",
     "onedrive.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
-    "onedrive.permission.secret.reason": "使用已安全保存的 OneDrive 连接凭据"
+    "onedrive.permission.secret.reason": "使用已安全保存的 OneDrive 连接凭据",
+    "onedrive.does.things": "文件",
+    "onedrive.does.writes": "上传、改名",
+    "onedrive.does.watches": "新改的文件"
   }
 }

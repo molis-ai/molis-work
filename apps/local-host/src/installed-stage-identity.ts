@@ -297,7 +297,8 @@ export function pendingDefaultSources(record: PluginInstanceRecord, manifest: Pl
 }
 
 /** The plugin detail page's rows (ac-trust T7): where the install runs, what it asked for and runs, and the agreements the person gave it. */
-export function installedPluginViews(entries: readonly InstalledPluginEntry[], ledger: PluginConsentLedger, resolveFor?: (entry: InstalledPluginEntry) => ManifestTextResolver | undefined): PluginInstalledView[] {
+export function installedPluginViews(entries: readonly InstalledPluginEntry[], ledger: PluginConsentLedger, resolveFor?: (entry: InstalledPluginEntry) => ManifestTextResolver | undefined,
+  holderOf?: (manifest: PluginManifest) => string | undefined): PluginInstalledView[] {
   return entries.map((entry) => {
     const { record, manifest, recoveryCode } = entry;
     const consents = ledger.consents(record.plugin_id);
@@ -305,13 +306,15 @@ export function installedPluginViews(entries: readonly InstalledPluginEntry[], l
     const services = manifest?.connection_services;
     const service = services?.find(item => item.mark) ?? services?.[0];
     const mark_uri = service?.mark && entry.iconDataUris?.[service.mark.svg_path];
+    const recovery_error = recoveryCode ? (recoveryCode === "plugin.package_invalid" && record.last_error_code && ACTION_ERROR_CODE.test(record.last_error_code) ? record.last_error_code : recoveryCode) : null;
+    const holder = manifest && recovery_error === "plugin.integration_declaration_conflict" ? holderOf?.(manifest) : undefined;
     return {
       install_id: record.install_id, plugin_id: record.plugin_id,
       name: manifest ? resolveManifestText(pluginTextOwner(manifest), manifest.name, manifest.name_text, resolve) : record.plugin_id, state: record.state,
       manifest_available: manifest !== undefined, has_views: !!manifest?.ui.views?.length,
       ...(mark_uri ? { mark_uri } : service ? { service_id: service.service_id, ui_kind: service.ui_kind } : {}),
       permissions: manifest ? permissionViews(manifest, resolve) : [], artifact_reads: manifest ? artifactReadViews(manifest) : [], jobs: manifest ? jobViews(manifest) : [],
-      consents, pending_defaults: pendingDefaultSources(record, manifest, consents), recovery_error: recoveryCode ? (recoveryCode === "plugin.package_invalid" && record.last_error_code && ACTION_ERROR_CODE.test(record.last_error_code) ? record.last_error_code : recoveryCode) : null,
+      consents, pending_defaults: pendingDefaultSources(record, manifest, consents), recovery_error, ...(holder ? { recovery_holder: holder } : {}),
       ...uninstallFields(record),
     };
   });

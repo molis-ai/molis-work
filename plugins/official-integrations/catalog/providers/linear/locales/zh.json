@@ -22,6 +22,9 @@
     "linear.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
     "linear.permission.secret.reason": "使用已安全保存的 Linear 连接凭据",
     "linear.task.search": "Linear · 搜索任务",
-    "linear.task.search.help": "用关键词搜索匹配的 Linear 任务。"
+    "linear.task.search.help": "用关键词搜索匹配的 Linear 任务。",
+    "linear.does.things": "任务",
+    "linear.does.writes": "建任务、修改、评论",
+    "linear.does.watches": "Issue 更新"
   }
 }

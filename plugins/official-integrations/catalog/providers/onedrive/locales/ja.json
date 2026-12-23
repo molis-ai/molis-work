@@ -24,6 +24,9 @@
     "onedrive.setup.register-azure-app": "Azure アプリを登録",
     "onedrive.permission.network.reason": "OneDrive のファイルを読み取り、許可を得てアップロードと名前の変更を行います",
     "onedrive.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "onedrive.permission.secret.reason": "安全に保存された OneDrive の接続資格情報を使用します"
+    "onedrive.permission.secret.reason": "安全に保存された OneDrive の接続資格情報を使用します",
+    "onedrive.does.things": "ファイル",
+    "onedrive.does.writes": "アップロードと名前変更",
+    "onedrive.does.watches": "変更されたファイル"
   }
 }

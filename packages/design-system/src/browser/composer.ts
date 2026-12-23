@@ -6,6 +6,8 @@ import { renderComposer, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderDialog } from "../primitives/index.js";
 import { attached, composerBasics, composerDrafts, composerFileEvents, composerSender, composerState, itemKey, letGo, replacesFile, retainComposer, type Composer, type ComposerDrafts, type ComposerMount, type ComposerSender, type Item } from "./composer-state.js";
+import { composerVoice } from "./composer-voice.js";
+import { voiceStrip } from "./voice-strip.js";
 import { clearRequirement, composerMenus, firstScreen, paint, watchComposerWidth, type ComposerMenus } from "./composer-view.js";
 
 let pictures = 0;
@@ -52,7 +54,7 @@ const instances = new WeakMap<HTMLElement, () => void>();
 let count = 0;
 const mentionRefKey = (ref: MaterialRef) => JSON.stringify([ref.subject.kind, ref.subject.id, ref.pin, ref.range ?? null]);
 
-interface Parts { drafts: ComposerDrafts; menus: ComposerMenus; sender: ComposerSender }
+interface Parts { drafts: ComposerDrafts; menus: ComposerMenus; sender: ComposerSender; voice: ReturnType<typeof composerVoice> }
 
 const mount: ComposerMount = (root, options, { state, edits, onRemoval }, composition) => {
   instances.get(root)?.();
@@ -108,7 +110,7 @@ const mount: ComposerMount = (root, options, { state, edits, onRemoval }, compos
       void sender.upload(given);
     }
   }
-  wire(c, { drafts, menus, sender }, files, composerComposition(c.field, c.signal, composition));
+  wire(c, { drafts, menus, sender, voice: composerVoice(c) }, files, composerComposition(c.field, c.signal, composition));
 
   /** Saves the last edit before letting go; the next conversation gets an empty, open field and none of this mount's late results. */
   function release() {
@@ -158,7 +160,7 @@ const mount: ComposerMount = (root, options, { state, edits, onRemoval }, compos
 };
 
 /** The composer's listeners, all let go with its signal. */
-function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputElement, tail: ReturnType<typeof composerComposition>) {
+function wire(c: Composer, { drafts, menus, sender, voice }: Parts, files: HTMLInputElement, tail: ReturnType<typeof composerComposition>) {
   const { shell, field, options, signal } = c;
   // A pointer or Space press can span a run boundary. Keep the button and
   // focus in place but only activate the action the person pressed.
@@ -182,6 +184,7 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     if (!target || !shell.contains(target) || target.matches(":disabled")) return;
     const data = target.dataset;
     if (data.composerAdd !== undefined) { c.typed = ""; return menus.openAdd(true, true, target); }
+    if (data.composerVoice !== undefined) { c.close(); return voice.press(); }
     if (data.composeMenuToggle !== undefined) return menus.toggleDelivery(target);
     if (data.composerDelivery) { c.delivery = data.composerDelivery as AgentSteerMode; c.close(); field.focus(); return c.paint(); }
     if (data.composerStatusAction === "restore") return sender.restore();
@@ -270,6 +273,7 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     if (!event.repeat && (event.key === " " || event.key === "Enter")) press(event);
     if (composing(event)) return;
     if (event.target === field && tail.enter(event)) { event.preventDefault(); return; }
+    if (event.key === "Escape" && !c.open && voice.escape()) { event.preventDefault(); event.stopPropagation(); return; }
     if (event.key === "Escape" && c.open) { event.preventDefault(); event.stopPropagation(); return c.close(true); }
     if (event.target !== field) return;
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
@@ -304,6 +308,7 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
 
 globalThis.molisComposerProgram ??= mount;
 globalThis.molisPictureProgram ??= molisPicture;
+globalThis.molisVoiceStripProgram ??= voiceStrip;
 
 /**
  * A picture on the strip, at its own size, in the board's dialog: named by its file, the picture's alt is that name, and closing it

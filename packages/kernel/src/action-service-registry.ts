@@ -65,6 +65,9 @@ function validateProviderRegistration(
     throw new ActionError("actions.provider_invalid", "Only system actions outside a project can be Home-only", { text_key: "common.error.invalid" });
   }
   const { definitions, scenes } = registration;
+  if (registration.provider.kind !== "system" && definitions.some(definition => definition.action.agent_session !== undefined)) {
+    throw new ActionError("actions.definition_invalid", "Only system actions belong to one kind of conversation", { text_key: "common.error.invalid" });
+  }
   const checked = checkedDefinitions.has(definitions);
   const problems = inspectActionDeclarations(checked ? undefined : definitions, scenes);
   // A command may be replaced independently of its unchanged status or review query.
@@ -125,8 +128,8 @@ function registerActionDefinition(
   if (typeof handler.handle !== "function") throw new ActionError("actions.unredeemed", `Action ${actionKey(definition)} lacks a handler`, { text_key: "common.error.unavailable" });
   const validateInput = compile(original.action.input_schema, definition.action.input_schema);
   const validateOutput = definition.action.output_schema ? compile(original.action.output_schema!, definition.action.output_schema) : undefined;
-  const accepts = provider.kind === "system" && adopts?.filter(({ adopt }) => adopt.capability_id === definition.capability_id);
-  const owner = accepts && accepts.length ? { ...provider, adopts: accepts } : provider;
+  const accepts = adopts?.filter(({ adopt }) => adopt.capability_id === definition.capability_id);
+  const owner = accepts?.length ? { ...provider, adopts: accepts } : provider;
   const registeredDefinition = definitionForRegistration(definition, owner, handler.observation_source);
   // A refused registration owns its name and its refusal, never an executable action.
   const refusal = provider.call_refusal;

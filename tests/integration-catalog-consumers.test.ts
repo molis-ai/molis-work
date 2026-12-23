@@ -14,7 +14,7 @@ import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-sou
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
-test("installing a new service updates Feed, Inbox, document import and the declared connector group", async t => {
+test("installing a new service updates Feed, Inbox, document import and the connections page", async t => {
   const home = await openTestHome(t);
   const project = await home.createProject("Catalog consumers", ["feed", "inbox"].map(builtinPluginUuid));
   const client = typedActionClient(home.host.actionClient(project.reference));
@@ -69,6 +69,6 @@ test("installing a new service updates Feed, Inbox, document import and the decl
   assert.equal(page.status, 200);
   const html = await page.text();
   assert.ok(/<html[^>]* lang="ja"/u.test(html), "the page uses the requested Japanese locale");
-  const group = html.split('data-connector-subgroup="').find(section => section.startsWith('models"'));
-  assert.ok(group?.includes(`data-connector-item="${service}"`));
+  assert.ok(html.includes(`data-connector-item="${service}"`), "the new service has its own part on the page");
+  assert.ok(html.includes(`data-box-pick="${service}"`), "and is found by name in the box");
 });

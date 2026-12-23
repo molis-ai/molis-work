@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { renderRadioGroup, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { ARRIVAL_MOTION_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { ANCHORED_MENU_CLIENT_SCRIPT, ARRIVAL_MOTION_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { ONBOARDING_DISMISS_CLIENT_SCRIPT } from "./browser-assets.js";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
-import { CONTEXT_ONBOARDING_CLIENT, ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT } from "./scripts/context-onboarding.js";
+import { CONTEXT_ONBOARDING_CLIENT } from "./scripts/context-onboarding.js";
 import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 import { ARRIVAL_CLIENT_TAGS, createArrivalShell } from "./arrival/shell.js";
 import type { WorkbenchAppearancePorts } from "./settings-appearance.js";
@@ -28,8 +28,6 @@ export interface OnboardingRenderPrimitives {
 export interface MolisWorkOnboardingRenderOptions {
   mode: "first_run" | "new_project" | "update" | "scene";
   projectId?: string;
-  /** There is no project to go back to: the way out of the journey is the personal space. */
-  noProject?: boolean;
   currentVersion: string | null;
   controlToken?: string;
   cliAvailability?: Record<string, boolean>;
@@ -81,22 +79,20 @@ export function renderSceneOnboardingContent(options: MolisWorkOnboardingRenderO
 }
 
 /**
- * The real first-run and new-project journey, drawn in the arrival frame (specs/archive/project-arrival-flow): a titlebar,
- * a stage and the resident bar. The shell carries the way out and the quiet first stage; the client script draws
- * every step into `#cx-app` and changes the bar's three blocks.
+ * The first run, a new project and a change to one the person has: one page in the arrival frame, where the Assistant asks and the person
+ * answers (118-2). The shell carries the way past it, always in the same place, and the quiet first stage; the client script draws every
+ * step into `#cx-app` and changes the bar's blocks.
  */
 export function renderContextOnboarding(options: MolisWorkOnboardingRenderOptions, p: OnboardingRenderPrimitives): string {
   const shell = createArrivalShell({ ...p, themeBootstrapScript: `${p.nativeDesktopBootstrapScript}${THEME_BOOTSTRAP_SCRIPT}` });
-  // Leaving is not putting the first run off: its card in the personal space stays until the person says later there.
-  const back = uiText(options.noProject ? "workbench.first-run.back" : "workbench.context-onboarding-renderer.return-project");
-  const exit = `<button class="mw-btn mw-btn--ghost mw-btn--lg arrival-back" data-slot="button" type="button" id="cx-exit" aria-label="${back}">${p.icon("back")}<span data-slot="button-label">${back}</span></button>`;
-  const stage = `<main class="arrival-stage" id="cx-app" aria-busy="true"><div class="stage-single"><div class="stage-sheet" data-ob-view="loading"><div class="ob-error-page"><h1 id="ob-title" tabindex="-1">${uiText("workbench.context-onboarding-renderer.start-what-re-working")}</h1><p role="status">${uiText("workbench.context-onboarding-renderer.checking-available-sources")}</p></div></div></div></main>`;
+  const label = uiText.text(options.projectId ? "workbench.arrange.skip-project" : options.mode === "first_run" ? "workbench.arrange.skip-first" : "workbench.arrange.skip-new");
+  const stage = `<main class="arrival-stage" id="cx-app" aria-busy="true"><div class="stage-single"><div class="stage-sheet welcome onboard is-single" data-ob-view="loading"><section class="welcome-q ob-left"><h1 id="ob-title" tabindex="-1">${uiText("workbench.arrange.loading")}</h1></section></div></div></main>`;
   return shell.document({
     title: `${uiText.text("workbench.context-onboarding-renderer.start-existing-work")} · Molis Work`, screen: "onboard", controlToken: options.controlToken ?? "",
-    bodyAttrs: ` data-onboarding-mode="${options.mode}"${options.noProject ? " data-onboarding-no-project" : ""}`,
-    titlebar: { theme: true }, stage, bar: shell.bar({ kind: "onboard", start: exit }),
-    after: `<template id="cx-caption">${shell.caption()}</template><template id="cx-wordmark">${shell.wordmark()}</template><dialog id="cx-dialog" class="cx-dialog" aria-labelledby="cx-dialog-title"></dialog>${ARRIVAL_CLIENT_TAGS}`,
-    scripts: `${ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT}${CONTEXT_ONBOARDING_CLIENT}`,
+    bodyAttrs: ` data-onboarding-mode="${options.mode}"`,
+    titlebar: { tools: false, skip: { label, short: uiText.text("workbench.arrange.skip") } }, stage, bar: shell.bar({ kind: "onboard" }),
+    after: `<template id="cx-caption">${shell.caption()}</template><template id="cx-wordmark">${shell.wordmark()}</template>${ARRIVAL_CLIENT_TAGS}`,
+    scripts: `${ANCHORED_MENU_CLIENT_SCRIPT}${CONTEXT_ONBOARDING_CLIENT}`,
   });
 }
 

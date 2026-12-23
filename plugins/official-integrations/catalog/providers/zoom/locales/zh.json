@@ -20,6 +20,9 @@
     "zoom.setup.open-zoom-app-marketplace": "打开 Zoom App Marketplace",
     "zoom.permission.network.reason": "读取 Zoom 会议和录制信息，经授权预约会议",
     "zoom.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",
-    "zoom.permission.secret.reason": "使用已安全保存的 Zoom 连接凭据"
+    "zoom.permission.secret.reason": "使用已安全保存的 Zoom 连接凭据",
+    "zoom.does.things": "会议和录制",
+    "zoom.does.writes": "建会议",
+    "zoom.does.watches": "会议和录制"
   }
 }

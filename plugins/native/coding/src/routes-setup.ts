@@ -54,7 +54,7 @@ const ROUTES: RouteMaker[] = [
       const body = bodyOf(request);
       // The project's Runtime holds its MCP servers; one whose matrix offers none refuses before anything is read or kept (PG-054).
       const runtime = libraryRuntime(await runtimeDirectory(codingActions(context, beforeWrite), api!), "mcp");
-      const input = { id: body.id, expected_version: body.expected_version, label: body.label, enabled: body.enabled, timeout_ms: body.timeout_ms,
+      const input = { id: body.id, expected_version: body.expected_version, label: body.label, enabled: body.enabled, connect_timeout_ms: body.connect_timeout_ms, idle_timeout_ms: body.idle_timeout_ms,
         transport: body.transport, executable: body.executable, argv: body.argv, endpoint: body.endpoint, auth: body.auth } as AgentMcpServerInput;
       if (input.transport === "stdio") {
         const workspaces = await projectFolders(api!);

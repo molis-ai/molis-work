@@ -1,5 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { closeEditor, documentFile, draftOf, hasUnsaved, loadList, noteSaveFailure, persist, placed, showDocument, storeDocument } from "./document.js";
+import { closeEditor, draftFile, draftOf, hasUnsaved, loadList, noteSaveFailure, persist, placed, showDocument, storeDocument } from "./document.js";
 import { required, statusOf } from "./dom.js";
 import type { DocumentAnswer, Draft, PagesRecord } from "./dom.js";
 import { pageTail } from "./page.js";
@@ -38,10 +38,12 @@ async function askLeaving(page: PagesPage, error: unknown): Promise<{ readonly l
   required(dialog, "[data-leave-title]").textContent = uiText.text(deleted ? "pages.leave.deleted" : "pages.leave.unsaved");
   required(dialog, "[data-leave-text]").textContent = deleted ? uiText.text("pages.leave.deleted-hint") : molisWorkRequest.text(error, uiText.text("pages.error.save"));
   keep.textContent = uiText.text(deleted ? "pages.leave.keep-new" : "pages.leave.download");
-  let made: PagesRecord | undefined;
+  let made: PagesRecord | undefined, told = false;
   const kept = await page.host.confirmBox(dialog, keep, async () => {
     if (deleted) { made = await keepAsNew(page, draft, requestId); return; }
-    const { blob, name } = documentFile(page, "md")!;
+    // What is given up here is only in this file: it is not given up while the file is missing a picture nobody has mentioned, or was not taken in time.
+    const { blob, name, missing } = await draftFile(page);
+    if (missing && !told) { told = true; throw new Error(uiText.text("pages.leave.pictures-missing", { count: missing })); }
     await page.host.download(blob, name);
   });
   return { left: kept || dialog.returnValue === "discard", made };

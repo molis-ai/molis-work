@@ -583,7 +583,7 @@ export function workView(work: StoredWork, state: AssistantWorkState, delegated_
     pending_control: pendingAssistantControl(work, state),
     held_drafts: work.held_drafts, reply_target: work.reply_target, scope_title: work.scope_title, delegated_by, ask_each_step: work.ask_each_step,
     character: undefined, character_selection_required: undefined, ...characterSelectionView(work.character, work.executor),
-    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event,
+    work_item_id: work.work_item_id, serves: work.serves, line_event: work.line_event, arrangement: work.arrangement,
   };
   // An optional field is in the view only when the work has it.
   for (const key of Object.keys(optional) as Array<keyof typeof optional>) if (optional[key] !== undefined) Object.assign(view, { [key]: optional[key] });

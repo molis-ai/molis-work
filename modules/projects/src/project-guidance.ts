@@ -143,26 +143,26 @@ export function pendingTeamGuidanceRevisions(db: Pick<ProjectsSqliteDatabase, "p
     WHERE r.changed_by=? ORDER BY d.change_seq`).all(LOCAL_PERSON_ACTOR_ID) as ReturnType<typeof pendingTeamGuidanceRevisions>;
 }
 
-function readSourceRefs(row: Row, table: string): string[] {
+/** One row's broken sources mark that row only: its text still reads, and the rest of the project's guidance with it. */
+function sourcesOf(row: Row): Pick<ProjectGuidanceEntryRecord, "source_refs" | "sources_unreadable"> {
   try {
     const value: unknown = JSON.parse(text(row.source_refs_json));
-    if (Array.isArray(value) && value.every(item => typeof item === "string")) return value;
-  } catch { /* refused below without parser text */ }
-  throw errors.record_unreadable("Stored project guidance source references are invalid", { key: "common.error.internal" },
-    { storage: { table, column: "source_refs_json", row_ref: String(row.stored_row) } });
+    if (Array.isArray(value) && value.every(item => typeof item === "string")) return { source_refs: value };
+  } catch { /* marked below */ }
+  return { source_refs: [], sources_unreadable: true };
 }
 
 const entryOf = (row: Row): ProjectGuidanceEntryRecord => ({
   guidance_id: text(row.guidance_id), project_id: text(row.project_id), position: numeric(row.position), revision: numeric(row.revision),
   active: booleanInt(row.active), kind: text(row.kind) as ProjectGuidanceKind, content: text(row.content), content_hash: text(row.content_hash),
-  source_refs: readSourceRefs(row, "guidance_entries"), created_by: text(row.created_by), confirmation_summary: text(row.confirmation_summary),
+  ...sourcesOf(row), created_by: text(row.created_by), confirmation_summary: text(row.confirmation_summary),
   reason: text(row.reason), created_at: text(row.created_at), updated_by: text(row.updated_by), updated_at: text(row.updated_at),
 });
 
 const revisionOf = (row: Row): ProjectGuidanceRevisionRecord => ({
   revision_id: text(row.revision_id), guidance_id: text(row.guidance_id), project_id: text(row.project_id), revision: numeric(row.revision),
   kind: text(row.kind) as ProjectGuidanceKind, content: text(row.content), content_hash: text(row.content_hash),
-  source_refs: readSourceRefs(row, "guidance_revisions"), active: booleanInt(row.active), changed_by: text(row.changed_by),
+  ...sourcesOf(row), active: booleanInt(row.active), changed_by: text(row.changed_by),
   change_kind: text(row.change_kind) as ProjectGuidanceRevisionRecord["change_kind"], confirmation_summary: text(row.confirmation_summary),
   reason: text(row.reason), created_at: text(row.created_at),
 });
@@ -170,28 +170,27 @@ const revisionOf = (row: Row): ProjectGuidanceRevisionRecord => ({
 const proposalOf = (row: Row): ProjectGuidanceProposalRecord => ({
   proposal_id: text(row.proposal_id), project_id: text(row.project_id), action: text(row.action) as ProjectGuidanceProposalAction,
   guidance_id: row.guidance_id == null ? null : text(row.guidance_id), kind: row.kind == null ? null : text(row.kind) as ProjectGuidanceKind,
-  content: row.content == null ? null : text(row.content), source_refs: readSourceRefs(row, "guidance_proposals"),
+  content: row.content == null ? null : text(row.content), ...sourcesOf(row),
   reason: text(row.reason), proposed_by: text(row.proposed_by), created_at: text(row.created_at),
 });
 
-const CHANGE_KIND = { edit: "edited", deactivate: "deactivated", restore: "restored" } as const;
-
 const selectProjectRows = <T>(db: ProjectsSqliteDatabase, table: string, orderBy: string, projectId: string, map: (row: Row) => T) =>
-  (db.prepare(`SELECT *, rowid AS stored_row FROM ${table} WHERE project_id = ? ORDER BY ${orderBy}`).all(projectId) as Row[]).map(map);
+  (db.prepare(`SELECT * FROM ${table} WHERE project_id = ? ORDER BY ${orderBy}`).all(projectId) as Row[]).map(map);
 const listEntries = (db: ProjectsSqliteDatabase, projectId: string) => selectProjectRows(db, "guidance_entries", "position, guidance_id", projectId, entryOf);
 const listRevisions = (db: ProjectsSqliteDatabase, projectId: string) => selectProjectRows(db, "guidance_revisions", "created_at DESC, guidance_id, revision DESC", projectId, revisionOf);
 const listProposals = (db: ProjectsSqliteDatabase, projectId: string) => selectProjectRows(db, "guidance_proposals", "created_at, proposal_id", projectId, proposalOf);
 
-function assertGuidanceTargetState(action: "edit" | "deactivate" | "restore", current: ProjectGuidanceEntryRecord | undefined, isProposal: boolean): ProjectGuidanceEntryRecord {
-  if (!current) throw errors.not_found("Project guidance entry not found", { key: "workbench.project-guidance.error.not-found" });
-  if (action === "deactivate" && !current.active) throw errors.already_inactive("Project guidance is already inactive", { key: "workbench.project-guidance.error.already-inactive" });
-  if (action === "restore" && current.active) throw errors.already_active("Project guidance is already active", { key: "workbench.project-guidance.error.already-active" });
-  if (action === "edit" && !current.active) {
-    throw errors.inactive("Cannot edit inactive project guidance", isProposal
-      ? { key: "workbench.project-guidance.error.propose-restore" }
-      : { key: "workbench.project-guidance.error.restore-before-edit" });
-  }
-  return current;
+function guidanceEntry(entries: readonly ProjectGuidanceEntryRecord[], guidanceId: string): ProjectGuidanceEntryRecord {
+  const entry = entries.find(item => item.guidance_id === guidanceId);
+  if (!entry) throw errors.not_found("Project guidance entry not found", { key: "workbench.project-guidance.error.not-found" });
+  return entry;
+}
+
+/** A proposal that would do nothing is refused when proposed, so it never waits for the person. The person's own write just succeeds. */
+function assertProposalApplies(action: "edit" | "deactivate" | "restore", { active }: ProjectGuidanceEntryRecord): void {
+  if (action === "deactivate" && !active) throw errors.already_inactive("Project guidance is already inactive", { key: "workbench.project-guidance.error.already-inactive" });
+  if (action === "restore" && active) throw errors.already_active("Project guidance is already active", { key: "workbench.project-guidance.error.already-active" });
+  if (action === "edit" && !active) throw errors.inactive("Cannot propose editing inactive project guidance", { key: "workbench.project-guidance.error.propose-restore" });
 }
 
 function runIdempotentWrite<T>(
@@ -227,7 +226,8 @@ function writeGuidanceRevision(
   ctx: GuidanceContext,
   projectId: string,
   actorId: string,
-  entry: Omit<ProjectGuidanceRevisionRecord, "revision_id" | "project_id" | "changed_by" | "created_at">,
+  entry: Omit<ProjectGuidanceRevisionRecord, "revision_id" | "project_id" | "changed_by" | "created_at" | "source_refs" | "sources_unreadable">,
+  sourcesJson: string,
   at: string,
   eventType: string,
   payload: Record<string, unknown>,
@@ -235,14 +235,48 @@ function writeGuidanceRevision(
   const { db, journal, trackTeamDrafts } = ctx.ports;
   const revisionId = randomUUID();
   db.prepare(insertValuesSql("guidance_revisions", REVISION_COLUMNS))
-    .run(revisionId, entry.guidance_id, projectId, entry.revision, entry.kind, entry.content, entry.content_hash, JSON.stringify(entry.source_refs),
+    .run(revisionId, entry.guidance_id, projectId, entry.revision, entry.kind, entry.content, entry.content_hash, sourcesJson,
       entry.active ? 1 : 0, actorId, entry.change_kind, entry.confirmation_summary, entry.reason, at);
   if (trackTeamDrafts) recordTeamGuidanceRevision(db, revisionId, projectId, actorId);
   const cursor = journal.appendEvent({
     eventId: randomUUID(), projectId, actorId, type: eventType,
     objectType: PROJECT_GUIDANCE_OBJECT_TYPE, objectId: entry.guidance_id, reason: entry.reason, payload, at,
   });
-  return { revisionId, cursor };
+  return cursor;
+}
+
+/** The entry as this write leaves it, or as it already was: `changed` says which. */
+type WriteOutcome<Result> = Omit<Result, "replayed">;
+
+/** Writes one entry's next state as a new revision; the same state again writes nothing. */
+function changeGuidance(
+  ctx: GuidanceContext, projectId: string, actorId: string, current: ProjectGuidanceEntryRecord, at: string,
+  next: { kind: ProjectGuidanceKind; content: string; source_refs: string[] | null; active: boolean; reason: string; confirmation_summary: string },
+): WriteOutcome<UpdateProjectGuidanceResult> {
+  const { db, journal } = ctx.ports, { guidance_id } = current, { kind, content, active, reason, confirmation_summary } = next;
+  const sourcesChanged = next.source_refs !== null && (current.sources_unreadable || JSON.stringify(next.source_refs) !== JSON.stringify(current.source_refs));
+  const edited = kind !== current.kind || content !== current.content || sourcesChanged;
+  const written = (cursor: number, changed: boolean) => ({
+    entry: guidanceEntry(listEntries(db, projectId), guidance_id),
+    revision: listRevisions(db, projectId).filter(row => row.guidance_id === guidance_id).reduce((latest, row) => row.revision > latest.revision ? row : latest),
+    changed, observed_event_cursor: cursor,
+  });
+  if (!edited && active === current.active) return written(journal.eventCursor(projectId), false);
+  const contentHash = projectGuidanceContentHash(content), revision = current.revision + 1;
+  if (listEntries(db, projectId).some(entry => entry.guidance_id !== guidance_id && entry.kind === kind && entry.content_hash === contentHash)) {
+    throw errors.duplicate("Duplicate project guidance in the same category", { key: "workbench.project-guidance.error.duplicate" });
+  }
+  // Sources this write does not replace stay exactly as stored, unreadable ones included: rewriting them as none would hide the damage.
+  const sourcesJson = sourcesChanged ? JSON.stringify(next.source_refs)
+    : text((db.prepare("SELECT source_refs_json FROM guidance_entries WHERE guidance_id = ? AND project_id = ?").get(guidance_id, projectId) as Row).source_refs_json);
+  const change_kind = edited ? "edited" : active ? "restored" : "deactivated";
+  db.prepare(`UPDATE guidance_entries SET revision = ?, active = ?, kind = ?, content = ?, content_hash = ?, source_refs_json = ?,
+    confirmation_summary = ?, reason = ?, updated_by = ?, updated_at = ? WHERE guidance_id = ? AND project_id = ?`)
+    .run(revision, active ? 1 : 0, kind, content, contentHash, sourcesJson, confirmation_summary, reason, actorId, at, guidance_id, projectId);
+  const cursor = writeGuidanceRevision(ctx, projectId, actorId, { guidance_id, revision, kind, content, content_hash: contentHash, active, change_kind, confirmation_summary, reason },
+    sourcesJson, at, `${PROJECT_GUIDANCE_EVENT_PREFIX}${change_kind}`,
+    { revision, kind, content_hash: contentHash, active, source_refs: sourcesChanged ? next.source_refs : current.source_refs });
+  return written(cursor, true);
 }
 
 function addGuidance(ctx: GuidanceContext, projectId: string, actorId: string, input: AddProjectGuidanceInput): AddProjectGuidanceResult {
@@ -252,21 +286,26 @@ function addGuidance(ctx: GuidanceContext, projectId: string, actorId: string, i
   if (!isKind(kind)) throw errors.kind_invalid("Invalid project guidance kind", { key: "common.error.invalid" });
   if (!content) throw errors.invalid("Project guidance content is empty", { key: "workbench.project-guidance.error.content-required" });
   const contentHash = projectGuidanceContentHash(content);
-  const { outcome, replayed } = runIdempotentWrite<Omit<AddProjectGuidanceResult, "replayed">>(
+  const { outcome, replayed } = runIdempotentWrite<WriteOutcome<AddProjectGuidanceResult>>(
     ctx, projectId, actorId, PROJECT_GUIDANCE_RECEIPTS.add, input.idempotency_key,
     { project_id: projectId, kind, content, source_refs: sourceRefs, reason, confirmation_summary },
     (at) => {
       const all = listEntries(db, projectId);
       const existing = all.find(entry => entry.kind === kind && entry.content_hash === contentHash);
-      if (existing) return { entry: existing, created: false, observed_event_cursor: journal.eventCursor(projectId) };
-      const guidanceId = randomUUID(), position = all.reduce((max, entry) => Math.max(max, entry.position), 0) + 1;
+      if (existing) {
+        if (existing.active) return { entry: existing, created: false, changed: false, observed_event_cursor: journal.eventCursor(projectId) };
+        const { entry, changed, observed_event_cursor } = changeGuidance(ctx, projectId, actorId, existing, at,
+          { kind, content, source_refs: null, active: true, reason, confirmation_summary });
+        return { entry, created: false, changed, observed_event_cursor };
+      }
+      const guidanceId = randomUUID(), position = all.reduce((max, entry) => Math.max(max, entry.position), 0) + 1, sourcesJson = JSON.stringify(sourceRefs);
       db.prepare(insertValuesSql("guidance_entries", ENTRY_COLUMNS))
-        .run(guidanceId, projectId, position, 1, 1, kind, content, contentHash, JSON.stringify(sourceRefs), actorId, confirmation_summary, reason, at, actorId, at);
-      const { cursor } = writeGuidanceRevision(ctx, projectId, actorId, {
-        guidance_id: guidanceId, revision: 1, kind, content, content_hash: contentHash, source_refs: sourceRefs,
+        .run(guidanceId, projectId, position, 1, 1, kind, content, contentHash, sourcesJson, actorId, confirmation_summary, reason, at, actorId, at);
+      const cursor = writeGuidanceRevision(ctx, projectId, actorId, {
+        guidance_id: guidanceId, revision: 1, kind, content, content_hash: contentHash,
         active: true, change_kind: "created", confirmation_summary, reason,
-      }, at, `${PROJECT_GUIDANCE_EVENT_PREFIX}added`, { kind, content_hash: contentHash, position, revision: 1, source_refs: sourceRefs });
-      return { entry: listEntries(db, projectId).find(entry => entry.guidance_id === guidanceId)!, created: true, observed_event_cursor: cursor };
+      }, sourcesJson, at, `${PROJECT_GUIDANCE_EVENT_PREFIX}added`, { kind, content_hash: contentHash, position, revision: 1, source_refs: sourceRefs });
+      return { entry: guidanceEntry(listEntries(db, projectId), guidanceId), created: true, changed: true, observed_event_cursor: cursor };
     },
   );
   return { ...outcome, replayed };
@@ -286,34 +325,14 @@ function updateGuidance(ctx: GuidanceContext, projectId: string, actorId: string
     if (kind == null || !isKind(kind)) throw errors.kind_invalid("Invalid project guidance kind", { key: "common.error.invalid" });
     if (!content) throw errors.invalid("Project guidance content is empty", { key: "workbench.project-guidance.error.content-required" });
   }
-  const { outcome, replayed } = runIdempotentWrite<Omit<UpdateProjectGuidanceResult, "replayed">>(
+  const { outcome, replayed } = runIdempotentWrite<WriteOutcome<UpdateProjectGuidanceResult>>(
     ctx, projectId, actorId, PROJECT_GUIDANCE_RECEIPTS.update, input.idempotency_key,
     { project_id: projectId, guidance_id: guidanceId, action, kind, content, source_refs: sourceRefs, reason, confirmation_summary },
     (at) => {
-      const all = listEntries(db, projectId);
-      const current = assertGuidanceTargetState(action, all.find(entry => entry.guidance_id === guidanceId), false);
-      const edit = action === "edit", nextContent = edit ? content! : current.content;
-      const next = {
-        kind: edit ? kind as ProjectGuidanceKind : current.kind, content: nextContent,
-        content_hash: projectGuidanceContentHash(nextContent), source_refs: edit && sourceRefs != null ? sourceRefs : current.source_refs, active: action !== "deactivate",
-      };
-      if (edit && next.kind === current.kind && next.content === current.content && JSON.stringify(next.source_refs) === JSON.stringify(current.source_refs)) {
-        throw errors.no_changes("Project guidance is unchanged", { key: "workbench.project-guidance.error.no-changes" });
-      }
-      if (all.some(entry => entry.guidance_id !== guidanceId && entry.kind === next.kind && entry.content_hash === next.content_hash)) {
-        throw errors.duplicate("Duplicate project guidance in the same category", { key: "workbench.project-guidance.error.duplicate" });
-      }
-      const revision = current.revision + 1, change_kind = CHANGE_KIND[action];
-      db.prepare(`UPDATE guidance_entries SET revision = ?, active = ?, kind = ?, content = ?, content_hash = ?, source_refs_json = ?,
-        confirmation_summary = ?, reason = ?, updated_by = ?, updated_at = ? WHERE guidance_id = ? AND project_id = ?`)
-        .run(revision, next.active ? 1 : 0, next.kind, next.content, next.content_hash, JSON.stringify(next.source_refs), confirmation_summary, reason, actorId, at, guidanceId, projectId);
-      const { revisionId, cursor } = writeGuidanceRevision(ctx, projectId, actorId, { guidance_id: guidanceId, revision, ...next, change_kind, confirmation_summary, reason },
-        at, `${PROJECT_GUIDANCE_EVENT_PREFIX}${change_kind}`, { action, revision, kind: next.kind, content_hash: next.content_hash, active: next.active, source_refs: next.source_refs });
-      return {
-        entry: listEntries(db, projectId).find(entry => entry.guidance_id === guidanceId)!,
-        revision: listRevisions(db, projectId).find(row => row.revision_id === revisionId)!,
-        observed_event_cursor: cursor,
-      };
+      const current = guidanceEntry(listEntries(db, projectId), guidanceId), notes = { reason, confirmation_summary };
+      return changeGuidance(ctx, projectId, actorId, current, at, action === "edit"
+        ? { ...notes, kind: kind as ProjectGuidanceKind, content: content!, source_refs: sourceRefs, active: true }
+        : { ...notes, kind: current.kind, content: current.content, source_refs: null, active: action === "restore" });
     },
   );
   return { ...outcome, replayed };
@@ -336,7 +355,7 @@ function proposeGuidance(ctx: GuidanceContext, projectId: string, actorId: strin
     { project_id: projectId, action, guidance_id: guidanceId, kind, content, source_refs: sourceRefs, reason },
     (at) => {
       if (guidanceId !== null && action !== "add") {
-        assertGuidanceTargetState(action, listEntries(db, projectId).find(entry => entry.guidance_id === guidanceId), true);
+        assertProposalApplies(action, guidanceEntry(listEntries(db, projectId), guidanceId));
       }
       const proposal: ProjectGuidanceProposalRecord = {
         proposal_id: randomUUID(), project_id: projectId, action, guidance_id: guidanceId,
@@ -353,21 +372,23 @@ function proposeGuidance(ctx: GuidanceContext, projectId: string, actorId: strin
 function decideGuidance(ctx: GuidanceContext, projectId: string, actorId: string, input: DecideProjectGuidanceProposalInput): DecideProjectGuidanceProposalResult {
   const { db } = ctx.ports, proposalId = String(input.proposal_id ?? "").trim();
   return withTransaction(db, (): DecideProjectGuidanceProposalResult => {
-    const row = db.prepare("SELECT *, rowid AS stored_row FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?").get(proposalId, projectId) as Row | undefined;
+    const row = db.prepare("SELECT * FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?").get(proposalId, projectId) as Row | undefined;
     if (!row) throw errors.proposal_not_found("Guidance proposal is missing or already resolved", { key: "workbench.project-guidance.error.proposal-not-found" });
     const proposal = proposalOf(row);
     const drop = () => db.prepare("DELETE FROM guidance_proposals WHERE proposal_id = ? AND project_id = ?").run(proposalId, projectId);
     if (input.decision === "dismiss") { drop(); return { decision: "dismiss", entry: null, applied: null }; }
     if (input.decision !== "accept") throw errors.action_invalid("Invalid project guidance proposal decision", { key: "common.error.invalid" });
-    const key = `guidance-proposal:${proposalId}`, refs = proposal.source_refs, reason = proposal.reason;
-    const entry = proposal.action === "add"
-      ? addGuidance(ctx, projectId, actorId, { kind: proposal.kind!, content: proposal.content!, source_refs: refs, reason, idempotency_key: key }).entry
+    const key = `guidance-proposal:${proposalId}`, reason = proposal.reason;
+    // Sources that cannot be read back are not passed on: an edit then keeps the entry's own.
+    const sources = proposal.sources_unreadable ? {} : { source_refs: proposal.source_refs };
+    const { entry, changed } = proposal.action === "add"
+      ? addGuidance(ctx, projectId, actorId, { kind: proposal.kind!, content: proposal.content!, ...sources, reason, idempotency_key: key })
       : updateGuidance(ctx, projectId, actorId, {
         guidance_id: proposal.guidance_id!, action: proposal.action, reason, idempotency_key: key,
-        ...(proposal.action === "edit" ? { kind: proposal.kind!, content: proposal.content!, source_refs: refs } : {}),
-      }).entry;
+        ...(proposal.action === "edit" ? { kind: proposal.kind!, content: proposal.content!, ...sources } : {}),
+      });
     drop();
-    return { decision: "accept", entry, applied: proposal.action };
+    return { decision: "accept", entry, applied: changed ? proposal.action : null };
   });
 }
 

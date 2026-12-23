@@ -195,7 +195,7 @@ test("S-27 ASC-25 ASC-33: connection waits reject foreign/stopped work, project 
   const project = await f.home.createProject("Other project");
   const library = (await ensureSystemAgentService(f.home.host, f.home.home).mcpLibrary())!;
   const server = await library.save({ project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {
-    expected_version: 0, timeout_ms: 3000, label: "Project connection", enabled: false, transport: "http", endpoint: "https://example.com/mcp", auth: { kind: "none" },
+    expected_version: 0, connect_timeout_ms: 3000, idle_timeout_ms: 3000, label: "Project connection", enabled: false, transport: "http", endpoint: "https://example.com/mcp", auth: { kind: "none" },
   });
   await assert.rejects(f.checker.authorize(f.scope, { ...f.params, connection_id: server.id }), { code: "actions.forbidden" });
   const management = JSON.stringify(["connectors.connections.read", "system.connectors"]);

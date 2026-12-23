@@ -160,7 +160,7 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
   const pagesWaiting = Promise.withResolvers<AbortSignal>();
   const unexpectedInference = async () => { throw new Error('unexpected inference path'); };
   unbind = bindPrologueInference(teamHome, {
-    completeText: unexpectedInference, generateImages: unexpectedInference, evaluateTypeSafe: unexpectedInference, probeModel: unexpectedInference,
+    completeText: unexpectedInference, generateImages: unexpectedInference, transcribe: unexpectedInference, evaluateTypeSafe: unexpectedInference, probeModel: unexpectedInference,
     async completeTextResult(input) {
       await input.beforeDispatch?.();
       calls++;

@@ -23,6 +23,9 @@
     "x.setup.open-x-developer-portal": "X Developer Portal を開く",
     "x.permission.network.reason": "X の投稿を検索・閲覧し、確認を得て投稿や返信を行います",
     "x.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "x.permission.secret.reason": "安全に保存された X の接続資格情報を使用します"
+    "x.permission.secret.reason": "安全に保存された X の接続資格情報を使用します",
+    "x.does.things": "ポスト",
+    "x.does.writes": "投稿",
+    "x.does.watches": "ポストとアカウントの動き"
   }
 }

@@ -241,8 +241,9 @@ const DOCK = ".mw-capsule";
 const ROWS = ":is(.assistant-context-strip, .assistant-next-row)";
 const REST = `${IN}[data-rest]`;
 const ASSISTANT = ".assistant-composer[data-composer-tools-in-add] > .mw-composer";
-/** A page receiver already has its own row above the editor. */
-const PHONE = `${BOX}:not([data-receiver="page"] *):has(.mw-composer__to, .mw-btn-group:not([data-composer-tools-in-add] *), .work-item-pill:not([hidden]))`;
+/** The bar with something standing above the editor: who it goes to, the matter it is about. A page's always has its own ground. */
+const ABOVE = `${DOCK}:is([data-receiver="page"], :has(> .assistant-composer > .mw-composer > .mw-composer__context))`;
+const PHONE = `${BOX}:not([data-receiver="page"] *):has(.mw-composer__to, .mw-btn-group:not([data-composer-tools-in-add] *))`;
 /** A single page picker can stay visible at the left without a More button. */
 const LONE = `[data-receiver="page"] ${IN}:has(.mw-composer__controls > :is(.mw-select-picker,.mw-composer__choice):only-child)`;
 const MODE = `[data-receiver="page"] ${IN}:has(.mw-composer__controls > .mw-composer__choice:only-child)`;
@@ -254,8 +255,8 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${DOCK}:has(${BOX}:focus-within) { --capsule-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), 0 5px 24px -7px color-mix(in srgb, var(--accent) 18%, transparent); }
   ${DOCK}:has(${BOX}[data-dropping]) { --capsule-shadow: 0 0 0 2px var(--accent), var(--lift-2); }
   ${DOCK}:has(${IN}[data-state="failed"]) { --capsule-shadow: 0 0 0 1.35px color-mix(in srgb, var(--red) 55%, transparent), var(--lift-2); }
-  /* The destination is outside the editor. Draw this capsule's paper and focus on the editor alone. */
-  ${DOCK}[data-receiver="page"] { background: none; box-shadow: none; }
+  /* What stands above is outside the editor. Draw this capsule's paper and focus on the editor alone. */
+  ${ABOVE} { background: none; box-shadow: none; --editor-corner: var(--capsule-corner); --editor-paper: var(--paper); --editor-shadow: var(--capsule-shadow); }
   ${IN} > .mw-composer__context {
     --context-h: 32px;
     display: flex; align-items: stretch; min-width: 0; gap: 8px;
@@ -271,14 +272,19 @@ export const CAPSULE_COMPOSER_STYLES = `
       }
     }
   }
-  ${DOCK}[data-receiver="page"] ${IN} .mw-composer__context > .mw-composer__to {
+  ${DOCK} ${IN} > .mw-composer__context > .mw-composer__to {
     width: fit-content; max-width: 100%; margin: 0; grid-area: auto;
     &:not(:only-child) { max-width: 36%; }
     .mw-tag { display: flex; align-self: stretch; align-items: stretch; position: relative; max-width: 100%; height: auto; padding: 0; gap: 0; border: none; outline: 1px dashed var(--line-strong); outline-offset: -1px; border-radius: 99px; background: var(--paper); color: var(--muted); }
     .mw-tag:is(:hover,:focus-within,:has([aria-expanded=true])) { color: var(--ink); outline-color: var(--muted); }
     .mw-tag > svg { position: absolute; align-self: center; left: 11px; display: block; color: inherit; pointer-events: none; }
-    [data-composer-receiver] { box-sizing: border-box; width: 100%; min-height: var(--context-h); padding: 0 30px 0 12px; background: none; font-size: 12px; font-weight: 500; }
+    [data-composer-receiver] { box-sizing: border-box; width: 100%; min-height: var(--context-h); padding: 0 var(--tag-end, 30px) 0 12px; background: none; font-size: 12px; font-weight: 500; }
     svg + [data-composer-receiver] { padding-left: 32px; }
+    .mw-tag > span { align-self: center; padding: 0 var(--tag-end, 12px) 0 12px; font-size: 12px; font-weight: 500; }
+    svg + span { padding-left: 32px; }
+    .mw-tag:has([data-tag-remove]) { --tag-end: 34px; }
+    [data-tag-remove] { position: absolute; right: 4px; align-self: center; display: grid; place-items: center; width: 24px; height: 24px; margin: 0; padding: 0; border-radius: 50%; }
+    .mw-tag:has([data-tag-remove])::after, .mw-tag:not(:has([data-composer-receiver]))::after { display: none; }
     .mw-tag::after { content: ""; position: absolute; align-self: center; right: 10px; width: 13px; height: 13px; background: currentColor; mask: ${iconMask("chevron-down")} center / contain no-repeat; pointer-events: none; }
   }
   /* What the next Send carries, and the next steps: rows over the words that give way as soon as there is none. */
@@ -300,8 +306,7 @@ export const CAPSULE_COMPOSER_STYLES = `
     box-sizing: border-box; min-height: calc(var(--capsule-h) + var(--capsule-pad) * 2); padding: var(--capsule-pad);
   }
   ${IN}:is(*, [data-notice][data-state]) > .mw-composer__box:is(*, :focus-within, [data-dropping]) {
-    border-radius: inherit; background: none; box-shadow: none;
-    [data-receiver="page"] & { border-radius: var(--capsule-corner); background: var(--paper); box-shadow: var(--capsule-shadow); }
+    border-radius: var(--editor-corner, inherit); background: var(--editor-paper, none); box-shadow: var(--editor-shadow, none);
   }
   ${BOX} :is(.mw-composer__foot, .mw-composer__start) { display: contents; }
   /* Rows, top to bottom: what the page adds, the words, the one status line, the foot. */
@@ -321,7 +326,6 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${IN} .mw-composer__to { grid-area: 7 / 2; min-width: 0; margin-inline: 6px 0; padding: 0; }
   ${IN} .mw-composer__to .mw-tag { max-width: 12em; cursor: pointer; }
   ${REST} .mw-composer__to .mw-tag { max-width: 9em; }
-  ${IN} .work-item-pill { grid-area: 7 / 3; margin-inline: 6px 0; }
   /* The scene's own choices wait behind 更多, above the box. */
   ${IN} .mw-composer__more { display: block; grid-area: 7 / 5; margin: 0; }
   ${IN} .mw-composer__controls { position: absolute; z-index: 60; right: 0; bottom: calc(100% + 8px); display: none; flex-wrap: wrap; gap: 4px; max-width: 100%; margin: 0; padding: 6px; border-radius: 12px; background: var(--popover); box-shadow: var(--lift-3); animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); }
@@ -349,11 +353,11 @@ export const CAPSULE_COMPOSER_STYLES = `
   }
   /* The trailing keys keep their full width. The receiver name can yield room, the hit targets cannot. */
   ${IN} .mw-composer__end { grid-area: 7 / 8; min-width: max-content; margin-inline: var(--capsule-gap) 0; gap: var(--capsule-gap); }
-  ${BOX} :is(.mw-tag, .mw-tag button, .work-item-pill, .work-item-pill button, .mw-upload .mw-btn, .mw-cmdchip .mw-btn) { border-radius: var(--capsule-radius); }
+  ${BOX} :is(.mw-tag, .mw-tag button, .mw-upload .mw-btn, .mw-cmdchip .mw-btn) { border-radius: var(--capsule-radius); }
   /* Pages and the subtask composer use separate circles for each action. */
   ${IN} .mw-composer__end > .mw-btn-group { gap: var(--capsule-gap); }
   .mw-capsule__state, .work-line-slot .work-expand,
-  ${BOX} :is([data-composer-more], [data-composer-add], [data-composer-send], [data-compose-menu-toggle], [data-composer-stop]) {
+  ${BOX} :is([data-composer-more], [data-composer-add], [data-composer-voice], [data-composer-send], [data-compose-menu-toggle], [data-composer-stop]) {
     ${BAR_CIRCLE}
     --joined-radius: 50%; --r-control: 50%;
     min-width: var(--capsule-h); min-height: var(--capsule-h); font-size: 12px;
@@ -367,13 +371,21 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${IN} [data-composer-mode] > [data-slot=button-label] { position: absolute; bottom: calc(100% + 4px); inset-inline-end: 0; white-space: nowrap; pointer-events: none; }
   /* Conversation titles stay in the header. Give the words a little more room beside the clock. */
   ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 12px; }
-  .work-line-slot:has([data-composer-tools-in-add]) .work-expand,
-  ${ASSISTANT} > .mw-composer__box [data-composer-add] {
+  .work-line-slot:has([data-composer-tools-in-add], [data-receiver="discussion"]) .work-expand,
+  :is(${ASSISTANT}, [data-receiver="discussion"] ${IN}) > .mw-composer__box :is([data-composer-add], [data-composer-voice]) {
     background: transparent; box-shadow: none;
     &:is(:hover, [aria-expanded="true"]):not(:disabled) { background: var(--control-fill-hover); color: var(--ink); box-shadow: none; }
   }
-  ${ASSISTANT} > .mw-composer__box [data-composer-add] > svg { width: 20px; height: 20px; }
+  :is(${ASSISTANT}, [data-receiver="discussion"] ${IN}) > .mw-composer__box :is([data-composer-add], [data-composer-voice]) > svg { width: 20px; height: 20px; }
+  /* It waits while the line above says how the last recording is doing. */
+  ${IN}:has(.mw-voice--line) > .mw-composer__box [data-composer-voice] { display: none; }
   ${ASSISTANT} .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right: 0; left: auto; }
+  ${BOX} > .mw-voice--line { padding: 2px 8px 4px; }
+  ${BOX}[data-dictating] {
+    > .mw-voice--row { grid-area: 7 / 2 / 8 / -1; min-height: var(--capsule-h); padding-inline: 12px 4px; }
+    > .mw-composer__foot { display: none; }
+  }
+  .work-line-slot:has(.mw-composer__box[data-dictating]) .work-keys { display: none; }
   /* A single raised action with two hit targets. Keep the menu anchored to the composer. */
   ${ASSISTANT} .mw-composer__end {
     --send-width: 53px; --delivery-width: 34px; --send-inset: 16px;
@@ -435,14 +447,12 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${PHONE} { grid-template-columns: var(--capsule-h) var(--capsule-key) var(--capsule-h) minmax(0, 1fr) var(--capsule-h); column-gap: var(--capsule-gap); }
     ${PHONE} > .mw-composer__text { grid-area: 5 / 1 / 6 / -1; padding: 0 8px 4px; }
     ${PHONE} .mw-composer__to { grid-area: 7 / 1 / 8 / 5; margin: 0; }
-    ${BOX}:has(.work-item-pill:not([hidden])) .mw-composer__to { grid-column-end: 4; }
-    ${PHONE} .work-item-pill { grid-area: 7 / 4; min-width: 0; }
     ${PHONE} .mw-composer__more { grid-area: 7 / 5; margin-block-end: var(--capsule-gap); }
     ${PHONE} .mw-composer__start > .mw-compose__anchor { grid-area: 8 / 3; }
     ${PHONE} .mw-composer__end { grid-area: 8 / 4 / 9 / -1; justify-content: flex-end; margin-inline: 0; }
   }
   @container mw-composer (max-width: 440px) {
-    ${DOCK}[data-receiver="page"] ${IN} .mw-composer__context > .mw-composer__to:not(:only-child) {
+    ${DOCK} ${IN} > .mw-composer__context > .mw-composer__to:not(:only-child) {
       flex: 1 1 44%; max-width: 44%;
       .mw-tag { width: 100%; }
     }
@@ -452,6 +462,12 @@ export const CAPSULE_COMPOSER_STYLES = `
       > .mw-btn { min-width: 0; max-width: none; flex: 1; padding-inline: 8px; }
     }
   }
+  /* On a 320px phone, and beside the way back from settings on a wider one, there is room for the words and Send, not for the microphone. */
+  @container mw-composer (max-width: 298px) { ${BOX} .mw-composer__end > [data-composer-voice] { display: none; } }
+  /* Stop, Send and its arrow fill the narrowest row while a turn runs; the microphone comes back when it ends. */
+  @container mw-composer (max-width: 340px) { ${BOX} .mw-composer__end:has([data-composer-stop]) > [data-composer-voice] { display: none; } }
+  /* A round that can also be paused has a fourth key there, and one that changes no files says so beside them, so that row runs out sooner. */
+  @container mw-composer (max-width: 460px) { [data-receiver="page"] ${BOX} .mw-composer__end:has([data-composer-stop]) > [data-composer-voice] { display: none; } }
   @container mw-composer (max-width: 370px) {
     ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 5px; }
   }

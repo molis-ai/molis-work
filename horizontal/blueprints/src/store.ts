@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import type { Blueprint, BlueprintPart, BlueprintSource } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { EffectiveSetting, SettingEntryDeclaration, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
@@ -10,6 +10,10 @@ import { canonicalJsonText, inspectBlueprint, readFields } from "@molis-ai/molis
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openHomeBlockDatabase, readKeysetPage, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import type { StepPlan } from "./owners.js";
+
+/** What a preview is made from: a draft at one revision, or a package's scene in the reader's language. */
+export interface SceneSnapshot { source: BlueprintSource; blueprint: Blueprint; locale: string }
 
 const namespace = "personal_blueprints";
 const blueprintConfigJournal = personalConfigJournal(namespace, "blueprint_drafts", row => `${row}.draft_id`, row => `${row}.project_id IS NULL`);
@@ -97,6 +101,7 @@ export interface SettingBinding {
   readonly write: BlueprintOwnerReceipt["action"];
 }
 export interface SettingPlan {
+  kind: "setting";
   binding: SettingBinding;
   key: string;
   layer: BlueprintPart["layer"];
@@ -116,12 +121,9 @@ export interface DiscoveredSetting {
   unavailable?: string;
   unavailable_reason?: "owner_disabled";
 }
-export interface ObservedSetting extends DiscoveredSetting {
-  current: EffectiveSetting | undefined;
-}
 export interface StepRecord {
   part_id: string;
-  plan: SettingPlan | null;
+  plan: StepPlan | null;
   apply: BlueprintApplyStep;
   undo: UndoStep | null;
   revision: number;
@@ -144,6 +146,10 @@ type StoredStep = { part_id: string; plan_json: string; apply_json: string; undo
 const visible = "actor_id=? AND ((origin_project IS ? AND origin_detached=0) OR (adoption_id IS NOT NULL AND project_id=?) OR json_extract(preview_json,'$.target.kind')='personal')";
 const scopeArgs = (scope: Scope) => [scope.actor_id, scope.project_id, scope.project_id] as const;
 const missing = () => new ActionError("actions.missing", "Blueprint record not found in this scope", { text_key: "workbench.blueprints.error.record-missing" });
+/** An adopted step whose undo has not let go of what it adopted. */
+const STILL_HELD = `json_extract(s.apply_json,'$.state')='applied'
+        AND (s.undo_json IS NULL OR json_extract(s.undo_json,'$.state') IN ('pending_verification','failed')
+          OR json_extract(s.undo_json,'$.reason')='owner_unavailable')`;
 /** The library's default page; a reader asks for another size with `page_size`. */
 const LIBRARY_PAGE_SIZE = 50;
 type LibraryRow = Record<string, SQLOutputValue>;
@@ -213,6 +219,11 @@ export class AdoptionStore {
     });
   }
 
+  /** The same person's draft kept outside every project; null when that is not where it is. */
+  draftOutside({ actor_id }: Scope, draftId: string): BlueprintDraftResult["draft"] | null {
+    const kept = this.access(db => db.prepare("SELECT 1 FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS NULL").get(draftId, actor_id));
+    return kept ? this.draft({ actor_id, project_id: null }, draftId) : null;
+  }
   draft(scope: Scope, draftId: string): BlueprintDraftResult["draft"] {
     return this.access(db => {
       const row = draftRow(db, scope, draftId);
@@ -221,7 +232,7 @@ export class AdoptionStore {
   }
 
   /** Drafts and adoptions newest first, a page of each (P1-10); a handle reads the one record it names. */
-  library(scope: Scope, filter: BlueprintLibraryInput): BlueprintLibraryResult {
+  library(scope: Scope, filter: BlueprintLibraryInput): Omit<BlueprintLibraryResult, "packs"> {
     const handle = "adoption_id" in filter && filter.adoption_id !== undefined ? { by: "adoption_id", id: filter.adoption_id }
       : "preview_id" in filter && filter.preview_id !== undefined ? { by: "preview_id", id: filter.preview_id } : undefined;
     const paging = handle ? undefined : filter as BlueprintLibraryPageInput;
@@ -249,7 +260,7 @@ export class AdoptionStore {
     });
   }
 
-  savePreview(scope: Scope, preview: SavedPreview, title: Blueprint["title"], plans: ReadonlyMap<string, SettingPlan>): void {
+  savePreview(scope: Scope, preview: SavedPreview, title: Blueprint["title"], plans: ReadonlyMap<string, StepPlan>): void {
     this.transaction(db => {
       db.prepare("INSERT INTO adoptions (preview_id, actor_id, origin_project, project_id, preview_json, title_json) VALUES (?, ?, ?, ?, ?, ?)")
         .run(preview.preview_id, scope.actor_id, preview.target.kind === "personal" ? null : scope.project_id, preview.target.kind === "current_project" ? scope.project_id : null, JSON.stringify(preview), JSON.stringify(title));
@@ -299,6 +310,15 @@ export class AdoptionStore {
       WHERE preview_id=? AND part_id=? AND revision=?`).run(JSON.stringify(outcome), JSON.stringify(step.plan), previewId, step.part_id, step.revision).changes));
   }
 
+  /** Whether another adoption in the same space still holds the same thing; what the person keeps across projects is compared across all of them. */
+  sharedPart(actor: string, project: string | null, previewId: string, plan: StepPlan, same: (left: StepPlan, right: StepPlan) => boolean): boolean {
+    const everywhere = "layer" in plan && plan.layer === "personal";
+    return this.access(db => db.prepare(`SELECT s.plan_json FROM adoption_steps s JOIN adoptions a USING (preview_id)
+      WHERE a.actor_id=? AND a.preview_id<>? AND a.adoption_id IS NOT NULL AND (?=1 OR a.project_id IS ?)
+      AND json_extract(s.plan_json,'$.kind')=? AND ${STILL_HELD}`).all(actor, previewId, Number(everywhere), project, plan.kind)
+      .some(row => same(JSON.parse(String(row.plan_json)) as StepPlan, plan)));
+  }
+
   /** A second scene may have adopted the same explicit layer without writing a new owner revision. */
   sharedSetting(actor: string, project: string | null, previewId: string, plan: SettingPlan, current: Extract<EffectiveSetting, { state: "ok" }>): boolean {
     const scoped = plan.layer === "project" || plan.binding.project_scoped;
@@ -310,9 +330,7 @@ export class AdoptionStore {
         COALESCE(json_extract(s.apply_json,'$.receipt.revision'),json_extract(s.plan_json,'$.expected_revision')) AS observed_revision FROM adoption_steps s JOIN adoptions a USING (preview_id)
         WHERE a.actor_id=? AND a.preview_id<>? AND a.adoption_id IS NOT NULL AND (?=0 OR a.project_id IS ?)
         AND json_extract(s.plan_json,'$.key')=? AND json_extract(s.plan_json,'$.layer')=?
-        AND json_extract(s.apply_json,'$.state')='applied'
-        AND (s.undo_json IS NULL OR json_extract(s.undo_json,'$.state') IN ('pending_verification','failed')
-          OR json_extract(s.undo_json,'$.reason')='owner_unavailable')`).all(actor, previewId, Number(scoped), project, plan.key, plan.layer);
+        AND ${STILL_HELD}`).all(actor, previewId, Number(scoped), project, plan.key, plan.layer);
       return rows.some(row => {
         const other = JSON.parse(String(row.plan_json)) as SettingPlan;
         if (layerRevision !== undefined && other.applied_layer_revision !== undefined) {

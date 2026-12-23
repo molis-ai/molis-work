@@ -1,11 +1,10 @@
-import type { ChildProcess } from "node:child_process";
 import type { Server } from "node:http";
 
 /**
  * The TCP ports this Host process answers on or owns, by count (two servers can share a number across their lifetimes, never at the
  * same moment, but a release must not drop another's entry). A plugin allowed to read pages on this machine (`materials:fetch_local`)
- * is refused these: the Host's own web entry and the debugging port of the browser the Host started are not "a page on this machine"
- * a plugin may fetch, whatever address the number is written with. Only listeners this process knows of are here; another Home's
+ * is refused these: the Host's own web entry is not "a page on this machine" a plugin may fetch, whatever address the number is
+ * written with. The side panel's browser has no port to refuse: the Host drives it over pipes. Only listeners this process knows of are here; another Home's
  * Host and unrelated local programs are not (docs/system/SECURITY-INVARIANTS.md, local pages).
  */
 const owned = new Map<number, number>();
@@ -33,14 +32,6 @@ export function trackHostListener<S extends Server>(server: S): S {
   });
   server.on("close", () => { release?.(); release = undefined; });
   return server;
-}
-
-/** Follows the DevTools port of a browser this Host started, from the `ws://127.0.0.1:<port>/…` it printed until the process exits. */
-export function trackHostChildEndpoint(endpoint: string, child: ChildProcess): void {
-  let port = 0;
-  try { port = Number(new URL(endpoint).port); } catch { return; }
-  const release = trackHostPort(port);
-  if (child.exitCode !== null || child.signalCode !== null) release(); else child.once("exit", release);
 }
 
 /** Whether `port` is one this Host process serves or owns right now. */

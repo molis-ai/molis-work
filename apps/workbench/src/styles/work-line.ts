@@ -519,11 +519,11 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
 .work-lists-scope>button{height:22px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:11px;font-weight:500;cursor:pointer;transition:background-color ${ML_HOVER},color ${ML_HOVER}}
 .work-lists-scope>button[aria-pressed="true"]{background:var(--paper);color:var(--ink);box-shadow:var(--lift-1)}
 .work-task-row-item{flex:none;max-width:110px;${ML_ELLIPSIS};padding:1px 6px;border-radius:var(--r-tag,6px);background:var(--control-fill);color:var(--muted);font-size:11px;font-weight:400}
-.work-item-pill{display:inline-flex;align-items:center;gap:4px;max-width:170px;height:24px;padding:0 4px 0 8px;border-radius:var(--r-tag,6px);background:var(--control-fill);color:var(--ink-soft);font-size:12px;white-space:nowrap;flex:0 1 auto}
-.mw-composer[data-rest] .work-item-pill{grid-area:2/3;justify-self:start;align-self:center;margin-left:4px}
+.work-item-pill{display:inline-flex;align-items:center;gap:4px;box-sizing:border-box;min-width:0;max-width:min(280px,60%);height:var(--context-h);padding:0 4px 0 12px;outline:1px dashed var(--line-strong);outline-offset:-1px;border-radius:99px;background:var(--paper);color:var(--muted);font-size:12px;font-weight:500;white-space:nowrap;flex:0 1 auto}
 .work-item-pill[hidden]{display:none}
 .work-item-pill-label{min-width:0;${ML_ELLIPSIS}}
-.work-item-pill>button{flex:none;display:inline-grid;place-items:center;width:18px;height:18px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color ${ML_HOVER},color ${ML_HOVER}}
+.work-item-pill>button{flex:none;display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;transition:background-color ${ML_HOVER},color ${ML_HOVER}}
+@media (max-width:600px),(pointer:coarse){.work-item-pill{padding-right:0}.work-item-pill>button{width:44px;height:44px}}
 .work-item-pill>button:hover{background:var(--nav-hover);color:var(--ink)}
 .work-item-pill>button>svg{width:11px;height:11px}
 

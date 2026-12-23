@@ -48,7 +48,6 @@ export interface ComposerSnapshot {
   sources: boolean;
   /** The page's own object; its owner is always the frame's plugin, whatever the page says. */
   near: ActionSubject | null;
-  voice?: string;
   required: string | { text: string; label: string } | null;
   /** The page's line above the box, without its function: its button is pressed with `composer-act` `notice`. */
   notice: { text: string; tone: "readonly" | "info"; icon?: string; action: { label: string } | null; also?: { label: string } | null } | null;

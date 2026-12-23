@@ -107,7 +107,10 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
 .cognia-body {
   font-size: 15px; line-height: 1.85; color: var(--ink);
   > * { margin: 0 0 16px; }
-  p { white-space: pre-wrap; }
+  p { white-space: pre-wrap; br { display: none; } }
+  :is(li, blockquote) > p { margin: 0 0 8px; &:last-child { margin-bottom: 0; } }
+  table { display: block; overflow: auto; border-collapse: collapse; font-size: 14px; }
+  :is(th, td) { padding: 6px 12px; border: 1px solid var(--line); text-align: start; }
   :is(h3, h4, h5, h6) { margin: 32px 0 8px; font-size: 17px; line-height: 1.5; font-weight: var(--weight-title, 600); }
   h3 { font-size: 20px; }
   :is(h5, h6) { margin-top: 24px; font-size: 15px; }

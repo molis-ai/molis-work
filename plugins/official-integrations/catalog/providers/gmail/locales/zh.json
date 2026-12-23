@@ -44,6 +44,9 @@
     "gmail.message.send.description": "向指定收件人发送纯文本邮件，可填写抄送人。",
     "gmail.message.reply": "回复 Gmail 邮件",
     "gmail.message.reply.description": "用原主题和 threadId 回复纯文本邮件，将原邮件头的 message_id 填入 in_reply_to。",
-    "gmail.oauth.note": "配置 Google Cloud 客户端和本机回调。初次连接只读，保存草稿或发送邮件时另行授权。"
+    "gmail.oauth.note": "配置 Google Cloud 客户端和本机回调。初次连接只读，保存草稿或发送邮件时另行授权。",
+    "gmail.does.things": "邮件",
+    "gmail.does.writes": "存草稿、发信、回复",
+    "gmail.does.watches": "新来信"
   }
 }

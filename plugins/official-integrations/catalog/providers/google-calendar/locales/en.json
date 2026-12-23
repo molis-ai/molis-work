@@ -24,6 +24,9 @@
     "google-calendar.setup.get-a-token-in-oauth-playground": "Get a token in OAuth Playground",
     "google-calendar.permission.network.reason": "Read Google Calendar events and, with permission, create and update events",
     "google-calendar.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "google-calendar.permission.secret.reason": "Use your securely stored Google Calendar connection credentials"
+    "google-calendar.permission.secret.reason": "Use your securely stored Google Calendar connection credentials",
+    "google-calendar.does.things": "events",
+    "google-calendar.does.writes": "creating or changing events",
+    "google-calendar.does.watches": "events and meetings"
   }
 }

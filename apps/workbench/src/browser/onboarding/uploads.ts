@@ -1,5 +1,6 @@
 import { contextFileSkip, contextSkipRuleName } from "@molis-ai/molis-work-contracts/services/materials";
 import { accountCachePrefix, pageSessionScope } from "../../account-cache-key.js";
+import type { Render } from "./parts.js";
 import { directory, included, invalidateSource } from "./selection.js";
 import {
   desktop,
@@ -10,7 +11,6 @@ import {
   type FileMetadata,
   type Page,
   type Progress,
-  type Render,
   type Scan,
   type Selection,
   type Source,

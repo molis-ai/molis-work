@@ -23,6 +23,9 @@
     "slack.channel.list": "查看 Slack 频道",
     "slack.channel.list.description": "列出可见的 Slack 公开和私密频道。",
     "slack.channel.messages": "读取 Slack 频道消息",
-    "slack.channel.messages.description": "读取 Slack 频道的历史消息。"
+    "slack.channel.messages.description": "读取 Slack 频道的历史消息。",
+    "slack.does.things": "频道和消息",
+    "slack.does.writes": "发消息",
+    "slack.does.watches": "频道列表"
   }
 }

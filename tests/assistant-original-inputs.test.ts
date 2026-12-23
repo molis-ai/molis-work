@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
+import { RUN_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
 import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantFolder, type AssistantHandoffPreview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -238,6 +239,10 @@ test("a question asked again and a round done again go on in the default folder 
   await send(again({ goes_on_run: chosen.run_id }));
   assert.equal((await settled(6)).rounds.at(-1)!.folder, undefined);
   await assert.rejects(send({ text: "Mine", goes_on_run: asked!.run_id }), /400/u);
+  // Only the workbench's own entry may bring a folder along: the same request from anywhere else goes on without one.
+  const { service } = await owner(home);
+  await service.send({ work_id, request_id: randomUUID(), text: "Start the site", written_by: "page", goes_on_run: asked!.run_id! }, {});
+  assert.equal((await settled(7)).rounds.at(-1)!.folder, undefined);
 });
 
 test("the Assistant is told which folder its round is in and whose choice that was, or that the default one cannot be used", { timeout: 90_000 }, async t => {
@@ -251,9 +256,9 @@ test("the Assistant is told which folder its round is in and whose choice that w
   /** What the round's own facts say of its folder. */
   const told = (turn: number) => { const [, facts] = JSON.stringify(model.requests[turn]).match(/(\\+"folder\\+":\{[^}]*\})/u) ?? []; return JSON.parse(`{${(facts ?? '"folder":null').replaceAll(/\\+"/gu, '"')}}`).folder as Record<string, string> | null; };
   await settled(1);
-  assert.deepEqual([told(0)?.name, told(0)?.chosen?.startsWith("by the person")], [venue.display_name, true]);
+  assert.deepEqual([told(0)?.name, told(0)?.chosen_by?.startsWith("the person")], [venue.display_name, true]);
   await more(); await settled(2);
-  assert.deepEqual([told(1)?.name, told(1)?.chosen?.startsWith("none named")], [before.directories[0]!.display_name, true]);
+  assert.deepEqual([told(1)?.name, told(1)?.chosen_by?.startsWith("nobody")], [before.directories[0]!.display_name, true]);
   const { revision } = await home.web.get<ProjectDirectories>(folders);
   await home.web.post(folders, { change: "set_default", input: { workspace_id: venue.workspace_id, expected_revision: revision } });
   await rm(root, { recursive: true });
@@ -276,8 +281,8 @@ test("a sub-task with no file tools is not said to share the folder, and goes on
   }, home.withCatalog);
   const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Have it drafted", request_id: randomUUID() }), path = api + "/assistant/works/" + sent.work.work_id;
   const child = await untilSetup(async () => { const view = await home.web.get<AssistantWorkView>(path), [one] = view.sdk_subtasks?.children ?? []; return view.work.state === "completed" && one?.state === "completed" ? one : undefined; }, "the sub-task done");
-  const first = JSON.stringify(model.requests[0]);
-  assert.deepEqual([first.includes("It shares the current authorized directory"), first.includes("A sub-task has no directory: no file access")], [false, true]);
+  const first = JSON.stringify(model.requests[0]), says = (id: string) => first.includes(JSON.stringify(RUN_PROMPTS.find(prompt => prompt.prompt_id === id)!.body).slice(1, -1));
+  assert.deepEqual([says("children.shared"), says("children.no-folder")], [false, true]);
   await home.web.post(folders, { change: "set_default", input: { workspace_path: root, expected_revision: before.revision } });
   const went = await home.web.post<{ state: string }>(`${path}/sdk-subtasks/${child.parent_run.run_id}/${child.subagent_id}`, { kind: "continue", child_run: child.child_run, request_id: randomUUID(), text: "Shorter" });
   assert.notEqual(went.state, "not-applied", JSON.stringify(went));

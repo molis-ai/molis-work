@@ -165,6 +165,7 @@
     "workbench.handoff.completed": "已完成",
     "workbench.handoff.failed": "未完成",
     "workbench.composer.folder-receipt": "{name} · {access}",
+    "workbench.composer.folder-default": "默认文件夹 · {access}",
     "workbench.composer.folder-unavailable": "不可用",
     "workbench.composer.bring": "带上",
     "workbench.composer.folder-skip": "不带文件夹",

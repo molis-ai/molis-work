@@ -203,8 +203,8 @@ export class AssistantRoundMaterials {
     const history = this.store.rounds(work.work_id);
     const pictured = [...new Set(history.flatMap(round => round.materials.filter(item => item.kind === "image").map(item => item.title)))];
     const situation = { timestamp, zone, work: title, scope: where, page: work.delegated_by ? undefined : work.origin?.title ?? work.origin?.surface,
-      ...(folder && { folder: folder === "unavailable" ? { unavailable: "The default folder cannot be used now. Say so if the task needs files." }
-        : { name: folder.name, access: folder.access, chosen: folder.default ? "none named: the space's default folder" : "by the person, for this turn" } }),
+      ...(folder && { folder: folder === "unavailable" ? { unavailable: "the default folder" }
+        : { name: folder.name, access: folder.access, chosen_by: folder.default ? "nobody: the default folder" : "the person, for this turn" } }),
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];

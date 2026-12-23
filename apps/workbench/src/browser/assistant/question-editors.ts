@@ -6,14 +6,13 @@ import { el } from "./stage.js";
 import type { Api, Host, Problem, Question, ReadText, RecordElement, Round, Session, View } from "./types.js";
 import { workUrl } from "./work-stream.js";
 
+const readOrWrite = (folder: AssistantFolder, say: ReadText) => folder.access === "read" ? say("workbench.project-directories-section.read-only") : say("workbench.project-directories-section.read-write");
 function accessOf(folder: AssistantFolder, say: ReadText) {
-  if (!folder.access) return say("workbench.composer.folder-unavailable");
-  const access = folder.access === "read" ? say("workbench.project-directories-section.read-only") : say("workbench.project-directories-section.read-write");
-  return say("workbench.composer.folder-turn", { access });
+  return folder.access ? say("workbench.composer.folder-turn", { access: readOrWrite(folder, say) }) : say("workbench.composer.folder-unavailable");
 }
 
 export function folderReceipt(folder: AssistantFolder, say: ReadText) {
-  return el("span", "assistant-folder-receipt", say("workbench.composer.folder-receipt", { name: folder.name, access: accessOf(folder, say) }));
+  return el("span", "assistant-folder-receipt", folder.default ? say("workbench.composer.folder-default", { access: readOrWrite(folder, say) }) : say("workbench.composer.folder-receipt", { name: folder.name, access: accessOf(folder, say) }));
 }
 
 /** Kept in this composer instance, never in drafts, attachments, page messages or history. */

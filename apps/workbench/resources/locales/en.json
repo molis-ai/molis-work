@@ -171,6 +171,7 @@
     "workbench.handoff.completed": "Completed",
     "workbench.handoff.failed": "Did not complete",
     "workbench.composer.folder-receipt": "{name} · {access}",
+    "workbench.composer.folder-default": "Default folder · {access}",
     "workbench.composer.folder-unavailable": "Unavailable",
     "workbench.composer.bring": "Bring along",
     "workbench.composer.folder-skip": "Skip folder",

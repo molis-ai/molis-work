@@ -122,7 +122,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
 
 /** The page acting for this request, bound to its own partition. */
 export interface AssistantCaller {
-  /** Only the workbench's own Send / answer can hold a folder. */
+  /** Only the workbench's own Send / answer can hold a folder, or go on in the default one. */
   holdFolder?(project: string, id: string): ReturnType<typeof holdRoundFolder>;
   readonly allowConnectionChoice?: boolean;
   /** Attested by the protected send owner, never read from a business input. */

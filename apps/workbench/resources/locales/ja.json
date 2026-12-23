@@ -165,6 +165,7 @@
     "workbench.handoff.completed": "完了",
     "workbench.handoff.failed": "未完了",
     "workbench.composer.folder-receipt": "{name} · {access}",
+    "workbench.composer.folder-default": "既定のフォルダー · {access}",
     "workbench.composer.folder-unavailable": "利用不可",
     "workbench.composer.bring": "添える",
     "workbench.composer.folder-skip": "フォルダなし",

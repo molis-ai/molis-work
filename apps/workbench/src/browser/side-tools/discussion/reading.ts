@@ -155,6 +155,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     finished = true, // everything marked has been read
     set = -1, // where this code last put the stream, to tell the person's own scrolling apart
     covered = false,
+    newest = "", // the last message when the stream was last settled
     moves = 0; // how many times the person scrolled somewhere themselves
   const positions = createReadPositions(state, () => {
     count();
@@ -392,6 +393,9 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     }
     if (!window.molisFollow) return;
     listen(stream);
+    const last = state.messages.at(-1)?.id ?? "",
+      came = last !== newest;
+    newest = last;
     if (stream !== shown || key !== now) land(stream, now);
     else {
       const kept = following(stream);
@@ -401,7 +405,8 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       keep();
       if (kept && atLatest() && document.visibilityState !== "hidden") {
         // More came at once than fits (a reconnect, a very long message): start at the first instead of passing it by.
-        if (!toEnd && unreadHeight(stream) > stream.clientHeight) {
+        // Without anything new it is the person who came down to the end, past what they chose not to read.
+        if (came && !toEnd && unreadHeight(stream) > stream.clientHeight) {
           land(stream, now);
           return look(stream);
         }
@@ -420,9 +425,6 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       moves++;
       found = "";
       if (!following(stream)) toEnd = false;
-      // Come to the end by hand, a little at a time: the follower takes it from here, before the last message is whole in view.
-      // It is asked for like the newest message is, not something that arrived and has to be started from its beginning.
-      else if (here && atLatest()) toEnd = true;
       here = following(stream) ? null : measure(stream);
       // A stretch of history opened from a search or a link is a visit, not where the person left off.
       if (atLatest()) save(key, here);

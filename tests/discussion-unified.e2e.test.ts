@@ -1272,6 +1272,20 @@ test("IM-03 going on to the end by hand reaches it and reads what is there, in o
   await easeToEnd(page);
   await readsTo(kim, long!, "read down to its end");
 
+  // Much arriving in the moment the end is reached is new all the same: it starts at its first message, and is not read unseen.
+  await wheel(page, side, -400);
+  const step = await page.evaluate<number>(`(() => { const s = document.querySelector('${side}'); return s.scrollHeight - s.scrollTop - s.clientHeight - 30; })()`);
+  await wheel(page, side, step);
+  await page.wait(`document.querySelector('${side}').dataset.follow === 'following'`);
+  const burst = kim.say(numbered("burst", 40));
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(`document.querySelector('${side} > [data-message="${burst.at(-1)}"]')`);
+  await pause(page, 400);
+  assert.ok(await page.evaluate(`(() => { const s = document.querySelector('${side}').getBoundingClientRect(), row = document.querySelector('${side} > [data-message="${burst[0]}"]').getBoundingClientRect(); return row.top >= s.top && row.bottom <= s.bottom; })()`), "starts at the first of them");
+  assert.ok(kim.position() < kim.sequence(burst[20]!), "what was not in view is not read");
+  await wheel(page, side, 9000);
+  await readsTo(kim, burst.at(-1)!, "gone down to their end");
+
   // One big gesture does the same.
   await wheel(page, side, -3000);
   const [last] = kim.say(["one more"]);

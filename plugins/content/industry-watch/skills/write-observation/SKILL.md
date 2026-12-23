@@ -19,7 +19,7 @@ Read the findings and find the one thing that matters most in them. If it cannot
 
 1. **Title**: the change itself, not the topic.
 2. **Opening**: what changed and why it matters to this reader, in two or three sentences.
-3. **What it rests on**: three to five facts that carry the view, each linked to the page it comes from where it is stated; the name of a publication alone is not a source. Bring in the strongest fact against the view too. Everything else you read is left out, however new it is.
+3. **What it rests on**: three to five facts that carry the view, each linked to the page it comes from where it is stated; the name of a publication alone is not a source. Copy each link exactly as the material gave it. Where there is none, name the publication and say that the link is missing; a made-up link is worse than none. Bring in the strongest fact against the view too. Everything else you read is left out, however new it is.
 4. **Reading**: what you take from it, worded as a judgment. Say how sure it is and what would change it.
 5. **What to watch**: one to three things that will show whether the reading holds, with dates when they are known.
 

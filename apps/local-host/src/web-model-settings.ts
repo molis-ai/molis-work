@@ -2,7 +2,7 @@ import { managedPreferences, managedSettingsView, saveManagedPreferences, isMana
 import { resolveConfiguredHome } from "./product-home.js";
 import type { HostProjects } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, isModelPrice, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -161,7 +161,9 @@ async function handleModelProviderSave(
   const result = await withCatalog({ homeDirectory }, (catalog) => {
     control.assertCurrent();
     const committed = commitModelProvider(catalog, homeDirectory, commitSave);
-    catalog.models.setPreference("model.active_track", "byok");
+    if (TEXT_MODEL_API_FORMATS.includes(committed.provider.api_format)) {
+      catalog.models.setPreference("model.active_track", "byok");
+    }
     return committed;
   });
   // The check passed for exactly what was just written: remember it against that version of the provider and its key.

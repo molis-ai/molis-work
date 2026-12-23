@@ -476,7 +476,7 @@ Coding  › 看了 6 个文件，跑了 2 个检查
 | 审批拒绝到对话 | [拒绝处理](../../horizontal/agent-host/src/adapters/prologue-review-documents.ts)会在特定拒绝路径将[内部说明](../../horizontal/agent-host/src/run-prompts.ts)和决定交给运行中的模型。[补充投递](../../horizontal/agent-host/src/adapters/prologue-subagents.ts)带应用来源，[运行流](../../horizontal/agent-host/src/adapters/prologue-stream.ts)可把这类文字放进 `notice`。[助理展示](../../apps/local-host/src/assistant/assistant-present.ts)与[消息渲染](../../apps/workbench/src/browser/assistant/conversation.ts)存在直接显示文字的路径，[回执](../../packages/design-system/src/input-receipts-client.ts)另加归属说明。查首次事件、增量、历史快照、恢复和派生摘要，保留模型收到拒绝及本人意见的原有语义 |
 | 两端共享风险 | Coding 的[事件筛选](../../plugins/native/coding/src/browser/main/run-entries.ts)、[正文处理](../../plugins/native/coding/src/browser/rich-text.ts)与[回执挂载](../../plugins/native/coding/src/browser/main/run-turn.ts)也读取通知。优先核对共同的可见数据边界，保留有明确用途的恢复提示、同伴消息与本人补充 |
 | 资料归属 | [关系定义](../../packages/contracts/src/services/assistant.ts)区分起点、材料、结果、会话。[对话对象读取](../../apps/local-host/src/assistant/assistant-http-routes.ts)按整项工作和历轮材料汇总，[助理界面](../../apps/workbench/src/browser/assistant/render.ts)在轮次循环后挂载。沿用既有授权读取和身份校验，分别核实本轮关系与工作级关系。不能只挪走底部列表，漏掉[原消息处已让给组合显示的附件](../../apps/workbench/src/browser/assistant/conversation.ts) |
-| 打开、速览与偏好 | [对象操作](../../apps/workbench/src/browser/project-position.ts)区分导航和[原地速览](../../apps/workbench/src/browser/project-home-render.ts)，[显示说明](../../apps/workbench/src/browser/project-home-render.ts)来自组合的理由和纠正范围。[新对话接续](../../apps/workbench/src/browser/assistant/handoff.ts)是另一条路径。沿用[智能呈现](../intelligent-surfaces/spec.md)的来源校验、预览操作、纠正和恢复，不能为简化布局绕开授权或删除能力 |
+| 打开、速览与偏好 | [对象操作](../../apps/workbench/src/browser/project-position.ts)区分导航和[原地速览](../../apps/workbench/src/browser/project-position.ts)，[显示说明](../../apps/workbench/src/browser/project-home-render.ts)来自组合的理由和纠正范围。[新对话接续](../../apps/workbench/src/browser/assistant/handoff.ts)是另一条路径。沿用[智能呈现](../intelligent-surfaces/spec.md)的来源校验、预览操作、纠正和恢复，不能为简化布局绕开授权或删除能力 |
 
 **分工**　[91](../post-anticorruption-roadmap/reference/batches/91.md) 已有的流式、任务板、引用和过程能力作为基线，原验收保留。[133 的范围](../post-anticorruption-roadmap/reference/batches/133.md)是助理最大化外框、首发、两侧和未发恢复。134 只改各窗口内的对话内容，普通浮窗外形、全局底栏和工作台布局不动。[120](../post-anticorruption-roadmap/reference/batches/120.md) 负责输入与材料采用事实，[121](../post-anticorruption-roadmap/reference/batches/121.md) 负责通用操作、审批与恢复控件，134 负责何时出现、放在哪里、如何回到原话。两端沿用[聊天框与问卷分工](../ai-interaction-experience/spec.md)和原有审批、交接、授权记录。助理团、Coding 执行能力、IM、模型接入、发行与数据迁移均不在本批。
 
@@ -519,7 +519,7 @@ Coding  › 看了 6 个文件，跑了 2 个检查
 
 **未验**　桌面版与本人验收。助理里被拒步骤仍是红色，侧栏仍写「办完了」，归 134-3 和 134-4。其他失败步骤的展开详情仍是运行时原文，同步来的历史里工具行仍是原始数据，开场带附件的那条仍含附件载荷，归 134-3 和 134-5。
 
-**134-1 定样时比过的**　同一轮对话用现状、就近放、收到一处三种摆法并排看，一骏选就近放。过程收到回答后面时，写完那一刻正文会往上跳 42 像素，收在原处不动。没有右栏时，资料从标题旁的「资料」打开。没有本轮交付、没有影响使用的例外时，正文到句号就结束。**CUI-24 的五秒试读没做**，留到 134-6 用实物做。
+**134-1 定样时比过的**　同一轮对话用现状、就近放、收到一处三种摆法并排做出来，一骏定就近放。过程收到回答后面时，写完那一刻正文会往上跳（最大化 42 像素，浮窗和 Coding 38 像素），收在原处不动。没有右栏时，资料从标题旁的「资料」打开。没有本轮交付、没有影响使用的例外时，正文到句号就结束。**CUI-24 的五秒试读没做**，留到 134-6。那时只有定下的一种能用实物读，要三种对照就用这份样稿。
 
 **定样时查出、实现要先补的**　对象关系只有记录时间，步骤里没有对象编号，认不出文档是哪一轮做的。就近放之前，由 C1 在公共合同里加上轮次，列清消费方。认不准的只放进「资料」，不靠时间、标题或顺序猜。现状逐项来源见[样稿说明](../../docs/design/conversation-reading/README.md)。
 

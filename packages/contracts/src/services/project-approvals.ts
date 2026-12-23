@@ -188,3 +188,20 @@ export interface TrustedReviewRow {
   readonly id_column: string;
   readonly version_column: string;
 }
+
+const alike = (one: unknown, other: unknown): boolean => JSON.stringify(one) === JSON.stringify(other);
+/**
+ * What is given to send now, with the person's own changes to what was given before (`from` changed into `input`): a field that is given as it was
+ * keeps them, and one that is given anew is the new one. A list goes entry by entry, so one more or one less leaves what was changed in the others.
+ */
+export function withKeptEdits(kept: { readonly from: Readonly<Record<string, unknown>>; readonly input: Readonly<Record<string, unknown>> }, given: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const value = (name: string): unknown => {
+    const before = kept.from[name], edited = kept.input[name], now = given[name];
+    if (alike(before, now)) return edited;
+    if (!Array.isArray(before) || !Array.isArray(now) || !Array.isArray(edited) || before.length !== edited.length) return now;
+    // Two entries that say the same are two: each keeps what was changed in its own.
+    const taken = new Set<number>();
+    return now.map((entry: unknown) => { const at = before.findIndex((one, index) => !taken.has(index) && alike(one, entry)); taken.add(at); return at < 0 ? entry : edited[at] as unknown; });
+  };
+  return Object.fromEntries([...new Set([...Object.keys(given), ...Object.keys(kept.input)])].map(name => [name, value(name)]).filter(([, one]) => one !== undefined));
+}

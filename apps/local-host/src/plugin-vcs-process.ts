@@ -227,7 +227,7 @@ export const exactKeys = (value: Record<string, unknown>, allowed: readonly stri
 
 // ── Process and environment ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** One run of `git` or `gh` (`runProgram`: no shell, a group of its own), its stops said in this service's words. */
+/** One run of `git` (`runProgram`: no shell, a group of its own), its stops said in this service's words. */
 export const spawnVcsProcess: VcsProcessPort = async request => {
   const limit = request.output_limit ?? VCS_OUTPUT_LIMIT;
   try {
@@ -342,7 +342,6 @@ export async function probeVcsVersion(core: VcsRuntimeCore, program: PluginVcsPr
       purpose: "probe",
     });
     if (result.exit_code !== 0) return false;
-    if (program === "gh") return true;
     const match = /git version (\d+)\.(\d+)/u.exec(result.stdout);
     if (!match) return false;
     const [major, minor] = [Number(match[1]), Number(match[2])];

@@ -41,5 +41,5 @@ export type { WorkspaceGitQuery, WorkspaceGitResult, WorkspaceGitSummary, GitOpe
   PreparedWriterDirectory, WriterIntegrationFile, WriterIntegrationView, WriterIntegrationSource, WriterIntegrationResult } from "./action-definitions.js";
 /** The repository reads and reviewed operations over the platform's executor, for tests that drive them with a stand-in executor. */
 export { runGit, runFailure, readStatusOrDiff, type GitReadContext, type GitRunFailure } from "./vcs.js";
-export { prepareGitIndex, inspectGitIndex, readGitSummary, readPullRequestSupport, readConflictFile, prepareGitOperation } from "./operations.js";
+export { prepareGitIndex, inspectGitIndex, readGitSummary, readConflictFile, prepareGitOperation } from "./operations.js";
 export { createGitWorktreePort, writerId, readWriterIntegration, prepareWriterIntegration, type GitWorktreePort } from "./writers.js";

@@ -8,14 +8,14 @@ import { forgetUnsentOperation, loadForm, reconcileEdits, rememberForm, remember
 import { drawHistory, recordTitle, recordWords } from "./history.js";
 import { followingOf, home, openNext, openPlace, openRowItem, paint, paintPicks, refresh, rowOf } from "./list.js";
 import { active, begin, bindPopover, currentResult, inFolder, inItem, linked, noteFailure, placeOf, readHistory, request, reviewAsked, sayFailure, sayRefusal, selectResult, showReviews, tell, unsettledOutcome, wasRefused, type GitPage, type Place, type Prepared } from "./page.js";
-import type { OperationRecord, PrSupportAnswer, SummaryAnswer } from "./types.js";
-import { setOptions } from "./workbench.js";
+import { hasPull } from "./pulls.js";
+import type { OperationRecord, SummaryAnswer } from "./types.js";
 
 const uiText = globalThis.t;
 
 // --- Branches popover ---
 
-const branchesOf = (page: GitPage): string[] => (page.summary?.branches ?? []).filter(branch => !branch.startsWith("molis-work/writer/"));
+export const branchesOf = (page: GitPage): string[] => (page.summary?.branches ?? []).filter(branch => !branch.startsWith("molis-work/writer/"));
 
 function paintBranches(page: GitPage): void {
   const box = page.q("[data-git-branches]"), summary = page.summary;
@@ -45,71 +45,6 @@ export function installBranches(page: GitPage): void {
     else if (merge) { const branch = merge.dataset.gitMerge!; void prepare(page, { action: "merge", branch }, uiText.text("git.op.merge-branch", { branch }), button); }
     else void prepare(page, { action: "branch-create", name, checkout: !only }, uiText.text("git.op.create-branch", { name }), button);
   });
-}
-
-// --- Pull request view ---
-
-const prSupport = new WeakMap<GitPage, "ready" | "blocked">();
-
-function prReason(answer: Extract<PrSupportAnswer, { outcome: "pr-support" }>): string {
-  switch (answer.tool) {
-    case "ready": return "";
-    case "missing": return uiText.text("git.pr.support-missing");
-    case "unauthenticated": return uiText.text("git.host.pr-signin", { host: answer.host ?? "" });
-    case "unsupported":
-      if (answer.host !== null) return uiText.text("git.host.remote-elsewhere", { host: answer.host });
-      if (answer.local_remote) return uiText.text("git.host.remote-local", { remote: answer.local_remote.name, url: answer.local_remote.url });
-      return uiText.text("git.pr.support-no-remote");
-  }
-}
-
-function paintPullRequest(page: GitPage): void {
-  if (page.resultSelection.kind !== "pr" || !page.summary) return;
-  const { summary, q } = page, others = branchesOf(page).filter(branch => branch !== summary.branch), picked = page.formDraft?.entry.value?.prBase;
-  q("[data-git-pr-from]").textContent = summary.branch ?? "";
-  setOptions(q("[data-git-pr-base]"), others, picked && others.includes(picked) ? picked : ["main", "master"].find(branch => others.includes(branch)));
-  q<HTMLButtonElement>("[data-git-pr-create]").disabled = prSupport.get(page) !== "ready" || page.busy || Boolean(page.waiting) || !others.length || !q<HTMLTextAreaElement>("[data-git-pr-title]").value.trim();
-}
-
-async function checkPrSupport(page: GitPage): Promise<void> {
-  const selection = page.resultSelection, said = page.q("[data-git-pr-support]"), line = page.q("[data-git-pr-note]"), again = page.q<HTMLButtonElement>("[data-git-pr-check]");
-  const show = (text: string) => { said.textContent = text; line.hidden = !text; };
-  prSupport.set(page, "blocked");
-  again.hidden = false; again.disabled = true;
-  const summary = page.summary;
-  if (summary && (!summary.upstream || summary.ahead > 0)) { again.hidden = true; show(uiText.text("git.error.pr-push-first")); paintPullRequest(page); return; }
-  try {
-    const answer = await request<PrSupportAnswer>(page, inFolder("/pr-support", page.workspace));
-    if (!currentResult(page, selection)) return;
-    if (answer.outcome === "pr-support") { prSupport.set(page, answer.tool === "ready" ? "ready" : "blocked"); show(prReason(answer)); }
-    else { line.hidden = false; molisWorkRequest.show(said, answer, uiText.text("git.error.read-failed")); }
-  } catch (error) {
-    if (currentResult(page, selection)) { line.hidden = false; molisWorkRequest.show(said, error, uiText.text("git.error.read-failed")); }
-  } finally { again.disabled = false; }
-  paintPullRequest(page);
-}
-
-export async function openPullRequest(page: GitPage, source?: HTMLElement | null): Promise<void> {
-  const { q } = page, title = q<HTMLTextAreaElement>("[data-git-pr-title]");
-  selectResult(page, { kind: "pr" }, { source });
-  q("[data-git-title]").textContent = uiText.text("git.op.pr-create");
-  if (!title.value) { title.value = page.summary?.branch ?? ""; rememberForm(page); }
-  for (const field of [title, q<HTMLTextAreaElement>("[data-git-pr-body]")]) window.molisFit?.(field);
-  paintSource(page);
-  await checkPrSupport(page);
-}
-
-export function installPullRequest(page: GitPage): void {
-  const { lifetime, q } = page, title = q<HTMLTextAreaElement>("[data-git-pr-title]"), body = q<HTMLTextAreaElement>("[data-git-pr-body]");
-  const titleIme = createImeGuard();
-  titleIme.bind(title, lifetime.signal);
-  lifetime.listen(q("[data-git-pr-open]"), "click", event => void openPullRequest(page, event.currentTarget as HTMLElement));
-  lifetime.listen(q("[data-git-pr-check]"), "click", () => void checkPrSupport(page));
-  lifetime.listen(title, "input", () => paintPullRequest(page));
-  lifetime.listen(title, "keydown", event => { const key = event as KeyboardEvent; if (key.key === "Enter" && !titleIme.isActive(key)) { key.preventDefault(); body.focus(); } });
-  lifetime.listen(q("[data-git-pr-create]"), "click", event => void prepare(page, {
-    action: "pr-create", base: q<HTMLSelectElement>("[data-git-pr-base]").value, title: title.value, body: body.value, draft: q<HTMLInputElement>("[data-git-pr-draft]").checked,
-  }, uiText.text("git.op.pr-create"), event.currentTarget as HTMLElement));
 }
 
 // --- Source state, reviews & operations ---
@@ -199,7 +134,7 @@ export function paintSource(page: GitPage): void {
   paintPicks(page);
   paintIndexAction(page);
   paintBranches(page);
-  paintPullRequest(page);
+  page.hooks.paintPullRequest();
   paintResolve(page);
   paintResigning(page);
 }
@@ -322,7 +257,7 @@ export async function ask(...[page, operation, title, source, revision = page.su
     else void prepare(page, operation, title, source, revision);
   };
   const { error } = refused;
-  if (selection.kind === "conflict" || selection.kind === "pr") noteFailure(page, target => sayRefusal(page, target, error, workspace, again));
+  if (selection.kind === "conflict") noteFailure(page, target => sayRefusal(page, target, error, workspace, again));
   else sayRefusal(page, page.scStatus, error, workspace, again);
   return refused;
 }
@@ -364,7 +299,7 @@ function arrive(page: GitPage, prepared: Prepared, record: OperationRecord, here
     });
     return;
   }
-  const finishes = action === "commit" || action === "push" || action === "pr-create";
+  const finishes = action === "commit" || action === "push";
   if (finishes) finish(page, action, words);
   if (here && (staging || action === "resolve")) goOn(page, prepared);
   else if (here) {
@@ -399,17 +334,17 @@ function useDraft(page: GitPage): void {
   paintFoot(page);
 }
 
-function finish(page: GitPage, action: "commit" | "push" | "pr-create", words: string): void {
+export function finish(page: GitPage, action: "commit" | "push" | "pr", words: string): void {
   const { summary } = page, next = page.q("[data-git-good-next]"), main = summary?.branch === "main" || summary?.branch === "master";
   page.q("[data-git-good-title]").textContent = action === "commit" ? uiText.text("git.done.commit") : action === "push" ? uiText.text("git.done.push") : uiText.text("git.done.pr");
   page.q("[data-git-good-what]").replaceChildren(...linked(page, words));
-  page.nextStep = action === "commit" && standing(page).next === "push" ? "push" : action === "push" && summary?.branch && !main && summary.branches.length > 1 ? "pr" : null;
+  page.nextStep = action === "commit" && standing(page).next === "push" ? "push" : action === "push" && summary?.branch && !main && summary.branches.length > 1 && !hasPull(page) ? "pr" : null;
   next.replaceChildren();
   if (page.nextStep) {
     const step = page.nextStep, button = document.createElement("button");
     button.type = "button"; button.className = "mw-btn mw-btn--secondary mw-btn--sm";
     button.textContent = step === "pr" ? uiText.text("git.pr.open") : summary?.upstream && summary.ahead ? uiText.text("git.op.push-count", { count: summary.ahead }) : uiText.text("git.op.push");
-    page.lifetime.listen(button, "click", () => { if (step === "pr") { clearOutcome(page); void openPullRequest(page); } else void push(page, button); });
+    page.lifetime.listen(button, "click", () => { if (step === "pr") { clearOutcome(page); void page.hooks.openPullRequest(); } else void push(page, button); });
     next.append(button);
   }
   page.q("[data-git-good]").hidden = false;

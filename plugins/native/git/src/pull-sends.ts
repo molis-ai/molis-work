@@ -165,8 +165,8 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
       }));
     },
     async list(workspaceId: string, number: number | null): Promise<PullSend[]> {
-      const { owner, repository } = await pulls.repository(workspaceId);
-      return stores.read(store => store.open(`${owner}/${repository}`.toLowerCase(), number)).map(shown);
+      const where = await pulls.remote(workspaceId);
+      return where ? stores.read(store => store.open(`${where.owner}/${where.repository}`.toLowerCase(), number)).map(shown) : [];
     },
     /** What the platform's card shows and the person decides on: this one send, with their own changes to it. */
     async offer(requestId: string, draft: { readonly input?: unknown } | undefined): Promise<TrustedReviewOffer> {

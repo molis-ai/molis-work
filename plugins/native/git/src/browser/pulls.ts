@@ -46,8 +46,15 @@ const PLACES = "[data-pull-anchor], [data-pull-do], a[href]";
 const placeOf = (element: HTMLElement | null) => element && (element.dataset.pullAnchor ?? (element.dataset.pullDo ? `do:${element.dataset.pullDo}:${element.dataset.value}` : element.getAttribute("href")));
 const anchored = (page: GitPage, name: string) => [...box(page).querySelectorAll<HTMLElement>(PLACES)].find(element => placeOf(element) === name);
 
-/** Draws the section again. What the person is at stays where it is on the screen, and keeps the focus. */
-function draw(page: GitPage, at?: string): void {
+/** Sections a pointer is down in, with what is to be drawn once it is up. */
+const pressed = new WeakMap<GitPage, { owed: boolean; at?: string }>();
+/**
+ * Draws the section again. What the person is at stays where it is on the screen, and keeps the focus. Something read may come in between a press
+ * and its release: drawn then, the button under it would be another one and the click would go nowhere, so it waits, unless the platform's card needs its place `atOnce`.
+ */
+function draw(page: GitPage, at?: string, atOnce = false): void {
+  const press = pressed.get(page);
+  if (press && !atOnce) { press.owed = true; press.at = at ?? press.at; return; }
   const state = stateOf(page), section = box(page), focused = document.activeElement instanceof HTMLElement && section.contains(document.activeElement) ? placeOf(document.activeElement.closest<HTMLElement>(PLACES)) ?? undefined : undefined;
   const hold = at ?? focused, before = hold === undefined ? undefined : anchored(page, hold)?.getBoundingClientRect().top;
   // The connection card is the platform's, over a place in this section: drawing it again would take the place away from under it.
@@ -260,7 +267,7 @@ export async function showPull(page: GitPage, number: number): Promise<void> {
 }
 
 /** What writing needs of this page. */
-const writes = (page: GitPage, state: Held): WritingPage => ({ page, state, current: () => current(page, state), draw: () => draw(page), reveal: name => reveal(page, name),
+const writes = (page: GitPage, state: Held): WritingPage => ({ page, state, current: () => current(page, state), draw: atOnce => draw(page, undefined, atOnce), reveal: name => reveal(page, name),
   again: () => readPulls(page, true) });
 
 // --- What the person does ---
@@ -312,6 +319,13 @@ function act(page: GitPage, name: string, value: string, inFile: boolean): void 
 export function installPulls(page: GitPage): void {
   const section = box(page), { lifetime } = page;
   bindDiffFolds(section, { signal: lifetime.signal });
+  lifetime.listen(section, "pointerdown", () => { pressed.set(page, pressed.get(page) ?? { owed: false }); });
+  for (const over of ["pointerup", "pointercancel", "pointerleave"]) lifetime.listen(page.host.root, over, () => {
+    const press = pressed.get(page);
+    pressed.delete(page);
+    // The click comes first, on what was pressed.
+    if (press?.owed) setTimeout(() => { if (lifetime.alive) draw(page, press.at); });
+  });
   lifetime.listen(section, "click", event => {
     const target = event.target as Element, button = target.closest<HTMLButtonElement>("[data-pull-do]");
     // Pressed after the page moved to another folder and before that one's are drawn: it names a pull request of the folder before.

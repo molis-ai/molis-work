@@ -92,10 +92,14 @@ export function gitPulls(platform: GitPlatform) {
     try { return await folderPlace(vcs, workspaceId); }
     catch (error) { if (notRepository(error)) return none; throw error; }
   };
-  const repository = async (workspaceId: string) => {
+  const remote = async (workspaceId: string) => {
     const { place: found, branch } = await place(workspaceId);
-    if (found?.kind !== "github") throw gitRefusal("The folder's remote is not a GitHub repository", { key: "git.error.pulls.not-github" });
-    return { owner: found.owner, repository: found.name, branch };
+    return found?.kind === "github" ? { owner: found.owner, repository: found.name, branch } : null;
+  };
+  const repository = async (workspaceId: string) => {
+    const found = await remote(workspaceId);
+    if (!found) throw gitRefusal("The folder's remote is not a GitHub repository", { key: "git.error.pulls.not-github" });
+    return found;
   };
   const stood = <T extends FromGitHub<PullSummary>>(pull: T, branch: string | null) => ({ ...pull, here: !pull.from_fork && branch !== null && pull.head === branch, can_merge: MERGES.has(pull.merge_state), standing: standingOf(pull) });
 
@@ -142,6 +146,7 @@ export function gitPulls(platform: GitPlatform) {
   };
 
   return {
+    remote,
     repository,
     list,
     /** The same by the repository's own name, for what was sent there: the folder may lead elsewhere since. */

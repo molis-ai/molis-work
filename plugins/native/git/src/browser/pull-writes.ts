@@ -9,7 +9,8 @@ export interface WritingPage {
   readonly page: GitPage;
   readonly state: WritesState & { readonly workspace: string; readonly open: number | null; readonly detail: PullDetail | null; talk: PullTalk | null; readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null } };
   current(): boolean;
-  draw(): void;
+  /** `atOnce`: also while a pointer is down, for the platform's card to have its place. */
+  draw(atOnce?: boolean): void;
   reveal(name: string): void;
   again(): Promise<void>;
 }
@@ -50,7 +51,7 @@ async function put(on: WritingPage, what: SendAsk, target = "", inFile = false):
     if (!on.current() || asking.signal.aborted) return;
     state.sends = state.sends.filter(one => one.id !== send.id);
     state.card = { place, stage: "shown", inFile };
-    on.draw();
+    on.draw(true);
     const element = state.cardElement.now;
     if (!element) return;
     whole.observe(element);

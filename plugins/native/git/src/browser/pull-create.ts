@@ -80,7 +80,11 @@ function settle(page: GitPage, now: Opening, send: PullSend | undefined): void {
   if (send && send.state !== "waiting") {
     // GitHub keeps one pull request from a branch: said not to be there, it can be sent again and never opens a second.
     const unsure = send.problem === "unsure";
-    say(page, unsure ? target => { const look = document.createElement("a"); look.href = send.place_url; look.target = "_blank"; look.rel = "noopener noreferrer"; look.textContent = uiText.text("git.sends.look"); target.replaceChildren(uiText.text("git.sends.unsure"), " ", look); } : uiText.text("git.sends.unknown"),
+    say(page, unsure ? target => {
+      const look = document.createElement("a"); look.href = send.place_url; look.target = "_blank"; look.rel = "noopener noreferrer"; look.textContent = uiText.text("git.sends.look");
+      look.addEventListener("click", event => { if (!globalThis.molisWorkOpenExternalUrl) return; event.preventDefault(); void globalThis.molisWorkOpenExternalUrl(look.href); });
+      target.replaceChildren(uiText.text("git.sends.unsure"), " ", look);
+    } : uiText.text("git.sends.unknown"),
       { label: unsure ? uiText.text("git.sends.absent") : uiText.text("git.sends.check"), go: () => void check(page, now, send.id, unsure) });
   } else { now.clear = true; say(page, send ? whyNot(send) : ""); }
   paintPullRequest(page);

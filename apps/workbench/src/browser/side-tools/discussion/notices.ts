@@ -139,6 +139,7 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
   const { t } = globalThis,
     // Where conclusions cannot be recorded, or the room is closed to this person, there is no way back to one either.
     notes = state.conclusions ? Object.entries(drafts.readNotes()).filter(([name]) => drafts.notesKey() + name !== state.note) : [],
+    notesHere = notes.length > 0 && drafts.notesOnlyHere(),
     entries = settle.entries(),
     returned = entries.some(({ ask }) => ask.kind === "message") ? null : settle.returned();
   for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-notices]")) {
@@ -146,11 +147,17 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
       returned ? lineOf(noticeRow(t.text("workbench.discussion.not-sent"), "", [], returned.cause), RETURNED) : null,
       ...entries.map((entry) => lineOf(outgoingRow(entry, settle, state), entry)),
       ...notes.map(([name, note]) => lineOf(noteRow(note, note.sent && drafts.noteReasons.get(note.sent), () => resume(name)), aboutNote(name))),
-      drafts.onlyHere() || settle.onlyHere()
+      drafts.onlyHere() || settle.onlyHere() || notesHere
         ? lineOf(
             noticeRow(t.text("workbench.discussion.draft-only-here"), "", [
               [t.text("common.control.retry"), settle.saveAgain],
-              ...copyAction(() => (drafts.onlyHere() || !entries[0] ? drafts.text() : wordsIn(entries[0], state))),
+              ...copyAction(() =>
+                drafts.onlyHere() || (!notesHere && !entries[0])
+                  ? drafts.text()
+                  : settle.onlyHere() && entries[0]
+                    ? wordsIn(entries[0], state)
+                    : notes.map(([, { text }]) => text).join("\n\n"),
+              ),
             ]),
             DRAFT,
           )

@@ -322,8 +322,11 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     giveBack,
     /** The open conversation's words will not outlive this window. */
     onlyHere: () => store.onlyHere(draftKey()),
+    /** Nor will its conclusions that are not saved yet. */
+    notesOnlyHere: () => store.onlyHere(notesKey()),
     saveAgain: () => {
       save(draftKey(), {});
+      if (store.onlyHere(notesKey())) store.write(notesKey(), store.read(notesKey())!);
       changed();
     },
     text: () => fieldFor(draftKey())?.value || readDraft().text,

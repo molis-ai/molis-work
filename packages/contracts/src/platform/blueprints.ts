@@ -13,7 +13,25 @@ export interface Blueprint {
   purpose: { audience: TextRef; work: TextRef; inputs: TextRef; outputs: TextRef; first_result: TextRef };
   steps: Array<{ step_id: string; title: TextRef; part_ids: string[] }>;
   example_task: { title: TextRef; input: TextRef; step_ids: string[]; result: { part_id: string; location: TextRef } };
+  /** Where the scene goes until the person says otherwise: their own space. Absent, a project of its own. */
+  place?: "personal";
+  ask?: BlueprintAsk;
 }
+
+/**
+ * The one thing worth asking before the plan. The page shows it in the platform's question shape (`AgentQuestion`: a choice with room for the
+ * person's own words, or a text field without `options`), so no model is needed. It can always be left blank; the scene then keeps its own
+ * `title` and `example_task.input`.
+ */
+export interface BlueprintAsk {
+  prompt: TextRef;
+  options: TextRef[];
+  /** What the space is called and what the first task is once the question is answered. The answer goes, as the person gave it, where each says `BLUEPRINT_ANSWER`. */
+  title: TextRef;
+  first_task: TextRef;
+}
+/** The slot of a `BlueprintAsk` sentence that takes the answer. */
+export const BLUEPRINT_ANSWER = "{answer}";
 
 export interface BlueprintPart {
   /** Unique within the blueprint and stable across versions. */

@@ -2991,6 +2991,47 @@ test("a round declares at most 12 found capabilities per tool and 24 KiB in all,
   assert.equal(next.parameterBranches("read-capability"), undefined, "a new round (or the Host after a restart) starts with none");
 });
 
+// The tools go out ahead of the conversation: a provider that caches by prefix reads all of it again when one changes. In 49 real
+// conversations (2026-12-23) half of the input read without the cache followed a call that only used a capability the model already knew.
+test("using a capability, or finding it again, leaves the tools the model is sent as they are; a lookup's answer and an input of the wrong shape change them", async () => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff", provider = { provider_id, kind: "plugin" as const, title: "Notes" };
+  const reader = (name: string): ActionView => ({ capability_id: `fixture.notes.${name}`, operation: "query", provider,
+    action: { ...count.action, title: `Read ${name}`, input_schema: { type: "object", properties: { day: { type: "string" } } }, scheduling: "concurrent" }, availability: { available: true } });
+  const first = reader("first"), second = reader("second"), known = reader("known"), views = [first, second, known];
+  const client = { discover: async () => views, invoke: async () => 0,
+    check: async (_ref: unknown, input: unknown) => { if (Array.isArray(input)) throw new ActionError("actions.input_invalid", "wrong shape", { text_key: "common.error.invalid" }); } };
+  const round = prologueActionGateway({ client, operate: true } as never);
+  const gateway = { client, operate: true, meet: round.meet, declare: round.declare } as never;
+  const sent = () => JSON.stringify(["read-capability", "change-capability", "change-reversible", "suggest-action"].map(tool => round.parameterBranches(tool) ?? null));
+  const titles = () => ((round.parameterBranches("read-capability")?.input ?? []) as Array<{ title: string }>).map(one => one.title);
+  const call = (view: ActionView, input: unknown) => ({ capability_id: view.capability_id, provider_id, input });
+  const use = async (view: ActionView) => {
+    assert.equal(await gatewayProblem(gateway, "read-capability", call(view, {})), null);
+    await round.executors["read-capability"]!({ args: call(view, {}) } as never);
+  };
+  const concurrent = round.tools.find(one => one.registration.name === "read-capability")!.registration.concurrentRead as (args: unknown) => boolean;
+
+  const generic = sent();
+  assert.equal(concurrent({ provider_id, capability_id: known.capability_id }), false, "not met yet");
+  await use(known);
+  assert.equal(sent(), generic, "one it knew from a directory and called as it should adds nothing");
+  assert.equal(concurrent({ provider_id, capability_id: known.capability_id }), true, "it is still known for scheduling");
+
+  round.declare(first); round.declare(second);
+  const found = sent();
+  assert.deepEqual(titles(), [first.capability_id, second.capability_id]);
+  await use(first);
+  round.declare(first);
+  assert.equal(sent(), found, "used and found again, it stays where it was");
+
+  assert.equal((await gatewayProblem(gateway, "read-capability", call(known, ["2026-12-26"])))?.code, "actions.input_invalid");
+  assert.deepEqual(titles(), [first.capability_id, second.capability_id, known.capability_id], "called with the wrong shape, its own is given after the others");
+
+  const changed = { ...first, action: { ...first.action, input_schema: { type: "object", properties: { month: { type: "string" } } } } } as ActionView;
+  round.declare(changed);
+  assert.ok(sent().includes('"month"'), "an owner that changed the shape mid-round is given as it is now");
+});
+
 test("A direct write refusal and a withdrawn provider reach only their actual SDK continuations", { timeout: 60_000 }, async t => {
   const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff";
   const read = { name: "read-capability", input: { provider_id, capability_id: count.capability_id, input: {} } };

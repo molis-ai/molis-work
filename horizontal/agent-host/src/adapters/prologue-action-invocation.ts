@@ -102,9 +102,13 @@ type Tool = "read-capability" | "change-capability" | "change-reversible" | "sug
  * input_schema as the body) beside the generic value it was registered with. Nothing else changes: the runtime still
  * checks calls against the registration, and gatewayProblem still checks the input against the capability's contract
  * before any review. Found ones belong to this round: a new round, or the Host after a restart, starts with none.
+ *
+ * The tools go out ahead of the conversation, so a provider that caches by prefix reads the whole conversation again whenever one of them
+ * changes. Only what the model lacked may change them: a lookup's answer, or an input refused for its shape. A capability it already
+ * called as it should is only met (`meet`), and one already declared stays where it is.
  */
 export function declaredCapabilities(gateway: Gateway) {
-  const found = new Map<string, { view: ActionView; direct: boolean }>();
+  const found = new Map<string, { view: ActionView; direct: boolean }>(), met = new Map<string, ActionView>(), shown = new Set<string>();
   let answer: ReadonlyMap<Tool, readonly Record<string, unknown>[]> | undefined;
   const fits = (tool: Tool, row: { view: ActionView; direct: boolean }) => {
     const reads = actionReads(row.view);
@@ -119,14 +123,14 @@ export function declaredCapabilities(gateway: Gateway) {
   const effects = new Map<string, OwnedPrompt>();
   if (report) effects.set(ROUND_REPORT_TOOL, report);
   const allocate = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
-    effects.clear();
+    effects.clear(); shown.clear();
     if (report) effects.set(ROUND_REPORT_TOOL, report);
     const tools: Tool[] = ["read-capability", "change-capability", "change-reversible", "suggest-action"];
     const per = new Map(tools.map(tool => [tool, [] as Record<string, unknown>[]] as const));
     // Keep the newest suffix that fits all declaring tools. Project a given schema only once,
     // including when a large catalog would previously have rebuilt it on every eviction.
     let remaining = PER_REQUEST;
-    for (const row of [...found.values()].reverse()) {
+    for (const [key, row] of [...found].reverse()) {
       const destinations = tools.filter(tool => per.get(tool)!.length < PER_TOOL && fits(tool, row));
       if (!destinations.length) continue;
       const { view } = row;
@@ -138,17 +142,28 @@ export function declaredCapabilities(gateway: Gateway) {
       if (cost > remaining) break;
       remaining -= cost;
       for (const tool of destinations) per.get(tool)!.unshift(branch);
+      shown.add(key);
       effects.set(description, actionEffect(view));
     }
     return per;
   };
-  /** Found by find-capabilities and usable now (one that cannot run has no schema to call it with). */
-  const note = (view: ActionView): void => {
+  const keep = (rows: Map<string, unknown>) => { while (rows.size > KEPT) rows.delete(rows.keys().next().value!); };
+  /** One this round found or used, for scheduling its next call. Nothing the model is sent changes. */
+  const meet = (view: ActionView): void => {
     const key = offeredKey(view);
-    // A capability found or attempted again is current context; it must not stay evicted by an older lookup.
+    met.delete(key);
+    if (view.availability.available) met.set(key, view);
+    keep(met);
+  };
+  /** Found by find-capabilities, or called with an input of the wrong shape, and usable now (one that cannot run has no schema to call it with). */
+  const declare = (view: ActionView): void => {
+    const key = offeredKey(view);
+    meet(view);
+    if (view.availability.available && shown.has(key) && isDeepStrictEqual(found.get(key)?.view.action.input_schema, view.action.input_schema)) return;
+    // Not on the tools now, or its owner changed the shape: it must not stay evicted by an older lookup, or stale.
     found.delete(key);
     if (view.availability.available) found.set(key, { view, direct: mayRunDirect(view, gateway.client.direct?.(view)) });
-    while (found.size > KEPT) found.delete(found.keys().next().value!);
+    keep(found);
     answer = undefined;
   };
   const parameterBranches: RoundParameterBranches = tool => {
@@ -159,10 +174,10 @@ export function declaredCapabilities(gateway: Gateway) {
   // Scheduling precedes validation. Unknown or evicted targets wait their turn. Dispatch still rechecks the live action.
   const concurrentRead = ({ provider_id, capability_id }: Readonly<Record<string, unknown>>): boolean => {
     if (typeof provider_id !== "string" || typeof capability_id !== "string") return false;
-    const view = found.get(identityKey({ provider_id, capability_id }))?.view;
+    const view = met.get(identityKey({ provider_id, capability_id }));
     return view !== undefined && actionReads(view) && view.action.scheduling === "concurrent";
   };
-  return { note, parameterBranches, effects, concurrentRead };
+  return { meet, declare, parameterBranches, effects, concurrentRead };
 }
 
 type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;

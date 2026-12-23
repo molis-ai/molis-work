@@ -46,7 +46,7 @@ function lookupPage(args: Record<string, unknown>): PageRequest {
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
 
-type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { declare?(view: ActionView): void; feedback?: GatewayFeedback };
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void; feedback?: GatewayFeedback };
 
 const describe = (view: ActionView, direct = false) => {
   const identity = {
@@ -442,7 +442,7 @@ export function prologueActionGateway(
       const views = await gateway.client.discover();
       throw notOffered(feedback, views, args, offered);
     }
-    known.add(view.capability_id).add(view.provider.provider_id); offered.add(offeredKey(view)); declared.note(view);
+    known.add(view.capability_id).add(view.provider.provider_id); offered.add(offeredKey(view)); declared.meet(view);
     if (!view.availability.available) throw unavailableAction(view, view.availability);
     const reads = actionReads(view);
     if (write && reads) throw toolFeedback(new ActionError("actions.gateway_mismatch", feedback("readRequired"), { text_key: "common.error.invalid" }));
@@ -453,7 +453,7 @@ export function prologueActionGateway(
     [GATEWAY_TOOLS.find]: guarded(async args => {
       const page = findCapabilityPage(await gateway.client.discover(), args, reader, gateway, feedback, results);
       for (const view of page.items) {
-        known.add(view.capability_id).add(view.provider.provider_id); offered.add(offeredKey(view)); declared.note(view);
+        known.add(view.capability_id).add(view.provider.provider_id); offered.add(offeredKey(view)); declared.declare(view);
       }
       return page.text;
     }),
@@ -515,7 +515,7 @@ export function prologueActionGateway(
   // Each executor still enforces its own role restrictions.
   const roundTools: readonly RoundTool[] = tools.filter(one => toolOffered(one.registration.name, gateway));
   const names = roundTools.map(one => one.registration.name);
-  return { tools: roundTools, executors, names, known, offered, effects: declared.effects, declare: declared.note, parameterBranches: declared.parameterBranches };
+  return { tools: roundTools, executors, names, known, offered, effects: declared.effects, meet: declared.meet, declare: declared.declare, parameterBranches: declared.parameterBranches };
 }
 
 /** What a sub-task's result must satisfy, item by item (specs/proactive-assistant §7.3.1): hung on the sub-task's own object where the work has a project. */
@@ -704,7 +704,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     return refusal(gone.code, gone.message);
   }
   known?.add(view.capability_id).add(view.provider.provider_id); offered?.add(offeredKey(view));
-  gateway.declare?.(view);
+  gateway.meet?.(view);
   if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${actionReasonForModel(view.provider, view.availability)}. ${feedback("unavailable")}`); }
   const reads = actionReads(view);
   if (isGatewayChange(toolName) && reads && !(toolName === GATEWAY_TOOLS.change && review && accountPostQuery(view))) return refusal("actions.gateway_mismatch", feedback("readRequired"));
@@ -739,6 +739,8 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     const named = at && found !== undefined ? ` ${JSON.stringify(at)} — ${feedback("sent", { kind: Array.isArray(found) ? "array" : typeof found })} ${cutCharacters(JSON.stringify(found), 120)}.` : "";
     const received = placement ?? `(${feedback("sent", { kind })}: ${excerpt}).${named}`;
     const fields = cause instanceof ActionError ? refusedFields(cause) : undefined;
+    // The model got the shape wrong without it: from the next request on it stands on the tool itself.
+    gateway.declare?.(view);
     return { ...refusal("actions.input_invalid",
       `${feedback("invalidInput")} ${received} ${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}`), ...(fields?.length ? { fields } : {}) };
   }

@@ -331,7 +331,7 @@ test("a session-bound v2 entry retains its original Session and requires that tr
   assert.deepEqual(entry.meta.classification, { scenes: ["coding"], lifecycle: "session" });
 });
 
-test("merge undo recreates the removed canonical classification and retention snapshot after restart", async t => {
+test("merge undo brings back the duplicate with its own classification, retention and source after restart", async t => {
   const f = await fixture(t), expires = START + 30 * DAY;
   // Seed existing automatic records through the actual authorized backend; this does not test automatic promotion.
   const meta = { kind: "convention" as const, source: "auto" as const, basis: "repeated" as const, approved_by: { by: "person" as const },
@@ -356,7 +356,8 @@ test("merge undo recreates the removed canonical classification and retention sn
   const change = (await f.service.changes(caller("changes"))).find(item => item.kind === "merged")!;
   await f.reopen(); await f.service.undo(caller("undo-merge"), change.change_id); await f.reopen();
   const restored = (await f.raw().list("project", "project-a")).find(item => item.text === b.text)!;
-  assert.notEqual(restored.memory_id, b.memory_id, "recreate retains the existing new-ref contract");
+  assert.equal(restored.memory_id, b.memory_id, "a merged duplicate was only switched off, so it comes back as itself");
+  assert.equal(restored.disabled, undefined); assert.equal(restored.meta.source, "auto"); assert.deepEqual(restored.meta, b.meta);
   assert.deepEqual(restored.meta.classification, meta.classification);
   assert.equal(restored.meta.namespace, meta.namespace); assert.equal(restored.meta.expires_at_ms, expires);
   assert.equal(restored.meta.basis, "repeated"); assert.equal(restored.origin, b.origin);

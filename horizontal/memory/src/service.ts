@@ -46,7 +46,8 @@ export class MemoryService {
     const newId = ports.newId ?? (() => randomUUID());
     const date = (at?: string) => formatMemoryDate(ports.locale, ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone, at ?? now());
     const recordChange = (caller: MemoryCaller, input: { kind: MemoryChangeKind; scope: MemoryScope; owner: string; project_id?: string | null; memory_id: string | null; text: string;
-      by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number }): MemoryChangeRecord => {
+      by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number;
+      content?: MemoryChangeRecord["content"] }): MemoryChangeRecord => {
       const record: MemoryChangeRecord = {
         change_id: caller.operation_id ? `change-${caller.operation_id}:${input.kind}:${input.memory_id ?? input.scope}` : `change-${newId()}`,
         ...(caller.operation_id ? { operation_id: caller.operation_id } : {}), ...(input.applied_version !== undefined ? { applied_version: input.applied_version } : {}),
@@ -55,9 +56,12 @@ export class MemoryService {
         text: input.text, by: input.by, rule: input.rule,
         ...(input.policy ? { policy: input.policy } : {}), ...(input.trigger_evidence?.length ? { trigger_evidence: input.trigger_evidence } : {}),
         reason: input.reason, work: caller.work ?? null, at: now().toISOString(), undoable: !!input.undo, state: "active", undo: input.undo,
+        ...(input.content ? { content: input.content } : {}),
       };
       const existing = ports.ledger.change(record.change_id);
-      if (existing && input.kind !== "cleared") return existing;
+      // A retry answers with the change first recorded; the words the log left out are the ones this same call applied.
+      if (existing && input.kind !== "cleared") return existing.content
+        ? { ...existing, text: record.text, reason: record.reason, ...(record.trigger_evidence ? { trigger_evidence: record.trigger_evidence } : {}) } : existing;
       ports.ledger.saveChange(record);
       return record;
     };

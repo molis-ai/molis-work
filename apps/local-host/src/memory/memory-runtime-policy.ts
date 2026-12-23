@@ -182,8 +182,8 @@ function judgeMemoryOperation(caller: AgentMemoryCaller, request: Request, state
   if (request.appId !== PROLOGUE_APP_ID) return deny;
   if (request.purgeSelection) return { allowed: inspection(caller, request, state, session, home) };
   const operation = request.operation, managing = caller.person === true && caller.purpose === "management";
-  // An erase (user decision 61), marked by the memory owner's code only, writes its cleaned copy and purges the one memory it replaces
-  // (`erase_target`): it reads what that purge clears and deletes that memory, nothing else, only within the caller's own scopes (checked next).
+  // An erase (user decision 61), marked by the memory owner's code only, writes its cleaned copy and purges the memory it replaces and
+  // the duplicates merged into it, each named in its own call (`erase_target`): it reads what that purge clears and deletes the one named, nothing else, only within the caller's own scopes (checked next).
   const erasing = !managing && caller.change === "erase" && !!caller.erase_target;
   const onTarget = !!request.refs?.length && request.refs.every(ref => ref.id === caller.erase_target);
   // Its own reads: the scope it writes its copy into and purges from (what the purge clears, whether a copy is already there), or the target.

@@ -14,8 +14,11 @@ export { evaluationRoundActions, type EvaluationRoundListOutput } from "./evalua
 
 export const EVALUATION_PROVIDER_ID = "system.evaluation";
 
-/** The revision of Evaluation's own rules (deterministic checks and human-reference guidance): the `rule_version` of their results. */
-export const EVALUATION_RULES_REVISION = 1;
+/**
+ * The revision of Evaluation's own rules (deterministic checks and human-reference guidance): the `rule_version` of their results.
+ * Revision 2: the most calls a `record_count` allows (`max_count`) also counts the attempts refused before they reached the action's owner.
+ */
+export const EVALUATION_RULES_REVISION = 2;
 
 const token = { type: "string", minLength: 1 } as const;
 const nullableToken = { type: ["string", "null"] } as const;

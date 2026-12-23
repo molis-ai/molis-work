@@ -38,6 +38,7 @@ export const agentErrors = defineErrorCodes("agent", {
   /** An external MCP server the person named cannot be saved, connected or used as asked: the message says why. */
   mcp_refused: "invalid",
   memory_conflict: "conflict",
+  memory_missing: "not_found",
   memory_read_changed: "conflict",
   message_closed: "conflict",
   message_refused: "invalid",

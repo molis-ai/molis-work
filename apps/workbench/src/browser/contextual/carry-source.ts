@@ -107,7 +107,7 @@ const LIFT = 6;
 /** The object a workbench address opens (`objectLink`): by reference, or by the page it is on. */
 const opensObject = ({ searchParams }: URL) => !!searchParams.get("openItem") && (!!searchParams.get("openObject") || !!searchParams.get("openPlugin"));
 /** The link as it is carried. One that only leads to a page of the workbench, or within its own, is no thing to put anywhere: it stays the browser's. */
-function carriedLink(link: HTMLAnchorElement | null | undefined, origin: string): CarriedLink | null {
+function carriedLink(link: HTMLAnchorElement | null | undefined, origin = location.origin): CarriedLink | null {
   const href = link?.getAttribute("href");
   if (!href || href.startsWith("#")) return null;
   try {
@@ -138,9 +138,9 @@ export function pointerReader() {
 
 /**
  * `from`, with the first step: what was pressed. `own` takes over what an editor drags; without it, or when it gives nothing, that drag stays the browser's.
- * `rowAt`: the object the page lists where it was pressed. `origin`: the workbench's, which addresses written without one are at.
+ * `rowAt`: the object the page lists where it was pressed. `origin`: the workbench's, which addresses written without one are at; this page's own when it is not said.
  */
-export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null, origin = location.origin) {
+export function reportCarry(say: (step: CarryStep | CarryPut, from?: Element) => void, signal?: AbortSignal, own?: (start: DragEvent, editor: Element) => OwnDrag | null, rowAt?: (target: Element) => (CarriedRow & { readonly element: Element }) | null, origin?: string) {
   /** `moved`: this press has been looked at for a row; `followed`: something of it is carried. */
   let pressed: PointerEvent | null = null, moved = false, followed = false;
   const always = { capture: true, signal };

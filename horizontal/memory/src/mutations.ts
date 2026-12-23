@@ -278,31 +278,16 @@ export function createMemoryMoves(ports: {
     return { memory: scopes.item(destination), change: changeView(change) };
   };
 
-  const again = (caller: MemoryCaller, memory_id: string, given: boolean) => {
-    const asked = ports.operations.find(caller, `change:${memory_id}`), kind = asked?.kind;
-    if (kind !== "move" && kind !== "erase") throw memoryErrors.conflict("No matching deletion decision for cleanup", { key: "workbench.memory.error.forget-unknown" });
-    return replace({ ...caller, ...(asked!.by ? { by: asked!.by } : {}), ...(asked!.work ? { work: asked!.work } : {}) }, { action: kind, memory_id }, kind, () => {
-      const copy = ports.operations.find(caller, `${kind}-create`);
-      if (!copy) throw memoryErrors.conflict("Missing creation identity for the destination memory", { key: "common.error.conflict" });
-      return { scope: copy.scope, owner: copy.owner, project: projectOf(copy.scope, copy.owner, caller.project_id), moved: kind === "move" };
-    }, undefined, given);
-  };
-
   return {
     /** Completes a move or an erase the person already gave the original up for: its copy is saved and stays as it is. */
-    again: (caller: MemoryCaller, memory_id: string) => again(caller, memory_id, true),
-    /**
-     * A move or an erase cut short between saving the copy and giving the original up leaves the memory there twice: it goes on
-     * while both are as it left them. False: no copy is known of, or the person has changed one of the two since.
-     */
-    halfDone: async (caller: MemoryCaller, memory_id: string): Promise<boolean> => {
-      const kind = ports.operations.find(caller, `change:${memory_id}`)!.kind, copy = ports.operations.find(caller, `${kind}-create`);
-      const original = copy && await ports.scopes.find(caller, memory_id).catch(error => { if (isErrorCode(error, "memory.not_found")) return undefined; throw error; });
-      if (!copy || !original) return false;
-      // Prologue may have saved the copy without its answer being noted. What an erase takes out is written down nowhere, so that one waits to be asked again.
-      if (!copy.result && (kind === "erase" || !(await ports.scopes.located(caller, copy.scope, copy.owner)).some(one => one.entry.text === original.entry.text
-        && ports.ledger.revisions(one.entry.memory_id).every(revision => revision.by === "unknown")))) return false;
-      return again(caller, memory_id, false).then(() => true, error => { if (isErrorCode(error, "memory.conflict")) return false; throw error; });
+    again: (caller: MemoryCaller, memory_id: string) => {
+      const asked = ports.operations.find(caller, `change:${memory_id}`), kind = asked?.kind;
+      if (kind !== "move" && kind !== "erase") throw memoryErrors.conflict("No matching deletion decision for cleanup", { key: "workbench.memory.error.forget-unknown" });
+      return replace({ ...caller, ...(asked!.by ? { by: asked!.by } : {}), ...(asked!.work ? { work: asked!.work } : {}) }, { action: kind, memory_id }, kind, () => {
+        const copy = ports.operations.find(caller, `${kind}-create`);
+        if (!copy) throw memoryErrors.conflict("Missing creation identity for the destination memory", { key: "common.error.conflict" });
+        return { scope: copy.scope, owner: copy.owner, project: projectOf(copy.scope, copy.owner, caller.project_id), moved: kind === "move" };
+      }, undefined, true);
     },
     change: (caller: MemoryCaller, request: MemoryChangeRequest) => {
       const to = request.to;

@@ -69,24 +69,23 @@ test("clearing a session cut short after the decision is finished at the next st
   assert.deepEqual([await f.left(), (await service.sessionClear.clear(who)).complete], [[], true]);
 });
 
-test("a move that stopped with its copy saved is finished at the next start, unless either of the two has changed since or it was not the person's own", async t => {
+test("a move or an erase that stopped before the original was given up is not finished behind the person's back: asked again, it is", async t => {
   const f = await fixture(t), all = async () => [...await f.left(), ...(await f.raw().list("personal", LOCAL_PERSON_ACTOR_ID)).map(entry => entry.text)].sort();
-  const halfDone = async (text: string, who: (id: string) => MemoryCaller = person, request: object = { action: "move", to: "personal" }) => {
-    const memory = (await f.write(text, `write-${text}`)).memory!, giving = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("stopped before the original was given up"); });
-    await assert.rejects(f.service().change(who(`half-${text}`), { memory_id: memory.memory_id, ...request } as Parameters<MemoryService["change"]>[1]), { code: "memory.unavailable" }); giving.mock.restore();
-    return memory.memory_id;
-  };
-  await halfDone("Alpha"); const edited = await halfDone("Beta");
-  await f.service().change(person("later"), { action: "update", memory_id: edited, text: "Beta, by the person" });
-  await halfDone("Gamma secret", id => ({ ...person(id), consumer: "assistant", by: "assistant" }), { action: "erase", passage: "secret" });
-  assert.deepEqual(await all(), ["Alpha", "Alpha", "Beta", "Beta, by the person", "Gamma secret", "Gamma ••••"].sort());
+  // A cancel looks exactly like a stop here, and after a cancel nothing more is written (C-09).
+  const halves = [["move", { action: "move", to: "personal" }, "Alpha"], ["erase", { action: "erase", passage: "secret" }, "Beta secret"]] as const, asked: (() => Promise<unknown>)[] = [];
+  for (const [id, request, text] of halves) {
+    const memory_id = (await f.write(text, `write-${id}`)).memory!.memory_id, ask = (service: MemoryService) => service.change(person(id), { memory_id, ...request });
+    const giving = t.mock.method(f.ledger().forgetting, "accept", () => { throw new Error("stopped before the original was given up"); });
+    await assert.rejects(ask(f.service()), { code: "memory.unavailable" }); giving.mock.restore();
+    asked.push(() => ask(f.service()));
+  }
+  const twice = ["Alpha", "Alpha", "Beta secret", "Beta ••••"];
   const service = await f.reopen();
-  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 1, waiting: 0, failures: [] });
-  assert.deepEqual(await all(), ["Alpha", "Beta", "Beta, by the person", "Gamma secret", "Gamma ••••"].sort());
-  // Asked again, the erase finds the copy it had saved.
-  const left = (await service.list(person(), { scope: "project" })).items.find(item => item.text === "Gamma secret")!;
-  await service.change(person("again"), { action: "erase", memory_id: left.memory_id, passage: "secret" });
-  assert.deepEqual(await all(), ["Alpha", "Beta", "Beta, by the person", "Gamma ••••"].sort());
+  assert.deepEqual(await service.resumeUnfinished(person(), ["project-a"]), { finished: 0, waiting: 0, failures: [] });
+  await service.upkeep(person(), { projects: ["project-a"] });
+  assert.deepEqual([await all(), f.ledger().forgetting.read().decisions], [twice.sort(), []]);
+  for (const again of asked) await again();
+  assert.deepEqual(await all(), ["Alpha", "Beta ••••"]);
 });
 
 test("an erase finished later stays the Assistant's own, and leaves the copy as the person has it by then", async t => {

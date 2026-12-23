@@ -112,10 +112,10 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
 
 type Selection = NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["selection"]>;
 
-/** A round uses its own model selection and dispatch grant. The model can only choose among local index matches. */
 /** The best matches, in order; what the model reads stays as much as it was. */
 const MODEL_CANDIDATES = 100;
 
+/** A round uses its own model selection and dispatch grant. The model can only choose among local index matches. */
 export function modelMemorySelection(home: string, generation = hostTextGeneration): Selection {
   return { algorithm: "molis-full-text-model", rank: rankTextCandidates, async select(input) {
     const generate = generation({ homeDirectory: home, selection: input.model });

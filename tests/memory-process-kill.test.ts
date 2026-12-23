@@ -11,7 +11,7 @@ import { FIRST, killedRequests, person, request, SECOND, TWIN, type KilledReques
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 
 // MR-02 (specs/memory-redesign): the process really ends, by SIGKILL, before each thing a request makes durable. After the next
-// start nothing is half done, doubled, or still readable once forgotten, and the same request sent again finishes what it began.
+// start nothing is half written, doubled by itself, or still readable once forgotten, and the same request sent again finishes what it began.
 const CHILD = fileURLToPath(new URL("./fixtures/memory-killed-process.ts", import.meta.url)), AT_ONCE = 4;
 type Seeded = Parameters<typeof request>[2];
 type Home = Awaited<ReturnType<typeof memoryServiceHome>>;
@@ -57,6 +57,7 @@ for (const what of killedRequests) test(`a process killed anywhere in a ${what} 
   };
   const before = await opened(home, shown), whole = await copy("whole"), finished = await run(whole, what, 0, seeded);
   assert.equal(finished.signal, null, finished.stderr);
+  const savedCopy = { move: `personal active ${FIRST}`, erase: "project active Deploys wait for the ••••" }[what as string];
   const { moments } = JSON.parse(finished.stdout) as { moments: number }, after = await opened(whole, shown);
   assert.ok(moments >= 3, `${moments} moments`);
   assert.notDeepEqual(after.memories, before.memories);
@@ -71,8 +72,8 @@ for (const what of killedRequests) test(`a process killed anywhere in a ${what} 
       assert.equal(new Set(next.memories).size, next.memories.length, `${where}: nothing twice`);
       // An import is many saves: each of them is there whole or not at all. Everything else is one thing.
       if (what === "import") for (const one of next.memories) assert.ok(before.memories.includes(one) || after.memories.includes(one) || one === `personal active ${SECOND}`, `${where}: ${one}`);
-      // What an erase takes out is written down nowhere, so one that had only just saved its copy waits to be asked again.
-      else if (what === "erase" && !decided && next.memories.length > before.memories.length) assert.deepEqual(next.memories, [...before.memories, "project active Deploys wait for the ••••"].sort(), where);
+      // Until the original is given up nothing is finished without the person, who may have cancelled: the saved copy waits beside it.
+      else if (savedCopy && !decided && next.memories.length > before.memories.length) assert.deepEqual(next.memories, [...before.memories, savedCopy].sort(), where);
       else assert.ok([before, after].some(state => JSON.stringify(state.memories) === JSON.stringify(next.memories)), `${where}: ${next.memories.join(" | ")}`);
       // What the person decided to forget is gone without them, for good.
       if (decided) assert.deepEqual([next.memories, next.stored, next.unfinished], [after.memories, after.stored, 0], where);

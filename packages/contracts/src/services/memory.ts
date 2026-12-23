@@ -243,7 +243,7 @@ export interface MemoryRecallRequest {
   limit?: number;
   /** Optional character budget for the returned text and origin. What does not fit is listed in `omitted`. */
   budget_chars?: number;
-  /** What the memories are used for, shown as 最近用于 (display only; grants nothing). */
+  /** What a Run uses the memories for: its title in 最近用于 when it belongs to no work (display only; grants nothing). A recall outside a Run notes no use. */
   used_for?: string;
 }
 
@@ -267,7 +267,7 @@ export interface MemoryRecallResponse {
   omitted: Array<{ memory_id: string; scope: MemoryScope; reason: "budget" | "limit" | "conflict" }>;
   /** An empty query lists eligible memories in store order. */
   method: "full-text" | "unfiltered";
-  /** Recorded use; the same id appears in each memory's 最近用于. */
+  /** Names this answer; nothing is recorded under it. */
   receipt_id: string;
 }
 

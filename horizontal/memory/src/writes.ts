@@ -443,7 +443,6 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
     },
     change: (caller: MemoryCaller, request: MemoryChangeRequest, undoing = false) => applyChange(caller, request, undoing),
     replaceAgain: moves.again,
-    replaceHalfDone: moves.halfDone,
     undo: async (caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> => {
       caller = ports.operations.caller(caller);
       if (!caller.person && !ports.bindEditTargets) throw memoryErrors.forbidden("Caller cannot undo this memory edit", { key: "workbench.memory.error.undo-forbidden" });

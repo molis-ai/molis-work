@@ -95,8 +95,6 @@ export interface MemoryOperations {
   flush(): void;
   /** The steps of an operation that is about to have its line in the log, which keeps them from now on. */
   take(caller: MemoryCaller): Record<string, OperationMark> | undefined;
-  /** Whether a request first written down at `at` may still be about to go on by itself. */
-  underWay(at: string): boolean;
   /** The change this operation takes back, when it is an undo. */
   undoing(caller: MemoryCaller): string | undefined;
   list(caller: MemoryCaller, query: MemoryOperationsQuery, scopes: readonly { scope: MemoryScope; owner: string }[]): MemoryOperationsPage;
@@ -114,8 +112,6 @@ export interface MemoryOperations {
   committed(caller: MemoryCaller, mark: OperationMark, result: OperationMark["result"]): void;
 }
 
-// No request takes longer: an open one older than this was given up without the process ending.
-const UNDER_WAY_MS = 10 * 60_000;
 /** What has to stay the same when the same step is asked again. */
 const FIXED = ["kind", "scope", "owner", "memory_id", "candidate_id", "formal_expires_at", "restore_version", "evidence_count", "input_digest"] as const;
 function assertSameStep(existing: OperationMark, identity: OperationIdentity): void {
@@ -133,7 +129,7 @@ function assertSameStep(existing: OperationMark, identity: OperationIdentity): v
  * duplicate it met) is written down as it decides (`flush`). Once the
  * operation has a line in the log its steps move there (`take`), and one that records no change is cleared by upkeep later.
  */
-export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => string, now: () => Date, startedAt = now().toISOString()): MemoryOperations {
+export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => string, now: () => Date): MemoryOperations {
   type Begun = { actor: string; id: string; by: MemoryActor; steps: Record<string, OperationMark> };
   const begun = new Map<string, Begun>(), slot = (actor: string, id: string) => JSON.stringify([actor, id]);
   const ensureCaller = (caller: MemoryCaller): MemoryCaller => {
@@ -225,7 +221,6 @@ export function createMemoryOperations(ledger: MemoryLedgerPort, newId: () => st
     find,
     flush,
     take,
-    underWay: at => at >= startedAt && at >= new Date(now().getTime() - UNDER_WAY_MS).toISOString(),
     undoing: caller => Object.keys(written(caller.actor_id, caller.operation_id!)).find(key => key.startsWith("undo:"))?.slice("undo:".length),
     list: (caller, query, scopes) => {
       const limit = query.limit ?? 40;

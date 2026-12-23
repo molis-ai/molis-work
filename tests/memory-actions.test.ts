@@ -319,7 +319,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   assert.equal(signal.state, "counted");
 });
 
-test("memory.recall cancelled while it waits for the store settles nothing: no receipts, nothing shown as 最近用于", { timeout: 60_000 }, async t => {
+test("memory.recall cancelled while it waits for the store answers nothing", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-recall-cancel-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });

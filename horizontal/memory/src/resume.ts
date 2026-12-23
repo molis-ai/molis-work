@@ -10,16 +10,14 @@ import { isMemorySessionClearPlan, placeTaskId, type BatchPlan, type MemoryClear
 export interface MemoryResumeResult { finished: number; waiting: number; failures: unknown[] }
 
 /**
- * Carries on with what the person already decided and a stop cut short: accepted deletions and the plans they belong to, a
- * started batch, and a move or an erase of theirs whose copy is saved. Each goes again as its own original request under its
- * original operation, exactly as the person's own retry does, so what was done stays done. A plan the person confirmed but
- * nothing accepted yet is left for them.
+ * Carries on with what the person already decided and a stop cut short: accepted deletions and the plans they belong to, and a
+ * started batch. Each goes again as its own original request under its original operation, exactly as the person's own retry
+ * does, so what was done stays done. A plan the person confirmed but nothing accepted yet is left for them.
  */
 export function createMemoryResume(ports: {
   ledger: MemoryLedgerPort; operations: MemoryOperations;
   change(caller: MemoryCaller, request: MemoryChangeRequest): Promise<unknown>;
   replaceAgain(caller: MemoryCaller, memoryId: string): Promise<unknown>;
-  replaceHalfDone(caller: MemoryCaller, memoryId: string): Promise<boolean>;
   undo(caller: MemoryCaller, changeId: string): Promise<unknown>;
   batch(caller: MemoryCaller, request: MemoryBatchRequest): Promise<{ complete: boolean }>;
   clearScope(caller: MemoryCaller, scope: MemoryScope): Promise<{ complete: boolean }>;
@@ -76,13 +74,6 @@ export function createMemoryResume(ports: {
         return true;
       });
     }
-    for (const row of ledger.tasks("operation", actor)) await attempt(async () => {
-      const { steps } = row.body as OperationRow, asked = Object.entries(steps).find(([key, step]) => key.startsWith("change:") && (step.kind === "move" || step.kind === "erase"))?.[1];
-      // Only the person's own: another asker's right to edit may have been taken back in between, so theirs waits to be asked again.
-      if (asked?.by !== "person" || decisions.some(one => one.operation_id === row.id) || operations.underWay(row.at)) return null;
-      const copy = steps[`${asked.kind}-create`], project = asked.scope === "project" || copy?.scope !== "project" ? projectOf(asked) : copy.owner;
-      return await ports.replaceHalfDone(person(row.id, project), asked.memory_id!) || null;
-    });
     // An edit Prologue took just before the stop has no line in the log yet.
     const places = new Map(ledger.tasks("operation", actor).flatMap(row => Object.values((row.body as OperationRow).steps))
       .filter(step => step.phase === "pending" && step.memory_id).map(step => [placeTaskId(step), { scope: step.scope, owner: step.owner }]));

@@ -110,7 +110,7 @@ test("119-4: let go in code, which keeps no links, the link stands in a line of 
     const first = await put(document.version, 4), blocks = (first.document.body as Block).content!;
     assert.deepEqual(blocks.slice(0, 3).map(node => [node.type, inline(node), linked(node)]), [["code_block", "const a = 1", false], ["paragraph", "开放东门", true], ["paragraph", "After", false]]);
     // At the end of the document, and the end is code in a list: beside it, in the same item.
-    const nested = await put(first.document.version, JSON.stringify(first.document.body) ? 13 + 6 + 7 + 2 + 6 + 3 : 0), item = (nested.document.body as Block).content![3]!.content![0]!;
+    const nested = await put(first.document.version, 13 + 6 + 7 + 2 + 6 + 3), item = (nested.document.body as Block).content![3]!.content![0]!;
     assert.deepEqual(item.content!.map(node => [node.type, inline(node), linked(node)]), [["paragraph", "Item", false], ["code_block", "const a = 1", false], ["paragraph", "开放东门", true]]);
   });
 });

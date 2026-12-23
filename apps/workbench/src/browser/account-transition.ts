@@ -1,5 +1,5 @@
 import { accountCachePrefix, pageSessionScope } from "../account-cache-key.js";
-import { accountCacheOwner, missingAccountCacheScope } from "../account-cache-key.js";
+import { accountCacheOwner, missingAccountCacheScope, pageDraftScope, type AccountCacheOwner } from "../account-cache-key.js";
 import { composerDraftInner, declaredUnsaved } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { flushTypedDrafts } from "./browser-utils.js";
 import { FIRST_TASK_KEY, ONBOARDING_ADOPTING_PREFIX } from "./first-task.js";
@@ -11,6 +11,8 @@ export interface AccountStorageEntry {
   readonly kind: "draft" | "state";
   readonly match: (key: string) => boolean;
   readonly emptyValue?: string;
+  /** Kept under the account and space instead of the page's scope: it is there again after the product restarts or the person signs in again. */
+  readonly lasting?: true;
 }
 
 const prefixEntry = (kind: "draft" | "state", prefix: string): AccountStorageEntry => ({
@@ -46,7 +48,7 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   prefixEntry("draft", "molis.assistant.unsent:"),
   scopedNameEntry("draft", "molis.jot-draft"),
   // What is typed into any shared input and not sent yet, the page's own or a framed plugin's.
-  { kind: "draft", match: key => composerDraftInner(key) !== null },
+  { kind: "draft", match: key => composerDraftInner(key) !== null, lasting: true },
   // Account state keys: partitioned and cleared on account leave (not unsaved user drafts).
   prefixEntry("state", "molis.assistant."),
   prefixEntry("state", "molis.discussion.place:"),
@@ -71,6 +73,7 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
 export const isAccountStorageOwned = (key: string): boolean => ACCOUNT_STORAGE_ENTRIES.some(entry => entry.match(key));
 const draftEntry = (key: string) => ACCOUNT_STORAGE_ENTRIES.find(entry => entry.kind === "draft" && entry.match(key));
 export const isAccountDraftKey = (key: string): boolean => !!draftEntry(key);
+const isLasting = (key: string): boolean => draftEntry(key)?.lasting === true;
 
 /**
  * Scopes whose page left (`clear`) before every copy was deleted: written synchronously before any asynchronous delete, so a page that
@@ -142,16 +145,19 @@ function patchIndexedDbIsolation(prefix: string, openDbs: Set<IDBDatabase>, isRe
 }
 
 /** Install before account content runs. Revocation also fences pagehide handlers and late cache writes. */
-export function installAccountCache(scope: string): { clear(): Promise<void>; hasDrafts(): Promise<boolean> } {
+export function installAccountCache(scope: string, draftScope = scope): AccountCacheOwner {
   let revoked = false, clearing: Promise<void> | undefined;
-  const prefix = accountCachePrefix(scope);
+  const prefix = accountCachePrefix(scope), draftPrefix = accountCachePrefix(draftScope);
+  /** The page's own name of a stored key, or null for a key of another scope. */
+  const logical = (key: string): string | null => key.startsWith(prefix) ? key.slice(prefix.length) : key.startsWith(draftPrefix) ? key.slice(draftPrefix.length) : null;
   // Keep the native event (and isTrusted), exposing only this account's logical cache keys.
   addEventListener("storage", event => {
     const key = event.key;
     if (key === RETIRED) { event.stopImmediatePropagation(); return; }
     if (!key?.startsWith("molis-account-cache:")) return;
-    if (revoked || !key.startsWith(prefix)) event.stopImmediatePropagation();
-    else Object.defineProperty(event, "key", { value: key.slice(prefix.length) });
+    const own = revoked ? null : logical(key);
+    if (own === null) event.stopImmediatePropagation();
+    else Object.defineProperty(event, "key", { value: own });
   }, true);
   const set = Storage.prototype.setItem, get = Storage.prototype.getItem, remove = Storage.prototype.removeItem, keyAt = Storage.prototype.key;
   const retired = (): string[] => {
@@ -167,9 +173,9 @@ export function installAccountCache(scope: string): { clear(): Promise<void>; ha
       if (rest.length) set.call(localStorage, RETIRED, JSON.stringify(rest)); else remove.call(localStorage, RETIRED);
     } catch { /* The next page has no record to sweep; this page still revokes and deletes. */ }
   };
-  const clearStorage = (owner: string) => {
+  const clearStorage = (owner: string, lasting = false) => {
     const start = accountCachePrefix(owner);
-    for (const area of [localStorage, sessionStorage]) for (const key of Object.keys(area)) if (key.startsWith(start)) remove.call(area, key);
+    for (const area of [localStorage, sessionStorage]) for (const key of Object.keys(area)) if (key.startsWith(start) && isLasting(key.slice(start.length)) === lasting) remove.call(area, key);
   };
   const openDbs = new Set<IDBDatabase>();
   // A scope the tombstone lists left before its copies were all deleted: its Storage goes before this page's content runs, its Caches
@@ -186,7 +192,7 @@ export function installAccountCache(scope: string): { clear(): Promise<void>; ha
     // Only this page's own scope gates its draft cache; other scopes' deletes finish on their own.
     if (owner === scope) { reused = true; swept = deleted.then(() => { reused = false; }); }
   }
-  const physical = (key: string) => isAccountStorageOwned(key) ? prefix + key : key;
+  const physical = (key: string) => !isAccountStorageOwned(key) ? key : (isLasting(key) ? draftPrefix : prefix) + key;
   Storage.prototype.setItem = function(key, value) { key = String(key); if (!revoked || !isAccountStorageOwned(key)) set.call(this, physical(key), value); };
   Storage.prototype.getItem = function(key) { key = String(key); return revoked && isAccountStorageOwned(key) ? null : get.call(this, physical(key)); };
   Storage.prototype.removeItem = function(key) { remove.call(this, physical(String(key))); };
@@ -194,7 +200,8 @@ export function installAccountCache(scope: string): { clear(): Promise<void>; ha
     const visible: string[] = [];
     for (let i = 0; i < this.length; i++) {
       const key = keyAt.call(this, i);
-      if (key?.startsWith(prefix)) visible.push(key.slice(prefix.length));
+      const own = key ? logical(key) : null;
+      if (own !== null) visible.push(own);
       else if (key && key !== RETIRED && !key.startsWith("molis-account-cache:") && !isAccountStorageOwned(key)) visible.push(key);
     }
     return visible[index] ?? null;
@@ -220,10 +227,11 @@ export function installAccountCache(scope: string): { clear(): Promise<void>; ha
     };
   }
   patchIndexedDbIsolation(prefix, openDbs, () => revoked);
-  const clear = () => {
+  const clear = (asked = true) => {
     // Revoke first: nothing after this line may keep the write fence down or the Storage in place.
     const first = !revoked;
     revoked = true;
+    if (asked) clearStorage(draftScope, true);
     if (first) tryRetire(scope, true);
     return clearing ??= (async () => {
       clearStorage(scope);
@@ -242,8 +250,7 @@ export function installAccountCache(scope: string): { clear(): Promise<void>; ha
       await Promise.allSettled(writes);
       if (revoked) return false;
       for (const area of [localStorage, sessionStorage]) for (const physicalKey of Object.keys(area)) {
-        if (!physicalKey.startsWith(prefix)) continue;
-        const entry = draftEntry(physicalKey.slice(prefix.length));
+        const own = logical(physicalKey), entry = own === null ? undefined : draftEntry(own);
         if (!entry) continue;
         const value = get.call(area, physicalKey)?.trim();
         if (value && value !== entry.emptyValue) return true;
@@ -315,10 +322,11 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     owners.takeRecords();
   };
   const owners = new MutationObserver(owned);
-  const scope = options && "scope" in options ? options.scope ?? null
-    : pageSessionScope(document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content);
-  const accountCache = accountCacheOwner(scope, installAccountCache);
-  let activePurpose: TransitionPurpose | null = null, invalidated = false, disposal = Promise.resolve();
+  const pageSession = document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content;
+  const scope = options && "scope" in options ? options.scope ?? null : pageSessionScope(pageSession);
+  const accountCache = accountCacheOwner(scope, owner => installAccountCache(owner, options && "scope" in options ? owner : pageDraftScope(pageSession) ?? owner));
+  // `asked`: this page was prepared for the person switching accounts or signing out, which asks about what is not sent yet.
+  let activePurpose: TransitionPurpose | null = null, asked = false, invalidated = false, disposal = Promise.resolve();
   // A reload in the same account (a language change) only locks the page: the "switching accounts" notice and its cancel are not shown.
   const lock = (purpose: TransitionPurpose = "switch") => {
     activePurpose = purpose;
@@ -357,6 +365,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       // The shell's own inputs (composers, Shelf) write their drafts too, asked before the page locks: a draft saved over HTTP starts
       // while requests outside /api/personal/ still go through (personal-account.ts). The caller reads what is still unsaved after this.
       const handed = flushTypedDrafts(document);
+      asked = purpose !== "reload";
       lock(purpose);
       const saved = Promise.all([handed, ...[...pages.values()].map(page => page.flush(purpose))])
         .then(([, ...edited]) => edited.some(value => value === true));
@@ -364,7 +373,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
       return await byDeadline(saved);
     },
     resume() {
-      if (invalidated) return; activePurpose = null; for (const page of pages.values()) page.resume();
+      if (invalidated) return; activePurpose = null; asked = false; for (const page of pages.values()) page.resume();
       owned(owners.takeRecords()); owners.disconnect(); for (const [node, value] of inert) node.inert = value; inert.clear(); for (const notice of document.querySelectorAll<HTMLElement>("[data-account-transition-notice]")) notice.hidden = true;
     },
     invalidate(clearCache = true) {
@@ -372,7 +381,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
         // The page cannot prove which account data to clear; do not pretend the account left or changed.
         return Promise.reject(missingAccountCacheScope());
       }
-      const cleanup = clearCache ? accountCache.clear() : Promise.resolve();
+      const cleanup = clearCache ? accountCache.clear(asked) : Promise.resolve();
       if (!invalidated) {
         lock(); invalidated = true;
         disposal = Promise.all([...pages.values()].map(async page => page.dispose())).then(() => {});

@@ -225,6 +225,7 @@ function tokenForSpace(state: SpaceState, selected: SelectedSpace): string {
   prepareAccountReplicaHome(state.home, directory);
   const token = bootstrapSpace(directory, space, undefined, () => resolveWebControlToken({ homeDirectory: directory, renew: true }));
   state.credentials.set(space.spaceId, { signal: lease.signal, token });
+  state.options.webSessions?.nameDraftOwner(token, space.spaceId);
   return token;
 }
 

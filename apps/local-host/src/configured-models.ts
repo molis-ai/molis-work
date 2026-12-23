@@ -1,19 +1,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { JudgmentRuleCredentialSource } from "@molis-ai/molis-work-contracts/modules/functions";
 import { TEXT_MODEL_API_FORMATS, isTranscriptionModelApiFormat, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { TYPESAFE_SYSTEMONE_URL } from "@molis-ai/molis-work-module-judgment-rules";
 import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { assertCurrentCatalog, assertOwnedCatalog } from "./catalog-schema.js";
 import { type ConnectorConnectionStore, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ModelProviderStore, type ModelSecretPort, type ModelSecretTarget } from "./model-provider-store.js";
 
-// ---- Configured text & TypeSafe model catalog ----
+// ---- Configured model catalog ----
 
 export interface TextModelSelection { provider_id: string; model_id: string }
 export interface ConfiguredTextModel { provider: ModelProviderRecord; model: ModelRecord; connection_id: string | null }
@@ -159,74 +156,33 @@ export function configuredTranscriptionModels(home: string): readonly (Configure
   } finally { opened.storage.close(); }
 }
 
-export function configuredTypeSafeProvider(home: string) {
+// ---- TypeSafe, the judging service ----
+
+/** What the service calls its current model, for a provider saved without a model of its own. */
+const TYPESAFE_MODEL = "jev-latest";
+
+export interface ConfiguredTypeSafe { readonly provider: ModelProviderRecord; readonly model_id: string; readonly connection_id: string | null }
+
+/** The TypeSafe models that can be asked now: their service is on and has its key. No key is read. */
+export function configuredTypeSafeModels(home: string): ConfiguredTypeSafe[] {
   const opened = openConfiguredModels(home);
-  if (!opened) return null;
+  if (!opened) return [];
   try {
-    const providers = opened.store.list().filter(entry => entry.api_format === "typesafe");
-    for (const provider of providers) {
-      if (!provider.enabled || (provider.models.length && !provider.models.some(model => model.enabled))) continue;
-      if (provider.auth_mode === "none") return { provider, connection_id: null, available: true, sealed: null };
-      const credential = modelCredentialMetadata(home, provider);
-      if (credential.available) return { provider, ...credential, sealed: runWithMolisWorkHome(home, () => peekSealedEntry(provider.credential_ref)) };
-    }
-    const provider = providers[0];
-    return provider ? { provider, connection_id: null, available: false, sealed: null } : null;
+    return opened.store.list().filter(provider => provider.enabled && provider.api_format === "typesafe").flatMap(provider => {
+      const { available, connection_id } = providerAvailability(home, provider);
+      if (!available) return [];
+      const models = provider.models.length ? provider.models.filter(model => model.enabled).map(model => model.model_id) : [TYPESAFE_MODEL];
+      return models.map(model_id => ({ provider, model_id, connection_id }));
+    });
   } finally { opened.storage.close(); }
 }
 
-// ---- TypeSafe connection binding ----
-
-const TYPESAFE_CONSUMER = "functions";
-
-export const typeSafeBinding = (store: ConnectorConnectionStore) => store.binding("home", TYPESAFE_CONSUMER, "typesafe");
-
-export function selectedTypeSafeConnection(home: string) {
-  return withConnectorConnections(home, typeSafeBinding, true) ?? null;
-}
-
-export function bindTypeSafeConnection(home: string, connectionId: string): void {
-  withConnectorConnections(home, (store) => store.bind({ scopeId: "home", pluginId: TYPESAFE_CONSUMER,
-    slotId: "typesafe", serviceId: "model-api", connectionId }));
-}
-
-export function unbindTypeSafeConnection(home: string): void {
-  withConnectorConnections(home, (store) => store.unbind("home", TYPESAFE_CONSUMER, "typesafe"));
-}
-
-interface TypeSafeSource {
-  source: JudgmentRuleCredentialSource;
-  connection_id: string | null;
-  endpoint: string;
-  configuration: unknown;
-  resolveCredential(): string | null;
-}
-
-export function typeSafeSource(home: string, env: NodeJS.ProcessEnv = process.env): TypeSafeSource {
-  const model = configuredTypeSafeProvider(home);
-  if (model?.available) {
-    const { provider, connection_id, sealed } = model;
-    return { source: "ui", connection_id, endpoint: provider.base_url,
-      configuration: { provider_id: provider.provider_id, base_url: provider.base_url, auth_mode: provider.auth_mode, updated_at: provider.updated_at, connection_id, sealed },
-      resolveCredential: () => provider.auth_mode === "none" ? "" : createModelSecretPort(home).get(provider.credential_ref, provider) };
-  }
-  const connection = selectedTypeSafeConnection(home);
-  if (connection) {
-    const ref = connection.service_id === "model-api" && connection.enabled && !connection.disconnected_at ? connection.credential_ref : null;
-    const sealed = ref ? runWithMolisWorkHome(home, () => peekSealedEntry(ref)) : null;
-    return { source: sealed ? "ui" : "none", connection_id: connection.connection_id, endpoint: TYPESAFE_SYSTEMONE_URL,
-      configuration: { connection, sealed }, resolveCredential: () => sealed ? boundCredential(home, connection.connection_id) : null };
-  }
-  const key = !model && allowsEnvironmentModelCredentials(env) ? env.TYPESAFE_API_KEY?.trim() : undefined;
-  const source = key ? "env" : "none";
-  return { source, connection_id: null, endpoint: TYPESAFE_SYSTEMONE_URL, configuration: source, resolveCredential: () => key || null };
-}
-
-function boundCredential(home: string, connectionId: string): string | null {
-  return withConnectorConnections(home, (store) => {
-    try { return store.resolveToken(connectionId, "model-api"); } catch (error) {
-      if ((error instanceof ActionError && ["connector.connection.invalid", "connector.connection.not_found", "connector.connection.service_mismatch", "connector.connection.disconnected"].includes(error.code))) return null;
-      throw error;
-    }
-  }, true) ?? null;
+/** One TypeSafe model as a call reaches it. `configuration` moves whenever its address, key or connection does, so a call can tell. */
+export function typeSafeAccess(home: string, selection: TextModelSelection): { endpoint: string; configuration: string; resolveCredential(): string | null } | undefined {
+  const found = configuredTypeSafeModels(home).find(row => row.provider.provider_id === selection.provider_id && row.model_id === selection.model_id);
+  if (!found) return undefined;
+  const { provider, connection_id } = found, keyless = provider.auth_mode === "none";
+  const sealed = keyless ? null : runWithMolisWorkHome(home, () => peekSealedEntry(provider.credential_ref));
+  return { endpoint: provider.base_url, configuration: JSON.stringify([provider.base_url, provider.auth_mode, provider.credential_ref, connection_id, sealed]),
+    resolveCredential: () => keyless ? "" : createModelSecretPort(home).get(provider.credential_ref, provider) };
 }

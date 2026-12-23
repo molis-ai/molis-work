@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { compareCodeUnits, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  FUNCTIONS_DEFAULT_MODEL, type ChoiceCriterion, type JudgmentRuleCriteria,
+  type ChoiceCriterion, type JudgmentRuleCriteria,
   type JudgmentRulePrimitive, type NoulCriteria, type ScoreCriteria,
 } from "@molis-ai/molis-work-contracts/modules/functions";
 
@@ -30,16 +30,12 @@ export const functionsErrors = defineErrorCodes("functions", {
   conflict: "conflict",
   /** The rule changed since the binding read its `config_hash`; the binding is confirmed again. */
   version_conflict: "conflict",
-  provider_not_configured: "conflict",
-  /** TypeSafe refused the key we hold, did not answer in time, or failed. */
-  provider_unauthorized: "upstream",
+  /** The model's answer does not answer the rule, or the rule changed under it. A model that could not be asked keeps its own code. */
   provider_failed: "upstream",
-  provider_timeout: "timeout",
 });
 
 const FUNCTION_KEY_PATTERN = /^[a-z][a-z0-9_]{1,63}$/;
 const OPTION_KEY_PATTERN = /^[a-z][a-z0-9_.]{0,63}$/;
-const PINNED_JEV_MODEL = /^jev-\d+\.\d+\.\d+$/;
 const DECLARED_ID_PREFIX = "declared:";
 
 export function suggestFunctionKey(name: string, primitive: string = "choice"): string {
@@ -60,8 +56,6 @@ export function assertOptionKey(value: string): string {
   return value;
 }
 
-export function isPinnedJevModel(value: string): boolean { return PINNED_JEV_MODEL.test(value); }
-
 /** The id of the row a declarer's rule is written under: it names the declarer, so the library records who declared a rule without a column of its own. */
 export const declaredRuleId = (declarer: string, functionKey: string): string => `${DECLARED_ID_PREFIX}${declarer}:${functionKey}`;
 
@@ -73,16 +67,16 @@ export function declarerOf(id: string, functionKey: string): string | null {
   return id.startsWith(DECLARED_ID_PREFIX) && id.endsWith(`:${functionKey}`) ? id.slice(DECLARED_ID_PREFIX.length, id.length - functionKey.length - 1) : null;
 }
 
-export function hashFunctionConfig(input: { readonly primitive: JudgmentRulePrimitive; readonly instructions: string; readonly criteria: JudgmentRuleCriteria; readonly model?: string }): string {
+export function hashFunctionConfig(input: { readonly primitive: JudgmentRulePrimitive; readonly instructions: string; readonly criteria: JudgmentRuleCriteria }): string {
   const payload = JSON.stringify({
     primitive: input.primitive, instructions: input.instructions,
-    criteria: canonicalizeCriteria(input.primitive, input.criteria), model: input.model ?? FUNCTIONS_DEFAULT_MODEL,
+    criteria: canonicalizeCriteria(input.primitive, input.criteria),
   });
   return createHash("sha256").update(payload).digest("hex");
 }
 
-export function hashChoiceConfig(input: { readonly instructions: string; readonly criteria: readonly ChoiceCriterion[]; readonly model?: string }): string {
-  return hashFunctionConfig({ primitive: "choice", instructions: input.instructions, criteria: input.criteria, model: input.model });
+export function hashChoiceConfig(input: { readonly instructions: string; readonly criteria: readonly ChoiceCriterion[] }): string {
+  return hashFunctionConfig({ primitive: "choice", instructions: input.instructions, criteria: input.criteria });
 }
 
 function canonicalizeCriteria(primitive: JudgmentRulePrimitive, criteria: JudgmentRuleCriteria): unknown {

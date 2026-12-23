@@ -15,12 +15,8 @@ export const SYSTEM_HOME_DOCK_FUNCTION_KEY = "system_pick_home_dock";
 export const AGENT_MCP_DESTINATION_ID = "agent.mcp";
 export const NOUL_TRUE_MAP_KEY = "true";
 export const NOUL_FALSE_MAP_KEY = "false";
-export const NOUL_POSITIVE_THRESHOLD = 0.5;
-
-export const FUNCTIONS_DEFAULT_MODEL = "jev-latest";
 
 export type JudgmentRulePrimitive = "noul" | "choice" | "score";
-export type JudgmentRuleCredentialSource = "ui" | "env" | "none";
 export type JudgmentRuleOutcome = "ok" | "needs_review";
 
 export interface ChoiceCriterion {
@@ -56,7 +52,9 @@ export interface JudgmentRulePreviewRecord {
   readonly outcome: JudgmentRuleOutcome;
   readonly primitive: JudgmentRulePrimitive;
   readonly choice: string | null;
-  readonly noul: number | null;
+  /** A yes/no answer. `probability` is present only when the model that answered computes one (124-3a); it is never made up. */
+  readonly holds: boolean | null;
+  readonly probability: number | null;
   readonly score: number | null;
   readonly legend: ScoreCriteria | null;
   readonly probabilities: Readonly<Record<string, number>>;
@@ -70,7 +68,6 @@ interface JudgmentRuleRecordBase {
   readonly id: string;
   readonly name: string;
   readonly function_key: string;
-  readonly model: string;
   readonly instructions: string;
   readonly scene_id: string | null;
   readonly scene_version?: number | null;
@@ -152,7 +149,6 @@ export interface JudgmentRuleSummary {
   readonly function_key: string;
   readonly name: string;
   readonly primitive: JudgmentRulePrimitive;
-  readonly model: string;
 }
 
 export interface JudgmentRuleDescribe extends JudgmentRuleSummary {
@@ -171,7 +167,9 @@ export interface JudgmentRuleInvokeResult {
   readonly primitive: JudgmentRulePrimitive;
   readonly data: {
     readonly choice?: string | null;
-    readonly noul?: number;
+    readonly holds?: boolean;
+    /** Only from a model that computes probabilities. */
+    readonly probability?: number;
     readonly score?: number;
     readonly legend?: ScoreCriteria;
   };
@@ -179,9 +177,23 @@ export interface JudgmentRuleInvokeResult {
   readonly confidence: number | null;
 }
 
-export interface JudgmentRuleSettingsStatus {
-  readonly has_credential: boolean;
-  readonly source: JudgmentRuleCredentialSource;
+/** One model the person may have judgments made by: any text model they connected, or a service that only judges (TypeSafe). */
+export interface JudgmentModelOption {
+  readonly provider_id: string;
+  readonly model_id: string;
+  readonly label: string;
+  /** It computes how likely each answer is, so a yes/no answer comes with a percentage. */
+  readonly probabilities: boolean;
+}
+
+/** Which model judges now, for the sentence in settings. The rules, the selection bar and every consumer read this same choice. */
+export interface JudgmentModelStatus {
+  /** The model that answers; null when there is none to ask. */
+  readonly current: JudgmentModelOption | null;
+  /** It is the person's default model, not one picked for judgments. */
+  readonly follows_default: boolean;
+  /** The model picked for judgments that cannot be used now; `current` stands in for it. */
+  readonly unavailable?: { readonly label: string };
 }
 
 /** Plugin-owned subject kinds are open; access is resolved through registered context readers. */
@@ -217,10 +229,12 @@ export interface JudgmentRecord {
   };
 }
 
-export interface TypeSafeEvaluateResult {
+/** What a rule's model answered. The same shape whichever model it was. */
+export interface JudgmentEvaluateResult {
   readonly primitive: JudgmentRulePrimitive;
   readonly choice: string | null;
-  readonly noul: number | null;
+  readonly holds: boolean | null;
+  readonly probability: number | null;
   readonly score: number | null;
   readonly legend: ScoreCriteria | null;
   readonly probabilities: Readonly<Record<string, number>>;
@@ -228,9 +242,11 @@ export interface TypeSafeEvaluateResult {
   readonly model: string;
 }
 
-export interface TypeSafeProvider {
+export interface JudgmentProvider {
+  /** Whether there is a model to ask now. Asks nothing of a model. */
+  available(): boolean;
   /** A declared rule uses the calling project's active installation. Authored rules keep the stored text. */
-  evaluate(apiKey: string, record: JudgmentRuleRecord, state: string, signal?: AbortSignal, projectId?: string): Promise<TypeSafeEvaluateResult & {
+  evaluate(record: JudgmentRuleRecord, state: string, signal?: AbortSignal, projectId?: string): Promise<JudgmentEvaluateResult & {
     /** Recheck the installation after the caller's last asynchronous permission check. Never serialized. */
     assertCurrent?(): void;
   }>;
@@ -291,11 +307,11 @@ export function mapJudgmentChoice(
     readonly criteria: JudgmentRuleCriteria;
     readonly scene_map?: JudgmentRuleSceneMap | null;
   },
-  result: { readonly choice?: string | null; readonly noul?: number | null },
+  result: { readonly choice?: string | null; readonly holds?: boolean | null },
 ): string | null {
   const map = record.scene_map ?? {};
   if (record.primitive === "noul") {
-    const key = (result.noul ?? 0) >= NOUL_POSITIVE_THRESHOLD ? NOUL_TRUE_MAP_KEY : NOUL_FALSE_MAP_KEY;
+    const key = result.holds ? NOUL_TRUE_MAP_KEY : NOUL_FALSE_MAP_KEY;
     return map[key] ?? null;
   }
   if (record.primitive !== "choice" || !result.choice) return null;

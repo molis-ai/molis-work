@@ -697,6 +697,13 @@
     "git.pulls.reading-check": "Reading why…",
     "git.pulls.check-failed": "The reason couldn't be read.",
     "git.pulls.check-silent": "This check gives no reason. See its log.",
+    "git.pulls.more-checks": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} more failed check isn't listed.",
+        "other": "{count} more failed checks aren't listed."
+      }
+    },
     "git.pulls.full-log": "Full log on GitHub",
     "git.pulls.live": "{environment} is live",
     "git.pulls.deploying": "{environment} is not on the latest commit yet",

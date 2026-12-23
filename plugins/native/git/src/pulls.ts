@@ -55,8 +55,15 @@ type FromGitHub<T> = Omit<T, "standing" | "here" | "can_merge" | "hidden" | "rul
 type SaidOnGitHub = Omit<PullMessage, "hidden" | "outside"> & { readonly association: string };
 /** What the person is told is there and not shown. The odd invisible character that came with a paste is not worth telling. */
 const unseen = (body: string) => visibleText(body).hidden.filter(part => !part.stray);
-const messaged = <T extends SaidOnGitHub>({ association, ...row }: T): Omit<T, "association"> & Pick<PullMessage, "hidden" | "outside"> =>
+const rowOf = <T extends SaidOnGitHub>({ association, ...row }: T): Omit<T, "association"> & Pick<PullMessage, "hidden" | "outside"> =>
   ({ ...row, hidden: unseen(row.body), outside: !row.mine && !row.bot && !MEMBERS.has(association) });
+
+/** One after another, with the plugin's other calls let in between: a discussion holds hundreds of texts, and strangers write them. */
+async function messaged<T extends SaidOnGitHub>(rows: readonly T[]): Promise<ReturnType<typeof rowOf<T>>[]> {
+  const read: ReturnType<typeof rowOf<T>>[] = [];
+  for (const row of rows) { read.push(rowOf(row)); await new Promise(resolve => setImmediate(resolve)); }
+  return read;
+}
 
 /** How many pages of a discussion are read at once: 300 threads and 500 comments, from the oldest. Past that the page says the rest is on GitHub. */
 const TALK_PAGES = 10;
@@ -118,9 +125,10 @@ export function gitPulls(platform: GitPlatform) {
         pages.push(page);
         cursor = page.next_cursor;
       } while (cursor !== null && pages.length < TALK_PAGES);
+      const threads: PullTalk["threads"] = [];
+      for (const { can_reply: _reply, can_resolve: _resolve, comments, ...thread } of pages.flatMap(page => page.threads)) threads.push({ ...thread, comments: await messaged(comments) });
       return { head_sha: pages[0]!.head_sha, more: cursor !== null || pages[0]!.reviews_total > pages[0]!.reviews.length,
-        threads: pages.flatMap(page => page.threads).map(({ can_reply: _reply, can_resolve: _resolve, comments, ...thread }) => ({ ...thread, comments: comments.map(messaged) })),
-        comments: pages.flatMap(page => page.comments).map(messaged), reviews: pages.flatMap(page => page.reviews).map(messaged) };
+        threads, comments: await messaged(pages.flatMap(page => page.comments)), reviews: await messaged(pages.flatMap(page => page.reviews)) };
     },
     async file(workspaceId: string, number: number, path: string, position: number): Promise<PullFile> {
       const { branch: _branch, ...where } = await repository(workspaceId);

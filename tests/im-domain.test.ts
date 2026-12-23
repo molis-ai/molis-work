@@ -395,6 +395,16 @@ test("IM-11 a conclusion keeps the person's words, the messages it rests on and 
     const rest = (await f.call(bob.session, "GET", `${path}/conclusions?page_size=1&cursor=${first.next_cursor}`)).body as ImConclusionPage;
     assert.deepEqual(rest, { items: [message], next_cursor: null });
     assert.ok(!("conclusion" in (await c.say(alice.session, "普通消息"))));
+    // Another discussion of the same people keeps its own.
+    const other = `/rooms/${((await f.post(alice.session, "/rooms", { title: "别的群" })).body.room as ImRoom).id}`, said = await c.say(alice.session, "另一件事", other);
+    const apart = (await f.post(alice.session, `${other}/conclusions`, { body: "另一个结论", open: false, source_ids: [said.id] })).body.message as ImMessage;
+    assert.deepEqual((await c.state()).conclusions, heads);
+    assert.deepEqual((await f.call(alice.session, "GET", `${path}/conclusions`)).body.items.map((m: ImMessage) => m.id), [open.id, message.id]);
+    assert.deepEqual((await f.call(alice.session, "GET", other)).body.conclusions.map((head: { message_id: string }) => head.message_id), [apart.id]);
+    // Revised, the oldest one is the last saved.
+    const revised = (await f.post(alice.session, `${topic}/conclusions`, { body: "移动端也周五发。", open: false, source_ids: [tested.id], revises_id: message.id })).body.message as ImMessage;
+    assert.deepEqual((await c.state()).conclusions!.map(head => head.message_id), [revised.id, open.id]);
+    assert.deepEqual((await f.call(bob.session, "GET", `${path}/conclusions`)).body.items.map((m: ImMessage) => m.id), [revised.id, open.id]);
   } finally { await f.close(); }
 });
 
@@ -411,6 +421,7 @@ test("IM-05 IM-11 two revisions of one version are both kept, a share keeps the 
       [2, 3].map(version => [first.id, version, { message_id: first.id, version: 1 }]), "neither window is refused");
     const request = { client_id: randomUUID(), body: "定在下周二。", open: false, source_ids: [tested.id], revises_id: later[1]!.id }, before = c.count();
     const sent = await f.post(alice.session, `${topic}/conclusions`, request);
+    assert.deepEqual(sent.body.message.conclusion.revises, { message_id: later[1]!.id, version: 3 }, "it names the version it was written from, not the first");
     await f.restart();
     assert.deepEqual((await f.post(alice.session, `${topic}/conclusions`, request)).body, sent.body, "the lost answer comes back");
     assert.equal(c.count(), before + 1);
@@ -445,6 +456,7 @@ test("IM-11 IM-12 a refused conclusion writes nothing: its sources, who recorded
     await refused(bob.session, topic, { revises_id: mine.id }, 403, "im.revision_forbidden");
     await refused(alice.session, path, { revises_id: mine.id }, 400, "im.invalid_revision");
     await refused(alice.session, topic, { revises_id: tested.id }, 400, "im.invalid_revision");
+    await refused(alice.session, `/rooms/${elsewhere.id}/threads/${c.thread}`, { source_ids: [hidden.id] }, 404, "im.thread_not_found");
     f.failAppend = true;
     assert.equal((await f.post(alice.session, `${topic}/conclusions`, good)).status, 500);
     f.failAppend = false;

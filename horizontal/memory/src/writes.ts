@@ -15,7 +15,7 @@ import { readChangeContent, saidReason } from "./change-content.js";
 import { candidateView, changeView, disableEarlierContentUndo, EXPLICIT_SOURCES, formatOrigin, fromEntryMeta, isMergedAway, memoryActor, mergedInto, toEntryMeta } from "./facts.js";
 import type { MemoryForgettingApi, MemoryPromotionApi } from "./forgetting.js";
 import { createMemoryDuplicates, createMemoryEdits, createMemoryMoves } from "./mutations.js";
-import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
+import { editUndo, type MemoryOperations, type MemoryPurgeTarget } from "./operations.js";
 import { assertFormationFacts, assertManagedMemorySession, automaticMemoryHold, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, memoryGateRuleText, newMemoryClassification, requestedMemoryClassification } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
@@ -378,8 +378,7 @@ export function createMemoryWrites(ports: MemoryWritesPorts) {
           return ports.recordChange(caller, { kind: request.action === "disable" ? "disabled" : "enabled", scope, owner, project_id: project ?? null, memory_id: located.entry.memory_id, text: located.entry.text,
             applied_version: entry.version, by, rule: null,
             reason: assistant ? tryUiText("workbench.memory.change.assistant-disabled") ?? "Paused by the Assistant at your request; you can undo it" : null,
-            undo: undoing ? null : request.action === "disable" && stamp.original_state === "active" ? { action: "enable" }
-              : request.action === "enable" && stamp.original_state === "disabled" ? { action: "disable", ...(stamp.original_reason ? { reason: stamp.original_reason } : {}) } : null });
+            undo: undoing ? null : editUndo(stamp) });
         });
         return { memory: ports.scopes.item({ ...located, entry, meta }), change: changeView(change) };
       }

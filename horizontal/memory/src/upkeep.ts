@@ -14,7 +14,7 @@ import type { MemoryCandidatesApi } from "./candidates.js";
 import { mergedReason } from "./change-content.js";
 import { fromEntryMeta, isExpired, isMergedAway, pairKey, toEntryMeta } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
-import type { MemoryOperations, OperationRow } from "./operations.js";
+import { editUndo, type MemoryOperations, type OperationRow } from "./operations.js";
 import { MEMORY_UPKEEP_POLICY, MEMORY_UPKEEP_VERSION, memoryUpkeepRuleText } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
 import type { Located, MemoryScopeCommandsApi } from "./scope-commands.js";
@@ -237,7 +237,7 @@ export function createMemoryUpkeep(ports: {
     const found = missing.flatMap(one => {
       const { memory_id, version } = one.entry;
       const about = asked.flatMap(row => row.open.filter(step => step.kind === "append" ? version === 1
-        : (step.memory_id ?? step.candidate_id) === memory_id && step.expected_version === version - 1).map(step => ({ row, step })));
+        : (/^(accept|promote)$/.test(step.kind) ? step.candidate_id : step.memory_id) === memory_id && step.expected_version === version - 1).map(step => ({ row, step })));
       // Its own request may still be about to write the line.
       if (about.some(({ row }) => row.at >= startedAt && row.at >= idle)) return [];
       // Which save made a new memory cannot be told from its steps: the save says so itself when it is sent again.
@@ -247,12 +247,13 @@ export function createMemoryUpkeep(ports: {
     await ports.beforeEffect?.(); caller.signal?.throwIfAborted(); ports.assertCurrent?.();
     ports.ledger.transaction(() => {
       for (const { entry, project, asked: one } of found) {
-        const { memory_id, version } = entry, request = one?.row, kind = MISSED_CHANGE[request?.steps[`change:${memory_id}`]?.kind ?? ""];
+        const { memory_id, version } = entry, request = one?.row, decided = request?.steps[`change:${memory_id}`], kind = MISSED_CHANGE[decided?.kind ?? ""];
         const by = !request ? "unknown" : Object.keys(request.steps).some(key => /^(promote|policy-settle):/.test(key)) ? "policy" : request.by;
         const change = version === 1 ? "created" : MISSED_VERSION[one?.step.kind.split(":")[0] ?? ""] ?? "edited";
         ports.ledger.addRevision(memory_id, { version, change, by, at: new Date(entry.updated_at_ms).toISOString() });
+        const undoing = request && Object.keys(request.steps).some(key => key.startsWith("undo:"));
         if (request && kind) ports.recordChange({ ...caller, operation_id: request.id }, { ...where, kind, project_id: project ?? null, memory_id,
-          text: entry.text, by, rule: null, reason: null, applied_version: version, undo: null });
+          text: entry.text, by, rule: null, reason: null, applied_version: version, undo: undoing ? null : editUndo(decided!) });
       }
     });
   };

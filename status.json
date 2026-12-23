@@ -1,11 +1,11 @@
 {
-  "revision": "40c0449231ff9efe5cb87bdc5b44a6014100f50a",
-  "generatedAt": "2026-12-23T21:32:54Z",
+  "revision": "9e89e0805f0c5e7d738065780cf6547576f6d604",
+  "generatedAt": "2026-12-23T21:39:32Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 2,
-    "ready": 9,
+    "active": 3,
+    "next": 1,
+    "ready": 10,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,17 +14,16 @@
     "active": [
       "115-2A",
       "115-9",
-      "119-4",
-      "119-5"
+      "119-4"
     ],
     "next": [
-      "115-3",
-      "124-5"
+      "115-3"
     ],
     "ready": [
       "114-1",
       "116-3",
       "118-4",
+      "119-5",
       "120-3",
       "123-6",
       "124-6",
@@ -6921,10 +6920,10 @@
       "batch": "119",
       "title": "置物架暂存、材料提取和输入框接入",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "3781",
         "3786",
@@ -6934,12 +6933,10 @@
         "3837",
         "3859"
       ],
-      "openPrs": [
-        "3859"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3859 lane/119-5-drag-out。此前已做 ① 用上哪几份（逐份记录、进度、空架子／没做成／没模型）；剩余 ②～⑧；已做 ① 用上哪几份、② 做法能改能加能试；剩余 ③～⑧；已做 ① 用上哪几份、② 做法能改能加能试、③ 更多格式转成文字；剩余 ④～⑧；已做 ① 用上哪几份、② 做法能改能加能试、④ 两份合同；③ 在 #3791；剩余 ⑤～⑧；已做 ①②③④，本 PR 是 ⑤；剩余 ⑥ 讨论收外部引文、⑦ 从架子上拖出去（网页版）、⑧ 桌面版；已做 ①②③④⑤，本 PR 是 ⑥；剩余 ⑦ 从架子上拖出去（网页版）、⑧ 桌面版",
+      "who": "",
+      "note": "已做 ① 用上哪几份（逐份记录、进度、空架子／没做成／没模型）；剩余 ②～⑧；已做 ① 用上哪几份、② 做法能改能加能试；剩余 ③～⑧；已做 ① 用上哪几份、② 做法能改能加能试、③ 更多格式转成文字；剩余 ④～⑧；已做 ① 用上哪几份、② 做法能改能加能试、④ 两份合同；③ 在 #3791；剩余 ⑤～⑧；已做 ①②③④，本 PR 是 ⑤；剩余 ⑥ 讨论收外部引文、⑦ 从架子上拖出去（网页版）、⑧ 桌面版；已做 ①②③④⑤，本 PR 是 ⑥；剩余 ⑦ 从架子上拖出去（网页版）、⑧ 桌面版；已做 ①②③④⑤⑥，本 PR 是 ⑦；剩余 ⑧ 从架子上拖出去（桌面版）",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8193,7 +8190,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 119-5",
-      "group": "next",
+      "group": "local",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8972,7 +8969,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/40c0449231ff9efe5cb87bdc5b44a6014100f50a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/9e89e0805f0c5e7d738065780cf6547576f6d604/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

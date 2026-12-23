@@ -13357,6 +13357,7 @@
     "workbench.discussion.move-object-later": "「{name}」を後ろへ移動（現在 {count} 件中 {at} 番目）",
     "workbench.discussion.remove-object": "「{name}」を外す",
     "workbench.discussion.excerpt-from": "「{title}」より",
+    "workbench.discussion.excerpt-unnamed": "名前のない項目より",
     "workbench.discussion.excerpt-gone": "引用元は今は見られません",
     "workbench.discussion.excerpt-unread": "引用元を読み込めませんでした。もう一度",
     "workbench.discussion.excerpt-assistant": "{name} さんのアシスタントより",

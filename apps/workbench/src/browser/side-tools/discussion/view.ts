@@ -300,7 +300,7 @@ function paintExcerpts(state: DiscussionState, saveAttached: () => void, paintAl
     if (source.kind === "assistant") return assistantOf(state.member?.display_name);
     if (source.kind === "none") return "";
     const title = state.origins.get(subjectKey(source.subject));
-    if (title) return t.text("workbench.discussion.excerpt-from", { title });
+    if (typeof title === "string") return title ? t.text("workbench.discussion.excerpt-from", { title }) : t.text("workbench.discussion.excerpt-unnamed");
     return title === undefined && !lostAccess(state) ? t.text("workbench.discussion.excerpt-checking") : t.text("workbench.discussion.excerpt-gone");
   };
   for (const bar of document.querySelectorAll<HTMLElement>("[data-discussion-excerpts]")) {

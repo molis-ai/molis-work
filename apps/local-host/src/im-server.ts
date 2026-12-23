@@ -65,11 +65,10 @@ function discussionInputOf(body: Record<string, unknown>): DiscussionIntent {
 
 const discussionPart = (view: unknown): view is Record<string, unknown> & Pick<DiscussionParts, "message_id" | "part"> => isRecord(view)
   && typeof view.message_id === "string" && DISCUSSION_ID.test(view.message_id) && (view.part === "message" || view.part === "quote" || view.part === "share");
-/** As many as one page of messages can bring, read together. */
-const SUBJECTS_AT_ONCE = 50;
 
+/** As many as fit the request: a draft has no limit of its own. */
 function askedSubjects(asked: unknown): ActionSubject[] {
-  if (!Array.isArray(asked) || !asked.length || asked.length > SUBJECTS_AT_ONCE) throw discussionInvalid();
+  if (!Array.isArray(asked) || !asked.length) throw discussionInvalid();
   return asked.map(subject => {
     if (!isRecord(subject) || Object.keys(subject).length !== 2 || typeof subject.kind !== "string" || !subject.kind || subject.kind.length > 200
       || typeof subject.id !== "string" || !subject.id || subject.id.length > 512) throw discussionInvalid();
@@ -83,7 +82,7 @@ function discussionSourcesOf(body: Record<string, unknown>): DiscussionSources |
   if (Object.keys(body).length !== 1) throw discussionInvalid();
   if (body.sources !== undefined) return { subjects: askedSubjects(body.sources) };
   const asked = body.excerpts;
-  if (!Array.isArray(asked) || !asked.length || asked.length > SUBJECTS_AT_ONCE) throw discussionInvalid();
+  if (!Array.isArray(asked) || !asked.length) throw discussionInvalid();
   return { excerpts: asked.map(view => {
     if (!discussionPart(view) || Object.keys(view).length !== 3 || !Number.isSafeInteger(view.excerpt) || Number(view.excerpt) < 0) throw discussionInvalid();
     return { message_id: view.message_id, part: view.part, excerpt: Number(view.excerpt) };

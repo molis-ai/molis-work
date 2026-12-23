@@ -14455,6 +14455,7 @@
     "workbench.discussion.move-object-later": "Move {name} later, now {at} of {count}",
     "workbench.discussion.remove-object": "Remove {name}",
     "workbench.discussion.excerpt-from": "From “{title}”",
+    "workbench.discussion.excerpt-unnamed": "From something without a name",
     "workbench.discussion.excerpt-gone": "You can’t see the source right now",
     "workbench.discussion.excerpt-unread": "Couldn’t load the source. Try again",
     "workbench.discussion.excerpt-assistant": "From {name}’s Assistant",

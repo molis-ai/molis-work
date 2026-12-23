@@ -371,27 +371,33 @@ export function createAttachedCheck(state: DiscussionState, roomPath: () => stri
     const { quote } = state;
     if (quote && !quote.state) void once(quote, () => readQuote(quote));
     /** Asks about those that nothing is known of. Access that ended meanwhile took the names with it. */
-    const learn = (what: object, map: "checked" | "origins", subjects: ActionSubject[], ask: (asked: ActionSubject[]) => Promise<string[]> | undefined) => {
-      const known = state[map],
+    const learn = <Name extends string | null>(what: object, map: () => Map<string, Name>, subjects: ActionSubject[], ask: (asked: ActionSubject[]) => Promise<Name[]> | undefined, unseen: Name) => {
+      const known = map(),
         unique = new Map(subjects.map(({ kind, id }) => [subjectKey({ kind, id }), { kind, id }])),
-        asked = [...unique].flatMap(([key, subject]) => (known.get(key) ? [] : [subject]));
+        asked = [...unique].flatMap(([key, subject]) => ((known.get(key) ?? unseen) === unseen ? [subject] : []));
       if (asked.length)
         void once(what, async () => {
           const names = await ask(asked);
-          if (names && known === state[map]) asked.forEach((subject, index) => known.set(subjectKey(subject), names[index]!));
+          if (names && known === map()) asked.forEach((subject, index) => known.set(subjectKey(subject), names[index]!));
         });
     };
-    learn(state.subjects, "checked", state.subjects, (asked) =>
-      objects.named(asked)?.then(({ items }) => {
-        const names = new Map(items.map((item) => [subjectKey(item), item.label]));
-        return asked.map((subject) => names.get(subjectKey(subject)) ?? "");
-      }),
+    learn(
+      state.subjects,
+      () => state.checked,
+      state.subjects,
+      (asked) =>
+        objects.named(asked)?.then(({ items }) => {
+          const names = new Map(items.map((item) => [subjectKey(item), item.label]));
+          return asked.map((subject) => names.get(subjectKey(subject)) ?? "");
+        }),
+      "",
     );
     learn(
       state.excerpts,
-      "origins",
+      () => state.origins,
       state.excerpts.flatMap(({ source }) => (source.kind === "object" ? [source.subject] : [])),
-      (asked) => objects.sources(asked)?.then(({ sources }) => sources.map((source) => (source.state === "read" ? source.title : ""))),
+      (asked) => objects.sources(asked)?.then(({ sources }) => sources.map((source) => (source.state === "read" ? source.title : null))),
+      null,
     );
   };
 }

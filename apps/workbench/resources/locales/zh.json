@@ -13497,6 +13497,7 @@
     "workbench.discussion.move-object-later": "把「{name}」往后移，现在第 {at} 个，共 {count} 个",
     "workbench.discussion.remove-object": "移除「{name}」",
     "workbench.discussion.excerpt-from": "来自「{title}」",
+    "workbench.discussion.excerpt-unnamed": "来自一项没有名字的内容",
     "workbench.discussion.excerpt-gone": "来源现在看不到",
     "workbench.discussion.excerpt-unread": "来源没读出来，再试一次",
     "workbench.discussion.excerpt-assistant": "来自 {name} 的助理",

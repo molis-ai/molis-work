@@ -429,7 +429,7 @@ function excerptSources(api: DiscussionApi, open: (subject: ActionSubject) => vo
       lines.forEach((line, index) => {
         const source = sources[index]!;
         if (source.state !== "read") said(line, source.state === "gone" ? uiText.text("workbench.discussion.excerpt-gone") : "");
-        else said(line, uiText.text("workbench.discussion.excerpt-from", { title: source.title }), () => open(source.subject));
+        else said(line, source.title ? uiText.text("workbench.discussion.excerpt-from", { title: source.title }) : uiText.text("workbench.discussion.excerpt-unnamed"), () => open(source.subject));
       });
     } catch {
       if (!signal.aborted) for (const line of lines) said(line, uiText.text("workbench.discussion.excerpt-unread"), () => void read(room, [line]));

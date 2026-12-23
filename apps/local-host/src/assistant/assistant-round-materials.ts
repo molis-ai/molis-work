@@ -287,8 +287,9 @@ export class AssistantRoundMaterials {
       // delegate catalogs go by pointer and the round reads one when it needs it; whether an entry can still be used is checked
       // when it is used. The knowledge directory carries the person's material titles and briefs, so it stays a round material:
       // read through a tool it would live on in the conversation history after its source is archived.
-      // The space's own list comes in full: it is short, and it is what the model needs to choose where to look.
-      const space = spaceText(this.ports, workPartition(work), offered);
+      // The space's own list comes in full: it is short, and it is what the model needs to choose where to look. A conversation that arranges
+      // a space reads that space through its own tool: a new project runs in the personal space, whose plugins are not the ones being arranged.
+      const space = work.arrangement ? undefined : spaceText(this.ports, workPartition(work), offered);
       if (space) semiStatic.push(...chunked({ title: "What this space has" }, "space", space));
       const capabilities = capabilityDirectory(offered, unavailable, this.store.confirmAlways(this.actorId));
       if (capabilities) semiStatic.push(roundDirectory("capabilities", capabilities));
@@ -465,7 +466,7 @@ export interface AssistantRoundFactPorts {
   knowledgeTally?(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> } | null;
   /** The project's catalog for that round (specs/project-knowledge §6.4): whole when small, otherwise the pieces related to `words`. */
   knowledgeCatalog?(projectId: string, views: readonly ActionView[], words: string): Promise<PreparedKnowledgeCatalog | null>;
-  /** The plugins on in the space and the ones the person could add, each in its own Manifest's words. */
+  /** The plugins on in the space and the ones the person could add, each with its author's one-line summary. */
   spacePlugins?(projectId: string): SpacePlugins;
 }
 

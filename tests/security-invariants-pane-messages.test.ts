@@ -13,6 +13,7 @@ import { buildSync } from "esbuild";
 import { createWorkbenchLocale, createWorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
 import { installTextForTest, parseLocalePack, t as uiText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText } from "./fixtures/page-text.js";
+import { pointerReader } from "../apps/workbench/src/browser/contextual/carry-source.js";
 
 const PANE_MESSAGES_SCRIPT = browserExport("shell/pane-messages", "paneMessages");
 const SIDE_FORWARD_SCRIPT = browserExport("shell/pane-messages", "sideForward");
@@ -391,6 +392,21 @@ test("S-30 a page cannot make up a drag: without a press of the person's in it n
   await say("drop", 7);
   await say("cancel", 0);
   assert.deepEqual(steps.slice(2), [["start", 101, 51], ["cancel"]]);
+});
+
+test("S-30 where a pointer is stays what the browser says, whatever a plugin's scripts put in its place afterwards", t => {
+  const kept = globalThis.MouseEvent, call = Function.prototype.call;
+  const names = ["clientX", "clientY", "buttons"] as const, held = new WeakMap<object, Record<typeof names[number], number>>();
+  class Mouse { constructor(at: Record<typeof names[number], number>) { held.set(this, at); } }
+  for (const name of names) Object.defineProperty(Mouse.prototype, name, { configurable: true, get(this: object) { return held.get(this)![name]; } });
+  Object.assign(globalThis, { MouseEvent: Mouse });
+  t.after(() => { Object.assign(globalThis, { MouseEvent: kept }); });
+  const read = pointerReader(), event = new Mouse({ clientX: 10, clientY: 20, buttons: 1 }) as unknown as MouseEvent;
+  for (const name of names) Object.defineProperty(Mouse.prototype, name, { configurable: true, get: () => 900 });
+  let seen: ReturnType<typeof read>;
+  Function.prototype.call = () => 900;
+  try { seen = read(event); } finally { Function.prototype.call = call; }
+  assert.deepEqual([event.clientX, seen], [900, { x: 10, y: 20, pressed: true }]);
 });
 
 test("S-30 a sibling or a different origin cannot direct the tool to flash a landing", () => {

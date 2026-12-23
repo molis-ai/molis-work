@@ -78,7 +78,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     assert.equal((await service.candidates(caller("management-after-exact"))).some(one => one.candidate_id === candidate.candidate_id), false,
       "accepted candidate history stays retained without becoming a pending suggestion again");
     f.ledger().saveCandidate(note); // Existing accepted history is preserved, not newly manufactured.
-    assert.throws(() => f.ledger().saveCandidate({ ...note, why: "late changed management body" }), { code: "memory.conflict" });
+    assert.throws(() => f.ledger().saveCandidate({ ...note, hold_reason: "late changed management note" }), { code: "memory.conflict" });
     const beforeRows = f.ledger().candidates(LOCAL_PERSON_ACTOR_ID);
     // Public Storage Port checks, not a claim that the full Service interleaving has been reproduced.
     for (const stale of [pending, { ...note, memory_id: null }, { ...note, memory_id: survivor.memory!.memory_id }]) {

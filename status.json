@@ -1,6 +1,6 @@
 {
   "revision": "cc5d9f2c6d80e4bcf6a6ce9ba5978c00a7966c3f",
-  "generatedAt": "2026-12-23T16:46:32Z",
+  "generatedAt": "2026-12-23T17:15:27Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10091,6 +10091,10 @@
     {
       "number": 3832,
       "title": "修复平台积分托管模型的开关口径、基线表、macOS 租约路径与文档同步"
+    },
+    {
+      "number": 3833,
+      "title": "124-8 · ② 逐条做：查到几条就每条各做一遍"
     }
   ]
 }

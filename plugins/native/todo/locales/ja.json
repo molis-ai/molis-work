@@ -459,6 +459,10 @@
     "todo.actions.reminders-acknowledge.description": "今回の通知を非表示にします。タスク本体や設定時刻は変更しません。",
     "todo.actions.events.title": "タスクの動き",
     "todo.actions.events.description": "指定期間内に注目すべきタスクの動きと開く先を読み取り、ホームやブリーフに表示します。操作は実行しません。",
+    "todo.actions.presentation-values.title": "ToDo の表示項目",
+    "todo.actions.presentation-values.description": "現在の権限の範囲で ToDo のタイトル、状態、期限を読み取り、ホームなどに表示します。削除済みとアーカイブ済みは、もうないものとして示します。データは変更しません。",
+    "todo.actions.presentation-overview.title": "ToDo のホーム概要",
+    "todo.actions.presentation-overview.description": "今日対応するもの、期限が近いもの、日付が未定のものから先頭の数件を読み取り、ホームに表示します。読み取り専用で、モデルは呼び出しません。",
     "todo.actions.search-entries.title": "検索対象のタスクを一覧表示",
     "todo.actions.search-entries.description": "検索インデックスの作成・更新のために、ここのタスクを分割して一覧表示します。読み取り専用です。",
     "todo.actions.item-subject-read.title": "タスクの本文と関連を読み取る",
@@ -493,6 +497,7 @@
     "todo.actions.placement-put.description": "別の場所から持ってきたタスクをここに置きます。移動では同じもののまま、コピーでは新しい1件になります。",
     "todo.actions.placement-remove.title": "移したタスクを取り除く",
     "todo.actions.placement-remove.description": "タスクが別の場所へ移ったあと、ここから取り除きます。運んだときの版のままの場合だけ取り除きます。",
+    "todo.presentation.summary": "今日 {today} 件（期限超過 {overdue} 件）、7 日以内に期限 {upcoming} 件",
     "todo.preview.truncated-chars": {
       "plural_arg": "count",
       "forms": {

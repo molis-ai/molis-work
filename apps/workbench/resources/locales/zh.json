@@ -3155,6 +3155,7 @@
     "common.presentation.state.answer": "等你处理",
     "common.presentation.state.archived": "已收存",
     "common.presentation.state.blocked": "受阻",
+    "common.presentation.state.cancelled": "已取消",
     "common.presentation.state.connected": "已就绪",
     "common.presentation.state.disconnected": "已断开",
     "common.presentation.state.failed": "失败",

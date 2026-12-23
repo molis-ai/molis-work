@@ -7,8 +7,7 @@ import { join } from "node:path";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { randomUUID } from "node:crypto";
 import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { holdRoundFolder } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
-import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantFolder, type AssistantHandoffPreview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -138,7 +137,7 @@ test("a round the person starts without naming a folder works in the project's d
   const [own] = (await home.web.get<ProjectDirectories>(api + "/project-settings/directories")).directories;
   assert.deepEqual([own!.default, own!.state, existsSync(own!.canonical_path)], [true, "not_created", false]);
   const offered = await home.web.get<AssistantFolder[]>(api + "/assistant/folders");
-  assert.deepEqual(offered, [{ workspace_id: own!.workspace_id, name: own!.display_name, access: "read_write", default: true }]);
+  assert.deepEqual(offered, [{ workspace_id: own!.workspace_id, name: own!.display_name, access: "read_write" }]);
   assert.equal(existsSync(own!.canonical_path), false, "looking makes nothing");
   const model = await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 ? { name: "write", input: { path: "index.html", text: "<h1>Cinema</h1>" } } : "Done.", home.withCatalog);
   const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Start the site", request_id: randomUUID() });
@@ -157,17 +156,40 @@ test("a round the person starts without naming a folder works in the project's d
   assert.equal(await readFile(join(own!.canonical_path, "index.html"), "utf8"), "<h1>Cinema</h1>");
 });
 
-test("work handed over or due in a new project or the personal space is done in its default folder, made when the round starts", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), { project_id } = await home.createProject("Cinema");
-  await owner(home);
-  for (const id of [project_id, PERSONAL_SPACE_PROJECT_ID]) {
-    const [folder] = await home.withCatalog({ homeDirectory: home.home }, catalog => catalog.projectDirectories(id).directories);
-    assert.deepEqual([folder!.state, home.host.assistantDefaultFolder(id)], ["not_created", folder!.workspace_id], id);
-    const held = holdRoundFolder((partition, selected) => home.host.assistantFolders(partition, selected), id, folder!.workspace_id);
-    assert.equal(existsSync(folder!.canonical_path), false, "holding it makes nothing");
-    await held.authority.prepareFolder!(folder!.canonical_path);
-    assert.equal(existsSync(folder!.canonical_path), true);
-    held.assertCurrent();
-    assert.deepEqual(held.folder, { workspace_id: folder!.workspace_id, name: folder!.display_name, access: "read_write" });
+test("what is due or handed over in a new project or the personal space is done in its default folder; a schedule only reads there", { timeout: 90_000 }, async t => {
+  const home = await openTestHome(t), project = await home.createProject("Cinema"), { service } = await owner(home);
+  const model = await connectorAssistantModel(t, home.home, () => "Done.", home.withCatalog), PLUGIN = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
+  const { defaultFolder } = service["ports"], files = ["read", "list", "search", "write", "edit", "run-command"];
+  const personal = await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID);
+  for (const reference of [project.reference, personal]) {
+    const { project_id } = reference, caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "plugin", principal: { kind: "human", entry: "workbench" }, delegated_by: PLUGIN, host_plugin: { plugin_id: PLUGIN },
+      permissions: ["agent:run"], beforeEffect: async () => {}, assert_authority_current: () => {} } as unknown as ActionExecutionContext;
+    const [folder] = await home.withCatalog({ homeDirectory: home.home }, catalog => catalog.projectDirectories(project_id).directories);
+    assert.deepEqual([folder!.state, defaultFolder!(project_id)?.folder.workspace_id, existsSync(folder!.canonical_path)], ["not_created", folder!.workspace_id, false], "holding it makes nothing");
+    for (const [works, tools] of [[service.scheduled, ["list", "read", "search"]], [service.handed, ["edit", "list", "read", "search", "write"]]] as const) {
+      const from = model.requests.length;
+      const { work_id } = await works.run({ request_id: randomUUID(), title: "Programme", text: "List the programme" }, reference, caller, defaultFolder!);
+      const round = await untilSetup(async () => { const view = await service.read(work_id); return view.work.state === "completed" ? view.rounds[0] : undefined; }, "round done");
+      assert.deepEqual([round.folder?.workspace_id, round.folder?.default, existsSync(folder!.canonical_path)], [folder!.workspace_id, true, true]);
+      assert.deepEqual((model.requests[from]!.tools as { name: string }[]).map(tool => tool.name).filter(name => files.includes(name)).sort(), tools);
+    }
   }
+});
+
+test("another folder made the default in the middle of a round does not end it, and a personal conversation started from a project works in the personal space's own", { timeout: 90_000 }, async t => {
+  const home = await openTestHome(t), { project_id } = await home.createProject("Cinema"), api = `/projects/${project_id}/api`, folders = api + "/project-settings/directories";
+  const before = await home.web.get<ProjectDirectories>(folders), root = join(home.home, "Venue");
+  await mkdir(root);
+  await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1 ? { name: "write", input: { path: "index.html", text: "<h1>Cinema</h1>" } } : "Done.", home.withCatalog);
+  const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Start the site", request_id: randomUUID() }), path = api + "/assistant/works/" + sent.work.work_id;
+  const settled = (at: string) => untilSetup(async () => { const view = await home.web.get<AssistantWorkView>(at); return view.work.state === "running" ? undefined : view; }, "round settled");
+  const [review] = (await settled(path)).reviews;
+  await home.web.post(folders, { change: "set_default", input: { workspace_path: root, expected_revision: before.revision } });
+  await home.web.post(path + "/reviews/" + review!.review_id, { decision: "approve", version: review!.version });
+  assert.equal((await settled(path)).work.state, "completed");
+  assert.deepEqual([await readdir(before.directories[0]!.canonical_path), await readdir(root)], [["index.html"], []], "what was started there goes on there");
+
+  const personal = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Keep a note", request_id: randomUUID(), scope: "personal" });
+  const [own] = await home.withCatalog({ homeDirectory: home.home }, catalog => catalog.projectDirectories(PERSONAL_SPACE_PROJECT_ID).directories);
+  assert.equal((await settled("/api/assistant/works/" + personal.work.work_id)).rounds[0]?.folder?.workspace_id, own!.workspace_id);
 });

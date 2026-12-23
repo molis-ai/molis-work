@@ -562,7 +562,7 @@ export interface AssistantFolder {
   workspace_id: string;
   name: string;
   access: "read" | "read_write" | null;
-  /** The default working directory, or on a round: the one it was given because the person named none. */
+  /** On a round: the default folder, given because the person named none. */
   default?: true;
 }
 

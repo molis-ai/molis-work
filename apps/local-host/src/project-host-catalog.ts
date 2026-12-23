@@ -116,6 +116,11 @@ export class HostHomeCatalog {
     return id !== undefined && this.assistantFolders(projectId, id)[0]?.access ? id : undefined;
   }
 
+  /** The project's own default location, let go because the person made another folder the default. */
+  assistantFolderReplaced(projectId: string, id: string): boolean {
+    return this.web?.access.read(current => current.defaultOutputDirectoryId(projectId) === id && !current.projectDirectories(projectId).directories.some(folder => folder.workspace_id === id)) ?? false;
+  }
+
   /**
    * The person can see their folder names. Only the selected project's live, UPS-readable roots are usable. A default location not made
    * yet is one of them, as for every other caller (SSC-17): it is made when a round starts in it (SSC-24), by `prepareFolder`.
@@ -132,9 +137,9 @@ export class HostHomeCatalog {
           projectId, workspaceId: folder.workspace_id, folders, resourcePath: folder.canonical_path,
           caller: { project_id: projectId, principal: { kind: "assistant" } },
         })?.verdict === "allow";
-        return { workspace_id: folder.workspace_id, name: folder.display_name, access: allowed ? folder.access : null, ...(folder.default ? { default: true as const } : {}),
+        return { workspace_id: folder.workspace_id, name: folder.display_name, access: allowed ? folder.access : null,
           ...(selected && allowed && base ? { canonical_path: folder.canonical_path,
-            ...(folder.state === "not_created" ? { prepareFolder: async () => { await this.run(now => now.prepareWorkspaceDirectory(projectId, folder.workspace_id, "write")); } } : {}), directories: {
+            ...(folder.state === "not_created" ? { prepareFolder: async () => { await catalog.access.withCatalog({ homeDirectory: catalog.home }, now => now.prepareWorkspaceDirectory(projectId, folder.workspace_id, "write")); } } : {}), directories: {
             revision, default: { workspace_id: base.workspace_id, canonical_path: base.canonical_path },
             folders: folders.map(({ workspace_id, canonical_path, access }) => ({ workspace_id, canonical_path, access })),
             instructions_trusted: false, review_each_change: true as const,

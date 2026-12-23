@@ -578,8 +578,8 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     const partition = existing ? workReference(existing) : await service.partitionOf(caller.project_ref, input.scope);
     const own = caller.holdFolder && original_input && !author && !caller.thread_context && !input.subtask
       && !input.delivery && !input.steer_run_id && !input.about && choice?.kind !== "plugin" && !existing?.reply_target && !existing?.delegated_by
-      && existing?.executor.kind !== "plugin" && caller.project_ref?.project_id === partition.project_id;
-    if (input.workspace_id !== undefined && !own)
+      && existing?.executor.kind !== "plugin";
+    if (input.workspace_id !== undefined && !(own && caller.project_ref?.project_id === partition.project_id))
       throw assistantErrors.scope("A project folder requires a personal Assistant send in this project", { key: "common.error.forbidden" });
     const folder = input.workspace_id !== undefined ? caller.holdFolder!(partition.project_id, input.workspace_id) : undefined;
     materials = await service.materialAccess.documentInputs(materials);

@@ -637,7 +637,9 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
 });
 
 test("the default folder is for what the person sends and what the Host goes on with of it; a page's words, a chosen folder's next step and a report take none", { timeout: 60_000 }, async t => {
-  const { service, store, root, project, completed } = await assistantJourney(t, [], [], true);
+  const gate = Promise.withResolvers<void>();
+  t.after(() => gate.resolve());
+  const { service, store, root, project, completed } = await assistantJourney(t, [async () => { await gate.promise; return reply(undefined, "好的。"); }], [], true);
   const caller = { project_ref: project, holdFolder: (partition: string, id: string) => holdRoundFolder(() => [{ workspace_id: "venue", name: "Venue", access: "read", canonical_path: root }], partition, id) };
   const send = (request_id: string, more: { workspace_id?: string; work_id?: string } = {}) => service.send({ text: "搭好页面", request_id, ...more }, { ...caller, original_input: {
     input_id: request_id, text: "搭好页面", written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
@@ -646,7 +648,10 @@ test("the default folder is for what the person sends and what the Host goes on 
     return (await completed(id)).rounds.at(-1)?.folder;
   };
   const own = { workspace_id: "own", name: "Own", access: "read_write", default: true };
-  const mine = (await send("req-own-1")).work.work_id;
+  const begun = await send("req-own-1"), mine = begun.work.work_id;
+  const more = await send("req-own-more", { work_id: mine });
+  assert.deepEqual([more.run_id, more.outcome === "started"], [begun.run_id, false], "more words while it runs join that round, folder or not");
+  gate.resolve();
   assert.deepEqual([(await completed(mine)).rounds[0]?.folder, await goesOn(mine)], [own, own]);
   const chosen = (await send("req-own-2", { workspace_id: "venue" })).work.work_id;
   assert.deepEqual([(await completed(chosen)).rounds[0]?.folder?.workspace_id, await goesOn(chosen)], ["venue", undefined]);

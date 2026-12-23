@@ -47,8 +47,6 @@ test("the composer brings one read-only project folder and a clean handoff start
   await putInput(browser, "继续查座位图");
   await browser.click("[data-assistant-composer] [data-composer-send]");
   await browser.waitFor('document.querySelector(".assistant-folder-form input:enabled")?.checkVisibility()');
-  // The project's own folder, not made yet, is already chosen: whoever has none in mind only sends it.
-  assert.deepEqual(await browser.evaluate('[document.querySelector(".assistant-folder-form input:checked")?.closest("label").querySelector("span").textContent, document.querySelector(".assistant-folder-form [type=submit]").disabled]'), ["默认位置", false]);
   const row = `[...document.querySelectorAll(".assistant-folder-form label")].find(n => n.innerText.includes(${JSON.stringify(folder.display_name)}))`;
   await browser.evaluate(`${row}.click()`);
   await browser.click(".assistant-folder-form [type=submit]");

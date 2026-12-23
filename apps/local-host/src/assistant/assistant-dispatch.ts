@@ -247,7 +247,6 @@ export class AssistantDispatch {
       return replyLocale ? runBackgroundWork(replyLocale, execute) : execute();
     }
     assertStoredCharacter(work.character);
-    intent = this.inDefaultFolder(work, intent, writtenBy);
     const assertFreshReport = (hasRun = false) => {
       if (intent?.report_only && (hasRun || this.store.rounds(work.work_id, 1).length))
         throw assistantErrors.state("Report requires an empty report conversation", { key: "common.error.conflict" });
@@ -333,6 +332,8 @@ export class AssistantDispatch {
         beforeSteer: () => { if (materials.some(item => item.kind === "image")) throw assistantErrors.state("Images require a new turn", { key: isTerminalAgentPhase(latest.phase) ? "workbench.assistant.error.image-resend" : "workbench.assistant.error.image-next" }); } }, { ...intent, original_input });
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
+    // Only a round that starts now takes it: words for a round under way go to that round as they always did.
+    intent = this.inDefaultFolder(work, intent, writtenBy);
     return startFreshAssistantRound({
       store: this.store, ports: this.ports, actorId: this.actorId, now: this.now,
       starting: this.starting, titles: this.titles, recalled: this.recalled, chosenMemory: this.chosenMemory,
@@ -353,7 +354,6 @@ export class AssistantDispatch {
     return { work: await this.link.summary(updated), outcome, run_id: runId };
   }
 
-  /** Every action this scope offers to agents, by whether it can run now. The Host re-checks each one at start and at dispatch. */
   /**
    * A round the person starts in the workbench without naming a folder works in the default one (user decision 2026-12-23), and so does what
    * the Host goes on with of a round that did. It is held and checked like one they chose. A page's words take none, and a folder the person
@@ -367,6 +367,7 @@ export class AssistantDispatch {
     return folder ? { ...intent, folder } : intent;
   }
 
+  /** Every action this scope offers to agents, by whether it can run now. The Host re-checks each one at start and at dispatch. */
   private async actionTools(authority: AgentStartAuthority): Promise<ReturnType<typeof agentActions>> {
     return authority.actions ? agentActions(await (await authority.actions(RUNTIME)).discover()) : { offered: [], unavailable: [] };
   }

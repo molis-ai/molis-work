@@ -34,7 +34,6 @@ export { viewContributionId, stageContributionId, stageOpeningView, stageDataAct
 export { renderAgentReviewRecovery, reviewDiffFields } from "./agent-review-diff.js";
 export {
   isDecidable,
-  isReviewDocumentReadable,
   leakedMarkup,
   renderAgentReviewDocument,
   renderAgentReviewSurface,

@@ -5,6 +5,7 @@ import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { PrologueApprovalBridge } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { reviewDocuments } from "./fixtures/agent-review-row.js";
 
 const request = (id: string): AgentReviewRequest => ({ review_id: id, reference: { owner: { kind: "agent-review", project_id: "p", plugin_id: "plugin", install_id: "original" }, id, version: "proposal-1" }, run: null, project_id: "p", plugin_id: "plugin",
   operation: { kind: "example-write", operation_id: id, workspace_id: "w", writes_workspace: true, directory: "/w", plugin_text: { owner: "plugin", key: "plugin.name" } }, kind: "operation",
@@ -246,5 +247,33 @@ test("a step continuation is decided and kept like any other review, before the 
     await queue.respond({ review_id: "first", version: "proposal-1", decision: "approve", actor_id: "person" });
     await queue.respond({ review_id: "later", version: "proposal-1", decision: "reject", actor_id: "person" });
     assert.deepEqual([queue.receipt("first")?.status, queue.receipt("later")?.status], ["approved", "rejected"]);
+  } finally { queue.close(); }
+});
+
+for (const [kind, { readable, unreadable }] of Object.entries(reviewDocuments)) test(`C-08: an unreadable ${kind} card cannot be approved, can be rejected, and a readable one is unaffected`, async () => {
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), answered: string[] = [];
+  const owner = { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" };
+  const ask = (id: string, document: AgentReviewRequest["document"]) => {
+    queue.request({ review_id: id, reference: { owner, id, version: "proposal-1" }, project_id: "p", plugin_id: "plugin",
+      run: { session_id: "session", run_id: "run" }, kind: document.kind, requested_at: new Date().toISOString(), document });
+    queue.registerDecisionHandler(id, async (input, commit) => { answered.push(`${id}:${input.decision}`); return await commit(); }, { available: async () => () => true });
+  };
+  const answer = (id: string, decision: "approve" | "reject") => queue.respond({ review_id: id, version: "proposal-1", decision, actor_id: "person" });
+  try {
+    ask("whole", readable);
+    assert.deepEqual(await queue.decisions("whole"), { approve: { available: true }, reject: { available: true } });
+    await answer("whole", "approve");
+    assert.equal(queue.receipt("whole")?.status, "approved");
+    for (const [index, document] of unreadable.entries()) {
+      const id = `broken-${index}`;
+      ask(id, document);
+      assert.deepEqual(await queue.decisions(id), { reject: { available: true }, approve: { available: false, code: "agent.review_not_permitted",
+        reason: { owner: "workbench", key: "workbench.agent-review.unreadable" } } });
+      await assert.rejects(answer(id, "approve"), { code: "agent.review_not_permitted", text_key: "workbench.agent-review.unreadable" });
+      assert.equal(queue.receipt(id)?.status, "pending");
+      await answer(id, "reject");
+      assert.equal(queue.receipt(id)?.status, "rejected");
+    }
+    assert.deepEqual(answered, ["whole:approve", ...unreadable.map((_, index) => `broken-${index}:reject`)]);
   } finally { queue.close(); }
 });

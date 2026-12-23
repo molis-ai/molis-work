@@ -23,7 +23,6 @@ const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, (
 import {
   assistantReviewHtml,
   isDecidable,
-  isReviewDocumentReadable,
   leakedMarkup,
   renderAgentReviewSurface,
   reviewPhase,
@@ -266,6 +265,9 @@ test("PA-29 an after-write check's card names the checker and its configuration 
     const shown = renderAgentReviewSurface({ rows: [malformed], primitives: p });
     assert.match(shown, /审查内容不完整，暂不能批准/);
     assert.doesNotMatch(shown, /data-agent-review-approve|data-agent-review-check/);
+    // The approval owner refuses it for the same reason: the card says so once.
+    malformed.decisions = { approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.unreadable" } }, reject: { available: true } };
+    assert.equal(renderAgentReviewSurface({ rows: [malformed], primitives: p }).split("审查内容不完整，暂不能批准").length, 2);
   }
 });
 

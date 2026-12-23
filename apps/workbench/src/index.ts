@@ -75,7 +75,7 @@ export { hostSettingsSectionLabel } from "./settings-navigation.js";
 export { renderPickerExtend, renderPluginMarket, renderPluginRail } from "./immersive-shell.js";
 export { artifactReferenceUiContribution, artifactBrowserUiContribution } from "./artifacts/index.js";
 
-export { accountCacheOwner, ACCOUNT_CACHE_SCOPE_MISSING, pageSessionScope } from "./account-cache-key.js";
+export { accountCacheOwner, ACCOUNT_CACHE_SCOPE_MISSING, pageDraftScope, pageSessionScope } from "./account-cache-key.js";
 
 export { SYNC_SETTINGS_CLIENT_SCRIPT } from './settings-sync.js';
 

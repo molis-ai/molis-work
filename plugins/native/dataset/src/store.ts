@@ -214,12 +214,16 @@ export class DatasetStore {
   private putBack(id: string, columns: readonly DatasetColumn[], { columns: back, rows: returning }: DatasetTaken, version: number): void {
     const stored = this.records.all(id, columns), here = new Set(stored.map(row => row.id));
     const rows = stored.map(row => ({ ...row, cells: { ...row.cells, ...Object.fromEntries(back.flatMap(column => column.cells[row.id] === undefined ? [] : [[column.id, column.cells[row.id]!]])) } }));
-    const held = this.records.heldItems(id, returning.flatMap(row => row.source_item_key ?? []));
+    const held = new Set(this.records.heldItems(id, returning.flatMap(row => row.source_item_key?.trim() ? [row.source_item_key] : [])));
     // From the last place to the first, so a place counted in the stored rows still holds.
-    for (const { order, source_item_key: key, ...row } of [...returning].sort((a, b) => b.order - a.order)) {
-      if (here.has(row.id)) continue;
+    for (const { order, source_item_key: rawKey, ...row } of [...returning].sort((a, b) => b.order - a.order)) {
+      if (!row.id.trim() || here.has(row.id)) continue;
+      here.add(row.id);
+      const key = rawKey?.trim() ? rawKey : undefined;
+      const keepKey = key !== undefined && !held.has(key);
+      if (keepKey) held.add(key);
       // The item may have been added again meanwhile: a table names each item once.
-      rows.splice(this.records.countBefore(id, order), 0, { ...row, ...(key === undefined || held.has(key) ? {} : { source_item_key: key }) });
+      rows.splice(this.records.countBefore(id, order), 0, { ...row, ...(keepKey ? { source_item_key: key } : {}) });
     }
     this.records.replace(id, columns, stampItems(stored, rows, version, sameRow));
   }

@@ -574,7 +574,13 @@ type OptionalOf<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? K : never }[key
  */
 export function workView(work: StoredWork, state: AssistantWorkState, delegated_by: AssistantWork["delegated_by"]): AssistantWork {
   const origin = work.report && work.origin
-    ? { ...work.origin, title: readWorkbenchText("workbench.assistant-notice.report-origin") } : work.origin;
+    ? { ...work.origin, title: readWorkbenchText("workbench.assistant-notice.report-origin") }
+    : work.delegated_by && work.origin
+      ? {
+          ...work.origin,
+          title: `${work.delegated_by.origin_character ? `${work.delegated_by.origin_character.title} · ` : ""}${readWorkbenchText("workbench.assistant.delegation-origin", undefined, textArgs({ title: work.delegated_by.title }))}`,
+        }
+      : work.origin;
   const view: AssistantWork = {
     work_id: work.work_id, executor: work.executor, revision: work.revision, title: work.title, scope: work.scope, origin, state,
     session_id: work.session_id, draft: work.draft, draft_revision: work.draft_revision, created_at: work.created_at, updated_at: work.updated_at, archived: work.archived,

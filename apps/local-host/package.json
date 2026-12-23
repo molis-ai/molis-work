@@ -10,6 +10,8 @@
   },
   "sideEffects": [
     "./dist/connector-host.js",
+    "./dist/permission-host.js",
+    "./dist/product-home.js",
     "./dist/ui-text-provider.js"
   ],
   "exports": {

@@ -5,6 +5,7 @@ import {
   type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext,
   type ExactActionReference, type InferActionInput, type SearchEntry, type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { materialFormatOf, type MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
@@ -103,7 +104,8 @@ export const shelfDocumentsReadAction = withActionText(createActionDefinition<In
 }), "documents-read");
 
 type ReadShelfFile = (itemId: string) => { item: ShelfItemRecord; bytes: Buffer };
-type DocumentRead = { extract?: MaterialExtractor; signal?: AbortSignal };
+type OpenShelfFile = (itemId: string) => { item: ShelfItemRecord; blob: BlobSource };
+type DocumentRead = { extract?: MaterialExtractor; signal?: AbortSignal; openFile?: OpenShelfFile };
 
 function textCopyMedia(kind: ShelfItemRecord["kind"]) {
   if (kind === "markdown") return "text/markdown";
@@ -126,26 +128,41 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
   if (!plain && !documents) {
     return { text: tryUiText("shelf.subject.document") ?? "这是一份文档。请用 shelf.documents.read 读取正文。" };
   }
-  let copy: ReturnType<ReadShelfFile> | undefined;
+  if (plain) {
+    let copy: ReturnType<ReadShelfFile> | undefined;
+    try {
+      if (item.relative_path) copy = readFile(item.item_id);
+    } catch (error) {
+      if (!isShelfFailure(error) || error.code !== "shelf.missing_output") throw error;
+    }
+    if (!copy) {
+      const missing = tryUiText("shelf.subject.copy-missing") ?? "副本文件已丢失，以下是保存的预览。";
+      return { text: [missing, item.preview_text].filter(Boolean).join("\n"), truncated: true };
+    }
+    if (copy.item.sensitive || copy.item.reference_only) return { text: "" };
+    return { text: copy.bytes.toString("utf8") };
+  }
+  let opened: { item: ShelfItemRecord; blob: BlobSource } | undefined;
   try {
-    if (item.relative_path) copy = readFile(item.item_id);
+    if (item.relative_path) {
+      if (documents?.openFile) opened = documents.openFile(item.item_id);
+      else {
+        const copy = readFile(item.item_id);
+        opened = { item: copy.item, blob: blobFromBytes(copy.bytes) };
+      }
+    }
   } catch (error) {
     if (!isShelfFailure(error) || error.code !== "shelf.missing_output") throw error;
   }
-  if (!copy) {
-    if (!plain) return { text: tryUiText("shelf.subject.document-missing") ?? "无法读取文字：置物架副本已丢失。" };
-    const missing = tryUiText("shelf.subject.copy-missing") ?? "副本文件已丢失，以下是保存的预览。";
-    return { text: [missing, item.preview_text].filter(Boolean).join("\n"), truncated: true };
-  }
-  if (copy.item.sensitive || copy.item.reference_only) return { text: "" };
-  if (plain) return { text: copy.bytes.toString("utf8") };
+  if (!opened) return { text: tryUiText("shelf.subject.document-missing") ?? "无法读取文字：置物架副本已丢失。" };
+  if (opened.item.sensitive || opened.item.reference_only) return { text: "" };
   if (!documents?.extract) return { text: tryUiText("shelf.subject.unavailable") ?? "无法读取文字：提取服务不可用。" };
   const { extract, signal } = documents;
   // Shelf also recognizes PDFs by MIME. The Host dispatches by filename.
   const file_name = item.kind === "pdf" && format?.extractor !== "pdf" ? "source.pdf" : item.name;
   signal?.throwIfAborted();
   try {
-    const { text, coverage } = await extract({ file_name, blob: blobFromBytes(copy.bytes) }, { signal, limits: { maxBytes: copy.bytes.byteLength } });
+    const { text, coverage } = await extract({ file_name, blob: opened.blob }, { signal, limits: { maxBytes: opened.blob.info.size } });
     signal?.throwIfAborted();
     const truncated = coverage.truncated === true || coverage.processed_pages < coverage.total_pages || coverage.status === "partial";
     return { text: text.trim() ? text : tryUiText("shelf.subject.no-text") ?? "无法读取文字：文件中没有可提取的文字。", truncated };
@@ -239,10 +256,10 @@ function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
     }));
 }
 
-export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile, extract?: MaterialExtractor): ActionHandlerBinding[] {
+export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile, extract?: MaterialExtractor, openFile?: OpenShelfFile): ActionHandlerBinding[] {
   return [
     bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile)),
-    bindActionHandler(shelfDocumentsReadAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile, { extract, signal: caller.signal })),
+    bindActionHandler(shelfDocumentsReadAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile, { extract, signal: caller.signal, openFile })),
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async caller => shelfClipboardSearchEntries(await snapshot(), caller)),
     bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),

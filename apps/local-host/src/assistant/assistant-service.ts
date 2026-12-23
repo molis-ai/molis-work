@@ -1,6 +1,7 @@
 import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-work-host-base";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { outsideWebSessionRequest, readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-work-host-base";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
@@ -167,7 +168,7 @@ export class AssistantService {
   }
 
   /** The Host closes this service: what it was still doing on its own stops and writes nothing more (C-09). */
-  close(): void { this.background.abort(); this.jobs.close(); this.delegations.close(); }
+  close(): void { this.background.abort(); this.jobs.close(); this.sdkSubtasks.close(); this.delegations.close(); }
 
   /**
    * One press of Send starts an idle round or supplements the current one, including while a question waits.
@@ -354,10 +355,10 @@ function wireAssistantCollaborators(
   const { background } = w;
   // Work the Host starts by itself runs in a language scope of its own, the one last used as of now, so it does not keep the language of the
   // page whose request its async chain happened to begin in (FSS-69).
-  const hostStarted = <T>(fn: () => T): T => {
+  const hostStarted = <T>(fn: () => T): T => outsidePluginAction(() => outsideWebSessionRequest(() => {
     const locale = ports.lastLocale?.();
     return locale ? runBackgroundWork(locale, fn) : fn();
-  };
+  }));
   const sdkReturn: AssistantSdkSubtasks["returnGuard"] = (...args) => service.sdkSubtasks.returnGuard(...args);
   const continuations: AssistantContinuations = new AssistantContinuations({ store, actorId, sdkReturn,
     delegation: (work, run, phase) => {

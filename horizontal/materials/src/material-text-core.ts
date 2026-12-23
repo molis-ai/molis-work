@@ -61,12 +61,16 @@ export function isMaterialFailure(error: unknown): error is ActionError {
 
 /**
  * Workers return the refusal words, never a parser message or file contents. The caller owns the extraction failure code, except for
- * the two Office refusals each reader answers in its own words: the person can take the password off, or save a newer format.
+ * the specific Office refusals each reader answers in its own words: password-locked, pre-97 format, or expanded past size limits.
  */
-export interface MaterialWorkerRefusal { text: ActionErrorText; reason?: "locked_office" | "office_too_old" }
+export interface MaterialWorkerRefusal { text: ActionErrorText; reason?: "locked_office" | "office_too_old" | "too_large" }
 export function materialWorkerRefusal(error: unknown): MaterialWorkerRefusal {
   const code = isMaterialFailure(error) ? error.code : undefined;
-  return { ...(code === "material.locked_office" ? { reason: "locked_office" } : code === "material.office_too_old" ? { reason: "office_too_old" } : {}), text: isMaterialFailure(error) && error.text_key ? { key: error.text_key, args: error.text_args }
+  const reason = code === "material.locked_office" ? "locked_office"
+    : code === "material.office_too_old" ? "office_too_old"
+    : code === "material.too_large" || code === "material.file_too_large" || code === "material.output_too_large" ? "too_large"
+    : undefined;
+  return { ...(reason ? { reason } : {}), text: isMaterialFailure(error) && error.text_key ? { key: error.text_key, args: error.text_args }
     : { key: "workbench.material-native.error.extraction-failed" } };
 }
 

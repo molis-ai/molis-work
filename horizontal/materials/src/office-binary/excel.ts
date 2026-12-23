@@ -98,8 +98,9 @@ function dateKind(format: string): "date" | "elapsed" | undefined {
 
 /** A day count as ISO date and time: the raw serial number would mean nothing to a reader. */
 function dateText(serial: number, epoch1904: boolean, elapsed: boolean): string | undefined {
-  if (serial < 0 || serial >= 2_958_466) return undefined;
+  if (!Number.isFinite(serial) || serial < 0 || serial >= 2_958_466) return undefined;
   const seconds = Math.round(serial * 86_400), day = Math.floor(seconds / 86_400), rest = seconds % 86_400;
+  if (!elapsed && day >= 2_958_466) return undefined;
   const minutes = twoDigits(Math.floor(rest / 60) % 60), tail = rest % 60 ? `:${twoDigits(rest % 60)}` : "";
   if (elapsed) return `${Math.floor(seconds / 3600)}:${minutes}${tail}`;
   const time = `${twoDigits(Math.floor(rest / 3600))}:${minutes}${tail}`;
@@ -129,10 +130,13 @@ interface Workbook {
 
 function readGlobals(book: Buffer, spend: (bytes: number) => void): Workbook {
   const sheets: Workbook["sheets"] = [], strings: string[] = [], cellFormats: number[] = [], formats = new Map<number, string>();
-  let epoch1904 = false;
+  let epoch1904 = false, sawStart = false;
   for (const { type, data, parts } of records(book, 0, spend)) {
     if (type === RECORD.eof) break;
-    if (type === RECORD.start && data.readUInt16LE(0) !== BIFF8) throw tooOldDocument("Excel workbook predates Excel 97");
+    if (type === RECORD.start) {
+      sawStart = true;
+      if (data.readUInt16LE(0) !== BIFF8) throw tooOldDocument("Excel workbook predates Excel 97");
+    }
     if (type === RECORD.filePass) throw lockedDocument("Excel workbook is encrypted");
     if (type === RECORD.date1904) epoch1904 = data.readUInt16LE(0) === 1;
     else if (type === RECORD.cellFormat) cellFormats.push(data.readUInt16LE(2));
@@ -144,11 +148,13 @@ function readGlobals(book: Buffer, spend: (bytes: number) => void): Workbook {
       for (let left = data.readUInt32LE(4); left > 0 && !reader.done; left -= 1) strings.push(normalizeCellText(reader.read(true)));
     }
   }
+  if (!sawStart) throw badDocument("Excel workbook has no start record");
   const custom = new Map([...formats].map(([id, format]) => [id, dateKind(format)]));
   const kinds = cellFormats.map(id => custom.has(id) ? custom.get(id) : id === ELAPSED_HOURS ? "elapsed" : isBuiltInDate(id) ? "date" : undefined);
   return {
     sheets, strings,
     number(value, cellFormat) {
+      if (!Number.isFinite(value)) return "";
       const kind = kinds[cellFormat];
       // Excel keeps and shows 15 significant digits: 0.1 + 0.2 is 0.3 there.
       return (kind && dateText(value, epoch1904, kind === "elapsed")) ?? String(Number(value.toPrecision(15)));

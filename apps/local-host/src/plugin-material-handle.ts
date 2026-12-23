@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { MaterialSource } from "@molis-ai/molis-work-contracts/services/materials";
 import { nonBlockingStub } from "./extension-host/peer.js";
@@ -11,6 +12,9 @@ async function asked<Answer>(owner: object, member: () => Answer): Promise<Await
 function opened(blob: BlobSource): AsyncIterator<Uint8Array> {
   const parts = (async () => {
     const stream = await asked(blob, blob.stream);
+    if (!stream || typeof stream[Symbol.asyncIterator] !== "function") {
+      throw new ActionError("material.invalid_data", "Material handle did not answer a stream", { text_key: "common.error.invalid" });
+    }
     return await asked(stream, stream[Symbol.asyncIterator]);
   })();
   // A reader that left before the first part still leaves this one answer behind.

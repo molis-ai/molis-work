@@ -11,7 +11,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AssistantStore, assistantAttachments, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { extractOoxmlText, OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "@molis-ai/molis-work-service-materials/testing";
 import { AssistantMaterialAccess, ATTACHMENT_CHUNK_CHARS, splitAttachmentChunks } from "../apps/local-host/dist/assistant/assistant-attachments.js";
-import { biff, bytesOf, compoundFile, office97 } from "./fixtures/office-97.js";
+import { biff, biffText, bytesOf, compoundFile, office97, workbook } from "./fixtures/office-97.js";
 import { odp, ods, odt, pptx as fixturePptx, rtf, xlsx as fixtureXlsx } from "./fixtures/office-files.js";
 
 installHostUiText();
@@ -485,12 +485,18 @@ test("Office 97, OpenDocument and RTF files attach with their text; a locked or 
     assert.match(material.text ?? "", words, name);
     assert.equal((await attachments.read(material.file_attachment!, { as: "text" })).attachment.media_type, media);
   }
-  const { u16 } = bytesOf, blobs = join(home, "conversation-attachments", "blobs");
+  const { u16, u32 } = bytesOf, blobs = join(home, "conversation-attachments", "blobs");
+  const bigXlsRows = Math.ceil(OFFICE_ARCHIVE_LIMITS.maxExpandedBytes / 4_000) + 10;
+  const bigXls = workbook([biff(0x00fc, u32(1, 1), biffText("x".repeat(4_000)))],
+    [{ name: "S", cells: Array.from({ length: bigXlsRows }, (_, row) => biff(0x00fd, u16(row, 0, 0), u32(0))) }]);
+  const docxBomb = buildZip([{ name: "word/document.xml", data: Buffer.alloc(2 * 1024 * 1024, 0x41), method: 8, spoofUncompressedSize: 32 }]);
   for (const [name, bytes, text_key] of [
     ["加密.xlsx", compoundFile({ EncryptedPackage: Buffer.alloc(65) }), "workbench.material.error.office-locked"],
     ["加密.doc", compoundFile({ EncryptedPackage: Buffer.alloc(64) }), "workbench.material.error.office-locked"],
     ["九五.xls", compoundFile({ Book: Buffer.concat([biff(0x0809, u16(0x0500, 5, 0, 0)), biff(0x000a)]) }), "workbench.material.error.office-too-old"],
     ["坏了.ppt", Buffer.from("not a deck"), "workbench.assistant.error.file-unreadable"],
+    ["太大.xls", bigXls, "workbench.assistant.error.file-large"],
+    ["炸弹.docx", docxBomb, "workbench.assistant.error.file-large"],
   ] as const) {
     await assert.rejects(attach(name, bytes), { code: "assistant.invalid", text_key }, name);
     assert.equal(existsSync(join(blobs, createHash("sha256").update(bytes).digest("hex"))), false, `${name} keeps nothing`);

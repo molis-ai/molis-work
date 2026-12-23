@@ -1,8 +1,8 @@
-import { materialWorkerRefusal } from "./material-text-core.js";
+import { materialErrors, materialWorkerRefusal } from "./material-text-core.js";
 import { badDocument, isCompoundFile } from "./office-binary/compound-file.js";
 import { extractBinaryOffice } from "./office-binary/index.js";
 import { checkOfficeArchive } from "./ooxml-extract.js";
-import { OFFICE_ARCHIVE_LIMITS } from "./ooxml-archive.js";
+import { OFFICE_ARCHIVE_LIMITS, OoxmlExtractionError } from "./ooxml-archive.js";
 import { readFileSync } from "node:fs";
 import { parentPort, workerData } from "node:worker_threads";
 import { parseOffice, type OfficeParserConfig } from "officeparser";
@@ -37,4 +37,9 @@ async function readOffice(bytes: Buffer, declared: string): Promise<string> {
 try {
   const bytes = typeof workerData.path === "string" ? readFileSync(workerData.path) : Buffer.from(workerData.bytes as Uint8Array);
   parentPort!.postMessage({ result: { text: await readOffice(bytes, workerData.type) } });
-} catch (error) { parentPort!.postMessage(materialWorkerRefusal(error)); }
+} catch (error) {
+  const mapped = error instanceof OoxmlExtractionError && (error.reason === "expanded_too_large" || error.reason === "compression_bomb" || error.reason === "too_many_entries")
+    ? materialErrors.too_large("Office document exceeds size limits", { key: "workbench.material.error.split" })
+    : error;
+  parentPort!.postMessage(materialWorkerRefusal(mapped));
+}

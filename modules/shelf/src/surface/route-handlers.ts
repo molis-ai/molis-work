@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
-import type { ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfRecipeId, ShelfRunJobInput, ShelfRunProgress } from "../contract.js";
+import type { ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfRecipeId, ShelfRunProgress } from "../contract.js";
 import { jobFailureText } from "../errors.js";
 import { isHttpUrl, SHELF_BUTTONS, shelfErrors } from "../index.js";
 import { shelfActions, shelfProjectActions, type ShelfAdmitActionInput } from "./actions.js";
@@ -59,7 +59,7 @@ export class ShelfRouteJobRegistry {
   constructor(private readonly onChanged?: () => void) {}
 
   start(
-    run: (control: PluginExecutionControl) => Promise<ShelfJobOutcome>,
+    run: (control: PluginExecutionControl, jobId: string) => Promise<ShelfJobOutcome>,
     execution?: PluginExecutionControl,
   ): { readonly job_id: string; readonly status: "running" } {
     const job_id = `sjob_${randomUUID()}`;
@@ -96,7 +96,7 @@ export class ShelfRouteJobRegistry {
       entry.progress = progress;
       this.notify();
     };
-    void Promise.resolve().then(() => withRunProgress(told, () => run(bgControl))).then(
+    void Promise.resolve().then(() => withRunProgress(told, () => run(bgControl, job_id))).then(
       (outcome) => {
         if (entry.status !== "running") return;
         entry.status = "succeeded";
@@ -139,6 +139,13 @@ export class ShelfRouteJobRegistry {
       entry.recordSettled();
       this.notify();
     }
+    return this.read(jobId);
+  }
+
+  recordCancelledJob(jobId: string, job: ShelfJobRecord): ShelfRouteJobView | undefined {
+    const entry = this.entries.get(jobId);
+    if (!entry) return undefined;
+    entry.job = job;
     return this.read(jobId);
   }
 
@@ -263,19 +270,26 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       if (!selectedIds.length) return failWithShelf(shelfErrors.empty_selection("No material selected", { key: "shelf.panes.choose-a-material" }));
       const minimumCount = button?.minimum_count ?? 1;
       if (selectedIds.length < minimumCount) return failWithShelf(shelfErrors.recipe_unavailable(`${recipe} requires at least ${minimumCount} materials`, { key: "shelf.bar.combine-needs-at-least-two" }));
-      const definition = recipe === "extract_text" ? shelfActions.extract : shelfActions.generate;
-      const jobInput: ShelfRunJobInput = {
-        recipe,
+      const jobFields = {
         ...(itemId ? { item_id: itemId } : {}),
         ...(itemIds.length ? { item_ids: itemIds } : {}),
         option_id: stringValue(request.body.option_id) || null,
         shortcut_id: shortcutId,
       };
+      const dispatch = (
+        run: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => Promise<Output>,
+        job_id?: string,
+      ) => {
+        const extra = job_id ? { job_id } : {};
+        return recipe === "extract_text"
+          ? run(shelfActions.extract, { ...jobFields, ...extra, recipe: "extract_text" })
+          : run(shelfActions.generate, { ...jobFields, ...extra, recipe });
+      };
       if (request.body.async === true) {
         const invoke = options.invokeBackground ?? ((def, input, control) => options.actions.invoke(def, input, control));
-        return { status: 202, body: { ...jobs.start((control) => invoke(definition, jobInput, control), options.execution), snapshot: await snapshot() } };
+        return { status: 202, body: { ...jobs.start((control, job_id) => dispatch((def, input) => invoke(def, input, control), job_id), options.execution), snapshot: await snapshot() } };
       }
-      try { return await withShelf(await call(definition, jobInput)); }
+      try { return await withShelf(await dispatch((def, input) => call(def, input))); }
       catch (error) { return failWithShelf(error); }
     },
     "shelf.job.read": async ({ params }) => {
@@ -286,16 +300,24 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     },
     "shelf.job.cancel": async ({ params }) => {
       const job_id = requireJobId(params.job_id);
-      let cancelled: unknown;
+      let cancelled: { job: ShelfJobRecord } | undefined;
       try {
         cancelled = await call(shelfActions.cancelJob, { job_id });
       } catch (error) {
-        const tracked = (error as { code?: string } | null)?.code === "shelf.item_not_found" ? jobs.cancel(job_id) : undefined;
-        if (tracked) return withShelf({ job: tracked });
-        throw error;
+        if ((error as { code?: string } | null)?.code !== "shelf.item_not_found") throw error;
+        // Authorization already passed before shelf.item_not_found; abort the tracked route job now.
+        const tracked = jobs.cancel(job_id);
+        if (!tracked) throw error;
+        // If startJob raced into files.write right before abort, cancel its newly written catalog row too.
+        const raced = await call(shelfActions.cancelJob, { job_id }).catch((second: unknown) =>
+          (second as { code?: string } | null)?.code === "shelf.item_not_found" ? undefined : Promise.reject(second),
+        );
+        const updated = raced ? jobs.recordCancelledJob(job_id, raced.job) : undefined;
+        return withShelf({ job: updated ?? tracked });
       }
       const tracked = jobs.cancel(job_id);
-      return withShelf(tracked ? { job: tracked } : (cancelled as object));
+      const updated = tracked ? jobs.recordCancelledJob(job_id, cancelled.job) : undefined;
+      return withShelf(updated ? { job: updated } : cancelled);
     },
     "shelf.clipboard": async ({ request }) => {
       const text = stringValue(request.body.text);

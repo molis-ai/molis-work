@@ -4,8 +4,8 @@ import { assignmentAuthority, DelegationStarts, delegationRequest, WAITS_FOR_PAR
 import type { DelegationEvent } from "./assistant-inputs.js";
 import { partitionRoles, roleKey, RUNTIME, workReference } from "./assistant-service-shared.js";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
-import { textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { type AgentReportRange, isTerminalAgentPhase, planTextMaterial, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentDelivery, type AgentRunView, type AgentRuntimeAdapter, type AgentTextMaterial, type AgentDelegatedAcceptance } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { partSteps, takeBackAssistantWork, type BoundExecutor } from "./assistant-work-control.js";
@@ -495,7 +495,7 @@ export class AssistantDelegations {
       // sibling is still running. It must pass the same Pending, scope and original grant checks.
       const native = ready.native && await this.ports.sdkReturn?.(parent, ready.native);
       const parked = !back.length && !native ? (await this.ports.sdkQuestions?.(parent) ?? [])
-        .filter(item => item.pending.parked && !handedTo(store.rounds(parent.work_id)).has(questionReceipt(item.pending))) : [];
+        .filter(item => !handedTo(store.rounds(parent.work_id)).has(questionReceipt(item.pending))) : [];
       if (!back.length && !native && !parked.length) return;
       const stillCurrent = () => {
         if (this.#listening === null || preparing.withdrawn || (native && !native())) return false;
@@ -596,7 +596,7 @@ function buildDelegationTools(
       const node_id = `p-${randomUUID().slice(0, 12)}`;
       const originCharacter = parent.character ? { character_id: parent.character.character_id, title: parent.character.title } : undefined;
       const child = store.create({ actor_id: actorId, title: input.title, scope: parent.scope.project_id, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
-        origin: { surface: "assistant", title: `${originCharacter ? `${originCharacter.title} · ` : ""}${readWorkbenchText("workbench.assistant.delegation-origin", undefined, textArgs({ title: parent.title }))}` }, project_ref: partition,
+        origin: { surface: "assistant", title: parent.title }, project_ref: partition,
         delegated_by: { taskboard_id, node_id, instruction_run: store.rounds(parent.work_id).reverse().find(round => !round.written_by)?.run_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}),
           ...(originCharacter ? { origin_character: originCharacter } : {}) },
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).

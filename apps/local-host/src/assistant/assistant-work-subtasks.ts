@@ -12,7 +12,7 @@ import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { RUNTIME, sessionRef, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, ownerOf } from "./assistant-service-shared.js";
 import { stateOf } from "./assistant-present.js";
-import { assistantFailureWords, assistantErrors, controlRefused, pendingSubtaskReceipt, delegationError } from "./assistant-errors.js";
+import { assistantFailureWords, assistantErrors, controlRefused, pendingSubtaskReceipt, delegationError, whenThere } from "./assistant-errors.js";
 import { readWorkbenchText, hostLog } from "@molis-ai/molis-work-host-base";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -615,6 +615,13 @@ export class AssistantSdkSubtasks {
     return bySession;
   }
 
+  private readonly pendingDetachers = new Set<() => void>();
+
+  close(): void {
+    for (const stop of [...this.pendingDetachers]) stop();
+    this.pendingDetachers.clear();
+  }
+
   /** Recovery is a scan of the original SDK registrations, never a replay of a parent's send. */
   async pending() {
     const parents = this.activeSessions(), { subagents } = (await this.ports.host()).adapter("prologue");
@@ -623,6 +630,7 @@ export class AssistantSdkSubtasks {
       const work = parents.get(item.parent_run.session_id);
       if (!work || work.continuation_hold) return [];
       const key = "subagent:" + item.child_run.session_id;
+      if (capacity.closed || capacity.reserved(key) || capacity.waiting(key)) return [];
       const resume = async () => {
         const { adapter, run, port } = await this.original(work.work_id, item.parent_run.run_id);
         if (!port.resumeQueued || !port.assertCurrent) throw assistantErrors.unsupported("Subtask cannot resume", { key: "common.error.invalid" });
@@ -645,16 +653,36 @@ export class AssistantSdkSubtasks {
         this.watchSubagent?.(run!, work.work_id);
         this.store.subtasksChanged(work.work_id);
       };
-      return [{ accepted: item.accepted_at, recover: () => capacity.wait(key, { accepted: item.accepted_at, grant: () => {
-        void resume().catch(error => {
-          capacity.forget(key);
-          if (!capacity.closed) {
-            subagents?.queueUnconfirmed?.(item.parent_run, item.subagent_id, item.child_run);
-            this.store.subtasksChanged(work.work_id);
-            hostLog.warn("assistant", "subtask_start_unconfirmed", error);
-          }
-        });
-      } }) }];
+      return [{ accepted: item.accepted_at, recover: async () => {
+        if (capacity.closed || capacity.reserved(key) || capacity.waiting(key)) return;
+        let unsubscribe: (() => void) | undefined;
+        const detach = () => {
+          unsubscribe?.();
+          unsubscribe = undefined;
+          this.pendingDetachers.delete(withdraw);
+        };
+        const withdraw = () => {
+          detach();
+          capacity.detach(item);
+        };
+        const current = () => (subagents?.queueCandidates?.(new Set([item.parent_run.session_id])) ?? []).some(candidate =>
+          candidate.subagent_id === item.subagent_id && candidate.child_run.run_id === item.child_run.run_id && candidate.reservation === item.reservation);
+        unsubscribe = await subagents?.subscribe?.(item.parent_run, () => { if (!current()) withdraw(); }).catch(() => undefined);
+        if (capacity.closed || capacity.reserved(key) || capacity.waiting(key) || !current()) { detach(); return; }
+        this.pendingDetachers.add(withdraw);
+        capacity.wait(key, { owner: item, accepted: item.accepted_at, withdraw: detach, grant: () => {
+          detach();
+          void resume().catch(error => {
+            capacity.forget(key);
+            const liveWork = whenThere(() => this.store.get(this.actorId, work.work_id));
+            if (!capacity.closed && liveWork && !liveWork.archived && !liveWork.continuation_hold && !liveWork.delegated_by?.taken_back_at) {
+              subagents?.queueUnconfirmed?.(item.parent_run, item.subagent_id, item.child_run);
+              this.store.subtasksChanged(work.work_id);
+              hostLog.warn("assistant", "subtask_start_unconfirmed", error);
+            }
+          });
+        } });
+      } }];
     });
   }
 

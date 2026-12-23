@@ -117,6 +117,7 @@ function createTeamNewDraft(key: string, route: string, api: Api): Draft {
   const change = (draft: Partial<Change> & { key?: string }) => api<Saved>("", "POST", { key, ...draft }, route);
   let pending: Promise<Saved> | undefined, queued: { draft: Change } | undefined;
   let current: Change | undefined, typed: { value: string; base: string } | undefined;
+  let savedEdit: string | undefined, recovered = false;
   const queue = (draft: Change) => {
     if (queued) { queued.draft = draft; return pending!; }
     const next = queued = { draft };
@@ -128,9 +129,15 @@ function createTeamNewDraft(key: string, route: string, api: Api): Draft {
     void saved.catch(() => { if (pending === saved) pending = undefined; });
     return saved;
   };
-  const write = (text: string) => {
+  const write = function (this: Draft, text: string) {
+    // Restoring a refused/read edit must not overwrite a newer draft saved from another window.
+    // Fresh user input clears this.savedEdit, even when retyping identical words.
+    recovered = !!this.savedEdit && savedEdit === this.savedEdit && (current?.value ?? "") === text;
+    if (recovered) return Promise.resolve(undefined);
     const value = text || null, typedBase = value !== null && typed?.value === value ? typed.base : undefined;
     if (current?.value === value && current.typedBase === typedBase && pending) return pending;
+    savedEdit = value ? crypto.randomUUID() : undefined;
+    this.savedEdit = savedEdit;
     return queue(current = { value, ...(typedBase === undefined ? {} : { typedBase }) });
   };
   // The held messages are a row of their own beside the draft: its compare-and-swap is about one text.
@@ -147,9 +154,13 @@ function createTeamNewDraft(key: string, route: string, api: Api): Draft {
     capture(text, before) {
       if (before !== undefined) typed = { value: text, base: typed?.value === before ? typed.base : before };
       else if (typed?.value !== text) typed = undefined;
-      return write(text);
+      return this.write(text);
     },
     async read() {
+      if (recovered) {
+        this.savedEdit = savedEdit;
+        return current?.value ?? "";
+      }
       const loading = current;
       await pending?.catch(() => undefined);
       const { value } = await change({});
@@ -158,9 +169,14 @@ function createTeamNewDraft(key: string, route: string, api: Api): Draft {
         typed = undefined;
         pending = undefined;
       }
-      return value ?? "";
+      savedEdit = current?.value ? crypto.randomUUID() : undefined;
+      this.savedEdit = savedEdit;
+      return current?.value ?? value ?? "";
     },
     async sent() {
+      recovered = false;
+      savedEdit = undefined;
+      this.savedEdit = undefined;
       const snapshot = current;
       if (!snapshot?.value) return;
       await pending?.catch(() => undefined);

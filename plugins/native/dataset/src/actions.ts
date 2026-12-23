@@ -44,7 +44,7 @@ export type DatasetUpdate = DeepReadonly<InferActionInput<typeof updateInput>>;
  */
 const taken = object({
   columns: array(object({ ...columnFields, before: array(text), cells })),
-  rows: array(object({ ...rowFields, order: { type: "integer" }, source_item_key: text }, ["id", "cells", "order"])),
+  rows: array(object({ ...rowFields, id: { ...id, maxLength: 200 }, order: { type: "integer" }, source_item_key: { ...id, maxLength: 200 } }, ["id", "cells", "order"])),
 });
 export type DatasetTaken = DeepReadonly<InferActionInput<typeof taken>>;
 

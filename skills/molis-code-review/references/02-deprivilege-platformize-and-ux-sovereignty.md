@@ -8,7 +8,7 @@
 
 - **只有一种插件，运行笼与装配 100% 同轨（决定 95）**：
   - 删 Manifest `kind`、按声明开口子，自带、创作台与外装插件全部走同一套运行笼、独立分区 WAL 库与懒加载 `srcdoc` iframe（细则见[第五分册](05-plugin-platform.md)）；**服务归平台、账号归用户、插件只声明**（卸载插件不删用户账号，仍有账号在用时保留服务）；用同一份插件的随包与外装两条路对照检验，差异只能收窄。
-  - 核实历史特权归零：`always_on = 0`、`dual_instance = 0`、普通插件 `HomePluginHost = 0`、`PLUGIN_MODULE_IMPORT_ALLOWLIST = 0`；`Goals` 仅作普通可选插件。
+  - 历史特权清零（`always_on`、`dual_instance`、`HomePluginHost`、`PLUGIN_MODULE_IMPORT_ALLOWLIST`）由 [`tooling/gates/README.md#g1-g5`](../../../tooling/gates/README.md#g1-g5) 的 G2 门禁自动兜底；审查重点核查 `Goals` 保持普通可选插件平权、平台遍历分区用 `listPartitions()` 而非 `listProjects()`，以及未新增任何隐性按名特例。
 - **必须特殊的能力一律归纯平台，绝不披插件皮搞特权**：
   - `Shelf`（`modules/shelf` / `system.shelf`）、成果库（`system.artifacts`）、角色（`system.characters`）、个人助理（`system.assistant`）、电脑操作（`system.computer`）、外部会话只读治理（`system.sessions`）与插件创作台（`horizontal/plugin-studio`）是否作为纯平台部件清晰收敛，不混用插件钩子？
 - **清查 `sweep-11` 四条反特权硬规范（无 CI 计数门禁，全靠审查把关）**：
@@ -35,7 +35,7 @@
 - **严查业务插件私造平台级轮子**：
   - **要求与验收**：是否统一消费平台 `modules/acceptance`（任何对象均可挂要求、核证据、记本人认可），而非某插件私建验收表？
   - **项目指导与上下文**：是否统一走 `modules/projects` 指导单点注入与 `S06` `context_providers`（`subject_context` / `composer_source`），而非各插件私拼项目背景？
-  - **任务板、长跑与步进暂停**：对话内多步规划、后台任务进度、目标长跑、「每步先问我」、换新会话接着做与旁问，是否用共用的任务板、`agentConversationActions` 和 `conversation_board` 声明，而非某个插件或助理自己的一套？助理私有的 `assistant-step-gate.ts` 由 `117-2` 退场，在那之前不算新缺陷，新增第二处才算。
+  - **任务板、长跑与步进暂停**：对话内多步规划、后台任务进度、目标长跑、「每步先问我」、换新会话接着做与旁问，是否用共用的任务板、`agentConversationActions` 和 `conversation_board` 声明，而非某个插件或助理自己的一套？
   - **调度、提醒与通知**：周期与到期唤醒是否统一走 `services.due`（一次用 `register`，重复用 `repeat`），日期是否只由 SDK 的 `nextRecurrenceDates` 推算、规则是否用同一个编辑器和同一句说法，通知是否走通用 Opt-In Manifest `notifications.channels`（由插件声明渠道与推荐默认档位、平台统一呈现设置），而非某插件自起 `setInterval` 轮询或硬编码系统弹窗？
   - **UI 舞台、拖拽预检与空间传递动效**：关目录后能否独立完成主任务？列表按需复用 `renderListDetailStage`，`focus` / `split` 是渲染参数，允许其他布局。文件上传拖拽是否复用 `molisDropZone` 声明式 `accept` 预检？跨区域/跨插件飞入收纳是否走平权 `host.transfer` / `data-mw-transfer-source`（决定 80），而非写死在某两个内置页面之间？走平台通道的移动应零代码自动飞；没人按下的移动（助理读写、端口流转）只带 `UiTransferHint`（两个地点，不带内容、不给权限、不重放）。动效本身失败、被跳过都不算缺陷，业务结果仍须用自己的话说清。
   - **跨插件协作 22 场景（`S01..S22`）**：新增一个同类插件或连接器提供方，按现有源码列出必须修改的文件——若除了该插件自身目录外还要改宿主路由、工作台硬编码名单或无关业务包，立即作为**平台化缺失缺陷**检出，并指明应抽离的公开契约。

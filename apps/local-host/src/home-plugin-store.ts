@@ -6,11 +6,11 @@ import {
   PermissionConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
   SqlitePluginPrivateStorage, type PluginConsentLedger,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createPermissionService, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import {
-  applySqliteBaseline, homeKey, homeSqlitePath, idempotentSqliteSchema, onHeldHomeSqliteReleased,
+  applySqliteBaseline, homeSqlitePath, idempotentSqliteSchema,
   openExistingHomeBlockDatabase, openHomeBlockDatabase, openSqliteConnection, readHomeSqliteSnapshot,
-  withHomeDatabase, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, type SqliteDatabase,
+  type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
 import { SKILL_TABLES_SQL, SKILL_WORK_TABLES_SQL } from "./agent-definitions/skill-settings.js";
 
@@ -205,48 +205,16 @@ export function withReadOnlyHomePluginStore<T>(
   }
 }
 
-const standaloneConsentServices = new Map<string, { readonly service: LocalPermissionService; readonly stop: () => void }>();
-let readActivePermissionService: ((home: string) => LocalPermissionService | undefined) | undefined;
+let readPermissionService: ((home: string) => LocalPermissionService | undefined) | undefined;
 
 /** Registered by `permission-host.ts` so `home-plugin-store.ts` stays an acyclic storage leaf. */
 export function registerActivePermissionServiceReader(reader: (home: string) => LocalPermissionService | undefined): void {
-  readActivePermissionService = reader;
+  readPermissionService = reader;
 }
 
 function resolveConsentPermissionService(home: string): LocalPermissionService {
-  const key = homeKey(home);
-  const live = readActivePermissionService?.(home);
-  if (live) {
-    const stale = standaloneConsentServices.get(key);
-    if (stale) { stale.stop(); standaloneConsentServices.delete(key); }
-    return live;
-  }
-  const existing = standaloneConsentServices.get(key);
-  if (existing) return existing.service;
-  let stopInvalidation: (() => void) | undefined;
-  const service = createPermissionService({
-    database: work => withHomeDatabase(home, PERMISSIONS_HOME_TABLES, library => work(library.writer)),
-    host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined },
-    invalidations: stale => {
-      stopInvalidation = onHeldHomeSqliteReleased(covers => {
-        if (!covers(home)) return;
-        stale();
-        const entry = standaloneConsentServices.get(key);
-        if (entry?.service === service) {
-          standaloneConsentServices.delete(key);
-          entry.stop();
-        }
-      });
-      return stopInvalidation;
-    },
-  });
-  standaloneConsentServices.set(key, { service, stop: () => stopInvalidation?.() });
-  while (standaloneConsentServices.size > 64) {
-    const firstKey = standaloneConsentServices.keys().next().value!;
-    const removed = standaloneConsentServices.get(firstKey);
-    standaloneConsentServices.delete(firstKey);
-    removed?.stop();
-  }
+  const service = readPermissionService?.(home);
+  if (!service) throw new Error("Permission service reader is not registered; import permission-host before HomeConsentLedger");
   return service;
 }
 

@@ -304,6 +304,7 @@
     "form.table.title": "表に保存",
     "form.table.target": "保存先",
     "form.table.choose": "表を選択",
+    "form.table.none": "保存しない（連携を解除）",
     "form.table.new": "新規 · {plugin}",
     "form.table.make": "別の表に保存",
     "form.table.automatic": "新しい回答を自動追加",

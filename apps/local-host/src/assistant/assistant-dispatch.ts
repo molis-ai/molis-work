@@ -292,8 +292,13 @@ export class AssistantDispatch {
       childSlot: (session: string) => this.link.delegations.childSlot(work, session, assertDispatchCurrent),
       ...(work.delegated_by ? { beforeDispatch: async () => {
         await this.link.delegations.capacity.enter(work.work_id);
-        assertDispatchCurrent();
-        return base.beforeDispatch?.();
+        try {
+          assertDispatchCurrent();
+          return await base.beforeDispatch?.();
+        } catch (error) {
+          this.link.delegations.capacity.forget(work.work_id);
+          throw error;
+        }
       } } : {}),
       beforeStart: async () => {
       await base.beforeStart?.(); await beforeStart?.(); assertStartCurrent();
@@ -540,12 +545,20 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   const previousWaitWithdrawn = !intent?.byHost && await link.continuations.withdraw(work, "用户更新了任务，接下来按最新要求处理", inputEffect);
   if (writtenBy) starting.delete(work.work_id); else starting.set(work.work_id, text);
   chosenMemory.delete(work.work_id); recalled.delete(work.work_id);
-  let prepared: RoundMaterials | undefined, dispatchHanded = false, handle: Awaited<ReturnType<AgentHost["start"]>>;
+  let prepared: RoundMaterials | undefined, dispatchHanded = false, enteredCapacity = false, handle: Awaited<ReturnType<AgentHost["start"]>>;
   const startedAt = now().toISOString();
   try {
     if (!work.reply_target) await link.memoryForRound(work, text, context);
     // Build the round's tools from the same frozen recipe that its materials and Runtime receive.
     let authority = await deps.refreshAuthority();
+    if (work.delegated_by && authority.beforeDispatch) {
+      const enterDispatch = authority.beforeDispatch;
+      authority = { ...authority, beforeDispatch: async () => {
+        const fence = await enterDispatch();
+        enteredCapacity = true;
+        return fence;
+      } };
+    }
     const { offered, unavailable } = await deps.actionTools(authority);
     if (!work.thread_round) materials = sourceMaterials(materials);
     const [ready, activityTitleMap]: [RoundMaterials, CapabilityTitles] = await Promise.all([
@@ -593,6 +606,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       handoff.accepted(started.ref.run_id); return started;
     });
   } catch (error) {
+    if (enteredCapacity) link.delegations.capacity.forget(work.work_id);
     if (!dispatchHanded) prepared?.knowledgeDispatch?.dispose();
     clearPending();
     throw error;

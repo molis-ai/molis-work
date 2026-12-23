@@ -262,7 +262,7 @@ export function onPluginAuthorityChanged(home: string, activation: PluginInstanc
 export function activePermissionService(home: string): LocalPermissionService | undefined {
   return activeHomePermissions.get(home);
 }
-registerActivePermissionServiceReader(activePermissionService);
+registerActivePermissionServiceReader(homePermissionServiceFor);
 
 /** Whether `home` either has an active Host permission service or an existing `home.db` file on disk. */
 export function hasHomePermissionStore(home: string): boolean {

@@ -11,7 +11,7 @@ import { homeScheduledRuns, hostOverviewSource, overviewPerson } from "./home-ov
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { expiredSeen, markExpiredSeen } from "./navigation-pins-store.js";
 import { decideRuntimeRun, hasNetwork, runtimeExpiredSeenRequest, runtimeOverview, runtimeRunDecisionRequest, type RunsClient, type RuntimeOverviewPorts } from "./runtime-overview.js";
-import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { existingHomeTable, homeSlot, homeTable, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 /**
@@ -59,10 +59,8 @@ export function runtimeOverviewPorts(host: MolisWorkLocalHost, homeDirectory: st
  * and the Host moves the marks of the owners it heard from. Empty polls do not evict real summaries, and a missing cache entry
  * refuses with 409 so the client reloads instead of hiding the banner without persisting anything.
  */
-const told = new Map<string, readonly string[]>();
+const toldByHome = homeSlot("runtime-overview-told", () => new Map<string, readonly string[]>());
 const TOLD_KEPT = 256;
-
-const toldKey = (homeDirectory: string, through: string) => `${homeDirectory}\u0000${through}`;
 
 /**
  * `GET /api/runtime/overview`: what runs on its own here, for the menu-bar panel, the quit confirmation and the Home's missed notice.
@@ -88,9 +86,9 @@ export async function handleRuntimeOverviewHttp(request: IncomingMessage, respon
   if (request.method === "GET" && url.pathname === "/api/runtime/overview") {
     const { expired: { owners, ...expired }, ...overview } = await runtimeOverview(runtimeOverviewPorts(host, homeDirectory));
     if (expired.count > 0 && owners.length > 0) {
-      const key = toldKey(homeDirectory, expired.through);
-      told.delete(key);
-      told.set(key, owners);
+      const told = homeTable(homeDirectory, toldByHome);
+      told.delete(expired.through);
+      told.set(expired.through, owners);
       for (const entry of told.keys()) {
         if (told.size <= TOLD_KEPT) break;
         told.delete(entry);
@@ -121,7 +119,7 @@ export async function handleRuntimeOverviewHttp(request: IncomingMessage, respon
       control.assertCurrent();
       const { through } = runtimeExpiredSeenRequest(await readLocalWebBody(request));
       control.assertCurrent();
-      const owners = told.get(toldKey(homeDirectory, through));
+      const owners = existingHomeTable(homeDirectory, toldByHome)?.get(through);
       if (!owners || owners.length === 0) {
         const refusal = localizeActionErrorResponse(new ActionError("runtime.expired_summary_stale", "Expired run summary no longer current", {
           kind: "conflict", text_key: "workbench.runtime-overview.error.summary-stale",

@@ -522,6 +522,14 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-storage"
     ]
   }),
+  // 125-3a: what the person is told, whoever says it; who says what and when, and the pages, stay with the Host and the workbench.
+  entry("horizontal/notifications", "@molis-ai/molis-work-contracts/services/notifications", {
+    maturity: "slice",
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-storage"
+    ]
+  }),
   entry("horizontal/observation", "@molis-ai/molis-work-contracts/services/observation", {
     maturity: "slice",
     capabilities: [

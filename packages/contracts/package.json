@@ -326,6 +326,10 @@
       "types": "./dist/services/runtime-host.d.ts",
       "import": "./dist/services/runtime-host.js"
     },
+    "./services/notifications": {
+      "types": "./dist/services/notifications.d.ts",
+      "import": "./dist/services/notifications.js"
+    },
     "./services/scheduler": {
       "types": "./dist/services/scheduler.d.ts",
       "import": "./dist/services/scheduler.js"

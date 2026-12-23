@@ -4,7 +4,8 @@ import type { ActionDefinition, ActionReference, ActionView, ExactActionReferenc
 import type { SurfacePlace } from "../services/contextual.js";
 import { NEXT_CURSOR_SCHEMA, OMITTED_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "./refresh.js";
 
-export type { ActionSubject } from "./action-types-meta.js";
+export type { ActionSubject, EntityRef } from "./action-types-meta.js";
+export { ENTITY_REF_SCHEMA } from "./action-types-meta.js";
 
 // ── action-field-presentation.ts ──
 

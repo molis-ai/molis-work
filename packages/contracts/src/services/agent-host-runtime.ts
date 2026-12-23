@@ -1,3 +1,4 @@
+import type { ExactActionReference } from "../platform/actions.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { AgentMemoryExecutionControl, AgentMemoryCapability } from "./agent-host-memory.js";
 import type { AgentRecoveryCapability, AgentScheduleCapability, AgentCheckpointsCapability, AgentMcpLibrary, AgentSubagentsCapability } from "./agent-host-ports.js";
@@ -37,6 +38,8 @@ export type AgentBoardHolder =
   | { readonly kind: "session"; readonly relation: "conversation"; readonly session_id: string; readonly plugin_id?: string }
   | { readonly kind: "role"; readonly character_id: string }
   | { readonly kind: "person"; readonly actor_id: string }
+  /** Background work of a plugin's action (`background_job`): the plugin does it, no session and no round. */
+  | { readonly kind: "job"; readonly plugin_id: string; /** Where the person opens it, when its owner says so (`job_report`). */ readonly open?: { readonly surface: string; readonly id: string } }
   | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession);
 
 /**
@@ -65,6 +68,8 @@ export interface AgentBoardTask {
   /** Tasks that must end before it starts. */
   readonly after?: readonly string[];
   readonly holder?: AgentBoardHolder;
+  /** The background job this task follows: its owner's status query and the input that asks for it. The Host reads how the job stands from there. */
+  readonly job?: { readonly action: ExactActionReference; readonly input: unknown };
   readonly attempt?: AgentBoardAttempt;
   /** A child handed an unfinished step back to this session. Its own record
    * stays reachable while its authority still identifies this generation.

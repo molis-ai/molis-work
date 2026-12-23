@@ -4,7 +4,7 @@ import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/service
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import { followedOf, followedState } from "./prologue-followed-cell.js";
 import { followedSessionsPort } from "./prologue-followed-sessions.js";
-import { isWorkRoot } from "./prologue-work-graphs.js";
+import { followedJobOf, isWorkRoot } from "./prologue-work-graphs.js";
 import type { SessionIndexStore } from "./prologue-session-index.js";
 import type { AgentConversationState, AgentGoal, AgentGoalCheckInput, AgentGoalCheckResult, AgentGoalInput } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { GOAL_CHECK } from "../run-prompts.js";
@@ -71,6 +71,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
       && (holder.relation === "subtask" ? child.session.id === holder.session_id : !latest && holder.relation === "self"));
     const returned = bound && holder?.kind === "session" && holder.relation === "self" && bound;
     const queued = bound && bound.queued && bound;
+    const job = followedJobOf(runtime, board.ref.id, node);
     // A stopped sub-task gives its step back as "running" to the conversation; until that takes it up, nobody is doing it. Neither is
     // anybody doing a step of the work's own, planned or given back, that is still running once the work's round is over.
     const stopped = node.state === "running" && !latest && (returned && returned.state === "cancelled"
@@ -80,7 +81,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
       state: followedOf(node) ? followedState(node)! : queued ? (unconfirmed?.has(queued) ? "checking" : "queued") : stopped ? "held" : stateOf(node),
       ...(node.parent && node.parent !== root?.id ? { parent: node.parent } : {}),
       ...(node.dependsOn.length ? { after: [...node.dependsOn] } : {}),
-      ...(holder ? { holder } : {}),
+      ...(job ? { job, holder: { kind: "job" as const, plugin_id: job.action.provider_id } } : holder ? { holder } : {}),
       ...(returned ? { returned_by: { subagent_id: returned.ref.id, session_id: returned.session.id } } : {}),
       ...(from ? { handed_from: { session_id: from, task_id: node.from!.node } } : {}),
       ...(latest ? { attempt: { session_id: latest.session.id, ...(latest.run ? { run_id: latest.run.id } : {}), commands, checkpoints } } : {}),
@@ -131,7 +132,7 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const next = () => { reading = reading.then(async () => {
         if (stopped) return;
         const view = await read(session);
-        const key = JSON.stringify([view.version, view.tasks.map(task => task.state)]);
+        const key = JSON.stringify([view.version, view.tasks.map(task => [task.state, !!task.job])]);
         if (!stopped && key !== sent) { sent = key; listener(view); }
       }).catch(error => { sent = undefined; if (!stopped) failed(error); }); };
       const stop = boards.watch(target => { if (target.kind === "conversation" && target.id === session) next(); });
@@ -139,9 +140,15 @@ export function conversationBoardPort(runtime: Runtime, boards: ConversationBoar
       const off = runtime.subagents.subscribe(event => {
         if (event.type === "admission") changed(event.handle.parentSession.id);
       });
+      // A line is known to follow a background job once its wait is armed, which comes after the line itself and changes nothing on the board.
+      const offWaits = runtime.waits.subscribe(event => {
+        if (event.type !== "armed" || event.wait.scope.kind !== "board-step") return;
+        const owner = boards.owner(event.wait.scope.board);
+        if (owner?.kind === "conversation" && owner.session === session) next();
+      });
       state?.queueChanges.add(changed);
       next();
-      return () => { stopped = true; state?.queueChanges.delete(changed); off(); stop(); };
+      return () => { stopped = true; state?.queueChanges.delete(changed); offWaits(); off(); stop(); };
     },
   };
 }

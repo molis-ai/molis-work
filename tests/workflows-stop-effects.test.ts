@@ -44,8 +44,7 @@ async function setup(t: test.TestContext, completeText: HostCompleteText | null 
       return result.document;
     } finally { LocalHost.prototype.actionRegistry = originalRegistry; }
   })();
-  const pass = { kind: "function", title_template: "", body_template: "{body}", instructions: "" };
-  return { home, host, reference, actions, release, pageId: document.id, pass };
+  return { home, host, reference, actions, release, pageId: document.id };
 }
 
 // W5-01-WORKFLOWS-07: a stopped or revoked call leaves no business record; the nested calls go through the action directory.
@@ -58,29 +57,24 @@ test("W2-18-WF-STOP-01: stop reaches Form's final effect after its model wait an
   const create = { ...formActions.create, provider_id: providerId }, get = { ...formActions.get, provider_id: providerId };
   const { form } = await f.actions.invoke(create, { title: "Current target" });
   const { form: later } = await f.actions.invoke(create, { title: "Later target" });
-  const actions = await workflowChoices(cursor => f.actions.invoke(w.actionSteps, { cursor }));
-  const generate = actions.find(action => action.ref.capability_id === formActions.draft.capability_id && action.ref.provider_id === providerId)!;
-  const local = actions.find(action => action.ref.capability_id === formActions.generate.capability_id)!;
+  const abilities = await workflowChoices(cursor => f.actions.invoke(w.abilities, { cursor }));
+  const offered = (capability_id: string) => abilities.find(row => row.action.capability_id === capability_id && row.action.provider_id === providerId)!;
+  const generate = offered(formActions.draft.capability_id), local = offered(formActions.generate.capability_id);
   assert.ok(generate && local);
-  const { workflow } = await f.actions.invoke(w.create, { title: "Stop uncommitted Form generation", chain: { stations: [{ plugin: "pages" },
-    { plugin: "action", action: { ref: generate.ref, title: generate.title, mapping: { id: { value: form.id }, prompt: { from: "body" } } } },
-    { plugin: "action", action: { ref: local.ref, title: local.title, mapping: { id: { value: later.id }, prompt: { from: "body" } } } }], links: [f.pass, f.pass] } });
-  const { instance } = await f.actions.invoke(w.start, { id: workflow.workflow_id, item_id: f.pageId });
-  // S-plugin-read-original-caller: the nested call's fence asks the Workflows run, so the stop refuses it as a cancellation; it is not
-  // mistaken for a read from another plugin instance.
-  const pending = f.actions.invoke(w.continue, { id: instance.instance_id });
-  const rejected = assert.rejects(pending, (error: { code?: string }) => { assert.equal(error.code, "actions.cancelled"); return true; });
+  const fill = (ability: typeof generate, step_id: string, id: string) => ({ step_id, type: "ability", action: ability.action, title: ability.title, group: ability.group, input: { id: { value: id }, prompt: { value: "The original request" } } });
+  const { workflow } = await f.actions.invoke(w.create, { title: "Stop uncommitted Form generation", steps: [fill(generate, "step-draft", form.id), fill(local, "step-local", later.id)] });
+  const { run } = await f.actions.invoke(w.start, { id: workflow.workflow_id });
   await entered.promise;
-  const stopped = (await f.actions.invoke(w.stop, { id: instance.instance_id })).instance;
-  assert.equal(stopped.status, "stopped"); finish.resolve(); await rejected; await childFinished.promise;
+  // S-plugin-read-original-caller: the nested call's fence asks the Workflows run, so the stop refuses it as a cancellation.
+  const stopped = await f.actions.invoke(w.stop, { id: run.run_id });
+  assert.equal(stopped.run.state, "stopped"); finish.resolve(); await childFinished.promise;
   assert.deepEqual((await f.actions.invoke(get, { id: form.id })).form, form, "no late local question or version write");
   assert.equal((await f.actions.invoke(get, { id: later.id })).form.questions.length, 0);
-  const reread = (await f.actions.invoke(w.instance, { id: instance.instance_id })).instance;
-  assert.equal(reread.status, "stopped"); assert.equal(reread.current, 0);
-  assert.ok(reread.steps[0]!.pending?.attempted_at);
-  await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true }), { code: "workflows.invalid" });
+  const reread = await f.actions.invoke(w.run, { id: run.run_id });
+  assert.deepEqual([reread.run.state, reread.steps.map(step => step.state)], ["stopped", ["checking", "skipped"]], "what was under way when it was stopped is not called done or undone");
+  await assert.rejects(f.actions.invoke(w.answer, { id: run.run_id, step: "step-draft", answer: "again" }), { code: "workflows.invalid" });
   const reopened = openWorkflowsStore(f.home, f.reference.project_id);
-  try { assert.equal(reopened.instance(instance.instance_id).status, "stopped"); } finally { reopened.close(); }
+  try { assert.equal(reopened.run(run.run_id).state, "stopped"); } finally { reopened.close(); }
 });
 
 test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stopped/reopened runs never redispatch", { timeout: 25_000 }, async t => {
@@ -106,18 +100,15 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
       return response.json();
     } }] });
   t.after(() => unregister());
-  const actions = await workflowChoices(cursor => f.actions.invoke(w.actionSteps, { cursor })); const step = actions.find(action => action.ref.capability_id === definition.capability_id)!; assert.ok(step);
-  const { workflow } = await f.actions.invoke(w.create, { title: "External delivery", chain: { stations: [{ plugin: "pages" },
-    { plugin: "action", action: { ref: step.ref, title: step.title, mapping: { body: { from: "body" } } } }], links: [f.pass] } });
-  const { instance } = await f.actions.invoke(w.start, { id: workflow.workflow_id, item_id: f.pageId });
-  const pending = f.actions.invoke(w.continue, { id: instance.instance_id }); const rejected = assert.rejects(pending, { code: "actions.cancelled" });
-  await entered.promise; await f.actions.invoke(w.stop, { id: instance.instance_id }); finish.resolve(); await rejected;
+  const ability = (await workflowChoices(cursor => f.actions.invoke(w.abilities, { cursor }))).find(row => row.action.capability_id === definition.capability_id)!; assert.ok(ability);
+  const { workflow } = await f.actions.invoke(w.create, { title: "External delivery", steps: [{ step_id: "step-accept", type: "ability", action: ability.action, title: ability.title, group: ability.group, input: { body: { value: "The original request" } } }] });
+  const { run } = await f.actions.invoke(w.start, { id: workflow.workflow_id });
+  await entered.promise; await f.actions.invoke(w.stop, { id: run.run_id }); finish.resolve();
   assert.deepEqual(JSON.parse(await readFile(receiptFile, "utf8")), { external_id: "accepted-1", calls: 1, body: "The original request" }, "stop cannot undo actual external acceptance");
   const reopened = openWorkflowsStore(f.home, f.reference.project_id);
   try {
-    const retained = reopened.instance(instance.instance_id);
-    assert.equal(retained.status, "stopped"); assert.ok(retained.steps[0]!.pending?.attempted_at);
-    assert.equal(retained.stopped!.reason, "unconfirmed");
+    const retained = reopened.run(run.run_id);
+    assert.equal(retained.state, "stopped"); assert.ok(retained.steps[0]!.attempted_at); assert.equal(retained.steps[0]!.state, "checking", "the run says it cannot tell");
   } finally { reopened.close(); }
-  await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true }), { code: "workflows.invalid" }); assert.equal(calls, 1);
+  await assert.rejects(f.actions.invoke(w.answer, { id: run.run_id, step: "step-accept", answer: "again" }), { code: "workflows.invalid" }); assert.equal(calls, 1);
 });

@@ -12,7 +12,7 @@ export {
   connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages, connectorUsagesAction, connectorUsagesSwitchAction,
 } from "./actions-slots.js";
 export {
-  connectorAccountActionProvider, connectorManagementActions, connectorRecordActions, connectorSetupAction, controlConnectorConnection,
+  connectorAccountActionProvider, connectorAccountActions, connectorManagementActions, connectorRecordActions, connectorSetupAction, controlConnectorConnection,
   type ManagedConnectorView, managementErrors,
 } from "./actions.js";
 export { connectorMethodsOf, createAgentConnectorPorts } from "./agent-connector-ports.js";
@@ -61,7 +61,7 @@ export {
 } from "./service-records.js";
 export { ConnectorConnectionStore, type ConnectorProtocolConfiguration, normalizeConnectorTokenInput } from "./store-connections.js";
 export {
-  closeConnectorResources, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, connectorBindingUseId, connectorChangeMark, CONNECTORS_HOME_TABLES,
+  closeConnectorResources, connectorBindingUseId, connectorChangeMark, CONNECTORS_HOME_TABLES,
   forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, lastConnectorCheck, withConnectorConnections,
   withConnectorObservations, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";

@@ -451,12 +451,12 @@ The table below lists the UI display names by source directory. The platform par
 | `form` | Forms | Forms | id singular, name plural |
 | `dataset` | Dataset | Dataset | |
 | `ppt` | PPT | PPT | |
-| `workflows` | 工作流程 | 工作流程 | |
+| `workflows` | 工作流 | 工作流 | |
 | `issues` | Issue | Issue | |
 | `risk` | 风险 | 风险 | |
 | `work-brief` | Work Brief | Work Brief | |
 
-In the zh UI, the display names of these 20 built-in plugins mix English and Chinese: 15 use English (Goals, Inbox, Feed, Schedule, Coding, Git, Diff, Cognia, Jelly, Pages, Forms, Dataset, PPT, Issue, Work Brief) and 5 use Chinese (图片, 灵光, 待办, 工作流程, 风险). Characters (`modules/characters`), Artifacts (`modules/artifacts`), Shelf (`modules/shelf`) and Plugin Studio (`horizontal/plugin-studio`) are parts of the platform, not built-in plugins. The experiments plugin (`experiments`), Files, Text Stats and Alchemist are retired and removed; none of them is on the list.
+In the zh UI, the display names of these 20 built-in plugins mix English and Chinese: 15 use English (Goals, Inbox, Feed, Schedule, Coding, Git, Diff, Cognia, Jelly, Pages, Forms, Dataset, PPT, Issue, Work Brief) and 5 use Chinese (图片, 灵光, 待办, 工作流, 风险). Characters (`modules/characters`), Artifacts (`modules/artifacts`), Shelf (`modules/shelf`) and Plugin Studio (`horizontal/plugin-studio`) are parts of the platform, not built-in plugins. The experiments plugin (`experiments`), Files, Text Stats and Alchemist are retired and removed; none of them is on the list.
 
 A UI contribution's `contribution_id` identifies one contribution. The platform fills in `plugin_id` from the trusted Manifest or install context (`ownedContribution`) and refuses a plugin that names its own owner. Plugin identity must not be inferred from a contribution's namespace.
 

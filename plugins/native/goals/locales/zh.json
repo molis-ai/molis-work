@@ -1162,7 +1162,7 @@
     "goals.actions.inputs-confirm.title": "确认来源材料为输入",
     "goals.actions.inputs-confirm.description": "把一条来源消息按摘要记为目标的输入；由你操作直接确认，由助理或自动流程发起则等你认可，原消息不受影响。",
     "goals.actions.inputs-accept.title": "认可待确认的输入",
-    "goals.actions.inputs-accept.description": "由你本人认可一条由助理、AI 或工作流程提议的目标输入，将它从待确认转为已确认。",
+    "goals.actions.inputs-accept.description": "由你本人认可一条由助理、AI 或工作流提议的目标输入，将它从待确认转为已确认。",
     "goals.actions.inputs-release.title": "移除目标的输入",
     "goals.actions.inputs-release.description": "取消一条绑定资料或来源输入，原对象不受影响并保留历史；已确认的来源输入只能由你本人移除。",
     "goals.actions.inputs-review-source.title": "查看待复核的来源版本",

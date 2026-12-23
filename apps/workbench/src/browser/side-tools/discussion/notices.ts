@@ -99,8 +99,13 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
   );
 }
 
-/** Which one a line is about. */
-const about = new WeakMap<Element, Outgoing>();
+/** What a line is about: one of what is not settled, or the draft in the box. */
+const about = new WeakMap<Element, object>(),
+  DRAFT = {};
+const lineOf = (row: HTMLElement | null, what: object) => {
+  if (row) about.set(row, what);
+  return row;
+};
 
 /** Beside the box in both places: what is not settled, a message that came back, and words that could not be saved. */
 export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sender["settle"]): void {
@@ -110,27 +115,27 @@ export function paintNotices(state: DiscussionState, drafts: Drafts, settle: Sen
   for (const place of document.querySelectorAll<HTMLElement>("[data-discussion-notices]")) {
     const rows = [
       returned ? noticeRow(t.text("workbench.discussion.not-sent"), "", [], returned.cause) : null,
-      ...entries.map((entry) => {
-        const row = outgoingRow(entry, settle, state);
-        if (row) about.set(row, entry);
-        return row;
-      }),
+      ...entries.map((entry) => lineOf(outgoingRow(entry, settle, state), entry)),
       drafts.onlyHere() || settle.onlyHere()
-        ? noticeRow(t.text("workbench.discussion.draft-only-here"), "", [
-            [t.text("common.control.retry"), settle.saveAgain],
-            ...copyAction(() => (drafts.onlyHere() || !entries[0] ? drafts.text() : wordsIn(entries[0], state))),
-          ])
+        ? lineOf(
+            noticeRow(t.text("workbench.discussion.draft-only-here"), "", [
+              [t.text("common.control.retry"), settle.saveAgain],
+              ...copyAction(() => (drafts.onlyHere() || !entries[0] ? drafts.text() : wordsIn(entries[0], state))),
+            ]),
+            DRAFT,
+          )
         : null,
     ].filter((row) => row !== null);
     const active = place.contains(document.activeElement) ? document.activeElement : null,
-      entry = active && about.get([...place.children].find((row) => row.contains(active))!),
-      at = active?.parentElement ? [...active.parentElement.children].indexOf(active) : 0;
+      line = active && [...place.children].find((row) => row.contains(active)),
+      what = line && about.get(line),
+      at = line ? [...line.querySelectorAll("button")].indexOf(active as HTMLButtonElement) : 0;
     replaceChanged(place, rows, (now, next) => about.get(now) === about.get(next));
     place.hidden = !rows.length;
     // The line under the keyboard was drawn again: the step in the same place in it, or the box when it has none now.
     if (active && !active.isConnected) {
-      const row = [...place.children].find((row) => entry && about.get(row) === entry),
-        steps = row?.querySelectorAll<HTMLElement>(".mw-disc-notice-acts button");
+      const row = [...place.children].find((row) => what && about.get(row) === what),
+        steps = row?.querySelectorAll("button");
       if (steps?.length) (steps[at] ?? steps[0]!).focus({ preventScroll: true });
       else focusBox(state);
     }

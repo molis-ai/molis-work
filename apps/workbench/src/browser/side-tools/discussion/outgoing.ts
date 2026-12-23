@@ -317,6 +317,7 @@ export function createSender(
     if (entry?.state !== "refused" || entry.asking || entry.ask.kind !== "topic" || entry.ask.topic.source !== source)
       return null;
     outgoing.drop(key, entry);
+    stopWaiting();
     view.paintNotices();
     return { id: entry.id, topic: entry.ask.topic, cause: entry.cause };
   };

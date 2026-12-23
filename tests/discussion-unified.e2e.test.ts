@@ -636,8 +636,15 @@ test("IM-04 picking a word in an input method does not send, and a draft that ca
     return setItem.call(this, key, value);
   };
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { globalThis.copied = text; } } })`);
-  await page.fill(railInput, "only here\n第二行");
+  // Something is attached before there are words: there is nothing to copy yet, and there is once they are written.
+  await page.fill(railInput, "");
+  await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'which one?'}}).then(() => molisWorkDiscussion.openInSide())");
+  await page.evaluate(`document.querySelector('${side} > [data-message] [data-discussion-act=quote]').click()`);
+  const offers = `[...${railNotice}.querySelectorAll('button')].map(button => button.textContent)`;
   await page.wait(`${railNotice}.textContent.includes(t.text('workbench.discussion.draft-only-here'))`);
+  assert.deepEqual(await page.evaluate(offers), await page.evaluate("[t.text('common.control.retry')]"));
+  await page.fill(railInput, "only here\n第二行");
+  await page.wait(`${offers}.join() === [t.text('common.control.retry'), t.text('common.control.copy')].join()`);
   assert.equal(await page.evaluate(`document.querySelector('${railInput}').hasAttribute('data-draft-kept')`), false);
   await page.evaluate(`[...${railNotice}.querySelectorAll('button')].at(-1).click()`);
   await page.wait("globalThis.copied === 'only here\\n第二行'");
@@ -2263,9 +2270,17 @@ test("IM-09 objects alone are said to be that while their message waits, with no
   await page.click("[data-im-add-object]");
   await page.fill("[data-discussion-object-query]", "Release scope");
   await page.wait(`document.querySelector('${choices} button')?.textContent.includes('Release scope')`, { timeoutMs: 20_000 });
+  const first = `document.activeElement === document.querySelector('${choices} button')`;
   await page.click("[data-discussion-object-query]");
   await press(page, "Enter");
-  assert.deepEqual(await page.evaluate(`[${dialog}.open, document.activeElement === document.querySelector('${choices} button')]`), [true, true]);
+  assert.deepEqual(await page.evaluate(`[${dialog}.open, ${first}]`), [true, true]);
+  // Typed on and pressed at once, before the answer: it goes on to what that finds, not to what is about to leave.
+  await page.fill("[data-discussion-object-query]", "Release");
+  await page.click("[data-discussion-object-query]");
+  await page.evaluate(`globalThis.old = document.querySelector('${choices} button')`);
+  await page.command("Input.insertText", { text: " scope" });
+  await press(page, "Enter");
+  await page.wait(`${first} && document.activeElement !== old`, { timeoutMs: 20_000 });
   await press(page, "Enter");
   await page.wait(`!${dialog}.open && !document.querySelector('[data-im-draft-objects]').hidden`);
   await page.wait(`!document.querySelector('${choices}').firstElementChild`);
@@ -2310,6 +2325,7 @@ test("IM-06 IM-07 a topic refused after its form was left comes back to that for
   await openForm();
   assert.deepEqual(await page.evaluate(`[${step}.querySelector('${stepTitle}').value, ${step}.querySelector('${stepFirst}').value]`), ["Launch plan", "where we start"]);
   assert.ok(await page.evaluate(`${step}.textContent.includes('name is taken') && ${railNotice}.hidden`), "said in the form, and no longer beside the box");
+  assert.equal(await page.evaluate("document.querySelector('[data-discussion-dock-status]').textContent"), "", "nothing holds the next one up any more");
   await page.evaluate("globalThis.accepts = true");
   await page.click(`${rail} ${stepSend}`);
   await page.wait(`document.querySelector('${side} .mw-disc-msg-body')?.textContent === 'where we start'`);
@@ -2374,7 +2390,7 @@ test("IM-12 access that ends takes what it showed with it, the picker included, 
   await page.wait(`!molisWorkDiscussion.target().threadId && document.querySelector('${side}').lastElementChild?.textContent.includes('waits for a retest')`);
 });
 
-test("IM-08 words looked for before the room is open are looked for once it is, and a read that failed does not say that something was not sent", { timeout: 90_000 }, async t => {
+test("IM-08 words looked for before the room is open are looked for once it is, also when it had to be tried again, and a read that failed does not say that something was not sent", { timeout: 90_000 }, async t => {
   const page = await discussion(t);
   await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'the needle'}})");
   await page.command("Page.enable");
@@ -2383,7 +2399,7 @@ test("IM-08 words looked for before the room is open are looked for once it is, 
     window.room = Promise.withResolvers();
     window.fetch = async (...args) => {
       const { pathname } = new URL(args[0].url ?? args[0], location.href);
-      if (pathname.endsWith("/room")) await room.promise;
+      if (pathname.endsWith("/room")) { await room.promise; if (window.down) return new Response("<html>", { status: 502 }); }
       if (window.broken && pathname.endsWith("/messages")) return new Response("<html>", { status: 502 });
       return send(...args);
     };
@@ -2395,8 +2411,12 @@ test("IM-08 words looked for before the room is open are looked for once it is, 
   await page.click("[data-discussion-dock-topics-toggle]");
   await page.fill("[data-discussion-dock-search]", "needle");
   await pause(page, 300);
-  await page.evaluate("room.resolve()");
-  await page.wait("document.querySelector('[data-discussion-dock-search-results] [data-discussion-result]')?.textContent.includes('the needle')");
+  const results = "document.querySelector('[data-discussion-dock-search-results]')";
+  await page.evaluate("window.down = true, room.resolve()");
+  await page.wait(`${results}.textContent.includes(t.text('workbench.discussion.search-failed')) && document.querySelector('[data-discussion-dock-status]').textContent.includes(t.text('workbench.discussion.read-failed'))`);
+  await page.evaluate("window.down = false");
+  await page.click("[data-discussion-dock-search-results] button");
+  await page.wait(`${results}.querySelector('[data-discussion-result]')?.textContent.includes('the needle')`);
 
   await page.evaluate("window.broken = true, void molisWorkDiscussion.openInSide()");
   await page.wait("document.querySelector('[data-discussion-dock-status]').textContent.includes(t.text('workbench.discussion.read-failed'))");

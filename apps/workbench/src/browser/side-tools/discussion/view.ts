@@ -153,7 +153,7 @@ function paintStatusBars(state: DiscussionState): void {
   for (const status of document.querySelectorAll<HTMLElement>(
     "[data-discussion-dock-status], [data-discussion-status]",
   )) {
-    showError(status, state.error);
+    showError(status, state.error, globalThis.t.text("workbench.discussion.read-failed"));
     status.classList.toggle("is-error", isErr);
     if (status.hasAttribute("data-discussion-status")) status.hidden = !isErr;
     if (state.retryRefresh && isErr)

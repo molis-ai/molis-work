@@ -173,14 +173,18 @@ export const titleOf = ({ threads }: DiscussionState, threadId: string) =>
 export const errorText = (error: unknown) =>
   molisWorkRequest.text(error, globalThis.t.text("workbench.discussion.request-failed"));
 /** Says what went wrong. A failed request also brings its own next step and the number to report it by. */
-export function showError(target: HTMLElement, error: DiscussionState["error"]): void {
+export function showError(
+  target: HTMLElement,
+  error: DiscussionState["error"],
+  fallback = globalThis.t.text("workbench.discussion.request-failed"),
+): void {
   if (typeof error === "string") target.textContent = error;
-  else molisWorkRequest.show(target, error.cause, globalThis.t.text("workbench.discussion.request-failed"));
+  else molisWorkRequest.show(target, error.cause, fallback);
 }
-/** Opening the room is asked with a body and still only reads; everything else with one sends something. */
+/** `reads`: asking again does no harm, so a lost answer is a failed read. Opening the room is one, though it is asked with a body. */
 export const imApi = <T>(path: string, body?: unknown, reads = body === undefined) =>
   molisWorkRequest<T>("/im/api" + path, {
-    ...(body === undefined ? {} : { body }),
+    ...(body === undefined ? {} : { body, readOnly: reads }),
     fallback: reads
       ? globalThis.t.text("workbench.discussion.read-failed")
       : globalThis.t.text("workbench.discussion.request-failed"),
@@ -190,14 +194,20 @@ export const imApi = <T>(path: string, body?: unknown, reads = body === undefine
 export const conversationKey = (state: DiscussionState) =>
   JSON.stringify([projectId(), state.member?.id ?? "", state.room?.id ?? "", state.target.threadId]);
 
+const highlights = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 function highlightMessage(id: string): void {
   for (const node of document.querySelectorAll<HTMLElement>(
     '.mw-disc-scroll > [data-message="' + CSS.escape(id) + '"]',
   )) {
+    // Come to twice in a row, it stays marked for as long as the second time asks.
+    clearTimeout(highlights.get(node));
     node.dataset.highlight = "true";
-    setTimeout(() => {
-      delete node.dataset.highlight;
-    }, 1800);
+    highlights.set(
+      node,
+      setTimeout(() => {
+        delete node.dataset.highlight;
+      }, 1800),
+    );
   }
 }
 

@@ -108,10 +108,12 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
       next = { ...before, ...change };
     const content = (draft: Draft) => JSON.stringify([draft.text, draft.quote?.id, draft.subjects.map((s) => [s.kind, s.id])]);
     if (change.sent === undefined && content(before) !== content(next)) next.sent = "";
-    const was = store.onlyHere(key);
+    const was = store.onlyHere(key),
+      worded = Boolean(before.text) !== Boolean(next.text);
     store.write(key, next.text || next.quote || next.subjects.length ? JSON.stringify(next) : "");
     showKept(key);
-    if (was !== store.onlyHere(key) || before.sent !== next.sent) changed();
+    // What is only in this window can be copied away once there are words to copy.
+    if (was !== store.onlyHere(key) || before.sent !== next.sent || (was && worded)) changed();
   };
   // The bottom writes its words a little later, when the person may already be in another conversation.
   let caret: { key: string; text: string; range: Range } | null = null;

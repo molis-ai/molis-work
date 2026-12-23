@@ -1,6 +1,6 @@
 {
-  "revision": "96aec51ee2b58e54ea5d33a9e6d268fc9db29c8c",
-  "generatedAt": "2026-12-23T20:36:25Z",
+  "revision": "a4547eb2625efe33b3cd629aaf0e37c7ba9934ac",
+  "generatedAt": "2026-12-23T20:48:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6896,8 +6896,8 @@
       "batch": "119",
       "title": "跨窗格拖放与撤销",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -8975,7 +8975,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/96aec51ee2b58e54ea5d33a9e6d268fc9db29c8c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a4547eb2625efe33b3cd629aaf0e37c7ba9934ac/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10110,10 +10110,6 @@
       "title": "132-4 复审 ① · 讨论里返回条会消失，手机、键盘和没填名字时都走得通"
     },
     {
-      "number": 3840,
-      "title": "外部工具会话的驱动搬到 horizontal/sessions"
-    },
-    {
       "number": 3841,
       "title": "审批卡内容读不出来时，由审批队列统一拒绝批准"
     },
@@ -10132,10 +10128,6 @@
     {
       "number": 3845,
       "title": "撤回自动化建议时，保留场景包还在用的技能"
-    },
-    {
-      "number": 3846,
-      "title": "插件同步的登记表由同步模块建，宿主只调用"
     },
     {
       "number": 3847,
@@ -10176,6 +10168,10 @@
     {
       "number": 3865,
       "title": "待办审批卡的字段名按界面语言显示"
+    },
+    {
+      "number": 3866,
+      "title": "134-3 ③ · 两端共用的读法：一轮怎么说、重画时什么不动"
     }
   ]
 }

@@ -1,4 +1,5 @@
 import { roundMaterial } from "./fixtures/round-parts.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -636,4 +637,83 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
       unsupported,
     );
   }
+});
+
+test("text the person attached earlier can be found and read in a later round; a withdrawn, turn-only or owned source cannot", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-assistant-earlier-text-"));
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  type Earlier = { tool: string; attachments: Array<{ id: string; title: string; round: number }> };
+  const requests: string[] = [];
+  let readTitles: string[] = [], guessed: string[] = [], beforeRead: (() => Promise<void>) | undefined;
+  const earlier = (raw: string) => roundMaterial(raw, "earlier-attachments") as Earlier | undefined;
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    requests.push(raw);
+    const ids = [...(earlier(raw)?.attachments ?? []).filter(item => readTitles.includes(item.title)).map(item => item.id), ...guessed];
+    readTitles = []; guessed = [];
+    if (!ids.length) return reply("Done.");
+    await beforeRead?.();
+    return cogniaScriptedResponse(ids.map(id => ({ name: "read-round-text", input: { id, offset: 0 } })));
+  }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-earlier-text-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  host.register(adapter);
+  const store = new AssistantStore(new DatabaseSync(":memory:")), attachments = assistantAttachments(home);
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
+    authority: async (work: Parameters<typeof assistantRoundActions>[1]) => assistantRoundActions(local, work, () => new Set()) }, "web-user");
+  /** Sends one round and returns the requests it made, each as the model got it. */
+  const round = async (request_id: string, input: Partial<Parameters<typeof service.send>[0]>) => {
+    const from = requests.length;
+    const { work } = await service.send({ text: "What is the phone number?", request_id, ...input }, {});
+    await until(async () => (await service.read(work.work_id)).work.state === "completed", request_id);
+    return { work_id: work.work_id, sent: requests.slice(from) };
+  };
+  try {
+    const paper = await service.materialAccess.readAttachment({ name: "letter.pdf", data: pdf(["Call the office on 555-0142"]).toString("base64") });
+    const first = await round("earlier-1", { scope: personalPartition.project_id, materials: [
+      { material_id: "pasted", kind: "text", title: "Pasted letter", explicit: true, text: "The caretaker answers on 555-0177." },
+      { material_id: "small", kind: "file", title: "note.txt", explicit: true, text: "The plumber answers on 555-0188." },
+      paper,
+      { material_id: "outside", kind: "selection", title: "Outside session", explicit: true, text: "SESSION_ONLY_TEXT", source: { surface: "sessions" } },
+      { material_id: "owned", kind: "text", title: "Project knowledge", explicit: true, text: "OWNER_ONLY_TEXT", source: { surface: "knowledge" } },
+      { material_id: "draft", kind: "text", title: "Unsaved edits", explicit: true, text: "DRAFT_ONLY_TEXT", draft: true },
+    ] });
+    const numbers = /555-01(42|77|88)/;
+    assert.match(first.sent[0]!, numbers);
+    assert.equal(earlier(first.sent[0]!), undefined, "the first round has nothing earlier");
+
+    // The next round lists all three by title and carries none of their text until one is read.
+    readTitles = ["Pasted letter", "note.txt", "letter.pdf"];
+    const second = await round("earlier-2", { work_id: first.work_id });
+    const list = earlier(second.sent[0]!);
+    assert.ok(list, "the next round is told what was attached before");
+    assert.equal(list.tool, "read-round-text");
+    assert.deepEqual(list.attachments.map(({ title, round: at }) => [title, at]), [["Pasted letter", 1], ["note.txt", 1], ["letter.pdf", 1]]);
+    assert.doesNotMatch(second.sent[0]!, numbers, "an old attachment is not pasted into a later round");
+    for (const number of ["555-0177", "555-0188", "555-0142"]) assert.ok(second.sent.at(-1)!.includes(number), `${number} was read back`);
+    for (const raw of second.sent) assert.doesNotMatch(raw, /SESSION_ONLY_TEXT|OWNER_ONLY_TEXT|DRAFT_ONLY_TEXT/);
+    // What is listed changes from round to round, so it never reaches the stable part of the system prompt.
+    const stable = (raw: string) => (JSON.parse(raw) as { system: unknown }).system;
+    assert.ok(!JSON.stringify(stable(second.sent[0]!)).includes("Pasted letter"));
+
+    // Numbering holds as the conversation goes on, and each round is listed under its own number.
+    const third = await round("earlier-3", { work_id: first.work_id, materials: [{ material_id: "pasted", kind: "text", title: "Second letter", explicit: true, text: "The baker answers on 555-0199." }] });
+    assert.deepEqual(earlier(third.sent[0]!)!.attachments, list.attachments, "this round's own attachment is not an earlier one");
+    // Withdrawn between the list and the read: the read is refused, and the next round no longer lists it.
+    readTitles = ["letter.pdf", "Second letter"];
+    guessed = ["earlier-5", "earlier-999", "material-outside"];
+    beforeRead = async () => { beforeRead = undefined; await attachments.forget!([paper.file_attachment!]); };
+    const fourth = await round("earlier-4", { work_id: first.work_id });
+    assert.deepEqual(earlier(fourth.sent[0]!)!.attachments.slice(0, 3), list.attachments);
+    assert.deepEqual(earlier(fourth.sent[0]!)!.attachments.slice(3).map(({ title, round: at }) => [title, at]), [["Second letter", 3]]);
+    const results = (JSON.parse(fourth.sent.at(-1)!) as { messages: Array<{ content: Array<{ type: string; content?: string }> }> }).messages.at(-1)!.content.filter(item => item.type === "tool_result");
+    const refused = homePrompts(home).inForce("system:agent-host", "tool.read-text.unavailable").body;
+    assert.deepEqual(results.map(item => String(item.content).includes(refused)), [true, false, true, true, true], JSON.stringify(results));
+    assert.ok(String(results[1]!.content).includes("555-0199"), "the same material id in another round is that round's own text");
+    assert.doesNotMatch(JSON.stringify(results), /555-0142|SESSION_ONLY_TEXT/);
+    const fifth = await round("earlier-5", { work_id: first.work_id });
+    assert.deepEqual(earlier(fifth.sent[0]!)!.attachments.map(item => item.title), ["Pasted letter", "note.txt", "Second letter"]);
+    assert.equal(earlier(fifth.sent[0]!)!.attachments[2]!.id, earlier(fourth.sent[0]!)!.attachments[3]!.id, "a withdrawn one leaves the other numbers as they were");
+  } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

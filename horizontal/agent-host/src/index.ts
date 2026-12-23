@@ -175,6 +175,8 @@ export interface AgentStartAuthority {
    * platform's material service. Absent: the caller cannot bring pictures.
    */
   attachmentImage?(ref: import("@molis-ai/molis-work-contracts/platform/project-materials").MaterialRef): Promise<{ media_type: string; bytes: Uint8Array }>;
+  /** Reads text the caller keeps for the round but did not send with it (`AgentStartExecution.readHeldText`). Only an in-process Host caller has one. */
+  readHeldText?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["readHeldText"];
   /**
    * Reads the person's picks for the round (`AgentStartInput.materials`), and the picks it checks for a later one (`agent.materials.check`),
    * as the caller itself reads them: its own call, grants and installation, never the round's and never wider. Absent: the caller cannot
@@ -605,6 +607,7 @@ export class AgentHost implements AgentHostApi {
         for (const item of resolvedTextMaterials) if (!item.read_by_range) dispatch.selectMaterial(item.material_id);
       },
     }), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
+      ...(authority.readHeldText ? { readHeldText: authority.readHeldText } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request, context).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),

@@ -1,6 +1,14 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `893c5f120f`（2026-12-22，App 替人起的 MCP 程序）
+## 当前包 · 官方 main `809dd744a0`（2026-12-23，装满了在同一跑里接着做）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,042,104 字节**，SHA-256 为 `2a9713ada45cd7f114a7acacc1761652ceed56fba3606235055f11ce323afc0c`。官方提交为 `809dd744a08ebeef6c875c5ae3a2386acb1cd627`，树为 `538f87d8fdfa7fc0738e1c2fbf0d938bbd77007d`。用户于 2026-12-23 定下[决定 118](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-118)，同日同意改 Prologue 并换包。相对 `893c5f120f` 多一个首父提交：
+
+- [#277](https://github.com/molis-ai/molis-prologue/pull/277)：窗口装满时在同一跑里整理，接着做，不失败。人说过的话、人的回答、必需的资料、结局不明的写入原样留；做完的命令和写入各留一行，带调用编号；写不成摘要就丢掉旧内容。App 可以叫它现在就整理，在跑的和停着的都行。存下的那份下一跑整份用或整份不用。反复跑同一条命令、同样的结果，不算目标的进展。`params.dynamicSystem` 可以把每跑会变的指令排到对话后面。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 209 个 Prologue 提交。上一份 `893c5f120f` 包（2,021,288 字节）可按 Git blob `d9ff415c4e9758519f01313a8c2694b39d197df4` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `893c5f120f`（2026-12-22，App 替人起的 MCP 程序）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,021,288 字节**，SHA-256 为 `83a441d50552718f41bc4acfb4f95d228ca60a75b136838e08301913ea00eeca`。官方提交为 `893c5f120f303ac4ef37ae24688e8e31c9e9fab6`，树为 `bd08cde7dc0f9298fd284df11e401ef4c9dbb291`。用户于 2026-12-22 弹窗同意合并两套 MCP 客户端时换这一次包。相对 `31344d61c8` 多两个首父提交：
 

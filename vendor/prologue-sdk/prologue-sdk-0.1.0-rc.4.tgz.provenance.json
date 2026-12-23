@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "893c5f120f303ac4ef37ae24688e8e31c9e9fab6",
+    "commit": "809dd744a08ebeef6c875c5ae3a2386acb1cd627",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 893c5f120f (Prologue PR #276, tree bd08cde7dc0f9298fd284df11e401ef4c9dbb291), after #275 and #274. An App may start an MCP program for the person with environment variables, open network, a directory of its own, or, by the person's decision, without isolation; its processes end when the Host is gone. MCP sessions take a message size, report the server's notifications, and say the HTTP status or JSON-RPC code of a failure. A program is heard between requests too, and a server's ping is answered. No local SDK patches."
+    "note": "Official main commit 809dd744a0 (Prologue PR #277, tree 538f87d8fdfa7fc0738e1c2fbf0d938bbd77007d), after #276. A run whose window is full compacts in place and goes on instead of failing: the person's words, answers, required material and writes with an unknown outcome stay whole, a finished command or write leaves one line with its call id, and older content is taken out when no summary can be written. An App can compact now, in a running run or in an idle session. A later run opens from what was saved, whole or not at all. Repeating a command with the same result is not progress towards a goal. Run parameters place per-run instructions behind the conversation. No local SDK patches."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2021288,
-    "sha256": "83a441d50552718f41bc4acfb4f95d228ca60a75b136838e08301913ea00eeca",
-    "integrity": "sha512-XGHkjKYdnxHxqk5GHurAj0HB4NwSK22O2V10aY7pSys1734MqvGLwpuS//RmL/FrMnOPaX5FaZrOyN2m4foivQ=="
+    "bytes": 2042104,
+    "sha256": "2a9713ada45cd7f114a7acacc1761652ceed56fba3606235055f11ce323afc0c",
+    "integrity": "sha512-8RoLtjNJQ6YMWjH7cXkQ9lYpsHDhRh85hVnqY15CbNEF/b2/Oh0Xu+V912HZjmKxo+esgssfhEwz2aBlwmiGJA=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 893c5f120f303ac4ef37ae24688e8e31c9e9fab6 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive 809dd744a08ebeef6c875c5ae3a2386acb1cd627 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-22",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2021288 bytes)."
+    "packedOn": "2026-12-23",
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2042104 bytes)."
   }
 }

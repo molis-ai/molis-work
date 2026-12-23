@@ -70,7 +70,7 @@ test("115-2: the network menu switches a conversation and its project off, lists
     } else await service.recordGrant(person, { scope: { kind: "partition", partitionId: project }, subjectKey: "plugin:" + CODING_PLUGIN_ID, capability: "exec:cmd:files:fixture", origin: "explicit_grant", source: "approval_card",
       coverage: { kind: "command", command: "node", args: ["--test", "tests/signup.test.js"], cwd: home.directory, file: { argument: 1, directory: "tests", suffix: ".test.js" } } });
     if (process.platform === "darwin") {
-      // Over a framed page every decision is confirmed in the shell's own dialog (SYS-15-U10).
+      // This answer allows more than the one command its card shows, so the shell asks once more in its own dialog (S-47).
       await page.click("[data-page-dialog=confirm] [type=submit]");
       assert.equal((await home.ended(run)).phase, "completed");
     }

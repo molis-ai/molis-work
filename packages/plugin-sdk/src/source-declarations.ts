@@ -89,7 +89,8 @@ const isArtifactMaterial = (material: unknown) => isRecord(material) && material
 /** A file: what letting go here does, in words the wheel shows, and the query that computes the input from it. */
 const isFileMaterial = (material: unknown) => isRecord(material) && material.kind === "file" && nonEmptyText(material.hint) && reference(material.prepare)
   && (material.hint_text === undefined || (isRecord(material.hint_text) && words(material.hint_text.key, 200)))
-  && Object.keys(material).every(field => ["kind", "hint", "hint_text", "prepare"].includes(field));
+  && (material.name_only === undefined || material.name_only === true)
+  && Object.keys(material).every(field => ["kind", "hint", "hint_text", "prepare", "name_only"].includes(field));
 
 /** The queries an entry computes its input with: its own for a passage, and the one its file material names. */
 function prepareQueries(declared: unknown): { readonly at: string; readonly capability_id: unknown }[] {
@@ -164,7 +165,7 @@ function personIntakeProblems(key: string, operation: unknown, action: Record<st
   if (typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`Action ${key} intake.material_field must be a top-level field of input_schema`);
   problems.push(...needProblems(key, action, value.needs));
   if (new Set(kinds).size !== kinds.length || accepts.some(material => !(isText(material) || isFileMaterial(material) || isArtifactMaterial(material)))) {
-    problems.push(`Action ${key} intake may only accept selected text, files or artifacts (omit accepts, [], [{ kind: "text" }, { kind: "file", hint, hint_text?, prepare }] or either alone, or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`);
+    problems.push(`Action ${key} intake may only accept selected text, files or artifacts (omit accepts, [], [{ kind: "text" }, { kind: "file", hint, hint_text?, prepare, name_only? }] or either alone, or [{ kind: "artifact", artifact_types, file? }]); use placement_relation to attach objects`);
   }
   // A dropped file is made into an Item at once, with no card in between: the person can take it back.
   if (kinds.includes("file") && (action.undo === undefined || value.effect === "proposes")) {

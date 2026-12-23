@@ -133,6 +133,11 @@ test("two rounds scored by different revisions of a fixed check say so when they
   db.prepare("UPDATE evaluation_runs SET run_json = json_set(run_json, '$.expectation_results[0].rule_version', '0') WHERE run_id = ?").run(first.questions[0]!.run_ids[0]!);
   db.close();
   assert.deepEqual(await against(second, first), ["rules"]);
+  // One damaged run is left out of that check, and the comparison still opens.
+  const again = new DatabaseSync(join(fx.home, "home", "home.db"));
+  again.prepare("UPDATE evaluation_runs SET run_json = '{' WHERE run_id = ?").run(first.questions[0]!.run_ids[0]!);
+  again.close();
+  assert.deepEqual(await against(second, first), []);
 });
 
 test("a limit on an action's calls counts the attempts refused before they reached its owner, and a call that did reach it once", async t => {

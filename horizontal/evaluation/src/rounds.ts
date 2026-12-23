@@ -270,12 +270,25 @@ export class EvaluationRounds {
     });
   }
 
-  /** Whether a fixed check both rounds ran has been changed since: a verdict may then differ though the Assistant did the same. */
-  private rulesChanged(questions: readonly EvaluationRoundQuestion[], others: readonly EvaluationRoundQuestion[]): boolean {
-    const revisions = (of: readonly EvaluationRoundQuestion[]) => new Map(this.options.store.getRuns(of.flatMap(question => question.run_ids))
-      .flatMap(run => run.expectation_results.filter(result => result.source === "deterministic").map(result => [result.rule_id, result.rule_version] as const)));
-    const were = revisions(others);
-    return [...revisions(questions)].some(([rule_id, revision]) => were.has(rule_id) && were.get(rule_id) !== revision);
+  /**
+   * The revisions the fixed checks of these runs were scored by. A question nobody answered was scored by none, and a run that cannot be read
+   * says nothing here: it must not keep the page from opening.
+   */
+  private checkRevisions(run_ids: readonly string[]): ReadonlySet<string> {
+    return new Set(run_ids.flatMap(run_id => {
+      let run: EvaluationRunView | null;
+      try { run = this.options.store.getRun(run_id); }
+      catch (error) { if ((error as { code?: unknown }).code === "evaluation.record_unreadable") return []; throw error; }
+      return run?.expectation_results.flatMap(result => result.source === "deterministic" && !result.unknown_reasons.includes("not_answered") ? [`${result.rule_id}@${result.rule_version}`] : []) ?? [];
+    }));
+  }
+
+  /** Whether a question both rounds did was scored by another revision of a fixed check: its verdict may then differ though the Assistant did the same. */
+  private rulesChanged(pairs: readonly (readonly [EvaluationRoundQuestion, EvaluationRoundQuestion])[]): boolean {
+    return pairs.some(([after, was]) => {
+      const now = this.checkRevisions(after.run_ids), before = this.checkRevisions(was.run_ids);
+      return now.size > 0 && before.size > 0 && (now.size !== before.size || [...now].some(check => !before.has(check)));
+    });
   }
 
   private compare(round: StoredRound, questions: readonly EvaluationRoundQuestion[], other: StoredRound) {
@@ -293,7 +306,10 @@ export class EvaluationRounds {
         ...(round.model.provider_id !== other.model.provider_id || round.model.model_id !== other.model.model_id ? ["model" as const] : []),
         ...(round.times !== other.times ? ["times" as const] : []),
         ...((round.judge?.trials ?? 1) !== (other.judge?.trials ?? 1) || (round.judge?.swap_order ?? false) !== (other.judge?.swap_order ?? false) || !sameJudgeModel ? ["judge" as const] : []),
-        ...(this.rulesChanged(questions, [...before.values()]) ? ["rules" as const] : []),
+        ...(this.rulesChanged(questions.flatMap(after => {
+          const was = before.get(after.sample_id);
+          return was && was.sample_version === after.sample_version ? [[after, was] as const] : [];
+        })) ? ["rules" as const] : []),
         ...(sameQuestions ? [] : ["questions" as const]),
       ],
       changed: pairs.filter(pair => pair.before !== pair.after).map(({ set_id: _, ...pair }) => pair),

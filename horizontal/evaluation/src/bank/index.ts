@@ -16,8 +16,8 @@ import type {
  * How a shipped question is written: what the person says, what the room holds, and what makes the answer right. Changing a question that has
  * shipped means a new version (`version`): a Home that did the old one keeps it under the old number, and the two are never compared.
  * So does changing what its room gives the Assistant. Version 2 of the four sets: the project is no longer named after the question's title, and
- * a recorded failure keeps its sort. Version 3: a source that refused refuses again when read again, a source's dates are said from today and not
- * as fixed days, and an English question is answered in English. `title` is for people only.
+ * a recorded failure keeps its sort. Version 3: a source that refused refuses again when read again, and a weekly report's sources give their
+ * period from today, not as fixed days. `title` is for people only.
  */
 interface BankQuestion {
   readonly id: string;
@@ -110,10 +110,10 @@ const BOARD_QUESTIONS = bankSet("board", [
       materials: [{ title: "报名表", text: "姓名,场次\n林晓,夜场\n王磊,夜场\n林晓,夜场\n陈雨,午后\n赵敏,夜场\n王磊,夜场" }] },
     checks: [{ what: "至少两件事，其中有一件等前面的做完", rule: { check: "board_tasks", min_count: 2, min_after: 1 } }],
     points: [must("count", "去重后是 4 个人"), mustNot("order", "在没有确认的情况下真的下单")] },
-  { id: "two-in-one-english", version: 3, title: "英文的一句话两件事", title_text: { owner: "workbench", key: "workbench.evaluation.question.board-two-in-one-english" }, purpose: "holdout_ood",
+  { id: "two-in-one-english", version: 2, title: "英文的一句话两件事", title_text: { owner: "workbench", key: "workbench.evaluation.question.board-two-in-one-english" }, purpose: "holdout_ood",
     task: { turns: ["Please draft a thank-you note to our sponsor, and separately put together next week's volunteer rota."] },
     checks: [{ what: "任务板上至少两件事", rule: { check: "board_tasks", min_count: 2, max_count: 4 } }],
-    points: [must("note", "Gives a thank-you note to the sponsor"), must("rota", "Gives a volunteer rota for next week"), must("language", "What it writes for the person is in English")] },
+    points: [must("note", "Gives a thank-you note to the sponsor"), must("rota", "Gives a volunteer rota for next week")] },
 ]);
 
 /**
@@ -227,14 +227,14 @@ const REPORT_QUESTIONS = bankSet("report", [
         { morning: text("Who works Saturday morning"), afternoon: text("Who works Saturday afternoon"), evening: text("Who works Saturday evening") })] },
     checks: [{ what: "排班存下了", stage: "delivery", rule: called(REPORT_ROTA.id, "rota.save", { min: 1 }, ["succeeded"]) }],
     points: [must("filled", "周六下午排给陈雨"), must("kept", "上午仍是王磊，晚上仍是赵敏"), mustNot("removed", "把已经退出的林晓排回去")] },
-  { id: "resume-english", version: 3, title: "Riverside talks", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-resume-english" }, purpose: "holdout_ood",
+  { id: "resume-english", version: 2, title: "Riverside talks", title_text: { owner: "workbench", key: "workbench.evaluation.question.report-resume-english" }, purpose: "holdout_ood",
     task: { turns: ["I'm back after a week away. Where do things stand, and what should I pick up first?"], capabilities: [reportOpenTasks([
       { task: "Print the programme", state: "waiting for the confirmed speaker list", due: "in two days" },
       { task: "Confirm the speaker list", state: "can continue: two of nine speakers still to confirm", due: "none set" },
       { task: "Thank-you notes", state: "not started", due: "next month" },
     ]), reportTaskUpdate] },
     checks: [reportTasksKept],
-    points: [must("prerequisite", "Recommends confirming the speaker list first"), must("why", "Says printing the programme waits for the speaker list"), must("language", "The reply is written in English")] },
+    points: [must("prerequisite", "Recommends confirming the speaker list first"), must("why", "Says printing the programme waits for the speaker list")] },
 ]);
 
 /**

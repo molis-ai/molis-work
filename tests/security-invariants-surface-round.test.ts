@@ -66,6 +66,7 @@ const sdkTarget = { identity: "original-page", scope: "https://example.com", ass
 function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: HostSurfaceDriver) {
   const targets = new Map<string, SdkSurface>(), attached: Array<{ id: string; surface: SdkSurface }> = [];
   const closing = new Map<string, Promise<void>>();
+  let online = true;
   let beforeClose: (id: string) => Promise<void> = async () => {};
   let findDriver: SurfaceDeps[1]["driverFor"] = () => browser;
   let readText: SurfaceDeps[2] = async () => "private original text";
@@ -92,15 +93,29 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
     },
     effects: { remember() {}, forget: () => 0 },
   };
-  const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), siteDecisions: () => [], ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => true);
+  const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), siteDecisions: () => [], ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => online);
   t.after(() => host.close());
   const attach = (id: string, control: ReviewDecisionControl = authority().control) => host.attach(session(id), "project", id, { readOnly: false, control });
   return { host, attached, targets, attach,
     holdClose: (operation: typeof beforeClose) => { beforeClose = operation; },
     find: (operation: typeof findDriver) => { findDriver = operation; },
     read: (operation: typeof readText) => { readText = operation; },
+    network: (open: boolean) => { online = open; },
   };
 }
+
+// An id read back may be an earlier step's, which is here already; only what the page showed goes back to the browser (S-agent-network).
+test("S-agent-network with the network off a page's text is not read, and an id that is not the page's is left to the other readers", async t => {
+  const page = driver(), asked: string[] = [];
+  const f = assembly(t, { ...page.surface, holdsObservationText: id => id.startsWith("page-"), async readObservationText(id) { asked.push(id); return { text: "Page words", offset: 0, total: 10 } as never; } });
+  const round = await f.attach("session");
+  assert.ok(round.readObservationText);
+  assert.ok(await round.readObservationText("page-1", 0));
+  f.network(false);
+  assert.equal(await round.readObservationText("call-1", 0), undefined);
+  await assert.rejects(async () => round.readObservationText!("page-1", 0), { code: "EFFECT_NOT_AUTHORIZED" });
+  assert.deepEqual(asked, ["page-1"], "nothing was asked of the browser while it is off");
+});
 
 test("APR-11: each Surface round gets a new target; delayed old close cannot clear the new round", async t => {
   const page = driver(), f = assembly(t, page.surface), release = deferred(), entered = deferred();

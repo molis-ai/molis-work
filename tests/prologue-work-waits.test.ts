@@ -351,7 +351,7 @@ test("RT-2 a terminal round keeps checker authority for a waiting call and relea
     const scope = { kind: "board-step", board: "b", node: "n", generation: 1 };
     const wait = { state: "waiting", run: { id: "r" }, session: { id: "s" }, scope };
     const runtime = { hooks: { register() {} }, waits: { get: () => wait, list: () => [wait], subscribe(fn: () => void) { prune = fn; return () => {}; } } };
-    const checks = createPrologueConditionCheckers({ runtime: () => runtime as never, project: async () => undefined, owner: async () => undefined });
+    const checks = createPrologueConditionCheckers({ runtime: () => runtime as never, online: () => true, project: async () => undefined, owner: async () => undefined });
     checks.open();
     let authorized = 0;
     checks.remember("r", { session_id: "s", beforeDispatch: () => { authorized++; } }, { subscribe(fn) { emit = fn; return () => {}; } });

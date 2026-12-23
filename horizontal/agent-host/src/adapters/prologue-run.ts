@@ -70,8 +70,8 @@ const REFUSED_BEFORE_RUN = new Set(["AGENT_START_INVALID", "CONTEXT_BUDGET_EXCEE
 
 /**
  * What the round was given to act on, as the Host froze it: a folder, the Host's actions (one tool each or the gateway), and whether
- * it was given nothing at all (not even the side panel) — a pure inference round, which gets no tool of the adapter's either (no tool
- * to read its history), only a reader of its own long inputs when it has one.
+ * it was given nothing at all (not even the side panel) — a pure inference round, which gets no tool of the adapter's either, only the
+ * reader of long texts when its conversation holds one: its own words, never an action's answer.
  */
 interface RoundReach { readonly folder: boolean; readonly actions: boolean; readonly bare: boolean }
 

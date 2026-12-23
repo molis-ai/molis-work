@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { renderMcpAccessRows, type CapabilitiesView, type CapabilitySection, type McpAccessEntry, type McpAccessModel, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, platformErrorKind, type ActionCallContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { capability, type PermissionDecision, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isHostAgentClient, type PermissionDecision, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { activeLocale, localizeWebErrorMessage, pluginRefusalWords, readErrorWord, readText, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
@@ -17,7 +17,7 @@ import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import {
   actionClientAudience, actionClientPrincipal, clientActionScope, clientCheck, clientSubjectKey, clientSwitchOn,
-  grantClientId, isHostAgentClient, listClientGrants, mcpActionGrantKey, openByDefault, resolveMcpActionContext, settingsPerson,
+  grantClientId, listClientGrants, mcpActionGrantKey, openByDefault, resolveMcpActionContext, settingsPerson,
 } from "./mcp-action-client.js";
 import { mcpErrors } from "./mcp-authority.js";
 import { recordGrantChanges } from "./observation-host.js";
@@ -137,7 +137,7 @@ export async function capabilitiesView(options: {
 export const settingsReader = (projectId: string | null): ActionCallContext =>
   ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
 
-function accessState(view: ActionView, decision: PermissionDecision, accepted: ActionView | undefined, switchOff: boolean,
+function accessState(view: ActionView, decision: PermissionDecision, accepted: ActionView | undefined, switchOff: boolean, ownAgent: boolean,
   reader: ReturnType<typeof actionProviderReaders>, locale?: string | null): Pick<McpAccessEntry, "status" | "reason" | "can_enable" | "can_revoke"> {
   if (openByDefault(view)) return { status: "public", can_enable: false, can_revoke: false };
   if (decision.verdict === "allow") {
@@ -148,7 +148,8 @@ function accessState(view: ActionView, decision: PermissionDecision, accepted: A
     const status = decision.via === "persistent_grant" || decision.via === "action_as_grant" ? "enabled" : "public";
     return unavailable ? { status: "unavailable", reason: unavailable, can_enable: false, can_revoke: true } : { status, can_enable: false, can_revoke: true };
   }
-  if (decision.verdict === "prompt") return { status: "ungranted", reason: uiText.text("workbench.mcp-access.needs-allow"), can_enable: true, can_revoke: false };
+  // The Host's own Agent asks the person at each call (S-15); an outside client has no way to ask, so it needs the allow first.
+  if (decision.verdict === "prompt") return { status: "ungranted", reason: uiText.text(ownAgent ? "workbench.mcp-access.asks-each-time" : "workbench.mcp-access.needs-allow"), can_enable: true, can_revoke: false };
   if (decision.floorId === "explicit_deny") return { status: "disabled", can_enable: !switchOff, can_revoke: false };
   return { status: "ungranted", reason: switchOff ? uiText.text("workbench.mcp-access.switch-off") : uiText.text("workbench.mcp-access.choose-space"), can_enable: false, can_revoke: false };
 }
@@ -185,7 +186,7 @@ export async function readMcpActionAccess(host: HostPersonEntry, caller: ActionC
       provider_title: words.providers.get(view) ?? view.provider.title,
       description: words.descriptions.get(view) ?? view.action.description,
       kind: view.action.kind, permissions: view.action.permissions,
-      ...outsideAtHome ? homeState(view, homeGrants) : accessState(view, clientCheck(service, caller, view), accepted, clientSwitch === false, reader, caller.locale),
+      ...outsideAtHome ? homeState(view, homeGrants) : accessState(view, clientCheck(service, caller, view), accepted, clientSwitch === false, isHostAgentClient(caller.actor_id), reader, caller.locale),
     };
   });
   return {

@@ -3,7 +3,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
-import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
@@ -474,6 +474,12 @@ export function serviceSwitchedOff(service: () => UnifiedPermissionService | und
   return explicitlyDeniedService(permissions, pluginUuid, projectId || null, permission, effect === undefined ? "read" : serviceEffectClass(effect));
 }
 
+/** Whether a call can take "ask the person" for an answer (`ActionCallContext.asks_person`): a round of the Host's own Agent, no other. */
+export const asksPerson = (caller: ActionCallContext): boolean => caller.asks_person === true && caller.audience === "agent" && isHostAgentClient(caller.actor_id);
+
+/** The permission service's answer, as this call may take it. */
+export const passes = (caller: ActionCallContext, decision: PermissionDecision): boolean => decision.verdict === "allow" || decision.verdict === "prompt" && asksPerson(caller);
+
 /** What of an action the question needs: which action, its effect, the space it belongs to, and the permissions it names. */
 type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: Pick<ActionDefinition["action"], "effect" | "space" | "permissions" | "explicit_plugin_permissions"> };
 
@@ -481,8 +487,8 @@ type ActionAsked = Pick<ActionDefinition, "capability_id"> & { readonly action: 
  * The Host's answer for the originating plugin and the ones that delegated the call, used for discovery, dispatch and effects. A plugin's
  * own actions need no second check here: the provider's availability already reads its installation's
  * grants. Any other provider's action is the permission service's `action:<capability_id>` under the action's effect, so an enabled plugin
- * reaches another in its own space by default and a disabled, removed or revoked one does not (C-09). Only `allow` lets it through; a prompt,
- * a refusal, or a Host without a permission service is a refusal.
+ * reaches another in its own space by default and a disabled, removed or revoked one does not (C-09). Only `allow` lets it through; a prompt
+ * does where the call is a round that asks the person (`asksPerson`); a refusal, or a Host without a permission service, never.
  *
  * It is asked in the space the action belongs to: the Home (`space: "home"`: the person's connected accounts and their settings, web search
  * with them, the Shelf, placement, the Assistant's delegations), where only a Home-level plugin is enabled; the person's own (`space: "personal"`: their Assistant's rules and timed rounds, their
@@ -564,15 +570,15 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     const checkedEffect = personsOwnAct && isIrreversible(definition.action.effect) ? "read" : definition.action.effect;
     return judged.every(pluginUuid => {
       const asPlugin = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${checkedEffect}\0${requiredKey}\0${caller.call_id ?? ""}`,
-        () => permissions.check({
+      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${checkedEffect}\0${requiredKey}\0${caller.call_id ?? ""}\0${asksPerson(caller)}`,
+        () => passes(caller, permissions.check({
           scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
           subject: permissionSubjectOf(asPlugin),
           caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
           capability: capability.action(definition.capability_id),
           effect: checkedEffect,
           ...(requiredPermissions ? { requiredPermissions } : {}),
-        }).verdict === "allow");
+        })));
     });
   };
 }

@@ -95,7 +95,7 @@ async function directoryClick(page: ShelfPage, event: Event): Promise<void> {
   const mouse = event as MouseEvent;
   if (mouse.detail > 1) return;
   if (row && (mouse.shiftKey || mouse.metaKey || mouse.ctrlKey || page.multiMode)) {
-    await pick(page, row, mouse.shiftKey ? "range" : "toggle");
+    pick(page, row, mouse.shiftKey ? "range" : "toggle");
     return;
   }
   if (row?.dataset.shelfItem) {

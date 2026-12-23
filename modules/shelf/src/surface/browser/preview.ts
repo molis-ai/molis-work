@@ -390,7 +390,7 @@ function paintComparison(page: ShelfPage, selected: Item): void {
   page.preview.innerHTML = '<div class="shelf-compare" data-shelf-compare-layout>'
     + '<div data-shelf-compare-pane="source">' + nav + previewPane(page, source, uiText.text("shelf.panes.source") + (source ? " · " + source.name : "")) + "</div>"
     + '<div class="shelf-rule"></div>'
-    + '<div data-shelf-compare-pane="result">' + (isBeingEdited(page, selected.item_id) ? editorHtml(page, selected) : previewPane(page, selected, uiText.text("shelf.preview.result") + " · " + selected.name)) + "</div>"
+    + '<div data-shelf-compare-pane="result">' + (page.editing ? editorHtml(page, selected) : previewPane(page, selected, uiText.text("shelf.preview.result") + " · " + selected.name)) + "</div>"
     + "</div>";
   renderBar(page, "result");
   focusEditor(page);
@@ -419,7 +419,7 @@ export function paintPreview(page: ShelfPage): void {
     renderBar(page, shelved ? "none" : "empty");
     return;
   }
-  preview.innerHTML = isBeingEdited(page, selected.item_id) && isEditable(selected) ? editorHtml(page, selected) : previewPane(page, selected);
+  preview.innerHTML = page.editing && isEditable(selected) ? editorHtml(page, selected) : previewPane(page, selected);
   renderBar(page, selected.group === "result" ? "result" : selected.kind);
   focusEditor(page);
   fillChildDoc(page);
@@ -433,9 +433,6 @@ function editBody(text: string, hash: string) {
   }
   return body;
 }
-
-/** Whether the editor on the page is this item's: others can be picked while it is open, and what is typed is never theirs. */
-const isBeingEdited = (page: ShelfPage, id: string): boolean => page.editing && page.editBase?.id === id;
 
 /** Saves the copy being edited; saves go one after another, and a failure stays on the page with the typed text. */
 export async function saveCopy(page: ShelfPage, id: string | undefined, text: string): Promise<void> {
@@ -456,16 +453,17 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
     page.textVersion++;
     page.textCache.clear();
     page.textCache.set(id, text);
-    if (page.selected?.item_id === id) page.selected = itemById(page, id) || payload.item || page.selected;
+    if (page.selected?.item_id !== id) return;
+    page.selected = itemById(page, id) || payload.item || page.selected;
     const status = page.preview.querySelector<HTMLElement>("[data-shelf-edit-status]");
-    if (status && isBeingEdited(page, id)) status.hidden = true;
+    if (status) status.hidden = true;
   } catch (error) {
     if (!page.lifetime.alive) return;
     const status = page.preview.querySelector<HTMLElement>("[data-shelf-edit-status]");
-    if (isBeingEdited(page, id) && status && !isAbort(error)) {
+    if (page.selected?.item_id === id && status && !isAbort(error)) {
       status.hidden = false;
       status.dataset.mwState = "failed";
-      const retry = () => { if (isBeingEdited(page, id)) void flushEdit(page).catch(() => {}); };
+      const retry = () => { if (page.selected?.item_id === id) void flushEdit(page).catch(() => {}); };
       molisWorkRequest.show(status, error, uiText.text("shelf.request.shelf-request-failed"), { retry, retry_save: retry });
       status.prepend(uiText.text("shelf.edit.the-copy-was-not-saved"), " ");
     }
@@ -474,11 +472,10 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
 }
 
 export async function flushEdit(page: ShelfPage): Promise<void> {
-  const editor = page.editing ? page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]") : null;
-  // An editor that is gone leaves its last words to the save that is still due.
-  if (!editor) return;
   if (page.editTimer) { page.lifetime.clearTimeout(page.editTimer); page.editTimer = 0; }
-  await saveCopy(page, page.editBase?.id, editor.value);
+  if (!page.editing || !page.selected) return;
+  const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
+  if (editor) await saveCopy(page, page.selected.item_id, editor.value);
 }
 
 export async function stopEdit(page: ShelfPage): Promise<void> {

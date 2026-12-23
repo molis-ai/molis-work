@@ -68,12 +68,7 @@ const anchors = new WeakMap<Element, string>();
 const idOf = (row: HTMLElement) => row.dataset.shelfItem ?? row.dataset.shelfClip!;
 const optionRows = (list: Element) => [...list.querySelectorAll<HTMLElement>("[role=option]:not([data-shelf-child])")];
 
-/** What is being written is kept first: if that fails, nothing else is picked and the editor says why. Otherwise it happens at once. */
-export async function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" | "all" | "clear", start = row): Promise<void> {
-  if (page.editing) {
-    try { await flushEdit(page); } catch { return; }
-    if (!page.lifetime.alive || !row.isConnected) return;
-  }
+export function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" | "all" | "clear", start = row): void {
   const list = row.parentElement!;
   const rows = optionRows(list);
   const id = idOf(row);
@@ -107,7 +102,6 @@ export async function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "r
   }
   updateFoot(page);
   row.focus({ preventScroll: true });
-  if (page.editing && page.selected?.item_id !== page.editBase?.id) { page.editing = false; paintPreview(page); }
 }
 
 export function listKey(page: ShelfPage, event: KeyboardEvent): void {
@@ -132,14 +126,14 @@ export function listKey(page: ShelfPage, event: KeyboardEvent): void {
     event.preventDefault();
     const rows = optionRows(row.parentElement!);
     const next = rows[rows.indexOf(row) + (key === "ArrowDown" ? 1 : -1)];
-    if (next) { void pick(page, next, "range", row); next.scrollIntoView({ block: "nearest" }); }
+    if (next) { pick(page, next, "range", row); next.scrollIntoView({ block: "nearest" }); }
     return;
   }
   const how = key === " " ? "toggle" : key === "Escape" ? "clear" : (event.ctrlKey || event.metaKey) && key.toLowerCase() === "a" ? "all" : null;
   if (!how) return;
   event.preventDefault();
   event.stopPropagation();
-  if (!event.repeat) void pick(page, row, how);
+  if (!event.repeat) pick(page, row, how);
 }
 
 export function installArrange(page: ShelfPage): void {
@@ -315,7 +309,7 @@ function typedInEditor(page: ShelfPage, event: Event): void {
   if (!editor || !page.editing) return;
   const text = editor.value;
   page.editDraft = text;
-  const itemId = page.editBase?.id;
+  const itemId = page.selected?.item_id;
   if (page.editTimer) page.lifetime.clearTimeout(page.editTimer);
   page.editTimer = page.lifetime.timeout(() => {
     page.editTimer = 0;
@@ -330,8 +324,6 @@ export function installControls(page: ShelfPage): void {
   lifetime.listen(on("[data-shelf-run]"), "click", () => runJob(page));
   lifetime.listen(on("[data-shelf-cancel]"), "click", () => cancelJob(page));
   lifetime.listen(preview, "input", (event) => typedInEditor(page, event));
-  // Kept as soon as the person turns to something else, so that a row taken up right after typing carries what was typed. A save that failed says so in the editor.
-  lifetime.listen(preview, "focusout", (event) => { if (page.editTimer && closest(event, "[data-shelf-editor]")) void flushEdit(page).catch(() => {}); });
   lifetime.listen(on("[data-shelf-back]"), "click", () => { page.pending = null; paintPreview(page); });
   lifetime.listen(on("[data-shelf-compare]"), "click", () => toggleCompare(page));
   lifetime.listen(on("[data-shelf-edit]"), "click", async () => {

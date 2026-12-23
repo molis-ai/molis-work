@@ -4,7 +4,7 @@ import { messageBox } from "../apps/workbench/src/browser/contextual/carry-box.j
 import { carryBox as setup, HOSTILE, passage, whole } from "./fixtures/carry-box.js";
 
 // The message box has one receiver at a time, and what is let go over it goes to that one (119-5 ⑤). What it refuses is in
-// tests/security-invariants-composer.test.ts.
+// tests/security-invariants-message-box.test.ts.
 
 test("a whole object is read for the page's plugin before it is let go, and goes as a reference at that revision", async t => {
   const s = setup(t, { receiver: "page" }), box = messageBox(whole(), s.ports);

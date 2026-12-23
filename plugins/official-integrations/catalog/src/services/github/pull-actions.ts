@@ -238,4 +238,15 @@ export const checkRead = serviceAction("github.check.read", {
     places_total: number(check, "annotations", "totalCount") };
 });
 
-export const pullReads = [pullList, pullRead, pullFile, pullDiscussion, checkRead];
+export const signingKeys = serviceAction("github.signing-key.list", {
+  title: "GitHub · List signing keys", description: "List the public SSH keys the connected account uses to sign commits.",
+  title_text: { key: "github.signing-key.list" }, description_text: { key: "github.signing-key.list.help" },
+  account: { service_id: "github", methods: ["oauth", "token"] }, effect: "read", input: objectSchema({}), output: objectSchema({ login: str, keys: arraySchema(str) }),
+}, async (_input, { request }) => {
+  const { data: { login } } = await request("/user", { response: objectSchema({ login: str }) });
+  // The public list: reading one's own by `/user` would need another permission for the same keys.
+  const { data } = await request(`/users/${encodeURIComponent(login)}/ssh_signing_keys?per_page=100`, { response: arraySchema(objectSchema({ key: str })) });
+  return { login, keys: data.map(({ key }) => key.split(" ").slice(0, 2).join(" ")) };
+});
+
+export const pullReads = [pullList, pullRead, pullFile, pullDiscussion, checkRead, signingKeys];

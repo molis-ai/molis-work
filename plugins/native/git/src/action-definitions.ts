@@ -9,6 +9,7 @@ import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/u
 import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { object, id, text, integer, path, workspace, reference, nullable, boolean, fileMode } from "@molis-ai/molis-work-contracts/modules/workspace-action-schemas";
 import type { GitListItem, GitStateView } from "./porcelain.js";
+import { type KeyKnown, keyKnownInput, keyKnownOutput, signingOutput, signingReadInput, signingSetInput, type SigningView, withdrawInput } from "./signing-schemas.js";
 import { type PullCheck, pullCheckInput, type PullDetail, type PullFile, pullFileInput, pullInput, pullOutputs, type PullsAnswer, pullsInput, type PullTalk } from "./pull-schemas.js";
 
 export type { GitFileMode };
@@ -296,6 +297,10 @@ const ACTION_TEXT = {
   "git.pulls.discussion": ["git.cap.pulls-discussion.title", "git.cap.pulls-discussion.description"],
   "git.pulls.file": ["git.cap.pulls-file.title", "git.cap.pulls-file.description"],
   "git.pulls.check": ["git.cap.pulls-check.title", "git.cap.pulls-check.description"],
+  "git.signing.read": ["git.cap.signing-read.title", "git.cap.signing-read.description"],
+  "git.signing.set": ["git.cap.signing-set.title", "git.cap.signing-set.description"],
+  "git.signing.known": ["git.cap.signing-known.title", "git.cap.signing-known.description"],
+  "git.withdraw-operation": ["git.cap.withdraw-operation.title", "git.cap.withdraw-operation.description"],
   "git.operations": ["git.cap.operations.title", "git.cap.operations.description"],
   "git.prepare-operation": ["git.cap.prepare-operation.title", "git.cap.prepare-operation.description"],
   "git.save-result": ["git.cap.save-result.title", "git.cap.save-result.description"],
@@ -378,6 +383,9 @@ const pluginOnly: ActionAudience[] = ["plugin"];
  */
 const readingPulls = <Input, Output>(definition: ActionDefinition<Input, Output>) => readingRepository({ ...definition, action: { ...definition.action, audiences: ["user"], permissions: ["connections:use", "actions:invoke"] } });
 
+/** The person's own settings and decisions on Git's page; no agent, workflow or plugin reads or changes them. */
+const forPerson = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, audiences: ["user"] } });
+
 const gitActionDefinitions = {
   directoryList: readingRepository(defineDirectoryListAction("git.directory.list", read)),
   // Version 2: the view gives the upstream as fields (name, ahead, behind) instead of one sentence (user 2026-10-23 ⑧).
@@ -388,6 +396,10 @@ const gitActionDefinitions = {
   summary: readingRepository(define<{ workspace: Workspace; summary: WorkspaceGitSummary | null; draft?: string; message?: string }>()("git.summary", "读取提交与分支状态", "Read branch, upstream, ahead and behind counts and staged files for the selected or default project folder, plus a draft commit message based on staged changes. Leave the repository untouched.", "query", read, named, object({ workspace, summary: nullable(summary), draft: text, message: text }, ["workspace", "summary"]))),
   prSupport: readingRepository(define<WorkspaceGitResult>()("git.pr-support", "检查能否建 PR", "Check whether GitHub CLI is installed and signed in and whether the selected or default project folder has a GitHub remote. Read only.", "query", read, named, { oneOf: [prSupport, failureResult] })),
   conflict: readingRepository(define<WorkspaceGitResult>()("git.conflict", "读取冲突文件", "Read the current contents of one file left in conflict after a merge or pull, including conflict markers, in the selected or default project folder.", "query", read, conflictInput, { oneOf: [conflictFile, failureResult] })),
+  signingRead: forPerson(readingRepository(define<SigningView>()("git.signing.read", "读取提交签名设置", "Read how this project's commits are signed and who they are by, what Git itself is configured to do, and the keys ssh-agent holds.", "query", ["storage:private"], signingReadInput, signingOutput))),
+  signingSet: forPerson(readingRepository(define<SigningView>()("git.signing.set", "更改提交签名设置", "Choose how this project's commits are signed and who they are by.", "operation", ["storage:private"], signingSetInput, signingOutput))),
+  signingKnown: readingPulls(define<KeyKnown>()("git.signing.known", "核对 GitHub 上的签名公钥", "Check whether the connected GitHub account lists this public key as a signing key.", "query", [], keyKnownInput, keyKnownOutput)),
+  withdrawOperation: forPerson(define<{ withdrawn: boolean }>()("git.withdraw-operation", "撤回等你批准的 Git 操作", "Take back a Git operation that still waits for the person's decision. A decided one is left as it is.", "operation", ["storage:private"], withdrawInput, objectSchema({ withdrawn: { type: "boolean" } }))),
   pullsList: readingPulls(define<PullsAnswer>()("git.pulls.list", "读取仓库的 PR", "Read the open and recently merged pull requests of the folder's GitHub repository, and whose turn each one is.", "query", [], pullsInput, pullOutputs.list)),
   pullsRead: readingPulls(define<PullDetail>()("git.pulls.read", "读取一个 PR", "Read one pull request of the folder's repository: checks, files, commits, reviewers and deployments.", "query", [], pullInput, pullOutputs.read)),
   pullsDiscussion: readingPulls(define<PullTalk>()("git.pulls.discussion", "读取 PR 上的讨论", "Read the threads, comments and reviews on one pull request, with any text a reader would not see named separately.", "query", [], pullInput, pullOutputs.talk)),

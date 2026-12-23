@@ -7,6 +7,7 @@ import { clearResultSelection, createPage, gitRequests, openKey, reading, renewS
 import { afterDecision, clearOutcome, installBranches, installPullRequest, installSource, loadSource, openPullRequest, openReview, paintFoot, paintSource, prepare, refreshPrepared, refusedElsewhere, remember, settleFocus } from "./source.js";
 import type { GitFactoryHost } from "./types.js";
 import { installPulls, readPulls } from "./pulls.js";
+import { installSigning } from "./signing.js";
 import { renderGitStage } from "./workbench.js";
 
 /** Wire cross-view callbacks once, mount all listeners, and bind visibility & refresh lifecycle. */
@@ -40,6 +41,7 @@ function gitClient(page: GitPage): void {
   installPager(page);
   installList(page);
   installPulls(page);
+  installSigning(page);
   lifetime.listen(host.root, "molis-work:select-item", event => {
     const id = (event as CustomEvent<{ itemId?: string | null }>).detail?.itemId;
     page.directoryItem = id ? readChangeId(id) : undefined;

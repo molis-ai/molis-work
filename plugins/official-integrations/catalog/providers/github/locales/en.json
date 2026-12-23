@@ -15,6 +15,8 @@
     "github.pull.discussion.help": "Read what people wrote on a pull request: threads on code lines, conversation comments and review verdicts.",
     "github.check.read": "GitHub · Read a check",
     "github.check.read.help": "Read why a check ended as it did: its summary, the steps that failed and the places in the code it points at. The full log stays on GitHub.",
+    "github.signing-key.list": "GitHub · List signing keys",
+    "github.signing-key.list.help": "List the public SSH keys the connected account uses to sign commits.",
     "github.error.notifications": "To read notifications, reconnect your account or use a classic personal access token with notification access.",
     "github.error.auto-retry": "Requests are temporarily limited. Sync will retry automatically.",
     "github.error.auto-retry-at": "Requests are temporarily limited. Sync will retry automatically after {at}.",

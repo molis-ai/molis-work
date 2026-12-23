@@ -1,3 +1,4 @@
+import { canResign } from "./signing.js";
 import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -200,6 +201,7 @@ export function paintSource(page: GitPage): void {
   paintBranches(page);
   paintPullRequest(page);
   paintResolve(page);
+  page.q("[data-git-signing-change]").hidden = !canResign(page);
 }
 
 export function paintFoot(page: GitPage): void {
@@ -288,6 +290,7 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
     const answer = await postChunkedJson({ workspace_id: workspace, operation_id: operationId, revision, operation },
       body => request<{ review_id: string }>(page, "/operations", "POST", body));
     shown = remember(page, asked(answer.review_id), workspace) && stillShowing();
+    page.asked = { reviewId: answer.review_id, operation, title };
   } catch (error) {
     const none = !dispatched || wasRefused(error), made = none ? null : await reviewAsked(page, operationId);
     if (made) shown = remember(page, asked(made.review_id), workspace) && stillShowing();

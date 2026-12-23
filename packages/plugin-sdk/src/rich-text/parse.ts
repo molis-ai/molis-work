@@ -2,7 +2,6 @@ import { parse, postprocess, preprocess } from "micromark";
 
 type Extensions = NonNullable<NonNullable<Parameters<typeof parse>[0]>["extensions"]>;
 export type MarkdownEvents = ReturnType<typeof postprocess>;
-type Token = MarkdownEvents[number][1] & { readonly _open?: boolean; readonly _close?: boolean; readonly _balanced?: boolean; readonly _gfmAutolinkLiteralWalkedInto?: boolean };
 type Context = MarkdownEvents[number][2];
 type State = (code: number | null) => State | undefined;
 type Resolver = (events: MarkdownEvents, context: Context) => MarkdownEvents;
@@ -11,7 +10,6 @@ interface Construct {
   readonly name?: string;
   readonly tokenize: (this: Context, effects: Effects, ok: State, nok: State) => State;
   readonly resolveAll?: Resolver;
-  readonly resolveTo?: Resolver;
   readonly exit?: (this: Context, effects: Effects) => undefined;
   readonly continuation?: Construct;
 }
@@ -20,49 +18,23 @@ type Hook = (constructs: Given, ok: State, nok?: State) => State;
 interface Effects { readonly attempt: Hook; readonly check: Hook; readonly interrupt: Hook; readonly consume: (code: number | null) => undefined }
 
 /**
- * The parser reads some texts over and over: nested `- - -`, an address with a long tail of `!`, a run of `]`, and a table's header can make every
- * short row wide. A comment's 65,536 characters of those keep it busy for a minute, on a plugin's only thread or in the page. So the work is
- * counted as it is done, and past this much of it, for a start and for each character, the text is given up. One unit is about 30 ns. A long log,
- * a big list or a full table stays well under it.
+ * The parser reads some texts over and over: nested `- - -`, an address with a long tail of `!`, runs of `]` or of `*`. A comment's 65,536
+ * characters of those keep it busy for a minute, on a plugin's only thread or in the page. An ordinary text of that length takes a tenth of a
+ * second. So the clock is looked at from inside the parser, wherever it calls a construct, and past this the text is given up.
  */
-const WORK = { least: 1_000_000, character: 30 } as const;
+const LIMIT_MS = 500;
+/** How much more than the text itself its page may hold: a table's empty cells, and an address or title written once and used by many links. */
+const GROWTH = 1_000_000;
 
 /** The text takes far more work than its length explains. Its reader treats it as one that cannot be read. */
 export class TangledMarkdownError extends Error {}
 
-/** How far back the parser looks for an open `[`: for what a `]` closes, and before an address written out, which goes no further than a place it has looked back from. */
-function toOpenLabel(events: MarkdownEvents, address: boolean): number {
-  let at = events.length;
-  while (at--) {
-    const token: Token = events[at]![1];
-    if ((token.type === "labelImage" || token.type === "labelLink") && !token._balanced || address && token._gfmAutolinkLiteralWalkedInto) break;
-  }
-  return events.length - at;
-}
-
-/** What pairing `*`, `_` and `~~` will take: how far back each closing run looks for its opening one, by the parser's own rule for what pairs. */
-function spendOnPairs(events: MarkdownEvents, context: Context, spend: (work: number) => void): void {
-  const paired = new Set<Token>();
-  for (let close = 0; close < events.length; close++) {
-    const [kind, closing]: readonly [string, Token, Context] = events[close]!, attention = closing.type === "attentionSequence";
-    if (kind !== "enter" || !closing._close || !attention && (closing.type as string) !== "strikethroughSequenceTemporary") continue;
-    const mark = context.sliceSerialize(closing);
-    let open = close, steps = 0;
-    while (open--) {
-      steps += 1;
-      const [end, opening]: readonly [string, Token, Context] = events[open]!;
-      if (end !== "exit" || opening.type !== closing.type || !opening._open || paired.has(opening)) continue;
-      steps += 8;
-      const size = opening.end.offset - opening.start.offset;
-      if (attention ? context.sliceSerialize(opening)[0] !== mark[0] || (opening._close || closing._open) && mark.length % 3 && !((size + mark.length) % 3) : size !== mark.length) continue;
-      paired.add(opening).add(closing);
-      // At most two marks go at a time, the way between them is walked again, and each time adds to the list of events and moves the rest of it.
-      const times = Math.ceil(Math.min(size, mark.length) / 2);
-      steps = (steps + 4 * times + events.length / 128) * times;
-      break;
-    }
-    spend(steps / 12);
-  }
+/** The last texts given up. A page draws its texts again at every change, and is not held up by the same one twice. */
+const tangled = new Set<string>(), REMEMBERED = 100;
+function giveUp(source: string, why: string): never {
+  if (tangled.size >= REMEMBERED) tangled.delete(tangled.values().next().value!);
+  tangled.add(source);
+  throw new TangledMarkdownError(why);
 }
 
 /**
@@ -88,82 +60,93 @@ function joinWords(this: MarkdownEvents, start: number, remove?: number, ...item
   return out;
 }
 
-/** How many tokens are open at the end of a list of events that grows and is cut back at its end. Each event is counted once. */
-function openCounter(): (events: MarkdownEvents) => number {
-  const counted: MarkdownEvents = [], open: number[] = [];
-  return events => {
-    let same = Math.min(counted.length, events.length);
-    while (same && counted[same - 1] !== events[same - 1]) same--;
-    counted.length = open.length = same;
-    for (let at = same; at < events.length; at++) { counted.push(events[at]!); open.push((open[at - 1] ?? 0) + (events[at]![0] === "enter" ? 1 : -1)); }
-    return open.at(-1) ?? 0;
-  };
-}
-
-/** What drawing the tables takes: GitHub's rule fills every row up to the header's width, however short it is written. */
-function spendOnTables(events: MarkdownEvents, spend: (work: number) => void): void {
-  let columns = 0;
+/**
+ * How much more than what is written the page would hold: GitHub's rule fills every row up to the header's width, however short it is, and each
+ * link through a definition repeats its address and title.
+ */
+function growthOf(events: MarkdownEvents): number {
+  let columns = 0, cells = 0, links = 0, longest = 0, defined = 0;
   for (const [kind, token] of events) {
     if (kind !== "enter") continue;
-    const type = token.type as string;
-    if (type === "table") columns = 0;
-    else if (type === "tableHeader") columns += 1;
-    else if (type === "tableRow") spend(columns * 50);
+    switch (token.type as string) {
+      case "table": columns = 0; break;
+      case "tableHeader": columns += 1; break;
+      case "tableRow": cells += columns; break;
+      case "definition": defined = 0; break;
+      case "definitionDestinationString": case "definitionTitleString": defined += token.end.offset - token.start.offset; longest = Math.max(longest, defined); break;
+      case "link": case "image": links += 1; break;
+      // The address is written out in the link itself.
+      case "resource": links -= 1; break;
+    }
   }
+  return cells * 10 + links * longest;
 }
 
-/** GitHub-flavoured or other Markdown, read by micromark with a bound on the work. Throws `TangledMarkdownError` past it. */
+/** What pairs two runs of marks looks back for the first through everything before the second. */
+const PAIRS: Readonly<Record<string, string>> = { attention: "attentionSequence", strikethrough: "strikethroughSequenceTemporary" };
+
+/**
+ * GitHub-flavoured or other Markdown, read by micromark within a time it is held to. Throws `TangledMarkdownError` past it, or when the page
+ * would be far larger than the text.
+ */
 export function parseEvents(source: string, extensions: Extensions): MarkdownEvents {
-  const parser = parse({ extensions }), most = WORK.least + WORK.character * source.length;
-  let work = 0;
-  const spend = (more: number) => { work += more; if (work > most) throw new TangledMarkdownError("The Markdown takes too much work to read"); };
+  if (tangled.has(source)) throw new TangledMarkdownError("The Markdown was given up before");
+  const parser = parse({ extensions }), until = performance.now() + LIMIT_MS;
+  let since = 0;
+  /** `steps`: how much was done since the last look, roughly; the clock is not worth asking for every character. */
+  const look = (steps: number) => {
+    if ((since += steps) < 256) return;
+    since = 0;
+    if (performance.now() > until) giveUp(source, "The Markdown takes too long to read");
+  };
+  const joining = (events: MarkdownEvents) => Object.defineProperty(events, "splice", { configurable: true, writable: true,
+    value(this: MarkdownEvents, ...given: Parameters<typeof joinWords>) { look(this.length); return joinWords.apply(this, given); } });
 
   // The parser knows its constructs by identity, so each is wrapped once.
-  const wrapped = new WeakMap<object, unknown>(), metered = new WeakMap<Effects, Effects>();
+  const wrapped = new WeakMap<object, unknown>(), timed = new WeakMap<Effects, Effects>();
   const once = <T extends object>(given: T, make: () => T): T => {
     let own = wrapped.get(given) as T | undefined;
     if (!own) { own = make(); wrapped.set(given, own); wrapped.set(own, own); }
     return own;
   };
-  const meter = (effects: Effects): Effects => {
-    let own = metered.get(effects);
+  const time = (effects: Effects): Effects => {
+    let own = timed.get(effects);
     if (!own) {
       const hook = (name: "attempt" | "check" | "interrupt"): Hook => (constructs, ok, nok) => effects[name](wrap(constructs), ok, nok);
-      own = { ...effects, attempt: hook("attempt"), check: hook("check"), interrupt: hook("interrupt"), consume(code) { spend(1); return effects.consume(code); } };
-      metered.set(effects, own);
+      own = { ...effects, attempt: hook("attempt"), check: hook("check"), interrupt: hook("interrupt"), consume(code) { look(1); return effects.consume(code); } };
+      timed.set(effects, own);
     }
     return own;
   };
-  const openIn = openCounter();
-  const wrapOne = (construct: Construct, where?: string): Construct => once(construct, () => ({
+  const wrapOne = (construct: Construct): Construct => once(construct, () => ({
     ...construct,
-    tokenize(effects, ok, nok) {
-      // Every quote and list a line stands in is copied before one more is tried.
-      spend(1 + (where === "document" ? openIn(this.events) / 8 : 0));
-      // The space at a line's end is cut from the paragraph, and the events after it move.
-      if (where === "text" && construct.name === "lineEnding" && (this.previous === 32 || this.previous === -1 || this.previous === -2)) spend(this.events.length / 64);
-      // A line that goes on a quote without its `>` has the lines before it looked through again.
-      if (where === "flow") { const { line } = this.now(); if (this.parser.lazy[line]) spend(line / 2); }
-      // A `]` is tried twice, as a link's end and as a footnote's.
-      const address = construct.name?.endsWith("Autolink") ?? false;
-      if (address || construct.name === "labelEnd") spend(toOpenLabel(this.events, address) / (address ? 12 : 6));
-      return construct.tokenize.call(this, meter(effects), ok, nok);
-    },
-    ...(construct.resolveAll ? { resolveAll(events, context) { spendOnPairs(events, context, spend); return construct.resolveAll!(events, context); } } : {}),
-    // An underlined heading has the whole list of events written anew.
-    ...(construct.name === "setextUnderline" && construct.resolveTo ? { resolveTo(events, context) { spend(events.length / 4); return construct.resolveTo!(events, context); } } : {}),
-    ...(construct.exit ? { exit(effects) { return construct.exit!.call(this, meter(effects)); } } : {}),
-    ...(construct.continuation ? { continuation: wrapOne(construct.continuation, where) } : {}),
+    // Some look through all that came before.
+    tokenize(effects, ok, nok) { look(1 + this.events.length / 8); return construct.tokenize.call(this, time(effects), ok, nok); },
+    ...(construct.resolveAll ? { resolveAll(events, context) {
+      const type = PAIRS[construct.name ?? ""];
+      look(events.length);
+      joining(events);
+      if (type === undefined) return construct.resolveAll!(events, context);
+      // A look back that finds nothing ends at this first mark, which never opens anything: the clock is seen there. One that finds its pair
+      // has what stands between resolved, which comes through here again.
+      const first = { type, get _open() { look(events.length); return false; } } as unknown as MarkdownEvents[number][1];
+      events.unshift(["exit", first, context]);
+      const settled = construct.resolveAll!(events, context);
+      settled.shift();
+      return settled;
+    } } : {}),
+    ...(construct.exit ? { exit(effects) { return construct.exit!.call(this, time(effects)); } } : {}),
+    ...(construct.continuation ? { continuation: wrapOne(construct.continuation) } : {}),
   } satisfies Construct));
-  const wrap = (given: Given, where?: string): Given => Array.isArray(given) ? once(given, () => given.map((one: Construct) => wrapOne(one, where)))
-    : typeof (given as Construct).tokenize === "function" ? wrapOne(given as Construct, where)
-      : once(given, () => Object.fromEntries(Object.entries(given as Record<string, Given | undefined>).map(([code, one]) => [code, one && wrap(one, where)])) as Given);
+  const wrap = (given: Given): Given => Array.isArray(given) ? once(given, () => given.map(wrapOne))
+    : typeof (given as Construct).tokenize === "function" ? wrapOne(given as Construct)
+      : once(given, () => Object.fromEntries(Object.entries(given as Record<string, Given | undefined>).map(([code, one]) => [code, one && wrap(one)])) as Given);
 
   const { text } = parser;
-  parser.text = from => { const context = text(from); Object.defineProperty(context.events, "splice", { value: joinWords, configurable: true, writable: true }); return context; };
+  parser.text = from => { const context = text(from); joining(context.events); return context; };
   const constructs = parser.constructs as unknown as Record<string, Given>;
-  for (const where of ["document", "contentInitial", "flowInitial", "flow", "string", "text"]) constructs[where] = wrap(constructs[where]!, where);
+  for (const where of ["document", "contentInitial", "flowInitial", "flow", "string", "text", "insideSpan"]) constructs[where] = wrap(constructs[where]!);
   const events = postprocess(parser.document().write(preprocess()(source, undefined, true)));
-  spendOnTables(events, spend);
+  if (growthOf(events) > GROWTH) giveUp(source, "The Markdown makes a page far larger than itself");
   return events;
 }

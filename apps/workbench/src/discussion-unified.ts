@@ -256,8 +256,9 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 [data-recording] :is(.mw-disc-msg-acts,.mw-disc-source-bar>button,.mw-disc-conclusion-next>.mw-btn){display:none}
 [data-recording]>.mw-disc-latest{display:none}
 [data-recording]>.mw-disc-dock-composer{border-top:0}
-[data-recording]>.mw-disc-dock-composer:has(>[data-discussion-notices][hidden]){display:none}
-[data-recording]>.mw-disc-dock-composer>:not([data-discussion-notices]){display:none}
+/* What is said beside the messages stays: what is not settled, and why they could not be read with the way to try again. */
+[data-recording]>.mw-disc-dock-composer>:not([data-discussion-notices],.mw-disc-dock-foot),[data-recording] .mw-disc-dock-foot>:not([data-discussion-dock-status]),[data-recording] .mw-disc-dock-foot:has(>[data-discussion-dock-status]:empty){display:none}
+[data-recording]>.mw-disc-dock-composer:has(>[data-discussion-notices][hidden]):has([data-discussion-dock-status]:empty){display:none}
 /* The bottom's box is away: the panel comes down over where it was and the messages get that room. The bar keeps its height. */
 [data-assistant-island][data-receiver=discussion]:has([data-assistant-panel]:not([hidden]) [data-recording]){min-height:56px}
 body.immersive-workbench .assistant-panel:has([data-discussion-bottom][data-recording]){--assistant-foot:0px;max-height:min(62dvh + 104px,664px,var(--assistant-room-y))}

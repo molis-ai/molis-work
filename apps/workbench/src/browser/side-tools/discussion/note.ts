@@ -22,6 +22,8 @@ interface Open {
   /** The way back as it was then: Escape puts this away before it goes further back. */
   depth: number;
   busy: boolean;
+  /** It will not outlive this window. */
+  onlyHere: boolean;
   error: DiscussionState["error"];
   paint(): void;
 }
@@ -53,10 +55,20 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     }
   };
 
+  /** Enough to save, and nothing says the discussion cannot be reached right now. */
+  const ready = ({ text, sources }: NoteDraft) => Boolean(text.trim() && sources.length && !state.retryRefresh);
   const keep = (mine: Open): boolean => {
     const { text, sources } = mine.note,
       worth = wordsIn(mine.note) !== mine.first && (text.trim() || sources.length);
     return drafts.writeNote(mine.kept, mine.name, worth ? mine.note : null);
+  };
+  /** A free name for a draft that comes back: one begun meanwhile under the same name stays, each with a line of its own. */
+  const vacant = (kept: string, name: string) =>
+    drafts.readNotes(kept)[name] || state.note === kept + name ? name + ":" + Date.now() : name;
+  /** Whether the person is still at the form, not writing somewhere else while it is on its way. */
+  const attended = () => {
+    const active = document.activeElement;
+    return !active || active === document.body || Boolean(place()?.querySelector("[data-discussion-note]")?.contains(active));
   };
   /** Takes it off the page. Its draft was kept as it was written. */
   const clear = () => {
@@ -80,7 +92,8 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
 
   const change = (mine: Open, what: Partial<NoteDraft>) => {
     Object.assign(mine.note, what, { sent: "" });
-    mine.error = keep(mine) ? "" : t.text("workbench.discussion.draft-only-here");
+    mine.onlyHere = !keep(mine);
+    mine.error = mine.onlyHere ? t.text("workbench.discussion.draft-only-here") : "";
     mine.paint();
     ticks(mine);
   };
@@ -99,6 +112,8 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       if (!box) {
         const label = el("label", "mw-disc-tick");
         label.dataset.discussionTick = message.id;
+        // It stands in the log of messages, where whatever is added is read out. This is no news.
+        label.setAttribute("aria-live", "off");
         box = el("input", "mw-check");
         box.type = "checkbox";
         box.setAttribute("aria-label", t.text("workbench.discussion.conclusion-use-source", { text: sourceLine(message) }));
@@ -120,7 +135,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
 
   const save = async (mine: Open) => {
     const { note } = mine;
-    if (mine.busy || !note.text.trim() || !note.sources.length || !here(mine)) return;
+    if (mine.busy || !ready(note) || !here(mine)) return;
     const id = note.sent || crypto.randomUUID();
     let taken = false;
     mine.busy = true;
@@ -137,17 +152,28 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
           drafts.writeNote(mine.kept, mine.name, null);
         },
         refused: (error) => {
-          if (!here(mine)) return false;
           // The same words again go under the same receipt; changed ones are another conclusion.
           note.sent = id;
-          keep(mine);
-          mine.error = { cause: error };
+          drafts.noteReasons.set(id, error);
+          if (open === mine) {
+            keep(mine);
+            mine.error = { cause: error };
+          } else {
+            drafts.writeNote(mine.kept, vacant(mine.kept, mine.name), note);
+            actions.paintNotices();
+          }
           return true;
         },
         landed: ({ message }, made) => {
           if (message) actions.saved(message);
-          if (!here(mine) || !made) return false;
+          const from = message?.conclusion?.revises;
+          if (from && message.conclusion!.version > from.version + 1)
+            window.molisToast?.(t.text("workbench.discussion.conclusion-both-kept", { version: message.conclusion!.version - 1 }));
+          if (open !== mine) return false;
+          const staying = here(mine) && attended();
           clear();
+          // They have gone on somewhere else: the line beside the box says it, and nothing moves under their hands.
+          if (!staying || !made) return false;
           actions.setError("");
           void actions.selectTarget(made.threadId, made.messageId);
           focusBox(state);
@@ -156,18 +182,20 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       },
     );
     mine.busy = false;
-    if (!here(mine)) return;
+    if (open !== mine) return;
     if (out.state === "failed" && !mine.error) {
       if (taken) {
-        // Nobody knows yet whether it arrived: that is settled beside the messages.
+        // Nobody knows yet whether it arrived: that is settled beside the messages, and the form does not offer it again.
+        const staying = here(mine) && attended();
         clear();
-        place()?.querySelector<HTMLElement>("[data-discussion-notices] button")?.focus();
+        if (staying) place()?.querySelector<HTMLElement>("[data-discussion-notices] button")?.focus();
         return;
       }
-      mine.error = out.message;
+      // What holds the next one up is said beside the messages, for as long as it does.
+      if (out.feedback !== "page") mine.error = out.message;
     }
     mine.paint();
-    ticks(mine);
+    if (here(mine)) ticks(mine);
   };
   const discard = (mine: Open) => {
     const { kept, name, note } = mine,
@@ -178,11 +206,12 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     if (!changed) return;
     window.molisToast?.(t.text("workbench.discussion.conclusion-discarded"), {
       undo: () => {
-        // Begun again meanwhile: both stay, each with a line of its own.
-        const back = drafts.readNotes(kept)[name] || state.note === kept + name ? name + ":" + Date.now() : name;
+        const back = vacant(kept, name);
         drafts.writeNote(kept, back, note);
         actions.paintNotices();
-        if (!open && mine.conversation === conversationKey(state) && state.booted) resume(back);
+        if (open || mine.conversation !== conversationKey(state) || !state.booted) return;
+        actions.leaveStep();
+        resume(back);
       },
     });
   };
@@ -229,6 +258,10 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     box.type = "checkbox";
     box.checked = note.open;
     box.addEventListener("change", () => change(mine, { open: box.checked }));
+    // A conclusion cannot be deleted: Enter on a tick box does not save one.
+    box.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") event.preventDefault();
+    });
     unsettled.append(box, el("span", "", t.text("workbench.discussion.conclusion-unsettled")));
     status.setAttribute("role", "status");
     const drop = button(t.text("workbench.discussion.conclusion-discard"), "ghost", {}),
@@ -244,11 +277,10 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     });
     let listed = "";
     mine.paint = () => {
-      const ready = Boolean(note.text.trim() && note.sources.length);
       text.readOnly = mine.busy;
       box.disabled = mine.busy;
       drop.disabled = mine.busy;
-      send.disabled = !ready;
+      send.disabled = !ready(note);
       send.setAttribute("aria-disabled", String(mine.busy));
       form.setAttribute("aria-busy", String(mine.busy));
       count.textContent = note.sources.length
@@ -256,7 +288,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
         : t.text("workbench.discussion.conclusion-pick-sources");
       status.classList.toggle("is-error", Boolean(mine.error));
       showError(status, mine.busy ? t.text("workbench.discussion.conclusion-saving") : mine.error);
-      keepDraft([text], !mine.error || typeof mine.error === "object");
+      keepDraft([text], !mine.onlyHere);
       const rows = note.sources.map((source) => {
         const message = read(source.id);
         if (message === undefined) void lookUp(source);
@@ -289,7 +321,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
           row.append(words);
           row.insertAdjacentHTML(
             "beforeend",
-            renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: t.text("workbench.discussion.conclusion-remove-source") }),
+            renderButton({ variant: "ghost", size: "sm", icon: "x", iconOnly: true, label: t.text("workbench.discussion.conclusion-remove-source", { text: words.textContent! }) }),
           );
           const remove = row.lastElementChild as HTMLButtonElement;
           remove.disabled = mine.busy;
@@ -312,6 +344,8 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     // Access that ended, another project or account: other people's words leave with it. What was written is kept.
     if (!state.booted) return clear();
     const shown = mine.conversation === conversationKey(state);
+    // Back past where it was opened from: what is followed from here on leads away from it, and back to it.
+    if (shown) mine.depth = Math.min(mine.depth, state.trail.length);
     // Gone to look at a source, it waits for the way back; gone elsewhere, it is put away.
     if (!shown && state.trail.length <= mine.depth) return clear();
     for (const [index, selector] of PLACES.entries()) {
@@ -328,8 +362,19 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     }
     if (shown) ticks(mine);
   };
+  /** The messages have less room now: the one it began from stays in view, also when they were following the newest. */
+  const holdInView = (message: ImMessage) => {
+    const row = place()?.querySelector<HTMLElement>('[data-message="' + CSS.escape(message.id) + '"]'),
+      stream = row?.parentElement;
+    if (!row || !stream) return;
+    const box = stream.getBoundingClientRect(),
+      at = row.getBoundingClientRect(),
+      room = Math.max(8, stream.clientHeight - at.height - 8);
+    actions.hold(message, Math.min(Math.max(at.top - box.top, 8), room));
+  };
   const start = (name: string, note: NoteDraft, first: string, message?: ImMessage) => {
     clear();
+    const why = drafts.noteReasons.get(note.sent);
     open = {
       conversation: conversationKey(state),
       kept: drafts.notesKey(),
@@ -338,7 +383,9 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
       first,
       depth: state.trail.length,
       busy: false,
-      error: "",
+      onlyHere: false,
+      // It came back refused and has not been changed since.
+      error: why ? { cause: why } : note.sent ? t.text("workbench.discussion.conclusion-not-saved") : "",
       paint: () => {},
     };
     state.note = open.kept + name;
@@ -347,8 +394,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     actions.paintNotices();
     actions.yieldPrimary();
     place()?.querySelector<HTMLElement>("[data-discussion-note-text]")?.focus({ preventScroll: true });
-    // The messages have less room now: the one it began from stays in view.
-    if (message) place()?.querySelector('[data-message="' + CSS.escape(message.id) + '"]')?.scrollIntoView({ block: "nearest" });
+    if (message) holdInView(message);
   };
   const resume = (name: string) => {
     const note = drafts.readNotes(drafts.notesKey())[name];
@@ -360,9 +406,12 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     document.querySelector<HTMLElement>(selector)?.addEventListener(
       "keydown",
       (event) => {
-        if (event.key !== "Escape" || composing(event) || !here(open) || state.trail.length > open!.depth) return;
+        if (event.key !== "Escape" || composing(event) || !here(open)) return;
+        const target = event.target as Element;
         // What is open over the messages, and the lists beside them, close first.
-        if ((event.target as Element).closest("dialog[open], [popover]:popover-open, .mw-presentation__more[open], [data-discussion-dock-drawer]")) return;
+        if (target.closest("dialog[open], [popover]:popover-open, .mw-presentation__more[open], [data-discussion-dock-drawer]")) return;
+        // Among the messages it goes back first where they followed something. In what is being written, it is that which closes.
+        if (state.trail.length > open!.depth && !target.closest("[data-discussion-note], [data-discussion-tick]")) return;
         event.preventDefault();
         event.stopPropagation();
         leave();

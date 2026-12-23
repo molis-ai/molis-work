@@ -244,7 +244,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | Package | Layer | Source files | Lines | Largest file | Public entries | Internal deps | Depended on by | Status | Planned depth | Review |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `apps/desktop` | app | 5 | 478 | `shell.ts` 224 | 1 | 6 | 0 | in use | medium | reviewed |
-| `apps/local-host` | app | 405 | 121,710 | `assistant/assistant-delegation.ts` 874 | 1 | 47 | 1 | in use | deep | pending |
+| `apps/local-host` | app | 403 | 120,849 | `assistant/assistant-delegation.ts` 874 | 1 | 47 | 1 | in use | deep | pending |
 | `apps/mcp` | app | 6 | 1,020 | `runtime-context-tools.ts` 269 | 1 | 2 | 1 | in use | medium | reviewed |
 | `apps/workbench` | app | 411 | 118,478 | `browser/shell/tab-workspace-menus.ts` 798 | 4 | 7 | 1 | in use | deep | reviewed |
 | `horizontal/account` | horizontal | 9 | 3,491 | `client.ts` 750 | 1 | 2 | 1 | in use | medium | pending |
@@ -267,11 +267,11 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `horizontal/permissions` | horizontal | 5 | 1,884 | `permission-service.ts` 668 | 1 | 4 | 1 | in use | medium | pending |
 | `horizontal/placement` | horizontal | 4 | 2,440 | `publishing.ts` 663 | 1 | 2 | 1 | in use | medium | reviewed |
 | `horizontal/plugin-studio` | horizontal | 9 | 2,036 | `build.ts` 465 | 2 | 3 | 2 | in use | medium | reviewed |
-| `horizontal/prompts` | horizontal | 3 | 739 | `index.ts` 528 | 1 | 4 | 3 | in use | medium | pending |
-| `horizontal/runtime-host` | horizontal | 3 | 765 | `adapters/terminal-pty.ts` 591 | 1 | 1 | 3 | in use | shallow | reviewed |
+| `horizontal/prompts` | horizontal | 3 | 739 | `index.ts` 528 | 1 | 4 | 3 | in use | shallow | pending |
+| `horizontal/runtime-host` | horizontal | 3 | 808 | `adapters/terminal-pty.ts` 633 | 1 | 1 | 6 | in use | shallow | reviewed |
 | `horizontal/scheduler` | horizontal | 1 | 369 | `index.ts` 369 | 1 | 3 | 1 | in use | medium | reviewed |
 | `horizontal/search` | horizontal | 4 | 1,654 | `search-sync.ts` 574 | 1 | 3 | 1 | in use | medium | reviewed |
-| `horizontal/sessions` | horizontal | 13 | 5,933 | `adapters/shared.ts` 755 | 1 | 3 | 1 | in use | medium | pending |
+| `horizontal/sessions` | horizontal | 19 | 7,952 | `adapters/shared.ts` 759 | 1 | 5 | 1 | in use | medium | pending |
 | `horizontal/surfaces` | horizontal | 8 | 1,740 | `stores.ts` 520 | 1 | 2 | 1 | in use | medium | pending |
 | `modules/acceptance` | module | 3 | 886 | `replica.ts` 403 | 1 | 4 | 1 | in use | shallow | pending |
 | `modules/artifacts` | module | 14 | 3,285 | `artifact-actions.ts` 364 | 1 | 2 | 2 | in use | medium | pending |
@@ -285,11 +285,11 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `modules/sync-replication` | module | 17 | 3,750 | `sync-cycle.ts` 640 | 2 | 5 | 1 | in use | deep | pending |
 | `packages/contracts` | foundation | 155 | 41,069 | `platform/ui.ts` 980 | 125 | 0 | 73 | in use | deep | pending |
 | `packages/design-system` | foundation | 64 | 16,261 | `styles/craft-finish.ts` 1,074 | 9 | 2 | 4 | in use | deep | reviewed |
-| `packages/host-base` | foundation | 21 | 3,012 | `ui-error-words.ts` 521 | 2 | 6 | 9 | in use | medium | pending |
-| `packages/kernel` | foundation | 12 | 2,840 | `action-execution-context.ts` 435 | 1 | 2 | 4 | in use | deep | pending |
+| `packages/host-base` | foundation | 21 | 3,012 | `ui-error-words.ts` 521 | 2 | 6 | 10 | in use | medium | pending |
+| `packages/kernel` | foundation | 12 | 2,840 | `action-execution-context.ts` 435 | 1 | 2 | 4 | in use | deep | reviewed |
 | `packages/plugin-runtime` | foundation | 27 | 10,005 | `runtime-rules.ts` 702 | 2 | 2 | 4 | in use | deep | pending |
-| `packages/plugin-sdk` | foundation | 102 | 27,807 | `browser.ts` 794 | 25 | 1 | 67 | in use | deep | pending |
-| `packages/storage` | foundation | 19 | 5,878 | `adapters/file-secret-store.ts` 676 | 1 | 2 | 31 | in use | deep | pending |
+| `packages/plugin-sdk` | foundation | 102 | 27,808 | `browser.ts` 794 | 25 | 1 | 67 | in use | medium | pending |
+| `packages/storage` | foundation | 19 | 5,878 | `adapters/file-secret-store.ts` 676 | 1 | 2 | 31 | in use | medium | reviewed |
 | `packages/sync-journal` | foundation | 4 | 1,064 | `replica.ts` 666 | 1 | 3 | 10 | in use | medium | pending |
 | `packages/test-kit` | foundation | 8 | 2,453 | `boundaries.ts` 762 | 4 | 2 | 0 | non-product | medium | reviewed |
 | `packages/ui-host` | foundation | 7 | 1,440 | `request-client.ts` 423 | 3 | 2 | 3 | in use | shallow | reviewed |

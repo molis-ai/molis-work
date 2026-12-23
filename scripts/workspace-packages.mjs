@@ -645,7 +645,9 @@ export const WORKSPACE_PACKAGES = [
     maturity: "slice",
     capabilities: ["sessions.list.v1", "sessions.history.v1", "sessions.scope.v1", "sessions.attribution.v1"],
     extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
       "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-storage"
     ]
   }),

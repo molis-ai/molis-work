@@ -2,7 +2,7 @@ import { diff } from "node:util";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RealtimeDraftSpan } from "@molis-ai/molis-work-contracts/platform/realtime";
-import { homeTransaction, readStorageSpace, withHomeDatabase, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
+import { homeTransaction, openExistingHomeBlockDatabase, readStorageSpace, withHomeDatabase, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 
 export interface TeamDraft { owner: string; projectId: string | null; key: string; revision: number; text: string }
 
@@ -271,4 +271,24 @@ export function recoverPageDrafts(db: PartitionLibrary["reader"]): TeamDraft[] {
     }
   }
   return result;
+}
+
+/** Device-local, inside the selected member's team replica. No personal-memory read or sync registration. */
+export const TEAM_PUBLICATION_TABLES: HomeTables = {
+  block: "home", owner: "apps/local-host",
+  schema: `CREATE TABLE IF NOT EXISTS team_publications_pending (
+    team TEXT NOT NULL, publisher TEXT NOT NULL, client TEXT NOT NULL, text TEXT NOT NULL,
+    PRIMARY KEY(team,publisher,client)
+  );`,
+};
+
+/** What this member confirmed for the team and never had a receipt for. Leaving the team keeps the words: the replica they wait in is removed. */
+export function pendingPublications(home: string, team: string, publisher: string): TeamDraft[] {
+  const db = openExistingHomeBlockDatabase(home, TEAM_PUBLICATION_TABLES);
+  if (!db) return [];
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_publications_pending'").get()) return [];
+    return db.prepare("SELECT client, text FROM team_publications_pending WHERE team=? AND publisher=? ORDER BY rowid").all(team, publisher)
+      .map(row => ({ owner: "team-memory", projectId: null, key: String(row.client), revision: 1, text: String(row.text) }));
+  } finally { db.close(); }
 }

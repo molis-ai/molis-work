@@ -12728,6 +12728,7 @@
     "workbench.automation-adoption.nothing-undone": "Nothing to turn off.",
     "workbench.automation-adoption.kept": "{name} left as it is: {reason}.",
     "workbench.automation-adoption.changed-since": "it was changed since",
+    "workbench.automation-adoption.scene-uses": "a scene pack you adopted here still uses it; turn it off in skill settings once you no longer want it",
     "workbench.automation-adoption.already-off": "already off",
     "workbench.automation-adoption.error.changed": "“{title}” changed. Ask the assistant to check again.",
     "workbench.automation-adoption.error.connect": "To connect “{title}”, go to External connections.",

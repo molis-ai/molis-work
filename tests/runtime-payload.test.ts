@@ -155,7 +155,8 @@ test("real release payload installs offline, preserves vendor sources and ignore
       const db = openSqliteConnection(':memory:'); db.exec('CREATE TABLE probe(value TEXT)'); db.close();
       await import('node-pty');
       const { ProjectsModule } = await import('@molis-ai/molis-work-module-projects');
-      const { hostCompleteText } = await import('@molis-ai/molis-work-app-local-host');
+      await import('@molis-ai/molis-work-app-local-host');
+      const { hostCompleteText } = await import('@molis-ai/molis-work-service-models');
       const { functionsModelAvailable } = await import('./node_modules/@molis-ai/molis-work-app-local-host/dist/judgment-rules-host.js');
       const home = process.env.MOLIS_WORK_HOME;
       console.log(JSON.stringify({ projectType: typeof ProjectsModule, text: Boolean(hostCompleteText({ homeDirectory: home })),

@@ -6,8 +6,7 @@ import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, externalTool, type ExternalToolEntr
 import type { ExternalSessionControlAsk } from "@molis-ai/molis-work-contracts/services/sessions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
-import type { SessionControlEvent, SessionControlPort, SessionControlRun } from "@molis-ai/molis-work-service-sessions";
-import { PRODUCT_VERSION } from "./product-version.js";
+import type { SessionControlEvent, SessionControlPort, SessionControlRun } from "../ports.js";
 import { codexStepName } from "./sessions-codex-rpc.js";
 
 /**
@@ -33,6 +32,8 @@ type Emit = (event: SessionControlEvent) => void;
 interface ControlPortOptions {
   homeRoot: string;
   sourceEnv: NodeJS.ProcessEnv;
+  /** What a tool is told of the program that talks to it. */
+  productVersion: string;
   resolveBinary(tool: ExternalToolEntry, signal: AbortSignal): Promise<{ binary: string; env: NodeJS.ProcessEnv }>;
 }
 
@@ -245,11 +246,11 @@ class CodexRun extends ToolRun {
   private lastId = 0;
 
   /** Without a thread it makes one of its own in the folder it runs in, and says its id. */
-  constructor(emit: Emit, private threadId: string | null, private readonly directory: string, private readonly made: (id: string) => void) { super(emit); }
+  constructor(emit: Emit, private threadId: string | null, private readonly directory: string, private readonly productVersion: string, private readonly made: (id: string) => void) { super(emit); }
 
   begin(): void {
     // `experimentalApi` is what lets a stopped turn's commands be ended (`thread/backgroundTerminals/clean`).
-    this.request("initialize", { clientInfo: { name: "molis-work", version: PRODUCT_VERSION }, capabilities: { experimentalApi: true } }, (_result, error) => {
+    this.request("initialize", { clientInfo: { name: "molis-work", version: this.productVersion }, capabilities: { experimentalApi: true } }, (_result, error) => {
       if (error) { this.finish("tool_failed"); return; }
       this.write({ jsonrpc: "2.0", method: "initialized" });
       if (this.threadId === null) {
@@ -353,21 +354,21 @@ class CodexRun extends ToolRun {
 
 interface PreparedRun { run: ToolRun; argv: string[]; begin(): void }
 /** `nativeId` null: a session of its own, whose id `made` hears once there is one. */
-interface RunRequest { nativeId: string | null; directory: string; emit: Emit; made(nativeId: string): void }
+interface RunRequest { nativeId: string | null; directory: string; productVersion: string; emit: Emit; made(nativeId: string): void }
 /** One driver a protocol; the register says which protocol a tool takes messages by. */
 const DRIVERS: Readonly<Record<string, (request: RunRequest) => PreparedRun>> = {
   "claude stream-json": ({ nativeId, emit, made }) => {
     const run = new ClaudeRun(emit), id = nativeId ?? randomUUID();
     return { run, argv: ClaudeRun.argv(id, nativeId === null), begin: () => { if (nativeId === null) made(id); run.begin(); } };
   },
-  "codex app-server": ({ nativeId, directory, emit, made }) => { const run = new CodexRun(emit, nativeId, directory, made); return { run, argv: ["app-server"], begin: () => run.begin() }; },
+  "codex app-server": ({ nativeId, directory, productVersion, emit, made }) => { const run = new CodexRun(emit, nativeId, directory, productVersion, made); return { run, argv: ["app-server"], begin: () => run.begin() }; },
 };
 function driverOf(entry: ExternalToolId) {
   const send = externalTool(entry)?.sessions.send;
   return send?.via === "protocol" && Object.hasOwn(DRIVERS, send.protocol) ? DRIVERS[send.protocol] : undefined;
 }
 
-export function createHostSessionControlPort({ homeRoot, sourceEnv, resolveBinary }: ControlPortOptions): SessionControlPort {
+export function createSessionControlPort({ homeRoot, sourceEnv, productVersion, resolveBinary }: ControlPortOptions): SessionControlPort {
   /** The person's own environment, as a terminal of theirs would have it, less what would make the tool think it runs inside another session. */
   const command = async (tool: ExternalToolEntry, signal: AbortSignal) => {
     const { binary, env } = await resolveBinary(tool, signal);
@@ -386,7 +387,7 @@ export function createHostSessionControlPort({ homeRoot, sourceEnv, resolveBinar
     start({ entry, native_id: nativeId, directory, on }) {
       const tool = externalTool(entry), make = driverOf(entry);
       if (!tool || !make || nativeId.startsWith("-") || !EXTERNAL_SESSION_NATIVE_ID_PATTERN.test(nativeId)) throw new Error("Unsupported session control request");
-      const { run, argv, begin } = make({ nativeId, directory, emit: on, made: () => {} });
+      const { run, argv, begin } = make({ nativeId, directory, productVersion, emit: on, made: () => {} });
       void run.launch(command(tool, new AbortController().signal), argv, directory, begin);
       return run;
     },
@@ -394,7 +395,7 @@ export function createHostSessionControlPort({ homeRoot, sourceEnv, resolveBinar
       const tool = externalTool(entry), make = driverOf(entry);
       if (!tool || !make) throw new Error("Unsupported session control request");
       return new Promise(resolve => {
-        const { run, argv, begin } = make({ nativeId: null, directory, made: native_id => { resolve({ native_id, run }); },
+        const { run, argv, begin } = make({ nativeId: null, directory, productVersion, made: native_id => { resolve({ native_id, run }); },
           emit: event => {
             // Over before there was a session: nothing to go on with, and nothing was said to it.
             if (event.kind === "ended") resolve(event.outcome === "done" || event.outcome === "stopped" || event.outcome === "away" ? "tool_failed" : event.outcome);

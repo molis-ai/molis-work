@@ -11810,6 +11810,7 @@
     "workbench.automation-adoption.nothing-undone": "没有要关回的。",
     "workbench.automation-adoption.kept": "{name} 保持现状：{reason}。",
     "workbench.automation-adoption.changed-since": "之后有人改过它",
+    "workbench.automation-adoption.scene-uses": "你采用的场景包还在用它，以后不要了可以在技能设置里关掉",
     "workbench.automation-adoption.already-off": "它已经关闭",
     "workbench.automation-adoption.error.changed": "「{title}」已变化，请让助理重新查看。",
     "workbench.automation-adoption.error.connect": "这里暂时无法连接「{title}」，请到外部连接页连接。",

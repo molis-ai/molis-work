@@ -10,6 +10,7 @@ import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-wo
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { configuredRunModel } from "../apps/local-host/dist/configured-models.js";
 import { toolField } from "./fixtures/connector-assistant-model.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
@@ -152,7 +153,7 @@ test("F-hc-01: disabled model-api connection blocks ModelProviderStore health, r
     assert.equal(entry?.status, "needs-credential");
     assert.equal(entry?.credential_status, "missing");
     assert.equal(catalog.models.resolveConfiguration({ provider_id: "primary" }), null);
-    assert.equal(catalog.models.resolveConfiguration(), null);
+    assert.equal(configuredRunModel(fixture.home, catalog.models), null);
   });
   const listed = await fixture.getModels();
   assert.equal(listed.health.find((entry) => entry.provider_id === "primary")?.status, "needs-credential");
@@ -212,7 +213,7 @@ test("F-hc-01: origin mismatch between model-api targetOrigin and provider base_
     assert.equal(entry?.status, "needs-credential");
     assert.equal(entry?.credential_status, "missing");
     assert.equal(catalog.models.resolveConfiguration({ provider_id: "mismatched" }), null);
-    assert.equal(catalog.models.resolveConfiguration(), null);
+    assert.equal(configuredRunModel(fixture.home, catalog.models), null);
   });
   const listed = await fixture.getModels();
   assert.equal(listed.health.find((entry) => entry.provider_id === "mismatched")?.status, "needs-credential");
@@ -289,7 +290,7 @@ test("F-hc-01: orphan credential_ref, unpinned model-api connection, and non-mod
     assert.equal(tested.text.includes(key), false, providerId);
   }
   await fixture.withCatalog({ homeDirectory: fixture.home }, (catalog) => {
-    assert.equal(catalog.models.resolveConfiguration(), null);
+    assert.equal(configuredRunModel(fixture.home, catalog.models), null);
   });
   assert.equal(readSpy.mock.callCount(), 0, "invalid providers must never call SecretStore.get");
   assert.equal(standIn.requests.length, 0);
@@ -319,7 +320,7 @@ test("F-hc-01: orphan credential_ref, unpinned model-api connection, and non-mod
     return originalGet(ref);
   });
   await fixture.withCatalog({ homeDirectory: fixture.home }, (catalog) => {
-    const resolved = catalog.models.resolveConfiguration();
+    const resolved = configuredRunModel(fixture.home, catalog.models);
     assert.equal(resolved?.provider.provider_id, "zeta-valid");
     assert.equal(resolved?.model.model_id, "m-valid");
     assert.equal(resolved?.api_key, validKey);

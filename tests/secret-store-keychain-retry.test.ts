@@ -10,7 +10,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, openHomeSqliteDatabase, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, createLazyFileSecretStore, openBaselineHomeSqlite, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { JUDGMENT_MODEL_SETTING, type JudgmentModelSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { keepModelSetting } from "./fixtures/model-settings.js";

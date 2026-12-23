@@ -30,7 +30,9 @@ test("the model preferences route saves whole idle minutes, rejects a look-alike
   assert.equal(savedModelIdleMinutes(home), 23);
   await write({ set: 23 }, request, initial.revision);
   assert.equal((await entry()).revision, "1", "the same request sent again changes nothing");
-  await assert.rejects(write({ set: 40 }, randomUUID(), initial.revision), { code: "model_settings.setting_conflict" }, "a page that saw an older value does not overwrite");
+  const later = await write({ set: 40 }, randomUUID(), initial.revision);
+  assert.deepEqual(later.values.map(item => item.state === "ok" && [item.value, item.revision]), [[40, "2"]], "the person's latest save wins, whatever page it came from");
+  await write({ set: 23 });
   for (const value of ["23", 0, 1.5]) {
     await assert.rejects(write({ set: value }), { code: "model_settings.setting_invalid" }, `${String(value)} is refused as an invalid idle setting`);
     assert.equal(savedModelIdleMinutes(home), 23);

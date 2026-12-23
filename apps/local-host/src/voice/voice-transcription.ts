@@ -75,7 +75,7 @@ export function voiceChoice(home: string): VoiceChoice {
 }
 
 async function transcribe(home: string, agreement: string, recording: Uint8Array, language: string, signal: AbortSignal): Promise<string> {
-  const unavailable = () => voiceErrors.service_unavailable("The chosen transcription service changed before the recording was sent", { key: "common.voice.problem-service-unavailable" });
+  const unavailable = () => voiceErrors.service_unavailable("The chosen transcription service changed since the recording was made", { key: "common.voice.problem-service-unavailable" });
   const before = binding(home);
   if (before?.grant_id !== agreement) throw unavailable();
   const { provider, model } = before.target, keyless = provider.auth_mode === "none";
@@ -85,11 +85,14 @@ async function transcribe(home: string, agreement: string, recording: Uint8Array
   const off = onHomePermissionRevoked(home, event => { if (event.capability === capability.voiceTranscription) withdrawn.abort(unavailable()); });
   try {
     const inference = await resolvePrologueInference(home);
-    return await inference.transcribe({
+    const text = await inference.transcribe({
       protocol: provider.api_format, endpoint: modelEndpointUrl(provider), model: model.model_id, recording,
       language: language.split("-")[0]!.toLowerCase(), signal: AbortSignal.any([signal, withdrawn.signal]), beforeDispatch: current,
       credential_ref: keyless ? "" : provider.credential_ref,
       resolveCredential: () => { current(); return runWithMolisWorkHome(home, () => createFileSecretStore().get(provider.credential_ref))?.trim() ?? ""; },
     });
+    // What was heard is only used from the connection it was sent on; the recording is kept, so the person can try again.
+    current();
+    return text;
   } finally { off(); }
 }

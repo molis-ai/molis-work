@@ -193,7 +193,6 @@ async function handleModelProviderDelete(
   }));
 }
 
-/** Global settings reuse the catalog's configuration and Host-owned secret store. */
 /** The person's backup model, judgment model and model wait (`models.preferences.*`): read and written from the settings pages. */
 export async function handleModelPreferencesHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry & Pick<HostProjects, "lifecycle">,
   assertAccountCurrent?: () => void): Promise<boolean> {
@@ -215,6 +214,7 @@ export async function handleModelPreferencesHttp(request: IncomingMessage, respo
   return true;
 }
 
+/** Global settings reuse the catalog's configuration and Host-owned secret store. */
 export async function handleModelSettingsHttp(
   request: IncomingMessage, response: ServerResponse, url: URL,
   withCatalog: LocalWebCatalogRunner, homeDirectory?: string,

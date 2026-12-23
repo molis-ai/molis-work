@@ -150,6 +150,26 @@ test("S-voice-input: a service that moved or was switched off is not the one the
   assert.deepEqual([c.mic.asked, studio.got, other.got], [[], [], []], "no microphone, no request, no fallback to this computer");
 });
 
+test("S-voice-input: what a service heard is not used when it was switched off meanwhile, and the recording can be sent again once it is back", { timeout: 60_000 }, async t => {
+  const c = await open(t), studio = await service(t);
+  await c.provide(studio.base);
+  await c.choose((await c.settings()).services[0]);
+  const release = deferred(), arrived = studio.holdNext(release.promise), page = await c.connect();
+  t.after(() => release.resolve());
+  page.send({ type: "start", language: "en" });
+  await page.until("recording");
+  page.send({ type: "finish" });
+  await arrived();
+  await c.provide(studio.base, { enabled: false });
+  release.resolve();
+  assert.equal((await page.until("failed")).code, "voice.service_unavailable");
+  assert.equal(page.said.some(message => message.type === "text"), false);
+  await c.provide(studio.base);
+  page.send({ type: "retry" });
+  assert.equal((await page.until("text")).text, "written by the service");
+  assert.equal(studio.got.length, 2);
+});
+
 test("S-voice-input: a recording begun for one service is never sent to another chosen meanwhile", { timeout: 60_000 }, async t => {
   const c = await open(t), studio = await service(t), other = await service(t);
   await c.provide(studio.base);

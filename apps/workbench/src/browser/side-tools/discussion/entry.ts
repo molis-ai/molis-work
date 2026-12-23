@@ -181,7 +181,11 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
     loadOlder: () => room.loadOlder(),
     loadNewer: () => room.loadNewer(),
     openLatest: () => room.openLatest(),
-    ended: () => trail.end(),
+    ended: () => {
+      trail.end(notes.away());
+      // Written where they are, it no longer has anything behind it to go back to.
+      notes.paint();
+    },
   });
   const view = createView(
     state,
@@ -269,8 +273,11 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       state.bottomActive = false;
       state.dockedRight = true;
       document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
-      // What was being written has moved here, and so has whoever writes it.
-      focusBox(state);
+      // What was being written has moved here, and so has whoever writes it. A conclusion takes the place of the box.
+      notes.paint();
+      const note = document.querySelector<HTMLElement>("[data-discussion-dock] [data-discussion-note-text]");
+      if (note) note.focus();
+      else focusBox(state);
       await show();
     },
     openInSide: async () => {

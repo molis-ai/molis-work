@@ -2763,6 +2763,10 @@ test("IM-02 IM-08 Escape puts the conclusion away before anything else, however 
   await page.wait(`document.querySelector('${below} ${noteText}')?.value === 'Desktop ships Friday.' && ${tick(below, asked)}.checked && !document.querySelector('${rail} ${noteText}')`);
   await page.evaluate("molisWorkDiscussion.dockRight()");
   await page.wait(`document.querySelector('${rail} ${noteText}')?.value === 'Desktop ships Friday.'`);
+  assert.ok(await page.evaluate(`document.activeElement === document.querySelector('${rail} ${noteText}')`), "and so is the caret");
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await press(page, "Escape");
+  assert.ok(await page.evaluate(`document.querySelector('[data-discussion-dock-drawer]').hidden && document.querySelector('${noteForm}').checkVisibility()`), "the lists opened over it close first");
   // An input method's Escape is its own.
   await page.click(`${rail} ${noteText}`);
   await page.evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape',keyCode:229,isComposing:true,bubbles:true,cancelable:true}))");
@@ -3111,6 +3115,13 @@ test("IM-13 with the keyboard alone the lists at the bottom are opened, searched
   await page.wait("document.activeElement.matches('[data-discussion-result]')");
   await press(page, "Escape");
   await page.wait(`!document.querySelector('${search}').checkVisibility() && document.activeElement.matches('${toggle}')`);
+  // The same button for the assistant: what stands first in that column can be a decision, and the next Enter must not make it.
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { ask: true } }))");
+  await page.wait("document.querySelector('[data-assistant-island]').dataset.receiver !== 'discussion' && document.querySelector('[data-assistant-panel]').dataset.layout === 'drawer'");
+  await page.evaluate(`document.querySelector('${toggle}').focus()`);
+  await press(page, "Enter");
+  await page.wait("document.querySelector('[data-assistant-panel]').dataset.side === 'open'");
+  assert.ok(await page.evaluate(`document.activeElement.matches('${toggle}')`));
 });
 
 test("IM-04 moved to the right side in the middle of a sentence, the rest of it goes into the same message", { timeout: 90_000 }, async t => {
@@ -3282,4 +3293,56 @@ test("IM-02 someone who is asked whether to leave and stays still sees what come
   await page.evaluate("dispatchEvent(new Event('beforeunload', { cancelable: true }))");
   await page.evaluate("imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'still here?'}}).then(() => {})");
   await page.wait(`document.querySelector('${side} > [data-message]')?.textContent.includes('still here?')`);
+});
+
+test("IM-01 at the bottom of a narrow window the name is asked for in view, over folded messages and lists alike, and a service that is away is not mistaken for it", { timeout: 120_000 }, async t => {
+  const page = await discussion(t, undefined, { named: false });
+  await page.viewport(390, 780);
+  await page.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom', { detail: { threadId: '' } }))");
+  const name = "[data-discussion-name-form] input", told = "document.querySelector('[data-discussion-status]').textContent === t.text('workbench.discussion.name-first')";
+  await page.wait(`document.querySelector('${name}').checkVisibility()`);
+  await page.click("[data-assistant-side-toggle]");
+  await page.click("[data-discussion-side] [data-discussion-new-topic]");
+  await page.wait(`document.activeElement.matches('${name}') && ${told}`);
+  await pointOf(page, name);
+  await pointOf(page, "[data-discussion-status]");
+
+  await page.click("[data-assistant-panel-close]");
+  await page.wait(`!document.querySelector('${name}').checkVisibility()`);
+  await page.evaluate("document.querySelector('[data-discussion-status]').textContent = ''");
+  await page.fill(bottomInput, "good morning");
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait(`document.activeElement.matches('${name}') && ${told}`);
+  assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "good morning");
+
+  await page.evaluate("globalThis.imRequest = molisWorkRequest; globalThis.molisWorkRequest = Object.assign(async (path, options) => { if (path === '/im/api/session') throw Error('service away'); return imRequest(path, options); }, imRequest)");
+  await page.click("[data-assistant-composer] [data-composer-send]");
+  await page.wait("document.querySelector('[data-discussion-status]').textContent.includes('service away') && document.querySelector('[data-discussion-status] button')");
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+  await page.click("[data-discussion-status] button");
+  await page.wait("document.querySelector('[data-discussion-status]').hidden");
+});
+
+test("IM-08 IM-11 answering or going to the newest where a source is looked at still leads back to the conclusion that waits", { timeout: 150_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const { asked, topic, tested } = await decided(page, kim);
+  kim.say(numbered("since then", 30), topic);
+  const quoting = await page.evaluate<string>(`imRequest(roomPath + '/threads/${topic}/messages', {body:{client_id:crypto.randomUUID(),body:'about that',quote_id:'${tested}'}}).then(r => r.message.id)`);
+  await page.evaluate("molisWorkDiscussion.openInSide()");
+  await page.wait(said(side, quoting));
+  // Begun after following something, with the newest message asked for in between: a source leads away from here, and back to here.
+  await act(page, quoting, "open-quote");
+  await page.wait(`${highlighted(side)} === '${tested}'`);
+  await write(page, tested, "Desktop ships Friday.");
+  await page.click("[data-discussion-dock-latest]");
+  await page.wait(`${backTo(rail)}.hidden`);
+  await page.evaluate(`${tick(rail, asked)}.click()`);
+  await page.evaluate(`document.querySelector('${rail} [data-discussion-act="note-source-${asked}"]').click()`);
+  await page.wait(`!molisWorkDiscussion.target().threadId && ${highlighted(side)} === '${asked}' && ${backTo(rail)}.checkVisibility()`);
+  await page.fill(railInput, "still deciding");
+  await page.click("[data-discussion-dock-send]");
+  await page.wait(`[...document.querySelectorAll('${side} > [data-message]')].at(-1).textContent.includes('still deciding')`);
+  await page.click(`${rail} [data-discussion-back]`);
+  await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && document.querySelector('${rail} ${noteText}')?.value === 'Desktop ships Friday.' && ${backTo(rail)}.hidden`);
 });

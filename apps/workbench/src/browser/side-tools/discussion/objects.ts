@@ -14,7 +14,7 @@ export function createObjectPicker(
     const dialog = document.querySelector<HTMLDialogElement>("[data-discussion-object-dialog]"),
       query = document.querySelector<HTMLInputElement>("[data-discussion-object-query]");
     if (!dialog || !query) return;
-    if (!(await ensureReady()) || !state.room) return void askName(state, view.setError);
+    if (!(await ensureReady()) || !state.room) return void (await askName(state, view.setError));
     // It is drawn in the right side, which can be folded away while the bottom is in use.
     if (dialog.parentElement !== document.body) document.body.append(dialog);
     query.value = "";

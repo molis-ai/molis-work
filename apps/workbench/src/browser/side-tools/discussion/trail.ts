@@ -131,9 +131,13 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     if (origin) void returnTo(origin);
     else paint();
   };
-  /** They went on to the newest message by themselves: the way back ends there. What was looked for is still in its list. */
-  const end = () => {
-    state.trail = [];
+  /**
+   * They went on to the newest message by themselves: the way back ends there. What was looked for is still in its list. `keep`
+   * steps stay, for a conclusion that waits for them in another conversation.
+   */
+  const end = (keep: number) => {
+    state.trail = state.trail.slice(0, keep);
+    if (state.trail.includes("results")) return paintBack();
     state.origin = null;
     if (state.search?.hit) set({ hit: "" });
     else paintBack();

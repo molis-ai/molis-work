@@ -62,6 +62,6 @@ test('an observed removal makes inference in flight non-replayable even after im
   assert.equal((await result).status,403);
   assert.equal((await send()).status,403);
   assert.deepEqual(executions,['held']);
-  assert.deepEqual(charged,[['holds','alice'],['release','alice']]);
+  assert.deepEqual(charged,[['holds','alice'],['settle','alice']]);
   assert.equal(await cloud.db.prepare('SELECT count(*) AS n FROM team_content_parts').first('n'),0);
 });

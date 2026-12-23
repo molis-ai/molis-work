@@ -1,12 +1,12 @@
 import {isCanonicalUnsignedString, parseUnsignedDecimal} from '../ai-gateway/amounts.mjs';
-import {internalQuote, internalRun} from '../ai-gateway/router.mjs';
+import {DEFAULT_MANAGED_MODEL, effectiveMaxOutput, validateTaskMetadata} from '../ai-gateway/budget.mjs';
+import {buildUpstreamBody, callDeepSeek} from '../ai-gateway/deepseek.mjs';
+import {GatewayError} from '../ai-gateway/errors.mjs';
+import {measureMessageBytes} from '../ai-gateway/metering.mjs';
+import {PRICING_MODELS} from '../ai-gateway/pricing.mjs';
+import {internalQuote} from '../ai-gateway/router.mjs';
 
-export class GatewayError extends Error {
-  constructor(status, code) {
-    super(code);
-    this.status = status;
-  }
-}
+export {GatewayError};
 
 export function unavailable() {
   return new GatewayError(503, 'TEAM_AI_SERVICE_UNAVAILABLE');
@@ -23,59 +23,101 @@ export function validAmountString(value, {positive = false} = {}) {
   }
 }
 
-const HOLD_AMOUNT_FIELDS = ['amount', 'settled', 'released', 'expired'];
+const UPSTREAM_MODELS = {
+  'molis/deepseek-flash': 'deepseek-flash',
+  'molis/deepseek-v4-pro': 'deepseek-v4-pro',
+};
 
-function validHold(hold) {
-  if (!validAmountString(hold.reserved)) return false;
-  return HOLD_AMOUNT_FIELDS.every(field => hold[field] === undefined || validAmountString(hold[field]));
+/** Published v2026.12 pricing config for the managed team track. */
+export function teamPricing(model = DEFAULT_MANAGED_MODEL) {
+  const config = PRICING_MODELS[model];
+  if (!config) throw unavailable();
+  return {
+    ...config,
+    upstream_provider: 'deepseek',
+    upstream_model: UPSTREAM_MODELS[model] ?? config.logical_model,
+  };
 }
 
-// Private bindings only. Neither binding receives the member's session or local provider credentials.
-export async function billing(env, state, action, extra = {}) {
-  if (!env.BillingInternal || !env.BILLING_INTERNAL_SECRET) throw unavailable();
-  const path = action === 'holds' ? 'holds' : `holds/${encodeURIComponent(state.holdId)}/${action}`;
-  const response = await env.BillingInternal.fetch(new Request('https://billing.internal/internal/v1/credits/' + path, {
-    method:'POST', redirect:'manual',
-    headers:{'Content-Type':'application/json', 'X-Molis-Internal-Secret':env.BILLING_INTERNAL_SECRET,
-      'Idempotency-Key':state.usage.referenceId + '.' + action, 'X-Request-Id':state.usage.referenceId},
-    body:JSON.stringify({...state.usage, ...extra}),
-  }));
-  if (response.status === 402) throw new GatewayError(402, 'TEAM_AI_CREDITS_INSUFFICIENT');
-  if (response.status !== (action === 'holds' ? 201 : 200)) throw unavailable();
-  const hold = (await response.json()).data?.hold;
-  if (typeof hold?.id !== 'string' || !hold.id || hold.referenceId !== state.usage.referenceId ||
-      (action !== 'holds' && hold.id !== state.holdId) || !validHold(hold)) {
-    throw unavailable();
+function byteCount(value) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function normalizeManagedRun(value, startedAt) {
+  if (typeof value?.text !== 'string') throw unavailable();
+  const elapsed = Math.max(0, Date.now() - startedAt);
+  return {
+    text: value.text,
+    configuredModel: typeof value.configuredModel === 'string' ? value.configuredModel : null,
+    upstreamRequestId: typeof value.upstreamRequestId === 'string' && value.upstreamRequestId
+      ? value.upstreamRequestId
+      : null,
+    usage: value.usage && typeof value.usage === 'object' && !Array.isArray(value.usage)
+      ? value.usage
+      : null,
+    ttftMs: byteCount(value.ttftMs) ?? elapsed,
+    outputUtf8Bytes: byteCount(value.outputUtf8Bytes),
+  };
+}
+
+async function localRun(env, payload, signal) {
+  if (typeof payload?.prompt !== 'string' || !payload.prompt.trim()) throw unavailable();
+  if (typeof env.DEEPSEEK_API_KEY !== 'string' || !env.DEEPSEEK_API_KEY.trim()) throw unavailable();
+  const {promptId} = validateTaskMetadata({
+    taskId: payload?.taskId,
+    promptId: payload?.promptId,
+  });
+  const pricing = teamPricing(DEFAULT_MANAGED_MODEL);
+  const maxOutput = effectiveMaxOutput({
+    requestedMaxOutput: payload?.maxOutputTokens,
+    pricing,
+    promptId,
+  });
+  const messages = [];
+  if (typeof payload.system === 'string' && payload.system) {
+    messages.push({role: 'system', content: payload.system});
   }
-  return hold;
+  messages.push({role: 'user', content: payload.prompt});
+  const upstreamBody = buildUpstreamBody({messages, stream: false}, pricing, maxOutput);
+  const startedAt = Date.now();
+  const response = await callDeepSeek(env, {pricing, upstreamBody, signal});
+  let json;
+  try { json = JSON.parse(await response.text()); } catch { throw unavailable(); }
+  if (json && typeof json === 'object' && json.error) throw unavailable();
+  const message = json?.choices?.[0]?.message;
+  const text = typeof message?.content === 'string' ? message.content : '';
+  return {
+    text,
+    configuredModel: pricing.logical_model,
+    upstreamRequestId: typeof json?.id === 'string' && json.id ? json.id : null,
+    usage: json?.usage && typeof json.usage === 'object' && !Array.isArray(json.usage) ? json.usage : null,
+    ttftMs: Math.max(0, Date.now() - startedAt),
+    outputUtf8Bytes: measureMessageBytes(message),
+  };
 }
 
+/**
+ * Private managed inference binding. Neither transport receives the member's session or
+ * local provider credentials. Quote returns a canonical decimal amount; run returns the
+ * model text and body-free official usage evidence for the shared Work metering contract.
+ */
 export async function inference(env, action, payload, reference, signal) {
   if (!env.ManagedInference && env.DEEPSEEK_API_KEY) {
     try {
       return action === 'quote'
         ? await internalQuote(env, payload, reference)
-        : await internalRun(env, payload, reference, signal);
-    } catch (error) {
-      if (error instanceof GatewayError) throw unavailable();
+        : await localRun(env, payload, signal);
+    } catch {
       throw unavailable();
     }
   }
   if (!env.ManagedInference) throw unavailable();
+  const startedAt = Date.now();
   const response = await env.ManagedInference.fetch(new Request('https://inference.internal/' + action, {
     method:'POST', redirect:'manual', signal,
     headers:{'Content-Type':'application/json', 'Idempotency-Key':reference + '/' + action}, body:JSON.stringify(payload),
   }));
   if (response.status !== 200) throw unavailable();
-  return response.json();
-}
-
-export function meteredResult(value) {
-  if (typeof value?.text !== 'string' || !Array.isArray(value.segments) || value.segments.length > 16) throw unavailable();
-  return {text:value.text, configuredModel:typeof value.configuredModel === 'string' ? value.configuredModel : null,
-    segments:value.segments.map(segment => {
-    if (!Number.isSafeInteger(segment?.occurredAt) || segment.occurredAt < 0 || segment.occurredAt > Date.now()
-        || !validAmountString(segment.amount, {positive:true})) throw unavailable();
-    return {occurredAt:segment.occurredAt, amount:segment.amount};
-  })};
+  const value = await response.json();
+  return action === 'quote' ? value : normalizeManagedRun(value, startedAt);
 }

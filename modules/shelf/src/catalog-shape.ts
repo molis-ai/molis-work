@@ -181,7 +181,7 @@ export function shelfDocumentStorage(storage: SyncDocumentStorage, validate: (va
     compareAndSet(expected, next) {
       const prior = observed;
       observed = undefined;
-      if (!prior || prior.logical !== expected) throw shelfErrors.conflict("Shelf catalog read precondition changed", { key: "workbench.shelf.error.catalog-changed" });
+      if (!prior || prior.logical !== expected) throw shelfErrors.conflict("Shelf catalog read precondition changed", { key: "shelf.error.catalog-changed" });
       const value: unknown = JSON.parse(next);
       if (!value || typeof value !== "object" || Array.isArray(value) || !("data" in value)) throw shelfErrors.invalid_file("Invalid Shelf conditional document", { key: "common.error.invalid" });
       const { data, ...replication } = value;
@@ -215,5 +215,5 @@ export const itemInUse = (itemId: string, root: string): boolean => runsUnderWay
 
 /** R8 one-way deletion veto: a run still reads its materials. */
 export function assertNotBusy(itemId: string, root: string): void {
-  if (itemInUse(itemId, root)) throw shelfErrors.busy("Running job still uses this copy", { key: "workbench.shelf.error.copy-busy" });
+  if (itemInUse(itemId, root)) throw shelfErrors.busy("Running job still uses this copy", { key: "shelf.error.copy-busy" });
 }

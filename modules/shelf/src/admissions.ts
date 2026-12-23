@@ -123,8 +123,8 @@ export function admitCopy(access: CatalogAccess, input: ShelfAdmitInput, prepare
         && item.artifact_source.reference.version_uuid === source.reference.version_uuid);
       const original = originalIndex >= 0 ? catalog.items[originalIndex] : undefined;
       if (original) {
-        if (original.artifact_source!.content_hash !== source.content_hash) throw shelfErrors.source_conflict("Artifact content differs for the same version", { key: "workbench.shelf.error.artifact-conflict" });
-        if (!writer.stat(original.relative_path)) throw shelfErrors.missing_output("Previously received copy is missing", { key: "workbench.shelf.error.received-copy-missing" });
+        if (original.artifact_source!.content_hash !== source.content_hash) throw shelfErrors.source_conflict("Artifact content differs for the same version", { key: "shelf.error.artifact-conflict" });
+        if (!writer.stat(original.relative_path)) throw shelfErrors.missing_output("Previously received copy is missing", { key: "shelf.error.received-copy-missing" });
         let updated = original, changed = false;
         if (original.hidden) { updated = { ...updated, hidden: false }; changed = true; }
         if (source.project_path && original.artifact_source!.project_path !== source.project_path) {
@@ -149,32 +149,32 @@ export async function admitFolderCopy(access: CatalogAccess, input: ShelfAdmitFo
   control?.signal?.throwIfAborted();
   control?.assertCurrent?.();
   if (input.entries.length > SHELF_FOLDER_MAX_ENTRIES) {
-    throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "workbench.shelf.error.folder-file-count", args: { limit: SHELF_FOLDER_MAX_ENTRIES } });
+    throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "shelf.error.folder-file-count", args: { limit: SHELF_FOLDER_MAX_ENTRIES } });
   }
   const folderName = itemName(input.name);
   for (const entry of input.entries) {
     const raw = entry.relative.replaceAll("\\", "/");
     if (!raw || raw.includes("\0") || raw.startsWith("/") || /^[A-Za-z]:/.test(raw) || raw.split("/").includes("..")) {
-      throw shelfErrors.invalid("Folder entry path escapes the folder", { key: "workbench.shelf.error.folder-conflict" });
+      throw shelfErrors.invalid("Folder entry path escapes the folder", { key: "shelf.error.folder-conflict" });
     }
   }
   const entries = input.entries.map((entry) => ({ ...entry, relative: safeRelative(entry.relative) })).filter((entry) => entry.relative);
-  if (!entries.length) throw shelfErrors.empty_file("Folder has no eligible files", { key: "workbench.shelf.error.folder-empty" });
+  if (!entries.length) throw shelfErrors.empty_file("Folder has no eligible files", { key: "shelf.error.folder-empty" });
   const seen = new Set<string>(), dirs = new Set<string>();
   for (const entry of entries) {
     const parts = entry.relative.split("/");
     if (entry.relative.length > 1000 || seen.has(entry.relative) || parts.some((part) => part.length > 255)) {
-      throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "workbench.shelf.error.folder-conflict" });
+      throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "shelf.error.folder-conflict" });
     }
     seen.add(entry.relative);
     for (let i = 1; i < parts.length; i += 1) dirs.add(parts.slice(0, i).join("/"));
   }
   for (const rel of seen) {
-    if (dirs.has(rel)) throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "workbench.shelf.error.folder-conflict" });
+    if (dirs.has(rel)) throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "shelf.error.folder-conflict" });
   }
   const total = entries.reduce((sum, entry) => sum + entry.bytes.byteLength, 0);
   // A folder comes in whole, up to the same size as one file: its copies travel to Shelf in one request.
-  if (total > MATERIAL_FILE_MAX_BYTES) throw shelfErrors.too_large("Folder exceeds the size limit", { key: "workbench.desktop-shelf.folder-too-large" });
+  if (total > MATERIAL_FILE_MAX_BYTES) throw shelfErrors.too_large("Folder exceeds the size limit", { key: "shelf.admit.this-folder-is-over-32" });
   const itemId = newId("item");
   const relative = `files/${itemId}/${diskName(folderName)}`;
   return access.files.write((writer) => {
@@ -258,8 +258,8 @@ export function seedSampleCopy(access: CatalogAccess): Promise<ShelfItemRecord> 
 
 export function reuseResultAsMaterial(access: CatalogAccess, itemId: string): Promise<ShelfItemRecord> {
   const item = requireItem(access.read(), itemId);
-  if (item.group !== "result") throw shelfErrors.not_result("Only results can be reused as materials", { key: "workbench.shelf.error.result-required" });
-  if (!item.relative_path) throw shelfErrors.missing_output("Shelf item has no output file", { key: "workbench.shelf.error.no-output" });
+  if (item.group !== "result") throw shelfErrors.not_result("Only results can be reused as materials", { key: "shelf.error.result-required" });
+  if (!item.relative_path) throw shelfErrors.missing_output("Shelf item has no output file", { key: "shelf.error.no-output" });
   const bytes = readShelfCopy(access.files, item.relative_path);
   return admitCopy(access, { filename: item.name, bytes, mime: item.mime, ...(item.sensitive ? { sensitive: true } : {}) }, item.sensitive ? null : item.preview_text);
 }
@@ -295,7 +295,7 @@ export async function addClipboardEntry(access: CatalogAccess, body: string, opt
 
 export function deleteClipboardEntry(access: CatalogAccess, clipId: string): Promise<void> {
   return access.update((catalog) => {
-    if (!catalog.clipboard.some((entry) => entry.clip_id === clipId)) throw shelfErrors.item_not_found("Clipboard entry not found", { key: "workbench.shelf.error.clip-missing" });
+    if (!catalog.clipboard.some((entry) => entry.clip_id === clipId)) throw shelfErrors.item_not_found("Clipboard entry not found", { key: "shelf.error.clip-missing" });
     catalog.clipboard = catalog.clipboard.filter((entry) => entry.clip_id !== clipId);
     if (catalog.current_clip_id === clipId) catalog.current_clip_id = null;
   });
@@ -303,10 +303,10 @@ export function deleteClipboardEntry(access: CatalogAccess, clipId: string): Pro
 
 export function clipboardEntryToMaterial(access: CatalogAccess, materials: ShelfMaterialPorts, clipId: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> {
   const clip = access.read().clipboard.find((entry) => entry.clip_id === clipId);
-  if (!clip) throw shelfErrors.item_not_found("Clipboard entry not found", { key: "workbench.shelf.error.clip-missing" });
+  if (!clip) throw shelfErrors.item_not_found("Clipboard entry not found", { key: "shelf.error.clip-missing" });
   const assertCurrent = () => {
     const latest = access.read().clipboard.find(entry => entry.clip_id === clipId);
-    if (!latest || latest.fingerprint !== clip.fingerprint) throw shelfErrors.item_not_found("Clipboard entry changed before admission", { key: "workbench.shelf.error.clip-changed" });
+    if (!latest || latest.fingerprint !== clip.fingerprint) throw shelfErrors.item_not_found("Clipboard entry changed before admission", { key: "shelf.error.clip-changed" });
   };
   return admitTextCopy(access, materials, clip.body, undefined, true, control, assertCurrent);
 }

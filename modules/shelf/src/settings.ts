@@ -95,7 +95,7 @@ function parsePanelKeysPatch(raw: unknown): { ok: Partial<ShelfPanelKeys> } | { 
   for (const slot of SHELF_PANEL_KEY_SLOTS) {
     if (!(slot in record)) continue;
     const parsed = parsePanelKey(record[slot]);
-    if (!parsed) return { error: shelfErrors.invalid("Invalid panel key", { key: "workbench.shelf.error.hotkey-invalid" }) };
+    if (!parsed) return { error: shelfErrors.invalid("Invalid panel key", { key: "shelf.error.hotkey-invalid" }) };
     patch[slot] = parsed;
   }
   return { ok: patch as Partial<ShelfPanelKeys> };
@@ -159,7 +159,7 @@ export function mergeShelfSettings(current: ShelfDeviceSettings, patch: ShelfSet
 
 export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch } | { error: ShelfFailure } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return { error: shelfErrors.invalid("Empty Shelf settings patch", { key: "workbench.shelf.error.settings-empty" }) };
+    return { error: shelfErrors.invalid("Empty Shelf settings patch", { key: "shelf.error.settings-empty" }) };
   }
   const record = body as Record<string, unknown>;
   const patch: {
@@ -189,7 +189,7 @@ export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch 
   }
   if ("model_selection" in record) {
     const selection = parseModelSelection(record.model_selection);
-    if (record.model_selection !== null && !selection) return { error: shelfErrors.invalid("Invalid model selection", { key: "workbench.shelf.error.model-invalid" }) };
+    if (record.model_selection !== null && !selection) return { error: shelfErrors.invalid("Invalid model selection", { key: "shelf.error.model-invalid" }) };
     patch.model_selection = selection;
   }
   if ("shortcuts" in record) {
@@ -205,7 +205,7 @@ export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch 
     if (!Array.isArray(record.hidden_actions)) return { error: shelfErrors.invalid("Invalid hidden actions", { key: "common.error.invalid" }) };
     patch.hidden_actions = normalizeStrings(record.hidden_actions);
   }
-  if (!Object.keys(patch).length) return { error: shelfErrors.invalid("Empty Shelf settings patch", { key: "workbench.shelf.error.settings-empty" }) };
+  if (!Object.keys(patch).length) return { error: shelfErrors.invalid("Empty Shelf settings patch", { key: "shelf.error.settings-empty" }) };
   return { ok: patch };
 }
 
@@ -253,8 +253,8 @@ function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: 
     if (record.replaces !== undefined && (!replaces || out.some(action => action.replaces === replaces))) {
       return { error: shelfErrors.invalid("Shortcut replaces an unknown action, or one already replaced", { key: "common.error.invalid" }) };
     }
-    if (!name && !replaces) return { error: shelfErrors.invalid("Shortcut name is empty", { key: "workbench.shelf.error.shortcut-name-required" }) };
-    if (!prompt) return { error: shelfErrors.invalid("Shortcut instructions are empty", { key: "workbench.shelf.error.shortcut-prompt-required" }) };
+    if (!name && !replaces) return { error: shelfErrors.invalid("Shortcut name is empty", { key: "shelf.error.shortcut-name-required" }) };
+    if (!prompt) return { error: shelfErrors.invalid("Shortcut instructions are empty", { key: "shelf.error.shortcut-prompt-required" }) };
     const kinds = !replaces && Array.isArray(record.kinds)
       ? record.kinds.map(String).filter((kind): kind is ShelfItemKind => (ITEM_KINDS as readonly string[]).includes(kind))
       : [];

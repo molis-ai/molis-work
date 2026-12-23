@@ -47,19 +47,19 @@ const isShelfClipboardSearchCaller = (caller: ActionCallContext): boolean =>
 
 export function assertSensitiveReadable(item: ShelfItemRecord | undefined, caller: ActionCallContext): void {
   if (item?.sensitive && !isDirectShelfHuman(caller)) {
-    throw shelfErrors.forbidden("Only the owner can read sensitive material", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
+    throw shelfErrors.forbidden("Only the owner can read sensitive material", { key: "shelf.error.sensitive-read" }, { floor: "C-03" });
   }
 }
 
 /** Read full current bytes, never the shortened preview or original import hash. */
 export function shelfTextMaterial(file: { item: ShelfItemRecord; bytes: Buffer }) {
   const { item, bytes } = file;
-  if (item.hidden || item.status !== "done" || !item.relative_path) throw shelfErrors.invalid("Material removed or has no readable content", { key: "workbench.shelf.error.material-unreadable" });
-  if (!itemWords(item)) throw shelfErrors.not_text("Project material needs an extracted text copy", { key: "workbench.shelf.error.extract-first" });
+  if (item.hidden || item.status !== "done" || !item.relative_path) throw shelfErrors.invalid("Material removed or has no readable content", { key: "shelf.error.material-unreadable" });
+  if (!itemWords(item)) throw shelfErrors.not_text("Project material needs an extracted text copy", { key: "shelf.error.extract-first" });
   let text: string;
   try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
-  catch { throw shelfErrors.not_text("Material is not UTF-8 text", { key: "workbench.shelf.error.convert-to-text" }); }
-  if (text.includes("\0")) throw shelfErrors.not_text("Material contains binary data", { key: "workbench.shelf.error.convert-to-text" });
+  catch { throw shelfErrors.not_text("Material is not UTF-8 text", { key: "shelf.error.convert-to-text" }); }
+  if (text.includes("\0")) throw shelfErrors.not_text("Material contains binary data", { key: "shelf.error.convert-to-text" });
   const payload: ShelfTextMaterial = {
     title: item.name,
     text,
@@ -204,7 +204,7 @@ function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext):
 
 function shelfClipboardSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext): SearchEntry[] {
   if (!isShelfClipboardSearchCaller(caller)) {
-    throw shelfErrors.forbidden("Only the owner can search clipboard history", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
+    throw shelfErrors.forbidden("Only the owner can search clipboard history", { key: "shelf.error.sensitive-read" }, { floor: "C-03" });
   }
   const untitled = tryUiText("shelf.search.clipboard") ?? "Clipboard";
   return snapshot.clipboard.map((clip): SearchEntry => ({

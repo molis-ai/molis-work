@@ -57,7 +57,7 @@ test("into the page in front a picture is attached and text goes as the project'
   const s = setup(t, { receiver: "page", shelf: all, read: () => ({ revision: "1", title: "集合说明.md" }) }), attached: [string[], string[]][] = [];
   Object.assign(s.page.options, { attachments: {} });
   Object.assign(s.page.box()!.handle, { attach: (files: File[], gone: File[] = []) => { attached.push([files.map(file => file.name), gone.map(file => file.name)]); } });
-  assert.equal(await messageBox(lying(quote), s.ports).refuses(), "shelf.error.extract-first");
+  assert.equal(await messageBox(lying(quote), s.ports).refuses(), "先在置物架提取文字");
   const box = messageBox(lying(note, plan), s.ports);
   assert.equal(await box.refuses(), null);
   await box.put();

@@ -193,7 +193,7 @@ function shelfToPage(box: ReturnType<NonNullable<BarReceiver["box"]>>, page: Bar
   const kept = new Map<string, () => Promise<{ fingerprint: string }>>(), route = (item: OnShelf) => ports.route(`/api/platform/shelf/items/${encodeURIComponent(item.id)}/project-material`);
   const copy = (item: OnShelf) => { const read = kept.get(item.id) ?? once(() => molisWorkRequest<{ fingerprint: string }>(route(item), { method: "GET" })); kept.set(item.id, read); return read(); };
   return {
-    why: async item => item.image ? box && page.options.attachments ? "" : missing : !box?.handle.put || !pageId ? missing : copy(item).then(() => "", error => (error as { code?: string }).code === "shelf.not_text" ? globalThis.t.text("workbench.shelf.error.extract-first") : reasonOf(error, missing)),
+    why: async item => item.image ? box && page.options.attachments ? "" : missing : !box?.handle.put || !pageId ? missing : copy(item).then(() => "", error => reasonOf(error, missing)),
     async take(items) {
       const { handle, alive } = box!;
       await handle.ready();

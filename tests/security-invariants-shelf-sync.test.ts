@@ -210,6 +210,25 @@ test('S-shelf-true-delete a synced shelf keeps the version a run is reading, how
  assert.equal(existsSync(first),false);
 });
 
+test('S-shelf-true-delete a material being tried cannot be deleted; once the try ends or is stopped it can',async t=>{
+ const f=fixture(t);let started=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();
+ const ai=shelfTestAi(async(_input,control)=>{started.resolve();await Promise.race([release.promise,new Promise((_,reject)=>control.signal!.addEventListener('abort',()=>reject(control.signal!.reason),{once:true}))]);return {text:'tried',execution:shelfTestReceipt};});
+ const s=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
+ const item=await s.admit({filename:'note.md',bytes:Buffer.from('as it was')}),file=join(s.root,item.relative_path);
+ const input={prompt:'One line.',kinds:['markdown'] as const,item_ids:[item.item_id]};
+ const trial=s.tryRecipe({...input,kinds:[...input.kinds]});await started.promise;
+ await assert.rejects(s.deleteCopy(item.item_id),{code:'shelf.busy'});
+ await assert.rejects(f.open().deleteCopy(item.item_id),{code:'shelf.busy'},'another opening of the same shelf sees the try too');
+ // An upload freezes the copy it reads, so it waits as it does for a job: `canUpload` asks what a delete from another device is asked.
+ assert.equal(f.open().replica().next(),null,'sync waits for the try');
+ assert.equal(readFileSync(file,'utf8'),'as it was');
+ release.resolve();assert.equal((await trial).text,'tried');
+ started=Promise.withResolvers();release=Promise.withResolvers();
+ const left=new AbortController(),stopped=s.tryRecipe({...input,kinds:[...input.kinds]},{signal:left.signal});await started.promise;
+ left.abort(new Error('LEFT'));await assert.rejects(stopped,/LEFT/);
+ await s.deleteCopy(item.item_id);assert.equal(existsSync(file),false);
+});
+
 test('S-shelf-true-delete C-08 deleting an edited material removes all versions and leaves no copy a run made; sync GC reclaims orphaned files without following links or bypassing revocation',async t=>{
  const f=fixture(t);
  const ai=shelfTestAi();

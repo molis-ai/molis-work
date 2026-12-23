@@ -28,7 +28,7 @@ function shelfClient(host: ShelfHost): void {
     selClip: null, clipSelection: new Set(), clipExpanded: false, compare: false, compareSourceId: null,
     editing: false, editLoading: false, editDraft: "", textCache: new Map(), textVersion: 0, editTimer: 0, arranging: false,
     lastBarKind: "empty", stickyHint: "", zooms: [], materialPreview: null, materialTicket: 0, editWrites: Promise.resolve(),
-    multiMode: false, composingAction: false, loadVersion: 0, wantedId: null, findTimer: 0, dragSlot: "", dragOrder: null,
+    multiMode: false, loadVersion: 0, wantedId: null, findTimer: 0, dragSlot: "", dragOrder: null,
   };
   lifetime.signal.addEventListener("abort", () => page.zooms.splice(0).forEach(zoom => zoom.dispose()), { once: true });
   installDirectory(page);

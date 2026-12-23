@@ -206,6 +206,7 @@ test("PR-36 M-P1-07/08/10: Shelf snapshot & clipboard search enforce C-03, runti
     hide: () => {},
     deleteCopy: () => {},
     runJob: async () => { throw new Error("unused"); },
+    tryRecipe: async () => { throw new Error("unused"); },
     cancelJob: () => { throw new Error("unused"); },
     useAsMaterial: () => { throw new Error("unused"); },
     addClipboard: () => null,

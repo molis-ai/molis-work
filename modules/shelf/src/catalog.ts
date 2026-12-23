@@ -257,13 +257,13 @@ export async function claimCopyOriginal(access: CatalogAccess, materials: ShelfM
 
 export async function deleteShelfCopy(access: CatalogAccess, materials: ShelfMaterialPorts, itemId: string): Promise<void> {
   const current = access.read();
-  assertNotBusy(current, requireItem(current, itemId).item_id, access.root);
+  assertNotBusy(requireItem(current, itemId).item_id, access.root);
   // The registration goes first: a copy whose deletion is then refused only loses its 原件已变 check, never keeps a dangling path.
   await materials.releaseOriginal?.(itemId);
   await access.files.write((writer) => {
     const catalog = access.from(writer);
     const item = requireItem(catalog, itemId);
-    assertNotBusy(catalog, item.item_id, access.root);
+    assertNotBusy(item.item_id, access.root);
     const itemDir = safeShelfChild(item.item_id);
     const copyDir = item.relative_path ? safeInside(path.posix.dirname(item.relative_path)) : null;
     catalog.items = catalog.items.filter((entry) => entry.item_id !== itemId);

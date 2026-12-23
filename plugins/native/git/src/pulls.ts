@@ -4,16 +4,17 @@ import { visibleText } from "@molis-ai/molis-work-plugin-sdk/visible-text";
 import { gitErrors, gitRefusal } from "./errors.js";
 import { GITHUB_SLOT } from "./github-slot.js";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
-import { currentBranch, folder, optionalGit, runGit, type GitPlatform } from "./vcs.js";
+import { currentBranch, folder, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
 
-export type RemotePlace = { readonly kind: "github"; readonly owner: string; readonly name: string } | { readonly kind: "elsewhere"; readonly host: string } | { readonly kind: "local" };
+/** `alias`: the host is a name from the person's own SSH settings, which say where it leads and are not read here. */
+export type RemotePlace = { readonly kind: "github"; readonly owner: string; readonly name: string } | { readonly kind: "elsewhere"; readonly host: string; readonly alias: boolean } | { readonly kind: "local" };
 /** Whose repository a remote's address names. `ssh.github.com` is GitHub's own address for SSH through port 443. */
 export function remotePlace(address: string): RemotePlace {
   const url = /^(?:https?|ssh|git):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/iu.exec(address) ?? /^(?:[^@/\s]+@)?([^/:\s]+):(?!\/\/)(?!\\)(.+)$/u.exec(address);
   // One letter before a colon is a Windows drive, not a host.
   if (!url || url[1]!.length < 2) return { kind: "local" };
   const host = url[1]!.toLowerCase(), named = /^\/*([^/]+)\/([^/]+?)(?:\.git)?\/*$/u.exec(url[2]!);
-  if (host !== "github.com" && host !== "www.github.com" && host !== "ssh.github.com" || !named) return { kind: "elsewhere", host };
+  if (host !== "github.com" && host !== "www.github.com" && host !== "ssh.github.com" || !named) return { kind: "elsewhere", host, alias: !/^(?:https?|git):/iu.test(address) && !host.includes(".") && host !== "localhost" };
   return { kind: "github", owner: named[1]!, name: named[2]! };
 }
 
@@ -29,8 +30,11 @@ async function folderPlace(vcs: PluginVcsClient, workspaceId: string): Promise<F
   return { place: remotePlace(address), branch };
 }
 
-/** What stands between a pull request and its merge, by what comes first for the person. `merge_state` is GitHub's own: `clean` can be merged. */
-export function standingOf(pull: Omit<PullSummary, "standing" | "here">): PullStanding {
+/** GitHub's own word on whether it would merge now. `unstable`: only checks that are not required did not pass; `has_hooks`: it can merge, and the server runs hooks. */
+const MERGES = new Set(["clean", "unstable", "has_hooks"]);
+
+/** What stands between a pull request and its merge, by what comes first for the person. */
+export function standingOf(pull: FromGitHub<PullSummary>): PullStanding {
   if (pull.state === "merged" || pull.state === "closed") return { turn: "done", state: pull.state };
   if (!pull.mine) return pull.review_requested ? { turn: "you", state: "review" } : { turn: "wait", state: pull.draft ? "draft" : pull.checks?.running ? "running" : "waiting" };
   if (pull.checks?.failed) return { turn: "you", state: "failed" };
@@ -40,68 +44,73 @@ export function standingOf(pull: Omit<PullSummary, "standing" | "here">): PullSt
   if (pull.draft) return { turn: "wait", state: "draft" };
   if (pull.checks?.running) return { turn: "wait", state: "running" };
   if (pull.merge_state === "behind") return { turn: "you", state: "behind" };
-  // `unstable`: only checks that are not required did not pass; `has_hooks`: it can merge, and the server runs hooks.
-  return ["clean", "unstable", "has_hooks"].includes(pull.merge_state) ? { turn: "you", state: "ready" } : { turn: "wait", state: "waiting" };
+  return MERGES.has(pull.merge_state) ? { turn: "you", state: "ready" } : { turn: "wait", state: "waiting" };
 }
 
 /** Where a project says how an AI works in it. A pull request that changes one is only read, never followed. */
 const RULE_FILE = /(?:^|\/)(?:AGENTS\.md|CLAUDE\.md|\.mcp\.json)$|(?:^|\/)\.molis\//u;
 const MEMBERS = new Set(["owner", "member", "collaborator"]);
 
-type FromGitHub<T> = Omit<T, "standing" | "here" | "hidden" | "rules" | "read_at">;
+type FromGitHub<T> = Omit<T, "standing" | "here" | "can_merge" | "hidden" | "rules" | "read_at">;
 type SaidOnGitHub = Omit<PullMessage, "hidden" | "outside"> & { readonly association: string };
+/** What the person is told is there and not shown. The odd invisible character that came with a paste is not worth telling. */
+const unseen = (body: string) => visibleText(body).hidden.filter(part => !part.stray);
 const messaged = <T extends SaidOnGitHub>({ association, ...row }: T): Omit<T, "association"> & Pick<PullMessage, "hidden" | "outside"> =>
-  ({ ...row, hidden: [...visibleText(row.body).hidden], outside: !row.mine && !row.bot && !MEMBERS.has(association) });
+  ({ ...row, hidden: unseen(row.body), outside: !row.mine && !row.bot && !MEMBERS.has(association) });
 
-/** How many pages of a discussion are read at once: 300 threads and 500 comments. Past that the page says the rest is on GitHub. */
+/** How many pages of a discussion are read at once: 300 threads and 500 comments, from the oldest. Past that the page says the rest is on GitHub. */
 const TALK_PAGES = 10;
 
 const codeOf = (error: unknown): string => error instanceof ActionError ? error.code : "";
 
 export function gitPulls(platform: GitPlatform) {
-  /** As this installation, with the account the person chose for Git's own place. The credential stays with the platform. */
-  const github = <T>(action: string, input: object): Promise<T> => {
+  const account = () => platform.services.connections?.describe(GITHUB_SLOT);
+  /** As this installation, with the account the person chose for Git's own place, and nothing without one. The credential stays with the platform. */
+  const github = async <T>(action: string, input: object): Promise<T> => {
+    if (!(await account())?.bound) throw gitRefusal("No GitHub account is chosen for Git", { key: "git.pulls.connect" }, gitErrors.account_required);
     const actions = platform.services.actions?.dependencies;
     if (!actions) throw new ActionError("actions.unavailable", "Git cannot call other plugins", { text_key: "common.error.unavailable" });
     return actions.invoke<T>({ capability_id: action }, input);
   };
   const place = async (workspaceId: string): Promise<FolderPlace> => {
-    const vcs = platform.vcs();
-    return vcs && await vcs.available("git") ? folderPlace(vcs, workspaceId) : { place: null, branch: null };
+    const vcs = platform.vcs(), none = { place: null, branch: null };
+    // A folder that is not made yet, or holds no repository, has no pull requests.
+    if ((await platform.folderOf(workspaceId))?.state !== "ok" || !vcs || !await vcs.available("git")) return none;
+    try { return await folderPlace(vcs, workspaceId); }
+    catch (error) { if (notRepository(error)) return none; throw error; }
   };
   const repository = async (workspaceId: string) => {
     const { place: found, branch } = await place(workspaceId);
     if (found?.kind !== "github") throw gitRefusal("The folder's remote is not a GitHub repository", { key: "git.error.pulls.not-github" });
     return { owner: found.owner, repository: found.name, branch };
   };
-  const stood = <T extends FromGitHub<PullSummary>>(pull: T, branch: string | null) => ({ ...pull, here: !pull.from_fork && branch !== null && pull.head === branch, standing: standingOf(pull) });
+  const stood = <T extends FromGitHub<PullSummary>>(pull: T, branch: string | null) => ({ ...pull, here: !pull.from_fork && branch !== null && pull.head === branch, can_merge: MERGES.has(pull.merge_state), standing: standingOf(pull) });
 
   return {
     async list(workspaceId: string): Promise<PullsAnswer> {
       const { place: found, branch } = await place(workspaceId);
       if (!found || found.kind === "local") return { state: "none" };
-      if (found.kind === "elsewhere") return { state: "elsewhere", host: found.host };
+      if (found.kind === "elsewhere") return { state: "elsewhere", host: found.host, alias: found.alias };
       const named = { owner: found.owner, name: found.name };
       try {
         const answer = await github<{ viewer: string; open: FromGitHub<PullSummary>[]; open_total: number; merged: FromGitHub<PullSummary>[] }>("github.pull.list", { owner: found.owner, repository: found.name });
         return { state: "ready", repository: named, viewer: answer.viewer, open: answer.open.map(pull => stood(pull, branch)), open_total: answer.open_total, merged: answer.merged.map(pull => stood(pull, branch)), read_at: new Date().toISOString() };
       } catch (error) {
         const code = codeOf(error);
-        if (code === "service.account_required" || code === "service.account_choice" || code === "service.account_unavailable" || code === "service.method_unsupported") return { state: "connect", repository: named };
+        if (code === "git.account_required" || code === "service.account_required" || code === "service.account_unavailable" || code === "service.method_unsupported") return { state: "connect", repository: named };
         const reconnect = code === "service.reauth_required" || code === "service.scope_required", denied = code === "service.not_found" || code === "service.forbidden";
         if (!reconnect && !denied) throw error;
-        const account = (await platform.services.connections?.describe(GITHUB_SLOT))?.display_name ?? null;
-        return { state: reconnect ? "reconnect" : "denied", repository: named, account };
+        return { state: reconnect ? "reconnect" : "denied", repository: named, account: (await account())?.display_name ?? null };
       }
     },
     async read(workspaceId: string, number: number): Promise<PullDetail> {
       const { branch, ...where } = await repository(workspaceId);
       const pull = await github<FromGitHub<PullDetail>>("github.pull.read", { ...where, number });
-      return { ...stood(pull, branch), hidden: [...visibleText(pull.body).hidden], rules: pull.files.map(file => file.path).filter(path => RULE_FILE.test(path)), read_at: new Date().toISOString() };
+      return { ...stood(pull, branch), hidden: unseen(pull.body), rules: pull.files.map(file => file.path).filter(path => RULE_FILE.test(path)), read_at: new Date().toISOString() };
     },
     async talk(workspaceId: string, number: number): Promise<PullTalk> {
       const { branch: _branch, ...where } = await repository(workspaceId);
-      type Page = { head_sha: string; threads: (Omit<PullTalk["threads"][number], "comments"> & { comments: SaidOnGitHub[]; can_reply: boolean; can_resolve: boolean })[]; comments: SaidOnGitHub[]; reviews: (SaidOnGitHub & { verdict: string })[]; next_cursor: string | null };
+      type Page = { head_sha: string; threads: (Omit<PullTalk["threads"][number], "comments"> & { comments: SaidOnGitHub[]; can_reply: boolean; can_resolve: boolean })[]; comments: SaidOnGitHub[]; reviews: (SaidOnGitHub & { verdict: string })[]; reviews_total: number; next_cursor: string | null };
       const pages: Page[] = [];
       let cursor: string | null = null;
       do {
@@ -109,7 +118,7 @@ export function gitPulls(platform: GitPlatform) {
         pages.push(page);
         cursor = page.next_cursor;
       } while (cursor !== null && pages.length < TALK_PAGES);
-      return { head_sha: pages[0]!.head_sha, more: cursor !== null,
+      return { head_sha: pages[0]!.head_sha, more: cursor !== null || pages[0]!.reviews_total > pages[0]!.reviews.length,
         threads: pages.flatMap(page => page.threads).map(({ can_reply: _reply, can_resolve: _resolve, comments, ...thread }) => ({ ...thread, comments: comments.map(messaged) })),
         comments: pages.flatMap(page => page.comments).map(messaged), reviews: pages.flatMap(page => page.reviews).map(messaged) };
     },

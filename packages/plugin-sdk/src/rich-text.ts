@@ -1,6 +1,7 @@
 import { compile, parse, postprocess, preprocess } from "micromark";
 import { gfm, gfmHtml } from "micromark-extension-gfm";
 import { BLOCK_TAG_PATTERN, HELD_CR, frameReading } from "./rich-text/reading.js";
+import { boundedMarks } from "./rich-text/marks.js";
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { mailHref, safeExternalHref } from "./ui/html.js";
 import { citationHtml, citationOf, type CitationSource } from "./ui/citations.js";
@@ -140,7 +141,7 @@ function markdown(value: string, { as_written, links }: { as_written?: boolean; 
   const text = value.replace(LEADING_INVISIBLE_PATTERN, "");
   if (!text.trim()) return "";
   const source = links ? text.replace(/\[\[[^[\]\n]+\]\]/g, link => link.replaceAll("|", HELD_BAR)) : text;
-  const extensions = [...SYNTAX, ...(as_written ? [AS_WRITTEN, ...(links ? [] : [NO_PICTURES])] : []), ...(links ? [WIKI_LINK] : [])];
+  const extensions = [...SYNTAX, boundedMarks(), ...(as_written ? [AS_WRITTEN, ...(links ? [] : [NO_PICTURES])] : []), ...(links ? [WIKI_LINK] : [])];
   const events = postprocess(parse({ extensions }).document().write(preprocess()(source, undefined, true)));
   if (links) picturesAsLinks(events);
   const html = compile({ allowDangerousHtml: true, allowDangerousProtocol: links, htmlExtensions: [gfmHtml(), TASK_BOXES, WIKI_HTML, richHtml(fencedSources(events, source))] })(events);

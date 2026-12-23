@@ -21,8 +21,8 @@ const number = (value: unknown, ...path: readonly string[]): number => { const f
 const yes = (value: unknown, ...path: readonly string[]): boolean => at(value, ...path) === true;
 const lower = (value: unknown, ...path: readonly string[]): string => (said(value, ...path) ?? "unknown").toLowerCase();
 
-/** GraphQL answers 200 with `errors` beside whatever could be read. */
-const answer = objectSchema({ data: nullableSchema(objectSchema({})), errors: arraySchema(objectSchema({})) }, ["data"]);
+/** GraphQL answers 200 with `errors` beside whatever could be read, or alone when nothing was. */
+const answer = objectSchema({ data: nullableSchema(objectSchema({})), errors: arraySchema(objectSchema({})) }, []);
 const problems = (reply: unknown): readonly Json[] => { const found = at(reply, "errors"); return Array.isArray(found) ? found.filter(isObject) : []; };
 const refusal = (reply: unknown): "not_found" | "forbidden" | "rate_limited" | "upstream" => {
   const kinds = problems(reply).map(problem => said(problem, "type"));
@@ -177,7 +177,7 @@ const thread = objectSchema({ id: str, path: str, line: nullableSchema(count), s
 const TALK = `query PullTalk($owner:String!,$repository:String!,$number:Int!,$threads:Boolean!,$threadsAfter:String,$comments:Boolean!,$commentsAfter:String){repository(owner:$owner,name:$repository){pullRequest(number:$number){id headRefOid
  reviewThreads(first:30,after:$threadsAfter)@include(if:$threads){pageInfo{hasNextPage endCursor} nodes{id isResolved isOutdated path line originalLine startLine diffSide viewerCanReply viewerCanResolve comments(first:50){totalCount nodes{...Said diffHunk}}}}
  comments(first:50,after:$commentsAfter)@include(if:$comments){pageInfo{hasNextPage endCursor} nodes{...Said}}
- reviews(last:50)@include(if:$comments){nodes{id state body submittedAt url author{login __typename} authorAssociation viewerDidAuthor lastEditedAt editor{login} isMinimized}}}}}
+ reviews(last:50)@include(if:$comments){totalCount nodes{id state body submittedAt url author{login __typename} authorAssociation viewerDidAuthor lastEditedAt editor{login} isMinimized}}}}}
 fragment Said on Comment{id body createdAt lastEditedAt viewerDidAuthor author{login __typename} authorAssociation editor{login} ...on PullRequestReviewComment{url isMinimized} ...on IssueComment{url isMinimized}}`;
 
 const messaged = (row: Json) => ({
@@ -199,7 +199,7 @@ export const pullDiscussion = serviceAction("github.pull.discussion", {
   title_text: { key: "github.pull.discussion" }, description_text: { key: "github.pull.discussion.help" },
   account: graphql(TALK, ["owner", "repository", "number", "threads", "threadsAfter", "comments", "commentsAfter"]), effect: "read",
   input: objectSchema({ ...which, cursor }, ["owner", "repository", "number"]),
-  output: objectSchema({ id: str, head_sha: str, threads: arraySchema(thread), comments: arraySchema(objectSchema(message)), reviews: arraySchema(objectSchema({ ...message, verdict: str })), next_cursor: cursor }),
+  output: objectSchema({ id: str, head_sha: str, threads: arraySchema(thread), comments: arraySchema(objectSchema(message)), reviews: arraySchema(objectSchema({ ...message, verdict: str })), reviews_total: count, next_cursor: cursor }),
 }, async ({ owner, repository, number: pullNumber }, { request, cursor: page, refuse }) => {
   const from = places(page.read());
   const { data } = await request("/graphql", { response: answer, parameters: { owner, repository, number: pullNumber,
@@ -215,7 +215,7 @@ export const pullDiscussion = serviceAction("github.pull.discussion", {
         resolved: yes(row, "isResolved"), outdated: yes(row, "isOutdated"), can_reply: yes(row, "viewerCanReply"), can_resolve: yes(row, "viewerCanResolve"), hunk: said(comments[0], "diffHunk") ?? "",
         comments: comments.map(messaged), comments_total: number(row, "comments", "totalCount") };
     }),
-    comments: rows(pull, "comments").map(messaged), reviews: from ? [] : rows(pull, "reviews").map(row => ({ ...messaged(row), verdict: lower(row, "state") })),
+    comments: rows(pull, "comments").map(messaged), reviews: from ? [] : rows(pull, "reviews").map(row => ({ ...messaged(row), verdict: lower(row, "state") })), reviews_total: number(pull, "reviews", "totalCount"),
     next_cursor: next.threads || next.comments ? page.next(JSON.stringify(next)) : null };
 });
 

@@ -376,7 +376,8 @@ const pluginOnly: ActionAudience[] = ["plugin"];
  * Pull requests, for Git's own page. Each reads GitHub through the GitHub plugin's actions with the account the person chose for Git, so it
  * names both permissions that takes. An agent reads GitHub through those actions itself.
  */
-const readingPulls = <Input, Output>(definition: ActionDefinition<Input, Output>) => readingRepository({ ...definition, action: { ...definition.action, audiences: ["user"], permissions: ["connections:use", "actions:invoke"] } });
+const readingGithub = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, owner_only: true, audiences: ["user"], permissions: ["connections:use", "actions:invoke"] } });
+const readingPulls = <Input, Output>(definition: ActionDefinition<Input, Output>) => readingRepository(readingGithub(definition));
 
 const gitActionDefinitions = {
   directoryList: readingRepository(defineDirectoryListAction("git.directory.list", read)),
@@ -392,7 +393,7 @@ const gitActionDefinitions = {
   pullsRead: readingPulls(define<PullDetail>()("git.pulls.read", "读取一个 PR", "Read one pull request of the folder's repository: checks, files, commits, reviewers and deployments.", "query", [], pullInput, pullOutputs.read)),
   pullsDiscussion: readingPulls(define<PullTalk>()("git.pulls.discussion", "读取 PR 上的讨论", "Read the threads, comments and reviews on one pull request, with any text a reader would not see named separately.", "query", [], pullInput, pullOutputs.talk)),
   pullsFile: readingPulls(define<PullFile>()("git.pulls.file", "读取 PR 里一个文件的改动", "Read the patch of one file of a pull request.", "query", [], pullFileInput, pullOutputs.file)),
-  pullsCheck: readingPulls(define<PullCheck>()("git.pulls.check", "读取一项检查的结果", "Read why one check of a pull request ended as it did.", "query", [], pullCheckInput, pullOutputs.check)),
+  pullsCheck: readingGithub(define<PullCheck>()("git.pulls.check", "读取一项检查的结果", "Read why one check of a pull request ended as it did.", "query", [], pullCheckInput, pullOutputs.check)),
   operations: define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch, push and pull request review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)),
   prepareOperation: define<{ review_id: string }>()("git.prepare-operation", "准备提交、分支、推送或 PR 的审阅", "Prepare a review against the inspected repository state. The operation can run only after the person approves and is refused if the repository changes during review.", "operation", read, operationInput, reviewIdentity),
   saveResult: define<GitSaved>()("git.save-result", "归档 Git 暂存或取消暂存结果", "Archive a settled staging or unstaging review result as a fixed version. Saving it again reuses that version without repeating the Git operation.", "operation", write, saveResultInput, saved),

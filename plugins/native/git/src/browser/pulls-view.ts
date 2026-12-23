@@ -83,17 +83,24 @@ const fact = (mark: string, title: string, sub = "") => `<section class="pr-item
 export const failing = (pull: PullDetail) => pull.check_rows.filter(check => check.state === "failed");
 const openThreads = (state: PullsState) => state.talk?.threads.filter(thread => !thread.resolved) ?? [];
 
+/** Threads nobody closed: as many as the discussion shows, or as GitHub counted with the pull request while the discussion is not read. */
+const threadsLeft = (state: PullsState, pull: PullDetail) => state.talk ? openThreads(state).length : pull.open_threads;
+/** Where reading the discussion stands, in words. */
+const talkSay = (state: PullsState, read: () => string) => state.talkFailed ? uiText("git.pulls.talk-failed") : state.talk ? read() : uiText("git.pulls.reading-talk");
+const notApproved = (reviewer: PullDetail["reviewers"][number]) => fact(ring("waiting"), uiText("git.pulls.not-approved", { name: reviewer.name }), uiText("git.pulls.reviewer"));
+
 /** What stands before the merge, in the order it is dealt with. What is left is counted from this, so the title and the list never disagree. */
 function left(state: PullsState, pull: PullDetail): string[] {
-  const failed = failing(pull), checks = pull.checks, threads = openThreads(state), rows: string[] = [];
+  const failed = failing(pull), checks = pull.checks, threads = threadsLeft(state, pull), rows: string[] = [];
   if (failed.length) rows.push(item(state, "checks", ring("failed"), uiText("git.pulls.state.failed", { count: failed.length }), format.list(failed.map(check => check.name)), () => failed.map(check => failedCheck(state, check)).join("")));
   if (checks?.running) rows.push(item(state, "running", ring("running", (checks.total - checks.running) / checks.total), uiText("git.pulls.checks-running"), `${checks.total - checks.running}/${checks.total} · <span translate="no">${esc(pull.head_sha.slice(0, 7))}</span>`,
     () => checkList(pull.check_rows.filter(check => check.state === "running"))));
-  if (threads.length) rows.push(item(state, "talk", ring("answer"), uiText("git.pulls.state.threads", { count: threads.length }), format.list([...new Set(threads.map(thread => thread.comments[0]?.author).filter(name => name !== undefined && name !== null))]), () => talk(state)));
+  if (threads) rows.push(item(state, "talk", ring("answer"), uiText("git.pulls.state.threads", { count: threads }), talkSay(state, () => format.list([...new Set(openThreads(state).map(thread => thread.comments[0]?.author).filter(name => name !== undefined && name !== null))])), () => talk(state)));
   if (pull.mergeable === "conflicting") rows.push(fact(ring("answer"), uiText("git.pulls.state.conflict", { base: pull.base }), uiText("git.pulls.conflict-help", { base: pull.base })));
   else if (pull.merge_state === "behind") rows.push(fact(ring("answer"), uiText("git.pulls.state.behind", { base: pull.base }), uiText("git.pulls.behind-help", { base: pull.base })));
   for (const reviewer of pull.reviewers) {
-    if (reviewer.state === "requested") rows.push(fact(ring("waiting"), uiText("git.pulls.not-approved", { name: reviewer.name }), uiText("git.pulls.reviewer")));
+    // GitHub would merge it without this answer: it is told below, and is not one of what is left.
+    if (reviewer.state === "requested") { if (!pull.can_merge) rows.push(notApproved(reviewer)); }
     else if (reviewer.state === "changes_requested") rows.push(fact(ring("answer"), uiText("git.pulls.asked-changes", { name: reviewer.name }), uiText("git.pulls.reviewer")));
   }
   // GitHub holds it back and nothing above says why: a rule of the repository, such as a merge queue or a number of approvals.
@@ -104,7 +111,7 @@ function left(state: PullsState, pull: PullDetail): string[] {
 function body(state: PullsState): string {
   const pull = state.detail;
   if (!pull) return state.detailFailed ? note(uiText("git.pulls.detail-failed"), action("again", uiText("git.pulls.try-again"), { look: "secondary" })) : `<p class="pr-ok" role="status">${uiText("git.pulls.reading-one")}</p>`;
-  const asked = !pull.mine && pull.review_requested, over = pull.standing.turn === "done", rows = over || asked ? [] : left(state, pull), threads = openThreads(state).length;
+  const asked = !pull.mine && pull.review_requested, over = pull.standing.turn === "done", rows = over || asked ? [] : left(state, pull), threads = threadsLeft(state, pull);
   const settled = pull.check_rows.filter(check => check.state === "passed" || check.state === "skipped"), passed = settled.filter(check => check.state === "passed").length, discussion = state.talk ? state.talk.threads.length + state.talk.comments.length + state.talk.reviews.length : 0;
   const files = () => fileList(state, pull), filesSay = `${uiText("git.pulls.files", { count: pull.files_total })} · +${pull.additions} −${pull.deletions}`;
   const unsigned = pull.commits.filter(commit => commit.signature !== "verified").length;
@@ -113,11 +120,14 @@ function body(state: PullsState): string {
   const quiet = [
     pull.checks_unreadable ? fact(ring("waiting"), uiText("git.pulls.checks-unreadable"), uiText("git.pulls.checks-unreadable-help")) : "",
     settled.length && !pull.checks?.running ? item(state, "passed", ring("done"), passed ? uiText("git.pulls.passed", { count: passed }) : uiText("git.pulls.all-skipped", { count: settled.length }), pull.deployments[0] ? esc(uiText.text(pull.deployments[0].state === "success" && pull.deployments[0].sha === pull.head_sha ? "git.pulls.live" : "git.pulls.deploying", { environment: pull.deployments[0].environment })) : "", () => checkList(settled) + deployments(pull), true) : "",
-    threads && !asked && !over ? "" : item(state, "talk", icon("message"), uiText("git.pulls.talk"), state.talkFailed ? uiText("git.pulls.talk-failed") : state.talk ? uiText("git.pulls.said", { count: discussion }) : uiText("git.pulls.reading-talk"), () => talk(state), true),
+    pull.can_merge && !asked && !over ? pull.reviewers.filter(reviewer => reviewer.state === "requested").map(notApproved).join("") : "",
+    threads && !asked && !over ? "" : item(state, "talk", icon("message"), uiText("git.pulls.talk"), talkSay(state, () => uiText("git.pulls.said", { count: discussion })), () => talk(state), true),
     asked ? "" : item(state, "files", icon("git-compare"), uiText("git.pulls.changes"), filesSay, files, true), about(!asked),
   ].join("");
   if (asked) return `${description(state, pull)}${rules}<p class="pr-ok">${filesSay}</p><div class="pr-in pr-flat">${files()}</div>${quiet}`;
-  const ready = !over && !rows.length ? `<p class="pr-ok">${uiText(pull.standing.state === "ready" ? "git.pulls.ready" : "git.pulls.nothing-left", { base: pull.base })}</p>` : "";
+  // Said only of what was read: not while the discussion is still out, and nothing of checks that could not be read or that there are none of.
+  const passedAll = !pull.checks_unreadable && !!pull.checks?.passed && !pull.checks.failed && !pull.checks.running;
+  const ready = !over && !rows.length && state.talk && !state.talkFailed ? `<p class="pr-ok">${uiText(pull.standing.state !== "ready" ? "git.pulls.nothing-left" : passedAll ? "git.pulls.ready" : "git.pulls.ready-unchecked", { base: pull.base })}</p>` : "";
   return `${rules}${rows.join("")}${ready}${quiet}`;
 }
 
@@ -156,13 +166,12 @@ const deployments = (pull: PullDetail) => pull.deployments.map(one => {
 const face = (message: Pick<PullMessage, "author" | "mine">) => `<span class="pr-face" aria-hidden="true"${message.mine ? " data-me" : ""}>${esc([...(message.author ?? "?")][0]!.toUpperCase())}</span>`;
 const nameOf = (message: PullMessage) => message.mine ? uiText("git.pulls.you") : esc(message.author ?? uiText.text("git.pulls.author-gone"));
 
-/** Text the page does not show is said to be there, and shown on asking, as written. A stray invisible character alone is not worth a line. */
+/** Text the page does not show is said to be there, and shown on asking, as written. */
 function hiddenPart(state: PullsState, id: string, hidden: PullMessage["hidden"]): string {
-  const told = hidden.filter(part => part.kind !== "characters" || !part.text.startsWith("U+"));
-  if (!told.length) return "";
+  if (!hidden.length) return "";
   const open = state.more.has(id);
   return `<div class="pr-hid">${icon("eye-off")}<span>${uiText("git.pulls.hidden")}</span><button type="button" data-pull-do="more" data-value="${esc(id)}" data-pull-anchor="more:${esc(id)}" aria-expanded="${open}">${uiText(open ? "git.pulls.hidden-close" : "git.pulls.hidden-open")}</button>${
-    open ? `<pre translate="no">${esc(told.map(part => part.text).join("\n\n"))}</pre>` : ""}</div>`;
+    open ? `<pre translate="no">${esc(hidden.map(part => part.text).join("\n\n"))}</pre>` : ""}</div>`;
 }
 const words = (state: PullsState, message: PullMessage) => `<div class="pr-words pr-rich" translate="no">${renderRichText(message.body)}</div>${hiddenPart(state, message.id, message.hidden)}`;
 const heading = (message: PullMessage, extra = "") => `<header>${face(message)}<strong>${nameOf(message)}</strong>${message.bot ? `<span class="mw-badge">${uiText("git.pulls.bot")}</span>` : message.outside ? `<span class="mw-badge">${uiText("git.pulls.outside")}</span>` : ""}${extra}${message.edited_at ? `<small>${uiText("git.pulls.edited")}</small>` : ""}${time(message.at)}</header>`;
@@ -252,7 +261,7 @@ function blocked(answer: Exclude<PullsAnswer, { state: "ready" }>): string {
     case "connect": return line("link", uiText("git.pulls.connect"), action("connect", uiText("git.pulls.connect-do"), { look: "secondary" }));
     case "reconnect": return line("alert", uiText("git.pulls.reconnect"), action("connect", uiText("git.pulls.reconnect-do"), { look: "secondary" }));
     case "denied": return line("alert", answer.account ? uiText("git.pulls.denied", { account: answer.account, repository: `${answer.repository.owner}/${answer.repository.name}` }) : uiText("git.pulls.denied-anyone", { repository: `${answer.repository.owner}/${answer.repository.name}` }));
-    case "elsewhere": return line("alert", uiText("git.pulls.elsewhere", { host: answer.host }));
+    case "elsewhere": return line("alert", uiText(answer.alias ? "git.pulls.alias" : "git.pulls.elsewhere", { host: answer.host }));
     case "none": return "";
   }
 }

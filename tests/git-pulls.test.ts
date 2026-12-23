@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { remotePlace, standingOf } from "../plugins/native/git/dist/pulls.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -15,9 +16,12 @@ test("a remote's address names a repository on GitHub, another host, or nothing 
   const github = { kind: "github", owner: "corner", name: "shop.site" };
   for (const address of ["https://github.com/corner/shop.site.git", "https://user@github.com/corner/shop.site/", "git@github.com:corner/shop.site.git", "ssh://git@github.com/corner/shop.site", "ssh://git@ssh.github.com:443/corner/shop.site.git"])
     assert.deepEqual(remotePlace(address), github, address);
-  assert.deepEqual(remotePlace("git@gitlab.example.com:corner/shop.git"), { kind: "elsewhere", host: "gitlab.example.com" });
+  assert.deepEqual(remotePlace("git@gitlab.example.com:corner/shop.git"), { kind: "elsewhere", host: "gitlab.example.com", alias: false });
   // A name that only looks like GitHub's is another host.
-  assert.deepEqual(remotePlace("https://github.com.example.net/a/b"), { kind: "elsewhere", host: "github.com.example.net" });
+  assert.deepEqual(remotePlace("https://github.com.example.net/a/b"), { kind: "elsewhere", host: "github.com.example.net", alias: false });
+  // A name from the person's own SSH settings does not say where it leads.
+  assert.deepEqual(remotePlace("git@github-work:corner/shop.git"), { kind: "elsewhere", host: "github-work", alias: true });
+  assert.deepEqual(remotePlace("http://localhost:3000/corner/shop.git"), { kind: "elsewhere", host: "localhost", alias: false });
   for (const address of ["/srv/git/shop.git", "../shop.git", "C:\\git\\shop", "file:///srv/git/shop.git"]) assert.deepEqual(remotePlace(address), { kind: "local" }, address);
 });
 
@@ -56,12 +60,17 @@ test("Git reads its folder's pull requests as itself, with the account the perso
 
   assert.deepEqual(await list(), { state: "none" }, "a repository with no remote has nothing to list");
   f.git("remote", "add", "origin", "git@gitlab.example.com:corner/shop.git");
-  assert.deepEqual(await list(), { state: "elsewhere", host: "gitlab.example.com" });
+  assert.deepEqual(await list(), { state: "elsewhere", host: "gitlab.example.com", alias: false });
   f.git("remote", "set-url", "origin", "git@github.com:corner/shop.git");
   const repository = { owner: "corner", name: "shop" };
   assert.deepEqual(await list(), { state: "connect", repository }, "no account chosen yet");
   const [chosen] = withConnectorConnections(f.home, store => ["Work", "Private"].map(displayName => store.createToken({ serviceId: "github", displayName, token: "private-key-" + displayName }).connection_id));
   assert.deepEqual(await list(), { state: "connect", repository }, "accounts exist, and none of them is Git's to use until the person says so");
+  // The person shares their own accounts with this project: Git could reach both now, and still uses neither before one is chosen for it.
+  for (const shared of [capability.spaceCross, capability.spaceUse(f.projectId)]) await f.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: PERSONAL_SPACE_PROJECT_ID },
+    { scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subjectKey: `space:${PERSONAL_SPACE_PROJECT_ID}`, capability: shared, enabled: true });
+  assert.deepEqual(await list(), { state: "connect", repository });
+  await assert.rejects(git.invoke(gitActions.pullsRead, { number: 18 }), { code: "git.account_required", text_key: "git.pulls.connect" });
   assert.equal(sent.length, 0);
   const install = (await git.discoverOne(gitActions.pullsList))!.provider.plugin_install_id!;
   withConnectorConnections(f.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: install }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: chosen! }));
@@ -100,12 +109,17 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     const thread = (id: string) => ({ id, isResolved: false, isOutdated: false, path: "src/order.ts", line: null, originalLine: 10, startLine: null, diffSide: "RIGHT", viewerCanReply: true, viewerCanResolve: true, comments: { totalCount: 1, nodes: [{ ...by("lixiang", "MEMBER", "Closed by then."), diffHunk: "@@ -1 +1 @@\n+x" }] } });
     answer = ({ variables }) => Response.json({ data: { repository: { pullRequest: { id: "PR_18", headRefOid: "c".repeat(40), ...(variables!.threads ? { reviewThreads: variables!.threadsAfter
       ? { pageInfo: { hasNextPage: false, endCursor: "T2" }, nodes: [thread("T_2")] } : { pageInfo: { hasNextPage: true, endCursor: "T1" }, nodes: [thread("T_1")] } } : {}),
-      ...(variables!.comments ? { comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [by("fan88", "NONE", "Darker? <!-- x -->")] }, reviews: { nodes: [{ ...by("bo", "COLLABORATOR", ""), createdAt: undefined, submittedAt: "2026-12-23T02:00:00Z", state: "APPROVED" }] } } : {}) } } } });
+      ...(variables!.comments ? { comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [by("fan88", "NONE", "Dar\u200bker? <!-- x -->")] }, reviews: { totalCount: 1, nodes: [{ ...by("bo", "COLLABORATOR", ""), createdAt: undefined, submittedAt: "2026-12-23T02:00:00Z", state: "APPROVED" }] } } : {}) } } } });
     const talk = await git.invoke(gitActions.pullsDiscussion, { number: 18 });
     assert.deepEqual(talk.threads.map(row => [row.id, row.line, row.comments[0]!.outside]), [["T_1", 10, false], ["T_2", 10, false]]);
-    assert.deepEqual(talk.comments.map(row => [row.author, row.outside, row.hidden]), [["fan88", true, [{ kind: "comment", text: "x" }]]]);
+    assert.deepEqual(talk.comments.map(row => [row.author, row.outside, row.hidden]), [["fan88", true, [{ kind: "comment", text: "x" }]]], "one invisible character that came with a paste is not worth telling");
     assert.deepEqual([talk.reviews.map(row => row.verdict), talk.more], [["approved"], false]);
     assert.deepEqual(sent.map(call => call.variables), [{ owner: "corner", repository: "shop", number: 18, threads: true, comments: true }, { owner: "corner", repository: "shop", number: 18, threads: true, threadsAfter: "T1", comments: false }]);
+  });
+
+  await t.test("more reviews than are read at once is said", async () => {
+    answer = () => Response.json({ data: { repository: { pullRequest: { id: "PR_18", headRefOid: "c".repeat(40), reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] }, comments: { pageInfo: { hasNextPage: false }, nodes: [] }, reviews: { totalCount: 51, nodes: [] } } } } });
+    assert.equal((await git.invoke(gitActions.pullsDiscussion, { number: 18 })).more, true);
   });
 
   await t.test("a file is the one listed, or the pull request has moved", async () => {
@@ -120,6 +134,9 @@ test("Git reads its folder's pull requests as itself, with the account the perso
     assert.deepEqual(await list(), { state: "denied", repository, account: "Work" });
     answer = () => new Response("", { status: 401 });
     assert.deepEqual(await list(), { state: "reconnect", repository, account: "Work" });
+    // GitHub says so with 200 and nothing but the errors.
+    answer = () => Response.json({ errors: [{ type: "RATE_LIMITED", message: "slow down" }] });
+    await assert.rejects(list(), { code: "service.rate_limited" });
     answer = () => new Response("", { status: 502 });
     await assert.rejects(list(), { code: "service.upstream" });
     // The account may read the pull request and not its checks: that is not the same as having none.

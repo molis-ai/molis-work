@@ -11,7 +11,7 @@ type State = Parameters<typeof sectionHtml>[0];
 
 const HEAD = "c".repeat(40);
 const summary = (more: Partial<PullSummary> = {}): PullSummary => ({ id: "PR_18", number: 18, title: "Pickup <b>window</b>", url: "https://github.com/corner/shop/pull/18", state: "open", draft: false, updated_at: "2026-12-23T01:00:00Z", merged_at: null, author: "linwan", mine: true,
-  head: "pickup", head_sha: HEAD, base: "main", from_fork: false, mergeable: "mergeable", merge_state: "blocked", review: "none", review_requested: false, reviewed_sha: null, open_threads: 1, checks: { total: 3, passed: 1, failed: 1, running: 0, skipped: 1 }, checks_unreadable: false, here: true, standing: { turn: "you", state: "failed" }, ...more });
+  head: "pickup", head_sha: HEAD, base: "main", from_fork: false, mergeable: "mergeable", merge_state: "blocked", review: "none", review_requested: false, reviewed_sha: null, open_threads: 1, checks: { total: 3, passed: 1, failed: 1, running: 0, skipped: 1 }, checks_unreadable: false, here: true, can_merge: false, standing: { turn: "you", state: "failed" }, ...more });
 const row = (id: string, name: string, state: "passed" | "failed" | "running" | "skipped") => ({ id, kind: "run" as const, name, state, required: true, seconds: 72, url: "https://github.com/corner/shop/actions/runs/1", note: null });
 const detail = (more: Partial<PullDetail> = {}): PullDetail => ({ ...summary(), viewer: "linwan", body: "", hidden: [], head_repository: "corner/shop", additions: 3, deletions: 2, files_total: 1, files: [{ path: "src/order.ts", change: "modified", additions: 3, deletions: 2 }], rules: [],
   reviewers: [{ name: "lixiang", state: "requested", current: true }], commits_total: 1, commits: [{ sha: HEAD, title: "one", at: "2026-12-23T00:00:00Z", signature: "none" }], check_rows: [row("k1", "phone", "failed"), row("k2", "types", "passed"), row("k3", "nightly", "skipped")], checks_total: 3, deployments: [], read_at: "2026-12-23T01:00:00Z", ...more });
@@ -30,11 +30,25 @@ test("the title of an open pull request counts exactly what is listed before its
   // GitHub holds it back and nothing listed says why.
   const held = drawn({ detail: detail({ check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 }, reviewers: [], standing: { turn: "wait", state: "waiting" } }), talk: talk({ threads: [] }) });
   assert.match(words(held), /还差 1 件才能合并.*GitHub 还不让合并/u);
-  const ready = drawn({ detail: detail({ check_rows: [], checks: null, reviewers: [], merge_state: "clean", standing: { turn: "you", state: "ready" } }), talk: talk({ threads: [] }) });
-  assert.match(words(ready), /和 main 没有冲突/u);
-  assert.doesNotMatch(words(ready), /还差/u);
+  // Counted before the discussion is read as well, from what GitHub said with the pull request.
+  assert.equal(withPageText("zh", ["git"], () => leftCount(state({ talk: null }))), 3);
   const unreadable = drawn({ detail: detail({ check_rows: [], checks: null, checks_unreadable: true, reviewers: [] }), talk: talk({ threads: [] }) });
   assert.match(words(unreadable), /看不到检查 连接的账号没有读检查的权限/u, "not being allowed to read the checks is not having none");
+});
+
+test("a pull request that can be merged is said to be ready only by what was read", () => {
+  const clean: Partial<PullDetail> = { reviewers: [], merge_state: "clean", can_merge: true, open_threads: 0, standing: { turn: "you", state: "ready" } }, passed: Partial<PullDetail> = { check_rows: [row("k2", "types", "passed")], checks: { total: 1, passed: 1, failed: 0, running: 0, skipped: 0 } };
+  const said = (more: Partial<PullDetail>, rest: Partial<State> = {}) => words(drawn({ detail: detail({ ...clean, ...passed, ...more }), talk: talk({ threads: [] }), ...rest }));
+  assert.match(said({}), /检查都过了，没有没处理的讨论，和 main 没有冲突/u);
+  for (const unknown of [{ check_rows: [], checks: null }, { check_rows: [], checks: null, checks_unreadable: true }]) {
+    assert.match(said(unknown), /没有没处理的讨论，和 main 没有冲突/u);
+    assert.doesNotMatch(said(unknown), /检查都过了/u);
+  }
+  for (const unread of [{ talk: null }, { talk: null, talkFailed: true }, { talkFailed: true }]) assert.doesNotMatch(said({}, unread), /没有没处理的讨论|没有要你处理/u);
+  // A review nobody requires is told, and does not stand before the merge.
+  const optional = said({ reviewers: [{ name: "lixiang", state: "requested", current: true }] });
+  assert.match(optional, /检查都过了.*lixiang 还没同意/u);
+  assert.doesNotMatch(optional, /还差/u);
 });
 
 test("what others wrote and named reaches the page as text", () => {
@@ -70,7 +84,8 @@ test("why nothing is listed is one line, and an empty repository is not a failur
   assert.match(line({ state: "connect", repository }), /连上 GitHub，就能在这里看 PR、检查和评论。 连接 GitHub/u);
   assert.match(line({ state: "reconnect", repository, account: "linwan" }), /重新登录/u);
   assert.match(line({ state: "denied", repository, account: "linwan" }), /linwan 看不到 corner\/shop/u);
-  assert.match(line({ state: "elsewhere", host: "gitlab.example.com" }), /gitlab\.example\.com/u);
+  assert.match(line({ state: "elsewhere", host: "gitlab.example.com", alias: false }), /gitlab\.example\.com/u);
+  assert.match(line({ state: "elsewhere", host: "github-work", alias: true }), /SSH 别名 github-work/u);
   assert.match(line({ state: "ready", repository, viewer: "linwan", open: [], open_total: 0, merged: [], read_at: "2026-12-23T01:00:00Z" }), /现在没有 PR/u);
   assert.match(line(null, { failed: true }), /没能读到 PR。改动照常能用。 再试一次/u);
   assert.match(words(drawn({ failed: true })), /连不上 GitHub，这是 .+ 读到的。.*Pickup/u);

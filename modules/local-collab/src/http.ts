@@ -88,6 +88,7 @@ export function createServerRequestHandler(options: ServerOptions, getOrigin: ()
         const imFiles:Record<string,[string|undefined,string]>={"/im":[imHtml,"text/html"],"/im/styles.css":[options.imAssets?.css,"text/css"],"/im/client.js":[options.imAssets?.script,"text/javascript"]};
         if (imFiles[path]?.[0] !== undefined) {response.setHeader("content-type",imFiles[path]![1]+"; charset=utf-8");response.end(imFiles[path]![0]);return;}
       }
+      if (path.startsWith("/im/api/") || path.startsWith("/continuity/api/")) identity.renew(request,response,!!options.tls);
       if (path === "/continuity/api/connect" && request.method === "POST") {
         const value = await body(request);
         const session = identity.connect(

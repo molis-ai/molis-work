@@ -84,6 +84,7 @@ function createBindings(
 ) {
   const { paintAll, setError, emitState } = view;
   const { ensureReady } = room;
+  let naming = false;
 
   return function bindDom() {
     for (const prefix of ["", "dock-"])
@@ -99,17 +100,25 @@ function createBindings(
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const name = String(form.querySelector("input")?.value || "").trim();
-        if (!name) return;
+        if (!name || naming) return;
+        naming = true;
         try {
           setError("");
-          await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
+          // The form may have stood here while the person came in from another browser or the desktop app: ask again who they are.
           state.booted = false;
           await ensureReady();
+          if (state.booted && !state.member) {
+            await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
+            state.booted = false;
+            await ensureReady();
+          }
           paintAll();
           // The name is given and its field is gone: on to what they came to write.
-          if (!document.activeElement?.closest("input, textarea")?.checkVisibility()) focusBox(state);
+          if (state.member && !document.activeElement?.closest("input, textarea")?.checkVisibility()) focusBox(state);
         } catch (error) {
           setError({ cause: error });
+        } finally {
+          naming = false;
         }
       });
     }

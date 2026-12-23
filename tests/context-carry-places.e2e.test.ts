@@ -145,7 +145,8 @@ test("something of the person's own let go on publishing waits there, and is sen
   try { mine = store.create({ title: "我的草稿", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "先写给自己看。" }] }] } }).id; } finally { store.close(); }
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/personal/?openPlugin=${pages}&openItem=${mine}` }, sessionId));
   const tab = `document.querySelector('.tab-item[data-item-id="${mine}"] .tab-item-trigger')`;
-  await waitFor(`${tab}?.getClientRects().length`);
+  // The strip is drawn once more while the page opens: pressing on a tab before that is letting it go again.
+  await (await pluginFrameBrowser(t, b, pages)).waitFor("document.querySelector('.ProseMirror')?.innerText.includes('先写给自己看')");
   const from = await evaluate<{ x: number; y: number }>(`(() => { const r = ${tab}.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
   await mouse("mousePressed", from.x, from.y);
   await carry(from, box);

@@ -3,30 +3,31 @@ import type {
   CharacterRoleAvailability,
   CharacterRoleCatalog,
   CharacterRoleContent,
-  PersonalCharacterRef,
-  ProjectCharacterMemberRef,
 } from "@molis-ai/molis-work-contracts/modules/characters";
+import { characterRefKey, type CharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCharacter } from "@molis-ai/molis-work-contracts/services/assistant";
 import { escapeHtml as esc, listArg, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { requestTransfer } from "../shell/spatial-transfer.js";
 import { characterActionClient, characterSkillClient } from "./action-client.js";
 import { mountCharacters } from "./client.js";
-import { pageRequest, partsOf, taskRoles, type CharacterRequest } from "./common.js";
+import { pageRequest, partsOf, roleRows, taskRoles, type CharacterRequest } from "./common.js";
 import { RoleDrawer, type DrawerTarget } from "./drawer.js";
 
 const ROLE_REASON = {
   disabled: "workbench.assistant-choosers.role-reason-disabled",
   original_disabled: "workbench.assistant-choosers.role-reason-original_disabled",
+  plugin_stopped: "workbench.assistant-choosers.role-reason-plugin_stopped",
+  plugin_duplicate: "workbench.assistant-choosers.role-reason-plugin_duplicate",
 } as const;
 
-type Ref = PersonalCharacterRef | ProjectCharacterMemberRef;
-type Row = AssistantCharacter & Pick<CharacterRoleContent, "host_tools"> & { availability: CharacterRoleAvailability };
+type Ref = CharacterChoiceRef;
+type Row = AssistantCharacter & Pick<CharacterRoleContent, "host_tools"> & { availability: CharacterRoleAvailability; plugin_title: string };
 type PickerRequest = { target: string; project_id: string | null; selection?: Ref | null; required?: boolean; new_work?: boolean; work_id?: string; signal: AbortSignal };
 type Mode = "task" | "project" | "personal";
 
 const say = (key: string, values?: Record<string, string>): string => globalThis.t.text(key, values);
-const keyOf = (ref: Ref): string => ref.kind === "personal" ? "personal:" + ref.character_id : "project:" + ref.member_id;
+const keyOf: (ref: Ref) => string = characterRefKey;
 
 function reason(row: Row, roleTools: readonly string[]): string {
   if (!row.availability.available) return say(ROLE_REASON[row.availability.reason]);
@@ -35,9 +36,7 @@ function reason(row: Row, roleTools: readonly string[]): string {
 }
 
 function rowsOf(catalog: CharacterRoleCatalog, layer: "project" | "personal"): Row[] {
-  return layer === "project" ? catalog.members.map(({ role, title, availability, host_tools }) => ({
-    ref: { kind: "project", member_id: role.current.member_id }, character_id: role.current.original.character_id, title, availability, host_tools,
-  })) : catalog.originals.map(({ ref, title, availability, host_tools }) => ({ ref, character_id: ref.character_id, title, availability, host_tools }));
+  return roleRows(catalog, layer);
 }
 
 const roleRoute = (projectId: string | null): string => "/projects/" + encodeURIComponent(projectId ?? PERSONAL_SPACE_PROJECT_ID) + "/api/platform/characters";
@@ -115,6 +114,8 @@ class TaskRolePicker {
   private select(): HTMLSelectElement | null { return this.dialog.querySelector("[data-task-role-select]"); }
   private rows(): Row[] {
     if (!this.catalog) return [];
+    // The person's own default holds in every project, so it takes only a role of their own.
+    if (this.mode === "personal") return rowsOf(this.catalog, "personal").filter(row => row.ref.kind === "personal");
     const rows = rowsOf(this.catalog, this.mode === "task" ? this.scope : this.mode);
     if (this.scope === "project" && this.mode === "task" && this.taskValue.startsWith("personal:")) {
       const current = rowsOf(this.catalog, "personal").find(row => keyOf(row.ref) === this.taskValue);
@@ -129,9 +130,10 @@ class TaskRolePicker {
     if (value !== "inherit") return;
     const catalog = this.catalog!, resolved = catalog.effective;
     const stopped = resolved.kind === "assistant" && resolved.source === "assistant" && resolved.stopped_project_default;
-    const ended = stopped && catalog.members.find(member => member.role.current.member_id === stopped.member_id);
+    const ended = stopped && rowsOf(catalog, "project").find(entry => keyOf(entry.ref) === keyOf(stopped));
     if (ended) { hint.innerHTML = renderAlert({ tone: "warning", title: say("workbench.roles.default-off-title", { name: ended.title }) }); return; }
-    const row = resolved.kind === "role" ? rowsOf(catalog, resolved.role.kind).find(entry => keyOf(entry.ref) === keyOf(resolved.role)) : undefined;
+    if (stopped) { hint.innerHTML = renderAlert({ tone: "warning", title: say("workbench.roles.default-gone-title") }); return; }
+    const row = resolved.kind === "role" ? rowsOf(catalog, resolved.role.kind === "personal" ? "personal" : "project").find(entry => keyOf(entry.ref) === keyOf(resolved.role)) : undefined;
     const source = resolved.source === "project" ? say("workbench.assistant-choosers.project-default") : resolved.source === "personal" ? say("workbench.assistant-choosers.my-default") : assistant;
     hint.textContent = [source, row?.title ?? (resolved.source === "project" ? assistant : ""), row && reason(row, this.roleTools)].filter(Boolean).join(" · ");
   }
@@ -146,7 +148,7 @@ class TaskRolePicker {
     const options = rows.map(row => {
       const id = keyOf(row.ref), why = reason(row, this.roleTools);
       const tag = id === storedDefault(catalog!, "project") ? say("workbench.assistant-choosers.project-default") : id === storedDefault(catalog!, "personal") ? say("workbench.assistant-choosers.my-default") : "";
-      return option(id, [row.title, tag, why].filter(Boolean).join(" · "), Boolean(why));
+      return option(id, [row.title, row.plugin_title, tag, why].filter(Boolean).join(" · "), Boolean(why));
     }).join("");
     const missing = !current || current.includes(":") && !rows.some(row => keyOf(row.ref) === current);
     const inherit = say(task ? "workbench.roles.default-new" : this.mode === "project" ? "workbench.roles.use-mine-again" : "workbench.roles.assistant");
@@ -172,7 +174,7 @@ class TaskRolePicker {
       const edit = this.dialog.querySelector<HTMLButtonElement>('[data-task-role-act="edit"]');
       if (select && source) this.paintSource(source, select.value, row);
       if (apply) apply.disabled = !select?.value || Boolean(select.selectedOptions[0]?.disabled);
-      if (edit) edit.disabled = !row;
+      if (edit) edit.disabled = !row || row.ref.kind === "plugin";
     };
     this.select()?.addEventListener("change", update);
     update();
@@ -198,7 +200,7 @@ class TaskRolePicker {
     const row = this.rows().find(one => keyOf(one.ref) === value);
     if (act === "project" || act === "personal") {
       this.mode = act;
-      const candidate = row && rowsOf(this.catalog, act).find(entry => entry.character_id === row.character_id && !reason(entry, this.roleTools));
+      const candidate = row && rowsOf(this.catalog, act).find(entry => entry.character_id === row.character_id && (act === "project" || entry.ref.kind === "personal") && !reason(entry, this.roleTools));
       this.render(candidate ? keyOf(candidate.ref) : undefined);
       this.select()?.focus();
       return;
@@ -206,7 +208,7 @@ class TaskRolePicker {
     this.busy = true;
     try {
       if (act === "new") await this.editor({ kind: "new" }, control);
-      else if (act === "edit" && row) await this.editor(row.ref.kind === "personal" ? { kind: "original", id: row.ref.character_id } : { kind: "member", id: row.ref.member_id }, control);
+      else if (act === "edit" && row && row.ref.kind !== "plugin") await this.editor(row.ref.kind === "personal" ? { kind: "original", id: row.ref.character_id } : { kind: "member", id: row.ref.member_id }, control);
       else if (act === "apply") {
         if (this.mode === "task") {
           if (row) this.emit({ character: { ref: row.ref, title: row.title, character_id: row.character_id } });
@@ -216,7 +218,7 @@ class TaskRolePicker {
         } else {
           const selection: CharacterDefaultSelection = this.mode === "personal"
             ? { layer: "personal", selection: row?.ref.kind === "personal" ? row.ref : null }
-            : { layer: "project", selection: row?.ref.kind === "project" ? row.ref : value === "assistant" ? { kind: "assistant" } : null };
+            : { layer: "project", selection: row && row.ref.kind !== "personal" ? row.ref : value === "assistant" ? { kind: "assistant" } : null };
           const saved = await this.request<Pick<CharacterRoleCatalog, "defaults" | "effective">>("POST", "/roles/defaults", selection);
           this.catalog = { ...this.catalog, ...saved };
           const notice = say(this.mode === "personal" ? "workbench.roles.my-default-changed" : value === "inherit" ? "workbench.roles.project-inherits" : "workbench.roles.project-default-changed");

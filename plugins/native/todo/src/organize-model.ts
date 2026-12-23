@@ -7,6 +7,7 @@ import { fencedMaterialText, planPromptMaterials, type PromptCall } from "@molis
 import { type TodoCandidate, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./action-schema.js";
 import { resolveTodoDate, todoDateExpression, wallClock, writtenStamps, type TodoDateExpression } from "./date-reading.js";
+import { isMailAddress } from "./shared.js";
 
 /**
  * A note on a candidate in Todo's words (`todo.organize.*`), in the language of the person organizing; the phrase quoted in it is the
@@ -160,6 +161,14 @@ export function organizePrompt(prompt_id: string, input: {
   return text_materials.length ? { prompt, text_materials } : { prompt };
 }
 
+/** What the cited materials say of a wait: an address one of them has word for word, and the earliest day it was written. */
+function askedIn(evidence: readonly { material: number; excerpt: string }[], materials: readonly TodoOrganizeMaterial[], address: string, today: string): { address: string | null; since: string | null } {
+  const cited = evidence.map(entry => ({ material: materials[entry.material - 1]!, excerpt: entry.excerpt }));
+  const days = cited.flatMap(({ material, excerpt }) => { const at = wallClock(phraseWrittenAt(material, excerpt)); return at ? [localDate(at)] : []; }).sort();
+  return { address: isMailAddress(address) && cited.some(({ material }) => material.text.toLowerCase().includes(address.toLowerCase())) ? address : null,
+    since: days[0] && days[0] <= today ? days[0] : null };
+}
+
 const cleanText = (value: unknown): string => typeof value === "string" ? value.replace(/\s+/gu, " ").trim() : "";
 
 /**
@@ -229,8 +238,8 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const ownerStated = owner?.stated === true;
     // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
     if (!ownerStated) uncertain.push(todoNote("todo.organize.owner-unstated"));
-    const waiting = kind === "waiting" && value.waiting
-      ? { who: cleanText(value.waiting.who), what: cleanText(value.waiting.what) } : kind === "waiting" ? { who: ownerWho, what: title } : null;
+    const waiting = kind === "waiting" ? { who: value.waiting ? cleanText(value.waiting.who) : ownerWho, what: value.waiting ? cleanText(value.waiting.what) : title,
+      ...askedIn(evidence, materials, value.waiting?.address?.trim() ?? "", today) } : null;
     let existingLink: TodoCandidateDraft["existing"] = null;
     const match = value.existing;
     const item = match ? existing.get(match.id) : undefined;

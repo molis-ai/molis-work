@@ -92,7 +92,7 @@
 
 | 编号 | 缺口 | 卡在哪 | 第 62 批要做的 |
 | --- | --- | --- | --- |
-| <a id="g-01"></a>G-01 | 已收：Feed 的网页查询经宿主的 `runWebSearch` 跟着默认来源走（`apps/local-host/src/web-search-actions.ts`） | — | [`124-2`](../../specs/post-anticorruption-roadmap/reference/batches/124.md#batch-124-item-2) 的 Feed 一片只剩在来源上写一句用的是哪个搜索 |
+| <a id="g-01"></a>G-01 | 已收：Feed 的网页查询经宿主的 `runWebSearch` 跟着默认来源走（`apps/local-host/src/web-search-actions.ts`），来源设置里写明上次搜索用的是哪个 | — | [`124-2`](../../specs/post-anticorruption-roadmap/reference/batches/124.md#batch-124-item-2) |
 | <a id="g-02"></a>G-02 | 本批统一目录、Feed 候选与添加校验。可绑定的服务仍受平台连接槽的服务表与 Feed Manifest 约束 | `plugins/official-integrations/catalog/src/request-profiles.ts`、`plugins/native/feed/src/manifest.ts`、`horizontal/connectors/src/access.ts` | 第 62 批逐服务用真实账号闭环。新沙箱服务要支持按来源选账号时，需一并验证槽、出站与凭据约束 |
 | <a id="g-03"></a>G-03 | 沙箱集成包不能声明 `document_import`、`web_search`（BL-694） | SDK：沙箱集成第一版只收 `source`；文档读取还在宿主的提供方里 | 在 [`69-2`](../../specs/post-anticorruption-roadmap/reference/batches/69.md#batch-69-item-2)（现 [`119-5`](../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5)，决定 73） 随 `W5-11` 文档读取操作化，为沙箱集成包补齐 `document_import` 与 `web_search` 的平台操作和拒绝测试 |
 | <a id="g-04"></a>G-04 | 已收（`124-2`）：占用方由登记的同一条规则当场算出，拒绝的话和插件页都写出它的名字 | — | — |
@@ -101,5 +101,5 @@
 | <a id="g-07"></a>G-07 | Brave Search、DeepSeek Search、Tavily 按用户确认使用假服务。DeepSeek 的地址及 128 Unicode 字符上限已对上[官方 API](https://api-docs.deepseek.com/zh-cn/api/search/)，Host 在派出前检查长度 | 外部资格：真实密钥与服务计费 | 在隔离 Home 实查账号资格、响应、出处和费用提示 |
 | <a id="g-08"></a>G-08 | 没有官方连接器的工具的接入路径（ASC-41～44）。设置 › 外部连接的框里已写明两级：填它的 MCP 地址（登录头、两个等待时间都能填），或先从它导出文件放进项目材料 | 受管连接与「盯着一个文件夹」平台都还没有落点 | 两者的做法定下后补成四级 |
 | <a id="g-09"></a>G-09 | 项目自动化建议里 Hooks、命令两组只有缺口说明 | SDK：没有可装的 Hook／命令来源声明 | 在 [`65-3`](../../specs/post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-3) 随 Coding 用户 Hooks 落地一并定声明，建议器按声明出建议并进 `automation.adoption.adopt@1` 采用卡 |
-| <a id="g-10"></a>G-10 | 角色不能从助理的采用卡里开 | 平台：插件带来的角色没有项目级开／关状态，默认开还是关要由用户定 | 定下后并进 `automation.adoption.adopt@1` |
+| <a id="g-10"></a>G-10 | 已收（`124-2`）：插件带来的角色启用插件后就能选用，可在项目的角色页逐个关掉（`characters.plugin_roles.state`，只有本人能改）。采用卡不加角色这一步：没关的已经能用，关掉的是本人不要的，不再建议 | — | — |
 | <a id="g-11"></a>G-11 | 已收（`124-2`）：动作输入字段可写 `title_text`，按声明它的插件自己的词典读；服务常用的字段名在 `COMMON_ACTION_FIELD_KEYS` 里有三语 | — | — |

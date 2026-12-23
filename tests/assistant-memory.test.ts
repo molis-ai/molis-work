@@ -381,7 +381,7 @@ test("memory switches hold the same when a Character carries the round; turning 
   const editor = { ref: { kind: "project", member_id: "editor", original: { kind: "personal", character_id: "editor" } },
     character_id: "editor", title: "严格的编辑", instructions: "你是严格的编辑：每次回答先列出三处可改进的地方。", host_tools: null,
     project_id: "project-a", owner_actor_id: LOCAL_PERSON_ACTOR_ID, saved_at: "2026-09-28T00:00:00.000Z" };
-  const catalog = { in_project: true, originals: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" },
+  const catalog = { in_project: true, originals: [], plugin_roles: [], defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" },
     members: [{ title: editor.title, availability: { available: true }, role: { current: editor.ref } }] };
   const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => ({ ...assistantRoundActions(local, work, () => new Set(), undefined, undefined, undefined, undefined, service.memory.memoryTools(work)),

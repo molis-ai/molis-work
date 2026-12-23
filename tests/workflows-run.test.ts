@@ -219,6 +219,17 @@ test("a step written as a role takes that role's way of working, and hands on ea
   assert.deepEqual(s.filed, ["东门"]);
 });
 
+test("G-10 a step can work as a role a plugin brings, named by its plugin and its own id", async () => {
+  const asked: Record<string, unknown>[] = [], ref = { kind: "plugin", plugin_id: "2a4f6f0e-6f5e-4c22-9d7e-0f3f5a1f9b10", role_id: "reviewer" } as const;
+  const s = world({ complete: async prompt => { asked.push(JSON.parse(prompt.data)); return { text: "", validateResult() {}, value: { title: "提醒", text: "正文" } }; } });
+  platform(s);
+  const { workflow } = await s.call(w.create, { title: "", steps: [steps[0]!, AI({ role: { ref, title: "审稿人" } })] });
+  assert.deepEqual((workflow.steps[1] as { role?: unknown }).role, { ref, title: "审稿人" });
+  await s.call(w.start, { id: workflow.workflow_id });
+  await s.settled();
+  assert.deepEqual(asked[0]!.role, { name: "审稿人", way_of_working: "说话短，不催人。" });
+});
+
 test("a step done with tools is one conversation of that role: the run waits when it waits, and goes on with what it answers", async () => {
   const s = world(), { works } = platform(s);
   const { workflow } = await s.call(w.create, { title: "", steps: [steps[0]!, AI({ how: "work", role: { ref: { kind: "personal", character_id: "editor" }, title: "编辑" } }),

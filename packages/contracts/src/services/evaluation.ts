@@ -6,6 +6,7 @@ import { ALL_MODEL_API_FORMATS } from "../modules/model-providers.js";
 import { EFFECT_CLASSES } from "../platform/permissions.js";
 import { EVALUATION_JUDGE_OPTIONS_SCHEMA, EVALUATION_MODEL_CHOICE_SCHEMA, evaluationRoundActions } from "./evaluation-tasks.js";
 import { OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_SOURCE_CLASSES } from "./observation-parts.js";
+import { OBSERVATION_FAILURE_CLASSES } from "./observation.js";
 import { EVALUATION_CHANGE_KINDS, EVALUATION_EXECUTION_KINDS, EVALUATION_EXPERIMENT_DECISIONS, EVALUATION_OPPORTUNITY_POSTURES, EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, EVALUATION_STAGES, EVALUATION_UNKNOWN_REASONS, EVALUATION_VERDICTS, EVALUATION_WORK_MODES, type EvaluationExperimentDecideInput, type EvaluationExperimentListInput, type EvaluationExperimentListOutput, type EvaluationExperimentRecordInput, type EvaluationExperimentView, type EvaluationMetricsSummarizeInput, type EvaluationMetricsSummary, type EvaluationReviewRecordInput, type EvaluationReviewRecordOutput, type EvaluationRunCompareInput, type EvaluationRunComparison, type EvaluationRunExecuteInput, type EvaluationRunGetInput, type EvaluationRunListInput, type EvaluationRunListOutput, type EvaluationRunView, type EvaluationSampleInput, type EvaluationSampleListInput, type EvaluationSampleListOutput, type EvaluationSamplePutOutput, type EvaluationSampleRemoveInput, type EvaluationSampleRemoveOutput } from "./evaluation-types.js";
 
 export * from "./evaluation-types.js";
@@ -129,7 +130,7 @@ const TASK_SCHEMA = objectSchema({
     description: shortText,
     effect: { enum: EFFECT_CLASSES },
     input_schema: { type: "object" },
-    answers: { type: "array", items: objectSchema({ when: { type: "object", additionalProperties: SCALAR }, output: {}, failure_class: token }, []) },
+    answers: { type: "array", items: objectSchema({ when: { type: "object", additionalProperties: SCALAR }, output: {}, failure_class: { enum: OBSERVATION_FAILURE_CLASSES } }, []) },
   }) },
   plugins: { type: "array", items: token },
   setup: { type: "array", items: objectSchema({ capability_id: token, provider_id: token, input: { type: "object" } }) },

@@ -60,7 +60,7 @@ function roleCatalog(project: unknown, editor: MemberState): CharacterRoleCatalo
   const member = (member_id: string, state: "active" | "disabled", title: string) => ({ title, host_tools: null,
     role: { layer: "project" as const, state, current: { ...EDITOR_REF, member_id }, origin: null, sections: { work_style: { mode: "follow" as const }, capabilities: { mode: "follow" as const } } },
     availability: state === "active" ? { available: true as const } : { available: false as const, reason: "disabled" as const } });
-  return { in_project: Boolean(project), originals: [original],
+  return { in_project: Boolean(project), originals: [original], plugin_roles: [],
     members: project ? [...(editor === "removed" ? [] : [member("m-editor", editor, EDITOR.title)]), member("m-old", "disabled", "旧编辑")] : [],
     defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" } };
 }

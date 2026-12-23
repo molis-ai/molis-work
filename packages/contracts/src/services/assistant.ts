@@ -2,7 +2,7 @@ import type { ActionRecovery } from "../platform/action-errors-and-client.js";
 import type { RecurrenceTiming } from "../platform/recurrence.js";
 import type { Page } from "../platform/refresh.js";
 import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview } from "./assistant-parts.js";
-import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
+import type { CharacterChoiceRef, CharacterRoleRef } from "../modules/characters.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { SkillRef, SkillSelection } from "./agent-definitions.js";
@@ -355,9 +355,9 @@ export interface AssistantWork {
   serves?: Array<{ kind: string; id: string }>; line_event?: true; // On a background task: the events on the work line it is done for (the `serves` relation), and whether it is an event in its own right.
 }
 
-/** A role as the person chose it: one of their originals, or a member of this project. Never a version. */
-export type AssistantCharacterRef = PersonalCharacterRef | ProjectCharacterMemberRef;
-/** The chosen role with its title, and the original it is (a member's original): its memories are keyed by it, per project. */
+/** A role as the person chose it: one of their originals, a member of this project or a role one of its plugins brings. Never a version. */
+export type AssistantCharacterRef = CharacterChoiceRef;
+/** The chosen role with its title, and whose it is (its original, or the plugin's role itself, `characterIdOf`): its memories are keyed by it, per project. */
 export interface AssistantCharacter { ref: AssistantCharacterRef; title: string; character_id: string }
 
 /** One round the person started, with the run's own facts. */

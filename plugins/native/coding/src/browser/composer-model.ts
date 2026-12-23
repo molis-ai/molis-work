@@ -1,4 +1,5 @@
 import { escapeHtml, renderButton, renderSelect, renderSettingRow, listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { characterRefKey, type CharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { type PagePorts, showFailure } from "./dom.js";
 
 /** A model the Host's catalog lists (`state.models`). */
@@ -230,8 +231,8 @@ export function composerModels(ports: ComposerModelPorts): ComposerModels {
 }
 
 // Merged from browser/characters.ts
-/** A role as a session keeps it: one of the person's originals or a member of this project (resolved at the start of each turn). */
-export type CharacterRef = { readonly kind: "personal"; readonly character_id: string } | { readonly kind: "project"; readonly member_id: string };
+/** A role as a session keeps it (resolved at the start of each turn). */
+export type CharacterRef = Readonly<CharacterChoiceRef>;
 
 interface ImportedSkill { readonly id: string; readonly name: string; readonly compatibility: string }
 
@@ -239,6 +240,7 @@ interface ImportedSkill { readonly id: string; readonly name: string; readonly c
 interface CharacterRow {
   readonly ref: CharacterRef | null;
   readonly title: string;
+  readonly plugin_title?: string;
   readonly available: boolean;
   readonly reason?: string;
   readonly note?: string;
@@ -256,6 +258,8 @@ interface CharactersRead {
 /** Why a role cannot be picked, in the person's words; Characters gives the reason as a code (none: the row says it is unavailable). */
 const reasonText = (reason: string | undefined) => reason === "disabled" ? uiText.text('coding.character.reason-disabled')
   : reason === "original_disabled" ? uiText.text('coding.character.reason-original_disabled')
+  : reason === "plugin_stopped" ? uiText.text('coding.character.reason-plugin_stopped')
+  : reason === "plugin_duplicate" ? uiText.text('coding.character.reason-plugin_duplicate')
   : reason;
 
 export interface CharacterPorts extends PagePorts {
@@ -274,7 +278,7 @@ export function characterChoice(ports: CharacterPorts) {
   const { lifetime, q, api, current, selections, titles, skillSelections, save, controls, status } = ports;
   const dialog = q<HTMLDialogElement>('[data-coding-character-dialog]'), list = q('[data-coding-character-list]'), error = q('[data-coding-character-error]'), submit = q<HTMLButtonElement>('[data-coding-character-save]');
   const closeButton = q<HTMLButtonElement>('[data-coding-character-close]');
-  const key = (ref: DefaultRef | undefined) => !ref || ref.kind === 'assistant' ? '' : ref.kind + (ref.kind === 'personal' ? ref.character_id : ref.member_id);
+  const key = (ref: DefaultRef | undefined) => !ref || ref.kind === 'assistant' ? '' : characterRefKey(ref);
   let ticket = 0, session = '', busy = false;
   let rows: CharacterRow[] = [], candidate: CharacterRef | null = null, selectedSkills: string[] = [];
   const close = () => { if (busy)
@@ -323,11 +327,14 @@ export function characterChoice(ports: CharacterPorts) {
           return; candidate = structuredClone(item.ref); selectedSkills = []; list.querySelectorAll<HTMLInputElement>('[data-character-skill]').forEach(input => { input.checked = false; input.disabled = input.dataset.owner !== key(candidate) || input.dataset.compatible !== 'true'; }); submit.disabled = false; error.textContent = ''; });
         // The row's lines under its name: why it cannot be picked, what choosing no role means, and the role's tools.
         const say = (text: string) => { const line = document.createElement('p'); line.textContent = text; row.append(line); };
+        if (item.plugin_title)
+          say(uiText.text('coding.character.from-plugin', { plugin: item.plugin_title }));
         if (!item.available)
           say(item.reason || uiText.text('coding.character.unavailable'));
         if (!item.ref && item.note)
           say(item.note);
-        if (item.ref) {
+        // A plugin's role always takes the round's own tools, so only the person's roles say which they use.
+        if (item.ref && item.ref.kind !== 'plugin') {
           const hostTools = item.host_tools ?? null;
           say(uiText.text('coding.character.tools', { tools: hostTools === null ? uiText.text('coding.character.tools-inherit') : hostTools.length ? listArg(hostTools) : uiText.text('coding.character.tools-none') }));
         }

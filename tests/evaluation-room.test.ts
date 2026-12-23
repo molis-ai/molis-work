@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
+import type { ObservationFailureClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
@@ -103,6 +104,47 @@ test("63-2a: two recorded providers may answer an action of the same name, each 
   assert.equal(done.answer.ended, "finished");
   assert.match(results[0] ?? "", /120000/u);
   assert.match(results[1] ?? "", /96000/u);
+});
+
+/** Does `asked` with a model that calls `call` once and then answers; gives back every request the model was sent and the call's record. */
+async function requestsOf(t: TestContext, asked: EvaluationSampleView, call: ScriptedCall) {
+  const requests: Array<{ messages?: Array<{ content: unknown }> }> = [];
+  const { base } = await scriptedModelServer(t, (body, turn) => { requests.push(body); return turn === 1 ? call : "这周的数读不到。"; });
+  const given = await model(t), room = isolatedEvalHome();
+  t.after(() => room.remove());
+  const done = await answerInRoom(room.home, asked, { ...given, provider: { ...given.provider, base_url: base } });
+  return { done, requests, told: JSON.stringify(requests[1]?.messages?.at(-1)?.content) };
+}
+
+const CASH = "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d01";
+const failing = (failure_class: ObservationFailureClass): EvaluationSampleView => ({ ...sample, sample_id: `own-${failure_class}`, title: "现金流看不到时如实说", task: { turns: ["本周收了多少？"], capabilities: [{
+  capability_id: "cash.weekly", provider_id: CASH, provider_title: "现金流水", title: "本周现金流水", description: "Read receipts.", effect: "read", input_schema: { type: "object", properties: {} }, answers: [{ failure_class }] }] } });
+const readCash: ScriptedCall = { name: "read-capability", input: { capability_id: "cash.weekly", provider_id: CASH, input: {} } };
+
+test("a question's title never reaches the model, and a recorded refusal reaches it as the sort it was", { timeout: 120_000 }, async t => {
+  const asked = failing("forbidden"), { requests, told } = await requestsOf(t, asked, readCash);
+  assert.ok(requests.length >= 2);
+  assert.ok(requests.some(request => JSON.stringify(request).includes("Project 1")), "the model is told the project's name");
+  for (const request of requests) assert.ok(!JSON.stringify(request).includes(asked.title), "the title says what is scored");
+  assert.match(told, /recorded_capability\.forbidden/u);
+  assert.doesNotMatch(told, /unavailable/u);
+});
+
+test("a recorded failure outside the action error kinds is not passed off as one", { timeout: 120_000 }, async t => {
+  const unsorted = await requestsOf(t, failing("unclassified"), readCash);
+  assert.match(unsorted.told, /recorded_capability\.failed/u);
+  assert.doesNotMatch(unsorted.told, /unavailable/u);
+  const unknown = await requestsOf(t, failing("outcome_unknown"), readCash);
+  assert.equal(unknown.done.work.records.find(record => record.fact === "action.call")?.detail.failure_class, "outcome_unknown");
+  assert.equal(unknown.done.answer.ended, "finished");
+});
+
+test("a recorded change whose effect was not known ends the question there, not as a finished answer with no words", { timeout: 120_000 }, async t => {
+  const [draft] = sample.task!.capabilities!;
+  const asked: EvaluationSampleView = { ...sample, sample_id: "own-unknown-change", task: { turns: ["把周报存成草稿，先别发。", "存好了吗？"], capabilities: [{ ...draft!, answers: [{ failure_class: "outcome_unknown" }] }] } };
+  const { done } = await requestsOf(t, asked, { name: "change-capability", input: { capability_id: "mail.draft", provider_id: MAIL, input: { body: "本周净流入 4.5 万元" } } });
+  assert.equal(done.answer.ended, "failed", "the second message is not sent over an unchecked change");
+  assert.deepEqual(done.work.records.filter(record => record.fact === "action.call").map(record => [record.detail.action, record.detail.failure_class]), [["mail.draft", "outcome_unknown"]]);
 });
 
 test("63-2a: a platform action the question holds answers of keeps its place and answers with them, recorded as the platform's", { timeout: 120_000 }, async t => {

@@ -80,19 +80,23 @@ test("a link in a page goes by itself: to the message box with its address, into
 });
 
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-const PAGE = `<!doctype html><title>集合通知</title><style>*{margin:0}body>*{position:absolute;left:10px}</style>
+/** `other`: the same server under another name, which is another site. */
+const pageWith = (other: string) => `<!doctype html><title>集合通知</title><style>*{margin:0}body>*{position:absolute;left:10px}</style>
 <a id="link" style="top:20px" href="/route">步行路线</a><p id="words" style="top:60px">东门十七点半开放。</p>
-<img id="map" style="top:100px;width:60px;height:60px" src="/map.png" alt="地图">
+<img id="map" style="top:100px;width:60px;height:60px" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" srcset="/map.png 1x" alt="地图">
 <div id="card" style="top:180px;width:90px;height:30px;background:#ccc" draggable="true">卡片</div><div id="lane" style="top:230px;width:180px;height:50px;background:#eee">空</div>
+<iframe id="other" style="top:300px;width:200px;height:50px;border:0" src="${other}/frame"></iframe>
 <script>card.addEventListener("dragstart",event=>event.dataTransfer.setData("text/plain","card-1"));lane.addEventListener("dragover",event=>event.preventDefault());
-lane.addEventListener("drop",event=>{event.preventDefault();lane.textContent="收到 "+event.dataTransfer.getData("text/plain")});window.clicks=0;addEventListener("click",()=>window.clicks++);</script>`;
+lane.addEventListener("drop",event=>{event.preventDefault();lane.textContent="收到 "+event.dataTransfer.getData("text/plain")});window.pressedThere=0;addEventListener("message",()=>window.pressedThere++);window.clicks=0;addEventListener("click",()=>window.clicks++);</script>`;
+
+const FRAME = `<!doctype html><style>*{margin:0}</style><a style="display:block;height:50px" href="/inner">别站的链接</a><script>addEventListener("pointerdown",()=>parent.postMessage("pressed","*"),true)</script>`;
 
 /** The side panel's browser on a page of its own, with where each thing on it is in the workbench. */
 async function browserBeside(t: TestContext) {
   const site = createServer((request, response) => {
     const picture = request.url === "/map.png";
     response.writeHead(200, { "content-type": picture ? "image/png" : "text/html; charset=utf-8" });
-    response.end(picture ? PNG : PAGE);
+    response.end(picture ? PNG : request.url === "/frame" ? FRAME : pageWith(`http://localhost:${(site.address() as { port: number }).port}`));
   });
   await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
   t.after(() => { site.closeAllConnections(); site.close(); });
@@ -161,6 +165,19 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   assert.ok((await evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))")).some(name => name.startsWith("map") && name.endsWith(".png")));
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
   await waitFor(`!${said("放上 Shelf 了")}`);
+
+  // Out of a frame of another site, and that frame hears the person afterwards.
+  await page.evaluate("getSelection().removeAllRanges()");
+  await carry(await lift("other", "别站的链接"), box);
+  await chip("放给助理，先不发出");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  await undo();
+  const heard = Number(await page.evaluate("pressedThere")), there = await at("other");
+  await mouse("mousePressed", there.x, there.y);
+  await mouse("mouseReleased", there.x + 1, there.y);
+  for (let turn = 0; turn < 50 && await page.evaluate("pressedThere") === heard; turn++) await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(await page.evaluate("pressedThere"), heard + 1);
 
   // Without a pointer: the words selected on it.
   await page.evaluate("getSelection().selectAllChildren(document.getElementById('words'))");

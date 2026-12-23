@@ -11,7 +11,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { BrowserHost } from "./browser-host.js";
 import { CdpConnection, CdpError, type CdpParams } from "./cdp.js";
 import { browserErrors } from "./errors.js";
-import { liftedFrom, pictureOf, WHAT_IS_IN_HAND, type PageDrag } from "./page-drag.js";
+import { type Box, frameAt, liftedFrom, pictureOf, webAddress, WHAT_IS_IN_HAND, type PageDrag, type Point } from "./page-drag.js";
 
 export interface BrowserListener {
   state(state: BrowserPageState): void;
@@ -108,10 +108,12 @@ interface PageState {
   knownSource: boolean;
   readonly pendingSessions: Set<string>;
   readonly pendingTargets: Set<string>;
+  /** Where the person last pressed. */
+  pressed: Point;
   /** The person's button is down on this session's page: a drag it begins is given to the Host. */
-  press: string | null;
+  press: (Point & { readonly sessionId: string }) | null;
   drag: PageDrag | null;
-  picture: { readonly key: string; readonly url: string; readonly sessionId: string } | null;
+  picture: { readonly key: string; readonly places: readonly string[]; readonly sessionId: string } | null;
   /** Files handed to a page through its chooser, by the session that took them: it may read them for as long as it is open. */
   readonly given: Map<string, string[]>;
 }
@@ -267,6 +269,8 @@ function handleTargetGone(page: PageState, targetId: string, crashed: boolean): 
   if (at < 0) return;
   removeGivenFiles(page, at === 0 ? page.given.keys() : [page.stack[at]!.sessionId]);
   page.navigation++; page.knownSource = false;
+  // What was held on it went with it, or, for one it opened, will be pressed anew.
+  if (at === 0 || page.press?.sessionId === page.stack[at]!.sessionId) { page.press = null; page.drag = null; }
   if (at === 0) {
     if (page.url && page.url !== "about:blank") page.resumeUrl = page.url;
     page.stack = []; page.screencasting = null; page.loading = false;
@@ -465,25 +469,29 @@ async function adoptPopup(page: PageState, targetId: string, preAttached?: { ses
  * every step is given back to it, so its own dragging works as before. A drag that is not dropped has to be called off, whatever ends it:
  * a page left in one takes no more input at all.
  */
-const OUTSIDE = { x: -1, y: -1 };
-const dragStep = (page: PageState, drag: PageDrag, type: "dragEnter" | "dragOver" | "drop" | "dragCancel", at: { readonly x: number; readonly y: number }) =>
-  page.connection!.send("Input.dispatchDragEvent", { type, x: at.x, y: at.y, data: drag.data }, drag.sessionId).catch((error: unknown) => inputFailure(error, "Input.dispatchDragEvent"));
+const OUTSIDE: Point = { x: -1, y: -1 };
+const dragStep = (page: PageState, drag: PageDrag, type: "dragEnter" | "dragOver" | "drop" | "dragCancel", at: Point) =>
+  page.connection!.send("Input.dispatchDragEvent", { type, x: at.x, y: at.y, data: drag.data }, drag.sessionId);
 
+/** Nothing the person does next waits on this, or fails with it: a page that has gone has no drag left. */
 async function callOffDrag(page: PageState): Promise<void> {
   const { drag, press, connection } = page;
   page.drag = null; page.press = null;
   if (!connection || connection.closed) return;
-  if (drag) await dragStep(page, drag, "dragCancel", OUTSIDE);
-  if (press) await connection.send("Input.setInterceptDrags", { enabled: false }, press).catch(() => undefined);
+  if (drag) await dragStep(page, drag, "dragCancel", drag.from).catch((error: unknown) => hostLog.warn("browser", "drag_not_called_off", error));
+  if (press) await connection.send("Input.setInterceptDrags", { enabled: false }, press.sessionId).catch(() => undefined);
 }
 
 function dragBegan(page: PageState, data: CdpParams, sessionId: string): void {
-  const drag: PageDrag = { sessionId, data, over: false };
+  const { press } = page, held = press?.sessionId === sessionId;
+  const within = held ? page.connection!.send("Runtime.evaluate", { expression: frameAt(press), returnByValue: true }, sessionId)
+    .then(({ result }) => { const value = (result as { value?: unknown } | undefined)?.value; return typeof value === "string" ? JSON.parse(value) as Box : null; }).catch(() => null) : Promise.resolve(null);
+  const drag: PageDrag = { sessionId, data, from: held ? press : page.pressed, within, over: false };
   // The button is up already, or another page has come over this one: nobody carries it.
-  if (page.press !== sessionId) { void dragStep(page, drag, "dragCancel", OUTSIDE).catch(() => undefined); return; }
+  if (!held) { void dragStep(page, drag, "dragCancel", drag.from).catch(() => undefined); return; }
   page.drag = drag;
-  const { picture, ...what } = liftedFrom(data, { url: page.url, title: page.title });
-  page.picture = picture ? { key: randomUUID(), url: picture, sessionId } : null;
+  const { pictures, ...what } = liftedFrom(data, { url: page.url, title: page.title });
+  page.picture = pictures ? { key: randomUUID(), places: pictures, sessionId } : null;
   if (what.text || what.link) for (const listener of page.listeners.keys()) listener.lifted?.({ ...what, ...(page.picture ? { picture: page.picture.key } : {}) });
 }
 
@@ -491,7 +499,8 @@ function dragBegan(page: PageState, data: CdpParams, sessionId: string): void {
 async function dragInput(page: PageState, message: Extract<BrowserClientMessage, { type: "mouse" }>): Promise<boolean> {
   const { drag } = page;
   if (!drag || message.event === "down" || message.event === "wheel") return false;
-  const inside = message.x >= 0 && message.y >= 0 && message.x < page.viewport.width && message.y < page.viewport.height;
+  const { left, top, right, bottom } = await drag.within ?? { left: 0, top: 0, right: page.viewport.width, bottom: page.viewport.height };
+  const inside = message.x >= left && message.y >= top && message.x < right && message.y < bottom;
   if (message.event === "move") {
     if (inside) {
       if (!drag.over) await dragStep(page, drag, "dragEnter", message);
@@ -511,12 +520,14 @@ async function dispatchPageInput(page: PageState, message: Extract<BrowserClient
   if (message.type === "mouse") {
     if (message.event === "down" && message.button === "left") {
       await callOffDrag(page);
-      page.press = top.sessionId;
+      page.pressed = { x: message.x, y: message.y };
+      page.press = { ...page.pressed, sessionId: top.sessionId };
       // Without it the page keeps its drags to itself, as before; the press is the person's all the same.
       await page.connection.send("Input.setInterceptDrags", { enabled: true }, top.sessionId).catch((error: unknown) => hostLog.warn("browser", "drags_not_given", error));
     }
-    if (await dragInput(page, message)) return;
-    if (message.event === "up") await callOffDrag(page);
+    try { if (await dragInput(page, message)) return; }
+    catch (error) { inputFailure(error, "Input.dispatchDragEvent"); }
+    finally { if (message.event === "up") await callOffDrag(page); }
     const type = { down: "mousePressed", up: "mouseReleased", move: "mouseMoved", wheel: "mouseWheel" }[message.event];
     await send("Input.dispatchMouseEvent", {
       type, x: message.x, y: message.y, button: message.button, buttons: message.buttons, clickCount: message.click_count,
@@ -583,7 +594,7 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     control: { mode: "person", work_id: null, activity: null }, takeovers: 0,
     screencasting: null, screencastTurn: Promise.resolve(), emitQueued: false, unsubscribe: [],
     connection: null, resumeUrl: "", navigation: 0, knownSource: true,
-    pendingSessions: new Set(), pendingTargets: new Set(), given: new Map(), press: null, drag: null, picture: null,
+    pendingSessions: new Set(), pendingTargets: new Set(), given: new Map(), pressed: OUTSIDE, press: null, drag: null, picture: null,
   };
   const resolveAddress = (input: string) => {
     const address = browserAddress(input);
@@ -624,7 +635,7 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
       if (state.connection?.closed) {
         if (state.url && state.url !== "about:blank") state.resumeUrl = state.url;
         state.stack = []; state.pendingSessions.clear(); state.pendingTargets.clear();
-        state.connection = null; state.screencasting = null; state.loading = false; state.status = "stopped";
+        state.connection = null; state.screencasting = null; state.loading = false; state.status = "stopped"; state.press = null; state.drag = null;
       }
       emitPageState(state);
     },
@@ -670,12 +681,13 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     async inHand() {
       const value = await evaluatePage(state, WHAT_IS_IN_HAND), page = { url: state.url, title: state.title };
       const { text, link } = typeof value === "string" ? JSON.parse(value) as Omit<BrowserLifted, "page"> : {};
-      return text || link ? { page, ...(text ? { text } : {}), ...(link ? { link } : {}) } : null;
+      const url = link && webAddress(link.url);
+      return text || url ? { page, ...(text ? { text } : {}), ...(url ? { link: { url, title: link.title } } : {}) } : null;
     },
     async picture(key) {
       const { picture, connection } = state;
       if (!picture || picture.key !== key || !connection) throw browserErrors.load_failed("Picture is no longer held", { key: "workbench.browser.error.picture" });
-      const found = await pictureOf(picture.url, (method, params) => connection.send(method, params, picture.sessionId)).catch(() => null);
+      const found = await pictureOf(picture.places, (method, params) => connection.send(method, params, picture.sessionId)).catch(() => null);
       if (!found) throw browserErrors.load_failed("Picture is not among what the page has loaded", { key: "workbench.browser.error.picture" });
       return { ...found, name: safeFilename(found.name) };
     },

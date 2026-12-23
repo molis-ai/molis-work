@@ -671,7 +671,7 @@
     "workbench.browser.error.mask-failed": "Sensitive fields couldn’t be hidden, so no screenshot was taken.",
     "workbench.browser.error.one-key": "Press one key at a time. You can hold Ctrl or Shift with it. For a sequence, press each key separately.",
     "workbench.browser.error.page-unavailable": "The original page is no longer available. Check the current page again.",
-    "workbench.browser.error.picture": "Couldn't get this picture from the page. Wait until it has loaded, then drag it again.",
+    "workbench.browser.error.picture": "Couldn't get this picture. It may still be loading, or be on another site shown inside this page.",
     "workbench.browser.error.save-download": "Save the file from the download prompt in the side panel. The Assistant can’t choose where to save it for you.",
     "workbench.browser.error.sensitive-field": "Please enter passwords, verification codes and card details yourself. The Assistant can’t type in this field.",
     "workbench.browser.error.site-address": "Enter just the site address, such as https://example.com, without a path.",

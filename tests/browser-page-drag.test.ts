@@ -33,7 +33,8 @@ async function openPage(t: TestContext, answers: Record<string, unknown> = {}) {
   /** Each input told to the page, in short, since the last time. */
   const told = () => sent.splice(0).map(({ method, params }) => method === "Input.setInterceptDrags" ? `intercept:${params.enabled}` : `${params.type}@${params.x},${params.y}`);
   const began = (items: object[]) => handlers.get("Input.dragIntercepted")!({ data: { items, dragOperationsMask: -1 } }, "s1");
-  return { page, mouse, told, began, lifted, leave, sent, tick: () => new Promise(resolve => setImmediate(resolve)) };
+  const close = () => { page.targetGone("t1", false); };
+  return { page, mouse, told, began, lifted, leave, sent, close, tick: () => new Promise(resolve => setImmediate(resolve)) };
 }
 
 const LINK = [{ mimeType: "text/uri-list", data: "https://example.com/a", title: "报名\n说明" }, { mimeType: "text/plain", data: "https://example.com/a" }, { mimeType: "text/html", data: "<a href=\"https://example.com/a\">报名说明</a>" }];
@@ -52,7 +53,7 @@ test("over the page every step of its drag is given back to it, and it is let go
   await mouse("move", 40, 20);
   assert.deepEqual(told(), ["dragEnter@20,20", "dragOver@20,20", "dragOver@30,20", "dragOver@-1,-1", "dragEnter@40,20", "dragOver@40,20"], "it is told once that the pointer has left it");
   await mouse("up", 41, 20);
-  assert.deepEqual(told(), ["dragOver@41,20", "drop@41,20", "dragCancel@-1,-1", "intercept:false", "mouseReleased@41,20"]);
+  assert.deepEqual(told(), ["dragOver@41,20", "drop@41,20", "dragCancel@10,10", "intercept:false", "mouseReleased@41,20"]);
   await mouse("move", 50, 20);
   assert.deepEqual(told(), ["mouseMoved@50,20"], "the pointer is the page's again");
 });
@@ -63,26 +64,43 @@ test("a drag is called off however it ends: let go elsewhere, given up by whoeve
   began(LINK);
   told();
   await mouse("up", -1, -1);
-  assert.deepEqual(told(), ["dragCancel@-1,-1", "intercept:false", "mouseReleased@-1,-1"]);
+  assert.deepEqual(told(), ["dragCancel@10,10", "intercept:false", "mouseReleased@-1,-1"], "where it was pressed: a frame of another site hears it only there");
 
   // Chrome says so only after the button is up: nobody carries it.
   lifted.length = 0;
   began(LINK);
   await tick();
-  assert.deepEqual([told(), lifted], [["dragCancel@-1,-1"], []]);
+  assert.deepEqual([told(), lifted], [["dragCancel@10,10"], []]);
 
   // The next press finds one that was left standing.
   await mouse("down", 10, 10);
   began(LINK);
   told();
   await mouse("down", 12, 10);
-  assert.deepEqual(told(), ["dragCancel@-1,-1", "intercept:false", "intercept:true", "mousePressed@12,10"]);
+  assert.deepEqual(told(), ["dragCancel@10,10", "intercept:false", "intercept:true", "mousePressed@12,10"]);
   began(LINK);
   told();
   leave();
   await tick();
   await tick();
-  assert.deepEqual(told(), ["dragCancel@-1,-1", "intercept:false"], "the panel has gone");
+  assert.deepEqual(told(), ["dragCancel@12,10", "intercept:false"], "the panel has gone");
+});
+
+test("a drag out of a frame of another site is given back only there, and a page that goes takes what was held on it along", async t => {
+  const { mouse, told, began, close } = await openPage(t, { "Runtime.evaluate": { result: { value: JSON.stringify({ left: 0, top: 0, right: 50, bottom: 50 }) } } });
+  await mouse("down", 10, 10);
+  began(LINK);
+  told();
+  await mouse("move", 40, 40);
+  await mouse("move", 60, 40);
+  await mouse("up", 60, 40);
+  assert.deepEqual(told(), ["dragEnter@40,40", "dragOver@40,40", "dragOver@-1,-1", "dragCancel@10,10", "intercept:false", "mouseReleased@60,40"], "the page around it is not let go on");
+
+  await mouse("down", 10, 10);
+  began(LINK);
+  close();
+  told();
+  assert.equal(told().length, 0);
 });
 
 test("what is lifted: a link by its name, words, a picture; nothing that is no address of the web passes for a link", async t => {
@@ -96,6 +114,12 @@ test("what is lifted: a link by its name, words, a picture; nothing that is no a
   assert.deepEqual(lift([{ mimeType: "text/uri-list", data: "data:image/png;base64,AAAA", title: "地图" }, picture("data:image/png;base64,AAAA")]), { page, link: { url: page.url, title: "地图" }, picture: true }, "one written into the page leads back to the page");
   assert.deepEqual(lift([{ mimeType: "text/uri-list", data: "javascript:alert(1)", title: "点我" }, { mimeType: "text/plain", data: "javascript:alert(1)" }]), { page, text: "javascript:alert(1)" });
   assert.deepEqual(lift([{ mimeType: "application/x-own", data: "42" }]), {}, "only the page can do anything with it");
+  // The page writes the markup, at any length: what is no lone picture is told at once.
+  const started = performance.now();
+  for (const html of ["<img" + ' src="a"'.repeat(60_000), "<img" + " ".repeat(200_000), `<img src="${"a".repeat(400_000)}`, "<meta ".repeat(60_000), `<img src="https://example.com/a.png"><script>`]) {
+    assert.equal("picture" in lift([{ mimeType: "text/uri-list", data: "https://example.com/a.png" }, { mimeType: "text/html", data: html }]), false);
+  }
+  assert.ok(performance.now() - started < 2_000);
 });
 
 test("a picture is the one the page has loaded, named as the kind it is, and only as long as it is the one that was lifted", async t => {
@@ -103,6 +127,12 @@ test("a picture is the one the page has loaded, named as the kind it is, and onl
   const { page, mouse, began, lifted, sent } = await openPage(t, { "Page.getResourceTree": tree, "Page.getResourceContent": { content: "/9j/", base64Encoded: true } });
   await mouse("down", 10, 10);
   const lift = (src: string) => { began([{ mimeType: "text/uri-list", data: src }, { mimeType: "text/html", data: `<img src="${src}">` }]); return lifted.at(-1)!.picture!; };
+  // What is on show is not always what the markup says first: a page offers several, or something small until the picture is in.
+  const offered = (address: string, markup: string) => { began([{ mimeType: "text/uri-list", data: address }, { mimeType: "text/html", data: markup }]); return page.picture(lifted.at(-1)!.picture!); };
+  const SMALL = "data:image/gif;base64,R0lGODlhAQABAAAAACw=", loaded = "https://example.com/%E5%9C%B0%E5%9B%BE.php?id=1";
+  assert.equal((await offered(loaded, `<img src="${SMALL}" srcset="${loaded} 1x">`)).name, "地图.jpg");
+  assert.equal((await offered("https://example.com/full", `<img alt="a &gt; b" src="https://example.com/small.png" srcset="/none.png 1x, ${loaded.replace("https://example.com", "")} 2x">`)).name, "地图.jpg", "in a link the address is the link's");
+  assert.equal((await offered("https://example.com/full", `<img src="${SMALL}">`)).mime, "image/gif");
   const key = lift("https://example.com/%E5%9C%B0%E5%9B%BE.php?id=1");
   sent.length = 0;
   assert.deepEqual(await page.picture(key), { name: "地图.jpg", mime: "image/jpeg", bytes_base64: "/9j/" });

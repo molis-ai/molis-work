@@ -123,8 +123,8 @@ export type BrowserClientMessage =
   /** An input method's composition in progress (shown underlined in the page); empty ends it. */
   | { readonly type: "compose"; readonly text: string }
   | { readonly type: "copy"; readonly request_id?: number }
-  /** What the person has in hand on the page, words or the link in focus, to put it somewhere without a pointer; answered by `lifted`. */
-  | { readonly type: "lift" }
+  /** What the person has in hand on the page, words or the link in focus, to put it somewhere without a pointer; answered by `lifted`. With nothing in hand the key that asked is the page's. */
+  | { readonly type: "lift"; readonly key: Extract<BrowserClientMessage, { readonly type: "key" }> }
   | { readonly type: "dialog"; readonly id: string; readonly accept: boolean; readonly prompt_text?: string }
   | { readonly type: "file-chooser-cancel"; readonly id: string }
   | { readonly type: "popup-close" }

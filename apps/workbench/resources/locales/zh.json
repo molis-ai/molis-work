@@ -653,7 +653,7 @@
     "workbench.browser.error.mask-failed": "未能遮住网页上的敏感输入框，已停止截图。",
     "workbench.browser.error.one-key": "一次只能按一个键，可以同时按住 Ctrl、Shift 等键。要依次按多个键，请分开操作。",
     "workbench.browser.error.page-unavailable": "原来的网页已不可用，请重新查看当前页面。",
-    "workbench.browser.error.picture": "没能从网页里拿到这张图。可以等它显示完整再拖一次。",
+    "workbench.browser.error.picture": "没能拿到这张图。它可能还没显示完，也可能在网页里嵌着的另一个网站上。",
     "workbench.browser.error.save-download": "请在侧栏浏览器的下载提示里保存文件。助理不能替你指定保存位置。",
     "workbench.browser.error.sensitive-field": "这个输入框用于填写密码、验证码或银行卡信息，请亲自填写。",
     "workbench.browser.error.site-address": "请填写网站地址，例如 https://example.com，不要带后面的路径。",

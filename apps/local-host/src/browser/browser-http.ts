@@ -341,14 +341,14 @@ async function dispatchBrowserSocketMessage(session: BrowserSocketSession, activ
         }
         if (message.type === "lift") {
           const what = await activePage.inHand();
-          if (what && !isClosed() && currentPage() === activePage && authorityValid()) sendSocketMessage(ws, { type: "lifted", held: true, ...what });
-          return;
+          if (isClosed() || currentPage() !== activePage || !authorityValid()) return;
+          if (what) { sendSocketMessage(ws, { type: "lifted", held: true, ...what }); return; }
         }
         if (message.type === "mouse" && message.event === "move" && activePage.controlMode === "assistant") return;
         await takeoverFirst(activePage, options.onTakeover);
         if (isClosed() || currentPage() !== activePage) return;
         if (!authorityValid()) { ws.close(); return; }
-        await activePage.input(message);
+        await activePage.input(message.type === "lift" ? message.key : message);
       });
       return;
     case "dialog": await activePage.answerDialog(String(message.id), !!message.accept, message.prompt_text); return;

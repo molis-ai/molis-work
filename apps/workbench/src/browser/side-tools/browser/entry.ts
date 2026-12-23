@@ -233,23 +233,24 @@ export function bindPageInput(host: InputHost) {
   };
   const lifted = bindCanvasPointer(host, focusPage, invalidateCopy, readSelection);
 
-  const forwardKey = (event: KeyboardEvent, type: "down" | "up") => {
+  const keyOf = (event: KeyboardEvent, type: "down" | "up") => {
     const text =
       type === "down" && event.key.length === 1
         ? event.key
         : type === "down" && event.key === "Enter"
           ? "\r"
           : undefined;
-    sendRaw({
-      type: "key",
+    return {
+      type: "key" as const,
       event: type,
       key: event.key,
       code: event.code,
       key_code: event.keyCode || 0,
       text,
       modifiers: modifiers(event),
-    });
+    };
   };
+  const forwardKey = (event: KeyboardEvent, type: "down" | "up") => sendRaw(keyOf(event, type));
   keys.addEventListener("keydown", (event) => {
     if (composing || event.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape" && event.shiftKey) {
@@ -263,7 +264,7 @@ export function bindPageInput(host: InputHost) {
     if (mod && event.key === "." && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       event.stopPropagation();
-      if (!event.repeat) sendRaw({ type: "lift" });
+      if (!event.repeat) sendRaw({ type: "lift", key: keyOf(event, "down") });
       return;
     }
     if (mod && ["c", "x"].includes(event.key.toLowerCase())) return;

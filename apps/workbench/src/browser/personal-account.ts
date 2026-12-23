@@ -150,7 +150,7 @@ const accountQuestions = () => ({
 
 async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparation["intent"], beforeAsk: () => void, signal?: AbortSignal): Promise<boolean> {
   requiredElement(notice, "[data-account-transition-message]").textContent = uiText.text("workbench.personal-account.switching-accounts-please-wait");
-  let waiting: HTMLElement[] = [];
+  let waiting: HTMLElement[] = [], answered = false;
   // Shares the exact unsaved-text / draft-flush prompt gate with language reload so unkept view text (`true`),
   // deadline timeouts (`'late'`), typed shell inputs, declared unsaved state, and browser-only drafts all ask once (ui-01, Decision 102, ASR-04).
   const confirmed = await confirmUnsavedLeave({
@@ -167,6 +167,7 @@ async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparat
       beforeAsk();
     },
     afterAsk(ok) {
+      answered = ok;
       if (transition.preparing) for (const node of waiting) node.hidden = !ok;
     },
     prompt(state) {
@@ -179,7 +180,8 @@ async function prepareAccountChange(notice: HTMLElement, intent: AccountPreparat
   });
   if (!confirmed) { signal?.throwIfAborted(); transition.resume(); return false; }
   signal?.throwIfAborted();
-  transition.agree();
+  // Only the window's own question names what is not sent yet: a frame, or a page with nothing to ask, answers for nobody.
+  if (answered && window.parent === window) transition.agree();
   return true;
 }
 

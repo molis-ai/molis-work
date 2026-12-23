@@ -365,11 +365,12 @@ test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; 
     localStorage.setItem('molis-account-retired-scopes',JSON.stringify(['orphan-scope']));
     await (await caches.open('molis-plugin-page:tombstone:drafts')).put('/.molis-draft/stale',new Response('left behind'));
     sessionStorage.setItem('molis-review-feedback:tombstone','account copy');
+    localStorage.setItem('mw.composer.draft:home:workbench:external-session:unasked','not sent yet');
     holdNextPut();void (await caches.open('molis-plugin-page:tombstone:drafts')).put('/.molis-draft/stuck',new Response('never lands'));
     const started=performance.now();
     await molisWorkAccountTransition.invalidate();
     return {elapsed:performance.now()-started,tombstone:JSON.parse(localStorage.getItem('molis-account-retired-scopes')),
-      storage:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith(${JSON.stringify(own)})),
+      storage:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith(${JSON.stringify(own)})&&!key.includes('mw.composer.draft:')),
       stale:(await caches.keys()).includes(${JSON.stringify(own)}+'molis-plugin-page:tombstone:drafts')};
   })()`},sessionId,30_000);
   assert.ok(left.elapsed>=9_000&&left.elapsed<20_000,'leaving waits for the stuck write no longer than the deadline: '+left.elapsed);
@@ -386,6 +387,9 @@ test('WUA-32 leaving past the deadline leaves a tombstone the next page clears; 
   await navigate(()=>command('Page.navigate',{url:projectPage},sessionId));
   await waitFor("Boolean(window.molisWorkAccountTransition) && !document.body.hasAttribute('data-account-registering')");
   await command('Page.removeScriptToEvaluateOnNewDocument',{identifier:heldDelete},sessionId);
+  assert.equal(await evaluate(`localStorage.getItem('mw.composer.draft:home:workbench:external-session:unasked')`),'not sent yet',
+    'nobody was asked about the unsent reply, so it is there on the next page although the scope was cleared');
+  await evaluate(`localStorage.removeItem('mw.composer.draft:home:workbench:external-session:unasked')`);
   const swept=await evaluate<{orphan:string|null;live:string|null;own:string[];drafts:boolean;landed:boolean}>(`(async()=>{
     const drafts=await molisWorkAccountTransition.hasDrafts();
     window.freshDraft=caches.open('molis-plugin-page:tombstone:drafts').then(cache=>cache.put('/.molis-draft/fresh',new Response('kept'))).then(()=>{window.freshLanded=true;});

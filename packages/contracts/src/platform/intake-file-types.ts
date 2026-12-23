@@ -260,12 +260,12 @@ export function isArtifactLinkSubjectsAction(action: { input_type?: string; outp
   return action.input_type === ARTIFACT_LINK_SUBJECTS_INPUT_TYPE && action.output_type === ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE;
 }
 
-/** The version a link points at, as the 成果库 gives it out (`…/artifacts/versions/<uuid>`, with or without a project). */
+/** The version a link points at: as the 成果库 gives it out (`…/artifacts/versions/<uuid>`, with or without a project), or by reference (`objectLink`). */
 export function linkedArtifactVersion(href: string): ArtifactReference | null {
-  let path: string;
-  try { path = new URL(href, "http://molis.invalid").pathname; } catch { return null; }
-  const match = /(?:^|\/)artifacts\/versions\/([0-9a-f-]{36})\/?$/u.exec(path);
-  return match && isUuid(match[1]) ? { version_uuid: match[1]! } : null;
+  let url: URL;
+  try { url = new URL(href, "http://molis.invalid"); } catch { return null; }
+  const id = url.searchParams.get("openObject") === ARTIFACT_SUBJECT_KIND ? url.searchParams.get("openItem") : /(?:^|\/)artifacts\/versions\/([0-9a-f-]{36})\/?$/u.exec(url.pathname)?.[1];
+  return isUuid(id) ? { version_uuid: id } : null;
 }
 
 /** Whether a structured document (any JSON of nodes, marks and attributes) links to one version anywhere in it. */

@@ -1,3 +1,4 @@
+import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { toastFailure } from "../browser-utils.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi, type ContextApi, type ContextHost, type InHand, type KnownSurfaces, type SelectionOnly, type ShowError, type SideFrame } from "./api.js";
@@ -42,7 +43,8 @@ function listenToCarry(bus: Bus, bar: Bar, landing: Landing, carrying: Carrying,
     const step = (event as CustomEvent<CarryDetail>).detail, current = bus.current();
     if ("item" in step && step.item) {
       const { plugin, id, title } = step.item;
-      const object = known().then(all => all[plugin] ? focusFor({ plugin_id: all[plugin].plugin_id, object: { kind: all[plugin].kind, id, title } }) : null);
+      // A tab or a row of the 成果库 goes by the version's address, an object by its id.
+      const object = known().then(all => all[plugin] ? focusFor({ plugin_id: all[plugin].plugin_id, object: { kind: all[plugin].kind, id: all[plugin].kind === ARTIFACT_SUBJECT_KIND ? id.split("/").at(-1)! : id, title } }) : null);
       if (step.phase !== "put") carrying.start(object, null, step);
       else void Promise.all([loadCarry(), object]).then(([client, focus]) => focus && client.places(focus, landing.placeFor(focus), ports, document.querySelector(`.tab-item[data-item-id="${CSS.escape(id)}"]`) ?? document.body)).catch(ports.failed);
       return;

@@ -1,5 +1,4 @@
 import { internalPrompt, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SelectPrompt } from "./model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 
@@ -70,7 +69,7 @@ export const GATEWAY_GUIDES = {
   },
   [GATEWAY_TOOLS.read]: {
     description: internalPrompt("system:agent-host", "tool.read",
-      `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id} with {"refs":["s1"]} (or complete SkillSelection) and ${skillCatalogActions.readResource.capability_id} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task, most relevant first. The auto skills you pick share a text budget from this model's context window, with no fixed count; past it the rest are refused (over_limit) and the answer's cut says how many. User-named skills are already loaded and do not count.`),
+      "Run a read-only capability with its exact identity from find-capabilities or a catalog."),
     ...CAPABILITY_FIELDS,
   },
   [GATEWAY_TOOLS.change]: {
@@ -464,7 +463,7 @@ export const GATEWAY_FEEDBACK = {
   sent: internalPrompt("system:agent-host", "tool.feedback.sent",
     "you sent {{kind}}"),
   skillHandle: internalPrompt("system:agent-host", "tool.feedback.skill-handle",
-    "Unknown skill handle. Use a handle (s1..sN) from this round's methods catalog or a complete SkillSelection."),
+    "Unknown skill handle. Use a handle (s1..sN) from this round's methods catalog, or a complete ref exactly as this round lists it."),
   readRevision: internalPrompt("system:agent-host", "tool.feedback.read-revision",
     "This material is pinned to the opening revision. Continue with that read_revision."),
   expectedRevision: internalPrompt("system:agent-host", "tool.feedback.expected-revision",

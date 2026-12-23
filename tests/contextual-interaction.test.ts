@@ -132,7 +132,7 @@ function selectionPage(t: TestContext) {
     window, document, location: { origin: "https://workbench.test" }, CustomEvent, Element: Surface, MutationObserver: class { observe() {} },
     setTimeout, clearTimeout, setInterval, clearInterval, Date, AbortController, crypto: globalThis.crypto,
     matchMedia: () => ({ matches: false }), innerWidth: 1280, t: { text: pageText("zh") }, listArg,
-    getSelection: () => passage ? { anchorNode: document, focusNode: document, rangeCount: 1, toString: () => passage,
+    File, getSelection: () => passage ? { anchorNode: document, focusNode: document, rangeCount: 1, toString: () => passage,
       getRangeAt: () => ({ startContainer: document, getBoundingClientRect: () => null }) } : null,
     molisWorkRequest(path: string, { body, signal }: { body: typeof requests[number]["body"]; signal?: AbortSignal }) {
       const pending = Promise.withResolvers<unknown>();
@@ -182,6 +182,20 @@ test("DOM selection waits 120 + 350 ms, a late candidate response cannot replace
   assert.equal(page.requests.length, 2);
 });
 
+test("119-4: a press on words just selected says them first, so a drag begun at once carries them and leaves them in hand", async t => {
+  const page = selectionPage(t);
+  page.document.dispatchEvent(new Event("pointerdown"));
+  page.select("first");
+  await page.tick(200);
+  page.select("second");
+  await page.tick(20);
+  assert.equal(page.requests.length, 1);
+  page.document.dispatchEvent(new Event("pointerdown"));
+  assert.deepEqual(page.requests.map(request => request.body.focus.selection_text), ["first", "second"]);
+  await page.tick(200);
+  assert.equal(page.requests.length, 2, "and they are not read again while the drag goes on");
+});
+
 test("119-2: a creation entry only the row before held is not listed under 全部操作; a proposal waiting for its card is", async t => {
   const page = selectionPage(t);
   page.report("a");
@@ -218,6 +232,15 @@ test("119-4: a drag out of a side tool's page reaches the workbench from the too
   raise({ phase: "drop", x: 13, y: 23 });
   relay();
   assert.deepEqual(JSON.parse(JSON.stringify(page.dragged)), [["start", 910, 120], ["move", 911, 121], ["drop", 912, 122]].map(([phase, x, y]) => ["notes", "molis:context-carry", { phase, x, y }]));
+  // Files from another app over the page inside it, or let go there where nothing took them.
+  const realm = page.dragged.length, kept = new File(["PK"], "压缩.zip");
+  document.dispatchEvent(new CustomEvent("molis:files", { detail: null }));
+  document.dispatchEvent(new CustomEvent("molis:files", { detail: { files: [kept], x: 5, y: 6 } }));
+  relay();
+  page.fromSide({ type: "workbench-context-files", dropped: { files: [{ name: "x" }], x: 1, y: 1 } });
+  page.fromSide({ type: "workbench-context-files", dropped: { files: [], x: 1, y: 1 } });
+  const files = page.dragged.splice(realm) as [string, string, { files: File[]; x: number; y: number } | null][];
+  assert.deepEqual(files.map(([side, type, detail]) => [side, type, detail && [detail.files[0] === kept, detail.x, detail.y]]), [["notes", "molis:files", null], ["notes", "molis:files", [true, 905, 106]]]);
   // Begun with something that is not in hand here: not this workbench's drag. And one whose page goes away ends.
   page.fromSide({ type: "workbench-context-carry", context_id: "other", step: { phase: "start", x: 1, y: 1 } });
   page.fromSide({ type: "workbench-context-carry", context_id: "other", step: { phase: "drop", x: 1, y: 1 } });

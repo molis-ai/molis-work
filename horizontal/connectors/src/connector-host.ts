@@ -111,6 +111,8 @@ export interface ConnectorHost {
     install(): void;
     /** The words of a declaration, in the language of the request under way. */
     words(reader: PluginTextReader | null): ManifestTextResolver;
+    /** Draws a plugin's own Manifest words from its language files. */
+    plugin<T>(manifest: PluginManifest, draw: (resolve?: ManifestTextResolver) => T): T;
     /** One operation without a page, in the Home's most recent language. */
     background<T>(home: string, operation: () => T): T;
   };

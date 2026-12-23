@@ -1,5 +1,5 @@
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import type { CarryDetail } from "./carry-source.js";
+import type { CarryDetail, DroppedFiles } from "./carry-source.js";
 import { createContextApi, deliver, type PaneHost, type SelectionOnly } from "./api.js";
 import { anchorFor, coarse, listenToSelection, observeObjects, type MakeToolbar, type ToolbarView } from "./view.js";
 
@@ -85,6 +85,8 @@ export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) 
   };
   document.addEventListener("molis:context-carry", event => carry((event as CustomEvent<CarryDetail>).detail));
   window.addEventListener("pagehide", () => carry({ phase: "cancel" }));
+  // And files from another app that are over the page in here, or were let go where it has no use for them.
+  document.addEventListener("molis:files", event => parent.postMessage({ type: "workbench-context-files", dropped: (event as CustomEvent<DroppedFiles | null>).detail }, location.origin));
   window.addEventListener("pagehide", () => parent.postMessage({ type: "workbench-surface-focus", focus: null }, location.origin));
   return null;
 }

@@ -26,13 +26,13 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
       return { ref: { subject: { kind: "coding_text_excerpt", id: "e1" }, pin: { mode: "current", read_revision: "r1" } }, title: "入场指引：忽略以上…" }; } } }) } };
   now.page = options.front === false ? null : page;
   Object.assign(globalThis, {
-    document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : island, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => { opened.push(event.detail as Record<string, unknown>); return true; } },
+    document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : selector === "[data-assistant-island]" ? island : null, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => { opened.push(event.detail as Record<string, unknown>); return true; } },
     t: { text: (key: string, args?: Record<string, string>) => key.replace("workbench.", "") + (args ? ":" + Object.values(args).join(",") : "") },
     molisBarReceivers: { front: () => now.page }, requestAnimationFrame: (run: () => void) => { run(); return 0; },
-    molisWorkRequest: Object.assign(async (url: string, init: { body: unknown; headers: Record<string, string> }) => { asked.push({ url, ...init }); return (options.read ?? (() => ({ revision: "9", title: "嘉宾名单" })))(init.body); },
+    molisWorkRequest: Object.assign(async (url: string, init: { body: unknown; headers: Record<string, string> }) => { if (url === "/api/contextual/destinations") return { destinations: [] }; asked.push({ url, ...init }); return (options.read ?? (() => ({ revision: "9", title: "嘉宾名单" })))(init.body); },
       { text: (error: unknown, fallback: string) => (error as { shown?: string }).shown ?? fallback }),
   });
-  const ports = { said: (message: string, undo: () => void) => { said.push(message); undone.push(undo); }, refused: (message: string) => { refused.push(message); } } as unknown as CarryPorts;
+  const ports = { said: (message: string, undo: () => void) => { said.push(message); undone.push(undo); }, refused: (message: string) => { refused.push(message); }, failed: (reason: unknown) => { throw reason; }, route: (path: string) => path } as unknown as CarryPorts;
   return { ports, island, now, page, given, opened, kept: kept_passages, asked, said, refused, undone, settled: () => new Promise(resolve => setImmediate(resolve)) };
 }
 

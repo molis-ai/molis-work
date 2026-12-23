@@ -1,94 +1,20 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { carryChrome, clean, handy, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
-import { pageText } from "./fixtures/page-text.js";
 
 const words = pageText("zh", "pages");
-
-// A pressed pointer reports to the page it was pressed in, over other pages too. DevTools gives each move to whichever process is under
-// it and leaves that out, so here a plugin's page shares the workbench's process; a mouse in a person's hand needs nothing of the kind.
-const chrome = sharedGoalChrome({ chromeArgs: ["--disable-features=IsolateSandboxedIframes"] });
-
-/** A goal on the left, a document on the right, with the pointer's moves in the workbench's viewport. */
-async function sideBySide(t: TestContext) {
-  const browser = await openGoalBrowser(t, "user", seedDemoGoals, undefined, undefined, undefined, { chrome, projectPlugins: ["goals", "pages"] });
-  if (!browser) return;
-  const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate } = browser;
-  const goals = builtinPluginUuid("goals"), pages = builtinPluginUuid("pages"), home = `/projects/${projectId}/`;
-  const store = openPagesStore(homeDirectory, projectId!);
-  let id: string;
-  try {
-    id = store.create({ title: "入场指引", body: { type: "doc", content: [{ type: "paragraph", attrs: { id: "a" }, content: [{ type: "text", text: "东门开放。" }] },
-      { type: "paragraph", attrs: { id: "b" }, content: [{ type: "text", text: "雨天改走西门。" }] }] } }).id;
-  } finally { store.close(); }
-  await browser.setViewport(1440, 900);
-  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`${home}?openPlugin=${goals}`)}` }, sessionId));
-  const left = await pluginFrameBrowser(t, browser, goals), right = await pluginFrameBrowser(t, browser, pages);
-  await left.waitFor("document.querySelector('.tree-node')");
-  const goal = await left.evaluate<string>("document.querySelector('[data-goal-id]').dataset.goalId");
-  // The two pages side by side, as a person leaves them: the workbench reads its layout when it opens.
-  await evaluate(`(() => {
-    const key = Object.keys(localStorage).find(name => name.includes('molis-work-tab-workspace')), state = JSON.parse(localStorage[key]);
-    const pane = (name, plugin, itemId, title) => ({ id: name, tabs: [{ id: name + '-tab', plugin, kind: 'item', itemId, title }], activeTabId: name + '-tab', groups: [], viewPlugin: plugin });
-    state.panes = [pane('left', '${goals}', ${JSON.stringify(goal)}, '目标'), pane('right', '${pages}', '${id}', '入场指引')];
-    state.layout = { direction: 'row', sizes: [.5, .5], tree: { direction: 'row', ratio: .5, children: [{ paneId: 'left' }, { paneId: 'right' }] } };
-    state.focusedPaneId = 'left';
-    const saved = JSON.stringify(state);
-    addEventListener('pagehide', () => { sessionStorage.clear(); localStorage[key] = saved; });
-  })()`);
-  await navigate(() => command("Page.navigate", { url: origin + home }, sessionId));
-  await right.waitFor("document.querySelectorAll('.ProseMirror p').length === 2");
-  await left.waitFor("document.querySelector('[data-assistant-context] h1')?.getClientRects().length");
-
-  const frameAt = (plugin: string) => evaluate<{ left: number; top: number }>(`(() => { const { left, top } = document.querySelector('iframe[data-plugin-frame="${plugin}"]').getBoundingClientRect(); return { left, top }; })()`);
-  const mouse = (type: string, x: number, y: number) => command("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, sessionId);
-  const carry = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
-    for (let step = 1; step <= 10; step++) await mouse("mouseMoved", from.x + (to.x - from.x) * step / 10, from.y + (to.y - from.y) * step / 10);
-  };
-  const chip = async (words: string) => {
-    try { await waitFor(`document.querySelector('.mw-carry')?.textContent.includes(${JSON.stringify(words)})`); }
-    catch (cause) { throw new Error("The drag says: " + await evaluate("document.querySelector('.mw-carry')?.outerHTML ?? 'nothing, there is no drag'"), { cause }); }
-  };
-  const undo = async () => {
-    await waitFor("document.querySelector('.placement-toast button')");
-    await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
-    await waitFor(`${taken} === 0`);
-  };
-  const box = await evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('[data-assistant-composer] .mw-composer__box').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
-  return { ...browser, left, right, goals, pages, id, frameAt, mouse, carry, chip, undo, box };
-}
-
-const clean = "!document.querySelector('.mw-carry, [data-dropping], html.is-carrying')";
-const taken = "[...document.querySelectorAll('[data-strip-key^=\"file:\"]')].length";
-const handy = "document.querySelector('.mw-ctx:not([hidden]) button[data-key]')";
 
 test("a passage dragged out of one plugin's page goes into the message box unsent, or into the document beside it once confirmed", { timeout: 180_000 }, async t => {
   const b = await sideBySide(t);
   if (!b) return;
-  const { left, right, goals, pages, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box } = b;
-  const title = await left.evaluate<string>("document.querySelector('[data-assistant-context] h1').textContent.trim()");
-  /** Presses on the goal's title, where it is selected. */
-  const press = async () => {
-    const at = await left.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()");
-    const frame = await frameAt(goals), from = { x: frame.left + at.x, y: frame.top + at.y };
-    await mouse("mousePressed", from.x, from.y);
-    return from;
-  };
-  /** Selects the first words of the title, waits until the page has said so, and presses on them. */
-  const take = async (words: string) => {
-    await left.evaluate(`(() => {
-      const heading = document.querySelector('[data-assistant-context] h1'), text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode();
-      const from = text.data.search(/\\S/), selection = getSelection();
-      selection.removeAllRanges(); selection.setBaseAndExtent(text, from, text, from + ${words.length});
-    })()`);
-    await waitFor(handy);
-    return press();
-  };
+  const { left, right, goals, pages, title, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box, press, take } = b;
   assert.equal(await evaluate("[...document.scripts].some(script => script.src.includes('molis-work-carry'))"), false, "nothing is fetched before the first drag");
 
   // S-30: what a page's own scripts make up is no drag, however it is put together. Only the pointer of the person is.
@@ -227,13 +153,16 @@ test("a whole document goes into the message box by its tab, or by its tab's men
   await undo();
 
   await evaluate(`document.querySelector('${tab}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: ${at.x}, clientY: ${at.y} }))`);
-  await waitFor("document.querySelector('[data-tab-menu-action=\"to-assistant\"]')?.getClientRects().length");
-  await evaluate("document.querySelector('[data-tab-menu-action=\"to-assistant\"]').click()");
+  await waitFor("document.querySelector('[data-tab-menu-action=\"put\"]')?.getClientRects().length");
+  await evaluate("document.querySelector('[data-tab-menu-action=\"put\"]').click()");
+  // The same places as a list: 「说给助理」 comes first and has the focus.
+  await waitFor("document.activeElement?.closest('.mw-carry-ways') && document.activeElement.textContent === '说给助理'");
+  await evaluate("document.activeElement.click()");
   await waitFor(`${taken} === 1 && ${named}`);
 });
 
 test("with a Coding session in front, what is let go over the message box is that session's material, and nobody else's", { timeout: 180_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedDemoGoals, undefined, undefined, undefined, { chrome, projectPlugins: ["coding", "git", "pages"] });
+  const browser = await openGoalBrowser(t, "user", seedDemoGoals, undefined, undefined, undefined, { chrome: carryChrome, projectPlugins: ["coding", "git", "pages"] });
   if (!browser) return;
   const { origin, projectId, homeDirectory, navigate, command, sessionId, waitFor, evaluate } = browser;
   const coding = builtinPluginUuid("coding"), pages = builtinPluginUuid("pages"), home = `/projects/${projectId}/`;
@@ -257,11 +186,13 @@ test("with a Coding session in front, what is let go over the message box is tha
     const words = page.firstChild.firstChild; getSelection().setBaseAndExtent(words, 0, words, words.length); })()`);
   await waitFor("document.querySelector('.mw-ctx:not([hidden])')");
   const at = await evaluate<{ x: number; y: number }>("(() => { const r = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()");
-  const box = await evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('[data-assistant-composer] .mw-composer__box').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+  const box = await evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('[data-assistant-composer] .mw-composer__box').getBoundingClientRect(); return { x: r.left + r.width / 12, y: r.top + r.height / 2 }; })()");
   const mouse = (type: string, x: number, y: number) => command("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 }, sessionId);
   await mouse("mousePressed", at.x, at.y);
   for (let step = 1; step <= 10; step++) await mouse("mouseMoved", at.x + (box.x - at.x) * step / 10, at.y + (box.y - at.y) * step / 10);
+  // The first place is the session the box is for; the Assistant keeps one of its own beside it.
   await waitFor("document.querySelector('.mw-carry')?.textContent.includes('放给修登录页，先不发出')");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.mw-carry-row [data-carry-place]')].slice(0, 2).map(cell => cell.textContent)"), ["放给修登录页", "说给助理"]);
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${rows}.length === 1 && ${clean}`);
   assert.deepEqual(await evaluate(`[${rows}, document.querySelector('[data-assistant-composer] .mw-composer__input').value, ${taken}]`), [["旁边的一页：" + hostile], "", 0],
@@ -271,8 +202,18 @@ test("with a Coding session in front, what is let go over the message box is tha
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
   await waitFor(`${rows}.length === 0`);
 
-  // A whole document, by the same way its tab's menu goes: read for Coding, and there as itself.
-  await evaluate(`document.dispatchEvent(new CustomEvent('molis:context-carry', { detail: { phase: 'put', item: { plugin: '${pages}', id: '${document_id}', title: '旧名字' } } }))`);
+  // A whole document, from the list its tab's menu opens: read for Coding, and there as itself.
+  const list = () => evaluate(`document.dispatchEvent(new CustomEvent('molis:context-carry', { detail: { phase: 'put', item: { plugin: '${pages}', id: '${document_id}', title: '旧名字' } } }))`);
+  await list();
+  await waitFor("document.activeElement?.closest('.mw-carry-ways') && document.activeElement.textContent === '放给修登录页'");
+  await evaluate("document.activeElement.click()");
   await waitFor(`${rows}.length === 1`);
   assert.deepEqual(await evaluate(`[${rows}, ${taken}]`), [["入场指引"], 0], "by the name its owner gives");
+
+  // Said to the Assistant instead: the box turns to it, where what came is seen; the session keeps what it had.
+  await list();
+  await waitFor("document.activeElement?.closest('.mw-carry-ways')");
+  await evaluate("[...document.querySelectorAll('.mw-carry-ways button')].find(item => item.textContent === '说给助理').click()");
+  await waitFor(`!${island}.dataset.receiver && ${taken} === 1`);
+  assert.deepEqual(await evaluate(rows), []);
 });

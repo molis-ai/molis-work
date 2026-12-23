@@ -1,19 +1,19 @@
 import {
   SURFACE_LANDING_AT_EVENT, type ContextualCandidate, type SurfaceFocus, type SurfaceLanding, type SurfaceLandingAt,
 } from "@molis-ai/molis-work-contracts/services/contextual";
-import { messageBox, type MessageBox } from "./carry-box.js";
+import { assistantBox, messageBox } from "./carry-box.js";
 import type { CarryAt, CarryClient, CarryPorts } from "./carry-loader.js";
+import { filesOf, FOLDER } from "./carry-source.js";
+import { closed, filePlaces, glyph, listed, placesAtOnce, placesRow, pluginFilePlaces, pluginPlaces, type Choice, type LightPlace } from "./carry-places.js";
 
 /**
  * A drag across the workbench (119-4): what follows the pointer, what lights up under it, and what letting go does. A light place takes
  * the thing at once and can give it back; a heavy one shows it in place first and writes only when the person confirms.
  */
 type Place =
-  | { readonly kind: "box"; readonly element: HTMLElement }
+  | { readonly kind: "light"; readonly element: HTMLElement; readonly place: LightPlace }
   /** `under`: what the pointer is on, a page's frame or a part of a page of the workbench's own; the question rises from there. */
   | { readonly kind: "surface"; readonly element: HTMLElement; under: Element };
-/** `later`: what is to be said on it instead, once that is known. */
-interface Choice { readonly title: string; readonly hint?: string; readonly later?: Promise<string | null>; run(): void }
 type Answer = { readonly landing: SurfaceLanding } | { readonly refused: string };
 
 let styled = false;
@@ -27,20 +27,23 @@ function style() {
 .mw-carry[data-refused] span{color:var(--danger,var(--red))}
 .is-carrying,.is-carrying *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
 .is-carrying .tab-drag-ghost{visibility:hidden}
-.mw-carry-ways{position:fixed;inset:auto;margin:0}`);
+.mw-carry-row{position:fixed;z-index:2147482000;display:grid;box-sizing:border-box;gap:8px;padding:4px;border-radius:20px;background:var(--page,var(--surface));color:var(--muted);font-size:13px}
+.mw-carry-row[hidden]{display:none}
+.mw-carry-row>div{display:flex;align-items:center;justify-content:center;gap:8px;min-width:0;height:56px;padding:0 10px;border-radius:16px}
+.mw-carry-row>[data-carry-place]{background:var(--surface);box-shadow:inset 0 0 0 1.5px var(--line)}
+.mw-carry-row svg{flex:none;width:16px;height:16px}
+.mw-carry-row span{display:-webkit-box;overflow:hidden;line-height:16px;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.mw-carry-row small{flex:none;font-size:12px}
+.mw-carry-row [data-carry-more] span{display:none}
+.mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}
+.mw-carry-row [data-dropping]:not([data-refused]){background:var(--accent-soft,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:500}
+.is-carrying :is(.tab-item,[data-side-plugin],[data-side-block])[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
+.mw-carry-ways{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 16px);overflow-y:auto}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
 }
 
-function placeAt(x: number, y: number): Place | null {
-  const hit = document.elementFromPoint(x, y);
-  const composer = hit?.closest<HTMLElement>("[data-assistant-composer]");
-  if (composer) return { kind: "box", element: composer.querySelector<HTMLElement>(".mw-composer__box") ?? composer };
-  const surface = hit?.closest<HTMLElement>("[data-work-surface]");
-  return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
-}
-
 const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: CarryPorts) =>
-  (await ports.candidates(focus, landing)).plan.candidates.filter(item => item.origin === "attach" && item.available);
+  (await ports.api.candidates({ pane_id: "carry", focus, landing })).plan.candidates.filter(item => item.origin === "attach" && item.available);
 const focusOn = (element: Element | null) => { if (element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }); };
 
 function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
@@ -53,10 +56,18 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
   document.body.append(chip);
   document.documentElement.classList.add("is-carrying");
 
+  const boxes = theBox(focus, ports, box => { row.change(box); if (place?.kind === "light" && place.place.id === BOX) place = { ...place, place: box }; say(); }), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
+  const row = placesRow([...boxes.places(), ...placesAtOnce(focus, ports, choose)], focus.granularity === "object" ? null : pluginPlaces(focus, ports), ports, choose);
+  const placeAt = (x: number, y: number): Place | null => {
+    const hit = document.elementFromPoint(x, y), light = row.at(hit), box = hit?.closest<HTMLElement>("[data-assistant-composer]");
+    // Let go in the panel it was dragged out of, it stays where it was.
+    if (light) return from && light.element.contains(from) ? null : { kind: "light", ...light };
+    if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: boxes.now() };
+    const surface = hit?.closest<HTMLElement>("[data-work-surface]");
+    return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
+  };
   let place: Place | null = null, answer: Answer | null = null, asked = 0, answered = 0, frame = 0, spoken = "";
-  // Who the message box is for as the drag comes over it, and why it takes nothing of this, once that is known.
-  let box: MessageBox | null = null, no = "", checking = false;
-  let dropped: ((answer: Answer | null) => void) | null = null;
+  let dropped: ((answer: Answer | null) => void) | null = null, letGo = false;
 
   const ask = (element: Element, point: SurfaceLandingAt["point"], reply: SurfaceLandingAt["answer"]) =>
     element.dispatchEvent(new CustomEvent<SurfaceLandingAt>(SURFACE_LANDING_AT_EVENT, { bubbles: true, cancelable: true, detail: { point, answer: reply } }));
@@ -64,28 +75,20 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     if (!place) return;
     place.element.removeAttribute("data-dropping");
     if (place.kind === "surface") { asked++; ask(place.under, null, () => undefined); }
-    place = null; answer = null; box = null;
-  };
-  /** Taken again when the box turns to somebody else under the drag. */
-  const aim = (element: HTMLElement) => {
-    const now = box = messageBox(focus, ports);
-    no = ""; checking = now.checks;
-    element.toggleAttribute("data-dropping", !checking);
-    void now.refuses().then(why => {
-      if (box !== now) return;
-      no = why ?? ""; checking = false;
-      element.toggleAttribute("data-dropping", !no);
-      say();
-    });
+    place = null; answer = null;
   };
   const say = () => {
-    const refused = place?.kind === "box" ? !!no : !!answer && "refused" in answer, words = !place ? "" : place.kind === "box" ? checking ? globalThis.t.text("workbench.carry.checking") : no || globalThis.t.text("workbench.carry.to-receiver", { name: box!.name })
+    const light = place?.kind === "light" ? place.place : null, refused = !!light?.refused || !!answer && "refused" in answer;
+    // Over the editor it came from the words are its own to move: the row waits until they leave it.
+    row.show(place?.kind !== "surface" || !!answer && !("refused" in answer && !answer.refused));
+    const words = !place ? "" : light ? light.refused ?? light.said ?? (place!.element.closest(".mw-carry-row") ? "" : light.title)
       : !answer ? "" : "refused" in answer ? answer.refused : globalThis.t.text("workbench.carry.here");
     hint.textContent = words;
     hint.hidden = !words;
     chip.toggleAttribute("data-refused", refused);
-    if (words && words !== spoken) window.molisAnnounce?.(words);
-    spoken = words;
+    const heard = words || light?.title || "";
+    if (heard && heard !== spoken) window.molisAnnounce?.(heard);
+    spoken = heard;
   };
   const question = (x: number, y: number) => {
     if (place?.kind !== "surface") return;
@@ -93,10 +96,13 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     let heard = false;
     const settle = (next: Answer) => {
       if (mine !== asked) return;
+      const shown = row.shown();
       answer = next;
       answered = mine;
       say();
-      dropped?.(answer);
+      if (dropped) dropped(answer);
+      // Not as it is let go: nothing goes to a place that nobody saw.
+      else if (!letGo && !shown && row.shown()) over(x, y);
     };
     // A whole object goes into a page as a reference, which no page takes yet: its title alone would pass for its words.
     if (focus.granularity === "object") { settle({ refused: globalThis.t.text("workbench.carry.nowhere") }); return; }
@@ -105,36 +111,46 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     if (!pending && !heard) settle({ refused: globalThis.t.text("workbench.carry.nowhere") });
   };
   const over = (x: number, y: number) => {
-    chip.style.transform = `translate3d(${Math.max(6, Math.min(x + 12, innerWidth - chip.offsetWidth - 6))}px,${y + 14 + chip.offsetHeight > innerHeight - 6 ? y - chip.offsetHeight - 14 : y + 14}px,0)`;
+    boxes.look();
     const next = placeAt(x, y);
     if (next?.element !== place?.element) {
       leave();
       place = next;
-      if (place?.kind === "box") aim(place.element);
+      if (place?.kind === "light") place.element.setAttribute("data-dropping", "");
     } else if (place?.kind === "surface" && next?.kind === "surface") place.under = next.under;
-    else if (place?.kind === "box" && !box!.current()) aim(place.element);
+    // The box can be for somebody else by now, or have been asked meanwhile.
+    else place = next;
     question(x, y);
     say();
+    // Beside the pointer, and clear of the place it is over: that says what it is.
+    const above = place?.kind === "light" ? place.element.getBoundingClientRect().top - chip.offsetHeight - 8 : null;
+    chip.style.transform = `translate3d(${Math.max(6, Math.min(x + 12, innerWidth - chip.offsetWidth - 6))}px,${above ?? (y + 14 + chip.offsetHeight > innerHeight - 6 ? y - chip.offsetHeight - 14 : y + 14)}px,0)`;
   };
-  // A pointer held still says nothing, and the box can turn to somebody else meanwhile.
-  const watch = setInterval(() => { if (place?.kind === "box" && !box!.current()) { aim(place.element); say(); } }, 250);
   const end = () => {
-    clearInterval(watch);
+    boxes.end();
     cancelAnimationFrame(frame);
     leave();
     chip.remove();
+    row.remove();
     document.documentElement.classList.remove("is-carrying");
   };
 
   const drop = async (x: number, y: number) => {
     cancelAnimationFrame(frame);
+    letGo = true;
     over(x, y);
     const at = place;
     if (!at) { end(); return; }
-    if (at.kind === "box") {
-      const to = box!;
+    if (at.kind === "light") {
       end();
-      await to.put();
+      if (at.place.refused && at.place.id !== BOX) ports.refused(at.place.refused, "");
+      else {
+        // A plugin that has to start first takes seconds: what was let go stays in sight until it is there.
+        const waiting = setTimeout(() => { hint.textContent = globalThis.t.text("workbench.carry.putting"); hint.hidden = false; document.body.append(chip); }, 300);
+        try { await at.place.put({ x, y }); } catch (reason) { ports.failed(reason); }
+        clearTimeout(waiting);
+        chip.remove();
+      }
       return;
     }
     // What was said about a point passed on the way is no answer for where it was let go.
@@ -160,7 +176,12 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
       if (at.phase === "cancel") { end(); return; }
       if (at.phase === "drop") { void drop(at.x, at.y); return; }
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => over(at.x, at.y));
+      frame = requestAnimationFrame(() => {
+        const shown = row.shown();
+        over(at.x, at.y);
+        // The places that have just come up may lie under a pointer that has stopped.
+        if (!shown && row.shown()) over(at.x, at.y);
+      });
     },
   };
 }
@@ -178,7 +199,6 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
     const item = document.createElement("button");
     item.type = "button"; item.className = "mw-menu__item"; item.textContent = choice.title; item.title = choice.hint ?? "";
     item.setAttribute("role", "menuitem");
-    void choice.later?.then(words => { if (words) item.textContent = words; });
     item.addEventListener("click", () => { chosen = true; menu.hidePopover(); choice.run(); });
     menu.append(item);
   }
@@ -202,16 +222,88 @@ function pick(label: string, choices: readonly Choice[], at: { readonly x: numbe
   items[0]!.focus();
 }
 
-const toBox: CarryClient["toBox"] = (focus, ports) => messageBox(focus, ports).put();
-
-const places: CarryClient["places"] = async (focus, target, ports, bar, still, left) => {
-  const held = document.activeElement, ways = target ? await waysAt(focus, target.value, ports) : [];
-  if (!still()) return;
-  const at = bar.getBoundingClientRect(), box = messageBox(focus, ports), title = globalThis.t.text("workbench.carry.box-of", { name: box.name });
-  pick(globalThis.t.text("workbench.carry.where"), [
-    { title, later: box.refuses().then(way => way && globalThis.t.text("workbench.carry.way-in", { title, way })), run: () => { left(); void box.put(); } },
-    ...ways.map(way => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(focus, way, target!) })),
-  ], { x: at.left, y: at.bottom + 4 }, () => focusOn(held));
+const BOX = "box";
+/**
+ * The message box as a place among the others: its receiver's, and the Assistant's beside it when that is somebody else. A page can take
+ * the box over, or let it go, while something is held over it: whoever it is for by then is said, and is who gets it.
+ */
+function theBox(carried: SurfaceFocus | "files", ports: CarryPorts, changed: (place: LightPlace) => void) {
+  const text = globalThis.t.text;
+  let box = messageBox(carried, ports), no = "", asking = false, over = false;
+  const now = (): LightPlace => ({ id: BOX, title: box.title, face: glyph("message"), ...(no ? { refused: no, note: asking ? "…" : text("workbench.carry.nowhere") } : { said: text("workbench.carry.to-receiver", { name: box.name }) }),
+    put: (_at, given) => box.put(given?.map(one => one.file)) });
+  const take = () => {
+    const mine = box;
+    asking = box.checks;
+    no = asking ? text("workbench.carry.checking") : "";
+    void box.refuses().then(why => {
+      if (over || box !== mine || (why ?? "") === no) return;
+      asking = false; no = why ?? "";
+      changed(now());
+    });
+  };
+  const look = () => { if (box.current()) return; box = messageBox(carried, ports); take(); changed(now()); };
+  take();
+  // A pointer held still says nothing, and the box can turn meanwhile.
+  const watch = setInterval(look, 250);
+  return {
+    now, look, end() { over = true; clearInterval(watch); },
+    places: (): LightPlace[] => [now(), ...(box.assistant ? [] : [assistantPlace(carried, ports)])],
+    /** Once it is known what it takes. */
+    async settled() { this.end(); no = await box.refuses() ?? ""; asking = false; return this.places(); },
+  };
+}
+const assistantPlace = (carried: SurfaceFocus | "files", ports: CarryPorts): LightPlace => {
+  const { title, put } = assistantBox(carried, ports);
+  return { id: "assistant", title, face: glyph("sparkles"), put: (_at, given) => put(given?.map(one => one.file)) };
 };
 
-globalThis.molisWorkCarry = { begin, places, toBox };
+const places: CarryClient["places"] = async (focus, target, ports, bar, still = () => true, left = () => undefined) => {
+  const held = document.activeElement, at = bar.getBoundingClientRect(), point = { x: at.left, y: at.bottom + 4 }, back = () => focusOn(held);
+  const [ways, plugins, boxes] = await Promise.all([target ? waysAt(focus, target.value, ports) : [], pluginPlaces(focus, ports), theBox(focus, ports, () => undefined).settled()]);
+  if (!still()) return;
+  const light = [...boxes, ...placesAtOnce(focus, ports, (label, choices, where) => pick(label, choices, where, back)), ...plugins];
+  pick(globalThis.t.text("workbench.carry.where"), [
+    ...listed(light, point, ports).map(choice => ({ ...choice, run: () => { left(); choice.run(); } })),
+    ...ways.map(way => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(focus, way, target!) })),
+  ], point, back);
+};
+
+/** Kept while the browser goes on saying that files are over the window, in this page or in a plugin's. */
+let holding: { beat(): void } | null = null;
+const files: CarryClient["files"] = (ports, dropped) => {
+  style();
+  /** A folder is nothing a message box can read. */
+  const whole = (places: readonly LightPlace[]) => places.map((place): LightPlace => ({ ...place, put: (at, given = []) => closed(given.map(one => one.file)) ? ports.refused(globalThis.t.text("workbench.carry.folder"), "") : place.put(at, given) }));
+  const choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => undefined);
+  if (dropped) {
+    // Let go on a page that has no use for files: where else they can go.
+    const given = dropped.files.map(file => ({ file })), { x, y } = dropped;
+    if (closed(dropped.files)) { ports.refused(globalThis.t.text("workbench.carry.folder"), ""); return; }
+    void Promise.all([pluginFilePlaces(ports), theBox("files", ports, () => undefined).settled()]).then(([found, boxes]) => choose(globalThis.t.text("workbench.carry.where"), listed([...filePlaces(ports, whole(boxes)), ...found], { x, y }, ports, given), { x, y }), ports.failed);
+    return;
+  }
+  if (holding) { holding.beat(); return; }
+  const boxes = theBox("files", ports, place => row.change(whole([place])[0]!)), row = placesRow(filePlaces(ports, whole(boxes.places())), pluginFilePlaces(ports), ports, choose), life = new AbortController();
+  let lit: HTMLElement | null = null, over = 0;
+  const light = (element: HTMLElement | null) => { if (lit === element) return; lit?.removeAttribute("data-dropping"); lit = element; lit?.setAttribute("data-dropping", ""); };
+  const end = () => { boxes.end(); clearTimeout(over); life.abort(); light(null); row.remove(); holding = null; };
+  holding = { beat() { clearTimeout(over); over = window.setTimeout(end, 1000); } };
+  for (const type of ["dragover", "drop"] as const) window.addEventListener(type, event => {
+    const place = row.at(event.target as Element);
+    light(place?.element ?? null);
+    if (place) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = place.place.refused ? "none" : "copy";
+    }
+    if (type !== "drop") return;
+    const inside = new Map([...event.dataTransfer?.items ?? []].flatMap(item => { const entry = item.webkitGetAsEntry?.(); return entry?.isDirectory ? [[entry.name, entry as FileSystemDirectoryEntry]] : []; }));
+    const given = filesOf(event.dataTransfer).map(file => ({ file, inside: file.type === FOLDER ? inside.get(file.name) : undefined })), at = { x: event.clientX, y: event.clientY };
+    end();
+    if (place && given.length) void Promise.resolve(place.place.put(at, given)).catch(ports.failed);
+  }, { capture: true, signal: life.signal });
+  row.show(true);
+  holding.beat();
+};
+
+globalThis.molisWorkCarry = { begin, places, files };

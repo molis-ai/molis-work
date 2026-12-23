@@ -1,0 +1,224 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import test from "node:test";
+import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
+
+const cells = "[...document.querySelectorAll('.mw-carry-row [data-carry-place]')].map(cell => cell.innerText.replace(/\\s+/g, ' ').trim())";
+
+test("words let go on the Shelf or on a plugin are there at once, and taken back with one press", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { title, homeDirectory, projectId, evaluate, waitFor, mouse, carry, take, place, box } = b;
+  const shelf = () => evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))");
+  const documents = () => { const store = openPagesStore(homeDirectory, projectId!); try { return store.list().length; } finally { store.close(); } };
+  const said = (words: string) => waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes(${JSON.stringify(words)}))`);
+  const back = () => evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
+  const letGo = async (from: { x: number; y: number }, id: string) => {
+    await carry(from, box);
+    const to = await place(id);
+    await carry(box, to);
+    await waitFor(`document.querySelector('[data-carry-place="${id}"]').hasAttribute('data-dropping')`);
+    await mouse("mouseReleased", to.x, to.y);
+  };
+  const kept = await shelf();
+
+  await letGo(await take(title), "shelf");
+  await said("放上 Shelf 了");
+  await waitFor(clean);
+  assert.equal((await shelf()).length, kept.length + 1);
+  await back();
+  for (let turn = 0; turn < 50 && (await shelf()).length > kept.length; turn++) await new Promise(resolve => setTimeout(resolve, 40));
+  assert.deepEqual(await shelf(), kept, "taken back");
+
+  // A plugin's own entry (`intake`), found in the directory: this test names it only by what it says it does.
+  const before = documents(), from = await take(title.slice(0, -1));
+  await carry(from, box);
+  await waitFor(`${cells}.includes('存为文档')`);
+  const id = await evaluate<string>("[...document.querySelectorAll('.mw-carry-row [data-carry-place]')].find(cell => cell.innerText.includes('存为文档')).dataset.carryPlace"), to = await place(id);
+  await carry(box, to);
+  await mouse("mouseReleased", to.x, to.y);
+  await said("已存为文档");
+  assert.equal(documents(), before + 1);
+  await back();
+  await said("已撤销");
+  assert.equal(documents(), before);
+
+  // The plugin's own tab is the same place.
+  const again = await take(title.slice(0, -2)), ear = await evaluate<{ x: number; y: number }>("(() => { const r = [...document.querySelectorAll('.tab-item[data-tab-kind=\"plugin\"]')].find(tab => tab.innerText.includes('Pages')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+  await carry(again, ear);
+  await waitFor("document.querySelector('.mw-carry')?.textContent.includes('存为文档')");
+  await mouse("mouseReleased", ear.x, ear.y);
+  await said("已存为文档");
+  assert.equal(documents(), before + 1);
+});
+
+test("words dragged out of a page in the side panel go where they are let go, and in that panel stay where they were", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { evaluate, waitFor, mouse, carry, chip, box } = b, said = "东门十七点半开放", owner = '[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]';
+  const shelf = () => evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))");
+  await evaluate(`molisWorkRequest('/api/platform/shelf/items', { body: { text: '${said}，志愿者先到露台集合。', title: '集合说明' } }).then(() => true)`);
+  const kept = await shelf();
+  await evaluate("document.querySelector('[data-side-tools] [data-side-plugin^=\"system.shelf\"]').click()");
+  const side = await pluginFrameBrowser(t, b, undefined, owner);
+  await side.waitFor("document.querySelector('[data-shelf-item]')?.getClientRects().length");
+  await side.evaluate("[...document.querySelectorAll('[data-shelf-item]')].find(item => item.innerText.includes('集合说明')).click()");
+  const words = `[...document.querySelectorAll('[data-shelf-preview] p')].find(line => line.textContent.includes('${said}'))`;
+  await side.waitFor(`${words}?.getClientRects().length`);
+  /** Selects them, waits until the side tool shows its bar beside them, and presses on them. */
+  const take = async (part: string) => {
+    const at = await side.evaluate<{ x: number; y: number }>(`(() => {
+      const text = ${words}.firstChild; getSelection().removeAllRanges(); getSelection().setBaseAndExtent(text, 0, text, ${part.length});
+      const r = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 };
+    })()`);
+    await waitFor(`document.querySelector('${owner}').contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]')`);
+    const [outer, inner] = await evaluate<{ left: number; top: number }[]>(`(() => { const owner = document.querySelector('${owner}'); return [owner, owner.contentDocument.querySelector('iframe[data-plugin-frame]')].map(frame => { const { left, top } = frame.getBoundingClientRect(); return { left, top }; }); })()`);
+    const from = { x: outer!.left + inner!.left + at.x, y: outer!.top + inner!.top + at.y };
+    await mouse("mousePressed", from.x, from.y);
+    return from;
+  };
+  const from = await take(said), near = { x: from.x + 40, y: from.y + 160 };
+  await carry(from, near);
+  await waitFor("document.querySelector('.mw-carry')");
+  assert.equal(await evaluate("document.querySelectorAll('[data-dropping]').length"), 0);
+  await mouse("mouseReleased", near.x, near.y);
+  await waitFor(clean);
+  assert.deepEqual([await shelf(), await evaluate("document.querySelectorAll('.placement-toast').length")], [kept, 0]);
+
+  const part = said.slice(0, -1);
+  await carry(await take(part), box);
+  await chip(part);
+  await waitFor("document.querySelector('[data-carry-place=\"box\"]')?.hasAttribute('data-dropping')");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  assert.deepEqual(await shelf(), kept);
+});
+
+test("a whole document goes into a work item and out again, and the Shelf says it takes words only", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { id, projectId, evaluate, waitFor, mouse, carry, place, box } = b, api = `/projects/${projectId}/api/mainline`;
+  const held = () => evaluate<number>(`molisWorkRequest('${api}/holds/list', { body: { subject: { kind: 'pages_document', id: '${id}' } } }).then(answer => answer.targets.length)`);
+  await evaluate(`molisWorkRequest('${api}/items/create', { body: { name: '场地' } }).then(() => true)`);
+  const from = await evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('.tab-item[data-item-id="${id}"] .tab-item-trigger').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, box);
+  const refusing = await place("shelf");
+  assert.deepEqual(await evaluate(cells), ["说给助理", "Shelf 只收文字", "放进事项"]);
+  await carry(box, refusing);
+  await waitFor("document.querySelector('.mw-carry[data-refused]')?.textContent.includes('只收文字')");
+  const to = await place("work-item");
+  await carry(refusing, to);
+  await waitFor("!document.querySelector('.mw-carry[data-refused]')");
+  await mouse("mouseReleased", to.x, to.y);
+  await waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已放进这件事项')) && ${clean}`);
+  assert.equal(await held(), 1);
+  await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
+  for (let turn = 0; turn < 50 && await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(await held(), 0, "taken back out");
+
+  // More open items than one answer holds (50): each can still be chosen, down to the last.
+  await evaluate(`(async () => { for (let n = 1; n <= 51; n++) await molisWorkRequest('${api}/items/create', { body: { name: '第' + n + '件' } }); return true; })()`);
+  await mouse("mousePressed", from.x, from.y);
+  await carry(from, to);
+  await waitFor("document.querySelector('[data-carry-place=\"work-item\"]').hasAttribute('data-dropping')");
+  await mouse("mouseReleased", to.x, to.y);
+  await waitFor("document.querySelectorAll('.mw-carry-ways button').length === 52");
+  const last = await evaluate<{ inside: boolean; name: string }>(`(() => {
+    const menu = document.querySelector('.mw-carry-ways'), button = [...menu.querySelectorAll('button')].at(-1);
+    button.scrollIntoView({ block: 'nearest' });
+    const { top, bottom } = button.getBoundingClientRect(), name = button.textContent;
+    button.click();
+    return { inside: top >= 0 && bottom <= innerHeight, name };
+  })()`);
+  assert.equal(last.inside, true, "a long list scrolls inside the window");
+  for (let turn = 0; turn < 50 && !await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(await held(), 1, last.name);
+});
+
+test("files from another app go where the bar says, each for itself, and a page with no use for them asks where", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t, ["todo"]);
+  if (!b) return;
+  const { pages, projectId, homeDirectory, right, frameAt, evaluate, waitFor, command, sessionId } = b;
+  const from = await mkdtemp(join(tmpdir(), "molis-dropped-"));
+  t.after(() => rm(from, { recursive: true, force: true }));
+  const made = async (name: string, text: string) => { const path = join(from, name); await mkdir(dirname(path), { recursive: true }); await writeFile(path, text); return path; };
+  const route = await made("路线.md", "# 路线\n\n东门 17:30"), empty = await made("空的.md", ""), zip = await made("压缩.zip", "PK");
+  await made("资料/地图/东门.txt", "东门");
+  await made("密钥/.env", "TOKEN=1");
+  const shelf = () => evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))");
+  const todos = () => { const store = openTodoStore(homeDirectory, undefined, projectId!); try { return store.list({ actor: "user", actorId: "test" }).map(item => item.title); } finally { store.close(); } };
+  const documents = () => { const store = openPagesStore(homeDirectory, projectId!); try { return store.list().length; } finally { store.close(); } };
+  const said = (...words: string[]) => waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => ${JSON.stringify(words)}.every(word => card.innerText.includes(word)))`);
+  const back = () => evaluate("[...document.querySelectorAll('.placement-toast button')].filter(button => button.textContent === '撤销').at(-1).click()");
+  const settled = async (what: () => Promise<unknown> | unknown, wanted: unknown) => {
+    for (let turn = 0; turn < 50 && JSON.stringify(await what()) !== JSON.stringify(wanted); turn++) await new Promise(resolve => setTimeout(resolve, 40));
+    assert.deepEqual(await what(), wanted);
+  };
+  const drag = (type: string, paths: readonly string[], at: { x: number; y: number }) => command("Input.dispatchDragEvent", { type, x: at.x, y: at.y, data: { items: [], files: paths, dragOperationsMask: 1 } }, sessionId);
+  const frame = await frameAt(pages), line = await right.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelector('.ProseMirror p').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()");
+  const page = { x: frame.left + line.x, y: frame.top + line.y };
+  // A browser says again and again that files are over the page; the row stays for as long as it does.
+  const hold = async (paths: readonly string[], at: { x: number; y: number }, until: string) => {
+    for (let turn = 0; turn < 60; turn++) {
+      await drag("dragOver", paths, at);
+      const found = await evaluate<{ x: number; y: number } | null>(`(() => { const node = ${until}, r = node?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`);
+      if (found) return found;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error(`Not shown while files are over the window: ${until}; the row is ${await evaluate("document.querySelector('.mw-carry-row')?.outerHTML ?? null")}`);
+  };
+  const letGo = async (paths: readonly string[], name: string) => {
+    const cell = `[...document.querySelectorAll('.mw-carry-row:not([hidden]) [data-carry-place]')].find(cell => cell.innerText.trim() === '${name}')`;
+    await drag("dragEnter", paths, page);
+    const to = await hold(paths, page, cell);
+    await hold(paths, to, `[${cell}].find(cell => cell?.hasAttribute('data-dropping'))`);
+    await drag("drop", paths, to);
+    await waitFor(`!document.querySelector('.mw-carry-row') && ${clean}`);
+  };
+  const kept = await shelf(), had = documents();
+
+  await letGo([route], "Shelf");
+  await said("放上 Shelf 了");
+  assert.deepEqual(await shelf(), ["路线.md", ...kept]);
+  await back();
+  await settled(shelf, kept);
+
+  // One is made, one stays on the Shelf because the plugin has no use for it, and one could not be read at all.
+  await letGo([route, zip, empty], "文档");
+  await said("放进「文档」了");
+  await said("先留在 Shelf 里", "压缩.zip");
+  await said("没能放进「文档」：空的.md", "文件为空");
+  assert.deepEqual([documents(), await shelf()], [had + 1, ["压缩.zip", "路线.md", ...kept]]);
+  await back();
+  await settled(shelf, ["压缩.zip", ...kept]);
+  assert.equal(documents(), had);
+
+  // A folder comes whole; one that holds a credential is kept from plugins, by its name too (C-03).
+  await letGo([join(from, "资料")], "待办");
+  await said("放进「待办」了");
+  assert.deepEqual([todos(), await shelf()], [["资料"], ["资料", "压缩.zip", ...kept]]);
+  await letGo([join(from, "密钥")], "待办");
+  await said("先留在 Shelf 里", "密钥");
+  assert.deepEqual([todos(), await shelf()], [["资料"], ["密钥", "资料", "压缩.zip", ...kept]]);
+
+  await letGo([route], "说给助理");
+  await waitFor("document.querySelector('[data-assistant-composer]').innerText.includes('路线.md')");
+
+  // Let go on the document, which has no use for it: the same places as a list, and the page keeps its words.
+  await drag("dragEnter", [zip], page);
+  await hold([zip], page, "document.querySelector('.mw-carry-row:not([hidden])')");
+  await drag("drop", [zip], page);
+  await waitFor("document.querySelectorAll('.mw-carry-ways [role=menuitem]').length === 4");
+  await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '待办').click()");
+  await settled(() => todos().sort(), ["压缩.zip", "资料"].sort());
+  assert.equal(await right.evaluate("document.querySelector('.ProseMirror').innerText.includes('压缩')"), false);
+  await drag("dragEnter", [join(from, "资料")], page);
+  await hold([join(from, "资料")], page, "document.querySelector('.mw-carry-row:not([hidden])')");
+  await drag("drop", [join(from, "资料")], page);
+  await said("这里放不了文件夹");
+});

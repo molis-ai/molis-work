@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { messageBox } from "../apps/workbench/src/browser/contextual/carry-box.js";
+import { assistantBox, messageBox } from "../apps/workbench/src/browser/contextual/carry-box.js";
 import { carryBox as setup, HOSTILE, passage, whole } from "./fixtures/carry-box.js";
 
 // The message box has one receiver at a time, and what is let go over it goes to that one (119-5 ⑤). What it refuses is in
@@ -65,30 +65,33 @@ test("who it goes to is named as the box names them", t => {
 
 /** The least of a page that a drag needs: one element under the pointer, the message box, and what the drag draws. */
 function drawn(t: TestContext) {
-  const node = () => { const marks = new Set<string>(); return { textContent: "", className: "", hidden: false, style: {}, offsetWidth: 100, offsetHeight: 40, marks, append: () => undefined, remove: () => undefined,
-    setAttribute: () => undefined, removeAttribute: (name: string) => { marks.delete(name); }, toggleAttribute: (name: string, on: boolean) => { if (on) marks.add(name); else marks.delete(name); } }; };
-  const made: ReturnType<typeof node>[] = [], box = node();
+  type Node = ReturnType<typeof node>;
+  const node = () => { const marks = new Set<string>(), children: Node[] = []; return { textContent: "", className: "", innerHTML: "", hidden: false, style: {}, dataset: {} as Record<string, string>, offsetWidth: 100, offsetHeight: 40, marks, children,
+    get childNodes() { return children; }, append: (...nodes: Node[]) => { children.push(...nodes); }, replaceChildren: (...nodes: Node[]) => { children.splice(0, children.length, ...nodes); }, remove: () => undefined,
+    getBoundingClientRect: () => ({ top: 700 }), closest: () => null, setAttribute: (name: string) => { marks.add(name); }, removeAttribute: (name: string) => { marks.delete(name); },
+    toggleAttribute: (name: string, on: boolean) => { if (on) marks.add(name); else marks.delete(name); } }; };
+  const made: Node[] = [], box = node();
   const kept = { sheet: globalThis.CSSStyleSheet, cancel: globalThis.cancelAnimationFrame, window: globalThis.window, width: globalThis.innerWidth, height: globalThis.innerHeight };
   t.after(() => { Object.assign(globalThis, { CSSStyleSheet: kept.sheet, cancelAnimationFrame: kept.cancel, window: kept.window, innerWidth: kept.width, innerHeight: kept.height }); });
   Object.assign(globalThis.document, { adoptedStyleSheets: [], documentElement: { classList: { add: () => undefined, remove: () => undefined } }, createElement: () => { const one = node(); made.push(one); return one; },
     elementFromPoint: () => ({ closest: (selector: string) => selector === "[data-assistant-composer]" ? { querySelector: () => box } : null }) });
   Object.assign(globalThis.document.body, { append: () => undefined });
   Object.assign(globalThis, { CSSStyleSheet: class { replaceSync() { /* no styles here */ } }, cancelAnimationFrame: () => undefined, window: {}, innerWidth: 1000, innerHeight: 800 });
-  return { box, /** The words beside the pointer. */ hint: () => made[2]!.textContent };
+  const cells = () => made.find(one => one.className === "mw-carry-row")!.children.filter(cell => cell.dataset.carryPlace).map(cell => cell.children.map(part => part.textContent).join(" ") + (cell.marks.has("data-refused") ? " ✕" : ""));
+  return { cells, /** The words beside the pointer. */ hint: () => made[2]!.textContent };
 }
 
 test("the page in front takes the box over while the thing is held over it: it is said at once, and it goes to that page", async t => {
-  const s = setup(t, {}), { box, hint } = drawn(t);
+  const s = setup(t, {}), { cells, hint } = drawn(t);
   await import("../apps/workbench/src/browser/contextual/carry.js");
   const drag = globalThis.molisWorkCarry!.begin(passage, null, s.ports);
   drag.step({ phase: "move", x: 10, y: 10 });
   await s.settled();
-  assert.equal(hint(), "carry.to-receiver:common.assistant");
+  assert.deepEqual([hint(), cells()], ["carry.to-receiver:common.assistant", ["carry.say"]]);
   s.island.dataset.receiver = "page";
   // Held still: nothing moves, and the words follow all the same.
   await new Promise(resolve => setTimeout(resolve, 300));
-  assert.equal(hint(), "carry.to-receiver:修登录页");
-  assert.ok(box.marks.has("data-dropping"));
+  assert.deepEqual([hint(), cells()], ["carry.to-receiver:修登录页", ["carry.give-to:修登录页"]]);
   drag.step({ phase: "drop", x: 10, y: 10 });
   await s.settled();
   assert.deepEqual([s.opened, s.given.length, s.said], [[], 1, ["carry.in-receiver:修登录页"]]);
@@ -96,24 +99,37 @@ test("the page in front takes the box over while the thing is held over it: it i
   // The other way round, and let go before the pointer moved again.
   const back = globalThis.molisWorkCarry!.begin(passage, null, s.ports);
   back.step({ phase: "move", x: 10, y: 10 });
+  await s.settled();
   delete s.island.dataset.receiver;
   back.step({ phase: "drop", x: 10, y: 10 });
   await s.settled();
   assert.deepEqual([s.opened.length, s.given.length], [1, 1]);
 });
 
-test("until the page's plugin has been asked, nothing says a whole object can go there", async t => {
-  const reads: ((answer: unknown) => void)[] = [], s = setup(t, { receiver: "page", read: () => new Promise(resolve => { reads.push(resolve); }) }), { box, hint } = drawn(t);
+test("until the page's plugin has been asked, nothing says a whole object can go there; the Assistant keeps a place beside it", async t => {
+  const reads: ((answer: unknown) => void)[] = [], s = setup(t, { receiver: "page", read: () => new Promise(resolve => { reads.push(resolve); }) }), { cells, hint } = drawn(t);
   await import("../apps/workbench/src/browser/contextual/carry.js");
   const drag = globalThis.molisWorkCarry!.begin(whole(), null, s.ports);
   drag.step({ phase: "move", x: 10, y: 10 });
   await s.settled();
-  assert.deepEqual([hint(), box.marks.has("data-dropping")], ["carry.checking", false]);
+  assert.deepEqual([hint(), cells().slice(0, 2)], ["carry.checking", ["carry.give-to:修登录页 … ✕", "carry.say"]]);
   reads[0]!({ revision: "4", title: "嘉宾名单" });
   await s.settled();
-  assert.deepEqual([hint(), box.marks.has("data-dropping")], ["carry.to-receiver:修登录页", true]);
+  assert.deepEqual([hint(), cells().slice(0, 2)], ["carry.to-receiver:修登录页", ["carry.give-to:修登录页", "carry.say"]]);
   drag.step({ phase: "cancel" });
-  assert.deepEqual([box.marks.size, s.given], [0, []]);
+  assert.deepEqual(s.given, []);
+});
+
+test("said to the Assistant while a page has the box, the box turns to it; files go to whoever has it", async t => {
+  const s = setup(t, { receiver: "page" }), attached: File[][] = [];
+  await assistantBox(passage, s.ports).put();
+  assert.deepEqual([s.opened[0]!.ask, s.opened[0]!.open, s.given], [true, false, []]);
+  const file = { name: "登录页.png" } as File;
+  assert.equal(await messageBox("files", s.ports).refuses(), "carry.not-taken:修登录页", "a page that reads no files");
+  Object.assign(s.page.options, { attachments: {} });
+  Object.assign(s.page.box()!.handle, { attach: (files: File[]) => { attached.push(files); } });
+  await messageBox("files", s.ports).put([file]);
+  assert.deepEqual([attached, s.opened.length], [[[file]], 1]);
 });
 
 test("with nobody else in front the Assistant takes it as before: words as a material, a whole object as itself", async t => {

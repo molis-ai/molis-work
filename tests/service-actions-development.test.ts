@@ -86,7 +86,7 @@ test("development and task actions reach the provider through the selected accou
     };
   }
 
-  await t.test("GitHub reads a pull conversation and posts the full comment", async context => {
+  await t.test("GitHub reads a pull conversation, posts the full comment and reads pull requests by fixed queries", async context => {
     const github = connect(context, "github", "https://api.github.com");
     const issue = { number: 9, title: "Fix", state: "open", html_url: "https://github.com/a/b/pull/9", node_id: "PR_9",
       repository_url: "https://api.github.com/repos/a/b", body: null };
@@ -96,6 +96,29 @@ test("development and task actions reach the provider through the selected accou
     ], { ...issue, comments: [comment], next_cursor: null });
     await github.send("github.issue.comment", "/graphql", "repo", { subjectId: "PR_9", body: "a  b\n".repeat(3000) },
       { data: { result: { record: { id: "PR_9" } } } }, { id: "PR_9" }, "addComment");
+    // Pull requests: fixed queries, and what may not be read told apart from what is not there.
+    const where = { owner: "a", repository: "b" };
+    const pull = { id: "PR_9", number: 9, title: "Fix", url: "https://github.com/a/b/pull/9", isDraft: false, state: "OPEN", updatedAt: "2026-12-23T00:00:00Z", mergedAt: null, viewerDidAuthor: false, author: null, headRefName: "fix", headRefOid: "c0", baseRefName: "main",
+      isCrossRepository: true, mergeable: "UNKNOWN", mergeStateStatus: "UNKNOWN", reviewDecision: "CHANGES_REQUESTED", viewerLatestReviewRequest: { id: "RR_1" }, viewerLatestReview: null, reviewThreads: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: null } }] } };
+    const row = { id: "PR_9", number: 9, title: "Fix", url: pull.url, state: "open", draft: false, updated_at: pull.updatedAt, merged_at: null, author: null, mine: false, head: "fix", head_sha: "c0", base: "main", from_fork: true, mergeable: "unknown", merge_state: "unknown",
+      review: "changes_requested", review_requested: true, reviewed_sha: null, open_threads: 0, checks: null, checks_unreadable: false };
+    await github.query("github.pull.list", where, [], "/graphql", where, { viewer: { login: "me" }, repository: { open: { totalCount: 1, nodes: [pull] }, merged: { nodes: [] } } }, { viewer: "me", open: [row], open_total: 1, merged: [] });
+    // The person's account cannot put its own query in place of the declared one.
+    await assert.rejects(github.invoke("github.pull.list", { ...where, query: "{viewer{email}}" }), { code: "actions.input_invalid" });
+    for (const [errors, code] of [[[{ type: "NOT_FOUND", path: ["repository"] }], "service.not_found"], [[{ type: "FORBIDDEN", path: ["repository"] }], "service.forbidden"], [[{ type: "RATE_LIMITED" }], "service.rate_limited"], [undefined, "service.upstream"]] as const) {
+      github.replies.push({ data: { viewer: { login: "me" }, repository: null }, ...(errors && { errors }) });
+      await assert.rejects(github.invoke("github.pull.list", where), { code });
+    }
+    github.replies.push({ data: { viewer: { login: "me" }, repository: { pullRequest: null } }, errors: [{ type: "NOT_FOUND", path: ["repository", "pullRequest"] }] });
+    await assert.rejects(github.invoke("github.pull.read", { ...where, number: 9 }), { code: "service.not_found" });
+    github.replies.push({ data: { node: null } });
+    await assert.rejects(github.invoke("github.check.read", { id: "CR_1" }), { code: "service.not_found" });
+    github.replies.push({ data: { node: { id: "CR_1", name: "unit", status: "COMPLETED", conclusion: "TIMED_OUT", title: "", summary: "", text: null, detailsUrl: "https://github.com/x", steps: { nodes: [{ name: "Test", conclusion: "TIMED_OUT" }, { name: "Set up", conclusion: "SUCCESS" }] }, annotations: { totalCount: 0, nodes: [] } } } });
+    assert.deepEqual(await github.invoke("github.check.read", { id: "CR_1" }), { id: "CR_1", name: "unit", state: "failed", title: null, summary: null, text: null, url: "https://github.com/x", failed_steps: ["Test"], places: [], places_total: 0 });
+    github.calls.length = 0;
+    github.replies.push([{ filename: "a b.png", status: "added", additions: 0, deletions: 0 }]);
+    assert.deepEqual(await github.invoke("github.pull.file", { ...where, number: 9, path: "a b.png", position: 2 }), { path: "a b.png", change: "added", additions: 0, deletions: 0, patch: null, previous_path: null });
+    assert.deepEqual(github.calls.map(call => [call.method, call.url]), [["GET", "https://api.github.com/repos/a/b/pulls/9/files?per_page=1&page=2"]]);
   });
 
   await t.test("P1-77 real checkCandidateKey unlocks token reads without x-oauth-scopes and Slack keeps channel read scopes", async context => {

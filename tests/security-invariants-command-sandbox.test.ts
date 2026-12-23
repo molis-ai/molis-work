@@ -109,6 +109,31 @@ test("no command reads a key, token or sign-in of any Home here, so it cannot ca
   assert.deepEqual(readable, []);
 });
 
+test("helper sockets that close while the sandbox starts do not fail the command, and one that stays is still out of reach (C-02)", { skip: process.platform !== "linux" || !platformHasSandbox ? "Linux hides each socket by its path" : false }, async t => {
+  const listen = async () => {
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), "molis-computer-")));
+    let reached = 0;
+    const server = createServer(socket => { reached += 1; socket.destroy(); });
+    await new Promise<void>(resolve => server.listen(join(folder, "helper.sock"), resolve));
+    t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); rmSync(folder, { recursive: true, force: true }); });
+    return { folder, reached: () => reached };
+  };
+  const staying = await listen(), closing: string[] = [];
+  for (let index = 0; index < 10; index += 1) closing.push((await listen()).folder);
+  // The fence runs before every launch, after its list was taken: ten launches in a row each lose one folder.
+  let launches = 0;
+  const { project, run } = await boundary(t, { beforeCommandDispatch: () => () => {
+    const folder = closing[launches++];
+    if (folder) rmSync(folder, { recursive: true });
+  } });
+  const connect = `require('node:fs').appendFileSync('runs', 'x');
+    require('node:net').connect(${JSON.stringify(join(staying.folder, "helper.sock"))}).on('connect', () => { process.stdout.write('reached'); process.exit(); }).on('error', () => process.stdout.write('refused'));`;
+  assert.deepEqual(await run("node", ["-e", connect]), { exitCode: 0, stdout: "refused" });
+  assert.equal(launches, 11);
+  assert.equal(readFileSync(join(project, "runs"), "utf8"), "x", "the command itself ran once");
+  assert.equal(staying.reached(), 0);
+});
+
 test("a command installs a package into its own workspace, and into no other", { skip: !platformHasSandbox && "no system sandbox on this platform" }, async t => {
   const { project, outside, run } = await boundary(t);
   mkdirSync(join(project, "package")); mkdirSync(join(outside, "node_modules"));

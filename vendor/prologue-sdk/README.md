@@ -1,6 +1,14 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `2578a0a4bd`（2026-12-22，本人拒绝的就说是本人拒绝的）
+## 当前包 · 官方 main `14ab7cc818`（2026-12-22，别的程序频繁开关套接字时命令沙箱照常建起）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,011,515 字节**，SHA-256 为 `389ebdd800db98da625f4070e1fd63f64a06379e2b2e8584427d538ad82a43b8`。官方提交为 `14ab7cc818b153ad07eae83d4375471da61e5690`，树为 `c4f55e3ccf317a325ec88b072dee0f0f90411965`。用户于 2026-12-22 同意在上游修复并换包。相对 `2578a0a4bd` 只多一个首父提交：
+
+- [#273](https://github.com/molis-ai/molis-prologue/pull/273)：Linux 命令沙箱要遮住的路径在列出之后、挂载之前被别的程序删掉时，重新列一遍再启动，单独计数，最多六十次。其他原因的失败仍是五次。每次启动都遮住当时存在的全部套接字。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 205 个 Prologue 提交。上一份 `2578a0a4bd` 包（2,011,091 字节）可按 Git blob `28027946f7fa1010a5c27c92606b026a342fbd71` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `2578a0a4bd`（2026-12-22，本人拒绝的就说是本人拒绝的）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **2,011,091 字节**，SHA-256 为 `49cc78a05452c54aea59fda5eafac6d190398cf683cfbd651d9104312bcb2e2c`。官方提交为 `2578a0a4bd83d54295f8bafaa6c174ddc1939a76`，树为 `616cf3d436c7ae73b593c195c99ed64de2224083`。用户于 2026-12-22 同意合并 #272 并换包（[134-2](../../specs/conversation-execution-ui/spec.md#conversation-134-2-record)）；#270、#271 用户同日为 115-2 同意换包，随这一次带进来。相对 `f4d2926423` 多三个首父提交：
 

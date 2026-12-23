@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { clean, sideBySide } from "./fixtures/carry-browser.js";
+import { clean, sideBySide, taken } from "./fixtures/carry-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 const cells = "[...document.querySelectorAll('.mw-carry-row [data-carry-place]')].map(cell => cell.innerText.replace(/\\s+/g, ' ').trim())";
@@ -53,6 +54,47 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
   await mouse("mouseReleased", ear.x, ear.y);
   await said("已存为文档");
   assert.equal(documents(), before + 1);
+});
+
+test("words dragged out of a page in the side panel go where they are let go, and in that panel stay where they were", { timeout: 180_000 }, async t => {
+  const b = await sideBySide(t);
+  if (!b) return;
+  const { evaluate, waitFor, mouse, carry, chip, box } = b, said = "东门十七点半开放", owner = '[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]';
+  const shelf = () => evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))");
+  await evaluate(`molisWorkRequest('/api/platform/shelf/items', { body: { text: '${said}，志愿者先到露台集合。', title: '集合说明' } }).then(() => true)`);
+  const kept = await shelf();
+  await evaluate("document.querySelector('[data-side-tools] [data-side-plugin^=\"system.shelf\"]').click()");
+  const side = await pluginFrameBrowser(t, b, undefined, owner);
+  await side.waitFor("document.querySelector('[data-shelf-item]')?.getClientRects().length");
+  await side.evaluate("[...document.querySelectorAll('[data-shelf-item]')].find(item => item.innerText.includes('集合说明')).click()");
+  const words = `[...document.querySelectorAll('[data-shelf-preview] p')].find(line => line.textContent.includes('${said}'))`;
+  await side.waitFor(`${words}?.getClientRects().length`);
+  /** Selects them, waits until the side tool shows its bar beside them, and presses on them. */
+  const take = async () => {
+    const at = await side.evaluate<{ x: number; y: number }>(`(() => {
+      const text = ${words}.firstChild; getSelection().removeAllRanges(); getSelection().setBaseAndExtent(text, 0, text, ${said.length});
+      const r = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 };
+    })()`);
+    await waitFor(`document.querySelector('${owner}').contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]')`);
+    const [outer, inner] = await evaluate<{ left: number; top: number }[]>(`(() => { const owner = document.querySelector('${owner}'); return [owner, owner.contentDocument.querySelector('iframe[data-plugin-frame]')].map(frame => { const { left, top } = frame.getBoundingClientRect(); return { left, top }; }); })()`);
+    const from = { x: outer!.left + inner!.left + at.x, y: outer!.top + inner!.top + at.y };
+    await mouse("mousePressed", from.x, from.y);
+    return from;
+  };
+  const from = await take(), near = { x: from.x + 40, y: from.y + 160 };
+  await carry(from, near);
+  await waitFor("document.querySelector('.mw-carry')");
+  assert.equal(await evaluate("document.querySelectorAll('[data-dropping]').length"), 0);
+  await mouse("mouseReleased", near.x, near.y);
+  await waitFor(clean);
+  assert.deepEqual([await shelf(), await evaluate("document.querySelectorAll('.placement-toast').length")], [kept, 0]);
+
+  await carry(await take(), box);
+  await chip(said);
+  await waitFor("document.querySelector('[data-carry-place=\"assistant\"]')?.hasAttribute('data-dropping')");
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  assert.deepEqual(await shelf(), kept);
 });
 
 test("a whole document goes into a work item and out again, and the Shelf says it takes words only", { timeout: 180_000 }, async t => {

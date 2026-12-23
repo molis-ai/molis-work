@@ -5,11 +5,13 @@ export type MarkdownEvents = ReturnType<typeof postprocess>;
 type Token = MarkdownEvents[number][1] & { readonly _open?: boolean; readonly _close?: boolean; readonly _balanced?: boolean; readonly _gfmAutolinkLiteralWalkedInto?: boolean };
 type Context = MarkdownEvents[number][2];
 type State = (code: number | null) => State | undefined;
+type Resolver = (events: MarkdownEvents, context: Context) => MarkdownEvents;
 /** The parts of a Markdown construct this wraps. The rest is handed on as it is. */
 interface Construct {
   readonly name?: string;
   readonly tokenize: (this: Context, effects: Effects, ok: State, nok: State) => State;
-  readonly resolveAll?: (events: MarkdownEvents, context: Context) => MarkdownEvents;
+  readonly resolveAll?: Resolver;
+  readonly resolveTo?: Resolver;
   readonly exit?: (this: Context, effects: Effects) => undefined;
   readonly continuation?: Construct;
 }
@@ -18,9 +20,10 @@ type Hook = (constructs: Given, ok: State, nok?: State) => State;
 interface Effects { readonly attempt: Hook; readonly check: Hook; readonly interrupt: Hook; readonly consume: (code: number | null) => undefined }
 
 /**
- * The parser reads some texts over and over: nested `- - -`, an address with a long tail of `!`, a run of `]`. A comment's 65,536 characters of
- * those keep it busy for a minute, on a plugin's only thread or in the page. So the work is counted as it is done, and past this much of it, for
- * a start and for each character, the text is given up. A long log or a big list takes a tenth of it.
+ * The parser reads some texts over and over: nested `- - -`, an address with a long tail of `!`, a run of `]`, and a table's header can make every
+ * short row wide. A comment's 65,536 characters of those keep it busy for a minute, on a plugin's only thread or in the page. So the work is
+ * counted as it is done, and past this much of it, for a start and for each character, the text is given up. One unit is about 30 ns. A long log,
+ * a big list or a full table stays well under it.
  */
 const WORK = { least: 1_000_000, character: 30 } as const;
 
@@ -53,11 +56,12 @@ function spendOnPairs(events: MarkdownEvents, context: Context, spend: (work: nu
       const size = opening.end.offset - opening.start.offset;
       if (attention ? context.sliceSerialize(opening)[0] !== mark[0] || (opening._close || closing._open) && mark.length % 3 && !((size + mark.length) % 3) : size !== mark.length) continue;
       paired.add(opening).add(closing);
-      // A pair is written back into the list of events, and the rest of it moves.
-      steps += events.length / 128;
+      // At most two marks go at a time, the way between them is walked again, and each time adds to the list of events and moves the rest of it.
+      const times = Math.ceil(Math.min(size, mark.length) / 2);
+      steps = (steps + 4 * times + events.length / 128) * times;
       break;
     }
-    spend(steps / 3);
+    spend(steps / 12);
   }
 }
 
@@ -84,6 +88,30 @@ function joinWords(this: MarkdownEvents, start: number, remove?: number, ...item
   return out;
 }
 
+/** How many tokens are open at the end of a list of events that grows and is cut back at its end. Each event is counted once. */
+function openCounter(): (events: MarkdownEvents) => number {
+  const counted: MarkdownEvents = [], open: number[] = [];
+  return events => {
+    let same = Math.min(counted.length, events.length);
+    while (same && counted[same - 1] !== events[same - 1]) same--;
+    counted.length = open.length = same;
+    for (let at = same; at < events.length; at++) { counted.push(events[at]!); open.push((open[at - 1] ?? 0) + (events[at]![0] === "enter" ? 1 : -1)); }
+    return open.at(-1) ?? 0;
+  };
+}
+
+/** What drawing the tables takes: GitHub's rule fills every row up to the header's width, however short it is written. */
+function spendOnTables(events: MarkdownEvents, spend: (work: number) => void): void {
+  let columns = 0;
+  for (const [kind, token] of events) {
+    if (kind !== "enter") continue;
+    const type = token.type as string;
+    if (type === "table") columns = 0;
+    else if (type === "tableHeader") columns += 1;
+    else if (type === "tableRow") spend(columns * 50);
+  }
+}
+
 /** GitHub-flavoured or other Markdown, read by micromark with a bound on the work. Throws `TangledMarkdownError` past it. */
 export function parseEvents(source: string, extensions: Extensions): MarkdownEvents {
   const parser = parse({ extensions }), most = WORK.least + WORK.character * source.length;
@@ -106,19 +134,24 @@ export function parseEvents(source: string, extensions: Extensions): MarkdownEve
     }
     return own;
   };
+  const openIn = openCounter();
   const wrapOne = (construct: Construct, where?: string): Construct => once(construct, () => ({
     ...construct,
     tokenize(effects, ok, nok) {
-      // Trying a construct in a paragraph moves the events before it when it comes to nothing; one that nests copies what is open.
-      const events = this.events.length;
-      spend(1 + (where === "document" ? events / 256 : where === "text" ? events / (construct.name === "lineEnding" ? 256 : 2048) : 0));
+      // Every quote and list a line stands in is copied before one more is tried.
+      spend(1 + (where === "document" ? openIn(this.events) / 8 : 0));
+      // The space at a line's end is cut from the paragraph, and the events after it move.
+      if (where === "text" && construct.name === "lineEnding" && (this.previous === 32 || this.previous === -1 || this.previous === -2)) spend(this.events.length / 64);
       // A line that goes on a quote without its `>` has the lines before it looked through again.
       if (where === "flow") { const { line } = this.now(); if (this.parser.lazy[line]) spend(line / 2); }
+      // A `]` is tried twice, as a link's end and as a footnote's.
       const address = construct.name?.endsWith("Autolink") ?? false;
-      if (address || construct.name === "labelEnd") spend(toOpenLabel(this.events, address) / 3);
+      if (address || construct.name === "labelEnd") spend(toOpenLabel(this.events, address) / (address ? 12 : 6));
       return construct.tokenize.call(this, meter(effects), ok, nok);
     },
     ...(construct.resolveAll ? { resolveAll(events, context) { spendOnPairs(events, context, spend); return construct.resolveAll!(events, context); } } : {}),
+    // An underlined heading has the whole list of events written anew.
+    ...(construct.name === "setextUnderline" && construct.resolveTo ? { resolveTo(events, context) { spend(events.length / 4); return construct.resolveTo!(events, context); } } : {}),
     ...(construct.exit ? { exit(effects) { return construct.exit!.call(this, meter(effects)); } } : {}),
     ...(construct.continuation ? { continuation: wrapOne(construct.continuation, where) } : {}),
   } satisfies Construct));
@@ -130,5 +163,7 @@ export function parseEvents(source: string, extensions: Extensions): MarkdownEve
   parser.text = from => { const context = text(from); Object.defineProperty(context.events, "splice", { value: joinWords, configurable: true, writable: true }); return context; };
   const constructs = parser.constructs as unknown as Record<string, Given>;
   for (const where of ["document", "contentInitial", "flowInitial", "flow", "string", "text"]) constructs[where] = wrap(constructs[where]!, where);
-  return postprocess(parser.document().write(preprocess()(source, undefined, true)));
+  const events = postprocess(parser.document().write(preprocess()(source, undefined, true)));
+  spendOnTables(events, spend);
+  return events;
 }

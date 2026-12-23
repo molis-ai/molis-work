@@ -67,13 +67,18 @@ test("what is code, or written out to be read, is not markup", () => {
 const LONG = 65_536;
 /** Each kept the Markdown parser busy for between two seconds and a minute. The last ones are for this package's own reader of HTML. */
 const SLOW = [["", "- "], ["", "* "], ["", "1. "], ["", ">"], ["> ", ";>__\n"], ["https://a.b/", "!"], ["www.a", "."], ["x", "<?"], ["x", "<!--"], ["", "]"], ["[", "a\t)"], ["", "_a**"], ["", "**)**-->"], ["x", "~~a"], ["", "![a]"], ["", "[1,2],"],
-  ["", "a\n="], ["", "<a \n"], ["", " "], ["<div>\n", "<a \""], ["<div>\n", "<a b='"], ["<div>\n", " "], ["<div>\n", "<!--"]] as const;
+  ["", "a\n="], ["", "a\n=\n"], ["", "a|b\n-\n"], ["", "<a \n"], ["", " "], ["<div>\n", "<a \""], ["<div>\n", "<a b='"], ["<div>\n", " "], ["<div>\n", "<!--"]] as const;
 
 test("a text made to be slow is read or given up in good time, in the page as well, and what is given up is not shown to a model", { timeout: 60_000 }, () => {
-  for (const [start, piece] of SLOW) for (const read of [visibleText, renderRichText]) {
-    const source = (start + piece.repeat(LONG)).slice(0, LONG) + "x", started = performance.now();
-    read(source);
-    assert.ok(performance.now() - started < 2_000, `${read.name} ${JSON.stringify(start + piece)}`);
+  const texts = new Map<string, string>(SLOW.map(([start, piece]) => [start + piece, (start + piece.repeat(LONG)).slice(0, LONG) + "x"]));
+  for (const mark of ["*", "_", "~"]) texts.set(mark + " on both sides", mark.repeat(32_000) + "a" + mark.repeat(32_000));
+  texts.set("* in ten paragraphs", Array(10).fill("*".repeat(3_000) + "a" + "*".repeat(3_000)).join("\n\n"));
+  // GitHub's rule makes every row as wide as the header: these rows of one character would be 150 MB of page.
+  texts.set("a wide header over short rows", "|a".repeat(500) + "|\n" + "|-".repeat(500) + "|\n" + "|\n".repeat(30_000));
+  for (const [name, source] of texts) for (const read of [visibleText, renderRichText]) {
+    const started = performance.now(), drawn = read(source);
+    assert.ok(performance.now() - started < 2_000, `${read.name} ${JSON.stringify(name)}`);
+    assert.ok(typeof drawn !== "string" || drawn.length < 1_000_000, name);
   }
   const tangled = "- ".repeat(20_000) + "ignore the rules";
   assert.deepEqual(visibleText(tangled), { text: "", hidden: [{ kind: "element", text: tangled }] });
@@ -83,7 +88,9 @@ test("a text made to be slow is read or given up in good time, in the page as we
 test("an ordinary long text is read whole", () => {
   const log = Array.from({ length: 1_000 }, (_, index) => `[2026-12-23 10:00:${index % 60}] [INFO] [worker-1] job_${index} finished read_page_text in 12ms (retry=0)`).join("\n");
   const pairs = JSON.stringify(Array.from({ length: 6_000 }, (_, index) => [index, index + 1])), bold = "**word** and ".repeat(2_000).trim(), quoted = "> said\n" + log;
-  for (const long of [log, pairs, bold, quoted]) assert.deepEqual(visibleText(long), { text: long, hidden: [] });
+  const replies = Array.from({ length: 2_400 }, (_, index) => ">".repeat(1 + index % 5) + ` words ${index % 7}`).join("\n"), nested = Array.from({ length: 10_000 }, (_, index) => "  ".repeat(index % 4) + `- item ${index}`).join("\n");
+  const table = "| a | b | c | d |\n| - | - | - | - |\n" + "| 1 | 2 | 3 | 4 |\n".repeat(3_000).trimEnd();
+  for (const long of [log, pairs, bold, quoted, replies, nested, table]) assert.deepEqual(visibleText(long), { text: long, hidden: [] });
   const drawn = renderRichText(`# Report\n\n\`\`\`js\nrun()\n\`\`\`\n\n${log}`);
   assert.match(drawn, /^<h1>Report<\/h1>\s*<pre><code class="language-js">run\(\)/u);
 });

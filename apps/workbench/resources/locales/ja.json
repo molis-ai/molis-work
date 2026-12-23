@@ -6408,6 +6408,7 @@
     "workbench.arrange.plan.unread-title": "読めなかったもの",
     "workbench.arrange.plan.first": "最初の作業：{task}",
     "workbench.arrange.plan.first-name": "最初の作業",
+    "workbench.arrange.plan.code-folder": "コードのフォルダー：{folder}。まだコードがなければ、選ばなくてかまいません。",
     "workbench.arrange.plan.first-folder": "コードフォルダーがまだです：{folder}。選ぶと最初の作業を始められます。",
     "workbench.arrange.plan.connection": "{name}：未接続でも始められます。あとで接続できます。",
     "workbench.arrange.plan.missing": "このパソコンに {name} がないため、今回は使いません。",

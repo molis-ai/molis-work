@@ -15,6 +15,7 @@ import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillReadFacts } from "../start-materials.js";
 import { isDeepStrictEqual } from "node:util";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ROUND_TEXT_READER, readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -102,10 +103,14 @@ type Tool = "read-capability" | "change-capability" | "change-reversible" | "sug
  * input_schema as the body) beside the generic value it was registered with. Nothing else changes: the runtime still
  * checks calls against the registration, and gatewayProblem still checks the input against the capability's contract
  * before any review. Found ones belong to this round: a new round, or the Host after a restart, starts with none.
+ *
+ * The tools go out ahead of the conversation, so a provider that caches by prefix reads the whole conversation again whenever one of them
+ * changes. Only what the model lacked may change them: a lookup's answer, or an input refused for its shape. Using a capability it already
+ * calls as it should (`meet`) adds none, and the same ones found or used in another order go out as they were.
  */
 export function declaredCapabilities(gateway: Gateway) {
-  const found = new Map<string, { view: ActionView; direct: boolean }>();
-  let answer: ReadonlyMap<Tool, readonly Record<string, unknown>[]> | undefined;
+  const found = new Map<string, { view: ActionView; direct: boolean }>(), met = new Map<string, ActionView>();
+  let answer: ReadonlyMap<Tool, readonly Record<string, unknown>[]> = new Map(), stale = false;
   const fits = (tool: Tool, row: { view: ActionView; direct: boolean }) => {
     const reads = actionReads(row.view);
     if (tool === "read-capability") return reads;
@@ -142,27 +147,44 @@ export function declaredCapabilities(gateway: Gateway) {
     }
     return per;
   };
-  /** Found by find-capabilities and usable now (one that cannot run has no schema to call it with). */
-  const note = (view: ActionView): void => {
+  const keep = (rows: Map<string, unknown>) => { while (rows.size > KEPT) rows.delete(rows.keys().next().value!); };
+  const put = (view: ActionView): boolean => {
+    const key = offeredKey(view), before = found.get(key), usable = view.availability.available, direct = mayRunDirect(view, gateway.client.direct?.(view));
+    // The newest last: one found or attempted again is current context, and must not stay evicted by an older lookup.
+    for (const rows of [met, found]) rows.delete(key);
+    if (usable) { met.set(key, view); found.set(key, { view, direct }); }
+    keep(met); keep(found);
+    return !before || !usable || before.direct !== direct || !isDeepStrictEqual(before.view.action, view.action);
+  };
+  /** Found by find-capabilities, or called with an input of the wrong shape, and usable now (one that cannot run has no schema to call it with). */
+  const declare = (view: ActionView): void => { put(view); stale = true; };
+  /** One this round used as it should. It is known for scheduling and counts as recent at the next lookup; only a changed definition is sent. */
+  const meet = (view: ActionView): void => {
     const key = offeredKey(view);
-    // A capability found or attempted again is current context; it must not stay evicted by an older lookup.
-    found.delete(key);
-    if (view.availability.available) found.set(key, { view, direct: mayRunDirect(view, gateway.client.direct?.(view)) });
-    while (found.size > KEPT) found.delete(found.keys().next().value!);
-    answer = undefined;
+    if (found.has(key)) { if (put(view)) stale = true; return; }
+    met.delete(key);
+    if (view.availability.available) met.set(key, view);
+    keep(met);
+  };
+  const branches = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
+    if (!stale) return answer;
+    stale = false;
+    const next = allocate(), listed = (rows: readonly Record<string, unknown>[]) => rows.map(row => JSON.stringify(row)).sort(compareCodeUnits);
+    // The same capabilities in another order say nothing new: what was sent before goes out again as it was.
+    if (![...next].every(([tool, rows]) => isDeepStrictEqual(listed(rows), listed(answer.get(tool) ?? [])))) answer = next;
+    return answer;
   };
   const parameterBranches: RoundParameterBranches = tool => {
-    answer ??= allocate();
-    const list = answer.get(tool as Tool);
+    const list = branches().get(tool as Tool);
     return list?.length ? { input: list } : undefined;
   };
   // Scheduling precedes validation. Unknown or evicted targets wait their turn. Dispatch still rechecks the live action.
   const concurrentRead = ({ provider_id, capability_id }: Readonly<Record<string, unknown>>): boolean => {
     if (typeof provider_id !== "string" || typeof capability_id !== "string") return false;
-    const view = found.get(identityKey({ provider_id, capability_id }))?.view;
+    const view = met.get(identityKey({ provider_id, capability_id }));
     return view !== undefined && actionReads(view) && view.action.scheduling === "concurrent";
   };
-  return { note, parameterBranches, effects, concurrentRead };
+  return { meet, declare, parameterBranches, effects, concurrentRead };
 }
 
 type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;

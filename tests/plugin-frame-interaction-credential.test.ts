@@ -865,7 +865,7 @@ test("PR-25 / P0-24: every onboarding step escapes what others wrote: accounts, 
     const candidate = { candidate_id: "d", title: payload, selected: true, label: { text: literal, state: "idle" }, meta: [], evidence: payload, decision: null };
     selection.journey = { id: "j", phase: "selecting", model: null, error: payload, summary: null, project_id: "p", project_title: payload, wish: payload, takers: [{ plugin_id: "t", name: payload }],
       sources: [{ kind: "mail", selected: true, days: 7, connection_id: "c" }, { kind: "files", selected: true, metadata: { files, skipped: 0, truncated: false }, issues: [{ path: payload, reason: payload }] }, { kind: "browser", selected: false, text: payload }],
-      arrangement: { target: "new_project", proposal: { source: { kind: "draft", draft_id: "x", revision: 1 }, understanding: payload, title: payload, first_task: payload, put_away: [], unknown_plugins: [], gaps: [payload] } },
+      arrangement: { target: "new_project", proposal: { source: { kind: "draft", draft_id: "x", revision: 1 }, understanding: payload, title: payload, first_task: payload, plugins: [], put_away: [], unknown_plugins: [], gaps: [payload] } },
       drafts: { plugin_id: "t", surface: null, status: "ready", batches: [{ batch_id: "b", snapshot: { batch_id: "b", revision: 1, notes: [], reference_only: 0, candidates: [candidate] } }], total: 1, error: null, timing: { ms: 0, calls: 0 } } };
     const part = (part_id: string, decision: string, proposal: unknown) => ({ part_id, decision, proposal, layer: "project", candidates: [], consequences: [], affected_step_ids: [], title: literal, summary: literal });
     const parts = [part("one", "create", { kind: "plugin", plugin_uuid: "one", name: literal }), part("away", "update", { kind: "plugin", plugin_uuid: "two", name: literal, put_away: true }), part("role", "create", { kind: "role", template: { title: literal, instructions: "" } }),
@@ -876,7 +876,7 @@ test("PR-25 / P0-24: every onboarding step escapes what others wrote: accounts, 
     const host = { selection, page: view, progress: new Progress(), sources: createSelection(selection, false), choices: new Choices(), packs: () => [{ source: { kind: "package", plugin_id: payload }, title: literal, work: literal, first_task: literal, part_ids: [] }],
       space: () => ({ title: payload, plugins: [{ plugin_uuid: "two", name: payload }], roles: [payload] }), words: (ref: { literal: string }) => ref.literal, talk: () => talk, replies: new Map([[1, { indexes: new Set<number>(), words: payload, own: true }]]), waiting: () => false,
       preview: () => ({ preview_id: "v", parts }), adopting: () => ({ state: "idle", steps: new Map() }), firstTask: () => payload, title: () => payload,
-      asking: () => ({ prompt: payload, questions: [question] }), noFolder: () => false, personal: () => false, planAhead: () => false } as never;
+      asking: () => ({ prompt: payload, questions: [question] }), noFolder: () => false, waitsForFolder: () => false, personal: () => false, planAhead: () => false } as never;
     view.listing = true;
     const drawn: [string, { left: string; right?: string; actions?: string }][] = [["ask", askView(host, null)], ["materials", materialsView(host, "")]];
     view.adding = "browser"; drawn.push(["page text", askView(host, null)]);

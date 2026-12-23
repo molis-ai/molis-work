@@ -77,7 +77,7 @@ test("118-2 a proposal opens nothing until the person adopts it, names what is m
 
   const proposed = await call(round, tools.propose, { understanding: "像是一次放映的筹备", title: "河岸放映会", plugins: [pages, missing, todo],
     roles: [{ title: "编辑", instructions: "先列提纲，再写。" }], first_task: "写好周六的入场指引", gaps: ["收报名"] });
-  assert.deepEqual([proposed.unknown_plugins, proposed.proposal.gaps], [[missing], ["收报名"]]);
+  assert.deepEqual([proposed.proposal.plugins, proposed.unknown_plugins, proposed.proposal.gaps], [[pages, todo], [missing], ["收报名"]]);
   assert.deepEqual(await all.open(), before, "saving a proposal opens nothing");
   assert.deepEqual((await call(round, tools.state, {})).proposal, proposed.proposal);
 
@@ -156,7 +156,7 @@ test("118-2 tidying a project puts plugins away with their data left in place, a
   const { document } = await (await person()).invoke(pagesActions.create, { title: "入场指引", body_markdown: "东门入场" } as never) as { document: { id: string } };
   const absent = "9b0f3c1e-52a4-4d0b-8c55-0c6a1f7e2d11";
   const proposed = await call(round, tools.propose, { understanding: "放映结束了，要收尾", title: "河岸放映会", plugins: [], put_away: [pages, absent], first_task: "写一份复盘" });
-  assert.deepEqual([proposed.proposal.put_away, proposed.unknown_plugins], [[pages], [absent]], "only what is open can be put away");
+  assert.deepEqual([proposed.proposal.plugins, proposed.proposal.put_away, proposed.unknown_plugins], [[], [pages], [absent]], "only what is open can be put away, and it is not opened");
   assert.deepEqual(await all.open(), before, "nothing changes before the person accepts");
 
   const part_ids = [`away-${pages}`];
@@ -195,7 +195,9 @@ test("118-3 a ready-made scene is proposed as the package it is, adopted as that
   const id = ready.source.plugin_id, said = { understanding: "想写点东西", title: "我的小刊", first_task: "列三个选题" };
   const own = await call(round, tools.propose, { ...said, plugins: [pages] });
   const proposed = await call(round, tools.propose, { ...said, scene: id });
-  assert.deepEqual(proposed.proposal, { ...said, source: ready.source, put_away: [], unknown_plugins: [], gaps: [] }, "nothing of it is copied into a draft");
+  const { plugins } = (await all.user.invoke(scenes.library, {})).packs.find(one => one.source.plugin_id === id)!;
+  assert.ok(plugins.length > 0);
+  assert.deepEqual(proposed.proposal, { ...said, source: ready.source, plugins, put_away: [], unknown_plugins: [], gaps: [] }, "nothing of it is copied into a draft");
 
   // It is the package's own or it is not that scene, and an id nobody listed is no scene at all.
   for (const extra of [{ plugins: [pages] }, { put_away: [pages] }, { roles: [{ title: "编辑", instructions: "写。" }] }])

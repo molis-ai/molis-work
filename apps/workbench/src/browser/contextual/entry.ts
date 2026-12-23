@@ -18,13 +18,9 @@ type FromPane =
 
 function carryPorts(api: ContextApi, landing: Landing, cards: Cards, error: ShowError): CarryPorts {
   return {
-    async ways(focus, at) {
-      const { plan } = await api.candidates({ pane_id: "carry", focus, landing: at });
-      return plan.candidates.filter(item => item.origin === "attach" && item.available);
-    },
+    candidates: (focus, landing) => api.candidates({ pane_id: "carry", focus, landing }),
     put: (focus, way, at) => void landing.choose(focus, way, at),
-    placed: undo => cards.said(globalThis.t.text("workbench.carry.in-assistant"), undo, "[data-assistant-island]"),
-    refused: message => cards.failed(message, ""), failed: error,
+    said: cards.said, refused: cards.failed, failed: error,
   };
 }
 
@@ -34,15 +30,14 @@ function listenToCarryKey(bus: Bus, bar: Bar, landing: Landing, ports: CarryPort
     const toolbar = event.target instanceof Element ? event.target.closest<HTMLElement>(".mw-ctx") : null, current = bus.current();
     if (!toolbar || !current || event.key.toLowerCase() !== "m" || event.metaKey || event.ctrlKey || event.altKey || event.repeat || event.isComposing) return;
     event.preventDefault();
-    const { screen, ...focus } = current.focus, { left, bottom } = toolbar.getBoundingClientRect(), held = event.target as HTMLElement;
-    void loadCarry().then(client => client.places(focus, landing.placeFor(focus), ports, { x: left, y: bottom + 4 }, {
-      still: () => bus.current() === current, left: bar.idle, back: () => { if (held.isConnected) held.focus({ preventScroll: true }); },
-    })).catch(ports.failed);
+    const { screen, ...focus } = current.focus;
+    void loadCarry().then(client => client.places(focus, landing.placeFor(focus), ports, toolbar, () => bus.current() === current, bar.idle)).catch(ports.failed);
   });
 }
 
 /** What is dragged is what its own document last said is in hand; a step from anywhere else is not this drag. */
 function listenToCarry(bus: Bus, bar: Bar, carrying: Carrying, known: KnownSurfaces, ports: CarryPorts) {
+  let aside = false;
   document.addEventListener("molis:context-carry", event => {
     const step = (event as CustomEvent<CarryDetail>).detail, current = bus.current();
     if ("item" in step && step.item) {
@@ -53,10 +48,16 @@ function listenToCarry(bus: Bus, bar: Bar, carrying: Carrying, known: KnownSurfa
       return;
     }
     if (step.phase === "put") return;
-    if (step.phase !== "start") { carrying.step(step); return; }
+    if (step.phase !== "start") {
+      carrying.step(step);
+      // Put back, it is in hand as before, and so is the bar beside it.
+      if (aside && step.phase !== "move") { aside = false; bar.stepBack(step.phase === "cancel"); }
+      return;
+    }
     if (!current || !(event.target instanceof Node) || !current.source.element?.contains(event.target)) return;
     const { screen, ...focus } = current.focus;
-    bar.idle();
+    aside = true;
+    bar.stepAside();
     carrying.start(focus, current.source.element, step);
   });
   reportCarry((step, from) => (from ?? document).dispatchEvent(new CustomEvent<CarryStep>("molis:context-carry", { bubbles: true, detail: step })));

@@ -51,7 +51,7 @@ async function sideBySide(t: TestContext) {
   };
   const chip = async (words: string) => {
     try { await waitFor(`document.querySelector('.mw-carry')?.textContent.includes(${JSON.stringify(words)})`); }
-    catch (cause) { throw new Error("The drag says: " + await evaluate("document.querySelector('.mw-carry')?.textContent ?? 'nothing, there is no drag'"), { cause }); }
+    catch (cause) { throw new Error("The drag says: " + await evaluate("document.querySelector('.mw-carry')?.outerHTML ?? 'nothing, there is no drag'"), { cause }); }
   };
   const undo = async () => {
     await waitFor("document.querySelector('.placement-toast button')");
@@ -71,31 +71,36 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   if (!b) return;
   const { left, right, goals, pages, evaluate, waitFor, frameAt, mouse, carry, chip, undo, box } = b;
   const title = await left.evaluate<string>("document.querySelector('[data-assistant-context] h1').textContent.trim()");
-  /** Selects the goal's title, waits until the page has said so, and presses on it. */
-  const take = async () => {
-    const at = await left.evaluate<{ x: number; y: number }>(`(() => {
-      const heading = document.querySelector('[data-assistant-context] h1'), range = document.createRange(), selection = getSelection();
-      range.selectNodeContents(heading); selection.removeAllRanges(); selection.addRange(range);
-      const box = range.getBoundingClientRect();
-      return { x: box.left + 20, y: box.top + box.height / 2 };
-    })()`);
-    await waitFor(handy);
+  /** Presses on the goal's title, where it is selected. */
+  const press = async () => {
+    const at = await left.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()");
     const frame = await frameAt(goals), from = { x: frame.left + at.x, y: frame.top + at.y };
     await mouse("mousePressed", from.x, from.y);
     return from;
   };
+  /** Selects the first words of the title, waits until the page has said so, and presses on them. */
+  const take = async (words: string) => {
+    await left.evaluate(`(() => {
+      const heading = document.querySelector('[data-assistant-context] h1'), text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode();
+      const from = text.data.search(/\\S/), selection = getSelection();
+      selection.removeAllRanges(); selection.setBaseAndExtent(text, from, text, from + ${words.length});
+    })()`);
+    await waitFor(handy);
+    return press();
+  };
   assert.equal(await evaluate("[...document.scripts].some(script => script.src.includes('molis-work-carry'))"), false, "nothing is fetched before the first drag");
 
-  // Escape: whatever was lit goes out, and letting go afterwards puts nothing anywhere.
-  await carry(await take(), box);
+  // Escape: whatever was lit goes out, and letting go afterwards puts nothing anywhere. The words are in hand as before, with their bar.
+  await carry(await take(title), box);
   await chip("放进输入框，先不发出");
   await left.frameCommand("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await waitFor(clean);
   await mouse("mouseReleased", box.x, box.y);
   assert.equal(await evaluate(taken), 0);
+  await waitFor(handy);
 
   // The message box: at once, unsent, and back out again.
-  await carry(await take(), box);
+  await carry(await press(), box);
   await chip("放进输入框，先不发出");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
@@ -105,7 +110,8 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   // The document: shown where it was let go, written only when confirmed.
   const place = await right.evaluate<{ x: number; y: number }>("(() => { const r = document.querySelectorAll('.ProseMirror p')[1].getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()");
   const frame = await frameAt(pages), to = { x: frame.left + place.x, y: frame.top + place.y };
-  await carry(await take(), to);
+  const part = title.slice(0, -1);
+  await carry(await take(part), to);
   await chip("放在这里");
   await right.waitFor("document.querySelector('.pages-landing-aim')");
   await mouse("mouseReleased", to.x, to.y);
@@ -116,7 +122,7 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   await right.waitFor(confirm);
   assert.equal(await right.evaluate("document.querySelectorAll('.ProseMirror p')[1].textContent"), "雨天改走西门。", "nothing is written before it is confirmed");
   await right.evaluate(`${confirm}.click()`);
-  await right.waitFor(`document.querySelectorAll('.ProseMirror p')[1].textContent === ${JSON.stringify(title + "雨天改走西门。")}`);
+  await right.waitFor(`document.querySelectorAll('.ProseMirror p')[1].textContent === ${JSON.stringify(part + "雨天改走西门。")}`);
 });
 
 test("words out of the document being edited, and a whole document by its tab or its tab's menu, go into the message box", { timeout: 180_000 }, async t => {
@@ -136,6 +142,10 @@ test("words out of the document being edited, and a whole document by its tab or
   const frame = await frameAt(pages), from = { x: frame.left + words.x, y: frame.top + words.y };
   await mouse("mousePressed", from.x, from.y);
   await carry(from, box);
+  // A browser goes on saying where its drag is while the pointer rests; DevTools says it once, which can be before the first drag's program is there.
+  await waitFor("document.querySelector('.mw-carry')");
+  await mouse("mouseMoved", box.x - 5, box.y);
+  await mouse("mouseMoved", box.x, box.y);
   await chip("放进输入框，先不发出");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);

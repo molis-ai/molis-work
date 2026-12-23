@@ -39,6 +39,10 @@ function placeAt(x: number, y: number): Place | null {
   return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
 }
 
+const waysAt = async (focus: SurfaceFocus, landing: SurfaceLanding, ports: CarryPorts) =>
+  (await ports.candidates(focus, landing)).plan.candidates.filter(item => item.origin === "attach" && item.available);
+const focusOn = (element: Element | null) => { if (element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }); };
+
 function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, native = false) {
   style();
   const chip = document.createElement("div"), name = document.createElement("b"), hint = document.createElement("span");
@@ -124,13 +128,13 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, nat
     }
     const last = answer ?? await new Promise<Answer | null>(resolve => { dropped = resolve; setTimeout(() => resolve(null), 1000); });
     end();
-    if (!last || "refused" in last) { ports.refused(last?.refused ?? globalThis.t.text("workbench.carry.nowhere")); return; }
+    if (!last || "refused" in last) { ports.refused(last?.refused ?? globalThis.t.text("workbench.carry.nowhere"), ""); return; }
     try {
-      const ways = await ports.ways(focus, last.landing);
-      if (!ways.length) { ports.refused(globalThis.t.text("workbench.carry.nowhere")); return; }
+      const ways = await waysAt(focus, last.landing, ports);
+      if (!ways.length) { ports.refused(globalThis.t.text("workbench.carry.nowhere"), ""); return; }
       const put = (way: ContextualCandidate) => ports.put(focus, way, { element: at.element, value: last.landing });
       if (ways.length === 1) put(ways[0]!);
-      else pick(globalThis.t.text("workbench.carry.ways"), ways.map(way => ({ title: way.title, hint: way.hint, run: () => put(way) })), { x, y }, () => { if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true }); });
+      else pick(globalThis.t.text("workbench.carry.ways"), ways.map(way => ({ title: way.title, hint: way.hint, run: () => put(way) })), { x, y }, () => focusOn(from));
     } catch (reason) { ports.failed(reason); }
   };
 
@@ -199,17 +203,18 @@ const toAssistant: CarryClient["toAssistant"] = (focus, ports) => {
   document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { ...given, open: false, placed: (undo: () => void) => {
     // The box makes room for what came first: the line that says so then stands clear of it.
     const box = document.querySelector("[data-assistant-island]");
-    requestAnimationFrame(() => void Promise.allSettled((box?.getAnimations({ subtree: true }) ?? []).map(one => one.finished)).then(() => ports.placed(undo)));
+    requestAnimationFrame(() => void Promise.allSettled((box?.getAnimations({ subtree: true }) ?? []).map(one => one.finished)).then(() => ports.said(globalThis.t.text("workbench.carry.in-assistant"), undo, "[data-assistant-island]")));
   } } }));
 };
 
-const places: CarryClient["places"] = async (focus, target, ports, at, on) => {
-  const ways = target ? await ports.ways(focus, target.value) : [];
-  if (!on.still()) return;
+const places: CarryClient["places"] = async (focus, target, ports, bar, still, left) => {
+  const held = document.activeElement, ways = target ? await waysAt(focus, target.value, ports) : [];
+  if (!still()) return;
+  const at = bar.getBoundingClientRect();
   pick(globalThis.t.text("workbench.carry.where"), [
-    { title: globalThis.t.text("workbench.carry.assistant"), run: () => { on.left(); toAssistant(focus, ports); } },
+    { title: globalThis.t.text("workbench.carry.assistant"), run: () => { left(); toAssistant(focus, ports); } },
     ...ways.map(way => ({ title: globalThis.t.text("workbench.carry.way-in", { title: target!.value.object.title || way.provider_title, way: way.title }), hint: way.hint, run: () => ports.put(focus, way, target!) })),
-  ], at, on.back);
+  ], { x: at.left, y: at.bottom + 4 }, () => focusOn(held));
 };
 
 globalThis.molisWorkCarry = { begin, places, toAssistant };

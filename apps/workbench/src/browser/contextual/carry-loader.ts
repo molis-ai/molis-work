@@ -1,4 +1,4 @@
-import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
+import type { ContextualCandidate, ContextualJudgeResponse, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { CarryStep } from "./carry-source.js";
 
 /** A step in the workbench's own viewport. */
@@ -7,21 +7,20 @@ export type CarryAt = CarryStep;
 export interface CarryTarget { readonly element: Element; readonly value: SurfaceLanding }
 
 export interface CarryPorts {
-  /** Every way to put what is in hand at this landing, as its owner declared them. */
-  ways(focus: SurfaceFocus, landing: SurfaceLanding): Promise<readonly ContextualCandidate[]>;
+  /** What can be done with it at this landing, as the owners declared it. */
+  candidates(focus: SurfaceFocus, landing: SurfaceLanding): Promise<ContextualJudgeResponse>;
   /** The owner previews it there; nothing is written before the person confirms. */
   put(focus: SurfaceFocus, way: ContextualCandidate, at: CarryTarget): void;
-  /** It is in the message box, and this takes it out again. */
-  placed(undo: () => void): void;
+  /** What letting go did, with the way back, clear of the place it went to. */
+  said(message: string, undo: () => void, clearOf: string): void;
   /** Why nothing was put there. */
-  refused(message: string): void;
+  refused(message: string, detail: string): void;
   failed(reason: unknown): void;
 }
 
 export interface CarryClient {
-  /** The same places without a pointer: a list at `at`, the first one focused, while the same thing is `still` in hand. Closing it goes `back`. */
-  places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, at: { readonly x: number; readonly y: number },
-    on: { still(): boolean; left(): void; back(): void }): Promise<void>;
+  /** The same places without a pointer: a list under the bar, while the same thing is `still` in hand. Closing it gives the bar its focus back. */
+  places(focus: SurfaceFocus, target: CarryTarget | null, ports: CarryPorts, bar: Element, still: () => boolean, left: () => void): Promise<void>;
   /** Into the message box, unsent. */
   toAssistant(focus: SurfaceFocus, ports: CarryPorts): void;
   /** `native`: the browser carries it, out of an editor that keeps moving its own words at `from`. */

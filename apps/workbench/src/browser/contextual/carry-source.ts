@@ -58,6 +58,19 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     const root = document.documentElement, { style } = root, was = style.getPropertyValue("-webkit-user-select");
     // With the native drag refused, WebKit goes on selecting under the pointer: what is in hand would change while it is carried.
     const selection = getSelection(), chosen = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
+    let told = false;
+    const tell = (step: CarryStep) => {
+      if (told) return;
+      told = step.phase === "cancel" || step.phase === "drop";
+      say(step);
+    };
+    // Out of the page, a pressed pointer scrolls it as if more were being selected. It stays where it was.
+    const still: (() => void)[] = [];
+    for (let at: Element | null = from; at; at = at.parentElement) {
+      const box = at, { scrollLeft: left, scrollTop: top } = at;
+      still.push(() => box.scrollTo({ left, top, behavior: "instant" }));
+    }
+    window.addEventListener("scroll", () => still.forEach(put => put()), during);
     const finish = (step: CarryStep) => {
       if (held.signal.aborted) return;
       held.abort();
@@ -65,7 +78,7 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
       const now = getSelection();
       if (chosen?.startContainer.isConnected && now && String(now) !== String(chosen)) { now.removeAllRanges(); now.addRange(chosen); }
       if (root.hasPointerCapture(pointer)) root.releasePointerCapture(pointer);
-      say(step);
+      tell(step);
     };
     const cancel = () => finish({ phase: "cancel" });
     try { root.setPointerCapture(pointer); } catch { return; }
@@ -74,7 +87,7 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     window.addEventListener("pointermove", event => {
       if (event.pointerId !== pointer) return;
       if (!(event.buttons & 1)) { cancel(); return; }
-      say({ phase: "move", x: event.clientX, y: event.clientY });
+      tell({ phase: "move", x: event.clientX, y: event.clientY });
     }, during);
     window.addEventListener("pointerup", event => {
       if (event.pointerId !== pointer) return;
@@ -87,7 +100,8 @@ export function reportCarry(say: (step: CarryStep, from?: Element) => void, sign
     window.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
       event.preventDefault(); event.stopImmediatePropagation();
-      cancel();
+      // Over at once, but the button is still down: the words are kept as they were until it is up.
+      tell({ phase: "cancel" });
     }, during);
     for (const type of ["pointercancel", "lostpointercapture"] as const) window.addEventListener(type, event => { if (event.pointerId === pointer) cancel(); }, during);
     window.addEventListener("blur", event => { if (event.target === window) cancel(); }, during);

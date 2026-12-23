@@ -8372,7 +8372,6 @@
     "workbench.port-input-ui.use-version": "Use this version",
     "workbench.position.more": "{count} more",
     "workbench.position.running": "Running…",
-    "workbench.position.send-in-discussion": "Send from the project discussion",
     "workbench.presentation.declared": "Declared",
     "workbench.presentation.example": "Sample data",
     "workbench.presentation.forms": "Presentation forms",
@@ -14295,6 +14294,7 @@
     "workbench.discussion.add-object": "Attach object",
     "workbench.discussion.back-latest": "Back to latest",
     "workbench.discussion.check-first": "Check your last message first.",
+    "workbench.discussion.refused-first": "Your last one wasn’t sent. Try it again or discard it first.",
     "workbench.discussion.check-send": "Check send",
     "workbench.discussion.checked-sent": "Checked. Message sent.",
     "workbench.discussion.checking": "Checking…",
@@ -14351,6 +14351,7 @@
     "workbench.discussion.sent-refresh-failed": "Sent. Could not refresh messages.",
     "workbench.discussion.message-unavailable": "This message is no longer available.",
     "workbench.discussion.request-failed": "Could not send right now. Please try again.",
+    "workbench.discussion.read-failed": "Could not read the discussion. Please try again.",
     "workbench.discussion.return-bottom": "Return to bottom conversation",
     "workbench.discussion.search-empty": "No matching messages",
     "workbench.discussion.search-failed": "Could not search messages.",
@@ -14369,6 +14370,8 @@
         "other": "{count} unread"
       }
     },
+    "workbench.discussion.move-object-earlier": "Move {name} earlier, now {at} of {count}",
+    "workbench.discussion.move-object-later": "Move {name} later, now {at} of {count}",
     "workbench.discussion.remove-object": "Remove {name}",
     "workbench.discussion.write-placeholder": "Write to project discussion…",
     "workbench.plugins.install.personal-space-scope-warning": "Installing in Personal Space activates this plugin across all your projects.",

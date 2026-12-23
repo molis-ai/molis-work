@@ -4,6 +4,7 @@ import { createImeGuard, stepOf, type ImeGuard } from "@molis-ai/molis-work-plug
 import type { ComposerControl, ComposerDelivery, ComposerDraftAdapter, ComposerHandle, ComposerOptions, ComposerOutcome, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
+import { markNoFiles, refuseFiles } from "../no-files.js";
 import { createAttachments } from "./attachments.js";
 import type { createCatalog, createStarters } from "./catalog.js";
 import type { createChoosers } from "./choosers.js";
@@ -95,16 +96,7 @@ function bindComposerEvents(
     if (editorState.boundPage || display.discussionMode || !(event.target as HTMLTextAreaElement).matches?.(".mw-composer__input") || String((event.target as HTMLTextAreaElement).value || "").trim() || compose.querySelector<HTMLElement>(".mw-composer__files")) return;
     if (openConversation()) event.preventDefault();
   }, true);
-  // The discussion takes no files. One dropped or pasted on its box is said to be left out, and never opened over the page.
-  const refuseFiles = (event: Event) => {
-    const data = event instanceof DragEvent ? event.dataTransfer : event instanceof ClipboardEvent ? event.clipboardData : null;
-    // Words copied from a document come with a picture of themselves and are taken as words. A copied file comes with its bare name.
-    const words = event.type === "paste" && data?.types.includes("text/plain") && data.types.includes("text/html");
-    if (!display.discussionMode || !data?.types.includes("Files") || words) return;
-    event.preventDefault();
-    if (event.type !== "dragover") opts.host.showToast?.(opts.readText("workbench.discussion.no-files"), true);
-  };
-  for (const type of ["dragover", "drop", "paste"]) compose.addEventListener(type, refuseFiles, { signal: session.signal });
+  refuseFiles(compose, () => display.discussionMode, () => opts.host.showToast?.(opts.readText("workbench.discussion.no-files"), true), session.signal);
   const popovers = (): Popover[] => [[workNav, setWorks, island.querySelector<HTMLElement>("[data-assistant-more]"), worksToggle, island.querySelector<HTMLElement>("[data-assistant-panel-close]")], [notifications.noticePop, notifications.setNotices, notifications.noticeTrigger, notifications.you]];
   document.addEventListener("pointerdown", (event) => {
     const t = event.target as Node;
@@ -187,7 +179,7 @@ export function createComposer(options: Options) {
   const assistantInputName = () => attr(input, "aria-label", display.discussionMode ? readText("workbench.discussion.write-placeholder") : words.input);
   let refreshComposerWords = assistantInputName;
   /** One box, mounted for one receiver after another: files are taken only where the mount that follows says so. */
-  const takesNoFiles = (reason?: string) => { const box = compose.querySelector(".mw-composer__box"); if (box) window.molisDropZone?.(box, () => {}, () => false, reason); };
+  const takesNoFiles = (reason?: string) => { const box = compose.querySelector(".mw-composer__box"); if (box) markNoFiles(box, reason); };
   const mountPage = (target: BarReceiver) => {
     takesNoFiles();
     compose.removeAttribute("data-composer-tools-in-add"); const tab = target.itemTabId();

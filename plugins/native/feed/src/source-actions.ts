@@ -31,7 +31,7 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
 export interface FeedSourceRegistered { source: FeedSourceRecord; registered: boolean }
 /** Source management: the Feed page and every other caller change sources through these, never the store directly. */
 export const feedSourceActions = {
-  register: define<FeedSourceRegistered>()("register", "添加来源", "Subscribe to a source: a feed by its address, a web query, or an entry of the catalog. Return the existing source if already subscribed. Nothing is fetched yet, and it is fetched only on request until a schedule is set.", "local_write",
+  register: define<FeedSourceRegistered>()("register", "添加来源", "Subscribe to a source: a feed by its address, a web query, or an entry of the catalog. Return the existing source if already subscribed. A new source has no items until it is fetched, and is fetched only on request until a schedule is set.", "local_write",
     registerInput,
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   add_account: define<FeedSourceRegistered>()("add_account", "添加账号来源", "Add a source for an account-based service. Use its integration catalog ID for service. Reuse a source with the same service and name. Fetching requires the person to choose an account in source settings.", "local_write",

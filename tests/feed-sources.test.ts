@@ -197,7 +197,7 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
       const typed = await service.register({ kind: "address", url: "https://feeds.example.com/by-address.xml", name: "Field notes" });
       assert.deepEqual([typed.registered, typed.source.name, typed.source.schedule], [true, "Field notes", { mode: "manual" }]);
       assert.equal((await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feeds.example.com/by-address.xml" } })).source.source_id, typed.source.source_id);
-      assert.deepEqual(await refusal(() => service.register({ kind: "address", url: "http://127.0.0.1/feed.xml" })), ["host.source.configuration", 400]);
+      assert.deepEqual(await refusal(() => service.register({ kind: "address", url: "https://127.0.0.1/feed.xml" })), ["host.source.configuration", 400]);
       const custom = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feeds.example.com/first.xml" }, name: "Custom feed" })).source;
       service.feed.sources.upsert({
         ...custom,

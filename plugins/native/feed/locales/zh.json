@@ -483,7 +483,7 @@
     "feed.actions.items-promote.title": "转为目标",
     "feed.actions.items-promote.description": "用这条消息新建一个目标并记为参考输入（由你本人操作时直接确认，由助理或自动流程发起时等你确认）；已有有效目标时直接复用。",
     "feed.actions.sources-register.title": "添加来源",
-    "feed.actions.sources-register.description": "添加来源：给出订阅地址、写一句网页查询，或选目录里的一个。已添加过的来源会直接返回。添加后还没有内容，要取一次；没设定时就只在你要求时更新。",
+    "feed.actions.sources-register.description": "添加来源：给出订阅地址、写一句网页查询，或选目录里的一个。已添加过的来源会直接返回。新加的来源要取一次才有内容；没有设定时更新之前，只在你要求时更新。",
     "feed.sources.choose-scope": "请从来源提供的选项中选择拉取范围。",
     "feed.actions.sources-add-account.title": "添加账号来源",
     "feed.actions.sources-add-account.description": "为集成目录里的服务添加账号来源。拉取前，在来源设置中选择账号。",

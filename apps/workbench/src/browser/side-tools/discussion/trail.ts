@@ -138,6 +138,26 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     if (origin) void returnTo(origin);
     else paint();
   };
+  /**
+   * They went on to the newest message by themselves: the way back ends there. What was looked for is still in its list. `keep`
+   * steps stay, for a conclusion that waits for them in another conversation.
+   */
+  const end = (keep: number) => {
+    state.trail = state.trail.slice(0, keep);
+    if (state.trail.includes("results")) return paintBack();
+    state.origin = null;
+    if (state.search?.hit) set({ hit: "" });
+    else paintBack();
+  };
+  /** A conversation chosen from the list. At the bottom the list can stand over the messages, and makes room for them. */
+  const choose = (threadId: string) => {
+    steps().leave();
+    if (!state.dockedRight) {
+      uncover();
+      keepFocus(searchStart);
+    }
+    void rooms.selectTarget(threadId);
+  };
   const back = () => {
     const stop = state.trail.at(-1);
     if (!stop) return;
@@ -230,11 +250,9 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
   /** The bar says where it leads. While the results are in view beside the messages, it leads past them. */
   const paintBack = () => {
     const stop = state.trail.at(-1),
-      toResults = stop === "results" && Boolean(state.search?.items.length) && !shownList(),
-      // Gone on to the newest message by themselves: there is no earlier place to put them back to.
-      open = stop === "results" ? toResults || Boolean(state.origin) : Boolean(stop);
+      toResults = stop === "results" && Boolean(state.search?.items.length) && !shownList();
     for (const button of document.querySelectorAll<HTMLElement>("[data-discussion-back]")) {
-      button.hidden = !open;
+      button.hidden = !stop;
       const label = button.querySelector("span") ?? button,
         text = toResults ? t.text("workbench.discussion.back-results") : t.text("workbench.discussion.back-place");
       if (label.textContent !== text) label.textContent = text;
@@ -273,13 +291,19 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
       if (place.dataset.backBound) continue;
       place.dataset.backBound = "1";
       place.addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !backButton()) return;
-        // In a box it is the box's own, and what is open over a message closes first.
-        if ((event.target as Element).closest("input, textarea, dialog[open], [popover]:popover-open, .mw-presentation__more[open]"))
-          return;
+        if (event.key !== "Escape" || event.defaultPrevented || composing(event)) return;
+        const target = event.target as Element,
+          typing = target.closest("input, textarea");
+        // What is open over a message closes first.
+        if (target.closest("dialog[open], [popover]:popover-open, .mw-presentation__more[open]")) return;
+        // Then the lists on the right, from the box too, unless the step back is the one that leaves what was found in them.
+        if (place.querySelector("[data-discussion-dock-drawer]:not([hidden])") && (typing || state.trail.at(-1) !== "results")) {
+          uncover();
+          keepFocus(searchStart);
+        } else if (!typing && backButton()) back();
+        else return;
         event.preventDefault();
         event.stopPropagation();
-        back();
       });
     }
     for (const list of lists()) {
@@ -294,6 +318,6 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
       button.addEventListener("click", back);
     }
   };
-  return { bind, paint, follow };
+  return { bind, paint, follow, choose, end };
 }
 export type Trail = ReturnType<typeof createTrail>;

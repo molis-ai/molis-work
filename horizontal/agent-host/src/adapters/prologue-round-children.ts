@@ -382,12 +382,12 @@ export function limitRolelessTools(runtime: Runtime, session: string, tools: rea
 
 /** Bind a gateway round's child Session to a gateway of its own before its first model dispatch. */
 export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" | "options" | "index" | "network">, ref: ExactRef<"session">,
-  role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; work?: PrologueWorkDelegation; windowTokens?: number; selectPrompt?: PrologueStartInput["selectPrompt"] }, promptReader?: DynamicTool) {
+  role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; parentRun: string; work?: PrologueWorkDelegation; windowTokens?: number; selectPrompt?: PrologueStartInput["selectPrompt"] }, promptReader?: DynamicTool) {
   // The child is a round of its own on the parent's model: it gets that window's text budget for the Skills it picks (D-15), counted
   // apart from the parent's. Without a known window there is no budget, and the child reads no Skill of its own choice.
   if (authority.windowTokens) gateway.client.budgetSkills?.(skillAutoChars(authority.windowTokens));
   const parts = roundGateway(deps, { session_id: ref.id, action_gateway: gateway, selectPrompt: authority.selectPrompt,
-    assertBeforeDispatch: authority.assertCurrent, character: { tools: role.host_tools } }, false, authority.stopping, authority.work, undefined);
+    assertBeforeDispatch: authority.assertCurrent, character: { tools: role.host_tools } }, false, authority.stopping, authority.work, undefined, undefined, authority.parentRun);
   const tools = parts.actionTools;
   if (!tools) throw agentErrors.capability_unavailable("Subtask has no bound gateway tools", { key: "common.error.invalid" });
   // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.

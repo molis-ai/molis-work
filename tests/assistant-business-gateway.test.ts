@@ -518,6 +518,65 @@ test("a round the Assistant starts outside any request has a number of its own, 
   } finally { await f.close(); }
 });
 
+test("a round says what it made: two rounds that touch one document each say so, and what no round made names none (134-3)", { timeout: 60_000 }, async t => {
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01f1", at = { provider_id };
+  const note = { type: "object", properties: { id: { type: "string" }, version: { type: "integer" }, title: { type: "string" } }, required: ["id", "version", "title"], additionalProperties: false } as const;
+  const define = (capability_id: string, extra: Partial<ActionDefinition["action"]>): ActionDefinition => ({ capability_id, operation: "command", action: { title: capability_id, description: capability_id, kind: "operation", effect: "local_write", scope: "project",
+    audiences: ["agent"], permissions: ["documents:write"], subject_kinds: ["fixture_document"], input_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } } },
+    output_schema: { type: "object", properties: { document: note }, required: ["document"], additionalProperties: false }, result_subject: { id: "document.id", revision: "document.version" }, ...extra } });
+  const create = define("fixture.documents.create", { intake: { intake_id: "document", item_kind: "fixture_document", title: "Document", verb: "Save as a document", describe: "Make a document", accepts: [{ kind: "text" }], examples: ["Write tomorrow down"] } });
+  const update = define("fixture.documents.update", {}), touch = define("fixture.documents.tidy", {});
+  const remove = define("fixture.documents.delete", { output_schema: { type: "object", properties: { ok: { type: "boolean" } } }, result_subject: undefined });
+  const share = define("fixture.documents.share", { result_view: { summary: "Shared", link: { label: "Open", href_template: "/projects/{project_id}/documents/{/document/id}" } } });
+  const call = (action: ActionDefinition, input: Record<string, unknown>) => () => reply({ name: "change-capability", input: { capability_id: action.capability_id, ...at, input } });
+  const f = await fixture(t, [
+    () => reply({ name: "find-capabilities", input: {} }), call(create, { title: "Tomorrow" }), call(update, { id: "d1", title: "Tomorrow, first" }), () => reply(undefined, "Made it."),
+    call(update, { id: "d1", title: "Who first" }), call(touch, {}), () => reply(undefined, "Changed it."),
+    () => reply(undefined, "Nothing to change."),
+  ]);
+  const documents = new Map<string, { id: string; version: number; title: string }>();
+  const save = (id: string, title: string) => { const document = { id, version: (documents.get(id)?.version ?? 0) + 1, title }; documents.set(id, document); return { document }; };
+  f.local.actionRegistry(f.project).registerProvider({ provider: { ...at, kind: "plugin", title: "Documents" }, definitions: [create, update, touch], handlers: [
+    { ...create, handle: (_context, input) => save("d1", (input as { title: string }).title) },
+    { ...update, handle: (_context, input) => save((input as { id: string }).id, (input as { title: string }).title) },
+    { ...touch, handle: () => save("d2", "Tidied") }] });
+  const say = async (text: string, request_id: string, work_id?: string) => {
+    const sent = await f.service.send({ text, request_id, ...(work_id ? { work_id } : {}) }, { project_ref: f.project });
+    return until(async () => {
+      const view = await f.service.read(sent.work.work_id), review = view.reviews[0];
+      if (review) await f.service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "approve" });
+      return view.work.state === "completed" ? view : undefined;
+    }, text);
+  };
+  try {
+    const first = await say("Write tomorrow down", "req-made-0001"), work_id = first.work.work_id;
+    // A result a plugin's page hands back belongs to the work. Nothing says which round, whatever it is called or when it came.
+    await f.service.outcomes.receiveResult(work_id, { object: { kind: "fixture_document", id: "d3", version: 1 }, source: { title: "Documents" } });
+    await say("Change it", "req-made-0002", work_id);
+    const view = await say("Remind me, do not change anything", "req-made-0003", work_id);
+    const steps = view.rounds.map(round => round.activity.filter(item => item.verb === "change").map(item => item.call_id));
+    assert.deepEqual(view.rounds.map(round => round.made), [
+      [{ subject: { kind: "fixture_document", id: "d1" }, title: "Tomorrow, first", revision: "2", change: "created", call_ids: steps[0] }],
+      [{ subject: { kind: "fixture_document", id: "d1" }, title: "Who first", revision: "3", change: "updated", call_ids: [steps[1]![0]!] },
+        { subject: { kind: "fixture_document", id: "d2" }, title: "Tidied", revision: "1", call_ids: [steps[1]![1]!] }],
+      undefined,
+    ], "made then edited in one round is one line, still new; a later edit is that round's own; an action that declares neither says neither");
+    assert.deepEqual(view.objects.filter(item => item.relation === "result").map(item => item.subject.id).sort(), ["d1", "d2", "d3"], "the work still lists every result");
+    await f.reopen();
+    assert.deepEqual((await f.service.read(work_id)).rounds.map(round => round.made?.length), [1, 2, undefined], "after a restart");
+    // A step of the first round that is only recorded once later rounds are there still belongs to the first, and so does its receipt.
+    const work = f.store.get("web-user", work_id), runs = view.rounds.map(round => round.run_id);
+    const record = (action: ActionDefinition, input: unknown, output: unknown, run_id?: string) => f.service.outcomes.recordResult(work, { ...action, provider: { ...at, kind: "plugin", title: "Documents" }, availability: { available: true } }, input, output, true, run_id ? { run_id, call_id: "late" } : undefined);
+    record(share, { id: "d4" }, { document: { id: "d4", version: 2, title: "Late" } }, runs[0]);
+    record(remove, { id: "d2" }, { ok: true }, runs[1]);
+    record(share, { id: "d5" }, { document: { id: "d5", version: 2, title: "Nobody's" } });
+    const late = await f.service.read(work_id);
+    assert.deepEqual(late.rounds.map(round => round.made?.map(item => [item.subject.id, item.change])), [[["d1", "created"], ["d4", "updated"]], [["d1", "updated"], ["d2", undefined]], undefined],
+      "by the runtime's word, never by which round came last; a delete is not an update; a result without a round has none");
+    assert.deepEqual(f.store.cards(work_id).map(card => card.run_id), [runs[0], null], "a receipt stands with the round that did it");
+  } finally { await f.close(); }
+});
+
 test("an action the person switched off for the Assistant is neither found nor run", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "find-capabilities", input: {} }),
@@ -3196,7 +3255,8 @@ test("a change's receipt survives micro-compaction in the next request; gateway 
     // Six reads after the change (8 tool turns total): the SDK keeps the last four tool turns whole and steps micro-compaction in batches of four (`stepTurns: 4`), so the change and the first two reads fall behind the cutoff.
     () => reply(read), () => reply(read), () => reply(read), () => reply(read), () => reply(read), () => reply(read),
     () => reply(undefined, "Posted, then read six pages."),
-  ]);
+    // Below the default window, where older reads go by turns (`observationRetention`).
+  ], { contextTokens: 100_000 });
   f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "8125a309-73d7-46f3-91fc-3446e290808a", kind: "plugin", title: "Ledger" }, definitions: [post, page],
     handlers: [{ ...post, handle: () => ({ receipt }) }, { ...page, handle: () => ({ page: `PAGE-${++pages}-${"p".repeat(800)}` }) }] });
   try {

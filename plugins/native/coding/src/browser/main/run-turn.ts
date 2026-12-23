@@ -29,12 +29,11 @@ const writers = new WeakMap<HTMLElement, { readonly cites: string; readonly writ
 function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, writing: boolean, cites: string) {
   const { growCode, writerDirectories } = page.refs;
   if (writerDirectories.renderTurn(node, run, turn)) return;
-  const opening = Boolean(run.round?.digest) && run.turns.find(item => item.kind === "user" && !item.steer) === turn;
   // An answer's links to the lines its round addressed become markers (CUI-11); no other turn cites.
   const options = turn.kind === "assistant" ? citationOptions(page, run) : {};
   if (!writing) writers.delete(node);
   else if (writers.get(node)?.cites !== cites) writers.set(node, { cites, write: writtenHtml(options) });
-  const html = turnHtml(turn, opening, writers.get(node)?.write ?? (text => renderRichText(text, options)));
+  const html = turnHtml(turn, writers.get(node)?.write ?? (text => renderRichText(text, options)));
   if (html && window.molisStreamText) {
     window.molisStreamText(node, contentHtml(html, node.ownerDocument), { reveal: turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(kept, next) });
   } else {

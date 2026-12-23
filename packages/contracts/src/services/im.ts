@@ -38,9 +38,9 @@
  * GET /rooms/:room/conclusions?page_size=n&cursor=c -> ImConclusionPage: the newest
  * version of each conclusion in the room, the last saved first (default page_size 50).
  * These are routes of their own so that a server without them answers 404 instead of
- * keeping a conclusion as an ordinary message. Batch 132-5 step 1 brings them to the
- * local service; until then, and on any server without them, `conclusions` is absent
- * from ImRoomState, and a page offers recording only where it is present.
+ * keeping a conclusion as an ordinary message. The local service has them. On a server
+ * without them, the team's among them, `conclusions` is absent from ImRoomState, and a
+ * page offers recording only where it is present.
  * GET /rooms/:room/search?q=text&page_size=n&cursor=c -> ImSearchPage, matching
  * message bodies or topic titles within this room, newest first. The caller picks
  * page_size (default 50); next_cursor, passed back as cursor, reads the next page.

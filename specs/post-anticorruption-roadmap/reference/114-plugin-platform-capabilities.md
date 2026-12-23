@@ -71,7 +71,7 @@
 
 S11 目录只做导航。只产生成果时可省略发布。S13 发布原件需要 `artifacts.produces` 和 `push.kinds`，JSON 对象可复用 [SDK 示例](../../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy)。个人空间的「发布」和项目的「引用」由 `111-3a` 提供。把插件包安装到项目也不会自动发布包内的业务记录。只使用目标版本已经提供的接口。
 
-### 113 后新增的 5 项 Opt-In Manifest 与 SDK 扩展合同（[决定 78](decisions.md#decision-78)）
+### 113 后新增的 Opt-In Manifest 与 SDK 扩展合同（[决定 78](decisions.md#decision-78)）
 
 凡新增下述 113 后能力，均由对应归属步在**同一 PR** 内同步交付 Manifest／宿主服务合同、SDK 导出、`examples/plugin-sample` 示例与 `skills/molis-plugin-dev/` 指引，确保创作台生成插件与第三方插件零特例平等采用：
 

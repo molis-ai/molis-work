@@ -1,4 +1,5 @@
-import { el, type DiscussionState, type Room } from "./room.js";
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { el, searchFailure, smallButton, type DiscussionState, type Room } from "./room.js";
 import { focusBox } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
@@ -16,7 +17,6 @@ export function createObjectPicker(
     // It is drawn in the right side, which can be folded away while the bottom is in use.
     if (dialog.parentElement !== document.body) document.body.append(dialog);
     query.value = "";
-    document.querySelector("[data-im-object-choices]")?.replaceChildren();
     if (!dialog.open) dialog.showModal();
     query.focus();
   };
@@ -68,20 +68,28 @@ function bindPicker(state: DiscussionState, saveAttached: () => void, view: Disc
       );
     } catch {
       if (controller.signal.aborted) return;
-      const row = el("div", "mw-disc-search-error");
-      row.setAttribute("role", "alert");
+      const retry = smallButton(globalThis.t.text("common.control.retry"), () => void runObjectSearch()),
+        row = searchFailure(globalThis.t.text("workbench.discussion.object-search-failed"), retry);
       row.dataset.imObjectSearchError = "";
-      const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
-      retry.type = "button";
       retry.dataset.imObjectSearchRetry = "";
-      retry.addEventListener("click", () => void runObjectSearch());
-      row.append(el("span", "", globalThis.t.text("workbench.discussion.object-search-failed")), retry);
       objectChoices.replaceChildren(row);
     }
   };
   objectQuery.addEventListener("input", () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => void runObjectSearch(), 80);
+  });
+  // Its form closes the dialog, which is what the button beside it is for. Enter goes on to what was found.
+  objectQuery.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || composing(event)) return;
+    event.preventDefault();
+    objectChoices.querySelector("button")?.focus();
+  });
+  // However it closes, nothing found before is there the next time, or once access has ended.
+  objectDialog.addEventListener("close", () => {
+    clearTimeout(searchTimer);
+    searchAbort?.abort();
+    objectChoices.replaceChildren();
   });
   for (const addBtn of document.querySelectorAll<HTMLElement>("[data-im-add-object]")) {
     if (addBtn.dataset.bound) continue;

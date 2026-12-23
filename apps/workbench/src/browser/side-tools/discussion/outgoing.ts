@@ -2,7 +2,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { ImMessage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
 import { createStore, type Draft, type Drafts, type TopicDraft } from "./drafts.js";
 import type { Reading } from "./reading.js";
-import { stepOf, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { accessEnded, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
 import type { DiscussionView } from "./view.js";
 
@@ -225,7 +225,9 @@ export function createSender(
     return failed(
       last.asking
         ? globalThis.t.text("workbench.discussion.wait-last")
-        : globalThis.t.text("workbench.discussion.check-first"),
+        : last.state === "refused"
+          ? globalThis.t.text("workbench.discussion.refused-first")
+          : globalThis.t.text("workbench.discussion.check-first"),
     );
   };
   /** A message waits for the one before it: said beside the conversation until that one is settled. */
@@ -325,6 +327,17 @@ export function createSender(
     return deliver(key, entry, asker);
   };
 
+  /** A topic that was refused after its form was left goes back into that form. */
+  const takeBack = (source: string) => {
+    const key = keyOf("topic"),
+      entry = outgoing.get(key);
+    if (entry?.state !== "refused" || entry.asking || entry.ask.kind !== "topic" || entry.ask.topic.source !== source)
+      return null;
+    outgoing.drop(key, entry);
+    view.paintNotices();
+    return { id: entry.id, topic: entry.ask.topic, cause: entry.cause };
+  };
+
   const kinds = (): Kind[] => (state.target.threadId ? ["message", "topic", "share"] : ["message", "topic"]);
   /** What the page offers for what is not settled in the open conversation. */
   const settle = {
@@ -377,6 +390,6 @@ export function createSender(
       view.paintNotices();
     },
   };
-  return { sendMessage, submit, settle };
+  return { sendMessage, submit, takeBack, settle };
 }
 export type Sender = ReturnType<typeof createSender>;

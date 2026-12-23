@@ -5,7 +5,18 @@ import { createAttachedCheck, type Drafts } from "./drafts.js";
 import { paintNotices as drawNotices } from "./notices.js";
 import type { Sender } from "./outgoing.js";
 import type { Reading } from "./reading.js";
-import { el, formatTime, replaceChanged, wordsOf, type DiscussionState } from "./room.js";
+import {
+  el,
+  formatTime,
+  lostAccess,
+  replaceChanged,
+  sharedLine,
+  showError,
+  smallButton,
+  titleOf,
+  wordsOf,
+  type DiscussionState,
+} from "./room.js";
 import { focusBox, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import type { Trail } from "./trail.js";
@@ -36,37 +47,14 @@ function renderMessageRow(
     el("span", "mw-disc-msg-time", formatTime(msg.created_at)),
   );
   const acts = el("span", "mw-disc-msg-acts");
-  const quoteBtn = el(
-    "button",
-    "mw-btn mw-btn--ghost mw-btn--sm",
-    globalThis.t.text("workbench.discussion.reply-quote"),
-  );
-  quoteBtn.type = "button";
-  quoteBtn.dataset.discussionAct = "quote";
-  quoteBtn.dataset.action = "quote";
-  quoteBtn.addEventListener("click", () => onQuote(msg));
-  acts.append(quoteBtn);
-  if (!msg.thread_id) {
-    const topicBtn = el(
-      "button",
-      "mw-btn mw-btn--ghost mw-btn--sm",
-      globalThis.t.text("workbench.discussion.start-topic"),
-    );
-    topicBtn.type = "button";
-    topicBtn.dataset.discussionAct = "topic";
-    topicBtn.addEventListener("click", () => onTopic(msg));
-    acts.append(topicBtn);
-  } else if (onShare) {
-    const shareBtn = el(
-      "button",
-      "mw-btn mw-btn--ghost mw-btn--sm",
-      globalThis.t.text("workbench.discussion.share-main"),
-    );
-    shareBtn.type = "button";
-    shareBtn.dataset.discussionAct = "share";
-    shareBtn.addEventListener("click", () => onShare(msg));
-    acts.append(shareBtn);
-  }
+  const act = (name: string, label: string, run: MessageAction) => {
+    const button = smallButton(label, () => run(msg));
+    button.dataset.discussionAct = name;
+    acts.append(button);
+  };
+  act("quote", globalThis.t.text("workbench.discussion.reply-quote"), onQuote);
+  if (msg.thread_id) act("share", globalThis.t.text("workbench.discussion.share-main"), onShare);
+  else act("topic", globalThis.t.text("workbench.discussion.start-topic"), onTopic);
   head.append(acts);
   row.append(head);
   /** Someone's words from elsewhere: pressing them leads to the message itself. */
@@ -101,7 +89,7 @@ function renderMessageRow(
       reference(
         "mw-disc-msg-share",
         "open-share",
-        (shared.thread_title || "") + " · " + (shared.author?.display_name || "") + ": " + (shared.body || globalThis.t.text("workbench.discussion.objects-only")),
+        sharedLine(shared),
         shared.thread_id,
         shared.message_id,
       ),
@@ -160,24 +148,20 @@ export function paintStream(
 }
 
 function paintStatusBars(state: DiscussionState): void {
-  const msg = state.error || "",
-    isErr = Boolean(msg);
+  const isErr = Boolean(state.error);
   for (const status of document.querySelectorAll<HTMLElement>(
     "[data-discussion-dock-status], [data-discussion-status]",
   )) {
-    if (typeof msg === "string") status.textContent = msg;
-    else molisWorkRequest.show(status, msg.cause, globalThis.t.text("workbench.discussion.request-failed"));
+    showError(status, state.error);
     status.classList.toggle("is-error", isErr);
     if (status.hasAttribute("data-discussion-status")) status.hidden = !isErr;
-    if (state.retryRefresh && isErr) {
-      const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
-      retry.type = "button";
-      retry.addEventListener("click", () => {
-        retry.disabled = true;
-        state.retryRefresh?.();
-      });
-      status.prepend(retry);
-    }
+    if (state.retryRefresh && isErr)
+      status.prepend(
+        smallButton(globalThis.t.text("common.control.retry"), (retry) => {
+          retry.disabled = true;
+          state.retryRefresh?.();
+        }),
+      );
   }
 }
 
@@ -211,7 +195,7 @@ function paintTopicsList(
     return btn;
   };
   const rows = [
-    rowFor("", globalThis.t.text("workbench.discussion.main-title")),
+    rowFor("", titleOf(state, "")),
     ...sortTopics(state.threads, state.unread).map((thread) => rowFor(thread.id, thread.title)),
   ];
   // The row under someone's hand stays where it is: a message that comes in now is marked, and the order follows once they leave.
@@ -258,7 +242,7 @@ function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void
       quoteCopy.textContent =
         state.quote.state === "read"
           ? globalThis.t.text("workbench.discussion.quoting", { author: state.quote.author, text: state.quote.body })
-          : state.quote.state === "gone"
+          : state.quote.state === "gone" || lostAccess(state)
             ? globalThis.t.text("workbench.discussion.message-unavailable")
             : globalThis.t.text("workbench.discussion.quote-loading");
   }
@@ -292,7 +276,7 @@ function paintSubjectChips(state: DiscussionState, saveAttached: () => void, pai
           seen = state.checked.get(subject.kind + ":" + subject.id),
           label =
             seen ||
-            (seen === undefined
+            (seen === undefined && !lostAccess(state)
               ? t.text("workbench.discussion.object-checking")
               : t.text("workbench.discussion.object-unavailable"));
         const act = (label: string, icon: "x" | "chevron-left" | "chevron-right", attrs: Record<string, string>) =>
@@ -416,11 +400,7 @@ export function createView(
       });
     }
   };
-  const activeTitle = () =>
-    state.target.threadId
-      ? state.threads.find((t) => t.id === state.target.threadId)?.title ||
-        globalThis.t.text("workbench.discussion.topic-untitled")
-      : globalThis.t.text("workbench.discussion.main-title");
+  const activeTitle = () => titleOf(state, state.target.threadId);
 
   const paintNotices = () => drawNotices(state, drafts, settle());
   const paintAttached = () => {

@@ -1,6 +1,6 @@
 {
-  "revision": "18b203f287ed90a128ec0c583c9b49c412bca4cb",
-  "generatedAt": "2026-12-23T20:59:28Z",
+  "revision": "2c125ece5b20068554c1cae4a9213c90984de67b",
+  "generatedAt": "2026-12-23T21:14:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8976,7 +8976,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/18b203f287ed90a128ec0c583c9b49c412bca4cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2c125ece5b20068554c1cae4a9213c90984de67b/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10107,10 +10107,6 @@
       "title": "132-4 复审 ① · 讨论里返回条会消失，手机、键盘和没填名字时都走得通"
     },
     {
-      "number": 3841,
-      "title": "审批卡内容读不出来时，由审批队列统一拒绝批准"
-    },
-    {
       "number": 3842,
       "title": "132-4 复审 ② · 没发出去的在哪儿都看得到，两个窗口说法一致"
     },
@@ -10125,10 +10121,6 @@
     {
       "number": 3848,
       "title": "分包规则写明哪些先不拆、什么时候再看"
-    },
-    {
-      "number": 3849,
-      "title": "test: 两条安全用例不再赌先后，等到事情真的发生再看"
     },
     {
       "number": 3854,

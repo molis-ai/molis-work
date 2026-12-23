@@ -210,7 +210,7 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
   await command("Fetch.enable", { patterns: [{ urlPattern: `*/${WORKFLOWS_PLUGIN_ID}/workflows/*`, requestStage: "Request" }] }, sessionId);
   await evaluate(`document.querySelector('[data-assistant-context]').dispatchEvent(new CustomEvent("molis-work:select-item", { cancelable: true, detail: { itemId: ${JSON.stringify(workflow.workflow_id)} } }))`);
   await asked();
-  await evaluate("(() => { const title = document.querySelector('[data-wf-title]'); title.textContent = '另一个，改过'; title.dispatchEvent(new InputEvent('input', { bubbles: true })); })()");
+  await evaluate("(() => { const title = document.querySelector('[data-wf-title]'); title.focus(); title.textContent = '另一个，改过'; title.dispatchEvent(new InputEvent('input', { bubbles: true })); })()");
   // The first answers are in and the last is not: the save of what was typed goes out in between.
   await Promise.all(held.splice(0).map(go));
   await asked(2);
@@ -221,4 +221,27 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
   assert.deepEqual(await titles(), ["另一个，改过", "看一眼通知"]);
   off();
   await command("Fetch.disable", {}, sessionId);
+});
+
+test("a run of before stays on the page while a step of it is taken back, and the one after it is left alone", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  if (!browser) return;
+  const { origin, projectId, web, navigate, command, sessionId } = browser, path = `/projects/${projectId}/api/plugins/${WORKFLOWS_PLUGIN_ID}/workflows`;
+  const { workflow } = await web.post<{ workflow: Workflow }>(path, { title: "记一页", steps: [
+    { step_id: "step-make1", type: "ability", title: "新建", group: "Pages", action: { capability_id: "pages.create", provider_id: PAGES_PLUGIN_ID }, input: { title: { value: "记下来" } } }] });
+  const run = async () => {
+    const { run: { run_id } } = await web.post<RunView>(`${path}/${workflow.workflow_id}/runs`, {});
+    for (const end = Date.now() + 15_000; (await web.get<RunView>(`${path}/runs/${run_id}`)).run.state !== "done"; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the run ends");
+    return run_id;
+  };
+  const first = await run(), second = await run(), { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
+  await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  await waitFor(`document.querySelector('[data-wf=run][data-run="${first}"]')`);
+  await click(`[data-wf=run][data-run="${first}"]`);
+  await waitFor("document.querySelector('.wf-past') && document.querySelector('[data-wf=undo-step]')");
+  await click("[data-wf=undo-step]");
+  await waitFor("!document.querySelector('[data-wf=undo-step]')");
+  const undone = async (id: string) => !!(await web.get<RunView>(`${path}/runs/${id}`)).run.steps[0]!.undone_at;
+  assert.deepEqual([await undone(first), await undone(second), await evaluate("!!document.querySelector('.wf-past')")], [true, false, true]);
 });

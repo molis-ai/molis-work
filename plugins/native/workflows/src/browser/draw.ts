@@ -14,7 +14,7 @@ const words = (ref: OwnedTextRef | undefined) => ref ? esc(say.text(ref)) : "";
 export const when = (iso: string) => t.text("workflows.page.at", { time: dateArg(iso, "datetime") });
 const open = (state: RunState | undefined) => !!state && OPEN_RUN_STATES.includes(state);
 /** The run shown now goes on or waits: the steps are read as they run, not edited. */
-export const isLive = (ui: Ui) => !ui.past && open(ui.run?.run.state) && !ui.run!.imported;
+export const isLive = (ui: Ui) => open(ui.run?.run.state) && !ui.run!.imported;
 
 export function runWords(state: RunState): string {
   if (state === "running") return t.text("workflows.run.running");
@@ -165,7 +165,7 @@ export function drawFlow(page: WorkflowsPage): void {
   const live = isLive(ui), locked = live || ui.past, run = ui.run?.run, steps = locked && run ? run.definition : flow.steps;
   // After an edit the last run no longer matches the steps, so it is only in the list below.
   const shown = run && (locked || sameSteps(run.definition, flow.steps)) ? run : undefined;
-  const start = ui.past || !flow.steps.length ? "" : live ? button(t("workflows.page.stop"), "stop") : `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-wf="start"${ui.busy ? " disabled" : ""}>${icon("play")}<span>${shown ? t("workflows.page.again") : t("workflows.page.start")}</span></button>`;
+  const start = live ? button(t("workflows.page.stop"), "stop") : ui.past || !flow.steps.length ? "" : `<button type="button" class="mw-btn mw-btn--primary mw-btn--sm" data-wf="start"${ui.busy ? " disabled" : ""}>${icon("play")}<span>${shown ? t("workflows.page.again") : t("workflows.page.start")}</span></button>`;
   const past = ui.past && run ? `<div class="wf-past"><span>${t("workflows.page.that-run", { time: when(run.created_at) })}</span><span class="wf-low">${esc(ui.run!.imported ? t.text("workflows.error.run-other-device") : runWords(run.state))}</span>${button(t("workflows.page.back"), "back")}</div>` : "";
   const list = steps.length ? `${listHtml({ page, steps, run: shown, locked }, steps)}${locked ? "" : `<button type="button" class="wf-add" data-wf="add" data-after="${esc(steps.at(-1)!.step_id)}"><span>${icon("plus")}</span>${t("workflows.page.add")}</button>`}`
     : `<p class="wf-low wf-lead">${t("workflows.page.lead")}</p><div class="wf-picker" data-inline>${pickerHtml(ui, true)}</div>`;

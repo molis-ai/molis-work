@@ -1,6 +1,7 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
 import { reviewPrimitives as p, receipt, row } from "./fixtures/agent-review-row.js";
 import assert from "node:assert/strict";
+import { isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import nodeTest from "node:test";
 import { ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";

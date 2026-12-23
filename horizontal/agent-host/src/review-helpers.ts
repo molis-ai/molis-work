@@ -500,7 +500,7 @@ export async function projectReviewDecisions(
     if (pluginOperation(row.request) && !authorities.get(reviewId)?.holds()) {
       return { reject: allowed, approve: { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.authority-ended" } } };
     }
-    // C-08: nobody can approve what cannot be read; it can still be rejected, so the card can be cleared.
+    // C-08: nobody can approve what cannot be read; the queue still takes a rejection.
     return { reject: allowed, approve: canReadDocument(row.request) ? allowed
       : { available: false, code: "agent.review_not_permitted", reason: { owner: "workbench", key: "workbench.agent-review.unreadable" } } };
   };

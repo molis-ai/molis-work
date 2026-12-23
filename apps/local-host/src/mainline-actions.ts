@@ -20,6 +20,7 @@ import {
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
+import { isReviewDocumentReadable } from "@molis-ai/molis-work-plugin-sdk";
 import { projectReviewForTask } from "./agent-review-http.js";
 import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";

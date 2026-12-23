@@ -20,7 +20,7 @@ const reviewField = (field: unknown): field is PluginReviewField => typeof field
 
 /**
  * C-08: whether a review document carries everything its card must show. The card and the approval owner both read this one answer:
- * a document that cannot be read cannot be approved. A stored document of any other shape is unreadable, never an error, so it can still be rejected.
+ * a document that cannot be read cannot be approved. A stored document of any other shape is unreadable, never an error, so the queue can still take a rejection.
  */
 export function isReviewDocumentReadable(document: AgentReviewDocument, change?: ReviewTextChange | null): boolean {
   try { return readable(document, change); } catch { return false; }

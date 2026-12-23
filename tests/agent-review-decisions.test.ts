@@ -277,3 +277,24 @@ for (const [kind, { readable, unreadable }] of Object.entries(reviewDocuments)) 
     assert.deepEqual(answered, ["whole:approve", ...unreadable.map((_, index) => `broken-${index}:reject`)]);
   } finally { queue.close(); }
 });
+
+test("C-08: neither a standing rule nor a batch approves an unreadable card, and the batch still approves the readable one", async () => {
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), answered: string[] = [];
+  const owner = { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" };
+  const ask = (id: string, document: AgentReviewRequest["document"]) => {
+    const review = queue.request({ review_id: id, reference: { owner, id, version: "proposal-1" }, project_id: "p", plugin_id: "plugin",
+      run: { session_id: "session", run_id: "run" }, kind: document.kind, requested_at: new Date().toISOString(), document });
+    queue.registerDecisionHandler(id, async (_input, commit) => { answered.push(id); return await commit(); }, { available: async () => () => true });
+    return review;
+  };
+  try {
+    const { readable, unreadable } = reviewDocuments.command;
+    const broken = ask("broken", unreadable[0]!);
+    ask("whole", readable);
+    await assert.rejects(queue.respondAutomatically(broken, { kind: "policy", owner: "agent.command-rule", id: "rule", revision: 1, set_by: "person", set_at: new Date().toISOString() }, () => {}),
+      { code: "agent.review_not_permitted", text_key: "workbench.agent-review.unreadable" });
+    await queue.respondMany({ actor_id: "person", submission_id: "batch", items: ["broken", "whole"].map(review_id => ({ review_id, version: "proposal-1", decision: "approve" as const })) });
+    assert.deepEqual([queue.receipt("broken")?.status, queue.receipt("whole")?.status], ["pending", "approved"]);
+    assert.deepEqual(answered, ["whole"]);
+  } finally { queue.close(); }
+});

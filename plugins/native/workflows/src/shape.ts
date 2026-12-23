@@ -45,8 +45,8 @@ export const TEST_ANSWERS = ["yes", "no"] as const;
 export interface JudgePath { readonly path_id: string; readonly when: readonly string[]; readonly steps: readonly WorkflowStep[] }
 /**
  * Decides how the run goes on, by a published judgment rule or by a plain comparison. Either the answers in `pass` let it through (a comparison
- * that holds always does), or `paths` says what each answer leads to. An answer with no way on ends the run, or with `otherwise: "show"` stops for
- * the person to look first.
+ * that holds always does), or `paths` says what each answer leads to. An answer with no way on ends the run; beside `paths`, `otherwise: "show"`
+ * stops for the person to look first.
  */
 export interface JudgeStep extends StepBase {
   readonly type: "judge";

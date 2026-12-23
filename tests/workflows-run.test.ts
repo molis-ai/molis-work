@@ -474,6 +474,7 @@ test("a saved path is refused when it cannot mean anything, and kept when it is 
   for (const paths of [[path(["yes"]), path(["yes"])], [path(["maybe"])], [{ when: ["yes"], steps: "none" }], [path(["yes"], [FILE("step-last1", "同一个编号")])]]) await assert.rejects(create(paths), { code: "workflows.invalid" });
   const rule = { capability_id: "rules.worth", provider_id: "rules", title: "值不值得" };
   await assert.rejects(create([path(["值得"])], { test: undefined, rule, pass: ["值得"] }), { code: "workflows.invalid" }, "answers go on, or each has its path, not both");
+  await assert.rejects(create(undefined as never, { otherwise: "show" }), { code: "workflows.invalid" }, "without paths it only goes on or ends, as its sentence says");
   const { workflow } = await create([path([]), path(["no"])]);
   assert.deepEqual(Object.keys((await s.call(w.get, { id: workflow.workflow_id })).gaps), [JUDGE], "a path nobody chose an answer for keeps the run from starting");
 });

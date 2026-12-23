@@ -140,6 +140,7 @@ export function parseStep(value: unknown): WorkflowStep {
   if (rule && test) return refuse("A judge step decides by a rule or by a comparison");
   const pass = answersIn(value.pass), paths = value.paths === undefined || value.paths === null ? undefined : parsePaths(value.paths, !!test);
   if (paths && pass.length) return refuse("A judge step lets answers through or gives each its path, not both");
+  if (!paths && value.otherwise === "show") return refuse("Only a judge step with paths can stop to show an answer");
   return { step_id, type: "judge", uses, ...(rule ? { rule, ...(paths ? {} : { pass }) } : {}), ...(test ? { test } : {}), ...(paths ? { paths } : {}), ...(value.otherwise === "show" ? { otherwise: "show" as const } : {}) };
 }
 

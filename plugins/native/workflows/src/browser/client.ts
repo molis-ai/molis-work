@@ -376,9 +376,10 @@ function chosen(page: WorkflowsPage, menu: Exclude<Menu, { kind: "add" }>, butto
     const rest = path.when.filter(one => one !== data.answer);
     return path.path_id !== menu.path || path.when.includes(data.answer!) ? { ...path, when: rest } : { ...path, when: [...rest, data.answer!] };
   }) }));
-  if (data.wf === "path-off" && menu.kind === "answers") return changeJudge(page, menu.step, ({ paths = [], ...judge }) => {
+  if (data.wf === "path-off" && menu.kind === "answers") return changeJudge(page, menu.step, ({ paths = [], otherwise, ...judge }) => {
     const left = paths.filter(path => path.path_id !== menu.path);
-    return left.length ? { ...judge, paths: left } : { ...judge, ...(judge.rule ? { pass: [] } : {}) };
+    // Without paths it only goes on or ends, so there is no other answer to stop for.
+    return left.length ? { ...judge, paths: left, ...(otherwise ? { otherwise } : {}) } : { ...judge, ...(judge.rule ? { pass: [] } : {}) };
   });
   if (data.wf === "otherwise") return changeJudge(page, menu.step, ({ otherwise: _otherwise, ...judge }) => data.then === "show" ? { ...judge, otherwise: "show" } : judge);
   if (data.wf === "role") {

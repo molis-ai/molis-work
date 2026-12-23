@@ -3,7 +3,7 @@ import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-global
 import { conversationKey, el, imApi, type DiscussionState } from "./room.js";
 
 /** A message and where it stood in the view: pixels below the top edge, or the share of it already scrolled past. */
-interface Place {
+export interface Place {
   id: string;
   sequence: number;
   offset: number;
@@ -132,6 +132,9 @@ interface ReadingActions {
   /** The unread state of a conversation changed. */
   changed(): void;
   loadOlder(): Promise<void>;
+  loadNewer(): Promise<void>;
+  /** The person went to the newest message by themselves. */
+  ended(): void;
   /** Leave a stretch of history for the newest messages. */
   openLatest(): void;
 }
@@ -165,7 +168,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     return open.find((stream) => stream === shown) ?? open[0] ?? null;
   };
   /** The loaded messages run up to the newest one, not a stretch of history. */
-  const atLatest = () => state.before === null && !state.stale;
+  const atLatest = () => !state.back.length && !state.stale;
   const others = (message: ImMessage) => message.author?.id !== state.member?.id;
   /** Someone else's messages the person has not reached; none are claimed before the service has said where they were. */
   const unread = (after = positions.position()): ImMessage[] =>
@@ -359,6 +362,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     paintLatest();
     see();
     if (state.older && stream.scrollTop < stream.clientHeight) void actions.loadOlder();
+    if (state.back.length && toBottom(stream) < stream.clientHeight) void actions.loadNewer();
   };
   /** After the messages, the conversation or what is on screen changed. */
   const settle = () => {
@@ -420,6 +424,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     here = null;
     toEnd = true;
     save(conversationKey(state), null);
+    actions.ended();
     if (shown && atLatest()) {
       if (toBottom(shown) <= 1) toEnd = false;
       owner(shown)?.toLatest();
@@ -463,7 +468,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       settle();
     }).observe(stream);
     latest?.addEventListener("click", () => {
-      if (state.before !== null) {
+      if (state.back.length) {
         end();
         actions.openLatest();
       } else if (unreadAbove(stream) || unreadApart(stream)) {
@@ -502,13 +507,32 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       void positions.send();
     },
     /** How far back the conversation has to be read before the person can be put where they belong. */
-    reach: (): number | null => {
+    reach: (latest = !state.back.length): number | null => {
       if (toEnd) return null;
       const target = state.target.threadId,
-        place = saved(conversationKey(state));
-      if (place) return place.sequence;
+        now = conversationKey(state),
+        place = key === now ? here : saved(now);
+      if (place && !latest) return place.sequence;
       // Someone who has never opened it starts at the first message there is.
-      return state.positions && (state.unread[target] ?? true) ? (state.positions[target] ?? 0) : null;
+      const unread = state.positions && (state.unread[target] ?? true) ? (state.positions[target] ?? 0) : null;
+      return place && unread !== null ? Math.min(place.sequence, unread) : (place?.sequence ?? unread);
+    },
+    /** Where the person is in the open conversation; null at its end. */
+    now: (): Place | null => {
+      const now = conversationKey(state);
+      if (!shown || key !== now) return saved(now);
+      return owner(shown)?.state === "detached" ? measure(shown) : null;
+    },
+    /** The next time the open conversation is placed, it is placed here. */
+    resume: (place: Place | null) => {
+      found = "";
+      toEnd = false;
+      shown = null;
+      mark = null;
+      finished = true;
+      here = place;
+      key = conversationKey(state);
+      if (!state.back.length) save(key, place);
     },
     /** The messages were replaced: place the person again, at `id` when they were taken to one. */
     arrive: (id = "") => {

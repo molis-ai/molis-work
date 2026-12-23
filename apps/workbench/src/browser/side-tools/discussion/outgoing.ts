@@ -234,8 +234,8 @@ export function createSender(
           if (!open && target === state.target && staying()) {
             state.locate = "";
             reading.end();
-            state.stale ||= state.before !== null;
-            state.before = null;
+            state.stale ||= state.back.length > 0;
+            state.back = [];
           }
           view.paintAll();
           if (!state.locate) room.reloadAfterSend();

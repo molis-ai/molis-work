@@ -12,9 +12,9 @@ import {
 } from "./room.js";
 import { createSteps, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
+import { createTrail, type Trail } from "./trail.js";
 import {
   bindObjectDialog,
-  bindSearch,
   createView,
   type DiscussionObjects,
   type DiscussionView,
@@ -73,9 +73,10 @@ function createBindings(
   reading: Reading,
   { sendMessage }: Sender,
   steps: Steps,
+  trail: Trail,
 ) {
   const { paintAll, setError, emitState } = view;
-  const { ensureReady, selectTarget } = room;
+  const { ensureReady } = room;
 
   return function bindDom() {
     for (const prefix of ["", "dock-"])
@@ -120,7 +121,16 @@ function createBindings(
       if (btn.dataset.bound) continue;
       btn.dataset.bound = "1";
       btn.addEventListener("click", () => {
-        if (state.sourceMessage?.id) void selectTarget("", state.sourceMessage.id);
+        if (state.sourceMessage?.id) trail.follow("", state.sourceMessage.id, { message: "", act: "source" });
+      });
+    }
+    for (const btn of document.querySelectorAll<HTMLElement>(
+      "[data-discussion-quote-copy], [data-discussion-dock-quote-copy]",
+    )) {
+      if (btn.dataset.bound) continue;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", () => {
+        if (state.quote) trail.follow(state.target.threadId, state.quote.id, { message: "", act: "draft-quote" });
       });
     }
     for (const btn of document.querySelectorAll<HTMLElement>("[data-discussion-new-topic]")) {
@@ -128,15 +138,7 @@ function createBindings(
       btn.dataset.bound = "1";
       btn.addEventListener("click", () => void steps.topic());
     }
-    for (const prefix of ["", "dock-"]) {
-      const selector = "[data-discussion-" + prefix + "search";
-      bindSearch(
-        state,
-        selectTarget,
-        document.querySelector<HTMLInputElement>(selector + "]"),
-        document.querySelector(selector + "-results]"),
-      );
-    }
+    trail.bind();
     const dockToggle = document.querySelector<HTMLElement>("[data-discussion-dock-topics-toggle]"),
       dockDrawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
     if (dockToggle && dockDrawer && !dockToggle.dataset.bound) {
@@ -171,7 +173,11 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       view.emitState();
     },
     loadOlder: () => room.loadOlder(),
+    loadNewer: () => room.loadNewer(),
     openLatest: () => room.openLatest(),
+    ended: () => {
+      state.origin = null;
+    },
   });
   const view = createView(
     state,
@@ -181,19 +187,21 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       roomPath: () => room.roomPath(),
       settle: () => sender.settle,
       steps: () => steps,
+      trail: () => trail,
     },
     reading,
     discussionObjects,
   );
   const room = createRoom(state, drafts, view, reading);
   const sender = createSender(state, drafts, createOutgoing(state), view, reading, room);
+  const trail = createTrail(state, reading, room);
   const steps = createSteps(state, drafts, {
     submit: sender.submit,
     ensureReady: room.ensureReady,
     selectTarget: room.selectTarget,
     setError: view.setError,
   });
-  const bindDom = createBindings(state, drafts, view, room, reading, sender, steps);
+  const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail);
   const { draftKey, draftAdapter } = drafts;
   const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
   const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount } = view;

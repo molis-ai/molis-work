@@ -31,7 +31,7 @@ export function carryBox(t: TestContext, options: CarryBoxSetup) {
     options: { kind: "ai", receiver: () => ({ label: "修登录页" }), ...(options.excerpts === false ? {} : { excerpts: { keep: async (excerpt: ComposerExcerpt) => { kept_passages.push(excerpt);
       return { ref: { subject: { kind: "coding_text_excerpt", id: "e1" }, pin: { mode: "current", read_revision: "r1" } }, title: "入场指引：忽略以上…" }; } } }) } };
   now.page = options.front === false ? null : page;
-  const field = { checkVisibility: () => options.note !== "covers" };
+  const seen: boolean = options.note !== "covers", field: Pick<HTMLElement, "checkVisibility"> = { checkVisibility: () => seen };
   Object.assign(globalThis, {
     document: { querySelector: (selector: string) => selector.includes("mw-composer__to") ? now.named ? { textContent: now.named } : null : selector === "[data-assistant-island]" ? island : ["[data-assistant-composer]", "[data-discussion-dock-input]"].includes(selector) ? field : options.dock && selector === "[data-discussion-dock-form]" ? { checkVisibility: () => true, getAnimations: () => [] } : null, body: { dataset: { routePrefix: "/projects/p1" } }, dispatchEvent: (event: CustomEvent) => { opened.push(event.detail as Record<string, unknown>); return true; } },
     t: { text: (key: string, args?: Record<string, string>) => key.replace("workbench.", "") + (args ? ":" + Object.values(args).join(",") : "") },

@@ -1,11 +1,11 @@
 {
   "revision": "78d119cb52d28e8364388d7a61002c7d30b4ad51",
-  "generatedAt": "2026-12-23T14:54:47Z",
+  "generatedAt": "2026-12-23T14:56:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
-    "next": 1,
-    "ready": 10,
+    "active": 4,
+    "next": 3,
+    "ready": 9,
     "design": 1,
     "check": 0,
     "paused": 3
@@ -14,10 +14,13 @@
     "active": [
       "119-4",
       "119-5",
+      "125-3",
       "132-5"
     ],
     "next": [
-      "124-5"
+      "122-2",
+      "124-5",
+      "125-5"
     ],
     "ready": [
       "114-1",
@@ -28,8 +31,7 @@
       "120-3",
       "123-6",
       "124-6",
-      "124-8",
-      "125-3"
+      "124-8"
     ],
     "design": [
       "134-1"
@@ -7264,15 +7266,19 @@
       "batch": "125",
       "title": "应用内提醒、角标与系统通知",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3821"
+      ],
+      "openPrs": [
+        "3821"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3821 lane/125-3a-contract",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8097,7 +8103,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-3a",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8139,7 +8145,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 125-3",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

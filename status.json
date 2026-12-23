@@ -1,6 +1,6 @@
 {
   "revision": "8012f6754ec817a22baae5211fcafc6fdd766eb7",
-  "generatedAt": "2026-12-23T12:25:52Z",
+  "generatedAt": "2026-12-23T12:49:25Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 1,
@@ -10048,7 +10048,7 @@
     },
     {
       "number": 3794,
-      "title": "docs(roadmap): 115-2A 实施方案，循环只在 Prologue，分四步"
+      "title": "docs(roadmap): 115-2A 实施方案，一条链路，资源通用，分四步"
     },
     {
       "number": 3797,

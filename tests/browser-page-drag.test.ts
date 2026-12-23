@@ -10,17 +10,18 @@ import { BrowserHost } from "@molis-ai/molis-work-service-browser";
 // Dragging out of the side panel's browser (119-4), at the Host: what Chrome gives up when a page begins a drag, what the page is given back,
 // and that no drag is ever left standing in it. The shapes are Chrome's own (159); context-carry-web.e2e.test.ts has the real one.
 
-type Sent = { method: string; params: Record<string, unknown> };
+type Sent = { method: string; params: Record<string, unknown>; sessionId?: string };
 type Handler = (params: Record<string, unknown>, sessionId?: string) => void;
 
-async function openPage(t: TestContext, answers: Record<string, unknown> = {}) {
+async function openPage(t: TestContext, answers: Record<string, unknown | ((params: Record<string, unknown>) => unknown)> = {}) {
   const sent: Sent[] = [], handlers = new Map<string, Handler>(), lifted: BrowserLifted[] = [];
   const cdp = { closed: false, close: () => undefined, onClose: () => () => undefined,
     on: (method: string, run: Handler) => { handlers.set(method, run); return () => undefined; },
-    send: async (method: string, params: Record<string, unknown> = {}) => {
-      if (method.startsWith("Input.") || method.startsWith("Page.getResource")) sent.push({ method, params });
-      if (method in answers) return answers[method];
-      return method === "Target.createTarget" ? { targetId: "t1" } : method === "Target.attachToTarget" ? { sessionId: "s1" } : method === "Page.getNavigationHistory" ? { currentIndex: 0, entries: [] } : {};
+    send: async (method: string, params: Record<string, unknown> = {}, sessionId?: string) => {
+      if (method.startsWith("Input.") || method.startsWith("Page.getResource")) sent.push({ method, params, sessionId });
+      const answer = answers[method];
+      if (answer) return typeof answer === "function" ? answer(params) : answer;
+      return method === "Target.createTarget" ? { targetId: "t1" } : method === "Target.attachToTarget" ? { sessionId: params.targetId === "t1" ? "s1" : "s2" } : method === "Page.getNavigationHistory" ? { currentIndex: 0, entries: [] } : {};
     } };
   const home = await mkdtemp(join(tmpdir(), "browser-drag-"));
   t.after(() => rm(home, { recursive: true, force: true }));
@@ -32,9 +33,8 @@ async function openPage(t: TestContext, answers: Record<string, unknown> = {}) {
   const mouse = (event: "down" | "move" | "up", x: number, y: number) => page.input({ type: "mouse", event, x, y, button: "left", buttons: event === "up" ? 0 : 1, click_count: 1, modifiers: 0 } as Extract<BrowserClientMessage, { type: "mouse" }>);
   /** Each input told to the page, in short, since the last time. */
   const told = () => sent.splice(0).map(({ method, params }) => method === "Input.setInterceptDrags" ? `intercept:${params.enabled}` : `${params.type}@${params.x},${params.y}`);
-  const began = (items: object[]) => handlers.get("Input.dragIntercepted")!({ data: { items, dragOperationsMask: -1 } }, "s1");
-  const close = () => { page.targetGone("t1", false); };
-  return { page, mouse, told, began, lifted, leave, sent, close, tick: () => new Promise(resolve => setImmediate(resolve)) };
+  const began = (items: object[], sessionId = "s1") => handlers.get("Input.dragIntercepted")!({ data: { items, dragOperationsMask: -1 } }, sessionId);
+  return { page, mouse, told, began, lifted, leave, sent, tick: () => new Promise(resolve => setImmediate(resolve)) };
 }
 
 const LINK = [{ mimeType: "text/uri-list", data: "https://example.com/a", title: "报名\n说明" }, { mimeType: "text/plain", data: "https://example.com/a" }, { mimeType: "text/html", data: "<a href=\"https://example.com/a\">报名说明</a>" }];
@@ -86,8 +86,14 @@ test("a drag is called off however it ends: let go elsewhere, given up by whoeve
   assert.deepEqual(told(), ["dragCancel@12,10", "intercept:false"], "the panel has gone");
 });
 
-test("a drag out of a frame of another site is given back only there, and a page that goes takes what was held on it along", async t => {
-  const { mouse, told, began, close } = await openPage(t, { "Runtime.evaluate": { result: { value: JSON.stringify({ left: 0, top: 0, right: 50, bottom: 50 }) } } });
+/** The page around a frame of another site that fills its first 50 by 50 pixels. */
+const FRAMED = { "Runtime.evaluate": ({ expression }: Record<string, unknown>) => {
+  const [, x, y] = /\)\((-?\d+), (-?\d+)\)$/u.exec(String(expression)) ?? [];
+  return { result: { value: Number(x) < 50 && Number(y) < 50 ? JSON.stringify({ left: 0, top: 0, right: 50, bottom: 50 }) : null } };
+} };
+
+test("nothing goes from one site to another within a page: a frame of another site keeps its own drag, and hears of no other", async t => {
+  const { mouse, told, began } = await openPage(t, FRAMED);
   await mouse("down", 10, 10);
   began(LINK);
   told();
@@ -96,11 +102,30 @@ test("a drag out of a frame of another site is given back only there, and a page
   await mouse("up", 60, 40);
   assert.deepEqual(told(), ["dragEnter@40,40", "dragOver@40,40", "dragOver@-1,-1", "dragCancel@10,10", "intercept:false", "mouseReleased@60,40"], "the page around it is not let go on");
 
-  await mouse("down", 10, 10);
+  await mouse("down", 100, 100);
   began(LINK);
-  close();
   told();
-  assert.equal(told().length, 0);
+  await mouse("move", 90, 100);
+  await mouse("move", 40, 40);
+  await mouse("up", 40, 40);
+  assert.deepEqual(told(), ["dragEnter@90,100", "dragOver@90,100", "dragOver@-1,-1", "dragCancel@100,100", "intercept:false", "mouseReleased@40,40"], "nor is the frame");
+});
+
+test("a window that closes takes what was held on it along: the page below is pressed and moved over as ever", async t => {
+  const { page, mouse, told, began, sent, tick } = await openPage(t);
+  await page.adoptPopup("t2");
+  await mouse("down", 10, 10);
+  began(LINK, "s2");
+  await mouse("move", 20, 20);
+  assert.equal(sent.at(-1)!.sessionId, "s2");
+  page.targetGone("t2", false);
+  await tick();
+  told();
+  await mouse("move", 30, 30);
+  await mouse("up", 30, 30);
+  await mouse("down", 31, 30);
+  assert.ok(sent.every(one => one.sessionId === "s1"));
+  assert.deepEqual(told(), ["mouseMoved@30,30", "mouseReleased@30,30", "intercept:true", "mousePressed@31,30"]);
 });
 
 test("what is lifted: a link by its name, words, a picture; nothing that is no address of the web passes for a link", async t => {
@@ -138,6 +163,7 @@ test("a picture is the one the page has loaded, named as the kind it is, and onl
   assert.deepEqual(await page.picture(key), { name: "地图.jpg", mime: "image/jpeg", bytes_base64: "/9j/" });
   assert.deepEqual(sent.at(-1)!.params, { frameId: "inner", url: "https://example.com/%E5%9C%B0%E5%9B%BE.php?id=1" });
   assert.deepEqual(await page.picture(lift("data:image/svg+xml,%3Csvg/%3E")), { name: "image.svg", mime: "image/svg+xml", bytes_base64: Buffer.from("<svg/>").toString("base64") });
+  assert.equal((await page.picture(lift("data:image/svg+xml,<svg width='100%' height='1'/>"))).bytes_base64, Buffer.from("<svg width='100%' height='1'/>").toString("base64"));
   await assert.rejects(page.picture(key), { code: "browser.load_failed" });
   await assert.rejects(page.picture(lift("https://example.com/app.js")), { code: "browser.load_failed" }, "what the page loaded as something else is no picture");
   await assert.rejects(page.picture(lift("https://elsewhere.example/x.png")), { code: "browser.load_failed" });

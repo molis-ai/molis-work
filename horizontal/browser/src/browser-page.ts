@@ -11,7 +11,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { BrowserHost } from "./browser-host.js";
 import { CdpConnection, CdpError, type CdpParams } from "./cdp.js";
 import { browserErrors } from "./errors.js";
-import { type Box, frameAt, liftedFrom, pictureOf, webAddress, WHAT_IS_IN_HAND, type PageDrag, type Point } from "./page-drag.js";
+import { type Box, frameAt, isIn, liftedFrom, pictureOf, webAddress, WHAT_IS_IN_HAND, type PageDrag, type Point } from "./page-drag.js";
 
 export interface BrowserListener {
   state(state: BrowserPageState): void;
@@ -482,11 +482,13 @@ async function callOffDrag(page: PageState): Promise<void> {
   if (press) await connection.send("Input.setInterceptDrags", { enabled: false }, press.sessionId).catch(() => undefined);
 }
 
+/** The other site's frame at a point of the page. */
+const otherSiteAt = (page: PageState, sessionId: string, at: Point): Promise<Box | null> => page.connection!.send("Runtime.evaluate", { expression: frameAt(at), returnByValue: true }, sessionId)
+  .then(({ result }) => { const value = (result as { value?: unknown } | undefined)?.value; return typeof value === "string" ? JSON.parse(value) as Box : null; }).catch(() => null);
+
 function dragBegan(page: PageState, data: CdpParams, sessionId: string): void {
   const { press } = page, held = press?.sessionId === sessionId;
-  const within = held ? page.connection!.send("Runtime.evaluate", { expression: frameAt(press), returnByValue: true }, sessionId)
-    .then(({ result }) => { const value = (result as { value?: unknown } | undefined)?.value; return typeof value === "string" ? JSON.parse(value) as Box : null; }).catch(() => null) : Promise.resolve(null);
-  const drag: PageDrag = { sessionId, data, from: held ? press : page.pressed, within, over: false };
+  const drag: PageDrag = { sessionId, data, from: held ? press : page.pressed, within: held ? otherSiteAt(page, sessionId, press) : Promise.resolve(null), over: false };
   // The button is up already, or another page has come over this one: nobody carries it.
   if (!held) { void dragStep(page, drag, "dragCancel", drag.from).catch(() => undefined); return; }
   page.drag = drag;
@@ -499,8 +501,8 @@ function dragBegan(page: PageState, data: CdpParams, sessionId: string): void {
 async function dragInput(page: PageState, message: Extract<BrowserClientMessage, { type: "mouse" }>): Promise<boolean> {
   const { drag } = page;
   if (!drag || message.event === "down" || message.event === "wheel") return false;
-  const { left, top, right, bottom } = await drag.within ?? { left: 0, top: 0, right: page.viewport.width, bottom: page.viewport.height };
-  const inside = message.x >= left && message.y >= top && message.x < right && message.y < bottom;
+  const within = await drag.within;
+  const inside = isIn(within ?? { left: 0, top: 0, right: page.viewport.width, bottom: page.viewport.height }, message) && (!!within || !await otherSiteAt(page, drag.sessionId, message));
   if (message.event === "move") {
     if (inside) {
       if (!drag.over) await dragStep(page, drag, "dragEnter", message);

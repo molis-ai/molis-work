@@ -4,11 +4,13 @@ import type { CdpParams } from "./cdp.js";
 /**
  * A drag a page has begun and the Host holds: `data` is Chrome's own record of it, given back unchanged with every step. `from`: where it was
  * pressed, which is also where it is called off: Chrome gives that to the frame at the point, and one of another site has to hear it itself.
- * `within`: the part of the page it stays in, when that is a frame of another site. Chrome lets nothing go from one site to another in a page.
+ * `within`: the part of the page it stays in, when that is a frame of another site. Chrome lets nothing go from one site to another in a page,
+ * and a frame that hears of such a drag all the same takes no more input afterwards.
  */
 export interface PageDrag { readonly sessionId: string; readonly data: CdpParams; readonly from: Point; readonly within: Promise<Box | null>; over: boolean }
 export interface Point { readonly x: number; readonly y: number }
 export interface Box { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+export const isIn = ({ left, top, right, bottom }: Box, { x, y }: Point) => x >= left && y >= top && x < right && y < bottom;
 
 export const webAddress = (text: string): string | null => {
   try { const url = new URL(text); return url.protocol === "http:" || url.protocol === "https:" ? url.href : null; } catch { return null; }
@@ -102,7 +104,9 @@ export async function pictureOf(places: readonly string[], send: (method: string
   for (const url of places) {
     const written = /^data:(image\/[a-z0-9.+-]+)((?:;[^,;]*)*),(.*)$/isu.exec(url), found = loaded.get(url);
     if (written) {
-      const text = decodeURIComponent(written[3]!), bytes = Buffer.from(text, /;base64$/iu.test(written[2]!) ? "base64" : "utf8");
+      // Escapes are read one by one: a drawing may hold a bare `%`.
+      const read = Buffer.concat(written[3]!.split(/(%[0-9a-f]{2})/iu).map(part => /^%[0-9a-f]{2}$/iu.test(part) ? Buffer.from([Number.parseInt(part.slice(1), 16)]) : Buffer.from(part, "utf8")));
+      const bytes = /;base64$/iu.test(written[2]!) ? Buffer.from(read.toString("latin1"), "base64") : read;
       if (bytes.length) return pictureNamed("", written[1]!.toLowerCase(), bytes.toString("base64"));
     } else if (found) {
       const { content, base64Encoded } = await send("Page.getResourceContent", { frameId: found.frameId, url }) as { content: string; base64Encoded: boolean };

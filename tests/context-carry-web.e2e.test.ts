@@ -89,7 +89,7 @@ const pageWith = (other: string) => `<!doctype html><title>集合通知</title><
 <script>card.addEventListener("dragstart",event=>event.dataTransfer.setData("text/plain","card-1"));lane.addEventListener("dragover",event=>event.preventDefault());
 lane.addEventListener("drop",event=>{event.preventDefault();lane.textContent="收到 "+event.dataTransfer.getData("text/plain")});window.pressedThere=0;addEventListener("message",()=>window.pressedThere++);window.clicks=0;addEventListener("click",()=>window.clicks++);</script>`;
 
-const FRAME = `<!doctype html><style>*{margin:0}</style><a style="display:block;height:50px" href="/inner">别站的链接</a><script>addEventListener("pointerdown",()=>parent.postMessage("pressed","*"),true)</script>`;
+const FRAME = `<!doctype html><style>*{margin:0}</style><a style="display:block;height:50px" href="/inner">别站的链接</a><script>addEventListener("click",event=>event.preventDefault());addEventListener("pointerdown",()=>parent.postMessage("pressed","*"),true)</script>`;
 
 /** The side panel's browser on a page of its own, with where each thing on it is in the workbench. */
 async function browserBeside(t: TestContext) {
@@ -173,11 +173,26 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   await undo();
-  const heard = Number(await page.evaluate("pressedThere")), there = await at("other");
-  await mouse("mousePressed", there.x, there.y);
-  await mouse("mouseReleased", there.x + 1, there.y);
-  for (let turn = 0; turn < 50 && await page.evaluate("pressedThere") === heard; turn++) await new Promise(resolve => setTimeout(resolve, 40));
-  assert.equal(await page.evaluate("pressedThere"), heard + 1);
+  const there = await at("other"), hears = async () => {
+    const heard = Number(await page.evaluate("pressedThere"));
+    await mouse("mousePressed", there.x, there.y);
+    await mouse("mouseReleased", there.x, there.y);
+    for (let turn = 0; turn < 50 && await page.evaluate("pressedThere") === heard; turn++) await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(await page.evaluate("pressedThere"), heard + 1);
+  };
+  await hears();
+  // Nor does it stop hearing them when something of the page around it is let go on it, or carried across it.
+  await carry(await lift("link", "步行路线"), there);
+  await mouse("mouseReleased", there.x, there.y);
+  await waitFor(clean);
+  await hears();
+  const across = await lift("link", "步行路线");
+  await carry(across, there);
+  await carry(there, box);
+  await mouse("mouseReleased", box.x, box.y);
+  await waitFor(`${taken} === 1 && ${clean}`);
+  await undo();
+  await hears();
 
   // Without a pointer: the words selected on it.
   await page.evaluate("getSelection().selectAllChildren(document.getElementById('words'))");

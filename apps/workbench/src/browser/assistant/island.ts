@@ -381,7 +381,7 @@ export function createAssistant(host: Host) {
     offer: async (text: string): Promise<boolean> => {
       mounted.composer.toAssistant();
       const written = await mounted.composer.unsent();
-      if (written === null) host.showToast?.(host.translate("workbench.assistant-send.draft-unread"), true);
+      if (written === null) host.showToast?.(readText("workbench.assistant-send.draft-unread"), true);
       else if (!written.trim()) mounted.starters.setWords(text);
       nodes.input.focus();
       return written !== null;

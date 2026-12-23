@@ -70,15 +70,15 @@ export function voiceChoice(home: string): VoiceChoice {
   if (!agreement) return "device";
   const choice = chosenVoiceService(home);
   if (!choice) return "unavailable";
+  // One recording keeps this object through every try: once it was on its way, no later refusal may say that it was not sent.
+  const recorded = { sending: false };
   return { title: choice.title, host: new URL(choice.origin).host, max_bytes: TRANSCRIPTION_MAX_BYTES,
-    transcribe: (recording, language, signal) => transcribe(home, agreement.grant_id, recording, language, signal) };
+    transcribe: (recording, language, signal) => transcribe(home, agreement.grant_id, recorded, recording, language, signal) };
 }
 
-async function transcribe(home: string, agreement: string, recording: Uint8Array, language: string, signal: AbortSignal): Promise<string> {
-  let sending = false;
-  // Once the recording is on its way, nothing may say that it was not sent.
+async function transcribe(home: string, agreement: string, recorded: { sending: boolean }, recording: Uint8Array, language: string, signal: AbortSignal): Promise<string> {
   const unavailable = () => voiceErrors.service_unavailable("The chosen transcription service changed since the recording was made",
-    { key: sending ? "common.voice.service-changed-sending" : "common.voice.problem-service-unavailable" });
+    { key: recorded.sending ? "common.voice.service-changed-sending" : "common.voice.problem-service-unavailable" });
   const before = binding(home);
   if (before?.grant_id !== agreement) throw unavailable();
   const { provider, model } = before.target, keyless = provider.auth_mode === "none";
@@ -88,14 +88,12 @@ async function transcribe(home: string, agreement: string, recording: Uint8Array
   const off = onHomePermissionRevoked(home, event => { if (event.capability === capability.voiceTranscription) withdrawn.abort(unavailable()); });
   try {
     const inference = await resolvePrologueInference(home);
-    const text = await inference.transcribe({
+    // `beforeDispatch` is asked again once the service has answered: what was heard is only used from the connection it was sent on.
+    return await inference.transcribe({
       protocol: provider.api_format, endpoint: modelEndpointUrl(provider), model: model.model_id, recording,
-      language: language.split("-")[0]!.toLowerCase(), signal: AbortSignal.any([signal, withdrawn.signal]), beforeDispatch: () => { current(); sending = true; },
+      language: language.split("-")[0]!.toLowerCase(), signal: AbortSignal.any([signal, withdrawn.signal]), beforeDispatch: () => { current(); recorded.sending = true; },
       credential_ref: keyless ? "" : provider.credential_ref,
       resolveCredential: () => { current(); return runWithMolisWorkHome(home, () => createFileSecretStore().get(provider.credential_ref))?.trim() ?? ""; },
     });
-    // What was heard is only used from the connection it was sent on; the recording is kept, so the person can try again.
-    current();
-    return text;
   } finally { off(); }
 }

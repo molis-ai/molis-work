@@ -2156,6 +2156,7 @@
     "workbench.evaluation.error.reply-required": "モデルの成果を評価するには返信本文を選んでください。サンプルが固定済みの場合は新しいバージョンで保存してください。",
     "workbench.evaluation.error.output-required": "プラグインの成果を評価するには出力または本文を選んでください。サンプルが固定済みの場合は新しいバージョンで保存してください。",
     "workbench.evaluation.error.sample-missing": "この評価サンプルが見つかりません。選び直してください。",
+    "workbench.evaluation.error.name-a-model": "評価には自分のキーを使うモデルが必要です。現在の既定はプラットフォームのモデルなので、開始する前にモデルを選んでください。",
     "workbench.evaluation.error.unreadable": "この評価記録は破損していて読み取れません。ほかの記録に影響はありません。",
     "workbench.evaluation.error.version-missing": "このサンプルのバージョン {version} が見つかりません。別のバージョンを選んでください。",
     "workbench.evaluation.error.sample-changed": "評価中にサンプルが削除または差し替えられました。選び直してください。",

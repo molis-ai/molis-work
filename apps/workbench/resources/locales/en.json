@@ -2180,6 +2180,7 @@
     "workbench.evaluation.error.reply-required": "Use the model’s reply to evaluate its delivery. If the sample is frozen, save a new version.",
     "workbench.evaluation.error.output-required": "Use the plugin’s output or main text to evaluate its delivery. If the sample is frozen, save a new version.",
     "workbench.evaluation.error.sample-missing": "Can’t find this evaluation sample. Choose a sample again.",
+    "workbench.evaluation.error.name-a-model": "An evaluation needs a model with your own key. The default is one of the platform's models now, so choose a model before you start.",
     "workbench.evaluation.error.unreadable": "This evaluation record is damaged and cannot be read. Other records are not affected.",
     "workbench.evaluation.error.version-missing": "Can’t find version {version} of this sample. Choose another version.",
     "workbench.evaluation.error.sample-changed": "The sample was removed or replaced during evaluation. Choose it again.",

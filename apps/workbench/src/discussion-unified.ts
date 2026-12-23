@@ -165,6 +165,8 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-dock-drawer{display:flex;flex:none;max-height:50%;overflow:auto;flex-direction:column;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .mw-disc-dock-drawer[hidden]{display:none}
 .mw-disc-dock-drawer>*{flex:none}
+/* On a phone there is no room beside them: until something is chosen the lists take the place of the messages and the box. */
+@media(max-width:760px){.mw-disc-dock-drawer:not([hidden]){flex:1 1 auto;min-height:0;max-height:none}.mw-disc-dock-drawer:not([hidden])~:not(dialog){display:none}}
 .mw-disc-name-gate{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--line);background:var(--surface)}
 .mw-disc-name-gate[hidden]{display:none}
 .mw-disc-name-gate>p{margin:0;font-size:var(--type-note-size,12px);color:var(--ink-soft)}

@@ -13975,7 +13975,6 @@
     "workbench.agent-host.board.wait-note": "「{title}」の完了を待ってから開始する設定にしました",
     "workbench.agent-host.board.wait-title": "「{title}」の完了を待ってから開始",
     "workbench.agent-host.health.configured": "{model} を設定済みです",
-    "workbench.agent-host.memory.disabled-by-person": "一時停止しました",
     "workbench.agent-host.plan.acceptance": "完了条件：{acceptance}",
     "workbench.agent-host.plan.assigned-to-me": "担当を自分に変更しました",
     "workbench.agent-host.plan.bypassed-failed": "失敗した「{title}」をスキップすることにしました",

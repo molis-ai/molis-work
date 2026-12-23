@@ -15067,7 +15067,6 @@
     "workbench.agent-host.board.wait-note": "You chose to wait for \"{title}\" to finish first",
     "workbench.agent-host.board.wait-title": "Wait for \"{title}\" to finish first",
     "workbench.agent-host.health.configured": "Configured {model}",
-    "workbench.agent-host.memory.disabled-by-person": "Paused by you",
     "workbench.agent-host.plan.acceptance": "Acceptance criteria: {acceptance}",
     "workbench.agent-host.plan.assigned-to-me": "User reassigned this step to themselves",
     "workbench.agent-host.plan.bypassed-failed": "User chose to bypass failed step \"{title}\"",

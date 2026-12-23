@@ -84,7 +84,7 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts) {
     if (light) return from && light.element.contains(from) ? null : { kind: "light", ...light };
     const own = ownPlace(hit, focus.granularity === "object" ? "object" : "words", ports, focus.object);
     if (own) return { kind: "light", element: own.element, place: own.place };
-    if (dock) return { kind: "light", element: dock.querySelector("textarea") ?? dock, place: (aside ??= theBox(focus, ports, changed, ASIDE, discussionBox)).now() };
+    if (dock) return { kind: "light", element: [...dock.querySelectorAll("textarea")].find(field => field.checkVisibility()) ?? dock, place: (aside ??= theBox(focus, ports, changed, ASIDE, discussionBox)).now() };
     if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: boxes.now() };
     const surface = hit?.closest<HTMLElement>("[data-work-surface]");
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;

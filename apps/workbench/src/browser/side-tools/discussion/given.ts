@@ -36,6 +36,8 @@ export interface DiscussionIntake {
 export function givenTo({ state, drafts, view, ensureReady }: DiscussionIntake) {
   const text = globalThis.t.text;
   const prove = async (what: DiscussionGiven): Promise<Proved> => {
+    // Its box is covered by the conclusion: what is put there now would not be seen until that is put away.
+    if (state.note) return { refused: text("workbench.carry.writing-conclusion"), again: true };
     const project = projectId(),
       ready = await ensureReady(),
       { room } = state,

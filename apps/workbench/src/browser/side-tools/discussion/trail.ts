@@ -26,13 +26,17 @@ const shownList = () => [...lists()].find((list) => list.checkVisibility());
 const backButton = () =>
   [...document.querySelectorAll<HTMLElement>("[data-discussion-back]")].find((node) => node.checkVisibility());
 
-/** Looked for in the words someone quoted, too: those are shown where the message's own words do not hold it. */
-const foundIn = (message: ImMessage, text: string) =>
-  message.excerpts?.find((one) => !message.body.toLowerCase().includes(text.toLowerCase()) && one.text.toLowerCase().includes(text.toLowerCase()))?.text ?? wordsOf(message);
 /** A long message starts a little before the words that were looked for. */
 function excerpt(body: string, text: string): string {
   const at = body.toLowerCase().indexOf(text.toLowerCase());
   return at > 60 ? "…" + cutTail(body, body.length - at + 30) : body;
+}
+
+/** Where the words were found. Those that someone quoted are shown, as that, where the message's own do not hold them. */
+function foundIn(message: ImMessage, text: string): string {
+  const holds = (words: string) => words.toLowerCase().includes(text.toLowerCase()),
+    quoted = holds(message.body) ? undefined : message.excerpts?.find((one) => holds(one.text));
+  return quoted ? globalThis.t.text("workbench.discussion.excerpt-only", { text: excerpt(quoted.text, text) }) : excerpt(wordsOf(message), text);
 }
 
 /**
@@ -192,7 +196,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
         "mw-disc-msg-time",
         [titleOf(state, message.thread_id || ""), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")].filter(Boolean).join(" · "),
       ),
-      el("span", "mw-disc-result-text", excerpt(foundIn(message, search.text), search.text)),
+      el("span", "mw-disc-result-text", foundIn(message, search.text)),
     );
     row.addEventListener("click", () => openResult(message));
     return row;

@@ -1,6 +1,6 @@
 import type { Drafts, NoteDraft } from "./drafts.js";
 import type { Outgoing, Sender } from "./outgoing.js";
-import { el, replaceChanged, showError, smallButton, wordsOf, type DiscussionState } from "./room.js";
+import { el, replaceChanged, saidIn, showError, smallButton, wordsOf, type DiscussionState } from "./room.js";
 import { focusBox } from "./steps.js";
 
 type Action = [label: string, run: (button: HTMLButtonElement) => void];
@@ -73,7 +73,7 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
   const words = wordsFor(entry),
     own = wordsIn(entry, state),
     { t } = globalThis,
-    text = own || (entry.ask.kind === "message" ? t.text("workbench.discussion.objects-only") : "");
+    text = entry.ask.kind === "message" ? saidIn({ body: entry.ask.draft.text, excerpts: entry.ask.draft.excerpts.map(({ text }) => ({ text })) }) || t.text("workbench.discussion.objects-only") : own;
   if (entry.state === "confirmed")
     return noticeRow(
       words.confirmed,

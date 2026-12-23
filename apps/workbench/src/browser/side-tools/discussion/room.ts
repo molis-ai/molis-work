@@ -177,8 +177,9 @@ export function searchFailure(text: string, retry: HTMLButtonElement): HTMLEleme
   return row;
 }
 export const formatTime = (iso: string) => (iso ? globalThis.format.date(String(iso), "time") : "");
-/** What someone said here in one piece: their own words, or without any the ones they quoted from outside. */
-export const saidIn = ({ body, excerpts }: Pick<ImMessage, "body" | "excerpts">) => body || (excerpts ?? []).map(({ text }) => text).join("\n");
+/** What someone said here in one piece: their own words, or without any the ones they quoted from outside, never as if they were their own. */
+export const saidIn = ({ body, excerpts }: Pick<ImMessage, "body" | "excerpts">) =>
+  body || (excerpts?.length ? globalThis.t.text("workbench.discussion.excerpt-only", { text: excerpts.map(({ text }) => text).join("\n") }) : "");
 /** A reply shared to the main discussion: the topic it is from, who said it and what. */
 export const sharedLine = (shared: NonNullable<ImMessage["shared_reply"]>) =>
   (shared.thread_title || "") +

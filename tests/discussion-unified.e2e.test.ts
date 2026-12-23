@@ -3029,8 +3029,8 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await page.wait("document.querySelector('[data-side-body^=\"plugin:system.shelf/\"] iframe[data-side-frame]')?.checkVisibility()");
 
   // Quoted, looked for and picked up again after a reload: the words are there, and nothing of a source that is gone.
-  await page.evaluate("document.querySelector('[data-side-tools] [data-side-plugin^=\\"system.shelf\\"]').click()");
-  await page.wait("!document.querySelector('[data-side-body^=\\"plugin:system.shelf/\\"] iframe[data-side-frame]')?.checkVisibility()");
+  await page.evaluate(`document.querySelector('[data-side-tools] [data-side-plugin^="system.shelf"]').click()`);
+  await page.wait(`!document.querySelector('[data-side-body^="plugin:system.shelf/"] iframe[data-side-frame]')?.checkVisibility()`);
   await page.evaluate("molisWorkDiscussion.dockRight()");
   await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'shelf_item', id: '${item.item_id}' }, title: 'Venue notice.md' } } }))`);
   await page.wait(line);
@@ -3043,7 +3043,7 @@ test("IM-05 a line dragged out of a preview waits in the discussion's draft with
   await page.wait(`${dock}.querySelector('.mw-disc-excerpt-from')?.textContent === ${JSON.stringify(gone)} && document.querySelector('[data-discussion-dock-messages] [data-discussion-excerpt]')?.textContent === ${JSON.stringify(gone)}`);
   await page.click("[data-discussion-dock-topics-toggle]");
   await page.fill("[data-discussion-dock-search]", "doors open");
-  await page.wait("document.querySelector('[data-discussion-dock-search-results] button')?.textContent.includes('Doors open')");
+  await page.wait("document.querySelector('[data-discussion-dock-search-results] button')?.textContent.includes(t.text('workbench.discussion.excerpt-only', { text: 'Doors open' }))");
   assert.ok(await page.evaluate("!document.querySelector('[data-discussion-dock]').textContent.includes('Venue notice')"));
   // It cannot go out with a source nobody can read; without that quote the rest does.
   await page.click("[data-discussion-dock-topics-toggle]");

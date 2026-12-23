@@ -1,4 +1,4 @@
-import { ROUND_FOLDER, SCHEDULED_CONVERSATION, SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
+import { SCHEDULED_CONVERSATION, SCHEDULED_REQUEST, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf } from "./assistant-agent.js";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { fencedMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { assertSubtaskRun } from "./assistant-work-control.js";
@@ -595,7 +595,6 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
       const event = inputEvent(intent, text);
       const directives = [...ready.instructions ?? []];
       if (event) directives.push(event.prompt);
-      if (intent?.folder) directives.push(ROUND_FOLDER);
       if (intent?.schedule_label) directives.push(intent.report_only ? SCHEDULED_CONVERSATION : SCHEDULED_REQUEST);
       const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
       const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: store.preferences.budgets(actorId).roundTurns, history: "session", actor_id: actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,

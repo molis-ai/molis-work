@@ -150,7 +150,7 @@ test("a round the person starts without naming a folder works in the project's d
   const first = await settled(), [review] = first.reviews;
   assert.ok(review, JSON.stringify(first.problem ?? first.rounds.at(-1)?.activity));
   assert.deepEqual(first.rounds[0]?.folder, { workspace_id: own!.workspace_id, name: own!.display_name, access: "read_write", default: true });
-  assert.match(JSON.stringify(model.requests[0]), /This turn works in a project folder/u);
+  assert.deepEqual((model.requests[0]!.tools as { name: string }[]).map(tool => tool.name).filter(name => ["read", "list", "search", "write", "edit", "run-command"].includes(name)).sort(), ["edit", "list", "read", "search", "write"]);
   assert.deepEqual(await readdir(own!.canonical_path), [], "the folder is there for the round, and nothing is written before the person agrees");
   await home.web.post(path + "/reviews/" + review.review_id, { decision: "approve", version: review.version });
   assert.equal((await settled()).work.state, "completed");

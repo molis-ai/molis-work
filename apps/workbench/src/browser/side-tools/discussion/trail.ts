@@ -2,8 +2,21 @@ import type { ImMessage, ImSearchPage } from "@molis-ai/molis-work-contracts/ser
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { Reading } from "./reading.js";
-import { accessEnded, el, imApi, projectId, wordsOf, type DiscussionState, type Room, type Search, type Stop } from "./room.js";
-import { showMessages, uncover, type Steps } from "./steps.js";
+import {
+  accessEnded,
+  el,
+  imApi,
+  projectId,
+  searchFailure,
+  smallButton,
+  titleOf,
+  wordsOf,
+  type DiscussionState,
+  type Room,
+  type Search,
+  type Stop,
+} from "./room.js";
+import { setDrawer, showMessages, turnSide, uncover, type Steps } from "./steps.js";
 
 const inputs = () =>
   document.querySelectorAll<HTMLInputElement>("[data-discussion-search], [data-discussion-dock-search]");
@@ -81,11 +94,8 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     return at < 0 ? state.trail : state.trail.slice(0, at);
   };
   const showResults = () => {
-    if (state.dockedRight) {
-      const drawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
-      if (drawer) drawer.hidden = false;
-      document.querySelector("[data-discussion-dock-topics-toggle]")?.setAttribute("aria-expanded", "true");
-    } else document.querySelector<HTMLElement>("[data-assistant-side-toggle]")?.click();
+    if (state.dockedRight) setDrawer(true);
+    else turnSide();
     shownList()?.querySelector<HTMLElement>("[aria-current=true]")?.focus();
     paint();
   };
@@ -126,9 +136,13 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
 
   const readPage = async (cursor: string | null) => {
     const mine = state.search,
-      room = state.room,
       project = projectId();
-    if (!mine?.text || !room) return;
+    if (!mine?.text) return;
+    // Typed before the room is open, or after it was lost: it is opened first, and looked in then.
+    const ready = await rooms.ensureReady(),
+      { room } = state;
+    if (state.search !== mine) return;
+    if (!ready || !room) return set({ answered: true, failed: true });
     const page = cursor ? "&cursor=" + encodeURIComponent(cursor) : "";
     // Another word, another project or access that ended replaces what is being looked for; a late answer is for none of them.
     const current = () =>
@@ -159,10 +173,6 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     if (text) timer = setTimeout(() => void readPage(null), 220);
   };
 
-  const placeName = ({ thread_id }: ImMessage) =>
-    thread_id
-      ? state.threads.find(({ id }) => id === thread_id)?.title || t.text("workbench.discussion.topic-untitled")
-      : t.text("workbench.discussion.main-title");
   const resultRow = (message: ImMessage, search: Search) => {
     const row = el("button", "mw-disc-topic-item mw-disc-result");
     row.type = "button";
@@ -172,22 +182,18 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
       el(
         "span",
         "mw-disc-msg-time",
-        [placeName(message), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")].filter(Boolean).join(" · "),
+        [titleOf(state, message.thread_id || ""), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")].filter(Boolean).join(" · "),
       ),
       el("span", "mw-disc-result-text", excerpt(wordsOf(message), search.text)),
     );
     row.addEventListener("click", () => openResult(message));
     return row;
   };
-  const action = (label: string, run: () => void) => {
-    const node = el("button", "mw-btn mw-btn--ghost mw-btn--sm", label);
-    node.type = "button";
-    node.addEventListener("click", () => {
-      node.disabled = true;
-      run();
+  const nextPage = (label: string, { next }: Search) =>
+    smallButton(label, (button) => {
+      button.disabled = true;
+      void readPage(next);
     });
-    return node;
-  };
   const paintList = (list: HTMLElement) => {
     const { search } = state;
     if (drawn.get(list) === search) return;
@@ -195,13 +201,9 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
     list.hidden = !search?.answered;
     if (!search?.answered) return list.replaceChildren();
     const rows: HTMLElement[] = search.items.map((message) => resultRow(message, search));
-    if (search.failed) {
-      const row = el("div", "mw-disc-search-error", t.text("workbench.discussion.search-failed"));
-      row.setAttribute("role", "alert");
-      row.append(action(t.text("common.control.retry"), () => void readPage(search.next)));
-      rows.push(row);
-    } else if (search.next)
-      rows.push(action(t.text("workbench.discussion.search-more"), () => void readPage(search.next)));
+    if (search.failed)
+      rows.push(searchFailure(t.text("workbench.discussion.search-failed"), nextPage(t.text("common.control.retry"), search)));
+    else if (search.next) rows.push(nextPage(t.text("workbench.discussion.search-more"), search));
     else if (!rows.length) {
       const none = el("p", "mw-disc-empty", t.text("workbench.discussion.search-empty"));
       none.setAttribute("role", "status");

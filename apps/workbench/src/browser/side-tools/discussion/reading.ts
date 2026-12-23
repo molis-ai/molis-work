@@ -181,6 +181,11 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   /** Someone else's messages the person has not reached; none are claimed before the service has said where they were. */
   const unread = (after = positions.position()): ImMessage[] =>
     state.positions ? state.messages.filter((message) => message.sequence > after && others(message)) : [];
+  /** What is unread in the open conversation comes after this; null when nothing is. Someone new to it starts at its first message. */
+  const unreadFrom = (): number | null => {
+    const target = state.target.threadId;
+    return state.positions && (state.unread[target] ?? true) ? (state.positions[target] ?? 0) : null;
+  };
   /** In the open conversation the messages themselves say how many are unread; elsewhere the service does. */
   const count = () => {
     if (state.loaded && state.positions && atLatest())
@@ -525,6 +530,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       return () => from === moves;
     },
     count,
+    unreadFrom,
     refresh: async () => {
       await positions.refresh();
       void positions.send();
@@ -532,12 +538,10 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
     /** How far back the conversation has to be read before the person can be put where they belong. */
     reach: (latest = !state.back.length): number | null => {
       if (toEnd) return null;
-      const target = state.target.threadId,
-        now = conversationKey(state),
+      const now = conversationKey(state),
         place = key === now ? here : saved(now);
       if (place && !latest) return place.sequence;
-      // Someone who has never opened it starts at the first message there is.
-      const unread = state.positions && (state.unread[target] ?? true) ? (state.positions[target] ?? 0) : null;
+      const unread = unreadFrom();
       return place && unread !== null ? Math.min(place.sequence, unread) : (place?.sequence ?? unread);
     },
     /** Where the person is in the open conversation; null at its end. */

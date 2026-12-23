@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { answerInRoom } from "@molis-ai/molis-work-app-local-host";
 import type { EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { PROJECT_GUIDANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -17,17 +17,23 @@ const lookup = (body: Record<string, unknown>) => {
 
 type Listed = { name: string; summary: string; provider_id?: string }[];
 
-test("a round is told the plugins of its space in their own words, and which others could be added", { timeout: 120_000 }, async t => {
+/** Asks the Assistant in a room of its own, with Pages on, and gives back every request its model was sent. */
+async function ask(t: TestContext, script: Parameters<typeof scriptedModelServer>[1], task: { turns: string[]; materials?: { title: string; text: string }[] }) {
   const room = isolatedEvalHome();
   t.after(() => room.remove());
-  const { base, requests } = await scriptedModelServer(t, (body, turn) => turn === 1
-    ? { name: "find-capabilities", input: { provider_id: (roundMaterial(JSON.stringify(body), "space") as { in_use: Listed }).in_use.find(row => row.name === pagesManifest.name)!.provider_id } }
-    : "这里能写文档。");
+  const { base, requests } = await scriptedModelServer(t, script);
   const now = new Date().toISOString(), model = { model_id: "fixture", enabled: true };
   const sample = { sample_id: "own-space", version: 1, title: "能做什么", purpose: "own", work_mode: "assistant", initial_intent: "能做什么", query: {}, frozen_digest: "d", hold_id: null,
-    held_record_count: 0, created_at: now, expectations: [], task: { turns: ["这里能帮我做什么？"], plugins: [pagesManifest.plugin_uuid] } } as unknown as EvaluationSampleView;
+    held_record_count: 0, created_at: now, expectations: [], task: { ...task, plugins: [pagesManifest.plugin_uuid] } } as unknown as EvaluationSampleView;
   const done = await answerInRoom(room.home, sample, { api_key: "k", model, provider: { provider_id: "setup-fixture", display_name: "Fixture", base_url: base, api_format: "anthropic-messages",
     credential_ref: "fixture-ref", enabled: true, prompt_cache: "best-effort", thinking: "off", models: [model], created_at: now, updated_at: now } });
+  return { done, requests };
+}
+
+test("a round is told the plugins of its space in their own words, and which others could be added", { timeout: 120_000 }, async t => {
+  const { done, requests } = await ask(t, (body, turn) => turn === 1
+    ? { name: "find-capabilities", input: { provider_id: (roundMaterial(JSON.stringify(body), "space") as { in_use: Listed }).in_use.find(row => row.name === pagesManifest.name)!.provider_id } }
+    : "这里能写文档。", { turns: ["这里能帮我做什么？"] });
   assert.equal(done.answer.ended, "finished");
 
   const raw = JSON.stringify(requests[0]);
@@ -44,4 +50,14 @@ test("a round is told the plugins of its space in their own words, and which oth
   const found = lookup(requests[1]!);
   assert.ok(found.capabilities.length && found.capabilities.every(row => row.provider_id === provider_id));
   assert.ok(roundPointers(raw).has("capabilities"), "the exact actions stay in the directory, read when needed");
+});
+
+// A provider that caches by prefix reads everything after the first changed byte again. DeepSeek puts the instructions ahead of the tools,
+// so one sentence said in this round and not the last costs both, some 14,000 tokens.
+test("the instructions and tools of a conversation's rounds are the same bytes, whether or not a round brings an attachment", { timeout: 120_000 }, async t => {
+  const { requests } = await ask(t, () => "好的。", { turns: ["开门时间是几点？", "谢谢。"], materials: [{ title: "场地邮件", text: "周六 18:30 开门，请从东门进场。" }] });
+  const [first, second] = requests as { system: unknown; tools: unknown; messages: unknown }[];
+  assert.ok(JSON.stringify(first!.messages).includes("first_line") && !JSON.stringify(second!.messages).includes("first_line"), "only the first round brings a source to cite");
+  assert.deepEqual(second!.system, first!.system);
+  assert.deepEqual(second!.tools, first!.tools);
 });

@@ -35,6 +35,7 @@ CREATE INDEX IF NOT EXISTS memory_log_memory ON memory_log(entry, memory_id, at)
 CREATE INDEX IF NOT EXISTS memory_log_changes ON memory_log(actor_id, at) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_change_work ON memory_log(actor_id, work_id, at) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_change_scope ON memory_log(actor_id, json_extract(body, '$.scope'), json_extract(body, '$.owner'), at) WHERE entry = 'change';
+CREATE INDEX IF NOT EXISTS memory_log_change_operation ON memory_log(actor_id, json_extract(body, '$.operation_id')) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_merged ON memory_log(json_extract(body, '$.merged.memory_id')) WHERE entry = 'change';
 CREATE INDEX IF NOT EXISTS memory_log_use_receipt ON memory_log(receipt_id) WHERE entry = 'use';
 CREATE INDEX IF NOT EXISTS memory_log_use_work ON memory_log(work_id) WHERE entry = 'use';
@@ -149,13 +150,21 @@ interface OperationTaskBody {
   scope?: string; owner?: string; trigger_evidence?: unknown; work?: unknown;
 }
 
-function closeMatchingOperations(db: DatabaseSync, matches: (task: OperationTaskBody) => boolean): void {
-  const update = db.prepare("UPDATE memory_tasks SET state='closed', body=? WHERE kind=? AND id=? AND actor_id=?");
+type Steps = Record<string, OperationTaskBody>;
+const closeSteps = (steps: Steps, matches: (step: OperationTaskBody) => boolean): Steps =>
+  Object.fromEntries(Object.entries(steps).map(([key, { work, ...step }]) => [key, matches(step) ? { ...step, phase: "closed" } : { ...step, ...(work ? { work } : {}) }]));
+
+/** A request that arrives late cannot put back what is gone: its step for it is closed for good. */
+function closeMatchingOperations(db: DatabaseSync, matches: (step: OperationTaskBody) => boolean): void {
+  const update = db.prepare("UPDATE memory_tasks SET state=?, body=? WHERE kind=? AND id=? AND actor_id=?");
   for (const row of db.prepare("SELECT kind, id, actor_id, body FROM memory_tasks WHERE kind IN ('operation', 'upkeep-step')").all()) {
-    const task = JSON.parse(String(row.body)) as OperationTaskBody;
-    if (!matches(task)) continue;
-    const { trigger_evidence: _evidence, work: _work, ...rest } = task;
-    update.run(JSON.stringify({ ...rest, phase: "closed" }), String(row.kind), String(row.id), String(row.actor_id));
+    const body = JSON.parse(String(row.body)) as OperationTaskBody & { steps?: Steps }, key = [String(row.kind), String(row.id), String(row.actor_id)] as const;
+    if (row.kind === "operation") {
+      if (Object.values(body.steps!).some(matches)) update.run(null, JSON.stringify({ ...body, steps: closeSteps(body.steps!, matches) }), ...key);
+    } else if (matches(body)) {
+      const { trigger_evidence: _evidence, ...rest } = body;
+      update.run("closed", JSON.stringify({ ...rest, phase: "closed" }), ...key);
+    }
   }
 }
 
@@ -211,9 +220,11 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
       db.prepare("INSERT OR IGNORE INTO memory_log(entry,id,memory_id,at,body) VALUES ('removed',?,?,?,'{}')").run(memoryId, memoryId, new Date().toISOString());
       db.prepare("DELETE FROM memory_log WHERE entry IN ('version', 'use', 'source') AND memory_id=?").run(memoryId);
       // Recent changes stay (what happened, when), with nothing left to read back or take back.
-      const saveBody = db.prepare("UPDATE memory_log SET body=? WHERE entry='change' AND id=?");
-      for (const row of db.prepare("SELECT id, body FROM memory_log WHERE entry='change' AND memory_id=?").all(memoryId))
-        saveBody.run(JSON.stringify({ ...withoutContent(JSON.parse(String(row.body)) as MemoryChangeRecord), ...(options?.moved_to ? { moved_to: options.moved_to } : {}) }), String(row.id));
+      const saveBody = db.prepare("UPDATE memory_log SET body=? WHERE entry='change' AND id=?"), gone = (step: OperationTaskBody) => step.memory_id === memoryId || step.drop?.memory_id === memoryId || step.result?.memory_id === memoryId;
+      for (const row of db.prepare("SELECT id, body FROM memory_log WHERE entry='change' AND memory_id=?").all(memoryId)) {
+        const { steps, ...change } = withoutContent(JSON.parse(String(row.body)) as MemoryChangeRecord);
+        saveBody.run(JSON.stringify({ ...change, ...(options?.moved_to ? { moved_to: options.moved_to } : {}), ...(steps ? { steps: closeSteps(steps as Steps, gone) } : {}) }), String(row.id));
+      }
       // The memory it had been merged into stays, but that merge can no longer be undone.
       for (const row of db.prepare("SELECT id, body FROM memory_log WHERE entry='change' AND json_extract(body, '$.merged.memory_id')=?").all(memoryId))
         saveBody.run(JSON.stringify({ ...JSON.parse(String(row.body)) as MemoryChangeRecord, undoable: false, undo: null }), String(row.id));
@@ -229,7 +240,7 @@ function createMemoryLedgerRetention(db: DatabaseSync, transaction: MemoryLedger
           db.prepare("UPDATE memory_tasks SET body=? WHERE kind='suggestion' AND id=?").run(JSON.stringify({ ...note, why: "", memory_id: null }), String(row.id));
       }
       // A late receipt cannot put back forgotten history. Operations contain identity only.
-      closeMatchingOperations(db, mark => mark.memory_id === memoryId || mark.drop?.memory_id === memoryId || mark.result?.memory_id === memoryId);
+      closeMatchingOperations(db, gone);
     })) as MemoryLedgerPort["forget"],
     forgetScopes: (input => transaction(() => {
       const gone = new Set(input.scopes.map(placeId));
@@ -334,8 +345,9 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       retention.assertNotForgotten(memoryId);
       // Historical text and snapshots stay in Prologue's single encrypted record; the ledger keeps only change attribution.
       const stored: MemoryRevision = { version: revision.version, change: revision.change, by: revision.by, at: revision.at };
-      // The first attribution of a version stands: a retry never rewrites who made it.
-      db.prepare("INSERT OR IGNORE INTO memory_log(entry,id,memory_id,version,at,body) VALUES ('version',?,?,?,?,?)")
+      // The first attribution of a version stands: a retry never rewrites who made it, and only says so where nobody knew.
+      db.prepare(`INSERT INTO memory_log(entry,id,memory_id,version,at,body) VALUES ('version',?,?,?,?,?)
+        ON CONFLICT(entry,id) DO UPDATE SET at=excluded.at, body=excluded.body WHERE json_extract(memory_log.body, '$.by')='unknown'`)
         .run(versionId(memoryId, stored.version), memoryId, stored.version, stored.at, JSON.stringify(stored));
     }),
     candidates: actorId => db.prepare("SELECT body FROM memory_tasks WHERE kind='suggestion' AND actor_id=? ORDER BY rowid").all(actorId)
@@ -503,6 +515,9 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       db.prepare("INSERT INTO memory_tasks(kind,id,actor_id,state,at,body) VALUES (?,?,?,?,?,?) ON CONFLICT(kind,id,actor_id) DO UPDATE SET state=excluded.state, at=excluded.at, body=excluded.body")
         .run(kind, id, actorId, typeof phase === "string" ? phase : null, at, JSON.stringify(body));
     },
+    dropTask: (kind, actorId, id) => { db.prepare("DELETE FROM memory_tasks WHERE kind=? AND id=? AND actor_id=?").run(kind, id, actorId); },
+    recordedSteps: (actorId, operationId) => Object.assign({}, ...db.prepare("SELECT json_extract(body, '$.steps') AS steps FROM memory_log WHERE entry='change' AND actor_id=? AND json_extract(body, '$.operation_id')=? ORDER BY rowid")
+      .all(actorId, operationId).map(row => row.steps === null ? {} : JSON.parse(String(row.steps)) as object)) as Record<string, unknown>,
     transaction: <T>(work: () => T): T => {
       if (depth > 0) return work();
       depth += 1;

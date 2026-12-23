@@ -58,7 +58,8 @@ const workEventText = { type: "string" } as const;
 const workEventId = { ...workEventText, minLength: 1 } as const;
 const workEventToken = { ...workEventId, pattern: "^[a-zA-Z0-9_-]+$" };
 const workEventInstant = { ...workEventId, format: "date-time" } as const;
-export const WORK_EVENT_WINDOW_SCHEMA = { type: "object", properties: { from: workEventInstant, to: workEventInstant, now: workEventInstant }, required: ["from", "to", "now"] } as const;
+export const WORK_EVENT_WINDOW_SCHEMA = { type: "object", properties: { from: workEventInstant,
+  to: { ...workEventInstant, description: "Exclusive end, later than now even when the period ends today." }, now: { ...workEventInstant, description: "The current time, within the period." } }, required: ["from", "to", "now"] } as const;
 export const OPEN_TARGET_SCHEMA = { type: "object", properties: { kind: { enum: ["item", "group", "surface"] }, surface: workEventToken,
   id: { type: ["string", "null"], minLength: 1 }, title: workEventId, label: workEventId }, required: ["kind", "surface", "id", "title", "label"],
   anyOf: [{ properties: { kind: { const: "surface" }, id: { type: "null" } } }, { properties: { kind: { enum: ["item", "group"] }, id: workEventId } }] } as const;

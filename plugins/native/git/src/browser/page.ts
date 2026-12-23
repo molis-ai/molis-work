@@ -130,6 +130,8 @@ export interface GitPage {
   draft: string;
   busy: boolean;
   lastPrepared: Prepared | null;
+  /** What this page asked for as it was asked, to ask again with another signature. Not kept over a reload. */
+  asked: { readonly reviewId: string; readonly operation: { action: string } & Record<string, unknown>; readonly title: string } | null;
   waiting: { readonly reviewId: string; readonly title: string; readonly outcome: string } | null;
   indexAttempt: { readonly asked: string; readonly operationId: string } | null;
   comparison: DiffView | null;
@@ -148,7 +150,7 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, working: 0, whenIdle: () => {}, opener: null,
     workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null,
     changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null,
-    records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", busy: false, lastPrepared: null, waiting: null, indexAttempt: null,
+    records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", busy: false, lastPrepared: null, asked: null, waiting: null, indexAttempt: null,
     comparison: null, layout: "unified", conflictSides: { ours: ":ours", theirs: ":theirs" },
   };
 }

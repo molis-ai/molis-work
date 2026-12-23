@@ -8,6 +8,7 @@ import type { GitFileMode, GitIndexInput, GitOperation, WorkspaceGitResult, Work
 import { conflictBlocks, hasConflictBlock } from "./conflict-blocks.js";
 import { gitChanged, gitErrors, gitRefusal, gitSays, gitText, type GitReadText } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
+import { NO_AUTHORSHIP, type Authorship } from "./signing.js";
 import { coreAutocrlf, currentBranch, folder, gitRunFailed, headCommit, inBatches, indexRecords, optionalGit, readDiffs, readRepository, repoTopLevel, runFailure, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, wasUncertainRun, type GitDiffRead, type GitReadContext, type GitReadFailure } from "./vcs.js";
 
 /**
@@ -414,10 +415,12 @@ interface OperationEnv {
   where: PluginReviewField[];
   check: (client?: PluginVcsClient) => Promise<void>;
   clean: (client?: PluginVcsClient) => Promise<void>;
+  /** For what makes a commit: what the review says of it. */
+  authorship: Pick<Authorship, "fields">;
 }
 
 /** Checks the operation against the repository as reviewed and returns what the review shows and runs. */
-export async function prepareGitOperation(context: GitReadContext, workspaceId: string, revision: string, operation: GitOperation): Promise<PreparedGitOperation> {
+export async function prepareGitOperation(context: GitReadContext, workspaceId: string, revision: string, operation: GitOperation, authorship: Authorship = NO_AUTHORSHIP): Promise<PreparedGitOperation> {
   operation = structuredClone(operation);
   const { vcs } = context;
   const root = await repoTopLevel(vcs, folder(workspaceId)), summary = await readGitSummary(context, workspaceId);
@@ -432,6 +435,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     const now = await readGitSummary({ ...context, vcs: client }, workspaceId);
     if (now.revision !== revision) throw gitChanged("Repository revision changed during review", { key: "git.error.changed-during-review" });
     if (operation.action === "merge" || operation.action === "pull") await clean(client);
+    await authorship.check(client);
   };
   const where: PluginReviewField[] = [
     { label_text: gitText("git.review.repository"), value: root },
@@ -440,7 +444,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
   if (summary.conflicted.length && !["commit", "resolve", "merge-abort"].includes(operation.action)) {
     throw gitRefusal("Unresolved conflicts block this operation", { key: "git.error.unresolved-conflicts" });
   }
-  const env: OperationEnv = { context, workspaceId, root, summary, where, check, clean };
+  const env: OperationEnv = { context, workspaceId, root, summary, where, check, clean, authorship };
   switch (operation.action) {
     case "commit": return prepareCommit(env, operation);
     case "branch-create": return prepareBranchCreate(env, operation);
@@ -454,7 +458,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
   }
 }
 
-function prepareCommit({ workspaceId, summary, where, check }: OperationEnv, op: Extract<GitOperation, { action: "commit" }>): PreparedGitOperation {
+function prepareCommit({ workspaceId, summary, where, check, authorship }: OperationEnv, op: Extract<GitOperation, { action: "commit" }>): PreparedGitOperation {
   // The message goes to Git as written: only its edges are trimmed, and Git is told not to tidy it (`--cleanup=verbatim`).
   const message = op.message.trim(), dir = folder(workspaceId);
   if (!message) throw gitRefusal("Commit message is empty", { key: "git.error.commit-message-missing" });
@@ -463,7 +467,7 @@ function prepareCommit({ workspaceId, summary, where, check }: OperationEnv, op:
   const staged = summary.staged.map(file => `${file.status} ${file.path}`).join("\n");
   return {
     tool: ACTION_TOOL.commit, action_text: gitText("git.host.sum-commit", { count: summary.staged.length }), boundary_text: gitText("git.review.boundary.commit"), check,
-    fields: [...where, field("git.review.field.message", message), staged ? field("git.review.field.staged", staged) : worded("git.review.field.staged", gitText("git.review.value.completing-merge"))],
+    fields: [...where, field("git.review.field.message", message), staged ? field("git.review.field.staged", staged) : worded("git.review.field.staged", gitText("git.review.value.completing-merge")), ...authorship.fields],
     async execute(writer) {
       await check(writer);
       try {
@@ -545,7 +549,7 @@ async function preparePrCreate({ context, workspaceId, summary, where, check }: 
   };
 }
 
-async function prepareMerge({ context, workspaceId, summary, where, check, clean }: OperationEnv, op: Extract<GitOperation, { action: "merge" }>): Promise<PreparedGitOperation> {
+async function prepareMerge({ context, workspaceId, summary, where, check, clean, authorship }: OperationEnv, op: Extract<GitOperation, { action: "merge" }>): Promise<PreparedGitOperation> {
   const branch = op.branch.trim(), dir = folder(workspaceId);
   if (!summary.branch) throw gitRefusal("Cannot merge into detached HEAD", { key: "git.error.merge-detached" });
   if (!summary.branches.includes(branch)) throw gitRefusal("Local merge source does not exist", { key: "git.error.local-branch-missing", args: { branch } });
@@ -554,7 +558,7 @@ async function prepareMerge({ context, workspaceId, summary, where, check, clean
   const target = summary.branch;
   return {
     tool: ACTION_TOOL.merge, action_text: gitText("git.host.sum-merge", { branch, into: target }), boundary_text: gitText("git.review.boundary.merge"), check,
-    fields: [...where, field("git.review.field.merged-branch", branch)],
+    fields: [...where, field("git.review.field.merged-branch", branch), ...authorship.fields],
     async execute(writer) {
       await check(writer);
       return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["merge", "--no-edit", "--end-of-options", branch]), gitText("git.host.done-merge", { branch, into: target }), "git.error.uncertain-merge");
@@ -562,14 +566,14 @@ async function prepareMerge({ context, workspaceId, summary, where, check, clean
   };
 }
 
-async function preparePull({ context, workspaceId, summary, where, check, clean }: OperationEnv): Promise<PreparedGitOperation> {
+async function preparePull({ context, workspaceId, summary, where, check, clean, authorship }: OperationEnv): Promise<PreparedGitOperation> {
   const dir = folder(workspaceId);
   if (!summary.branch || !summary.upstream) throw gitRefusal("Pull requires a branch with an upstream", { key: "git.error.pull-no-upstream" });
   await clean();
   const upstream = summary.upstream;
   return {
     tool: ACTION_TOOL.pull, action_text: gitText("git.host.sum-pull", { upstream, branch: summary.branch }), boundary_text: gitText("git.review.boundary.pull"), check,
-    fields: [...where, field("git.review.field.upstream", upstream)],
+    fields: [...where, field("git.review.field.upstream", upstream), ...authorship.fields],
     async execute(writer) {
       await check(writer);
       return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["pull", "--no-rebase", "--no-edit"]), gitText("git.host.done-pull", { upstream }), "git.error.uncertain-pull");

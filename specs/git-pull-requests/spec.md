@@ -1,6 +1,6 @@
 # Git 插件的 PR、检查、评论和提交签名（第 115-9 步）
 
-状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看 已经做好，② 到 ⑤ 还没开工。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
+状态：样稿和方案**已确认**（用户 2026-12-23，[决定 116](../post-anticorruption-roadmap/reference/decisions.md#decision-116)）。① 看、② 签名 已经做好，③ 到 ⑤ 还没开工。样稿见 [`docs/design/git-pull-requests`](../../docs/design/git-pull-requests/README.md)。任务出处是 [115-9](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-9)，原文是 [67-1A](../post-anticorruption-roadmap/reference/batches/67.md#batch-67-item-1a)，验收标准取自 [Coding D2、D5、D6](../coding-plugin/next-requirements.md) 和 [Harness R10](../coding-harness-optimization/spec.md)。
 
 ## 1. 做完是什么样
 
@@ -81,7 +81,7 @@ PR 建好以后不用再去 GitHub 网页，也不用在 Git 里换页：PR 在�
 - 界面逐屏对照样稿：三种语言、深浅色、390 和 600 宽、只用键盘。
 - 安全用例：原有断言不放宽，下面几处是已知会碰到的，动手前先把「原来拒绝、以后放行」的逐条列给用户看：
   - `S-47`：`tests/plugin-page-reviews.e2e.test.ts` 要求 Git 的批准必须经过平台自己的确认框。原处的卡去掉这次确认之前，先补上发送卡已有的那种防护：卡完整露出、没被盖住、停稳了，并且是本人真的点了，才认这次批准。
-  - `S-53`：写明了 Git 命令能带哪些预设，SSH 签名和项目自己的提交身份各要加一种；同一条里关于 `gh` 的说明一起去掉。项目另设的邮箱如果没在签名密钥所属的 GitHub 账号上验证过，GitHub 多半不会显示 Verified，② 做的时候先核实，设置里照实说明。
+  - `S-53`（② 已做）：提交、合并、拉取的审批可以写明用 ssh-agent 里的哪把密钥签、不签、用哪个姓名和邮箱。这几样只能在发起审批时说，由平台写到卡上、照卡执行，执行命令时改不了。密钥只认公钥，发起和执行前各向 ssh-agent 核对一次，不在就不执行。插件还能读到 3 项签名设置、Git 会记下的姓名和邮箱，以及 ssh-agent 里各把密钥的公钥。去掉 `gh` 的说明随 ③ 改。
   - `S-git-plugin-command-scope`：去掉 `gh` 是收紧；「用临时暂存区提交」是放行一种现在会拒绝的用法。
   - 清洗、目标分支规则、留话只认本人各加一条。
 

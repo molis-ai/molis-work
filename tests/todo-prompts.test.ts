@@ -1,3 +1,4 @@
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { roundPointers } from "./fixtures/round-parts.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -256,6 +257,9 @@ test("Todo organizer role and tool instructions reach the assistant model", { ti
   const cursors = new Set<string>();
   await recordingTextModel(t, home, wire => {
     if (!Array.isArray(wire.tools) || !wire.tools.some(tool => tool.name === "find-capabilities")) return "Finished.";
+    // Three pages of the catalog fill the default window's share. The tools have not changed, so the snapshot is asked for on the same conversation.
+    const snapshot = compactionAnswer(wire);
+    if (snapshot) return snapshot;
     calls.push(wire);
     if (calls.length === 1) return toolReply({ name: "find-capabilities", input: {} });
     const rows = toolField(wire.messages, "capabilities"), cursor = toolField(wire.messages, "next_cursor");

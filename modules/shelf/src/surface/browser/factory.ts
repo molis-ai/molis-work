@@ -26,9 +26,9 @@ function shelfClient(host: ShelfHost): void {
     snapshot: { materials: [], results: [], clipboard: [], recipes: [], current_clip_id: null },
     selected: null, shownResult: null, selection: new Set(), pending: null, choices: {}, runningJob: null, selectedChild: null, openFolders: new Set(), runWatch: null,
     selClip: null, clipSelection: new Set(), clipExpanded: false, compare: false, compareSourceId: null,
-    editing: false, editLoading: false, editDraft: "", textCache: new Map(), textVersion: 0, editTimer: 0, arranging: false,
+    editing: false, editLoading: false, editDraft: "", textCache: new Map(), documents: new Map(), documentReads: new AbortController(), textVersion: 0, editTimer: 0, arranging: false,
     lastBarKind: "empty", stickyHint: "", zooms: [], materialPreview: null, materialTicket: 0, editWrites: Promise.resolve(),
-    multiMode: false, composingAction: false, loadVersion: 0, wantedId: null, findTimer: 0, dragSlot: "", dragOrder: null,
+    multiMode: false, loadVersion: 0, wantedId: null, findTimer: 0, dragSlot: "", dragOrder: null,
   };
   lifetime.signal.addEventListener("abort", () => page.zooms.splice(0).forEach(zoom => zoom.dispose()), { once: true });
   installDirectory(page);

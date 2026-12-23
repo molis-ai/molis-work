@@ -69,6 +69,13 @@
       "reason_text": {
         "key": "notes.permission.agent-run.reason"
       }
+    },
+    {
+      "permission": "materials:read",
+      "reason": "Read the text of a file you turn into a note",
+      "reason_text": {
+        "key": "notes.permission.materials-read.reason"
+      }
     }
   ],
   "prompts": [
@@ -110,9 +117,6 @@
       "terminal": []
     }
   ],
-  "capabilities": {
-    "provides": []
-  },
   "artifacts": {
     "produces": [
       {
@@ -476,6 +480,9 @@
               "type": "string"
             },
             "truncated": {
+              "type": "boolean"
+            },
+            "sensitive": {
               "type": "boolean"
             }
           },
@@ -993,6 +1000,83 @@
         },
         "description_text": {
           "key": "notes.start.hint"
+        }
+      }
+    },
+    {
+      "capability_id": "com.example.notes.notes.from-file",
+      "operation": "command",
+      "action": {
+        "title": "Make a note from a file",
+        "description": "Read the text of one file (PDF, Word, Excel, web page, text and other formats the platform reads) and keep it as a sample note. Tells whether only part of it was read.",
+        "invalidates": [
+          "view:workbench",
+          "view:checklist"
+        ],
+        "scheduling": "concurrent",
+        "audiences": [
+          "user"
+        ],
+        "permissions": [
+          "storage:private",
+          "materials:read"
+        ],
+        "subject_kinds": [
+          "sample_note"
+        ],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "file_name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "data_base64": {
+              "type": "string",
+              "minLength": 1,
+              "contentEncoding": "base64"
+            }
+          },
+          "required": [
+            "file_name",
+            "data_base64"
+          ]
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            },
+            "partial": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "note",
+            "partial"
+          ]
+        },
+        "scope": "project",
+        "kind": "operation",
+        "effect": "local_write",
+        "title_text": {
+          "key": "notes.action.notes-from-file.title"
+        },
+        "description_text": {
+          "key": "notes.action.notes-from-file.description"
         }
       }
     },

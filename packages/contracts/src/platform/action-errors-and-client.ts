@@ -130,7 +130,7 @@ export const ACTION_ERROR_KINDS = {
   // It leaves this computer, and only the person may say so, at the time and for this one (C-08): nothing that runs by itself does it.
   "actions.person_required": K_FORBIDDEN,
   // The thing asked for is not there (any more).
-  "actions.missing": K_NOT_FOUND, "actions.binding_missing": K_NOT_FOUND, "actions.judgment_deleted": K_NOT_FOUND, "actions.scene_missing": K_NOT_FOUND,
+  "actions.missing": K_NOT_FOUND, "actions.binding_missing": K_NOT_FOUND, "actions.judgment_deleted": K_NOT_FOUND, "actions.judgment_use_missing": K_NOT_FOUND,
   "actions.recommendation_missing": K_NOT_FOUND, "actions.subject_unavailable": K_NOT_FOUND,
   // It changed under the caller, or two things claim the same place: read again and decide again. The whole `actions.event_*` and
   // `actions.offer_*` families are here because the Home dock has always answered 409 for them.
@@ -138,12 +138,12 @@ export const ACTION_ERROR_KINDS = {
   "actions.provider_replaced": K_CONFLICT, "actions.definition_changed": K_CONFLICT, "actions.configuration_changed": K_CONFLICT, "actions.expired": K_CONFLICT,
   "actions.offer_changed": K_CONFLICT, "actions.offer_invalid": K_CONFLICT, "actions.offer_source_changed": K_CONFLICT,
   "actions.event_changed": K_CONFLICT, "actions.event_invalid": K_CONFLICT, "actions.event_source_changed": K_CONFLICT,
-  "actions.scene_duplicate": K_CONFLICT,
+  "actions.judgment_use_reserved": K_CONFLICT,
   // The input or the declaration is wrong.
   "actions.input_invalid": K_INVALID, "actions.project_required": K_INVALID, "actions.reference_invalid": K_INVALID,
   "actions.binding_invalid": K_INVALID, "actions.transport_invalid": K_INVALID, "actions.usage_invalid": K_INVALID, "actions.schema_invalid": K_INVALID,
-  "actions.definition_invalid": K_INVALID, "actions.provider_invalid": K_INVALID, "actions.target_invalid": K_INVALID, "actions.scene_incompatible": K_INVALID,
-  "actions.scene_ambiguous": K_INVALID, "actions.subject_incompatible": K_INVALID, "actions.subject_mismatch": K_INVALID, "actions.subject_ambiguous": K_INVALID,
+  "actions.definition_invalid": K_INVALID, "actions.provider_invalid": K_INVALID, "actions.target_invalid": K_INVALID, "actions.judgment_incompatible": K_INVALID,
+  "actions.judgment_use_ambiguous": K_INVALID, "actions.subject_incompatible": K_INVALID, "actions.subject_mismatch": K_INVALID, "actions.subject_ambiguous": K_INVALID,
   "actions.recommendation_incompatible": K_INVALID, "actions.gateway_mismatch": K_INVALID, "actions.home_required": K_INVALID, "actions.dependency_cycle": K_INVALID,
   "actions.provider_ambiguous": K_INVALID,
   "actions.input_too_large": K_TOO_LARGE,
@@ -437,7 +437,7 @@ function assertCallerAuthorityCurrent(caller: ActionCallContext, references: rea
   for (const ref of references) requireSynchronous(caller.assert_authority_current?.(ref, required));
 }
 
-/** Keep the originating operation's transport authority when it calls a nested action or scene.
+/** Keep the originating operation's transport authority when it calls a nested action.
  * This does not grant permissions; the dispatcher still checks each target's current registration and policy.
  * An origin without a provider is the running action itself: its provider is the one the dispatcher resolved (PG-030). */
 export function retainActionAuthority<Context extends ActionCallContext>(context: Context, origin: ActionReference, beforeEffect?: () => Promise<void>): Context {

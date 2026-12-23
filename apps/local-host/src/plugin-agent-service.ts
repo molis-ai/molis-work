@@ -35,7 +35,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
     async run(given) {
       const input = structuredClone(given), scope = currentPluginInvocation();
       if (!scope || !inPluginInstance(scope, context) || scope.caller.project_id !== caller.project_id || pluginInvocationReadOnly(scope)
-        || "scene" in scope || "definition" in scope && (scope.definition.operation !== "command" || scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))) {
+        || "definition" in scope && (scope.definition.operation !== "command" || scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))) {
         throw new ActionError("actions.forbidden", "Agent run requires a permitted concurrent command or background job", { text_key: "common.error.forbidden" });
       }
       const role = manifest.agent?.roles.find(item => item.role_id === input.role_id);

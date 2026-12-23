@@ -1,8 +1,9 @@
 import type {
   JudgmentRuleAuthoringOption as Option,
+  JudgmentRulePlace as Place,
   JudgmentRuleRecord as Rule,
 } from "@molis-ai/molis-work-contracts/modules/functions";
-import type { ActionAvailability, ActionSceneTarget, ActionSceneUsage } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionRefusalText } from "../../../permission-words.js";
 import { actionButton, element as el } from "../elements.js";
 import type { Context, Destination, Fields } from "./context.js";
@@ -51,7 +52,7 @@ function paintRulePalette(context: Context, fields: Fields, rec: Rule) {
   paletteEl.replaceChildren();
   if (paletteInfo) paletteInfo.hidden = fields.prim(rec) !== "choice" || Boolean(rec.declared_by);
   if (fields.prim(rec) !== "choice" || rec.declared_by) return;
-  const dst = destKey() || rec.scene_id || "";
+  const dst = destKey() || rec.use_id || "";
   const kinds = fields.readKinds();
   const used = new Set(fields.readKeys());
   const query = (context.paletteFind?.value || "").trim().toLocaleLowerCase();
@@ -93,7 +94,7 @@ function paintRulePalette(context: Context, fields: Fields, rec: Rule) {
 function renderRuleMap(context: Context, fields: Fields, rec: Rule) {
   const { mapEl, mapPanel, critEl, destOf, optionOf, hints } = context;
   mapEl.replaceChildren();
-  const dst = rec.scene_id || "";
+  const dst = rec.use_id || "";
   const dest = destOf(dst, rec);
   const kind = fields.prim(rec);
   const agentDest = dst === "agent.mcp";
@@ -134,7 +135,7 @@ function renderRuleMap(context: Context, fields: Fields, rec: Rule) {
         ),
       );
     });
-    const current = agentDest ? fields.actionRef(rec.action_map?.[row.key]) : rec.scene_map?.[row.key] || row.key;
+    const current = agentDest ? fields.actionRef(rec.action_map?.[row.key]) : rec.option_map?.[row.key] || row.key;
     if (current && ![...select.options].some((option) => option.value === current)) {
       select.append(el("option", "", say("workbench.client-render.original-action-unavailable-choose-again"), { value: current, disabled: true }));
     }
@@ -147,7 +148,7 @@ function renderRuleMap(context: Context, fields: Fields, rec: Rule) {
 function renderRuleRoute(context: Context, fields: Fields, rec: Rule) {
   const { editor, bench, choiceOnlyHint, destinationHint, destOf, destName, destFrom } = context;
   const kind = fields.prim(rec);
-  const dst = rec.scene_id || "";
+  const dst = rec.use_id || "";
   const kindSet = new Set(rec.subject_kinds || []);
   const list = bench.querySelector<HTMLElement>(".capabilities-dest-list")!;
   list.replaceChildren();
@@ -161,8 +162,7 @@ function renderRuleRoute(context: Context, fields: Fields, rec: Rule) {
     const btnEl = el("button", "capabilities-dest", null, { type: "button" });
     btnEl.dataset.functionsDestination = destination.destination_id;
     btnEl.dataset.kind = destination.kind;
-    if (destination.scene_version) btnEl.dataset.sceneVersion = String(destination.scene_version);
-    if (destination.provider_id) btnEl.dataset.sceneProvider = destination.provider_id;
+    if (destination.owner) btnEl.dataset.useOwner = destination.owner;
     const from = destFrom(destination);
     btnEl.append(
       el("strong", "", destName(destination)),
@@ -182,7 +182,7 @@ function renderRuleRoute(context: Context, fields: Fields, rec: Rule) {
   bench.querySelectorAll<HTMLButtonElement>("[data-functions-destination]").forEach((node) => {
     const id = node.dataset.functionsDestination || "";
     const ref = fields.destRef(node);
-    const on = id === dst && (!id || (ref.scene_version === (chosen?.scene_version || null) && ref.scene_provider_id === (chosen?.provider_id || null)));
+    const on = id === dst && (!id || ref.use_owner === (chosen?.owner || null));
     node.classList.toggle("is-current", on);
     node.setAttribute("aria-pressed", String(on));
     const dest = destOf(id, ref);
@@ -246,11 +246,13 @@ function renderRulePreview(context: Context, fields: Fields, rec: Rule) {
       : kind === "choice"
         ? say("workbench.client-render.picked") + " " + outputLabel(rec, peek.choice || "")
         : kind === "noul"
-          ? say("workbench.client-render.probability") + " " + Number(peek.noul ?? 0).toFixed(2)
+          ? say(peek.holds ? "workbench.client-render.true" : "workbench.client-render.false")
+              + (peek.probability === null ? "" : " · " + say("workbench.client-render.probability") + " " + peek.probability.toFixed(2))
           : say("workbench.client-render.judged") + " " + String(peek.score ?? "");
   head.append(el("strong", "", label), el("small", "", peek.model ? say("workbench.client-render.evaluated-by", { model: peek.model }) : ""));
-  lastPreview.append(head, el("small", "", say("workbench.client-render.probability-not-accuracy")));
-  if (kind === "noul") lastPreview.append(meter(peek.noul ?? 0));
+  lastPreview.append(head);
+  if (peek.probability !== null || Object.keys(peek.probabilities).length) lastPreview.append(el("small", "", say("workbench.client-render.probability-not-accuracy")));
+  if (kind === "noul" && peek.probability !== null) lastPreview.append(meter(peek.probability));
   if (kind === "choice") {
     Object.entries(peek.probabilities || {}).forEach(([key, value]) => {
       const row = el("div", "capabilities-probability");
@@ -269,6 +271,23 @@ function renderRulePreview(context: Context, fields: Fields, rec: Rule) {
   }
 }
 
+interface Namesake { function_key: string; name: string; own_id: string; choice: "undecided" | "declared" | "own" }
+const PLACE_STATE = {
+  on: "workbench.client-render.enabled",
+  off: "workbench.client-render.switched-off",
+  other: "workbench.client-render.another-rule-use",
+  none: "workbench.client-render.check-not-enabled-yet",
+} as const satisfies Record<Place["state"], string>;
+
+/** A plugin's rule and one of the person's own with its name: which is in use, and the way to the other. */
+function namesakeSection({ function_key, name, own_id, choice }: Namesake) {
+  const own = choice === "own", section = el("div", "capabilities-usage-target");
+  const swap = actionButton(say(own ? "workbench.connection-lines.judgment-switch-back" : "workbench.connection-lines.judgment-use-mine"), "secondary", "");
+  Object.assign(swap.dataset, { functionsNamesake: function_key, own: own_id, useOwn: String(!own) });
+  section.append(el("p", "", say(own ? "workbench.connection-lines.judgment-own-in-use" : "workbench.connection-lines.judgment-same-name", { name })), swap);
+  return section;
+}
+
 async function paintRuleUses(context: Context, rec: Rule) {
   const { editor, usagesEl, write, destTitle } = context;
   if (!usagesEl) return;
@@ -278,84 +297,44 @@ async function paintRuleUses(context: Context, rec: Rule) {
   const head = el("strong", "", say("workbench.client-render.usage-status"));
   box.append(head);
   try {
-    const [uses, locations] = await Promise.all([
-      write<{ usages: ActionSceneUsage[] }>("GET", "/api/functions/" + encodeURIComponent(rec.id) + "/usages"),
-      write<{ targets: ActionSceneTarget[] }>("GET", "/api/functions/" + encodeURIComponent(rec.id) + "/targets"),
+    const [{ places }, { rules }] = await Promise.all([
+      write<{ places: Place[] }>("GET", "/api/functions/" + encodeURIComponent(rec.id) + "/places"),
+      write<{ rules: Namesake[] }>("GET", "/api/functions/namesakes"),
     ]);
     if (!current()) return;
-    const usages = uses.usages || [];
-    const sameRule = (binding: ActionSceneTarget["binding"]) =>
-      binding?.function?.capability_id === "functions.rule." + rec.function_key && binding.function.provider_id === "system.functions";
-    const targets = (locations.targets || []).filter((aim) => aim.availability.available || sameRule(aim.binding) || aim.scene_id === rec.scene_id);
-    const title = (container: HTMLElement, row: ActionSceneTarget | ActionSceneUsage) => {
-      if (row.href?.startsWith("/") && !row.href.startsWith("//")) container.append(el("a", "", row.title, { href: row.href }));
-      else container.append(document.createTextNode(row.title || destTitle(row.scene_id)));
-    };
-    const targetKey = (row: ActionSceneTarget | ActionSceneUsage) => JSON.stringify([row.scene_id, row.scene_version, row.binding_id, row.project_id]);
-    const shown = new Set();
-    targets.forEach((aim) => {
-      const own = sameRule(aim.binding);
-      const active = own && aim.binding!.enabled;
-      const section = el("div", "capabilities-usage-target");
-      const summary = el("p");
-      title(summary, aim);
-      const state = say(
-        own
-          ? active
-            ? "workbench.client-render.enabled"
-            : "workbench.client-render.switched-off"
-          : aim.binding?.enabled
-            ? "workbench.client-render.another-rule-use"
-            : "workbench.client-render.check-not-enabled-yet",
-      );
-      const detail = el("p");
-      detail.append(destTitle({ scene_id: aim.scene_id, scene_version: aim.scene_version, scene_provider_id: aim.provider_id }), " · ", el("span", "", state));
+    const twin = rules.find((row) => row.function_key === rec.function_key || row.own_id === rec.id);
+    if (twin) box.append(namesakeSection(twin));
+    const shown = places.filter((place) => place.availability.available || place.state === "on" || place.state === "off" || place.use_id === rec.use_id);
+    for (const place of shown) {
+      const section = el("div", "capabilities-usage-target"), summary = el("p"), detail = el("p");
+      if (place.href?.startsWith("/") && !place.href.startsWith("//")) summary.append(el("a", "", place.title, { href: place.href }));
+      else summary.append(document.createTextNode(place.title));
+      const on = place.state === "on";
+      detail.append(destTitle(place.use_id), " · ", el("span", "", say(PLACE_STATE[place.state])));
       section.append(summary, detail);
-      const availability = active ? aim.configuration_availability : aim.availability;
-      if (!aim.availability.available) section.append(el("p", "", unavailableText(aim.availability)));
+      if (!place.availability.available) section.append(el("p", "", unavailableText(place.availability)));
       const btnEl = actionButton(
-        say(active ? "workbench.client-render.deactivate" : aim.binding && !own ? "workbench.client-render.use" : "workbench.client-render.enable-here"),
+        say(on ? "workbench.client-render.deactivate" : place.state === "other" ? "workbench.client-render.use" : "workbench.client-render.enable-here"),
         "secondary",
         "",
       );
-      btnEl.dataset.functionsSceneBind = active ? "off" : "on";
-      btnEl.dataset.functionsBindingId = aim.binding_id;
-      btnEl.dataset.functionsSceneId = aim.scene_id;
-      btnEl.dataset.functionsSceneVersion = String(aim.scene_version);
-      btnEl.disabled = !availability.available;
-      editor.configReads.set(btnEl, {
-        id: rec.id, scene_id: aim.scene_id, scene_version: aim.scene_version,
-        provider_id: aim.provider_id, binding_id: aim.binding_id, enabled: !active,
-      });
+      btnEl.dataset.functionsPlace = on ? "off" : "on";
+      btnEl.disabled = !on && !place.availability.available;
+      editor.configReads.set(btnEl, { id: rec.id, use_id: place.use_id, provider_id: place.provider_id, slot_id: place.slot_id, enabled: !on });
       section.append(btnEl);
       box.append(section);
-      if (own) shown.add(targetKey(aim));
-    });
-    usages
-      .filter((row) => !shown.has(targetKey(row)))
-      .forEach((row) => {
-        const summary = el("p");
-        title(summary, row);
-        const unavailable = row.availability?.available === false;
-        const state = unavailable
-          ? unavailableText(row.availability)
-          : row.enabled === undefined
-            ? ""
-            : say(row.enabled ? "workbench.client-render.enabled" : "workbench.client-render.switched-off");
-        if (state) summary.append(" · ", el("span", "", state, unavailable && !row.availability.text_key ? { translate: false } : undefined));
-        box.append(summary);
-      });
-    if (!targets.length && !usages.length)
+    }
+    if (!shown.length)
       box.append(
         el(
           "p",
           "",
           say(
-            rec.scene_id === "agent.mcp"
+            rec.use_id === "agent.mcp"
               ? "workbench.client-render.authorized-agents-returns-judgment-recommended-capabil"
-              : rec.scene_id
+              : rec.use_id
                 ? "workbench.client-render.scope-has-no-places-configure-create-rule-matching"
-                : "workbench.client-render.no-consuming-scene-bound-scope-so-can-be",
+                : "workbench.client-render.no-place-uses-rule-can-be-called-alone",
           ),
         ),
       );
@@ -372,7 +351,7 @@ async function paintRuleUses(context: Context, rec: Rule) {
 export type View = ReturnType<typeof createView>;
 export function createView(context: Context, fields: Fields) {
   const { editor, bench, critLabel, addCrit, criteriaHead, critHint, critEl, samplesEl, releaseFactsEl, destKey, write, destOf, optionIds, hints } = context;
-  const { defaultChoiceRows, followContext, applyChoiceRows, pruneSceneMap, syncHint, prim, readKinds, readKeys, readDefinition, addScoreRow, addChoice } = fields;
+  const { defaultChoiceRows, followContext, applyChoiceRows, pruneOptionMap, syncHint, prim, readKinds, readKeys, readDefinition, addScoreRow, addChoice } = fields;
   const paintPalette = (rec: Rule) => paintRulePalette(context, fields, rec);
   const renderMap = (rec: Rule) => renderRuleMap(context, fields, rec);
   const renderRoute = (rec: Rule) => renderRuleRoute(context, fields, rec);
@@ -406,7 +385,7 @@ export function createView(context: Context, fields: Fields) {
     addCrit.disabled = fixed;
     paintPalette(rec);
     renderMap(rec);
-    syncHint(rec.scene_id || "", hints(rec.scene_id || "", readKinds()));
+    syncHint(rec.use_id || "", hints(rec.use_id || "", readKinds()));
   };
   const renderSamples = (rec: Rule) => {
     samplesEl.replaceChildren();
@@ -427,7 +406,7 @@ export function createView(context: Context, fields: Fields) {
     if (!releaseFactsEl) return;
     releaseFactsEl.replaceChildren();
     if (!rec) return;
-    const dest = destOf(rec.scene_id || "", rec);
+    const dest = destOf(rec.use_id || "", rec);
     const section = el("section", "mw-facts");
     section.dataset.slot = "facts";
     section.append(el("h4", "mw-facts__heading", say("workbench.client-render.release-facts-heading")));
@@ -452,23 +431,23 @@ export function createView(context: Context, fields: Fields) {
     if (!editor.sel) return;
     const dst = destKey(), kinds = readKinds(), hinted = hints(dst, kinds);
     if (destOf(dst)?.availability?.available === false) {
-      editor.sel = { ...editor.sel, scene_id: dst || null, subject_kinds: kinds };
+      editor.sel = { ...editor.sel, use_id: dst || null, subject_kinds: kinds };
       paintPalette(editor.sel); renderMap(editor.sel); return;
     }
     if (prim(editor.sel) !== "choice") {
-      editor.sel = { ...editor.sel, scene_id: dst || null, subject_kinds: kinds };
+      editor.sel = { ...editor.sel, use_id: dst || null, subject_kinds: kinds };
       syncHint(dst, hinted); paintPalette(editor.sel); renderMap(editor.sel); return;
     }
     const keys = readKeys(), eventDest = destOf(dst)?.kind === "event", follow = followContext(keys);
-    let nextMap = editor.sel.scene_map || {};
+    let nextMap = editor.sel.option_map || {};
     if (follow && eventDest && hinted.length >= 2) {
       applyChoiceRows(hinted.map((row) => ({ key: row.option_id, description: row.title || "" })));
       nextMap = {};
     } else if (follow && keys.some((key) => optionIds().has(key)) && dst !== "agent.mcp") {
       applyChoiceRows(defaultChoiceRows()); nextMap = {};
     } else if (!eventDest) nextMap = {};
-    else nextMap = pruneSceneMap(nextMap, dst);
-    editor.sel = { ...editor.sel, scene_id: dst || null, subject_kinds: kinds, scene_map: nextMap, ...readDefinition() };
+    else nextMap = pruneOptionMap(nextMap, dst);
+    editor.sel = { ...editor.sel, use_id: dst || null, subject_kinds: kinds, option_map: nextMap, ...readDefinition() };
     syncHint(dst, hinted); paintPalette(editor.sel); renderMap(editor.sel);
   };
   let activeStep = "look";

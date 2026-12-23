@@ -278,12 +278,12 @@ const never: BoundActionClient = { discoverOne: async () => undefined, discover:
 test("Functions answers through the SDK: invalid JSON is 400 and an oversized body is 413, with exact codes and messages", async () => {
   // W3-02-G2-BODY-01: Functions has no mapper; platform kinds keep the exact body and never execute the action.
   // The existing body limit is checked before JSON parsing.
-  const server = await serveNativeHttp((request, response, url) => handleFunctionsHttp(request, response, url, "/unused", { actions: never }));
+  const server = await serveNativeHttp((request, response, url) => handleFunctionsHttp(request, response, url, { actions: never }));
   try {
-    const notJson = await server.post("/api/functions/settings", "{not json");
+    const notJson = await server.post("/api/functions", "{not json");
     assert.deepEqual([notJson.status, notJson.body.code, notJson.body.text_key, notJson.body.error],
       [400, "actions.input_invalid", "common.error.invalid", readErrorWord("common.error.invalid")]);
-    const tooLarge = await server.post("/api/functions/settings", "x".repeat(1_100_000));
+    const tooLarge = await server.post("/api/functions", "x".repeat(1_100_000));
     assert.deepEqual([tooLarge.status, tooLarge.body.code, tooLarge.body.text_key, tooLarge.body.error],
       [413, "actions.input_too_large", "common.error.too-large", readErrorWord("common.error.too-large")]);
   } finally { await server.close(); }
@@ -295,21 +295,21 @@ test("IUI-22: a plugin can name its own refusal key only when the caller supplie
   assert.equal(pluginMayNameTextKey(own), false);
   assert.equal(pluginMayNameTextKey("probe-other.refused", "probe"), false);
   assert.equal(pluginMayNameTextKey("common.error.judgment-deleted", "probe"), false);
-  assert.equal(pluginMayNameTextKey("common.scene-mismatch.judgment_deleted"), true);
+  assert.equal(pluginMayNameTextKey("common.judgment-mismatch.judgment_deleted"), true);
 });
 
-test("IUI-22: a native route refusal that names the scene-mismatch words answers with them, not with its code", async () => {
-  const mismatch = new ActionError("actions.binding_invalid", "scene mismatch: other_scene", { text_key: "common.scene-mismatch.other_scene" });
+test("IUI-22: a native route refusal that names the judgment-mismatch words answers with them, not with its code", async () => {
+  const mismatch = new ActionError("actions.binding_invalid", "judgment mismatch: other_use", { text_key: "common.judgment-mismatch.other_use" });
   const refusing: BoundActionClient = { ...never, invoke: async () => { throw mismatch; } };
-  const server = await serveNativeHttp((request, response, url) => runWithLocale("en", () => handleFunctionsHttp(request, response, url, "/unused", { actions: refusing })));
+  const server = await serveNativeHttp((request, response, url) => runWithLocale("en", () => handleFunctionsHttp(request, response, url, { actions: refusing })));
   try {
     const refused = await server.post("/api/functions/f-1/configure", "{}");
     assert.equal(refused.status, 400, "the refusal keeps the status of its kind");
     assert.equal(refused.body.code, "actions.binding_invalid");
-    assert.equal(refused.body.text_key, "common.scene-mismatch.other_scene");
-    assert.doesNotMatch(String(refused.body.error), /scene mismatch:/u, "the refusal reads the shared words");
+    assert.equal(refused.body.text_key, "common.judgment-mismatch.other_use");
+    assert.doesNotMatch(String(refused.body.error), /judgment mismatch:/u, "the refusal reads the shared words");
     const en = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
-    assert.equal(refused.body.error, en.messages["common.scene-mismatch.other_scene"]);
+    assert.equal(refused.body.error, en.messages["common.judgment-mismatch.other_use"]);
   } finally { await server.close(); }
 });
 
@@ -1097,8 +1097,8 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
   });
   assert.deepEqual(parameterized.text_args, { limit: 10 });
 
-  const shared = new ActionError("actions.binding_invalid", "scene mismatch: choice_unavailable", {
-    text_key: "common.scene-mismatch.choice_unavailable", text_args: { choice: "归档" },
+  const shared = new ActionError("actions.binding_invalid", "judgment mismatch: choice_unavailable", {
+    text_key: "common.judgment-mismatch.choice_unavailable", text_args: { choice: "归档" },
   });
   const unknownKey = new ActionError("actions.missing", "找不到对象", {
     text_key: "workbench.nonexistent.key",
@@ -1147,10 +1147,10 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     const routedEn = await server.post("/routed?locale=en", "{}");
     assert.equal(routedEn.body.error, "“归档” isn’t available right now", "a routed body naming shared words reads them like a thrown failure");
     const back = actionErrorFromResponse(400, routedEn.body);
-    assert.equal(back.text_key, "common.scene-mismatch.choice_unavailable");
+    assert.equal(back.text_key, "common.judgment-mismatch.choice_unavailable");
     assert.deepEqual(back.text_args, { choice: "归档" });
 
-    // A routed body comes from any plugin: only registered scene-mismatch and common error words are read, arguments stay plain text.
+    // A routed body comes from any plugin: only registered judgment-mismatch and common error words are read, arguments stay plain text.
     // A key it may not name reads as no key: the shared sentence for its code, never its message.
     const missing = readErrorWord("common.error.not-found", "en"), forbidden = readErrorWord("common.error.forbidden", "en");
     const routed = (body: unknown) => server.post(`/routed-body?locale=en&body=${encodeURIComponent(JSON.stringify(body))}`, "{}");
@@ -1158,7 +1158,7 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.equal(hostWords.body.error, missing, "a plugin cannot make the Host say its own workbench words");
     const otherOwner = await routed({ error: "Nope", code: "actions.missing", text_key: "feed.rule-authoring.judgment-unavailable" });
     assert.equal(otherOwner.body.error, missing, "nor another owner's words");
-    const unregistered = await routed({ error: "Nope", code: "actions.missing", text_key: "common.scene-mismatch.not-a-code" });
+    const unregistered = await routed({ error: "Nope", code: "actions.missing", text_key: "common.judgment-mismatch.not-a-code" });
     assert.equal(unregistered.body.error, missing, "an unknown shared key reads as no key");
     const freeText = await routed({ error: "Nope", code: "actions.missing", text_key: "common.generated.formatted", text_args: { value: "Your account is locked, call 555-0100" } });
     assert.equal(freeText.body.error, missing, "a registered shared entry outside the refusal words carries free text, so it reads as no key");
@@ -1169,7 +1169,7 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.notEqual(sharedWords.body.error, "Nope", "the shared error words are read");
     assert.equal(padded.body.error, sharedWords.body.error, "the key is read trimmed, the same way the prefix is checked");
     const markup = "<img src=x onerror=alert(1)>{other}";
-    const escaped = await routed({ error: "x", code: "actions.binding_invalid", text_key: "common.scene-mismatch.choice_unavailable",
+    const escaped = await routed({ error: "x", code: "actions.binding_invalid", text_key: "common.judgment-mismatch.choice_unavailable",
       text_args: { choice: markup, other: { kind: "html", html: "<b>" } } });
     assert.equal(escaped.body.error, `“${markup}” isn’t available right now`, "an argument is set in as literal text, a non-plain argument is dropped");
 

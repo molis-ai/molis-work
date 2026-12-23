@@ -1428,7 +1428,7 @@ test("P0-03: Work Brief refuses delegated and scene-bound human callers on perso
 
   const nonDirectCallers: ActionCallContext[] = [
     { ...caller, audience: "user", delegated_by: RISK_ID, delegated_audience: "user" },
-    { ...caller, audience: "user", scene_binding: { scene_id: "scene-1", binding_id: "bind-1" } },
+    { ...caller, audience: "user", judgment_use: { use_id: "scene-1" } },
   ];
   for (const imposter of nonDirectCallers) {
     assert.equal(await code(call(workBriefActions.edit, { brief_id: briefId, claim_id: claimId, text: "Spoofed" }, imposter)), "actions.forbidden");

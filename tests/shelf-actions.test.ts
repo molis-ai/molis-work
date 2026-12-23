@@ -74,7 +74,7 @@ test("C-03: Shelf checks the current caller on both item reads and search, inclu
     { parent_action: { provider_id: "system.search", capability_id: "search.open" }, enclosing_plugins: [plugin] },
     { parent_action: { provider_id: "system.search", capability_id: "search.open" }, delegated_by: { plugin_uuid: plugin } },
     { parent_action: { provider_id: "system.search", capability_id: "search.open" }, calling_plugin_uuid: plugin },
-    { parent_action: { provider_id: "system.search", capability_id: "search.open" }, scene_binding: { scene_id: "scene-1", role: "member" } },
+    { parent_action: { provider_id: "system.search", capability_id: "search.open" }, judgment_use: { use_id: "use-1" } },
     { enclosing_plugins: [plugin] },
     { audience: "agent" as const },
     { principal: { kind: "plugin" as const, plugin_uuid: plugin } },
@@ -119,7 +119,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     assert.deepEqual(preferences.map(row => row.capability_id).sort(), ["shelf.preferences.read", "shelf.preferences.write"]);
     for (const action of preferences) {
       await assert.rejects(client.invoke({ ...user, audience: "agent" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
-      await assert.rejects(client.invoke({ ...user, scene_binding: { scene_id: "s1", binding_id: "b1" } }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      await assert.rejects(client.invoke({ ...user, judgment_use: { use_id: "s1" } }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
       await assert.rejects(client.invoke({ ...user, plugin_install_id: "system.shelf" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
       // Even when the delegating/calling plugin is system.shelf itself (which owns the home grants), isDirectHuman rejects delegation and plugin principals.
       await assert.rejects(client.invoke({ ...user, delegated_by: "system.shelf" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });

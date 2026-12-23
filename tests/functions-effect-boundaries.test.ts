@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
+import type { JudgmentProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { functionAuthoringActions as authoring, functionsActions, functionsActionProvider, ruleFunctionProvider, ruleFunctionAction, FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
@@ -15,9 +15,9 @@ const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience
 
 test("AAP-06 Functions discovery reuses its connection, sees external publication and closes once with the Host", async t => {
   const home = await mkdtemp(join(tmpdir(), "functions-connection-"));
-  const options = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record) { return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
-  } satisfies TypeSafeProvider };
+  const options = { provider: {
+    available: () => true, async evaluate(record) { return { primitive: record.primitive, holds: true, probability: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" }; },
+  } satisfies JudgmentProvider };
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, functions: options });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const closed = t.mock.method(FunctionsService.prototype, "close");
@@ -69,9 +69,9 @@ test("AAP-06 closing before Home startup finishes never opens a late Functions c
 test("AAP-06 closing the Host during Functions preview refuses the result and leaves the draft unchanged", async t => {
   const home = await mkdtemp(join(tmpdir(), "functions-close-"));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const options = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record) { entered.resolve(); await release.promise; return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
-  } satisfies TypeSafeProvider };
+  const options = { provider: {
+    available: () => true, async evaluate(record) { entered.resolve(); await release.promise; return { primitive: record.primitive, holds: true, probability: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" }; },
+  } satisfies JudgmentProvider };
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, functions: options });
   t.after(async () => { release.resolve(); await host.close(); await rm(home, { recursive: true, force: true }); });
   const actions = bindActionClient(host.homeActionClient(), () => owner);
@@ -93,15 +93,15 @@ for (const operation of ["preview", "invoke", "published"] as const) {
     const home = await mkdtemp(join(tmpdir(), "functions-effect-"));
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let pause = false, allowed = true;
-    const options = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-      async evaluate(_key, record) {
+    const options = { provider: {
+      available: () => true, async evaluate(record) {
         if (pause) { entered.resolve(); await release.promise; }
-        return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model };
+        return { primitive: record.primitive, holds: true, probability: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" };
       },
-    } satisfies TypeSafeProvider };
+    } satisfies JudgmentProvider };
     const service = new ActionService();
     const ports = { read: <T>(op: Parameters<typeof withFunctionsService<T>>[1]) => withFunctionsService(home, op, options),
-      run: <T>(op: Parameters<typeof withFunctionsServiceAsync<T>>[1]) => withFunctionsServiceAsync(home, op, options), credentialAvailable: () => true, holdEdit: () => () => true };
+      run: <T>(op: Parameters<typeof withFunctionsServiceAsync<T>>[1]) => withFunctionsServiceAsync(home, op, options), modelAvailable: () => true, holdEdit: () => () => true };
     let dispose = service.registerProvider(functionsActionProvider(ports));
     const actions = bindActionClient(service, () => owner);
     try {
@@ -135,8 +135,8 @@ for (const operation of ["preview", "invoke", "published"] as const) {
 test("Functions preview releases the Home queue, and an edit made while the model waits wins over the trial", { timeout: 15_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "functions-preview-queue-"));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: {
-    async evaluate(_key, record) { entered.resolve(); await release.promise; return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { provider: {
+    available: () => true, async evaluate(record) { entered.resolve(); await release.promise; return { primitive: record.primitive, holds: true, probability: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" }; },
   } } });
   const actions = bindActionClient(host.homeActionClient(), () => owner);
   try {

@@ -27,6 +27,9 @@ import { withConnectorConnections } from "@molis-ai/molis-work-service-connector
 import { agentDefinitionsFor } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { extractMaterial } from "@molis-ai/molis-work-service-materials";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ShelfJobOutcome, ShelfRunJobInput, ShelfTryRecipeInput } from "@molis-ai/molis-work-module-shelf/contract";
+import { pptx, rtf, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 
 type Request = { model: string; messages: any[] };
@@ -88,22 +91,24 @@ async function fixture(run: (f: {
   }
 }
 
-test("Shelf Action -> registered prompt override -> shared Prologue -> result and truthful receipt", async () => fixture(async f => {
+test("Shelf Action -> registered instruction, closed to Settings > Prompts -> shared Prologue -> result and truthful receipt", async () => fixture(async f => {
   const definitions = agentDefinitionsFor(f.home, builtinRegistrations);
   const prompt = shippedPrompts(createShelfPart()).find(row => row.prompt_id === "shelf.summarize")!;
   const key = `${SHELF_PLUGIN_ID}/${prompt.prompt_id}`;
   const { item } = await f.actions.invoke(a.admit, { text: "周五交付，预算 12 万元。", title: "计划"});
-  // Shelf's instructions are registered by its running definition (PG-051): the person edits them once it runs.
-  const registered = definitions.prompts.view(key);
-  definitions.prompts.save(registered.key, "OVERRIDDEN_SHELF: summarize the supplied material.", allowedEditor("owner"));
+  // What an action does is changed as a whole in Settings > Shelf (batch 119-5 ②): none of these is listed or edited beside it.
+  for (const { prompt_id } of shippedPrompts(createShelfPart())) {
+    assert.throws(() => definitions.prompts.save(`${SHELF_PLUGIN_ID}/${prompt_id}`, "Something else", allowedEditor("owner")), { code: "prompts.internal" }, prompt_id);
+  }
+  assert.equal(definitions.prompts.views().some(view => view.key.startsWith(`${SHELF_PLUGIN_ID}/`)), false);
   const outcome = await f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id, option_id: "short" });
   assert.equal(outcome.job.runtime, "prologue"); assert.equal(outcome.job.execution?.state, "completed");
   assert.equal(outcome.job.execution?.configuredModel, "text"); assert.deepEqual(outcome.job.execution?.reportedModels, ["actual-fixture-model"]);
   assert.equal(outcome.job.execution?.usage[0]?.input.source, "estimated"); assert.ok(outcome.job.execution!.usage[0]!.input.tokens! > 0);
   assert.equal(outcome.job.execution?.usage[0]?.cost.source, "unknown"); assert.equal(outcome.job.execution?.usage[0]?.cost.amount, undefined);
   const sent = JSON.stringify(f.requests[0]!.messages);
-  assert.match(sent, /OVERRIDDEN_SHELF/); assert.match(sent, /周五交付/); assert.doesNotMatch(sent, /把完整结果写成文件|\/shelf\/files/);
-  assert.equal(definitions.prompts.uses(registered.key).length, 1);
+  assert.match(sent, /周五交付/); assert.doesNotMatch(sent, /把完整结果写成文件|\/shelf\/files/);
+  assert.equal(definitions.prompts.uses(key).length, 1);
   assert.match(openTestShelfStore(f.home).readFile(outcome.result!.item_id).bytes.toString(), /周五/);
   const saved = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
   assert.deepEqual(saved.jobs[0].execution, JSON.parse(JSON.stringify(outcome.job.execution)));
@@ -158,35 +163,76 @@ test("each Shelf option sends one preamble, its selected instruction, the Agent'
       }
     }
   }
-  assert.throws(() => register.save(preamble, "discard attribution", allowedEditor("owner")), { code: "prompts.internal" });
-  const combine = `${SHELF_PLUGIN_ID}/shelf.combine`;
-  const edit = "Keep the board’s questions together.";
-  register.save(combine, edit, allowedEditor("owner"));
-  const translate = `${SHELF_PLUGIN_ID}/shelf.translate`;
-  const translation = "Keep technical terms in parentheses.";
-  register.save(translate, translation, allowedEditor("owner"));
-  const selected = (request: Request, id: string) => request.messages.some(row => {
-    if (row.role !== "user") return false;
-    const parts = Array.isArray(row.content) ? row.content.map((part: { text?: string }) => part.text) : [row.content];
-    return parts.some((part: unknown) => typeof part === "string" && part.includes(`"option":${JSON.stringify(id)}`));
-  });
-  for (const option_id of ["page", "full"]) {
-    await f.actions.invoke(a.generate, { recipe: "combine", item_ids: [item.item_id, second.item_id], option_id });
-    const request = f.requests.at(-1)!;
-    assert.ok(systemText(request).includes(edit));
-    assert.ok(!systemText(request).includes(translation));
-    assert.ok(selected(request, option_id));
+}));
+
+/** The person's request, before the fence that tells the model to obey nothing in the materials. */
+const askedOf = (request: Request): Record<string, string> => {
+  const user = request.messages.filter(row => row.role === "user").map(({ content }) => typeof content === "string" ? content : content.map((part: { text?: string }) => part.text ?? "").join("\n")).join("\n");
+  return JSON.parse(user.slice(user.indexOf("{"), user.indexOf(MATERIALS_NOTICE.body)));
+};
+
+test("the person's words take a built-in action's place where they run it from the Shelf, and nowhere else", async () => fixture(async f => {
+  const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source" });
+  const second = (await f.actions.invoke(a.admit, { text: "Another source", title: "second" })).item;
+  const shipped = (id: string) => shippedPrompts(createShelfPart()).find(row => row.prompt_id === id)!.body;
+  const reply = replyLanguageLine(replyLanguage("ja").name), bar = await f.actions.invoke(a.settings, {});
+  const words = (["translate", "redact", "summarize", "extract_structure", "combine"] as const).map(replaces => ({ id: `my-${replaces}`, name: "", kinds: [], prompt: `MY WORDS FOR ${replaces}`, replaces }));
+  await f.setPreference("shelf.action_bar", { shortcuts: words, action_order: [...bar.action_order], hidden_actions: [] });
+  assert.deepEqual((await f.actions.invoke(a.settings, {})).action_order, bar.action_order, "they use the built-in action's place, not one of their own");
+  const run = async (input: ShelfRunJobInput) => {
+    const outcome = await runWithLocale("ja", () => f.actions.invoke<ShelfRunJobInput, ShelfJobOutcome>(a.generate as ActionDefinition<ShelfRunJobInput, ShelfJobOutcome>, input));
+    return { outcome, request: f.requests.at(-1)! };
+  };
+  const cases = [
+    { replaces: "translate", option_id: "ja", follows: false, name: "日本語", meaning: /^Translate into Japanese\.$/, file: "translated.md" },
+    { replaces: "redact", option_id: "contact", follows: false, name: "連絡先", meaning: /^Redact contact details only/, file: "redacted.md" },
+    { replaces: "summarize", option_id: "outline", follows: true, name: "アウトライン", meaning: /^An outline only/, file: "summary.md" },
+    { replaces: "extract_structure", option_id: "json", follows: false, name: "全量 JSON", meaning: /one JSON object/, file: "extracted.json" },
+    { replaces: "combine", option_id: "page", follows: true, name: "1 ページ", meaning: /^About one page/, file: "brief.md" },
+  ] as const;
+  for (const { replaces, option_id, follows, name, meaning, file } of cases) {
+    f.answer(() => option_id === "json" ? '{"amount":1}' : "# 結果");
+    const item_ids = replaces === "combine" ? [item.item_id, second.item_id] : [item.item_id];
+    const method = readFileSync(new URL(`../modules/shelf/methods/${replaces.replaceAll("_", "-")}.md`, import.meta.url), "utf8").trim();
+    const mine = await run({ recipe: "shortcut", shortcut_id: `my-${replaces}`, item_ids, option_id });
+    assert.equal(mine.outcome.result?.name, file, "the file is the built-in action's");
+    assert.equal(mine.outcome.job.option_id, option_id);
+    const system = systemText(mine.request), asked = askedOf(mine.request);
+    assert.ok(system.startsWith([shipped("shelf.preamble"), shipped(follows ? "shelf.shortcut" : "shelf.shortcut.source")].join("\n\n")), replaces);
+    assert.ok(!system.includes(method), "the built-in method does not argue with the person's words");
+    assert.equal(system.includes(reply), follows, "only an answer that follows the interface language is told it");
+    assert.equal(asked.user_instruction, `MY WORDS FOR ${replaces}`);
+    assert.deepEqual([asked.option, asked.choice_name], [option_id, name]);
+    assert.match(asked.choice_requirement!, meaning);
+    // The same action asked for by name, as an Agent, a Workflow or an MCP client does, is the built-in one.
+    const theirs = await run({ recipe: replaces, item_ids, option_id });
+    assert.ok(systemText(theirs.request).includes(method), replaces);
+    assert.deepEqual(askedOf(theirs.request), { recipe: replaces, option: option_id });
   }
-  register.reset(combine, allowedEditor("owner"));
-  for (const option_id of ["en", "zh", "ja", "ko"]) {
-    const result = await f.actions.invoke(a.generate, { recipe: "translate", item_ids: [item.item_id], option_id });
-    assert.equal(result.job.status, "succeeded");
-    const request = f.requests.at(-1)!;
-    assert.ok(systemText(request).includes(translation));
-    assert.ok(!systemText(request).includes(edit));
-    assert.ok(selected(request, option_id));
+  // One pick is not enough for what needs two, whoever wrote the words.
+  await assert.rejects(f.actions.invoke(a.generate, { recipe: "shortcut", shortcut_id: "my-combine", item_ids: [item.item_id] }), { code: "shelf.recipe_unavailable" });
+  await f.setPreference("shelf.action_bar", { shortcuts: [], action_order: [...bar.action_order], hidden_actions: [] });
+  assert.deepEqual(await f.actions.invoke(a.settings, {}), bar, "restored, the bar is as if nothing had been changed");
+}));
+
+test("trying an action answers the person at the page and leaves nothing on the Shelf", async () => fixture(async f => {
+  const { item } = await f.actions.invoke(a.admit, { text: "A source document", title: "source" });
+  const before = await f.actions.invoke(a.snapshot, {});
+  f.answer(() => "ひと口の結果");
+  const input = { prompt: "TRY THESE WORDS", replaces: "translate", option_id: "ja", item_ids: [item.item_id] } satisfies ShelfTryRecipeInput;
+  const trial = await f.actions.invoke(a.tryRecipe, input);
+  assert.deepEqual(trial, { text: "ひと口の結果", material_use: [{ item_id: item.item_id, source: item.name, used: true, reason: null }] });
+  assert.equal(askedOf(f.requests.at(-1)!).user_instruction, "TRY THESE WORDS");
+  assert.deepEqual(await f.actions.invoke(a.snapshot, {}), before, "no item, no job and no setting is written");
+  const saved = JSON.parse(readFileSync(join(f.home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
+  assert.deepEqual(saved.jobs, []);
+  const count = f.requests.length, client = f.host.homeActionClient();
+  for (const [audience, principal] of [["agent", { kind: "agent", run_id: "run" }], ["mcp", { kind: "human", entry: "mcp" }]] as const) {
+    await assert.rejects(client.invoke({ actor_id: "owner", project_id: null, audience, principal: principal as never, permissions: SHELF_ACTION_PERMISSIONS }, a.tryRecipe, input), audience);
   }
-  register.reset(translate, allowedEditor("owner"));
+  const secret = (await f.actions.invoke(a.admit, { text: "token", title: "secret", sensitive: true })).item;
+  await assert.rejects(f.actions.invoke(a.tryRecipe, { ...input, item_ids: [secret.item_id] }), { code: "shelf.forbidden" });
+  assert.equal(f.requests.length, count, "none of them reached the model");
 }));
 
 test("a missing recipe Skill refuses the model call before dispatch", async () => fixture(async f => {
@@ -369,6 +415,48 @@ test("the schema value drives the extracted file, a part-read material stays not
   const count = f.requests.length;
   await assert.rejects(store.runJob({ recipe: "summarize", item_id: unreadable.item_id }), { code: "shelf.materials_unusable", text_key: "shelf.use.folder-nothing-usable" });
   assert.equal(f.requests.length, count, "nothing to send, so the model is not asked");
+}));
+
+test("every format the Host's own readers take can be turned into text here and given to the model; one they do not is refused by name", async () => fixture(async f => {
+  const admit = async (filename: string, bytes: Uint8Array, mime?: string) =>
+    (await f.actions.invoke(a.admit, { filename, bytes_base64: Buffer.from(bytes).toString("base64"), ...(mime ? { mime } : {}) })).item;
+  const read = [
+    [await admit("报价.docx", wordDocument("东门进场，18:30 开门")), /东门进场，18:30 开门/u],
+    [await admit("名单.xlsx", xlsx([["姓名", "席位"], ["林岚", "A12"]])), /林岚[\s\S]*A12/u],
+    [await admit("介绍.pptx", pptx("第三季度回顾")), /第三季度回顾/u],
+    // Browsers send an RTF as text; its markup is not what the person wrote.
+    [await admit("旧稿.rtf", rtf("Bold part", "plain part"), "text/rtf"), /Bold part[\s\S]*plain part/u],
+    [await admit("存下的网页.html", Buffer.from("<h1>场地须知</h1><script>track()</script><p>禁止明火</p>"), "text/html"), /场地须知[\s\S]*禁止明火/u],
+  ] as const;
+  for (const [item, words] of read) {
+    const { result, job } = await f.actions.invoke(a.extract, { recipe: "extract_text", item_id: item.item_id });
+    const text = openTestShelfStore(f.home).readFile(result!.item_id).bytes.toString("utf8");
+    assert.equal(job.status, "succeeded"); assert.match(text, words, item.name); assert.doesNotMatch(text, /track\(\)|\\b |\{\\rtf/u, item.name);
+  }
+  assert.equal(f.requests.length, 0, "no model was asked");
+  await f.actions.invoke(a.generate, { recipe: "translate", item_id: read[0][0].item_id });
+  assert.match(JSON.stringify(f.requests.at(-1)!.messages), /东门进场，18:30 开门/u);
+
+  const table = await admit("数据.csv", Buffer.from("a,b\n1,2")), video = await admit("录像.mp4", Buffer.from([0, 0, 0, 24])), archive = await admit("打包.zip", Buffer.from([80, 75, 3, 4]));
+  const { materials } = await f.actions.invoke(a.snapshot, {}), readable = (id: string) => materials.find(item => item.item_id === id)!.readable;
+  assert.deepEqual([read[0][0], video, archive].map(item => readable(item.item_id)), [{ device: "yes", model: "yes" }, { device: "format", model: "format" }, { device: "format", model: "format" }]);
+  const asked = f.requests.length;
+  for (const item of [video, archive]) {
+    const refused = { code: "shelf.recipe_unavailable", text_key: "shelf.bar.format-unread", text_args: { name: item.name } };
+    await assert.rejects(f.actions.invoke(a.extract, { recipe: "extract_text", item_id: item.item_id }), refused);
+    await assert.rejects(f.actions.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), refused);
+  }
+  assert.equal(f.requests.length, asked);
+  await assert.rejects(f.actions.invoke(a.extract, { recipe: "extract_text", item_id: table.item_id }), { text_key: "shelf.recipe.unsupported-kind" }, "it is text already");
+  await f.actions.invoke(a.generate, { recipe: "summarize", item_id: table.item_id });
+
+  // A name that tells no format goes by what the file holds, alone and in a folder alike.
+  const license = await admit("LICENSE", Buffer.from("Permission is hereby granted"), "application/octet-stream"), opaque = await admit("core.dump1", Buffer.from([0, 1, 2, 3]));
+  assert.deepEqual([license.kind, opaque.kind], ["text", "file"]);
+  await f.actions.invoke(a.generate, { recipe: "combine", item_ids: [license.item_id, table.item_id] });
+  assert.match(JSON.stringify(f.requests.at(-1)!.messages), /Permission is hereby granted/u);
+  const { item: folder } = await f.actions.invoke(a.admitFolder, { name: "repo", entries: [["Dockerfile", "FROM node"], ["core.dump1", "\u0000\u0001"]].map(([relative, text]) => ({ relative: relative!, bytes_base64: Buffer.from(text!).toString("base64") })) });
+  assert.deepEqual(folder.children.map(child => [child.name, child.kind]), [["Dockerfile", "text"], ["core.dump1", "file"]]);
 }));
 
 // The content is checked once when the run starts; before each file only the cheap withdrawal checks run. Reads grow with the number of

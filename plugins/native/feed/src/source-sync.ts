@@ -205,7 +205,7 @@ async function commitPublicResult(
       category: result.recovery === "retry" ? "provider" : "configuration",
     }, completedAt);
   });
-  await feed.flushPendingJudgments();
+  await feed.flushPendingJudgments(ports.caller);
   return { source: durableSource, run: terminal, created, deduped, replayed: false };
 }
 

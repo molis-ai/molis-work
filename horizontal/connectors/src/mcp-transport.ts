@@ -697,6 +697,7 @@ export const callMcpConnectionTool: ReturnType<typeof createConnectorMcpHost>["c
 export const readMcpConnectionResource: ReturnType<typeof createConnectorMcpHost>["readMcpConnectionResource"] = (...args) => defaultMcpHost().readMcpConnectionResource(...args);
 export const getMcpConnectionDescriptor: ReturnType<typeof createConnectorMcpHost>["getMcpConnectionDescriptor"] = (...args) => defaultMcpHost().getMcpConnectionDescriptor(...args);
 export const resolveMcpConnectionToken: ReturnType<typeof createConnectorMcpHost>["resolveMcpConnectionToken"] = (...args) => defaultMcpHost().resolveMcpConnectionToken(...args);
+export const openMcpConnections: ReturnType<typeof createConnectorMcpHost>["openMcpConnections"] = (...args) => defaultMcpHost().openMcpConnections(...args);
 export const withdrawMcpSessions: ReturnType<typeof createConnectorMcpHost>["withdrawMcpSessions"] = (...args) => defaultMcpHost().withdrawMcpSessions(...args);
 
 // ---------------------------------------------------------------------------

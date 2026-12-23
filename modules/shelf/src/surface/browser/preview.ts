@@ -1,9 +1,10 @@
 import { contentHtml, isAbort, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { clipLabel } from "../../action-schema.js";
+import { clipLabel, editableFile } from "../../action-schema.js";
 import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import { escText, escapeAttr, post, readText, showFailure } from "./dom.js";
-import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, stageBusy, useNote, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { usePane } from "./material-use.js";
+import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, stageBusy, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
 
 const uiText = globalThis.t;
 
@@ -14,18 +15,29 @@ const safeUrl = (value: string): string => {
   } catch { return ""; }
 };
 
+const ENTITIES: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', "#39": "'" };
+/** Markdown's escapes (`\*`, `&lt;`) stand for the character itself: each is set aside while the marks are read, and put back as text. */
+const setAside = (value: string): string => value.replace(/`[^`]+`|\\([!-/:-@[-`{-~])|&(lt|gt|amp|quot|#39);/g, (whole, mark?: string, entity?: string) =>
+  mark || entity ? "\0" + (mark ?? ENTITIES[entity!]!).charCodeAt(0) + "\0" : whole);
+const putBack = (value: string, write: (character: string) => string): string => value.replace(/\0(\d+)\0/g, (_, code: string) => write(String.fromCharCode(Number(code))));
+
 const inline = (value: string): string =>
-  String(value).split(/(`[^`]+`|\[[^\]]+\]\([^\s)]+\))/g).map((part) => {
+  putBack(setAside(String(value).replaceAll("\0", "")).split(/(`[^`]+`|\[[^\]]+\]\([^\s)]+\))/g).map((part) => {
     if (part.startsWith("`") && part.endsWith("`")) return "<code>" + escText(part.slice(1, -1)) + "</code>";
     const link = part.match(/^\[([^\]]+)\]\(([^\s)]+)\)$/);
     if (link) {
-      const url = safeUrl(link[2]);
+      const url = safeUrl(putBack(link[2], character => character));
       return url ? '<a href="' + escapeAttr(url) + '" target="_blank" rel="noopener noreferrer">' + escText(link[1]) + "</a>" : escText(link[1]);
     }
     return escText(part).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/\*([^*]+)\*/g, "<em>$1</em>");
-  }).join("");
+  }).join(""), escText);
 
-const cells = (line: string): string[] => line.trim().replace(/^\||\|$/g, "").split("|").map((value) => value.trim());
+/** A `|` behind a backslash belongs to the cell. */
+const EDGE = /(?<=(?<!\\)(?:\\\\)*)\|/;
+const cells = (line: string): string[] => {
+  const row = line.trim().replace(/^\|/, "").split(EDGE).map((value) => value.trim());
+  return row.length > 1 && !row.at(-1) ? row.slice(0, -1) : row;
+};
 const FENCE = /^\s*`{3}/;
 const TABLE_RULE = /^\s*\|?\s*:?-{3,}/;
 const ITEM = /^\s*(?:([-+*])|\d+[.)])\s+(.+)$/;
@@ -132,19 +144,6 @@ export const showProblem = (page: ShelfPage, title: string, error: unknown): voi
   showFailure(page.preview.querySelector<HTMLElement>(".shelf-doc > p:last-child")!, error);
 };
 
-const USE_LINES = 5;
-
-/** How many of the picked materials went into this result, then every one that did not, or not whole. A run that broke made nothing of the rest. */
-function usePane(item: Item): string {
-  const lines = item.material_use ?? [], picks = lines.filter((line) => !line.inside), used = picks.filter((line) => line.used).length, left = picks.length - used;
-  const summary = !picks.length || isFailed(item) ? "" : '<p class="shelf-use-sum">' + escText(left ? uiText.text("shelf.use.summary", { used, left }) : uiText.text("shelf.use.summary-all", { used })) + "</p>";
-  const rows = lines.filter((line) => line.reason || !line.used).map((line) => "<li><b>" + escText(line.source) + "</b> " + escText(useNote(line)) + "</li>");
-  const list = (part: readonly string[]) => part.length ? "<ul>" + part.join("") + "</ul>" : "", more = rows.slice(USE_LINES);
-  const body = summary + (item.output_truncated ? "<p>" + escText(uiText.text("shelf.ai.output-truncated")) + "</p>" : "") + list(rows.slice(0, USE_LINES))
-    + (more.length ? "<details><summary>" + escText(uiText.text("shelf.use.more", { count: more.length })) + "</summary>" + list(more) + "</details>" : "");
-  return body && '<div class="shelf-use" data-shelf-use>' + body + "</div>";
-}
-
 function failedPane(item: Item): string {
   const back = (item.source_item_ids || []).length
     ? '<div class="shelf-cta"><button type="button" class="shelf-primary" data-shelf-retry>' + escText(uiText.text("shelf.panes.back-to-materials-then-retry")) + "</button></div>"
@@ -152,6 +151,11 @@ function failedPane(item: Item): string {
   return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker tone-clay">' + escText(uiText.text("shelf.panes.this-action-did-not-finish")) + '</p><h1 class="shelf-title">' + escText(item.name) + "</h1><p>"
     + escText(item.failure_reason || uiText.text("shelf.panes.the-job-failed")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-materials-are-still-on")) + "</p>" + usePane(item) + back + "</div>";
 }
+
+/** A file that is no text and no picture: what the platform reads out of it is shown (`fillReading`), never its bytes. */
+const isOpaque = (item: { kind: string; name: string }): boolean => item.kind === "file" && !editableFile(item.kind, item.name);
+const muted = (words: string): string => '<p class="muted">' + escText(words) + "</p>";
+const noPreview = (): string => muted(uiText.text("shelf.panes.no-preview"));
 
 function folderPane(page: ShelfPage, item: Item): string {
   const { selectedChild } = page;
@@ -161,6 +165,7 @@ function folderPane(page: ShelfPage, item: Item): string {
     const kicker = '<p class="shelf-kicker">' + escText(item.name + " / " + child.relative) + "</p>";
     if (child.kind === "image") return '<div class="shelf-preview-inner">' + kicker + '<img alt="' + escapeAttr(child.name) + '" data-shelf-media="' + url + '"></div>';
     if (child.kind === "pdf") return '<div class="shelf-preview-inner">' + kicker + '<iframe class="shelf-pdf-frame" title="' + escapeAttr(child.name) + '" data-shelf-media="' + url + '"></iframe></div>';
+    if (isOpaque(child)) return '<div class="shelf-preview-inner shelf-doc">' + kicker + '<h1 class="shelf-title">' + escText(child.name) + "</h1>" + noPreview() + "</div>";
     return '<div class="shelf-preview-inner shelf-doc" data-shelf-child-doc="' + escapeAttr(child.relative) + '">' + kicker + '<h1 class="shelf-title">' + escText(child.name) + '</h1><p class="muted">' + escText(uiText.text("shelf.panes.reading-this-file")) + "</p></div>";
   }
   const rows = (item.children || []).map((entry) => "<p>" + escText(entry.relative) + "</p>").join("");
@@ -173,11 +178,15 @@ function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: st
   if (item && item.kind === "folder") return folderPane(page, item);
   if (!item) return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker">' + escText(kicker || uiText.text("shelf.panes.source")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-source-material-is-no")) + "</p></div>";
   const label = kicker || item.name;
+  // No copy to show, or a document nothing is read out of: say which, and ask for nothing.
+  const closed = item.reference_only ? UNREAD.reference_only : item.sensitive && isOpaque(item) ? UNREAD.sensitive : null;
+  if (closed) return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker">' + escText(label) + "</p>" + muted(uiText.text(closed)) + "</div>";
   if (item.kind === "pdf") {
     const text = item.preview_text ? '<div class="shelf-doc" style="margin-top:24px"><p class="muted">' + escText(item.preview_text) + "</p></div>" : "";
     return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><iframe class="shelf-pdf-frame" title="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></iframe>' + text + "</div>";
   }
   if (item.kind === "image") return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><img alt="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></div>';
+  if (isOpaque(item)) return '<div class="shelf-preview-inner shelf-doc" data-shelf-document="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + '<div class="shelf-reading">' + contentHtml(page.documents.get(item.item_id) ?? muted(uiText.text("shelf.panes.reading-this-file"))) + "</div></div>";
   const text = page.textCache.get(item.item_id) ?? item.preview_text ?? "";
   return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + usePane(item) + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";
 }
@@ -219,8 +228,22 @@ async function readFullText(page: ShelfPage, item: Item, beginEdit = false): Pro
   return text;
 }
 
+/** What a Word, Excel or other document says, read as it is opened. */
+async function fillDocument(page: ShelfPage, node: HTMLElement): Promise<void> {
+  const id = node.dataset.shelfDocument!, body = node.querySelector<HTMLElement>(".shelf-reading")!, fallback = uiText.text("shelf.preview.could-not-read-this-copy");
+  if (page.documents.has(id)) return;
+  try {
+    const { text, truncated } = await molisWorkRequest<{ text: string; truncated: boolean }>(page.api + "/items/" + encodeURIComponent(id) + "/text", { scope: page.lifetime, signal: page.documentReads.signal, fallback });
+    page.documents.set(id, text ? page.reading.markdown(text) + (truncated ? muted(uiText.text("shelf.panes.document-start")) : "") : noPreview());
+    if (node.isConnected) setContentHtml(body, page.documents.get(id)!);
+  } catch (error) {
+    if (!isAbort(error) && node.isConnected) molisWorkRequest.show(body, error, fallback, { retry: () => { void fillDocument(page, node); } });
+  }
+}
+
 function fillReading(page: ShelfPage): void {
   const { preview, host, reading } = page;
+  for (const node of preview.querySelectorAll<HTMLElement>("[data-shelf-document]")) void fillDocument(page, node);
   for (const node of preview.querySelectorAll<HTMLElement>("[data-shelf-media]")) {
     if (node instanceof HTMLImageElement) {
       const viewport = document.createElement("div");
@@ -286,7 +309,7 @@ export function expandShelfStage(page: ShelfPage, expanded: boolean): void {
   const chrome = page.bench.querySelector<HTMLElement>("[data-shelf-chrome]");
   if (chrome && expanded) chrome.hidden = false;
 }
-export const syncShelfStage = (page: ShelfPage): void => expandShelfStage(page, Boolean(page.selected || page.selClip || page.composingAction));
+export const syncShelfStage = (page: ShelfPage): void => expandShelfStage(page, Boolean(page.selected || page.selClip));
 
 function syncChrome(page: ShelfPage): void {
   const { bench, selected, selClip } = page;
@@ -371,8 +394,10 @@ function paintComparison(page: ShelfPage, selected: Item): void {
 
 export function paintPreview(page: ShelfPage): void {
   const { stage, bench, preview, snapshot, selected, selClip } = page;
-  if (!page.lifetime.alive || page.composingAction) return;
+  if (!page.lifetime.alive) return;
   page.zooms.splice(0).forEach(zoom => zoom.dispose());
+  page.documentReads.abort();
+  page.documentReads = new AbortController();
   stage.classList.remove("is-confirm", "is-run", "is-fail");
   const line = bench.querySelector<HTMLElement>("[data-shelf-run-line]");
   if (line) line.hidden = true;

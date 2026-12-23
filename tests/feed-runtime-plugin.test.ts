@@ -3,6 +3,7 @@ import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 import { scriptAnysearchNetwork, scriptRssNetwork } from "./fixtures/source-network.js";
+import { createDemoFeedApplication } from "./fixtures/feed-assembly.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -11,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, intakeMaterial, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, JUDGMENT_RESULT_TYPE, intakeMaterial, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderPort, PluginBackgroundClient, PluginDatabase, PluginDatabaseTransaction, PluginDefinition, PluginJobControl, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_ENTRIES_TABLE, OVERVIEW_TABLE, PLUGIN_NOTIFICATION_DELIVERY_ACTOR } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
@@ -30,7 +31,7 @@ import { homeIntegrationRegistry, installHostUiText, MolisWorkLocalHost, pluginP
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedRuleHandlers, createFeedRuntimePorts, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, assembleFeedApplication, feedCaptureScene, feedContentActions, feedInboxActions, feedItemActions, feedNotificationActions, feedQueryActions, feedRuleActions, feedManifest, feedSceneBindingId, feedSourceActions, feedSubjectAction, keepFeedReconcile, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
+import { createConnectionWatch, createFeedContentHandlers, createFeedInboxHandlers, createFeedItemHandlers, createFeedPlugin, createFeedSourceSyncLease, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID, assembleFeedApplication, feedCaptureUse, feedContentActions, feedInboxActions, feedItemActions, feedNotificationActions, feedQueryActions, feedRuleActions, feedManifest, feedSourceActions, feedSubjectAction, keepFeedReconcile, type FeedApplication, type FeedDirectorySnapshot } from "@molis-ai/molis-work-plugin-feed";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { artifactsActions, ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
@@ -62,7 +63,7 @@ const WRITE = ["feed:read", "feed:write", "inbox:write", "evidence:read"];
 /** Setting a source up (adding, changing, scheduling, pausing it) changes what Feed pulls on the clock, so the call holds every pull a source makes (batch 113 P3). */
 const CONFIGURE = [...WRITE, "sources:pull_public_feed", "sources:pull_query", "sources:read_repository", "sources:pull_connector"];
 /** A hand-in is judged by the capture rules in its own commit: a rule may open the item's Inbox entry (FI-C-08) and pin what it captures (RAC-510). */
-const RECEIVE = [...WRITE, "attention:write", "artifact:write"];
+const RECEIVE = [...WRITE, "attention:write", "artifact:write", "judgments:write"];
 /** Saving a rule asks whether the caller may use the capture scene for its judgment, so it declares the scene's permissions and the caller holds them. */
 const RULES = [...WRITE, "attention:write", "judgments:write"];
 
@@ -373,7 +374,7 @@ test("RAC-506 a Runtime Feed registers a source from the platform's vocabulary, 
 // 4c-4: an account source is pulled with the person's bound account, so a sync also holds connections:use and sources:pull_connector,
 // and records a source that needs the person in the Inbox.
 const CONNECTOR = ["connections:use", "sources:pull_connector"];
-const SYNC = [...WRITE, "evidence:collect", "sources:pull_public_feed", "sources:pull_query", "sources:read_repository", ...CONNECTOR, "attention:write", "artifact:write"];
+const SYNC = [...WRITE, "evidence:collect", "sources:pull_public_feed", "sources:pull_query", "sources:read_repository", ...CONNECTOR, "attention:write", "artifact:write", "judgments:write"];
 /**
  * Deleting a source also removes its items' Inbox entries and links to Goals, so the call holds what those ledgers ask; it gives its
  * bodies back in the platform's evidence ledger, which only an action that declares `evidence:collect` may do (S-98, batch 109).
@@ -478,8 +479,8 @@ test("RAC-518 a caller revoked at any point leaves every held body named by a ru
   const asked = probe.checks();
   assert.ok(asked >= 6, "a sync asks its caller many times: " + asked);
   let refused = 0, completed = 0;
-  // An interrupted predecessor adds authority checks when its orphaned holds are reclaimed.
-  for (let from = 1; from <= asked + 2 || (!completed && from < asked * 2); from += 3) {
+  // An interrupted predecessor adds authority checks when its orphaned holds are reclaimed, and when what it brought in is judged.
+  for (let from = 1; from <= asked + 2 || (!completed && from < asked * 4); from += 3) {
     f.feeds.set(f.entry.feed_url, feedXml([{ id: `sweep-${from}-a`, title: `Sweep ${from} a` }, { id: `sweep-${from}-b`, title: `Sweep ${from} b` }]));
     const outcome = await f.client.invoke(caller(SYNC, from).context, feedSourceActions.sync, { source_id: f.sourceId }).then(() => "done" as const, () => "refused" as const);
     if (outcome === "done") completed += 1; else refused += 1;
@@ -1176,10 +1177,9 @@ test("RAC-1038 Feed's Manifest declares what its actions, jobs and services use,
   const used = new Set<string>(["storage:private", "plugins:read", "evidence:collect", "connections:observe"]);
   for (const action of feedManifest.actions!) for (const permission of action.action.permissions) used.add(permission);
   for (const job of feedManifest.background!.jobs!) for (const permission of job.permissions) used.add(permission);
-  for (const scene of feedManifest.action_scenes!) for (const permission of scene.permissions) used.add(permission);
   const declared = feedManifest.permissions.map(item => item.permission);
   assert.equal(new Set(declared).size, declared.length, "no permission is listed twice");
-  assert.deepEqual([...used].filter(permission => !declared.includes(permission)), [], "a permission an action, job or scene asks for is declared");
+  assert.deepEqual([...used].filter(permission => !declared.includes(permission)), [], "a permission an action or job asks for is declared");
   for (const permission of ["goals:read", "goals:write", "functions:manage"]) assert.ok(declared.includes(permission), `${permission} is declared, so installing grants it`);
   assert.ok(feedManifest.permissions.every(item => !("required" in item)), "a permission declaration carries no required flag");
   // Batch 113-4 ②: Feed keeps its own WAL partition library (`databases.partition`) and uses `services.due`, with no Home half.
@@ -1206,9 +1206,8 @@ test("RAC-1025 each Runtime Feed action that uses an account declares what it ne
   // The actions that wait for a scene's judgment are concurrent, and the scene is declared with what its callbacks write.
   const scheduling = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.scheduling;
   for (const definition of [feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate, feedNotificationActions.receive]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
-  assert.deepEqual(feedManifest.action_scenes!.map(scene => `${scene.scene_id}@${scene.version}`), ["feed.capture@1"]);
-  assert.ok(feedManifest.action_scenes![0]!.permissions.includes("attention:write"), "the scene's callbacks write Inbox entries");
-  for (const permission of ["scenes:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
+  assert.deepEqual(feedManifest.judgment_uses!.map(use => use.use_id), ["feed.capture"]);
+  for (const permission of ["judgments:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
   // The status is a pure read, asked of the permission service as one (总规范 §5.9 统筹口径二十四): it names no pull permission, no source and nothing of an account.
   assert.ok(!declared(feedQueryActions.connections).includes("sources:pull_connector"), "the status names no pull permission");
   assert.ok(!declared(feedQueryActions.connections).includes("connections:use"), "the status names no source and nothing of an account");
@@ -1337,24 +1336,26 @@ test("RAC-1030 a Runtime Feed gives an item's retained text through the platform
 });
 
 // RAC-1031 .. RAC-1034 (4e-2f; provisional numbers): the capture rules judge what a Runtime Feed brings in. The judgment, Home's and the
-// Inbox's are the platform's scene client, ledger and action directory, called as the action's caller; every write is a commit.
-/** The scene is available to a caller who holds what it declares: its callbacks write Inbox entries and the judgment ledger, and the model answers. */
+// Inbox's are the platform's `services.judgments` and action directory, called as the action's caller; every write is a commit.
+/** What a caller holds when Feed judges as it: judging writes Inbox entries and the judgment ledger, and the model answers. */
 const JUDGING = [...WRITE, "model:invoke", "attention:write", "judgments:write", "artifact:write"];
-const JUDGING_SYNC = [...SYNC, "model:invoke", "judgments:write"];
+const JUDGING_SYNC = [...SYNC, "model:invoke"];
 const JUDGE = { capability_id: "feed.test.capture-judge" };
 const JUDGE_PROVIDER = "feed-test-judgments";
 
-/** Stand-ins for what Feed does not own: a judgment the capture scene can be bound to, and the Inbox's and Home's actions that judge what Feed opens. */
+/** Stand-ins for what Feed does not own: a judgment a capture rule can use, and the Inbox's and Home's actions that judge what Feed opens. */
 /** The Inbox and Home are given a Feed entry by its key (S-inbox-entry-key), never by its bare id. */
 const feedKey = (entryId: string) => attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entryId });
 
+const CAPTURE_INPUT = { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] };
+const CAPTURE_ANSWER = { type: "object", required: ["status", "suggested_behavior_ids"], properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: feedCaptureUse.options!.map(option => option.key) } } } };
 async function judging(t: TestContext, options: { goals?: readonly string[] } = {}) {
   const f = await syncing(t, options);
   const seen = { judged: [] as string[], inbox: [] as string[][], home: [] as Array<Array<{ kind: string; id: string }>>, onJudge: async (_content: string) => {}, onInbox: async () => {} };
   const define = (id: string, kind: "judgment" | "operation", input: object, output: object, extra: object = {}): ActionDefinition => ({ capability_id: id, operation: "command",
     action: { title: id, description: id, kind, effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [], subject_kinds: kind === "judgment" ? ["feed_item"] : [],
       input_schema: input, output_schema: output, ...extra } as ActionDefinition["action"] });
-  const judge = define(JUDGE.capability_id, "judgment", feedCaptureScene.input_schema, feedCaptureScene.result_schema, { output_type: feedCaptureScene.result_type });
+  const judge = define(JUDGE.capability_id, "judgment", CAPTURE_INPUT, CAPTURE_ANSWER, { output_type: JUDGMENT_RESULT_TYPE });
   const idsInput = (key: string, items: object) => ({ type: "object", properties: { [key]: { type: "array", items } }, required: [key] });
   const inboxEvaluate = define("inbox.judgment.evaluate", "operation", idsInput("entry_keys", { type: "string" }), { type: "object" }, { scheduling: "concurrent" });
   const homeEvaluate = define("home.judgment.evaluate", "operation", idsInput("subjects", { type: "object" }), { type: "object" }, { scheduling: "concurrent" });
@@ -1378,9 +1379,9 @@ test("RAC-1031 a hand-in item is judged by the capture rule as the caller: the j
   const written = await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, receive("judge-1")).then(itemOf);
   assert.equal(f.seen.judged.length, 1, "the model was asked once");
   assert.ok(f.seen.judged[0]!.includes("T judge-1") && f.seen.judged[0]!.includes("body of judge-1"), "it read the item");
-  const recorded = f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id);
+  const recorded = f.ledger().filter(row => row.use_id === feedCaptureUse.use_id);
   assert.deepEqual(recorded.map(row => [row.subject.kind, row.subject.id, row.subject.project_id, row.outcome]), [["feed_item", written.item_id, DEMO_PROJECT_ID, "ok"]]);
-  assert.equal(recorded[0]!.scene_provenance?.binding_id, feedSceneBindingId(rule.rule_id));
+  assert.equal(recorded[0]!.provenance?.slot_id, rule.rule_id);
   const entries = f.entriesOf(written.item_id);
   assert.deepEqual(entries.map(entry => entry.reason), ["source_rule"], "the rule admitted the item to the Inbox");
   assert.deepEqual(f.seen.inbox, [[feedKey(entries[0]!.entry_id)]], "the Inbox judged the entry the judgment opened, as the same call");
@@ -1397,25 +1398,25 @@ test("RAC-1032 a sync judges what it brought in by the retained bodies, which on
   await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   assert.equal(f.seen.judged.length, 2);
   for (const title of ["First", "Second"]) assert.ok(f.seen.judged.some(content => content.includes(`Body of ${title} for the runtime sync test.`)), `the judgment of ${title} read its retained body`);
-  assert.equal(f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length, 2);
+  assert.equal(f.ledger().filter(row => row.use_id === feedCaptureUse.use_id).length, 2);
   // Decision 70 (f6620da4a2): renaming a rule while the model answers keeps the paid AI judgment; disabling the rule stops recording (C-09).
   f.feeds.set(f.entry.feed_url, feedXml([{ id: "three", title: "Third" }]));
   f.seen.onJudge = async () => { await f.client.invoke(caller(JUDGING).context, feedRuleActions.update, { rule_id: rule.rule_id, patch: { name: "renamed meanwhile" } }); };
   const synced = await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId }) as { created: number; run: { outcome: string } };
   assert.deepEqual([synced.created, synced.run.outcome], [1, "completed"]);
   assert.equal(f.seen.judged.length, 3);
-  assert.equal(f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length, 3, "a paid judgment of a renamed rule is kept");
+  assert.equal(f.ledger().filter(row => row.use_id === feedCaptureUse.use_id).length, 3, "a paid judgment of a renamed rule is kept");
   f.feeds.set(f.entry.feed_url, feedXml([{ id: "four", title: "Fourth" }]));
   f.seen.onJudge = async () => { await f.client.invoke(caller(JUDGING).context, feedRuleActions.update, { rule_id: rule.rule_id, patch: { enabled: false } }); };
   const syncedDisabled = await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId }) as { created: number; run: { outcome: string } };
   assert.deepEqual([syncedDisabled.created, syncedDisabled.run.outcome], [1, "completed"]);
-  assert.equal(f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length, 3, "C-09: disabling a rule while the model answers records nothing");
+  assert.equal(f.ledger().filter(row => row.use_id === feedCaptureUse.use_id).length, 3, "C-09: disabling a rule while the model answers records nothing");
 });
 
 // RAC-1215 BL-801: after the pull committed, the Inbox's judgment of the entry it opened fails with a coded error; that error reaches the
-// sync's caller instead of the guard's source_changed, and the committed item and terminal run stay. A scene callback's own S-97 refusal never
-// takes this path: the scene's failed port records it as needs_review (scenes.ts, runtime-judgments.ts:28-33). The code thrown here is the
-// test's stand-in for a platform refusal on the Inbox judgment's own call; the trigger rethrows what that call fails with (inbox-judgment.ts:33-38).
+// sync's caller instead of the guard's source_changed, and the committed item and terminal run stay. A capture rule's own refusal never
+// takes this path: `askForRecord` records it as needs_review. The code thrown here is the
+// test's stand-in for a platform refusal on the Inbox judgment's own call; the trigger rethrows what that call fails with (`throughDirectory`).
 test("RAC-1215 a judgment of the Inbox that fails after a committed sync reports that failure, not a source change", { timeout: 30_000 }, async t => {
   const f = await judging(t);
   await f.rule({ source_id: f.sourceId });
@@ -1451,7 +1452,7 @@ test("RAC-1028 a notification the platform delivers is judged after its commit a
   assert.ok(row.delivered_at && row.item_id && row.last_error_code === null, JSON.stringify(row));
   assert.equal(f.seen.judged.length, 1, "the capture rule asked the model once");
   assert.ok(f.seen.judged[0]!.includes("Body of judged-1"), "it read the item");
-  const recorded = f.ledger().filter(entry => entry.scene_id === feedCaptureScene.scene_id);
+  const recorded = f.ledger().filter(entry => entry.use_id === feedCaptureUse.use_id);
   assert.deepEqual(recorded.map(entry => [entry.subject.kind, entry.subject.id, entry.outcome]), [["feed_item", row.item_id, "ok"]]);
   const entries = f.entriesOf(row.item_id!);
   assert.equal(entries.length, 1, "the item is in the Inbox once");
@@ -1479,7 +1480,7 @@ test("RAC-1028 D4-d: a judgment that fails after a delivered notification keeps 
   assert.ok(!JSON.stringify(log).includes("笔记正文"), "neither the failure's message nor the notification's text is logged");
 });
 
-// RAC-1121 (T-007): the other half of the old D4-d, the capture rule's own judgment failing. The scene records the failure in the Home's
+// RAC-1121 (T-007): the other half of the old D4-d, the capture rule's own judgment failing. Feed records the failure in the Home's
 // ledger as a judgment that needs review, with its code only; the delivery is not failed by it, and the Inbox and Home judge as usual.
 test("RAC-1121 RAC-1028 D4-d: a capture rule whose judgment fails after a delivered notification records the failure in the ledger by its code, and the Inbox and Home still judge", async t => {
   const f = await delivering(t);
@@ -1490,13 +1491,13 @@ test("RAC-1121 RAC-1028 D4-d: a capture rule whose judgment fails after a delive
   try { row = await f.send("judged-3"); } finally { restore(); }
   assert.ok(row.delivered_at && row.item_id && row.last_error_code === null, JSON.stringify(row));
   assert.equal(f.seen.judged.length, 1, "the capture rule asked the model once, and it failed");
-  const recorded = f.ledger().filter(entry => entry.scene_id === feedCaptureScene.scene_id);
+  const recorded = f.ledger().filter(entry => entry.use_id === feedCaptureUse.use_id);
   assert.deepEqual(recorded.map(entry => [entry.subject.kind, entry.subject.id, entry.outcome, entry.error_code]), [["feed_item", row.item_id, "needs_review", "functions.model_down"]]);
   const entries = f.entriesOf(row.item_id!);
   assert.equal(entries.length, 1, "the item and its Inbox entry are kept");
   assert.deepEqual(f.seen.inbox.flat(), [feedKey(entries[0]!.entry_id)], "the Inbox still judged the entry");
   assert.deepEqual(f.judgedSubjects(), [`feed_item:${row.item_id}`, `inbox_entry:${feedKey(entries[0]!.entry_id)}`].sort(), "Home still judged the item and the entry");
-  assert.deepEqual(log.filter(line => line.event === "judgment_failed"), [], "a failure the scene recorded is not the delivery's");
+  assert.deepEqual(log.filter(line => line.event === "judgment_failed"), [], "a failure Feed recorded is not the delivery's");
   assert.ok(!JSON.stringify([recorded, log]).includes("笔记正文"), "neither the ledger nor the log keeps the failure's message");
 });
 
@@ -1516,7 +1517,7 @@ test("FI-C-03 a synced item's retained text reaches its capture recommendation, 
   assert.ok(retained.length > 0 && retained.every(material => material.content_available === true), "the synced item's text is kept by the platform, not in Feed's row");
   const without = (permissions: readonly string[]) => permissions.filter(permission => permission !== "evidence:read");
 
-  // The recommendation holds for the text that was judged, so reading it reads the bodies; it is offered to a caller who may use the scene.
+  // The recommendation holds for the text that was judged, so reading it reads the bodies; it is offered to a caller who may read the items.
   const recommend = (permissions: readonly string[]) => f.client.invoke(caller(permissions).context, feedRuleActions.recommendations, {}) as unknown as Promise<{ items: Array<{ item_id: string; suggested_behavior_ids: string[] }> }>;
   assert.deepEqual((await recommend(JUDGING)).items.find(row => row.item_id === itemId)?.suggested_behavior_ids, ["inbox.admit"]);
   await assert.rejects(recommend(without(JUDGING)), { code: "actions.forbidden" }, "a caller who may not read the bodies is refused, not given a shorter list");
@@ -1540,7 +1541,7 @@ test("FI-C-03 a synced item's retained text reaches its capture recommendation, 
 test("RAC-1033 a caller revoked at any point of a judged hand-in never leaves an Inbox entry or a judgment event the ledger does not have, and writes nothing after", async t => {
   const f = await judging(t);
   await f.rule({ contains: "judge" });
-  const state = () => ({ items: f.count("SELECT count(*) AS n FROM feed_items"), ledger: f.ledger().filter(row => row.scene_id === feedCaptureScene.scene_id).length,
+  const state = () => ({ items: f.count("SELECT count(*) AS n FROM feed_items"), ledger: f.ledger().filter(row => row.use_id === feedCaptureUse.use_id).length,
     entries: f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE reason = 'source_rule'`), events: f.count("SELECT count(*) AS n FROM events WHERE type LIKE '%judgment_completed'") });
   const probe = caller(JUDGING);
   await f.client.invoke(probe.context, feedContentActions.receive, receive("judge-probe"));
@@ -1560,21 +1561,40 @@ test("RAC-1033 a caller revoked at any point of a judged hand-in never leaves an
   assert.ok(cut >= 1 && whole >= 1, `the sweep reached both sides (cut off ${cut}, whole ${whole})`);
 });
 
-test("RAC-1034 a binding saved through the platform's scene configuration is one commit of the callback, under the revision the caller saw", async t => {
+test("RAC-1034 which judgment a rule uses can be changed as one of the places Feed lists: checked first, one commit, the last save wins", async t => {
   const f = await judging(t);
   const plain = (await f.client.invoke(caller(JUDGING).context, feedRuleActions.create, { name: "bound later", match: { contains: "later" }, admission: "inbox" }) as { rule: { rule_id: string; revision: string } }).rule;
-  const context = caller(JUDGING).context;
-  const target = (await f.client.targets(context, f.judgment)).find(found => found.binding_id === feedSceneBindingId(plain.rule_id));
-  assert.ok(target, "the platform lists the rule as a place the scene is configured");
-  const binding = { binding_id: feedSceneBindingId(plain.rule_id), scene_id: feedCaptureScene.scene_id, scene_version: feedCaptureScene.version, project_id: DEMO_PROJECT_ID,
-    function: f.judgment, enabled: true, title: "bound later", href: "/x" };
-  // D6: caller stale expected_revision succeeds LWW; owner still guards intra-request TOCTOU with live target revision.
-  await f.client.bind(context, binding, { provider_id: target!.provider_id, expected_revision: "stale-revision" });
-  const saved = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as unknown as { items: Array<{ rule_id: string; judgment?: { capability_id: string }; revision: string }> }).items.find(rule => rule.rule_id === plain.rule_id)!;
-  assert.equal(saved.judgment?.capability_id, JUDGE.capability_id);
+  const listed = await f.client.invoke(caller(READ).context, feedRuleActions.slots, {});
+  assert.partialDeepStrictEqual(listed.slots.find(slot => slot.slot_id === plain.rule_id), { title: "bound later", rule: null, revision: plain.revision });
+  const change = { use_id: feedCaptureUse.use_id, slot_id: plain.rule_id, enabled: true };
+  await assert.rejects(f.client.invoke(caller(JUDGING).context, feedRuleActions.changeSlot, { ...change, rule: { capability_id: "feed.test.unknown", provider_id: JUDGE_PROVIDER } }), { code: "actions.judgment_incompatible" });
+  await assert.rejects(f.client.invoke(caller(JUDGING).context, feedRuleActions.changeSlot, { ...change, slot_id: "gone", rule: f.judgment }), { code: "actions.binding_missing" });
+  const saved = (await f.client.invoke(caller(JUDGING).context, feedRuleActions.changeSlot, { ...change, rule: f.judgment })).slots.find(slot => slot.slot_id === plain.rule_id)!;
+  assert.deepEqual([saved.rule, saved.enabled], [f.judgment, true]);
   assert.notEqual(saved.revision, plain.revision);
   await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, { request_id: "later-1", title: "Do it later", body: "later" });
-  assert.equal(f.seen.judged.length, 1, "the rule bound this way judges");
+  assert.equal(f.seen.judged.length, 1, "the rule given a judgment this way judges");
+});
+
+test("124-3a a message no model could judge waits in Feed's library, through a restart, and the next pull judges it once there is one; a rule turned off meanwhile asks nothing", async t => {
+  const f = await judging(t);
+  const rule = await f.rule({ contains: "judge" }), waiting = () => f.count("SELECT count(*) AS n FROM feed_judgments_waiting WHERE question = 'capture'");
+  let model = false;
+  f.seen.onJudge = async () => { if (!model) throw new ActionError("actions.model_required", "no model", { text_key: "" }); };
+  const written = await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, receive("judge-waits")).then(itemOf);
+  assert.equal(waiting(), 1, "the message is kept, and so is what it is still to be asked");
+  assert.deepEqual(f.ledger().filter(row => row.use_id === feedCaptureUse.use_id), [], "nothing is recorded as judged");
+  model = true;
+  await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
+  assert.equal(waiting(), 0);
+  assert.deepEqual(f.ledger().filter(row => row.use_id === feedCaptureUse.use_id).map(row => [row.subject.id, row.outcome]), [[written.item_id, "ok"]]);
+  model = false;
+  await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, receive("judge-off"));
+  const asked = f.seen.judged.length;
+  await f.client.invoke(caller(JUDGING).context, feedRuleActions.update, { rule_id: rule.rule_id, patch: { enabled: false } });
+  model = true;
+  await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
+  assert.deepEqual([waiting(), f.seen.judged.length], [0, asked], "a rule turned off while the message waited is not asked (C-09)");
 });
 
 test("RAC-1035 admitting an item to the Inbox asks the Inbox and Home to judge the entry it opened, as the caller, once the entry is committed", async t => {
@@ -1829,7 +1849,8 @@ async function sweepSourceChanges(store: LocalProjectDatabase, feedDb: SqliteDat
   const feedTables = (feedDb.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND (name LIKE 'feed%' OR name LIKE '%listener%' OR name LIKE '%signal%' OR name IN ('${ATTENTION_ENTRIES_TABLE}', 'events')) ORDER BY name`)
     .all() as Array<{ name: string }>).map(row => row.name);
   assert.ok(["feed_items", "feed_source_runs", ATTENTION_ENTRIES_TABLE, "listener_deliveries"].every(name => feedTables.includes(name)), feedTables.join());
-  const tables = feedTables;
+  // What still waits to be judged is settled after the pull: taking a question off is not the pull writing.
+  const tables = feedTables.filter(name => name !== "feed_judgments_waiting");
   const snapshot = () => JSON.stringify(tables.map(table => feedDb.prepare(`SELECT * FROM "${table}"`).all()));
   /** The rows that differ between two snapshots, by table: `+table row` written, `-table row` removed. */
   const differences = (before: string, after: string) => tables.flatMap((table, index) => {
@@ -2318,7 +2339,7 @@ test("F-pm3-09 feed.items.inbox flushes the exact manual Inbox entry rather than
   assert.deepEqual(f.seen.inbox.flat(), [feedKey(manualEntry.entry_id)], "manual admission judges the manual entry, not the older source_rule entry");
 });
 
-test("F-pm3-09 judgeOwn rolls back items and entries queued during a throwing synchronous step", async t => {
+test("F-pm3-09 a step that throws inside its write leaves neither its item nor anything to judge", async t => {
   const directory = mkdtempSync(join(tmpdir(), "feed-judgeown-rollback-"));
   const file = join(directory, "project.db");
   seedDemoBoard(file);
@@ -2355,7 +2376,7 @@ test("F-pm3-09 judgeOwn rolls back items and entries queued during a throwing sy
     imported_at: now,
     updated_at: now,
   });
-  assert.throws(() => {
+  assert.throws(() => feedDatabaseOf(store.db, DEMO_PROJECT_ID).transaction(() => {
     void feed.ingestItemJudged({
       source,
       externalId: "rollback-ext-1",
@@ -2366,7 +2387,7 @@ test("F-pm3-09 judgeOwn rolls back items and entries queued during a throwing sy
     }, undefined, () => {
       throw new ActionError("actions.cancelled", "aborted inside step", { text_key: "" });
     });
-  }, { code: "actions.cancelled" });
+  })(), { code: "actions.cancelled" });
 
   await feed.flushPendingJudgments();
   assert.deepEqual(judgedItems, []);
@@ -2470,6 +2491,7 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
   // (a) completeFailure must rethrow cancellations and forbidden refusals instead of swallowing them.
   let attentionError: unknown;
   const captureFeed = assembleFeedApplication({
+    projectId: DEMO_PROJECT_ID,
     sql: fromProjectConnection(store.db),
     ledger: standIn<Parameters<typeof assembleFeedApplication>[0]["ledger"]>({}),
     attention: () => standIn<ReturnType<Parameters<typeof assembleFeedApplication>[0]["attention"]>>({
@@ -2535,89 +2557,20 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
   assert.ok(missingResult.events[0]!.facts.some(([, value]) => value.includes("goal-missing")));
 });
 
-test("P1-64: rolled-back transaction suppresses deferred judgments scheduled inside writing()", async t => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-p164-tx-gate-"));
-  const file = join(directory, "project.db");
-  seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
-  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
-
-  const feedDb = feedDatabaseOf(store.db, DEMO_PROJECT_ID);
-  const ports = createFeedRuntimePorts({
-    projectId: DEMO_PROJECT_ID,
-    database: standIn<PluginDatabase>({
-      get: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).get(...params) as never,
-      all: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).all(...params) as never,
-      run: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).run(...params) as never,
-    } as never),
-    attention: standIn<Parameters<typeof createFeedRuntimePorts>[0]["attention"]>({
-      list: () => ({ items: [], next_cursor: null }),
-      findForSubject: () => [],
-    }),
-    contextLedger: standIn<Parameters<typeof createFeedRuntimePorts>[0]["contextLedger"]>({
-      get: () => null,
-      list: () => [],
-    }),
-  });
-  let captureCalls = 0;
-  let homeCalls = 0;
-  const feed = assembleFeedApplication({
-    sql: ports.sql,
-    ledger: ports.ledger,
-    attention: ports.attention,
-    deferCapture: ports.deferCapture,
-    appendEvent: ports.appendEvent,
-    subscribeInboxCreated: ports.subscribeInboxCreated,
-    outRules: new FeedOutRuleStore(ports.sql),
-    captureJudgment: async () => { captureCalls += 1; },
-    homeJudgment: async () => { homeCalls += 1; },
-  });
-  const now = new Date().toISOString();
-  const tx = standIn<PluginDatabaseTransaction>({
-    get: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).get(...params) as never,
-    all: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).all(...params) as never,
-    run: (statement: string, params: unknown[] = []) => feedDb.prepare(statement).run(...params) as never,
-    journal: { appendEvent: () => {} },
-  } as never);
-  const source = ports.within(tx, OWNER, () => feed.sources.upsert({
-    project_id: DEMO_PROJECT_ID, source_id: "src-tx-gate", kind: "manual", definition_id: null, sync_kind: "manual",
-    name: "Manual", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
-    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
-    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
-  }));
-  const { item } = ports.within(tx, OWNER, () => feed.ingestItem({ source, externalId: "tx-1", title: "Evaluate me", summary: "s", occurredAt: now, attention: false }));
-  ports.within(tx, OWNER, () => feed.outRules.create(DEMO_PROJECT_ID, {
-    name: "judge", match: { source_id: source.source_id }, judgment: { capability_id: "fixture.judge", provider_id: "fixture" },
-  }));
-
-  let failCommit = true;
-  const database = standIn<PluginDatabase>({
-    transaction: async <T>(write: (transaction: PluginDatabaseTransaction) => T, options?: PluginWriteOptions) => {
-      await options?.before?.();
-      const result = write(tx);
-      if (failCommit) throw new Error("simulated rollback");
-      return result;
-    },
-  });
-  const evaluateBinding = createFeedRuleHandlers(feed, DEMO_PROJECT_ID, async current => current)
-    .find(binding => binding.capability_id === feedRuleActions.evaluate.capability_id)!;
-  const [wrapped] = createFeedWriter(database, ports).writing([feedRuleActions.evaluate], [evaluateBinding]);
-  const execCaller = standIn<ActionExecutionContext>({
-    actor_id: OWNER, audit_actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user",
-    principal: { kind: "human", entry: "workbench" }, permissions: feedRuleActions.evaluate.action.permissions,
-    current_action: { capability_id: feedRuleActions.evaluate.capability_id, provider_id: FEED_PLUGIN_ID },
-    beforeEffect: async () => {},
-  });
-
-  await assert.rejects(async () => wrapped!.handle(execCaller, { item_ids: [item.item_id] }), /simulated rollback/u);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(captureCalls, 0, "rolled-back transaction must not fire orphan captureJudgment");
-  assert.equal(homeCalls, 0, "rolled-back transaction must not fire orphan homeJudgment");
-
-  failCommit = false;
-  await wrapped!.handle(execCaller, { item_ids: [item.item_id] });
-  assert.equal(captureCalls, 1);
-  assert.equal(homeCalls, 1);
+test("P1-64: what a rolled-back write would have had judged is never judged; the committed one is judged once", async t => {
+  const f = await judging(t);
+  await f.rule({ contains: "judge" });
+  const db = feedDatabaseOf(f.store.db, DEMO_PROJECT_ID);
+  const asked: string[] = [];
+  const feed = createDemoFeedApplication(f.store.db, { captureJudgment: async event => { asked.push(event.item_id); }, homeJudgment: async subject => { asked.push(subject.id); } }, DEMO_PROJECT_ID);
+  const source = feed.sources.get(DEMO_PROJECT_ID, f.sourceId);
+  const bring = (externalId: string) => feed.ingestItem({ source, externalId, title: "judge me", summary: "s", occurredAt: new Date().toISOString(), attention: false }).item.item_id;
+  db.exec("BEGIN"); bring("undone"); db.exec("ROLLBACK");
+  await feed.flushPendingJudgments();
+  assert.deepEqual(asked, [], "a rolled-back message leaves nothing to judge");
+  const kept = bring("kept");
+  await feed.flushPendingJudgments(); await feed.flushPendingJudgments();
+  assert.deepEqual(asked, [kept, kept], "the capture rule and Home were each asked once");
 });
 
 test("P1-64: runtime connector sync holding single-process lease takes over stale DB lease left by a cancelled pull", async t => {
@@ -2641,7 +2594,7 @@ test("P1-64: runtime connector sync holding single-process lease takes over stal
   let firstAttempt = true;
   const controller = new AbortController();
   const sync = createRuntimeConnectorSync({
-    feed,
+    feed, caller: caller(SYNC).context,
     projectId: DEMO_PROJECT_ID,
     sql,
     signals: new SignalsModule(sql).commands,

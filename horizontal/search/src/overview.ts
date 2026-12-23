@@ -23,11 +23,11 @@ export interface OverviewGrant {
 }
 export type PartitionRootOf = (homeDirectory: string, partitionId: string) => string;
 
-type OverviewCaller = Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "delegated_by" | "scene_binding" | "host_plugin" | "calling_plugin_uuid" | "audit_actor_id">
+type OverviewCaller = Pick<ActionCallContext, "actor_id" | "audience" | "principal" | "delegated_by" | "judgment_use" | "host_plugin" | "calling_plugin_uuid" | "audit_actor_id">
   & Partial<Pick<ActionCallContext, "project_id">>;
 
 export function overviewReaderKind(caller: OverviewCaller): "person" | "assistant" | null {
-  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by !== undefined || caller.scene_binding !== undefined || caller.host_plugin || caller.calling_plugin_uuid) return null;
+  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by !== undefined || caller.judgment_use !== undefined || caller.host_plugin || caller.calling_plugin_uuid) return null;
   if (caller.audience === "user" && isDirectHuman({ ...caller, project_id: caller.project_id ?? null })) return "person";
   if (caller.audience === "agent" && caller.principal.kind === "assistant"
     && typeof caller.audit_actor_id === "string" && caller.audit_actor_id.startsWith("assistant:") && caller.audit_actor_id.length > "assistant:".length) {

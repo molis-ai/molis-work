@@ -1,6 +1,7 @@
 import type { ImMessage, ImSearchPage } from "@molis-ai/molis-work-contracts/services/im";
+import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { Reading } from "./reading.js";
-import { accessEnded, el, imApi, projectId, type DiscussionState, type Room, type Search, type Stop } from "./room.js";
+import { accessEnded, el, imApi, projectId, wordsOf, type DiscussionState, type Room, type Search, type Stop } from "./room.js";
 import { uncover, type Steps } from "./steps.js";
 
 const inputs = () =>
@@ -14,7 +15,7 @@ const backButton = () =>
 /** A long message starts a little before the words that were looked for. */
 function excerpt(body: string, text: string): string {
   const at = body.toLowerCase().indexOf(text.toLowerCase());
-  return at > 60 ? "…" + body.slice(at - 30).replace(/^[\uDC00-\uDFFF]/u, "") : body;
+  return at > 60 ? "…" + cutTail(body, body.length - at + 30) : body;
 }
 
 /**
@@ -166,7 +167,7 @@ export function createTrail(state: DiscussionState, reading: Reading, rooms: Roo
         "mw-disc-msg-time",
         [placeName(message), message.author?.display_name, globalThis.format.date(message.created_at, "datetime")].filter(Boolean).join(" · "),
       ),
-      el("span", "mw-disc-result-text", excerpt(message.body || message.shared_reply?.body || "", search.text)),
+      el("span", "mw-disc-result-text", excerpt(wordsOf(message), search.text)),
     );
     row.addEventListener("click", () => openResult(message));
     return row;

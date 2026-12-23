@@ -8,14 +8,11 @@ export type { InboxStageData, InboxActionPorts, InboxActionEntry, InboxPagesResu
   InboxStatusInput, InboxPagesInput,
   InboxPluginHttpMethod, InboxPluginRouteRequest, InboxPluginRouteResponse, InboxPluginRouteContext, InboxPluginRouteHandler,
   InboxRouteHandlerPorts, InboxJudgmentState, InboxJudgmentChoice, InboxJudgmentSummary } from "./actions.js";
-export { INBOX_PLUGIN_ID, INBOX_NEXT_SCENE_ID, INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID,
+export { INBOX_PLUGIN_ID, INBOX_NEXT_USE_ID, INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID,
   INBOX_COMPOSE_OPTION_ID, INBOX_VERIFY_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY, defaultInboxNextOptionIds } from "./identity.js";
 export { inboxManifest } from "./manifest.js";
-export { inboxNextScene, inboxSceneBindingId, createInboxSceneHandler, createInboxJudgmentTrigger, inboxJudgmentTrigger,
-  INBOX_DATABASE, INBOX_SCENE_BINDINGS_SCHEMA_SQL, InboxSceneBindings,
-  createInboxSceneRuntime, judgmentContent, withStagedFeedContent } from "./scenes.js";
-export type { InboxScenePorts, InboxJudgmentSubject, InboxJudgmentTriggerOptions, InboxSql,
-  InboxFeedContent, InboxSceneEntry, InboxSceneJudgmentInput, InboxSceneRule, InboxSceneRuntimeOptions } from "./scenes.js";
+export { inboxNextUse, inboxJudgmentTrigger, INBOX_DATABASE, InboxJudgmentSlots, createInboxJudgments, judgmentContent } from "./judgments.js";
+export type { InboxSql, InboxFeedContent, InboxJudgmentEntry, InboxJudgmentSlot, InboxJudgmentOptions } from "./judgments.js";
 export { createInboxPlugin } from "./plugin.js";
 export { inboxContentActions, createInboxContentHandlers } from "./content-actions.js";
 export type { InboxBriefs, InboxItemBrief } from "./content-actions.js";

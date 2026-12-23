@@ -48,6 +48,11 @@ function feedLedger(ledger: ContextLedgerApi): FeedLedgerPort {
   };
 }
 
+/** A test that names no project has one: the one its database is rooted in, or the plain fixture's. */
+function onlyProjectOf(db: SqliteDatabase): string {
+  try { return listProjectRoots(db)[0]?.project_id ?? "project"; } catch { return "project"; }
+}
+
 const partitionFeedStores = new WeakMap<SqliteDatabase, LocalSqliteStorage>();
 
 function existingPartitionFeedPath(db: SqliteDatabase, projectId?: string): string | null {
@@ -199,7 +204,7 @@ export function createDemoFeedApplication(db: SqliteDatabase, options: DemoFeedA
     journal.appendEvent({ eventId: `event-${randomUUID()}`, projectId: eventProjectId, actorId: LOCAL_PERSON_ACTOR_ID, objectType, objectId, type, reason, payload, at });
   }
   return assembleFeedApplication({
-    sql, appendEvent,
+    sql, appendEvent, projectId: projectId ?? onlyProjectOf(db),
     attention: () => ownedFeedPartitionAttention(feedDb, entry => inboxCreated(entry)),
     ledger: feedLedger(createContextLedger(feedDb, { authorize: access => access.scope.kind === "personal" && access.actor_id === FEED_PLUGIN_ID })),
     subscribeInboxCreated: listener => { inboxCreated = listener; },

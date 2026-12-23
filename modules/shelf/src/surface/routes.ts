@@ -53,8 +53,10 @@ export const SHELF_HOME_ROUTES = [
   { route_id: "shelf.job", method: "POST", path: "/jobs", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.job.read", method: "GET", path: "/jobs/:job_id", permission: "shelf:read" },
   { route_id: "shelf.job.cancel", method: "POST", path: "/jobs/:job_id/cancel", permission: "shelf:write", max_body_bytes: WRITE_BYTES },
+  { route_id: "shelf.recipe.try", method: "POST", path: "/recipes/try", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.clipboard", method: "POST", path: "/clipboard", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.clipboard.delete", method: "POST", path: "/clipboard/:clip_id/delete", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.clipboard.join", method: "POST", path: "/clipboard/:clip_id/material", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.file", method: "GET", path: "/items/:item_id/file" },
+  { route_id: "shelf.text", method: "GET", path: "/items/:item_id/text" },
 ] as const satisfies readonly PluginRouteDeclaration[];

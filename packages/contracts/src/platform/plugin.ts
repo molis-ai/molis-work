@@ -33,7 +33,6 @@ export { OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_PROVIDER_ID, OVE
 export { PERSON_SETTING_KEY_PATTERN, PERSON_SETTING_KINDS, type PersonSettingDeclaration, type PersonSettingKind, PLUGIN_MARKET_CATEGORIES, type PluginDependencyDeclaration, type PluginMarketCategory, type PluginMarketDeclaration, type PluginPersonSettingsDeclaration, type PluginPushDeclaration, type PluginPushKindDeclaration, PUSH_POINTER_PATTERN } from "./plugin-core-specs.js";
 export { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueClient, type PluginDueContext, type PluginDueDelivery, type PluginDueEntry, type PluginDueOutcome, type PluginDueReminder, type PluginPersonSettingsClient } from "./plugin-capability-specs.js";
 export * from "./plugin-attention.js";
-export * from "./plugin-scenes.js";
 export * from "./plugin-judgments.js";
 export type { PluginOwnerFileInfo, PluginOwnerFileEntry, PluginOwnerFilesReader, PluginOwnerFilesWriter, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "./plugin-capability-specs.js";
 export type { PluginModelAvailability, PluginModelChoice, PluginModelClient, PluginModelFailure, PluginModelFailureReason, PluginModelImage, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput, PluginModelSelection } from "./plugin-host-specs.js";
@@ -136,7 +135,6 @@ export interface PluginContribution {
   /** Owner projections captured by this activation, including its current derived-data hooks. */
   syncProjections?: Readonly<Record<string, import('./plugin-sync.js').PluginSyncProjection>>;
   actions?: readonly import("./actions.js").ActionHandlerBinding[];
-  action_scenes?: readonly import("./actions.js").ActionSceneHandlerBinding[];
   /** The machines the code runs (`machine.describe()`); checked both ways against the Manifest's `state_machines`. */
   state_machines?: readonly StateMachineDeclaration[];
   /** Contributions for the views the Manifest declares. */

@@ -2,7 +2,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type PluginDatabase, type PluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginJournalReader, type PluginJournalWriter, type PluginSqlRow, type PluginSqlValue, type PluginWriteOptions, type PluginStartContext, PROJECT_JOURNAL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { assertPluginActionCurrent, assertPluginReadCurrent, awaitPluginEffect, currentPluginInvocation, inertAfterStop, inPluginInstance, type PluginInstance, pluginSceneEffectPassed, type StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginActionCurrent, assertPluginReadCurrent, awaitPluginEffect, currentPluginInvocation, inertAfterStop, inPluginInstance, type PluginInstance, type StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { type AfterCommit, type JournalSqliteDatabase, type LibraryTransactionHooks, type LocalSqliteJournal, readSqlStatementShape, runLibraryTransaction } from "@molis-ai/molis-work-storage";
 import { type ProjectReviewCommit, projectReviewCommitControl, projectReviewForWrite } from "./project-review-commands.js";
 
@@ -276,8 +276,6 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
   }
   function writeNow<T>(write: (transaction: PluginDatabaseTransaction) => T): T {
     permitWrite();
-    const scope = currentPluginInvocation();
-    if (scope && "scene" in scope && !pluginSceneEffectPassed(scope)) throw new ActionError("actions.forbidden", "A scene callback writes only after its beforeEffect returned", { text_key: "common.error.forbidden" });
     const decision = projectReviewForWrite(connections.projectId, instance);
     if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "Personal decision requires a project transaction", { text_key: "common.error.forbidden" });
     const decisionControl = decision && projectReviewCommitControl(instance);

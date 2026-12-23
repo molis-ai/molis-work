@@ -74,7 +74,7 @@ function ensurePageScripts(html: string) {
   if (html.includes(" data-connectors-settings")) pending.push(globalThis.molisWorkBindConnectorsSettings.prepare());
   if (html.includes(" data-model-settings")) pending.push(globalThis.molisWorkBindModelSettings.prepare());
   if (html.includes(" data-storage-settings")) pending.push(globalThis.molisWorkBindStorageSettings.prepare());
-  if (/data-functions=|data-mcp-access|data-functions-settings|data-authorization-settings/.test(html)) {
+  if (/data-functions=|data-mcp-access|data-authorization-settings/.test(html)) {
     pending.push(globalThis.molisWorkLoadCapabilities());
   }
   return Promise.all(pending);

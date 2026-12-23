@@ -22,7 +22,7 @@ import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/c
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { PLUGIN_CONSENT_PERMISSIONS, PLUGIN_CONSENT_PROVIDER_ID } from "./installed-plugin-consent-actions.js";
 import { ASSISTANT_RULES_PROVIDER, ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RUNS_ACTIONS, assistantThreadActions } from "./assistant/assistant-line-actions.js";
-import { FUNCTIONS_PROVIDER_ID, functionsActions, functionAuthoringActions, functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { FUNCTIONS_PROVIDER_ID, functionsActions, functionAuthoringActions, functionContextActions, functionNamesakeActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { projectRuntimeSettingOwner, runtimeSettingsActions } from "./project-guidance-actions.js";
 import { materialOriginActions, materialRecentActions, partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, PROJECT_GUIDANCE_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -61,7 +61,7 @@ const asks = (definitions: Iterable<{ readonly action?: { readonly permissions: 
  * (PG-007 stage 4). A provider the Host registers with no entry here gives the person nothing, whatever permissions its actions
  * ask: holding `artifact:write` over Characters is not holding it over every Host action that asks for it.
  *
- * C-11: this directory holds only the platform's grants over its own providers. Plugin actions and scenes use their running installation.
+ * C-11: this directory holds only the platform's grants over its own providers. Plugin actions use their running installation.
  */
 function ownerProviders(): ReadonlyMap<string, readonly string[]> {
   const entries: Array<readonly [string, readonly string[]]> = [
@@ -89,7 +89,7 @@ function ownerProviders(): ReadonlyMap<string, readonly string[]> {
     [KIT_AGENT_MCP_PROVIDER_ID, [KIT_READ_PERMISSION]],
     [KIT_MCP_ACCESS_PROVIDER_ID, [KIT_READ_PERMISSION]],
     [PROJECT_GUIDANCE_PROVIDER_ID, [PROJECT_GUIDANCE_READ_PERMISSION, PROJECT_GUIDANCE_WRITE_PERMISSION]],
-    [FUNCTIONS_PROVIDER_ID, asks([...Object.values(functionsActions), ...Object.values(functionAuthoringActions), ...Object.values(functionContextActions)])],
+    [FUNCTIONS_PROVIDER_ID, asks([...Object.values(functionsActions), ...Object.values(functionAuthoringActions), ...Object.values(functionContextActions), ...Object.values(functionNamesakeActions)])],
     [projectRuntimeSettingOwner.provider_id, asks(Object.values(runtimeSettingsActions))],
     [PROJECT_WORKSPACE_PROVIDER_ID, asks([...Object.values(projectDirectoryActions), ...Object.values(projectPluginActions), ...Object.values(partitionPluginActions), ...Object.values(materialRecentActions), ...Object.values(materialOriginActions)])],
     // The platform's materials service reads the person's own project folders, as Files did for them (Files retirement, BSH-08).
@@ -178,19 +178,19 @@ function localWebCaller(reference: LocalHostProjectReference | undefined, builti
 }
 
 async function localWebActionContextWithCatalog(host: HostPersonEntry, reference: LocalHostProjectReference | undefined,
-  builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {}, stageAction?: ActionDefinition): Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> {
+  builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {}): Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> {
   const { caller, sessionCurrent } = localWebCaller(reference, builtinPermissions, signal, entry);
   // Inspection activates the actual project providers. Metadata alone never supplies a grant.
   const catalog = await host.inspectPreparedActionMetadata(caller, reference);
   signal?.throwIfAborted();
   const repository = reference ? await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
-  return { caller: localWebAuthority(host, reference, caller, sessionCurrent, catalog, repository, host.shelf?.records() ?? [], entry, stageAction), catalog };
+  return { caller: localWebAuthority(host, reference, caller, sessionCurrent, catalog, repository, host.shelf?.records() ?? [], entry), catalog };
 }
 
 /** Only the authenticated local-user transport uses this adapter; it is not an Agent/MCP grant resolver. */
 export async function localWebActionContext(host: HostPersonEntry, reference: LocalHostProjectReference | undefined,
-  builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {}, stageAction?: ActionDefinition): Promise<ActionCallContext> {
-  return (await localWebActionContextWithCatalog(host, reference, builtinPermissions, signal, entry, stageAction)).caller;
+  builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {}): Promise<ActionCallContext> {
+  return (await localWebActionContextWithCatalog(host, reference, builtinPermissions, signal, entry)).caller;
 }
 
 /** The local owner's context in a project (or in none): Shelf's routes and the Home's overview build it the same way. */
@@ -255,8 +255,7 @@ function stageReadAuthority(host: HostPersonEntry, owner: LocalWebStageRead, ref
 
 function buildLocalWebAuthority(host: HostPersonEntry, reference: LocalHostProjectReference | undefined, base: ActionCallContext, sessionCurrent: () => void,
   catalog: readonly LocalActionMetadata[], projectRepository: Pick<PluginRuntimeRepository, "list" | "get"> | undefined,
-  homeInstalled: readonly PluginInstanceRecord[], entry: LocalWebEntry = {},
-  stageAction?: ActionDefinition): ActionCallContext {
+  homeInstalled: readonly PluginInstanceRecord[], entry: LocalWebEntry = {}): ActionCallContext {
   const { permissions: builtinPermissions, signal } = base;
   sessionCurrent();
   signal?.throwIfAborted();
@@ -280,7 +279,7 @@ function buildLocalWebAuthority(host: HostPersonEntry, reference: LocalHostProje
     (!provider.project_id || provider.project_id === reference?.project_id) && (scope === "home" || !!reference);
   const holds = (provider: ActionProvider, install: PluginInstanceRecord, permission: string) => install.grants.includes(permission)
     && carries(permission, held => servicePermission(() => host.permissions?.service, provider.project_id ?? null)(install, held));
-  // Consult UnifiedPermissionService for explicit `deny` overrides on a plugin's action/scene (`C-09`, `P1-06`).
+  // Consult UnifiedPermissionService for explicit `deny` overrides on a plugin's action (`C-09`, `P1-06`).
   const deniedByPermissions = (provider: ActionProvider, cap: string): boolean => {
     const permissions = host.permissions?.service;
     if (!permissions || !provider.plugin_id) return false;
@@ -307,32 +306,13 @@ function buildLocalWebAuthority(host: HostPersonEntry, reference: LocalHostProje
       && !deniedByPermissions(view.provider, capability.action(view.capability_id));
   };
   const accepted = catalog.filter(view => accept(view, builtinPermissions));
-  // Scene-only plugins have no action from which to infer their local-user permissions. Inspect actual registrations using what the
-  // installations declare, then accept only the matching running owner and only what it holds now.
-  const candidates = [...new Set([...builtinPermissions, ...[...projectRecords.values(), ...homeRecords.values()].flatMap(row => row.grants)])];
-  const scenes = host.inspectSceneMetadata({ ...base, permissions: candidates }, reference);
-  signal?.throwIfAborted();
-  const scenePermissions = scenes.flatMap(view => {
-    const install = installOf(view.provider);
-    if (!scopeMatches(view.provider, view.definition.scope) || view.provider.kind !== "plugin"
-      || !install || install.plugin_id !== view.provider.plugin_id
-      || deniedByPermissions(view.provider, capability.action(`scene:${view.definition.scene_id}`))) return [];
-    return [...view.definition.permissions, ...view.definition.configuration_permissions ?? []].filter(permission => holds(view.provider, install, permission));
-  });
   const owner = entry.stage_read;
   owner?.assertCurrent();
   const sourceChecks = new Map<LocalActionMetadata, () => void>();
   const authority = owner ? stageReadAuthority(host, owner, reference, accepted, sourceChecks) : accepted;
-  const permissions = [...new Set([...builtinPermissions, ...accepted.flatMap(view => view.action.permissions), ...scenePermissions])];
-  const stage = owner && stageAction && owner.manifest.ui.views?.some(view => view.stage_data?.action === stageAction.capability_id)
-    ? authority.find(view => view.capability_id === stageAction.capability_id
-      && view.provider.plugin_id === owner.manifest.plugin_uuid && view.provider.plugin_install_id === owner.install_id
-      && (owner.scope === "home" ? !view.provider.project_id : view.provider.project_id === reference?.project_id)) : undefined;
-  // Only the authenticated stage can inspect the person's wider metadata; execution keeps the original cap and refs.
-  const metadata = stage ? catalog.filter(view => accepted.includes(view) || accept(view, LOCAL_OWNER_PERMISSIONS)) : [];
+  const permissions = [...new Set([...builtinPermissions, ...accepted.flatMap(view => view.action.permissions)])];
   const permissionSet = new Set(permissions);
   const acceptedActions = resolverOver(accepted, reference?.project_id);
-  const metadataActions = metadata.length ? resolverOver(metadata, reference?.project_id) : undefined;
   const assertAuthority = (action?: ActionReference, required: readonly string[] = []) => {
     sessionCurrent();
     entry.assertCurrent?.();
@@ -343,17 +323,11 @@ function buildLocalWebAuthority(host: HostPersonEntry, reference: LocalHostProje
     // The same answer the registry gives (W1-f): several providers and none named goes back to the caller as it is.
     const resolved = acceptedActions(action);
     if (resolved.kind === "ambiguous") throw resolutionError(resolved);
-    let original = resolved.kind === "found" ? resolved.view : undefined;
-    let ownerCap = builtinPermissions;
-    if (!original && action.provider_id && metadataActions) {
-      const inspected = metadataActions(action);
-      original = inspected.kind === "found" ? inspected.view : undefined;
-      ownerCap = LOCAL_OWNER_PERMISSIONS;
-    }
+    const original = resolved.kind === "found" ? resolved.view : undefined;
     if (original) {
       sourceChecks.get(original)?.();
     }
-    if (original && original.provider.plugin_install_id === undefined && accept(original, ownerCap)) return;
+    if (original && original.provider.plugin_install_id === undefined && accept(original, builtinPermissions)) return;
     const installId = original?.provider.plugin_install_id;
     const install = !installId || !original ? undefined : inProject(original.provider) ? projectRepository?.get(installId)
       : host.shelf?.installation(installId) ?? undefined;
@@ -366,11 +340,6 @@ function buildLocalWebAuthority(host: HostPersonEntry, reference: LocalHostProje
   };
   return { ...base, permissions: Object.freeze(permissions),
     allowed_actions: Object.freeze(authority.map(view => Object.freeze({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))),
-    ...(stage && owner ? { stage_scene_metadata: Object.freeze({ actor_id: base.actor_id, audience: base.audience, project_id: base.project_id,
-      entry: Object.freeze({ capability_id: stage.capability_id, provider_id: stage.provider.provider_id }),
-      owner: Object.freeze({ plugin_id: owner.manifest.plugin_uuid, install_id: owner.install_id, installation_generation: owner.installation_generation, scope: owner.scope }),
-      scenes: Object.freeze((owner.manifest.action_scenes ?? []).map(scene => Object.freeze({ scene_id: scene.scene_id, version: scene.version }))),
-      actions: Object.freeze(metadata.map(view => Object.freeze({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))) }) } : {}),
     validate_authority: assertAuthority,
     assert_authority_current: assertAuthority,
   };
@@ -496,7 +465,7 @@ function boundLocalWebClient(host: HostPersonEntry, reference: LocalHostProjectR
   let context: Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> | undefined;
   // Provenance belongs to this authenticated entry; it grants no permissions and never comes from an action input.
   const asEntry = (caller: ActionCallContext): ActionCallContext => entry.user_action ? { ...caller, user_action: entry.user_action() } : caller;
-  const current = () => context ??= localWebActionContextWithCatalog(host, reference, builtinPermissions, entry.signal, entry, single)
+  const current = () => context ??= localWebActionContextWithCatalog(host, reference, builtinPermissions, entry.signal, entry)
     .then(snapshot => ({ caller: narrow(snapshot.caller), catalog: snapshot.catalog }))
     .catch(error => { context = undefined; throw error; });
   const entrance = (caller: ActionCallContext, action: ActionReference) => {

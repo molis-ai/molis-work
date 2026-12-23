@@ -3,14 +3,14 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { collectRetained, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { collectRetained, seedUseRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { isReadyToEvaluate, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
-import { DECLARED_RULE_OPTIONS as OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
+import { DECLARED_RULE_OPTIONS as OPTIONS, declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 
 /**
- * A plugin's default rules and the scene bindings that name them go with its data (FI-2 round 2, RAC-502, RAC-503): an uninstall that keeps
+ * A plugin's default rules and the slots that use them go with its data (FI-2 round 2, RAC-502, RAC-503): an uninstall that keeps
  * nothing and a reinstall that drops what an uninstall kept both take them; an uninstall that keeps the data leaves them in the library,
  * with no provider to run them. What other plugins declared, the person's own rules and another project's binding are never touched, and
  * a rule stays while another installation of the plugin is installed or kept (RAC-504a). An installation is the Home's (batch 109: one install
@@ -18,11 +18,10 @@ import { openTestHome, type TestProject } from "./fixtures/test-home.js";
  * out of one project is that project's 移除, which cleans nothing and leaves another project's rule (RAC-505).
  */
 function ruleTools(home: string) {
-  const declare = (plugin: string, key: string) => seedSceneRules(home, { provider_id: `${plugin}.provider`, plugin_id: plugin, title: "插件", kind: "plugin" }, [declaredScene(`scene.${key}`, declaredRule(key))], OPTIONS);
-  const bind = (key: string, projectId: string) => withFunctionsService(home, service => service.saveActionSceneBinding(projectId, { binding_id: `${key}:${projectId}`, scene_id: `scene.${key}`,
-    scene_version: 1, project_id: projectId, function: ruleFunctionReference(service.getByKey(key)!), enabled: true, title: "示例" }), OPTIONS);
+  const declare = (plugin: string, key: string) => seedUseRules(home, { provider_id: `${plugin}.provider`, plugin_id: plugin, title: "插件", kind: "plugin" }, [declaredUse(`use.${key}`, declaredRule(key))], OPTIONS);
+  const bind = (key: string, projectId: string) => withFunctionsService(home, service => service.saveJudgmentSlot(`use.${key}`, projectId, { rule: ruleFunctionReference(service.getByKey(key)!), enabled: true }), OPTIONS);
   const rule = (key: string) => withFunctionsService(home, service => service.getByKey(key), OPTIONS);
-  const bound = (key: string, projectId: string) => withFunctionsService(home, service => service.actionSceneBinding(`scene.${key}`, projectId), OPTIONS) !== null;
+  const bound = (key: string, projectId: string) => withFunctionsService(home, service => service.judgmentSlot(`use.${key}`, projectId), OPTIONS) !== null;
   return { declare, bind, rule, bound };
 }
 

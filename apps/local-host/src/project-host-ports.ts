@@ -38,7 +38,8 @@ export interface HostActionClients {
   actionClient: Actions["actionClient"];
   homeActionClient: Actions["homeActionClient"];
   syncActionClient: Actions["syncActionClient"];
-  sceneClient: Actions["sceneClient"];
+  judgments: Actions["judgments"];
+  judgmentUses: Actions["judgmentUses"];
   /**
    * The person at this computer's call context for one request, as a page makes it: what the Host registers itself by the person's
    * own permissions, a Runtime plugin's actions by its running installation's grants. Make a new one per request.
@@ -56,8 +57,6 @@ export interface HostActionDirectory {
   inspectPreparedOneActionMetadata: Actions["inspectPreparedOneActionMetadata"];
   inspectActions: Actions["inspectActions"];
   inspectRegisteredActions: Actions["inspectRegisteredActions"];
-  inspectSceneMetadata: Actions["inspectSceneMetadata"];
-  holdRequiredScene: Actions["holdRequiredScene"];
   prepareActionReview: Actions["prepareActionReview"];
   refuseUnlistedAction: Actions["refuseUnlistedAction"];
   /** The installations a project's actions run as, observed without reactivating plugins; `null` when the project is not open. */
@@ -118,6 +117,8 @@ export interface HostPluginReach {
 
 /** The Home's parts the Host holds, and the Home bindings a transport or the platform's startup makes. */
 export interface HostHomeParts {
+  /** The Home's rule library, as judgments of its projects read it. */
+  judgmentRules?: HostActionAccess<MolisWorkProjectRuntime>["judgmentRules"];
   readonly assistantStore?: SharedAssistantStore;
   readonly shelf?: ShelfPart;
   readonly search?: SearchHost;

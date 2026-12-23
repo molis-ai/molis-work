@@ -16,7 +16,7 @@ export const createMaterialTitle = (readText: ReadText) => (material: Pick<Assis
 };
 
 /** A text short enough to travel inside the message itself. */
-const INLINE_TEXT_BYTES = 8_000_000;
+const INLINE_TEXT_BYTES = 8 * 1024 * 1024;
 
 /** Keep uploaded files by reference. Only materials still on the composer's strip belong to a Send. */
 export const createAttachments = ({ readText, api }: { readText: ReadText; api: Api }) => {
@@ -35,13 +35,15 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
   const isSheet = (file: File) => formats.unparsed_sheet_extensions.includes(extOf(file));
   const isOffice = (file: File) => formats.unparsed_office_extensions.includes(extOf(file));
   const isText = (file: File) => /^text\//.test(file.type) || formats.text_extensions.includes(extOf(file));
-  const tooLarge = () => readText("workbench.assistant-attachments.file-too-large-for-limit", { limit: String(limits.document_bytes / 1024 / 1024) });
+  const tooLarge = (bytes: number = limits.document_bytes) => readText("workbench.assistant-attachments.file-too-large-for-limit", { limit: String(Math.floor(bytes / 1024 / 1024)) });
+  // A text the platform knows by its name can be kept as a file; one only the browser calls text travels inside the message.
+  const isKnownText = (file: File) => formats.text_extensions.includes(extOf(file));
   const refused = (file: File) => {
     if (isImage(file)) return "";
     if (isDocument(file)) return file.size > limits.document_bytes ? tooLarge() : "";
     if (isSheet(file)) return readText("workbench.assistant-attachments.sheet-save-as-csv-or-pdf");
     if (isOffice(file)) return readText("workbench.assistant-attachments.document-save-as-pdf-or-text");
-    if (isText(file)) return file.size > limits.document_bytes ? tooLarge() : "";
+    if (isText(file)) return isKnownText(file) ? file.size > limits.document_bytes ? tooLarge() : "" : file.size > INLINE_TEXT_BYTES ? tooLarge(INLINE_TEXT_BYTES) : "";
     return readText("workbench.assistant-attachments.only-text-documents-images-can-be-read");
   };
   const isShownImageMime = (mime: string) => formats.shown_image_mimes.some(value => value === mime);

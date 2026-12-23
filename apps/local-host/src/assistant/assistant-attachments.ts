@@ -5,7 +5,7 @@ import { assistantErrors, assistantFailure } from "./assistant-errors.js";
 import { isExternalSessionMaterial, isMaterialExcerpt, type ReadMaterial, MATERIAL_PART_UNITS, materialParts } from "./assistant-external-sessions.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { forgetOwnedAttachments, conversationAttachmentFile, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentFile, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "@molis-ai/molis-work-service-materials";
+import { forgetOwnedAttachments, conversationAttachmentFile, keepConversationFile, keepReceivedFile, type KeptAttachment, type ReceivedAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "@molis-ai/molis-work-service-materials";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { ActionError, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -61,8 +61,10 @@ export const ASSISTANT_ATTACHMENT_OWNER: AttachmentOwner = { plugin_id: ASSISTAN
 
 export interface AssistantAttachmentPort {
   /** Records whether this call kept the bytes or found an existing attachment. */
-  attach(upload: MaterialUpload | AttachmentFile, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> }): Promise<KeptAttachment>;
+  attach(upload: MaterialUpload, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> }): Promise<KeptAttachment>;
   read(ref: MaterialRef, request: AttachmentRead): Promise<AttachmentReadResult>;
+  /** The same for a file the assistant's own route received (`receiving`), by where the Host put it. */
+  attachReceived(file: ReceivedAttachment, options?: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> }): Promise<KeptAttachment>;
   /** Where a kept document is on this device, its bytes checked, for an answer that sends it as it reads it. */
   file(ref: MaterialRef, signal?: AbortSignal): Promise<{ attachment: AttachmentReadResult["attachment"]; path: string }>;
   /** Whether the bytes are still kept: an attachment the person can see and send again. */
@@ -74,6 +76,7 @@ export interface AssistantAttachmentPort {
 export function assistantAttachments(home: string): AssistantAttachmentPort {
   return {
     attach: (upload, options) => keepConversationFile(home, ASSISTANT_ATTACHMENT_OWNER, upload, options ?? {}),
+    attachReceived: (file, options) => keepReceivedFile(home, ASSISTANT_ATTACHMENT_OWNER, file, options ?? {}),
     read: (ref, request) => readConversationAttachment(home, ASSISTANT_ATTACHMENT_OWNER, ref, request),
     file: (ref, signal) => conversationAttachmentFile(home, ASSISTANT_ATTACHMENT_OWNER, ref, signal),
     holds: ref => holdsConversationAttachment(home, ASSISTANT_ATTACHMENT_OWNER, ref),
@@ -117,7 +120,7 @@ export class AssistantMaterialAccess {
     const attachments = this.attachments;
     if (!attachments) throw assistantErrors.unsupported("Attachment storage is unavailable", { key: "common.error.invalid" });
     let kept: KeptAttachment;
-    try { kept = await attachments.attach("path" in input ? { file_name: name, path: input.path } : { file_name: name, data_base64: input.data }, control); }
+    try { kept = "path" in input ? await attachments.attachReceived({ file_name: name, path: input.path }, control) : await attachments.attach({ file_name: name, data_base64: input.data }, control); }
     catch (error) {
       const code = (error as { code?: string })?.code;
       if (code === "material.locked_pdf") throw assistantErrors.invalid("Encrypted PDF", { key: "workbench.material-native.error.locked-pdf" });

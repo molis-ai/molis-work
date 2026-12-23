@@ -1,9 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
-import { createReadStream, statSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { createReadStream, fstatSync, openSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinProvider, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -31,6 +29,7 @@ import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResp
 import { positionOfferIntent, takePositionOffer, withPositionOfferWindow, type CaptureOfferSource } from "../surface-position-offers.js";
 import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from "../team-page-drafts.js";
 import { responseAbortSignal } from "../web-entry-actions.js";
+import { receivingAttachment } from "@molis-ai/molis-work-service-materials";
 import { markSyncUnchanged, readLocalWebBody, sendLocalWebJson } from "../web-http.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
 import { assistantActionPolicies, changeAssistantActionPolicy } from "./assistant-action-policy.js";
@@ -99,7 +98,7 @@ export async function handleAssistantActions(
   // Uploads carry base64. Sending can carry a complete unsaved Pages draft, including UTF-8 and JSON escaping.
   const carriesMaterial = url.pathname.endsWith("/api/assistant/attachments") || url.pathname.endsWith("/api/assistant/send");
   const filename = url.pathname === "/api/assistant/attachments" ? request.headers["x-molis-work-filename"] : undefined;
-  let directory: string | undefined, received: string | undefined;
+  let received: string | undefined;
   try { return await dispatchNativePluginJsonHttp(request, response, url, {
     prefix: "/api/assistant",
     maxBodyBytes: composerDraft ? TEAM_PAGE_DRAFT_BODY_BYTES : carriesMaterial ? 11_500_000 : 400_000,
@@ -112,8 +111,7 @@ export async function handleAssistantActions(
         const too_large = () => new ActionError("actions.input_too_large", "Attachment exceeds size limits", { text_key: "workbench.assistant.error.file-large", text_args: { title: name } });
         // What is refused by its stated size is let run out unread, so the page still gets the answer.
         if (Number(upload.headers["content-length"]) > max_bytes) { upload.resume(); throw too_large(); }
-        directory = await mkdtemp(join(tmpdir(), "molis-attachment-"));
-        received = join(directory, "file");
+        received = await receivingAttachment(ports.homeDirectory);
         await receiveFile(upload, received, { signal: responseAbortSignal(response), max_bytes, too_large });
         return { name };
       },
@@ -139,7 +137,7 @@ export async function handleAssistantActions(
     },
     // Questions, cards and next steps are drawn by their Host owner; common refusals keep the shared error envelope.
     write: composerDraft ? writeNativePluginJsonResponse : (res, result) => writeDrawn(ports, deps.serviceFor, res, result),
-  }); } finally { if (directory) await rm(directory, { recursive: true, force: true }); }
+  }); } finally { if (received) await rm(received, { force: true }); }
 }
 
 async function handleTopLevelRoute(ctx: RouteContext): Promise<NativePluginJsonResult | null | undefined> {
@@ -443,9 +441,10 @@ function downloadHeaders(name: string | undefined): Record<string, string> {
 /** A reply with its questions, cards and next steps drawn (the page only binds them). */
 function writeDrawn(ports: AssistantHttpPorts, serviceFor: typeof assistantServiceFor, response: ServerResponse, result: NativePluginJsonResult): void {
   if (result.file !== undefined) {
-    // Checked by its owner just before; a disconnect stops the reading.
-    const file = createReadStream(result.file);
-    file.once("open", () => { response.writeHead(result.status, { ...downloadHeaders(result.filename), "content-length": String(statSync(result.file!).size) }); file.pipe(response); });
+    // Checked by its owner just before, and held open from here: one removed meanwhile is still sent whole. A disconnect stops the reading.
+    const fd = openSync(result.file, "r"), file = createReadStream("", { fd });
+    response.writeHead(result.status, { ...downloadHeaders(result.filename), "content-length": String(fstatSync(fd).size) });
+    file.pipe(response);
     file.once("error", error => { hostLog.warn("assistant", "attachment_download_failed", error); response.destroy(); });
     response.once("close", () => file.destroy());
     return;

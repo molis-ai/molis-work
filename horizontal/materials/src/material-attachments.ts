@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants, createReadStream, existsSync, renameSync, rmSync } from "node:fs";
-import { copyFile, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
+import { mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -15,7 +15,7 @@ import { homeSqlitePath, openHomeBlockDatabase, type HomeStoreDeclaration, type 
 import { extractHomeMaterial, readMaterialFile, readWholeMaterial, runMaterialWorker } from "./material-extraction.js";
 import { activationPartition } from "./activation-partition.js";
 import { isCompoundFile } from "./office-binary/compound-file.js";
-import { OFFICE_ARCHIVE_LIMITS } from "./ooxml-archive.js";
+import { OFFICE_ARCHIVE_LIMITS, officeWordArchive } from "./ooxml-archive.js";
 import { extractOoxmlText, OoxmlExtractionError } from "./ooxml-extract.js";
 
 /**
@@ -89,8 +89,26 @@ export function imageTypeOf(bytes: Uint8Array): ConversationAttachmentImageType 
   return null;
 }
 
-/** A file the Host already holds on disk, as it received it: kept and read from there, never whole in memory. The Host names the path; no caller does. */
-export interface AttachmentFile { file_name: string; path: string }
+/** A file the Host received, where `receivingAttachment` put it: read from there and never whole in memory. */
+export interface ReceivedAttachment { file_name: string; path: string }
+
+/** A working file nothing finished with (the app was closed or stopped in the middle) is removed after this long. */
+const ABANDONED_MS = 24 * 60 * 60 * 1000;
+const swept = new Set<string>();
+
+/** Where the Host writes a file as it arrives, beside the kept ones: keeping it is a rename. Whoever asked removes it when it was not kept. */
+export async function receivingAttachment(home: string): Promise<string> {
+  const directory = blobsOf(home);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  if (!swept.has(directory)) {
+    swept.add(directory);
+    for (const name of await readdir(directory)) if (name.startsWith(".")) {
+      const file = path.join(directory, name), found = await stat(file).catch(() => undefined);
+      if (found && Date.now() - found.mtimeMs > ABANDONED_MS) await rm(file, { force: true });
+    }
+  }
+  return path.join(directory, `.incoming-${randomUUID()}`);
+}
 
 /** What an attach was given, checked: in memory (a call's base64), or on disk (a file the Host received). */
 interface Offered { name: string; size: number; sha256: string; head: Uint8Array; bytes?: Buffer; path?: string }
@@ -121,7 +139,7 @@ async function digestOfFile(file: string, signal?: AbortSignal): Promise<string>
   return hash.digest("hex");
 }
 
-async function received(file: AttachmentFile, signal?: AbortSignal): Promise<Offered> {
+async function received(file: ReceivedAttachment, signal?: AbortSignal): Promise<Offered> {
   const name = checkedName(file.file_name), { size } = await stat(file.path);
   if (!size) throw attachmentErrors.invalid_data("Empty attachment", { key: "common.error.empty-upload-data" });
   if (size > CONVERSATION_ATTACHMENT_LIMITS.document_bytes) throw tooLarge(CONVERSATION_ATTACHMENT_LIMITS.document_bytes);
@@ -133,6 +151,21 @@ async function received(file: AttachmentFile, signal?: AbortSignal): Promise<Off
   const handle = await open(file.path, "r"), head = Buffer.alloc(16);
   try { await handle.read(head, 0, head.length, 0); } finally { await handle.close(); }
   return { name, size, sha256: await digestOfFile(file.path, signal), head, path: file.path };
+}
+
+/** Why an Office archive was not opened, in the attachment's words; any other failure as it is. */
+function officeRefusal(error: unknown): unknown {
+  if (!(error instanceof OoxmlExtractionError)) return error;
+  return error.reason === "compression_bomb" || error.reason === "expanded_too_large" || error.reason === "too_many_entries"
+    ? attachmentErrors.too_large("Office attachment exceeds archive limits", { key: "workbench.material.error.split" })
+    : attachmentErrors.invalid_data("Invalid Office attachment", { key: "workbench.material.error.bad-document" });
+}
+
+/** How a file that is not an Office one is read, by its name: a source or a data file no reader names (`.py`, `.yaml`) is text. */
+function attachedTypeOf(name: string): NonNullable<ReturnType<typeof materialTypeOf>> {
+  const type = materialTypeOf(name) ?? (materialFormatOf(name)?.editable_source ? "text" : null);
+  if (type === null) throw attachmentErrors.unsupported("Unsupported attachment format", { key: "workbench.material.error.attachment-format" });
+  return type;
 }
 
 /** A document's text, read by the platform's own readers; keeps full extracted text up to the L5 OOM guard so chunked readers never lose trailing sections. */
@@ -147,13 +180,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
       try {
         body = extractOoxmlText(bytes, office, { ...(signal ? { signal } : {}) });
       } catch (error) {
-        if (error instanceof OoxmlExtractionError) {
-          if (error.reason === "compression_bomb" || error.reason === "expanded_too_large" || error.reason === "too_many_entries") {
-            throw attachmentErrors.too_large("Office attachment exceeds archive limits", { key: "workbench.material.error.split" });
-          }
-          throw attachmentErrors.invalid_data("Invalid Office attachment", { key: "workbench.material.error.bad-document" });
-        }
-        throw error;
+        throw officeRefusal(error);
       }
     } else {
       ({ text: body } = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(bytes), type: office }, { signal }, "Document"));
@@ -171,8 +198,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
       },
     };
   }
-  const type = materialTypeOf(name);
-  if (type === null) throw attachmentErrors.unsupported("Unsupported attachment format", { key: "workbench.material.error.attachment-format" });
+  const type = attachedTypeOf(name);
   // The upload has already passed the byte bound. Keep the whole text for the attachment's range reader.
   const read = type === "text" || type === "data" || type === "html"
     ? await readWholeMaterial({ file_name: name, bytes }, signal)
@@ -182,10 +208,12 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
 
 /** The text of a document too large to hold: read from disk, and only as much of it kept as a document held in memory could have had. */
 async function largeDocumentText(name: string, file: { path: string; size: number }, signal: AbortSignal | undefined): Promise<{ text: string; meta: NonNullable<ConversationAttachment["text"]> }> {
-  const office = materialFormatOf(name)?.office;
-  // A workbook's or a deck's words are a small part of a file that is mostly pictures: the archive is read once, and what it may expand to is bounded.
-  if (office === "xlsx" || office === "pptx") return documentText(name, await readFile(file.path, signal ? { signal } : {}), signal);
-  if (!office && materialTypeOf(name) === null) throw attachmentErrors.unsupported("Unsupported attachment format", { key: "workbench.material.error.attachment-format" });
+  if (materialFormatOf(name)?.office) {
+    let words: Buffer | null;
+    try { words = await officeWordArchive(file.path, file.size, signal); }
+    catch (error) { throw officeRefusal(error); }
+    if (words) return documentText(name, words, signal);
+  } else attachedTypeOf(name);
   const read = await readMaterialFile({ file_name: name, ...file }, CONVERSATION_ATTACHMENT_LIMITS.inline_bytes, signal ? { signal } : {});
   return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length && read.extractor === "pdfjs-text" ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues } };
 }
@@ -225,7 +253,7 @@ const unsettled = new Map<string, Watch>();
  * for its text once: up to 25 MB as base64 in the call, up to 500 MB as a file the Host received. The same bytes attached again by the same owner are the same attachment, read again for nothing.
  * `beforeEffect` runs after the reading and right before the write: a cancelled or revoked call keeps nothing.
  */
-export async function attachConversationFile(home: string, owner: AttachmentOwner, upload: MaterialUpload | AttachmentFile,
+export async function attachConversationFile(home: string, owner: AttachmentOwner, upload: MaterialUpload,
   options: AttachmentWrite = {}): Promise<ConversationAttachment> {
   const kept = await keepConversationFile(home, owner, upload, options);
   kept.keep();
@@ -244,10 +272,22 @@ async function inTurn<T>(key: string, step: () => Promise<T>): Promise<T> {
   finally { if (attaching.get(key) === turn) attaching.delete(key); }
 }
 
-/** `attachConversationFile`, saying whether this call kept the bytes or found them kept: a caller that lets go only lets go of what it kept. */
-export async function keepConversationFile(home: string, owner: AttachmentOwner, upload: MaterialUpload | AttachmentFile,
+/**
+ * `attachConversationFile`, saying whether this call kept the bytes or found them kept: a caller that lets go only lets go of what it kept.
+ * What a caller hands over is its bytes; a place on disk named in it is never read (S-conversation-attachments).
+ */
+export async function keepConversationFile(home: string, owner: AttachmentOwner, upload: MaterialUpload,
   options: AttachmentWrite = {}): Promise<KeptAttachment> {
-  const file = "path" in upload ? await received(upload, options.signal) : decoded(upload);
+  return keepOffered(home, owner, decoded(upload), options);
+}
+
+/** The same for a file the Host received itself (`receivingAttachment`). For the Host's own routes: no plugin, action or request reaches it. */
+export async function keepReceivedFile(home: string, owner: AttachmentOwner, file: ReceivedAttachment, options: AttachmentWrite = {}): Promise<KeptAttachment> {
+  if (path.dirname(path.resolve(file.path)) !== path.resolve(blobsOf(home)) || !path.basename(file.path).startsWith(".incoming-")) throw new Error("Only a file the Host is receiving can be kept by its place");
+  return keepOffered(home, owner, await received(file, options.signal), options);
+}
+
+async function keepOffered(home: string, owner: AttachmentOwner, file: Offered, options: AttachmentWrite): Promise<KeptAttachment> {
   const image = imageTypeOf(file.head), { sha256 } = file;
   if (options.expected_kind === "image" && !image) throw attachmentErrors.not_image("Image attachment required", { key: "workbench.material.error.image-required" });
   if (image && file.size > CONVERSATION_ATTACHMENT_LIMITS.image_bytes) throw attachmentErrors.too_large("Attachment image exceeds 5 MB", { key: "workbench.material.error.image-size" });
@@ -300,16 +340,11 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
   await mkdir(directory, { recursive: true, mode: 0o700 });
   try {
     if (bytes) await writeFile(temporary, bytes, { mode: 0o600, flag: "wx", signal: options.signal });
-    else {
-      // A copy on the same disk shares its blocks where the file system can. What was copied is checked: the Host's file is only a working one.
-      await copyFile(file.path!, temporary, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
-      if (await digestOfFile(temporary, options.signal) !== sha256) throw attachmentErrors.unreadable("Attachment changed while it was kept", { key: "workbench.material.error.attachment-unreadable", args: { title: name } });
-    }
     await check();
     // A Home has one storage owner. Publish the blob and its row without yielding to another attach or forget.
     return withStore(home, db => {
       const known = ownedRow(home, owner, sha256, db);
-      renameSync(temporary, target);
+      renameSync(bytes ? temporary : file.path!, target);
       try {
         if (known) return { attachment: attachmentOf(known), created: false };
         db.prepare(`INSERT INTO attachments (plugin_id, install_id, project_id, sha256, title, kind, media_type, byte_length, text, text_meta, attached_at)
@@ -384,9 +419,10 @@ export async function readConversationAttachment(home: string, owner: Attachment
 /** Where an owner's document is kept, once its bytes were checked, for a Host answer that sends it as it reads it. The path never leaves the Host. */
 export async function conversationAttachmentFile(home: string, owner: AttachmentOwner, ref: MaterialRef, signal?: AbortSignal): Promise<{ attachment: ConversationAttachment; path: string }> {
   signal?.throwIfAborted();
-  const attachment = attachmentInfo(home, owner, ref);
-  if (!attachment) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
-  const sha256 = digestOf(ref)!, file = path.join(blobsOf(home), sha256);
+  const sha256 = digestOf(ref), row = sha256 ? ownedRow(home, owner, sha256) : undefined;
+  if (!sha256 || !row) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
+  const attachment = attachmentOf(row), file = path.join(blobsOf(home), sha256);
+  if (!existsSync(file)) throw attachmentErrors.unreadable("Cannot read attachment blob", { key: "workbench.material.error.attachment-unreadable", args: { title: row.title } });
   if (await digestOfFile(file, signal) !== sha256) throw attachmentErrors.unreadable("Attachment digest mismatch", { key: "workbench.material.error.attachment-damaged", args: { title: attachment.title } });
   if (!ownedRow(home, owner, sha256)) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
   return { attachment, path: file };

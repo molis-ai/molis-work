@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,12 +75,9 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
     name: large.name, notes: listArg([readText("workbench.assistant-attachments.pages", { count: 1 })]),
   }));
   // A file too large for memory's bound goes to disk as it arrives and comes back whole; nothing it was received in stays behind.
-  const scratch = join(home, "scratch"), usual = process.env.TMPDIR;
-  await mkdir(scratch);
-  process.env.TMPDIR = scratch;
-  t.after(() => { if (usual === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = usual; });
-  // The answer is sent before the working copy goes, so its going is waited for.
-  const cleared = async () => { for (let i = 0; i < 100 && (await readdir(scratch)).length; i++) await new Promise(resolve => setTimeout(resolve, 50)); assert.deepEqual(await readdir(scratch), []); };
+  // The answer is sent before the working file goes, so its going is waited for.
+  const cleared = async () => { const incoming = async () => (await readdir(join(home, "conversation-attachments", "blobs"))).filter(name => name.startsWith("."));
+    for (let i = 0; i < 100 && (await incoming()).length; i++) await new Promise(resolve => setTimeout(resolve, 50)); assert.deepEqual(await incoming(), []); };
   const heavy = largePdf(["First page of the yearbook", "Last page of the yearbook"], 60 * 1024 * 1024);
   const yearbook = await client.upload(new File([new Uint8Array(heavy)], "yearbook.pdf", { type: "application/pdf" }), lifetime.signal);
   assert.equal(yearbook.state, "attached", yearbook.reason);

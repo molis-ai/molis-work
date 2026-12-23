@@ -391,6 +391,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       return;
     }
     if (!window.molisFollow) return;
+    listen(stream);
     if (stream !== shown || key !== now) land(stream, now);
     else {
       const kept = following(stream);
@@ -424,6 +425,16 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       if (atLatest()) save(key, here);
     }
     look(stream);
+  };
+  const listening = new WeakSet<HTMLElement>();
+  /**
+   * The follower hears a scroll first, so that arriving at the end is known as that here. Heard the other way round, the line above
+   * was kept as the place, and the button that leaves with the arrival put the person back just short of the end.
+   */
+  const listen = (stream: HTMLElement) => {
+    if (listening.has(stream) || !owner(stream)) return;
+    listening.add(stream);
+    stream.addEventListener("scroll", () => scrolled(stream), { passive: true });
   };
   /** Take the person to the newest message once it is there: they sent one, or asked for it. */
   const end = () => {
@@ -468,7 +479,6 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
   const watch = (stream: HTMLElement | null, latest: HTMLElement | null) => {
     if (!stream || streams.has(stream)) return;
     streams.set(stream, latest);
-    stream.addEventListener("scroll", () => scrolled(stream), { passive: true });
     // Showing, hiding and resizing all arrive here, after the layout that caused them.
     new ResizeObserver(() => {
       if (stream === shown && here && stream.checkVisibility()) put(stream, here);

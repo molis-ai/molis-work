@@ -113,7 +113,7 @@ test("S-agent-network with the network off a page's text is not read, and an id 
   assert.ok(await round.readObservationText("page-1", 0));
   f.network(false);
   assert.equal(await round.readObservationText("call-1", 0), undefined);
-  await assert.rejects(async () => round.readObservationText!("page-1", 0));
+  await assert.rejects(async () => round.readObservationText!("page-1", 0), { code: "EFFECT_NOT_AUTHORIZED" });
   assert.deepEqual(asked, ["page-1"], "nothing was asked of the browser while it is off");
 });
 

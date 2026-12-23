@@ -1,6 +1,6 @@
 {
-  "revision": "5ae027567dc56b83ff5e41bfe54271214c3b3c6f",
-  "generatedAt": "2026-12-23T16:24:22Z",
+  "revision": "ccbbb5a88fee5f413aca05a43dd2b8a58a7f295a",
+  "generatedAt": "2026-12-23T16:27:47Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -7808,12 +7808,11 @@
         "3828"
       ],
       "openPrs": [
-        "3824",
         "3828"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3824 lane/132-5-service、#3828 lane/132-5-page。此前只合共享合同；剩余 ① 服务端、② 记录与修订页面、③ 分享后的「后来改过」和结论列表",
+      "note": "开放 PR：#3828 lane/132-5-page。此前只合共享合同；剩余 ① 服务端、② 记录与修订页面、③ 分享后的「后来改过」和结论列表；已做共享合同和 ① 服务端；剩余 ② 记录与修订页面、③ 结论列表和文档",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8958,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5ae027567dc56b83ff5e41bfe54271214c3b3c6f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ccbbb5a88fee5f413aca05a43dd2b8a58a7f295a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

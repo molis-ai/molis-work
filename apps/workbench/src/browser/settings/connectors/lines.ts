@@ -16,17 +16,20 @@ export function bindLines(context: ConnectionPage) {
   };
   box.querySelectorAll<HTMLElement>("[data-line-stopped]").forEach((line) => void sayStopped(line));
 
-  const removing = (line: HTMLElement, on: boolean) => {
-    line.querySelector<HTMLElement>("[data-more-actions]")!.hidden = on;
-    line.querySelector<HTMLElement>("[data-more-remove]")!.hidden = !on;
-    if (on) line.querySelector<HTMLElement>('[data-line-act="remove-cancel"]')!.focus({ preventScroll: true });
+  /** The menu, or in its place what one of its items does, said before it is done. */
+  const asking = (line: HTMLElement, about: "remove" | "free" | null) => {
+    line.querySelector<HTMLElement>("[data-more-actions]")!.hidden = about !== null;
+    line.querySelector<HTMLElement>("[data-more-remove]")!.hidden = about !== "remove";
+    const free = line.querySelector<HTMLElement>("[data-more-free]");
+    if (free) free.hidden = about !== "free";
+    if (about) line.querySelector<HTMLElement>(`[data-line-act="${about}-cancel"]`)!.focus({ preventScroll: true });
   };
   // `toggle` does not bubble; it is caught on the way down, so a line that is read again needs no binding of its own.
   box.addEventListener("toggle", async (event) => {
     const menu = event.target as HTMLElement;
     if (!menu.matches(".connection-more") || (event as ToggleEvent).newState !== "open") return;
     const line = lineOf(menu), said = menu.querySelector<HTMLElement>("[data-line-usages]")!;
-    removing(line, false);
+    asking(line, null);
     try {
       const { uses, words, partly } = usageWords(await usagesOf(line.dataset.connectionLine!));
       said.textContent = uses || partly ? words : globalThis.t.text("workbench.connection-lines.unused");
@@ -95,12 +98,20 @@ export function bindLines(context: ConnectionPage) {
         close();
         return void act(line, button, globalThis.t.text("workbench.connection-lines.turned-off", { name }), () => manage(line, "disable"));
       case "remove":
-        // Any other item closes the menu; this one keeps it open to say what removing does.
+      case "free":
+        // Any other item closes the menu; these keep it open to say what they do.
         event.stopPropagation();
-        return removing(line, true);
+        return asking(line, button.dataset.lineAct);
       case "remove-cancel":
-        removing(line, false);
-        return line.querySelector<HTMLElement>('[data-line-act="remove"]')!.focus({ preventScroll: true });
+      case "free-cancel":
+        asking(line, null);
+        return line.querySelector<HTMLElement>(`[data-line-act="${button.dataset.lineAct.replace("-cancel", "")}"]`)!.focus({ preventScroll: true });
+      case "free-confirm":
+        close();
+        return void act(line, button, globalThis.t.text("workbench.connection-lines.freed", { name }), () => api(connectionPath(id), { isolated: false }, "PATCH"));
+      case "isolate":
+        close();
+        return void act(line, button, globalThis.t.text("workbench.connection-lines.isolated", { name }), () => api(connectionPath(id), { isolated: true }, "PATCH"));
       case "remove-confirm":
         close();
         return void act(line, button, globalThis.t.text("workbench.connection-lines.removed", { name }), () => manage(line, "remove"));

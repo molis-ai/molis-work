@@ -6,6 +6,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { ConnectorCallObservation } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { McpClient } from "@molis-ai/molis-work-contracts/services/mcp-client";
 import type { ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ObservationLayer } from "@molis-ai/molis-work-service-observation";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -120,6 +121,8 @@ export interface ConnectorHost {
     finish(home: string, back: OAuthReturn | undefined, state: string, outcome: { connected: string; service?: string } | { ended: "cancelled" | "failed" }): void;
     expired(home: string, state: string): OAuthReturn | undefined;
   };
+  /** The one MCP client of this machine. */
+  readonly mcp: McpClient;
   /** Hears every permission revoked in a Home; the returned function stops it. */
   onPermissionRevoked(home: string, listener: () => void): () => void;
   /** The Home's running observation layer, if any. */

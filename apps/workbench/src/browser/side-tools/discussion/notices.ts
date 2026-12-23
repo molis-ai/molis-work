@@ -1,7 +1,6 @@
 import type { Drafts } from "./drafts.js";
 import type { Outgoing, Sender } from "./outgoing.js";
-import { el, errorText, type DiscussionState } from "./room.js";
-import { wordsOf } from "./steps.js";
+import { el, errorText, wordsOf, type DiscussionState } from "./room.js";
 
 type Action = [label: string, run: (button: HTMLButtonElement) => void];
 
@@ -86,7 +85,7 @@ function outgoingRow(entry: Outgoing, settle: Sender["settle"], state: Discussio
         : [],
     );
   if (entry.asking || entry.state === "sending") {
-    if (!entry.slow && entry.state === "sending") return null;
+    if ((!entry.slow && entry.state === "sending") || entry.watched?.()) return null;
     return noticeRow(entry.state === "unsure" ? t.text("workbench.discussion.checking") : words.going, text, []);
   }
   const refused = entry.state === "refused";

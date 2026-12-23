@@ -1,5 +1,6 @@
 import { readPluginRuntimeRecord } from "@molis-ai/molis-work-plugin-runtime";
-import { provideConnectorHost } from "@molis-ai/molis-work-service-connectors";
+import { createMcpClient } from "@molis-ai/molis-work-service-agent-host";
+import { onConnectorResourcesClose, provideConnectorHost } from "@molis-ai/molis-work-service-connectors";
 import { raiseConnectionNotice, settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
 import { activeReleaseProfile } from "./active-release-profile.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
@@ -11,9 +12,11 @@ import { onHomePermissionRevoked } from "./permission-host.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { setOffByPluginPage } from "./plugin-callers.js";
 import { PREINSTALLED_LIST, isPreinstalledRecord } from "./preinstalled-packages.js";
-import { runBackgroundWorkIn } from "./product-home.js";
+import { installationCredentialFolders, runBackgroundWorkIn } from "./product-home.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { directoryWordResolver, installHostUiText } from "./ui-text-provider.js";
+
+const mcp = createMcpClient({ privatePaths: installationCredentialFolders });
 
 /** The one place the service connections are given what they need of the Host. The Host's entry loads it before anything asks for a connection. */
 provideConnectorHost({
@@ -37,6 +40,7 @@ provideConnectorHost({
   },
   text: { install: installHostUiText, words: reader => directoryWordResolver(reader), background: runBackgroundWorkIn },
   signInReturns: { begin: beginOAuthReturn, assertPending: assertOAuthReturnPending, finish: finishOAuthReturn, expired: expiredOAuthReturn },
+  mcp,
   onPermissionRevoked: onHomePermissionRevoked,
   observation: liveObservation,
   notices: { raise: raiseConnectionNotice, settle: settleConnectionNotices },
@@ -44,3 +48,4 @@ provideConnectorHost({
   tellPages: home => platformChanged(home, "connections"),
   setOffByPluginPage,
 });
+onConnectorResourcesClose(home => mcp.closeHome(home));

@@ -16,7 +16,7 @@ export const createStepRow = (input: {
   jumpTo(node: HTMLElement): void; bindText(node: HTMLElement): void;
   drawn(node: RecordElement, html: string, handlers: InteractionClientHost, key?: string): InteractionClient; view(): View | null; open(): boolean;
   settled(draw: () => void): void;
-  other(id: string): void; reply(message: PageMessage): void; take(message: PageMessage): void;
+  other(id: string): void; reply(message: PageMessage): void; take(message: PageMessage, unconfirmed: boolean): void;
   /** Words the person can say with one press, in place of the steps while there are any: what is new in their terminal. */
   hints(): readonly string[]; hint(text: string): void;
 }) => {
@@ -49,7 +49,7 @@ export const createStepRow = (input: {
     const reply = Boolean(offer!.message.thread && offer!.message.source.plugin_id && offer!.message.object);
     step.title = reply ? globalThis.t.text("workbench.assistant-step-row.assistant-reads-content-comment-thread-posts-its-reply") : offer!.message.text + (offer!.unconfirmed ? "\n" + globalThis.t.text("workbench.assistant-step-row.not-confirmed-something-just-asked-there-put-input") : "");
     step.append(el("span", "", globalThis.t.text(reply ? "workbench.assistant-step-row.ask-assistant-reply-source" : offer!.unconfirmed ? "workbench.assistant-step-row.source-wants-hand-over" : "workbench.assistant-step-row.suggested-source", { source: offer!.message.source.title })));
-    step.addEventListener("click", () => { const taken = offer!.message; offer = offerNode = null; step.remove(); paint(); if (reply) input.reply(taken); else input.take(taken); });
+    step.addEventListener("click", () => { const { message: taken, unconfirmed } = offer!; offer = offerNode = null; step.remove(); paint(); if (reply) input.reply(taken); else input.take(taken, unconfirmed); });
     return step;
   };
   const rowContent = (html: string) => {

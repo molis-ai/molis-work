@@ -11,6 +11,7 @@ import {
   SHELF_PORTABLE_CHILD_FIELDS,
   SHELF_PORTABLE_ITEM_FIELDS,
   SHELF_PORTABLE_JOB_FIELDS,
+  SHELF_PORTABLE_RUN_FIELDS,
   readShelfPortableFiles,
   shelfExtras,
   shelfSyncKey,
@@ -33,14 +34,14 @@ function pickFields(value: object, keys: readonly string[]): Record<string, unkn
 function portableItem(item: StoredItem | ShelfPortableRecord): ShelfPortableRecord {
   const source = item.artifact_source, children = item.children.map(child => pickFields(child, SHELF_PORTABLE_CHILD_FIELDS));
   return {
-    ...pickFields({ ...item, children }, [...SHELF_PORTABLE_ITEM_FIELDS, "material_coverage"]),
+    ...pickFields({ ...item, children }, [...SHELF_PORTABLE_ITEM_FIELDS, ...SHELF_PORTABLE_RUN_FIELDS]),
     ...(source ? { artifact_source: { project_id: source.project_id, reference: { version_uuid: source.reference.version_uuid }, producer_plugin_id: source.producer_plugin_id, content_hash: source.content_hash } } : {}),
   } as ShelfPortableRecord;
 }
 
 // Only the status travels. Failure arguments and provider details stay on the originating device.
 const syncedFailure = { code: "shelf.job_failed", text_key: "shelf.panes.the-job-failed" };
-const portableJob = (job: CatalogFile["jobs"][number] | ShelfPortableJob): ShelfPortableJob => pickFields(job, [...SHELF_PORTABLE_JOB_FIELDS, "material_coverage"]) as ShelfPortableJob;
+const portableJob = (job: CatalogFile["jobs"][number] | ShelfPortableJob): ShelfPortableJob => pickFields(job, SHELF_PORTABLE_JOB_FIELDS) as ShelfPortableJob;
 const token = (value: unknown): string => sha256(JSON.stringify(value));
 
 /** Each material/result and terminal job has its own conflict key; device settings and live jobs never enter this projection. */

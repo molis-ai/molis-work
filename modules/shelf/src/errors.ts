@@ -31,6 +31,7 @@ export const shelfErrors = defineErrorCodes("shelf", {
   invalid_file: "invalid",
   item_not_found: "not_found",
   job_failed: "invalid",
+  materials_unusable: "invalid",
   missing_output: "invalid",
   no_ocr: "invalid",
   no_text: "invalid",

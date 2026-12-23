@@ -35,7 +35,7 @@ export interface ConnectorSetupPlan {
   connection_id?: string;
   endpoint?: string;
   authentication?: "none" | "bearer" | "oauth";
-  transport?: "http" | "sse" | "stdio";
+  transport?: "http" | "stdio";
   local_launch?: LocalMcpLaunch;
   local_setup?: LocalMcpSetup;
 }

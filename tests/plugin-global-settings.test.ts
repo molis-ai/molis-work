@@ -337,9 +337,10 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
   assert.doesNotMatch(on, /data-shelf-settings-tab|shelf-settings-nav|shelf-settings-pane\[hidden\]/);
   assert.equal((on.match(/data-shelf-settings-pane="/g) || []).length, 6);
   assert.doesNotMatch(on, /data-shelf-settings-pane="[^"]+" hidden/);
-  const setup = on.slice(on.indexOf('data-shelf-settings-pane="setup"'), on.indexOf('data-shelf-settings-pane="actions"'));
+  const setup = on.slice(on.indexOf('data-shelf-settings-pane="setup"'), on.indexOf('data-shelf-settings-pane="shortcuts"'));
   const machine = on.slice(on.indexOf('data-shelf-settings-pane="machine"'), on.indexOf('data-shelf-settings-pane="appearance"'));
   assert.match(setup, /data-shelf-permission="accessibility"/);
+  assert.ok(on.indexOf('data-shelf-settings-pane="actions"') < on.indexOf('data-shelf-settings-pane="setup"'), "the recipes come first: the Shelf's 改这些做法 leads to this page");
   // Shelf runs no terminal Agent: automatic actions use the selected AI model, so neither pane lists local tools.
   assert.doesNotMatch(on, /data-shelf-engine|data-shelf-agent-line|shelf-runtime-list/);
   assert.match(machine, /data-shelf-model/);

@@ -19,7 +19,7 @@ import { connectorRequestErrors, subscribeConnectorChanges, withConnectorConnect
 // ── Agent MCP connector ports ────────────────────────────────────────────────────────────────────────────────────────
 
 export function agentMcpEndpoint(config: StoredMcpConfiguration | null | undefined): string | null {
-  if (config?.protocol !== "mcp" || config.transport === "stdio" || !mcpCredentialBridge(config) || !config.endpoint || config.transport === "sse" || config.source?.stdio
+  if (config?.protocol !== "mcp" || config.transport === "stdio" || !mcpCredentialBridge(config) || !config.endpoint || config.source?.stdio
     || (config.mode === "bearer" && config.tokenScheme) || (config.serviceId !== CUSTOM_MCP_SERVICE && !config.source)) return null;
   return config.endpoint;
 }

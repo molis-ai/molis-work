@@ -106,6 +106,9 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
   })()`);
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(await evaluate(`${taken} === 0 && ${clean} && ![...document.scripts].some(script => script.src.includes('molis-work-carry'))`), true);
+  // The next words are another selection: their bar is waited for only once this one's is gone.
+  await left.evaluate("getSelection().removeAllRanges()");
+  await waitFor(`!${handy}`);
 
   // Escape: whatever was lit goes out, and letting go afterwards puts nothing anywhere. The words are in hand as before, with their bar.
   await carry(await take(title), box);

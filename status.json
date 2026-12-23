@@ -1,11 +1,11 @@
 {
-  "revision": "27223d381acddcbfeed00da56168dadd5fe61096",
-  "generatedAt": "2026-12-23T17:28:34Z",
+  "revision": "abab19d40f36dcda2ae8b28230df2c4713259139",
+  "generatedAt": "2026-12-23T17:48:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
+    "active": 3,
     "next": 4,
-    "ready": 10,
+    "ready": 11,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,7 +14,6 @@
     "active": [
       "115-2A",
       "125-3",
-      "132-5",
       "134-1"
     ],
     "next": [
@@ -33,7 +32,8 @@
       "120-3",
       "123-6",
       "124-6",
-      "124-8"
+      "124-8",
+      "132-5"
     ],
     "design": [],
     "check": [],
@@ -7818,21 +7818,19 @@
       "batch": "132",
       "title": "IM · 可追溯的结论与按需整理",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "3819",
         "3824",
         "3828"
       ],
-      "openPrs": [
-        "3828"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#3828 lane/132-5-page。此前只合共享合同；剩余 ① 服务端、② 记录与修订页面、③ 分享后的「后来改过」和结论列表；已做共享合同和 ① 服务端；剩余 ② 记录与修订页面、③ 结论列表和文档",
+      "who": "",
+      "note": "只合共享合同；剩余 ① 服务端、② 记录与修订页面、③ 分享后的「后来改过」和结论列表；已做共享合同和 ① 服务端；剩余 ② 记录与修订页面、③ 结论列表和文档；已做共享合同、① 服务端、② 记录与修订页面；剩余 ③ 结论列表和文档",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8956,7 +8954,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/27223d381acddcbfeed00da56168dadd5fe61096/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/abab19d40f36dcda2ae8b28230df2c4713259139/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

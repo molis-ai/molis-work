@@ -64,7 +64,9 @@ export const FIXED_SUGGEST = {
 export const GATEWAY_GUIDES = {
   [GATEWAY_TOOLS.find]: {
     description: internalPrompt("system:agent-host", "tool.find",
-      "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass next_cursor as cursor to continue. If a single entry is returned as a text reference, read it with the indicated tool to get its schema and next_cursor."),
+      "Browse the capability catalog in this scope. Choose by identity, description, effects and input schema. Pass provider_id to list one provider's entries, for example to get the schema of a capability named in the capability directory. Pass next_cursor as cursor, with the same provider_id, to continue. If a single entry is returned as a text reference, read it with the indicated tool to get its schema and next_cursor."),
+    provider: internalPrompt("system:agent-host", "tool.find.provider",
+      "Optional: the exact provider id of the entries to list. Leave it out to browse every provider."),
   },
   [GATEWAY_TOOLS.read]: {
     description: internalPrompt("system:agent-host", "tool.read",
@@ -471,6 +473,8 @@ export const GATEWAY_FEEDBACK = {
     "The material changed after this round started. Do not combine different revisions."),
   empty: internalPrompt("system:agent-host", "tool.feedback.empty",
     "No capabilities are available in this scope."),
+  emptyProvider: internalPrompt("system:agent-host", "tool.feedback.empty-provider",
+    "No provider with that exact id offers a capability in this scope. Take the provider id from the capability directory, or leave it out to browse."),
   noOffer: internalPrompt("system:agent-host", "tool.feedback.no-offer",
     "This round cannot offer actions."),
   offerGone: internalPrompt("system:agent-host", "tool.feedback.offer-gone",

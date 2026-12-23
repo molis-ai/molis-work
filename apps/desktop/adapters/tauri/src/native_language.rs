@@ -23,8 +23,7 @@ struct TrayWords {
     loading_tip: String,
     disconnected: String,
     disconnected_tip: String,
-    syncing: String,
-    syncing_tip: String,
+    running_tip: String,
     open: String,
     open_logs: String,
     quit: String,
@@ -112,7 +111,7 @@ pub(crate) enum TrayStatusKind {
     #[default]
     Loading = 0,
     Recovering = 1,
-    Synced = 2,
+    Running = 2,
     Stopped = 3,
 }
 
@@ -120,7 +119,7 @@ impl TrayStatusKind {
     pub(crate) fn from_u8(value: u8) -> Self {
         match value {
             1 => Self::Recovering,
-            2 => Self::Synced,
+            2 => Self::Running,
             3 => Self::Stopped,
             _ => Self::Loading,
         }
@@ -229,18 +228,13 @@ impl NativeLanguage {
         let words = &self.words;
         valid_tag(&self.language.tag)
             && valid_tag(&self.language.html_lang)
-            && [
-                &words.loading,
-                &words.disconnected,
-                &words.syncing,
-                &words.stopped,
-            ]
-            .iter()
-            .all(|word| valid_word(word, 24))
+            && [&words.loading, &words.disconnected, &words.stopped]
+                .iter()
+                .all(|word| valid_word(word, 24))
             && [
                 &words.loading_tip,
                 &words.disconnected_tip,
-                &words.syncing_tip,
+                &words.running_tip,
                 &words.stopped_tip,
                 &words.quit_confirm_active_body,
             ]
@@ -275,8 +269,9 @@ impl NativeLanguage {
         (&self.words.disconnected, &self.words.disconnected_tip)
     }
 
-    pub(crate) fn synced_status(&self) -> (&str, &str) {
-        (&self.words.syncing, &self.words.syncing_tip)
+    /// Nothing to tell: the icon stands alone, without a word beside it.
+    pub(crate) fn running_status(&self) -> (&str, &str) {
+        ("", &self.words.running_tip)
     }
 
     /// The Host is not running and the desktop could not bring it back (resident-runtime-design §4).
@@ -288,7 +283,7 @@ impl NativeLanguage {
         match kind {
             TrayStatusKind::Loading => self.default_status(),
             TrayStatusKind::Recovering => self.recovering_status(),
-            TrayStatusKind::Synced => self.synced_status(),
+            TrayStatusKind::Running => self.running_status(),
             TrayStatusKind::Stopped => self.stopped_status(),
         }
     }
@@ -809,7 +804,7 @@ mod tests {
             );
             assert_ne!(
                 stopped,
-                language.synced_status(),
+                language.running_status(),
                 "{tag}: stopped is not running"
             );
             assert_ne!(

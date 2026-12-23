@@ -415,20 +415,28 @@ export function agentActions(views: readonly ActionView[]): { offered: ActionVie
   return { offered: agent.filter(view => view.availability.available), unavailable: agent.filter(view => !view.availability.available) };
 }
 
-/** Keep the provider identity even when two installations share a display name. Schemas stay deferred until requested. */
+/**
+ * What this round can choose from. A plugin's provider id says nothing about it, so its entries carry the name its author gave it; a
+ * system provider's id already is its name. Each read says what it reads, in the owner's own description, because an id such as
+ * `changes.recent` cannot tell the model whether it holds what the person asked about. Changes list ids only. Schemas stay deferred.
+ */
 export function capabilityDirectory(offered: readonly ActionView[], unavailable: readonly ActionView[], confirm: ReadonlySet<string>): string {
   // A full directory can contain hundreds of actions. Keep every id, but send a given provider,
   // effect and permission outcome just once. A large repeated index can force compaction on the first lookup.
-  const groups = new Map<string, { provider_id: string; effect: ActionView["action"]["effect"]; irreversible: boolean;
-    direct_with_undo?: boolean; capability_ids: string[] }>();
+  const groups = new Map<string, { provider_id: string; name?: string; summary?: string; effect: ActionView["action"]["effect"]; irreversible: boolean;
+    direct_with_undo?: boolean; capability_ids?: string[]; reads?: Record<string, string> }>();
   for (const view of offered) {
-    const provider_id = view.provider.provider_id, effect = view.action.effect;
-    const direct = effect !== "read" && directEligible(view, offered, confirm);
+    const { provider_id, kind, title, summary } = view.provider, effect = view.action.effect, reads = effect === "read";
+    const direct = !reads && directEligible(view, offered, confirm);
     const key = JSON.stringify([provider_id, effect, direct]);
-    const group = groups.get(key);
-    if (group) group.capability_ids.push(view.capability_id);
-    else groups.set(key, { provider_id, effect, irreversible: isIrreversible(effect),
-      ...(effect !== "read" && { direct_with_undo: direct }), capability_ids: [view.capability_id] });
+    let group = groups.get(key);
+    if (!group) {
+      group = { provider_id, ...(kind === "system" ? {} : { name: title, ...(summary ? { summary } : {}) }), effect, irreversible: isIrreversible(effect),
+        ...(reads ? { reads: {} } : { direct_with_undo: direct, capability_ids: [] }) };
+      groups.set(key, group);
+    }
+    if (group.reads) group.reads[view.capability_id] = view.action.description;
+    else group.capability_ids!.push(view.capability_id);
   }
   const blocked = unavailable.slice(0, UNAVAILABLE_SHOWN).map(view => ({
     provider_id: view.provider.provider_id, capability_id: view.capability_id,

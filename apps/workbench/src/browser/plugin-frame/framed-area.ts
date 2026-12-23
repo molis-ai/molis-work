@@ -291,6 +291,59 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
 }
 export type PageFramedAreas = ReturnType<typeof pageFramedAreas>;
 
+/**
+ * Whether a decision was the person's own, on words they had before them: for the review cards, which take their height from what they say
+ * and so are no framed area. The card shows whole, with nothing over it; it and its words have stood still for the steady time; and the press
+ * itself is a real one, begun on the same button at the same place. Anything less is no refusal: the caller asks the person again.
+ */
+export function watchDecisions(scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, visible: () => boolean) {
+  const view = root.ownerDocument.defaultView ?? window, geom = createAreaGeometry(root, frame, view);
+  return (holder: HTMLElement, content: HTMLElement, signal: AbortSignal) => {
+    let changedAt = performance.now(), at: Rect | null = null, press: { at: number; shown: Rect; control: Element } | null = null, focus: { at: number; control: Element } | null = null, proof: Event | null = null;
+    const words = new MutationObserver(() => { changedAt = performance.now(); });
+    words.observe(content, { subtree: true, childList: true, characterData: true });
+    signal.addEventListener("abort", () => words.disconnect(), { once: true });
+    /** The card a control decides, when all of it is there to be read. */
+    const whole = (control: Element): Rect | null => {
+      const card = control.closest<HTMLElement>("[data-agent-review-item]");
+      if (!card || !scope.visible || !visible() || !card.checkVisibility({ visibilityProperty: true }) || !frame.checkVisibility({ visibilityProperty: true })) return null;
+      const box = card.getBoundingClientRect(), shown = rect(box);
+      if (!within(shown, geom.measureFrame().clip) || !within(shown, rect(holder.getBoundingClientRect())) || !geom.controlInView(card, control)) return null;
+      const points = [[.02, .02], [.98, .02], [.5, .5], [.02, .98], [.98, .98]].map(([x, y]) => root.ownerDocument.elementFromPoint(box.left + box.width * x!, box.top + box.height * y!));
+      return points.every(hit => hit && card.contains(hit)) && geom.onTop(card, control) ? shown : null;
+    };
+    const steady = (when: number) => when - changedAt >= FRAMED_AREA_STEADY_MS;
+    const options = { capture: true, signal };
+    holder.addEventListener("pointerdown", event => {
+      const control = (event.target as Element).closest("button"), shown = event.isTrusted && control ? whole(control) : null;
+      press = control && shown && steady(event.timeStamp) ? { at: event.timeStamp, shown, control } : null;
+    }, options);
+    holder.addEventListener("focusin", event => { focus = { at: event.timeStamp, control: event.target as Element }; }, options);
+    holder.addEventListener("focusout", () => { focus = null; }, options);
+    holder.addEventListener("click", event => {
+      const control = (event.target as Element).closest("button"), shown = event.isTrusted && control ? whole(control) : null, begun = press;
+      press = null;
+      if (!control || !shown || !steady(event.timeStamp)) return;
+      // From the keyboard there is no place that was pressed: the button has held the focus long enough to be seen there.
+      const real = event.detail === 0 ? focus?.control === control && event.timeStamp - focus.at >= FRAMED_AREA_STEADY_MS : begun?.control === control && same(begun.shown, shown);
+      // A lasting allowance reaches past what this card says, so it is asked about once more.
+      const lasting = control.hasAttribute("data-agent-review-remember") || control.closest("[data-agent-review-item]")!.querySelector<HTMLInputElement>("input[data-agent-review-remember]")?.checked;
+      if (!real || lasting) return;
+      proof = event;
+      view.setTimeout(() => { if (proof === event) proof = null; });
+    }, options);
+    return {
+      /** Each layout: where the card is now, and whether it is on its way somewhere. */
+      moved(moving: boolean): void {
+        const now = rect(content.getBoundingClientRect());
+        if (moving || !same(now, at)) { at = now; changedAt = performance.now(); }
+      },
+      /** Good for the one decision being made in this very press. */
+      take(): boolean { const good = proof !== null; proof = null; return good; },
+    };
+  };
+}
+
 /* ─── Shared parent press gate & child slot request bridge for framed areas ─── */
 
 export function gateFramedAreaPress(

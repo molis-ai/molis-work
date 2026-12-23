@@ -1,6 +1,6 @@
 {
   "revision": "0a9f8494ef9c28cdf0c192fb2ca9888a103274d5",
-  "generatedAt": "2026-12-23T06:09:18Z",
+  "generatedAt": "2026-12-23T06:24:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10156,6 +10156,10 @@
     {
       "number": 3775,
       "title": "fix(plugins): 刷新不再换掉正在按的按钮（Work Brief、Feed、Risk）"
+    },
+    {
+      "number": 3779,
+      "title": "评测：被拒的尝试也算进「没有尝试」"
     }
   ]
 }

@@ -152,7 +152,8 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     assert.equal(listedSkill.provider_id, skill.ref.source.plugin_id, "the public provider identity stays stable even if it equals this installation's id");
     assert.ok(skills.every(row => !("install_id" in row) && !("ref" in row)), "only the host keeps verbose selections");
     assert.deepEqual(JSON.parse(catalog.split("\n")[0]!).skill,
-      { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, resource: skillCatalogActions.readResource.capability_id });
+      { provider_id: SKILLS_PROVIDER_ID, read: skillCatalogActions.readBodies.capability_id, read_input: { refs: ["<handle>"] },
+        resource: skillCatalogActions.readResource.capability_id, resource_input: { ref: "<handle>", path: "<path>" } });
     assert.equal(homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id).length, 1, "a listed Skill is not a use");
     assert.deepEqual((await service.read(sent.work.work_id)).rounds[1]!.skills, [], "a round that read none used none");
 

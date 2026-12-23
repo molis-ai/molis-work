@@ -426,7 +426,8 @@ export function createRoom(
     const key = conversationKey(state),
       { back } = state,
       edge = state.messages.at(side)?.id;
-    if (!edge || !state.room || state.moreFailed || loadingMore === key) return;
+    // While these messages wait to be replaced, a page beside them would be thrown away and asked for again.
+    if (!edge || !state.room || state.stale || state.moreFailed || loadingMore === key) return;
     loadingMore = key;
     const current = () =>
       key === conversationKey(state) && back === state.back && !state.stale && state.messages.at(side)?.id === edge;
@@ -475,7 +476,7 @@ export function createRoom(
     state.messages = whole.messages;
     state.older = whole.older;
     state.back = back;
-    if (place !== undefined) reading.resume(place);
+    if (place !== undefined) reading.resume(place, true);
     reading.count();
   };
   const loadOlder = async () => {
@@ -631,9 +632,12 @@ export function createRoom(
       clearMessages();
     }
     reading.resume(place);
+    state.moreFailed = false;
     setError("");
     paintAll();
-    if (!here) await readTarget();
+    // Already here: the person is back at once, and what came meanwhile joins behind them.
+    const read = readTarget();
+    if (!here) await read;
   };
   const reloadAfterSend = () => {
     const key = conversationKey(state),

@@ -531,8 +531,8 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       // Out of view, behind a step say, the place is the one it was left at.
       return !shown ? here : following(shown) ? null : measure(shown);
     },
-    /** The next time the open conversation is placed, it is placed here. */
-    resume: (place: Place | null) => {
+    /** The next time the open conversation is placed, it is placed here. A visit is not where the person left off, and is not kept as that. */
+    resume: (place: Place | null, visiting = false) => {
       found = "";
       toEnd = false;
       shown = null;
@@ -540,7 +540,7 @@ export function createReading(state: DiscussionState, actions: ReadingActions) {
       finished = true;
       here = place;
       key = conversationKey(state);
-      if (!state.back.length) save(key, place);
+      if (!state.back.length && !visiting) save(key, place);
     },
     /** The messages were replaced: place the person again, at `id` when they were taken to one. */
     arrive: (id = "") => {

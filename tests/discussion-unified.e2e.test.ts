@@ -1323,6 +1323,68 @@ test("IM-08 going back lands on the very line from anywhere in history, and read
   await isBack("back after reading on");
 });
 
+test("IM-08 a read that failed is asked for once and can be tried again, and a look at a hit is not where the person left off", { timeout: 120_000 }, async t => {
+  const page = await discussion(t), kim = await colleague(t, page);
+  await page.viewport(1440, 900);
+  const early = kim.say(numbered("line", 200));
+  const asking = await page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'about that one',quote_id:'${early[190]}'}}).then(r => r.message.id)`);
+  const all = [...early, asking];
+  await page.evaluate(`imRequest(roomPath + '/read', {body:{client_id:crypto.randomUUID(),message_id:'${asking}'}}).then(() => molisWorkDiscussion.openInSide())`);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
+  const box = "[data-discussion-dock-search]", results = "[data-discussion-dock-search-results]", back = `${rail} [data-discussion-back]`;
+  const status = "document.querySelector('[data-discussion-dock-status]')";
+  const look = async (words: string, id: string) => {
+    await page.click("[data-discussion-dock-topics-toggle]");
+    await page.fill(box, words);
+    await page.wait(`document.querySelector('${results} [data-discussion-result="${id}"]')`);
+    await page.evaluate(`document.querySelector('${results} [data-discussion-result="${id}"]').click()`);
+    await page.wait(`${highlighted(side)} === '${id}'`);
+  };
+
+  // A hit so near the newest page that the two join by themselves. Closing the window there reopens where the person was reading.
+  await wheel(page, side, -900);
+  const left = await view(page, side);
+  await look("line 150", early[149]!);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 100`);
+  await reload(page);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length === 50`);
+  assert.equal((await view(page, side)).first, left.first);
+  await page.click("[data-discussion-dock-latest]");
+  await page.wait(`document.querySelector('${side}').dataset.follow === 'following'`);
+
+  await page.evaluate(`globalThis.reads = 0; globalThis.offline = false; globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+    if (path.includes('/messages?')) { reads++; if (offline) throw Error('offline'); }
+    return imRequest(path, options);
+  }, imRequest)`);
+
+  // An earlier page that failed while visiting does not keep earlier messages away after going back.
+  await page.evaluate(`document.querySelector('${side} > [data-message="${asking}"] [data-discussion-act=open-quote]').click()`);
+  await page.wait(`${highlighted(side)} === '${early[190]}'`);
+  await page.evaluate("offline = true");
+  await wheel(page, side, -100_000);
+  await page.wait(`${status}.classList.contains('is-error')`);
+  await page.evaluate("offline = false");
+  await page.click(back);
+  await page.wait(`${backTo(rail)}.hidden && !${status}.classList.contains('is-error')`);
+  await wheel(page, side, -100_000);
+  await page.wait(`document.querySelectorAll('${side} > [data-message]').length >= 100`);
+  await unbroken(page, all, "earlier messages join again");
+
+  await look("line 20", early[19]!);
+  // Latest fails to load: one try, said with a way to try again, however the person scrolls meanwhile.
+  await page.evaluate("offline = true");
+  await page.click("[data-discussion-dock-latest]");
+  await page.wait(`${status}.classList.contains('is-error')`);
+  await wheel(page, side, -100_000);
+  await page.evaluate("reads = 0");
+  await pause(page, 500);
+  assert.ok(await page.evaluate<number>("reads") <= 1, "nothing is asked for over and over");
+  await page.evaluate("offline = false");
+  await page.click("[data-discussion-dock-status] button");
+  await page.wait(`document.querySelector('${side} > [data-message="${asking}"]') && !${status}.classList.contains('is-error')`);
+  await unbroken(page, all, "the newest messages after trying again");
+});
+
 test("IM-08 IM-12 a search answered after the room was refreshed is shown, and one for a project just left is not", { timeout: 90_000 }, async t => {
   const page = await discussion(t), kim = await colleague(t, page);
   kim.say(["needle one"]);

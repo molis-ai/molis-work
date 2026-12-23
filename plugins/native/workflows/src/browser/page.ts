@@ -112,8 +112,15 @@ export async function everyPage<T, A extends Paged<T>>(page: WorkflowsPage, path
 export async function loadAbilities(page: WorkflowsPage, again = false): Promise<void> {
   const { ui } = page;
   if (ui.abilities && !again) return;
-  const [{ items, last }, rules] = await Promise.all([everyPage<Ability, Paged<Ability> & { objects: readonly ObjectSource[]; roles: CharacterRoleCatalog | null }>(page, "/abilities"), everyPage<JudgeRule, Paged<JudgeRule>>(page, "/judgments")]);
-  ui.abilities = items; ui.sources = last.objects; ui.rules = rules.items; ui.roles = rolesOf(last.roles);
+  const [{ items, last }, rules] = await Promise.all([everyPage<Ability, Paged<Ability> & { objects: readonly ObjectSource[]; roles: CharacterRoleCatalog | null }>(page, "/abilities"), readRules(page)]);
+  ui.abilities = items; ui.sources = last.objects; ui.rules = rules; ui.roles = rolesOf(last.roles);
+}
+const readRules = async (page: WorkflowsPage) => (await everyPage<JudgeRule, Paged<JudgeRule>>(page, "/judgments")).items;
+/** The judgment rules read again: what one can answer may be changed while this page is open. Answers whether anything did change. */
+export async function loadRules(page: WorkflowsPage): Promise<boolean> {
+  const rules = await readRules(page), changed = JSON.stringify(rules) !== JSON.stringify(page.ui.rules);
+  page.ui.rules = rules;
+  return changed;
 }
 
 /** The roles of this project first, those its plugins bring with their plugin's name, then the person's own that are not in it. */

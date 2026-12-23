@@ -149,6 +149,7 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
     { step_id: "step-read1", type: "ability", title: "读取", group: "Pages", action: { capability_id: "pages.content.read", provider_id: PAGES_PLUGIN_ID }, input: { item_id: { value: document.id, label: "场地通知" } } },
     { step_id: "step-judge", type: "judge", uses: [{ step: "step-read1", path: "body" }], test: { operator: "contains", than: "东门" } }] });
   const { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID), saved = async () => (await web.get<{ workflow: Workflow }>(`${path}/${workflow.workflow_id}`)).workflow.steps[1] as Extract<Workflow["steps"][number], { type: "judge" }>;
+  const { workflow: other } = await web.post<{ workflow: Workflow }>(path, { title: "另一个", steps: [] });
   await browser.setViewport(390, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}&openItem=${workflow.workflow_id}` }, sessionId));
   await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
@@ -181,5 +182,14 @@ test("a judge step is split into paths by hand, a step is put on one, and a run 
   await browser.click("[data-toast-action]");
   await waitFor("document.querySelector('.wf-path:nth-child(1) .wf-step')");
   for (const end = Date.now() + 15_000; (await saved()).paths?.length !== 2; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "what came back is saved");
+  assert.deepEqual((await saved()).paths, paths);
+  // The same from another workflow: the toast outlives the page the path stood on.
+  await click(".wf-path:nth-child(1) [data-about^='answers:']");
+  await click("[data-wf-pop] [data-wf=path-off]");
+  await waitFor("!document.querySelector('.wf-path .wf-step')");
+  await evaluate(`document.querySelector('[data-plugin-client="${WORKFLOWS_PLUGIN_ID}"], [data-assistant-context]').dispatchEvent(new CustomEvent("molis-work:select-item", { cancelable: true, detail: { itemId: ${JSON.stringify(other.workflow_id)} } }))`);
+  await waitFor("document.querySelector('[data-wf-title]')?.textContent === '另一个'");
+  await browser.click("[data-toast-action]");
+  for (const end = Date.now() + 15_000; (await saved()).paths?.length !== 2; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "it comes back where it was");
   assert.deepEqual((await saved()).paths, paths);
 });

@@ -2630,7 +2630,6 @@
     "workbench.shelf.error.original-changed": "The job stopped because the original file changed. Check the original before continuing.",
     "workbench.shelf.error.original-single-file": "Only files added individually can be linked to their originals.",
     "workbench.shelf.error.original-unavailable": "The original couldn’t be linked. Add the file again from Molis Work.",
-    "workbench.shelf.error.pdf-no-text": "This PDF has no text to extract.",
     "workbench.shelf.error.project-required": "Open Shelf in the project where you want to save this material.",
     "workbench.shelf.error.received-copy-missing": "The copy you added earlier can’t be read. Check it in Shelf first.",
     "workbench.shelf.error.reference-job": "Only the location of the original was saved. Choose a file with a copy in Shelf.",

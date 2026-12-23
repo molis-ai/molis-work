@@ -2582,7 +2582,6 @@
     "workbench.shelf.error.original-changed": "元のファイルが変更されたため、処理を停止しました。元のファイルを確認してください。",
     "workbench.shelf.error.original-single-file": "元のファイルに関連付けられるのは、個別に追加したファイルだけです。",
     "workbench.shelf.error.original-unavailable": "元のファイルに関連付けられませんでした。Molis Work からファイルをもう一度追加してください。",
-    "workbench.shelf.error.pdf-no-text": "この PDF には抽出できるテキストがありません。",
     "workbench.shelf.error.project-required": "保存先のプロジェクトで Shelf を開いてから、資料を保存してください。",
     "workbench.shelf.error.received-copy-missing": "以前受け取ったコピーを読み込めません。Shelf でコピーを確認してください。",
     "workbench.shelf.error.reference-job": "元のファイルの場所だけが保存されています。Shelf にコピーがある資料を選んでください。",

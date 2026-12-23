@@ -14,9 +14,11 @@ import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { noAi } from "../catalog-shape.js";
-import type { ShelfAiPorts, ShelfAiStatus, ShelfDeviceSettings, ShelfExecutionControl, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot } from "../contract.js";
+import type { ShelfAiPorts, ShelfAiStatus, ShelfDeviceSettings, ShelfExecutionControl, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot, ShelfUseReason } from "../contract.js";
 import { isShelfFailure, openShelfService, SHELF_BUTTONS, shelfErrors, shelfFileTooLarge, type ShelfFailure, type ShelfService } from "../index.js";
+import { assertEnoughUsed, noText, partialReason, unusableReason, type StoredMaterialUse } from "../material-use.js";
 import { promptBodies } from "../native-markdown.js";
+import { tellRunProgress } from "../run-progress.js";
 import { createShelfActionHandlers, createShelfProjectActionHandlers, SHELF_PROJECT_ACTIONS, type ShelfActionPorts } from "./actions.js";
 import { bindShelfPreferences } from "./device-preferences.js";
 import { SHELF_PREAMBLE } from "./prompts.js";
@@ -31,9 +33,11 @@ const originalImageTypes: readonly string[] = CONVERSATION_ATTACHMENT_IMAGE_TYPE
 const MAX_IMAGES = 50;
 
 type SourceText = { source: string; text: string } | { source: string; empty_directory: true };
-type SourceCoverage = { source: string } & MaterialExtraction["coverage"];
+/** What the model is told of a source it gets only part of, or none of. */
+type SourceCoverage = { source: string } & (MaterialExtraction["coverage"] | { not_used: string });
+type Source = Parameters<ShelfAiPorts["generate"]>[0]["sources"][number];
 
-/** Extraction keeps coverage on the item so the file contains just the checked object or the complete paid reply. */
+/** An extracted object is filed alone: what was left out of it is on the item (`material_use`), not in the file. */
 function finalizeShelfRecipeResult(result: Pick<PluginModelResult, "value" | "json_invalid" | "text">, coverage: readonly string[]): string {
   if (result.json_invalid) return result.text;
   if (result.value !== undefined) return JSON.stringify(result.value, null, 2);
@@ -41,46 +45,54 @@ function finalizeShelfRecipeResult(result: Pick<PluginModelResult, "value" | "js
   return coverage.length ? `${result.text}\n\n---\n${heading}${coverage.map(note => `- ${note}`).join("\n")}\n` : result.text;
 }
 
+interface PreparedSources { text: SourceText[]; images: PluginModelImage[]; coverage: SourceCoverage[]; notes: string[]; use: StoredMaterialUse[] }
+
+/**
+ * Reads the picked materials for one request. A file that cannot be read, or that this model cannot see, is left out and noted (`use`); what
+ * concerns the run (its size as a whole, a missing copy, a cancel, a withdrawal) still stops it.
+ */
 async function prepareSources(
   input: Parameters<ShelfAiPorts["generate"]>[0],
   materials: ShelfMaterialPorts,
   control: ShelfExecutionControl,
   check: () => Promise<void>,
-): Promise<{ text: SourceText[]; images: PluginModelImage[]; coverage: SourceCoverage[] }> {
-  const { files } = input, text: SourceText[] = [], images: PluginModelImage[] = [], coverage: SourceCoverage[] = [];
+  seesPictures: boolean,
+): Promise<PreparedSources> {
+  const { files } = input, ready: PreparedSources = { text: [], images: [], coverage: [], notes: [], use: [] };
+  const { text, images, coverage, notes, use } = ready, separator = tryUiText("shelf.ai.issue-separator") ?? "; ";
   let totalBytes = 0, characters = 0;
   const found = <Content>(content: Content | null): Content => {
     if (!content) throw shelfErrors.path_invalid("Shelf copy could not be read", { key: "common.error.invalid" });
     return content;
   };
-  const visit = async (relative: string, display: string, kind?: string, mime?: string): Promise<void> => {
-    await check();
-    const stat = files.stat(relative);
-    if (!stat) throw shelfErrors.path_invalid("Shelf copy is missing", { key: "common.error.invalid" });
-    if (stat.kind === "directory") {
-      const entries = files.list(relative).map(entry => entry.name).sort();
-      if (!entries.length) text.push({ source: display, empty_directory: true });
-      for (const entry of entries) await visit(`${relative}/${entry}`, `${display}/${entry}`);
-      return;
-    }
-    totalBytes += stat.byte_length;
-    if (stat.byte_length > MATERIAL_FILE_MAX_BYTES || totalBytes > RUN_MATERIAL_BYTES.batch) throw shelfFileTooLarge();
+  /** One file into the request; its answer is what to say when only part of it went in. */
+  const readFile = async (relative: string, byteLength: number, display: string, kind?: string, mime?: string): Promise<ShelfUseReason | undefined> => {
+    if (byteLength > MATERIAL_FILE_MAX_BYTES) throw shelfErrors.too_large("File exceeds the size limit", { key: "shelf.use.too-large" });
+    totalBytes += byteLength;
+    if (totalBytes > RUN_MATERIAL_BYTES.batch) throw shelfFileTooLarge();
     const format = materialFormatOf(relative);
     if (kind === "image" || format?.extractor === "image" || mime?.startsWith("image/")) {
-      if (!originalImageTypes.includes(format?.mime ?? "") && !originalImageTypes.includes(mime ?? "")) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "common.error.invalid" });
+      if (!originalImageTypes.includes(format?.mime ?? "") && !originalImageTypes.includes(mime ?? "")) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "shelf.use.unsupported" });
+      if (!seesPictures) throw shelfErrors.image_unsupported("The selected model does not read pictures", { key: "shelf.use.no-vision" });
       if (images.length >= MAX_IMAGES) throw shelfErrors.too_large(`Model request exceeds the ${MAX_IMAGES} image limit`, { key: "common.error.invalid" });
       images.push({ bytes: found(files.read(relative)), label: display });
-      return;
+      return undefined;
     }
     const blob = found(files.open(relative));
     if (!materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "workbench.shelf.error.extract-unavailable" });
-    let content: string;
+    let content: string, partial: ShelfUseReason | undefined;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
       const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), blob },
         { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
-      if (extracted.coverage.status !== "sufficient" || extracted.coverage.truncated) coverage.push({ ...extracted.coverage, source: display });
       content = extracted.text;
-      if (!content.trim()) throw shelfErrors.no_text("No text extracted from material", { key: "workbench.shelf.error.material-unreadable" });
+      if (!content.trim()) throw noText("No text extracted from material");
+      partial = partialReason(extracted.coverage);
+      if (partial) {
+        const { status, processed_pages: processed, total_pages: total, issues } = extracted.coverage;
+        coverage.push({ ...extracted.coverage, source: display });
+        notes.push(tryUiText("shelf.ai.coverage-note", { source: display, status, processed, total, issues: issues.join(separator) })
+          ?? `${display}: ${status}, ${processed}/${total} pages; ${issues.join(separator)}`);
+      }
     } else {
       const extracted = await materials.extract({ file_name: "source.txt", blob }, { signal: control.signal, textFormat: "text", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES, maxCharacters: 175_000 } });
       if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 175_000 } });
@@ -89,9 +101,55 @@ async function prepareSources(
     characters += content.length + display.length;
     if (characters > 175_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 175_000 } });
     text.push({ source: display, text: content });
+    return partial;
   };
-  for (const source of input.sources) await visit(source.relative_path, source.name, source.kind, source.mime);
-  return { text, images, coverage };
+  const leftOut = (display: string, reason: ShelfUseReason) => {
+    coverage.push({ source: display, not_used: reason.text_key.slice("shelf.use.".length) });
+    notes.push(tryUiText("shelf.ai.left-out-note", { source: display, reason: tryUiText(reason.text_key, reason.text_args) ?? "" }) ?? `${display}: not used`);
+  };
+  /** Reads a file, or says why it is left out. */
+  const take = async (relative: string, byteLength: number, display: string, kind?: string, mime?: string): Promise<{ used: boolean; reason?: ShelfUseReason }> => {
+    try {
+      const reason = await readFile(relative, byteLength, display, kind, mime);
+      return { used: true, ...(reason ? { reason } : {}) };
+    } catch (error) {
+      // A cancel or a withdrawal may surface as the reader's own failure: ask before taking it for the file's.
+      await check();
+      const reason = unusableReason(error);
+      if (!reason) throw error;
+      leftOut(display, reason);
+      return { used: false, reason };
+    }
+  };
+  const visit = async (relative: string, display: string, item_id: string, counts: { used: number; left: number }): Promise<void> => {
+    await check();
+    const stat = files.stat(relative);
+    if (!stat) throw shelfErrors.path_invalid("Shelf copy is missing", { key: "common.error.invalid" });
+    if (stat.kind === "directory") {
+      const entries = files.list(relative).map(entry => entry.name).sort();
+      if (!entries.length) text.push({ source: display, empty_directory: true });
+      for (const entry of entries) await visit(`${relative}/${entry}`, `${display}/${entry}`, item_id, counts);
+      return;
+    }
+    const got = await take(relative, stat.byte_length, display);
+    counts[got.used ? "used" : "left"] += 1;
+    if (got.reason) use.push({ item_id, source: display, inside: true, ...got });
+  };
+  const pick = async ({ item_id, relative_path, name, kind, mime }: Source): Promise<void> => {
+    await check();
+    const stat = files.stat(relative_path);
+    if (!stat) throw shelfErrors.path_invalid("Shelf copy is missing", { key: "common.error.invalid" });
+    if (stat.kind !== "directory") { use.push({ item_id, source: name, ...await take(relative_path, stat.byte_length, name, kind, mime) }); return; }
+    const counts = { used: 0, left: 0 }, at = use.length;
+    await visit(relative_path, name, item_id, counts);
+    const reason = !counts.left ? undefined : counts.used ? { text_key: "shelf.use.folder-some-left-out", text_args: { count: counts.left } } : { text_key: "shelf.use.folder-nothing-usable" };
+    use.splice(at, 0, { item_id, source: name, used: counts.used > 0 || !counts.left, ...(reason ? { reason } : {}) });
+  };
+  for (const [index, source] of input.sources.entries()) {
+    tellRunProgress({ phase: "reading", at: index + 1, total: input.sources.length });
+    await pick(source);
+  }
+  return ready;
 }
 
 /** Recipes run on the Host's model service; the copies are read through Shelf's own files, never a real path. */
@@ -110,12 +168,11 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       await check();
       const availability = status(input.selection);
       if (!availability.available) throw actionErrorFromAvailability(availability);
-      const { text, images, coverage } = await prepareSources(input, materials, control, check);
+      const seesPictures = availability.choices.find(choice => choice.provider_id === input.selection.provider_id && choice.model_id === input.selection.model_id)?.vision !== false;
+      const { text, images, coverage, notes, use } = await prepareSources(input, materials, control, check, seesPictures);
       await check();
-      const separator = tryUiText("shelf.ai.issue-separator") ?? "; ";
-      const notes = coverage.map(item => tryUiText("shelf.ai.coverage-note", {
-        source: item.source, status: item.status, processed: item.processed_pages, total: item.total_pages, issues: item.issues.join(separator),
-      }) ?? `${item.source}: ${item.status}, ${item.processed_pages}/${item.total_pages} pages; ${item.issues.join(separator)}`);
+      input.used?.(use);
+      assertEnoughUsed(use, input.minimum_count);
       const optionId = input.option_id ?? "";
       const prompt_id = input.recipe === "shortcut" ? "shelf.shortcut"
         : SHELF_BUTTONS.find(button => button.recipe === input.recipe)!.instructions.find(row => !row.options || row.options.includes(optionId))!.prompt_id;
@@ -123,14 +180,16 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "workbench.shelf.error.text-too-long", args: { limit: 180_000 } });
       const output = input.recipe === "extract_structure" && optionId === "json" ? { schema: { type: "object" }, name: "shelf_extract_structure" } : "text";
       let execution: BoundedInferenceReceipt | undefined;
+      tellRunProgress({ phase: "writing" });
       try {
         const result = await model.complete(call, { system: SHELF_PREAMBLE, selection: input.selection, signal: control.signal, images, output });
         execution = result.execution;
         await check();
-        if (result.truncated || result.stop_reason === "max_tokens") {
+        const truncated = result.truncated || result.stop_reason === "max_tokens";
+        if (truncated) {
           notes.push(tryUiText("shelf.ai.output-truncated") ?? "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.");
         }
-        return { text: finalizeShelfRecipeResult(result, notes), ...(execution ? { execution } : {}), coverage: notes };
+        return { text: finalizeShelfRecipeResult(result, notes), ...(execution ? { execution } : {}), ...(truncated ? { truncated } : {}) };
       } catch (error) {
         if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
         const source = error as PluginModelFailure;

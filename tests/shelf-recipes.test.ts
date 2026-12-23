@@ -6,9 +6,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import test from "node:test";
-import { SHELF_BUTTONS, shelfErrors, type ShelfFailure } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, SHELF_BUTTONS, shelfErrors, type ShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { extractMaterial, materialImageTextAvailable } from "@molis-ai/molis-work-service-materials";
 import { pagePack, withPageText } from "./fixtures/page-text.js";
+import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ShelfRouteJobRegistry, shelfAiPorts } from "@molis-ai/molis-work-module-shelf/surface";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 
@@ -109,3 +111,87 @@ test("local Vision still extracts the original image without a model", async t =
     assert.equal(out.result?.name, "ocr.md"); assert.equal(out.job.runtime, "vision"); assert.match(out.result?.preview_text ?? "", /SHELF/);
   });
 });
+
+/** The Host's model port with nothing behind it: what it was asked, and whether the chosen model reads pictures. */
+function askedModel(vision?: boolean) {
+  const asked: { materials: string; images: number }[] = [];
+  const client: PluginModelClient = {
+    choices: () => [{ provider_id: "test", model_id: "m", label: "Test", ...(vision === undefined ? {} : { vision }), reasoning_effort: false }],
+    availability: () => ({ available: true }),
+    async complete(prompt, request) {
+      asked.push({ materials: JSON.stringify(prompt.materials), images: request?.images?.length ?? 0 });
+      return { text: "# Together", validateResult: () => {} };
+    },
+  };
+  return { asked, client };
+}
+const lines = (use: readonly { source: string; used: boolean; reason: string | null }[] | undefined) => (use ?? []).map(({ source, used, reason }) => [source, used, reason]);
+
+test("a run does without a material it cannot read, says which and why, and each reader gets the reason in their own language", async () => fixture(async home => {
+  const { asked, client } = askedModel(), store = openTestShelfStore(home, materials, shelfAiPorts(client, materials));
+  const notes = await store.admit({ filename: "notes.md", bytes: Buffer.from("Doors open at 18:30.") });
+  const notice = await store.admit({ filename: "notice.pdf", bytes: createExtractablePdf("East gate only.") });
+  const blank = await store.admit({ filename: "blank.pdf", bytes: createExtractablePdf(" ") });
+  const { result } = await store.runJob({ recipe: "combine", item_ids: [notes.item_id, notice.item_id, blank.item_id] });
+  assert.equal(result!.status, "done");
+  assert.equal(asked.length, 1);
+  assert.match(asked[0]!.materials, /Doors open/); assert.match(asked[0]!.materials, /East gate/);
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const shown = withPageText(locale, ["shelf"], () => store.snapshot().results.find(item => item.item_id === result!.item_id)!.material_use);
+    assert.deepEqual(lines(shown), [["notes.md", true, null], ["notice.pdf", true, null], ["blank.pdf", false, pagePack("shelf", locale).messages["shelf.use.no-text"]]]);
+  }
+  assert.equal(store.snapshot().materials.length, 3, "every material is still on the shelf");
+}));
+
+test("fewer usable materials than the action takes stop it before the model is asked, and the failed row says which were left out", async () => fixture(async home => {
+  const { asked, client } = askedModel(), store = openTestShelfStore(home, materials, shelfAiPorts(client, materials));
+  const notes = await store.admit({ filename: "notes.md", bytes: Buffer.from("facts") }), blank = await store.admit({ filename: "blank.pdf", bytes: createExtractablePdf(" ") });
+  await assert.rejects(store.runJob({ recipe: "combine", item_ids: [notes.item_id, blank.item_id] }),
+    { code: "shelf.materials_unusable", text_key: "shelf.use.not-enough", text_args: { used: 1, needed: 2 } });
+  assert.deepEqual(asked, []);
+  const [failed] = store.snapshot().results;
+  assert.equal(failed!.status, "failed");
+  assert.deepEqual(failed!.material_use!.map(({ item_id, used }) => [item_id, used]), [[notes.item_id, true], [blank.item_id, false]]);
+}));
+
+test("a picture is left out only for a model marked as not reading pictures; on its own it leads to the model settings", async () => fixture(async home => {
+  const picture = readFileSync(new URL("./fixtures/shelf-ocr-text.png", import.meta.url));
+  for (const vision of [false, undefined, true]) {
+    const { asked, client } = askedModel(vision), store = openTestShelfStore(home, materials, shelfAiPorts(client, materials));
+    const image = await store.admit({ filename: "plan.png", bytes: picture }), notes = await store.admit({ filename: "notes.md", bytes: Buffer.from("facts") });
+    const { result } = await store.runJob({ recipe: "summarize", item_ids: [notes.item_id, image.item_id] });
+    assert.deepEqual(result!.material_use!.map(({ used }) => used), [true, vision !== false], String(vision));
+    assert.equal(asked[0]!.images, vision === false ? 0 : 1);
+    if (vision !== false) continue;
+    await assert.rejects(store.runJob({ recipe: "summarize", item_id: image.item_id }), { code: "actions.model_required", recovery: "open_model_settings" });
+    assert.equal(asked.length, 1);
+  }
+}));
+
+test("what concerns the run and not one file still stops it", async () => fixture(async home => {
+  const { asked, client } = askedModel();
+  const unavailable = { extract: async () => { throw Object.assign(new Error("no extractor"), { code: "material.native_unavailable" }); } };
+  const store = openTestShelfStore(home, materials, shelfAiPorts(client, unavailable));
+  const items = [await store.admit({ filename: "one.md", bytes: Buffer.from("one") }), await store.admit({ filename: "two.md", bytes: Buffer.from("two") })];
+  await assert.rejects(store.runJob({ recipe: "combine", item_ids: items.map(item => item.item_id) }), { code: "shelf.job_failed" });
+  assert.deepEqual(asked, []);
+}));
+
+test("whoever started a run from the page is told which material it is on, then that the model has them", async () => fixture(async home => {
+  const { client } = askedModel(), store = openTestShelfStore(home, materials, shelfAiPorts(client, materials));
+  const ids = [];
+  for (const name of ["one.md", "two.md", "three.md"]) ids.push((await store.admit({ filename: name, bytes: Buffer.from(name) })).item_id);
+  const seen: unknown[] = [];
+  const settled = Promise.withResolvers<void>();
+  const jobs: ShelfRouteJobRegistry = new ShelfRouteJobRegistry(() => {
+    const view = jobs.read(started.job_id)!;
+    if (view.status === "running") { seen.push(view.progress); return; }
+    assert.equal("progress" in view, false, "a finished run has no count left");
+    settled.resolve();
+  });
+  const started = jobs.start(() => store.runJob({ recipe: "summarize", item_ids: ids }));
+  await settled.promise;
+  assert.deepEqual(seen, [1, 2, 3].map(at => ({ phase: "reading", at, total: 3 }) as object).concat({ phase: "writing" }));
+  assert.equal(jobs.read(started.job_id)!.status, "succeeded");
+  assert.doesNotMatch(readFileSync(join(home, "plugin-files", "system.shelf", "catalog.json"), "utf8"), /"progress"/);
+}));

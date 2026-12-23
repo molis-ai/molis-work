@@ -1,6 +1,7 @@
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { failureCode, failureSnapshot, post, read, setText } from "./dom.js";
 import { aiLabel, batch, confirmRecipe, isLocalRecipe, renderBar, type ConfirmRecipe, type ShelfFailure, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import type { ShelfRunProgress } from "../../contract.js";
 import { paintPreview } from "./preview.js";
 import { applySnapshot, paintLists } from "./rows.js";
 
@@ -15,6 +16,7 @@ interface StartedJobResponse extends SnapshotAnswer {
 interface TrackedJobResponse extends SnapshotAnswer {
   readonly job_id: string;
   readonly status: "running" | "succeeded" | "failed" | "cancelled";
+  readonly progress?: ShelfRunProgress;
   readonly result?: { readonly item_id: string } | null;
   readonly error_status?: number;
   readonly error_body?: Readonly<Record<string, unknown>>;
@@ -26,7 +28,9 @@ type ShellEventReader = {
 };
 type ShellSubscribe = (reader: ShellEventReader) => { close(): void };
 
-function runLine(page: ShelfPage, recipe: ConfirmRecipe): string {
+/** Which material it is on while several are read; then the model has them all, and the line says who is at work. */
+function runLine(page: ShelfPage, recipe: ConfirmRecipe, progress?: ShelfRunProgress): string {
+  if (progress?.phase === "reading" && progress.total > 1) return uiText.text("shelf.run.reading-count", { at: progress.at, total: progress.total });
   if (isLocalRecipe(recipe)) return page.selected?.kind === "image" ? uiText.text("shelf.run.reading-the-text-in-this") : uiText.text("shelf.run.extracting-selectable-text-from-the");
   return uiText.text("shelf.run.agent-is-running-recipe-on", { agent: aiLabel(page), recipe: recipe.short_title || recipe.label });
 }
@@ -49,11 +53,13 @@ function showRunFailure(page: ShelfPage, error: unknown, line: HTMLElement | nul
     if (back) back.hidden = stepOf(error) === "adjust_materials";
     molisWorkRequest.show(line, error, uiText.text("shelf.panes.the-job-failed"), {
       adjust_materials: () => back?.click(),
-      retry: () => { if (!page.runningJob) void runJob(page, tracking); },
       check_result: tracking ? () => { if (!page.runningJob) void runJob(page, tracking); } : undefined,
     });
   }
-  setText(page.bench, "[data-shelf-back]", uiText.text("shelf.panes.back-to-materials-then-retry"));
+  // How it ended is known, so the button may start it again; a run whose end is not known is only looked up, never paid for twice.
+  page.stage.classList.toggle("can-retry", !tracking);
+  setText(page.bench, "[data-shelf-run]", uiText.text("shelf.panes.try-again"));
+  setText(page.bench, "[data-shelf-back]", uiText.text("shelf.panes.another-action"));
   paintLists(page);
   renderBar(page, page.lastBarKind);
 }
@@ -75,7 +81,7 @@ function jobFailureError(payload: TrackedJobResponse): ShelfFailure {
  * Waits for `jobId` to settle by reacting to `/api/events` SSE invalidations (via `host.onRefresh` inside a plugin frame
  * or `molisWorkSubscribeShellEvents` on a top-level Shelf page, plus `molis:shelf-refresh` and `visibilitychange`) — zero polling.
  */
-function waitForTrackedJob(page: ShelfPage, jobId: string): Promise<TrackedJobResponse> {
+function waitForTrackedJob(page: ShelfPage, jobId: string, onProgress: (progress: ShelfRunProgress) => void): Promise<TrackedJobResponse> {
   return new Promise<TrackedJobResponse>((resolve, reject) => {
     const controller = new AbortController();
     let settled = false;
@@ -117,6 +123,7 @@ function waitForTrackedJob(page: ShelfPage, jobId: string): Promise<TrackedJobRe
           finish({ ok: true, value: next });
           return;
         }
+        if (next.progress) onProgress(next.progress);
       } catch (error) {
         if (!settled && page.lifetime.alive && !controller.signal.aborted) {
           finish({ ok: false, error });
@@ -178,7 +185,7 @@ export async function runJob(page: ShelfPage, tracking?: string): Promise<void> 
   if (!picked.length) return;
   const ran = picked.map((item) => item.item_id);
   const anchor = selected.item_id;
-  page.stage.classList.remove("is-fail");
+  page.stage.classList.remove("is-fail", "can-retry");
   page.stage.classList.add("is-run");
   paintLists(page);
   const line = page.bench.querySelector<HTMLElement>("[data-shelf-run-line]");
@@ -199,7 +206,7 @@ export async function runJob(page: ShelfPage, tracking?: string): Promise<void> 
     // Bind this stage strictly to the exact job_id we started — never guess from running_jobs[0].
     tracking = page.runningJob = started.job_id;
     if (cancel) cancel.hidden = false;
-    const settled = await waitForTrackedJob(page, started.job_id);
+    const settled = await waitForTrackedJob(page, started.job_id, (progress) => { if (line) line.textContent = runLine(page, recipe, progress); });
     if (!page.lifetime.alive) return;
     tracking = undefined;
     if (settled.status !== "succeeded") {

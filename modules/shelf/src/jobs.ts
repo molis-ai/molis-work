@@ -23,11 +23,13 @@ import { assertOriginsUntouched, beforeShelfEffect, newId, now, sha256 } from ".
 import { isShelfFailure, openShelfCopy, shelfErrors, type ShelfFailure } from "./errors.js";
 import { extractionNote, extractionText, markdownFromExtract, ocrMarkdown, resultNameForExtract } from "./extract.js";
 import { diskName, previewFor, resultKind, resultMime, uniqueName } from "./item-names.js";
+import { assertEnoughUsed, noText, partialReason, unusableReason, type StoredMaterialUse } from "./material-use.js";
+import { tellRunProgress } from "./run-progress.js";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
 
 /** What a run was asked to do, settled before it gets a row. */
 interface JobPlan {
-  spec: { recipe: ShelfRecipeId; requires_agent: boolean; accepts: readonly ShelfItemRecord["kind"][] };
+  spec: { recipe: ShelfRecipeId; requires_agent: boolean; accepts: readonly ShelfItemRecord["kind"][]; minimum_count: number };
   shortcut: ShelfShortcutAction | undefined;
   outputName: string;
   items: StoredItem[];
@@ -44,7 +46,8 @@ interface StartedJob {
 
 interface JobOutcomeState {
   execution?: ShelfJobRecord["execution"];
-  coverage?: readonly string[];
+  use?: readonly StoredMaterialUse[];
+  truncated?: boolean;
 }
 
 interface RunContext {
@@ -134,21 +137,41 @@ async function startJob(access: CatalogAccess, plan: JobPlan, jobId: string, run
   });
 }
 
-/** The on-device path: each material is extracted through the Host's port and joined into one Markdown deliverable. */
+/**
+ * The on-device path: each material is extracted through the Host's port and joined into one Markdown deliverable. One that cannot be
+ * read is left out and noted.
+ */
 async function extractLocally(run: RunContext): Promise<string> {
-  const { access, materials, plan, started, lifetime, beforeEffect } = run;
-  const parts: string[] = [];
-  for (const item of started.sources) {
+  const { access, materials, plan, started, lifetime, state, beforeEffect } = run;
+  const parts: string[] = [], use: StoredMaterialUse[] = [];
+  const read = async (item: StoredItem) => {
     const sourceName = item.kind === "pdf" ? "source.pdf" : path.extname(item.name) ? item.name : `source.${item.mime.slice("image/".length)}`;
     const extracted = await materials.extract!({ file_name: sourceName, blob: openShelfCopy(access.files, item.relative_path) },
       { signal: lifetime.signal, pdfMode: "text", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
         limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
-    await beforeEffect();
-    if (item.kind !== "image" && !extracted.text.trim()) throw shelfErrors.no_text("PDF has no extractable text", { key: "workbench.shelf.error.pdf-no-text" });
-    const body = item.kind === "image" ? ocrMarkdown([{ name: item.name,
-      lines: extracted.pages.flatMap(page => page.lines ?? (page.text ? [{ text: page.text, confidence: null }] : [])) }]) + extractionNote(extracted) : extractionText(extracted);
+    const lines = extracted.pages.flatMap(page => page.lines ?? (page.text ? [{ text: page.text, confidence: null }] : []));
+    if (!extracted.text.trim() && !(item.kind === "image" && lines.length)) throw noText("Material has no extractable text");
+    const body = item.kind === "image" ? ocrMarkdown([{ name: item.name, lines }]) + extractionNote(extracted) : extractionText(extracted);
     parts.push(plan.items.length > 1 ? `## ${item.name}\n\n${body}` : item.kind === "image" ? body : markdownFromExtract(item.name, body));
+    return partialReason(extracted.coverage);
+  };
+  for (const [index, item] of started.sources.entries()) {
+    tellRunProgress({ phase: "reading", at: index + 1, total: started.sources.length });
+    const line = { item_id: item.item_id, source: item.name };
+    try {
+      const reason = await read(item);
+      use.push({ ...line, used: true, ...(reason ? { reason } : {}) });
+    } catch (error) {
+      // A cancel or a withdrawal may surface as the reader's own failure: ask before taking it for the file's.
+      await beforeEffect();
+      const reason = unusableReason(error);
+      if (!reason) throw error;
+      use.push({ ...line, used: false, reason });
+    }
+    await beforeEffect();
   }
+  state.use = use;
+  assertEnoughUsed(use, plan.spec.minimum_count);
   return parts.join("\n\n");
 }
 
@@ -160,11 +183,13 @@ async function generateWithAi(run: RunContext): Promise<string> {
     ...(plan.shortcut ? { shortcut_prompt: plan.shortcut.prompt } : {}),
     selection: plan.ai.selected!,
     files: access.files,
-    sources: started.sources.map(({ relative_path, name, kind, mime }) => ({ relative_path, name, kind, mime })),
+    sources: started.sources.map(({ item_id, relative_path, name, kind, mime }) => ({ item_id, relative_path, name, kind, mime })),
+    minimum_count: plan.spec.minimum_count,
+    used: lines => { state.use = lines; },
   }, { signal: lifetime.signal, beforeEffect }));
   // The answer is paid for: settings or materials that changed meanwhile do not discard it (SLIM-10), only a withdrawal does.
   state.execution = result.execution;
-  state.coverage = result.coverage;
+  state.truncated = result.truncated;
   await beforeEffect();
   return result.text;
 }
@@ -172,9 +197,9 @@ async function generateWithAi(run: RunContext): Promise<string> {
 /** Files the deliverable as a shelf copy of its own, or the row that says why there is none. */
 function fileResult(writer: PluginOwnerFilesWriter, catalog: CatalogFile, options: {
   resultId: string; bytes: Buffer | null; outputName: string; jobId: string; sourceItemIds: readonly string[];
-  status: "done" | "failed"; failureReason?: ShelfJobRecord["error"]; coverage?: readonly string[];
+  status: "done" | "failed"; failureReason?: ShelfJobRecord["error"]; state: JobOutcomeState;
 }): ShelfItemRecord {
-  const { bytes, resultId } = options;
+  const { bytes, resultId, state } = options;
   const taken = catalog.items.filter((item) => item.group === "result").map((item) => item.name);
   const name = uniqueName(options.outputName, (candidate) => taken.includes(candidate));
   const kind = resultKind(name);
@@ -188,7 +213,7 @@ function fileResult(writer: PluginOwnerFilesWriter, catalog: CatalogFile, option
     created_at: now(), source_item_id: options.sourceItemIds[0] ?? null, source_item_ids: [...options.sourceItemIds],
     job_id: options.jobId, preview_text: bytes ? previewFor(kind, bytes) : null, children: [],
     status: options.status, failure_reason: options.failureReason ?? null,
-    ...(options.coverage?.length ? { material_coverage: options.coverage } : {}),
+    ...(state.use?.length ? { material_use: state.use } : {}), ...(state.truncated ? { output_truncated: true as const } : {}),
   };
   catalog.items.unshift(result);
   return publicItem(result);
@@ -204,11 +229,10 @@ function commitSuccess(run: RunContext, output: string, resultId: string): Promi
     assertRunning(catalog, running.job_id);
     const result = fileResult(writer, catalog, {
       resultId, bytes: Buffer.from(output), outputName: plan.outputName, jobId: running.job_id,
-      sourceItemIds: running.item_ids, status: "done", coverage: state.coverage,
+      sourceItemIds: running.item_ids, status: "done", state,
     });
     const finished: ShelfJobRecord = {
       ...running, ...(state.execution ? { execution: state.execution } : {}),
-      ...(state.coverage?.length ? { material_coverage: state.coverage } : {}),
       status: "succeeded", result_item_id: result.item_id, finished_at: now(),
     };
     catalog.jobs = catalog.jobs.map((job) => job.job_id === running.job_id ? finished : job);
@@ -236,7 +260,7 @@ async function recordFailure(run: RunContext, error: unknown): Promise<never> {
     assertRunning(catalog, running.job_id);
     catalog.jobs = catalog.jobs.map((job) => job.job_id === running.job_id ? closed : job);
     if (!cancelled) {
-      fileResult(writer, catalog, { resultId: newId("item"), bytes: null, outputName: plan.outputName, jobId: running.job_id, sourceItemIds: running.item_ids, status: "failed", failureReason: reason });
+      fileResult(writer, catalog, { resultId: newId("item"), bytes: null, outputName: plan.outputName, jobId: running.job_id, sourceItemIds: running.item_ids, status: "failed", failureReason: reason, state });
     }
     saveCatalog(writer, catalog);
   });

@@ -12799,6 +12799,7 @@
     "workbench.plugin-reviews.error.subtask-pending": "サブタスクの結果をまだ確認できません。先に元の会話を確認してください。",
     "workbench.plugin-role-offers.error.duplicate": "同じロールを提供するプラグインが複数の場所で有効です。1 か所だけ有効にしてください。",
     "workbench.plugin-role-offers.error.gone": "このプラグインでは、そのロールはもう使えません。ロール一覧を開き直してください。",
+    "workbench.plugin-role-offers.error.internal": "このロールのプロンプトはプラグインが公開していないため、読み取りやコピーはできません。ロールとして選ぶことはできます。",
     "workbench.plugin-route.error.not-quarantined": "このプラグインは隔離されていないため、解除は不要です。",
     "workbench.plugin-slots.error.card-needs-trusted-control": "この接続カードは現在のページから操作する必要があります。",
     "workbench.extension-host.plugin-not-answering": "「{plugin}」が応答しなかったため停止しました。次に使うときに再起動します。",

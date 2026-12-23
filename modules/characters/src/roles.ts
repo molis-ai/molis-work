@@ -78,8 +78,11 @@ export interface PluginRoleOffer {
 export interface PluginRoleSource {
   readonly project_id: string;
   list(): PluginRoleOffer[];
-  /** What the role says now, in the person's edition when they edited the prompt, or null while no running Plugin of this project offers it. Asked again before every dispatch. */
-  read(ref: PluginCharacterRef): Pick<CharacterRoleContent, "title" | "instructions"> | null;
+  /**
+   * What the role says now, in the person's edition when they edited the prompt, or null while no running Plugin of this project offers it. Asked again before every dispatch.
+   * `internal`: its Plugin keeps the prompt to itself, so a round may work as the role and nobody is handed its text.
+   */
+  read(ref: PluginCharacterRef): (Pick<CharacterRoleContent, "title" | "instructions"> & { internal: boolean }) | null;
 }
 
 /** Resolves roles only within the caller's owner and project. */
@@ -231,7 +234,13 @@ export class CharacterRoles {
   pluginContent(project: string | null, ref: PluginCharacterRef): CharacterRoleContent {
     const words = this.pluginSource(project)?.read(ref);
     if (!words) throw pluginRoleMissing();
-    return { ...words, host_tools: null };
+    return { title: words.title, instructions: words.instructions, host_tools: null };
+  }
+
+  /** The same content handed out to be read or copied: refused for a role whose Plugin keeps its prompt internal. */
+  readablePluginContent(project: string | null, ref: PluginCharacterRef): CharacterRoleContent {
+    if (this.pluginSource(project)?.read(ref)?.internal) throw characterErrors.invalid("Plugin keeps this role's prompt internal", { key: "workbench.plugin-role-offers.error.internal" });
+    return this.pluginContent(project, ref);
   }
 
   /** Read current content for management or for freezing one execution. An asserted original must match the member. */

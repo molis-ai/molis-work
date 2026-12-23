@@ -316,7 +316,8 @@ export function projectPluginRoles(home: string, project: string, rows: PluginRu
       const key = characterRefKey(ref), { definitions, found } = find(key), held = found.get(key);
       if (!held || held.standing === "stopped") return null;
       if (held.twice) throw characterErrors.conflict("Multiple installations offer the same role", { key: "workbench.plugin-role-offers.error.duplicate" });
-      return { title: held.role.name, instructions: definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id, "effective", held.standing === "asleep").body };
+      const { body, prompt_id } = definitions.roleMaterial(held.role.install_id, ref.plugin_id, ref.role_id, "effective", held.standing === "asleep");
+      return { title: held.role.name, instructions: body, internal: definitions.prompts.isInternal(`${ref.plugin_id}/${prompt_id}`) };
     },
   };
 }

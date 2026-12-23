@@ -13865,6 +13865,7 @@
     "workbench.plugin-reviews.error.subtask-pending": "The delegated task’s result isn’t confirmed yet. Check the original conversation first.",
     "workbench.plugin-role-offers.error.duplicate": "More than one installation offers this role. Leave just one enabled.",
     "workbench.plugin-role-offers.error.gone": "This plugin no longer offers that role. Reopen the role list.",
+    "workbench.plugin-role-offers.error.internal": "The plugin keeps this character’s prompt private, so it can’t be read or copied. You can still choose it.",
     "workbench.plugin-route.error.not-quarantined": "This plugin isn’t in quarantine.",
     "workbench.plugin-slots.error.card-needs-trusted-control": "This connection card must be used from the current page.",
     "workbench.extension-host.plugin-not-answering": "{plugin} stopped responding and was stopped. It will start again the next time you use it.",

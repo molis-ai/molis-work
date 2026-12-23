@@ -170,7 +170,7 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       if (role.kind !== "plugin") return roles.content(projectId, role).content;
       // Whoever reads it works as it (a workflow's step does), so one that cannot be chosen here is refused as a choice is.
       roles.effective(projectId, role);
-      return roles.pluginContent(projectId, role);
+      return roles.readablePluginContent(projectId, role);
     },
     rolesRead: (input: CharacterRoleReadInput) => ({ results: roles.read(projectId, input.queries) }),
     memberAdd: (input: CharacterMemberAddInput) => write(() => ({ role: roles.addMember(requireProject(projectId), input.character_id) }), input.character_id),
@@ -192,13 +192,13 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
       characterRefKey({ kind: "plugin", plugin_id, role_id }),
     ),
     adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {
-      const { plugin_id, role_id } = input, { title, instructions } = roles.pluginContent(requireProject(projectId), { kind: "plugin", plugin_id, role_id });
+      const { plugin_id, role_id } = input, { title, instructions } = roles.readablePluginContent(requireProject(projectId), { kind: "plugin", plugin_id, role_id });
       const adopted: CharacterTemplateAdoptionInput = { origin: { source: { kind: "package", plugin_id }, part_id: role_id }, layer: "project", selection: { kind: "create" },
         request_id: input.request_id, template: { title: { literal: title }, instructions } };
       if (inspectCharacterTemplateAdoption(adopted).length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       return write(() => {
         // The wait before the write may have outlived the Plugin.
-        roles.pluginContent(projectId, { kind: "plugin", plugin_id, role_id });
+        roles.readablePluginContent(projectId, { kind: "plugin", plugin_id, role_id });
         return roles.adopt(projectId, adopted, content => drafts.insertSaved(content));
       }, "create");
     },

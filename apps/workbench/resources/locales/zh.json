@@ -12939,6 +12939,7 @@
     "workbench.plugin-reviews.error.subtask-pending": "还无法确认子任务的结果，请先回到原对话查看。",
     "workbench.plugin-role-offers.error.duplicate": "同一个插件在多处提供了这个角色，请只保留一处启用。",
     "workbench.plugin-role-offers.error.gone": "这个插件已不再提供该角色，请重新打开角色列表。",
+    "workbench.plugin-role-offers.error.internal": "插件没有公开这个角色的提示词，不能读取或复制。仍可以直接选用它。",
     "workbench.plugin-route.error.not-quarantined": "这个插件目前没有被隔离。",
     "workbench.plugin-slots.error.card-needs-trusted-control": "连接卡需要从当前页面发起",
     "workbench.extension-host.plugin-not-answering": "「{plugin}」没有响应，已停止，下次用到时重新启动。",

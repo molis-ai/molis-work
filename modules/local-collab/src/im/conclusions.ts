@@ -50,7 +50,8 @@ export function conclusionSourceIds(db: Db, messageId: string): string[] {
   return db.prepare<unknown[], { source_id: string }>("SELECT source_id FROM im_conclusion_sources WHERE message_id=? ORDER BY position").all(messageId).map(row => row.source_id);
 }
 
-const NEWEST = `FROM im_conclusions c JOIN im_messages m ON m.id=c.message_id
+// CROSS JOIN keeps this order: there are few conclusions, and starting from the messages would walk the whole discussion.
+const NEWEST = `FROM im_conclusions c CROSS JOIN im_messages m ON m.id=c.message_id
   WHERE m.room_id=? AND NOT EXISTS(SELECT 1 FROM im_conclusions later WHERE later.conclusion_id=c.conclusion_id AND later.version>c.version)`;
 
 export function conclusionHeads(db: Db, roomId: string): ImConclusionHead[] {

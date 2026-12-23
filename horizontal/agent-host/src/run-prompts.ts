@@ -171,7 +171,7 @@ export const SURFACE_FAILURE = internalPrompt("system:computer", "surface.failur
 
 export const SURFACE_PROMPTS = [SURFACE_GUIDANCE, DESKTOP_GUIDANCE, SURFACE_BUSY, SURFACE_READONLY, SURFACE_UNAVAILABLE, SURFACE_DENIED, SURFACE_FAILURE];
 
-/** Shared by the plugin agents that opt in; the assistant says the same in its own instructions (assistant-base.md). Each edit has its own key and revision and grants no tools. */
+/** Shared by the plugin agents that opt in; the assistant says what it needs of them in its own instructions (assistant-base.md). Each edit has its own key and revision and grants no tools. */
 export const WORK_POLICIES = ([
   { prompt_id: "work.advice", title: { key: "workbench.agent-agent-host-prompt.work.advice.title" }, purpose: { key: "workbench.agent-agent-host-prompt.work.advice.purpose" } },
   { prompt_id: "work.intent", title: { key: "workbench.agent-agent-host-prompt.work.intent.title" }, purpose: { key: "workbench.agent-agent-host-prompt.work.intent.purpose" } },
@@ -215,7 +215,7 @@ export const CHILD_RETRY = internalPrompt("system:agent-host", "children.retry",
 
 /** Stands first of the sub-task rules: their list of tools comes last in the instructions, and a model took it for its own grant and refused work it could do. */
 export const CHILD_LEAD = internalPrompt("system:agent-host", "children.lead",
-  "## Sub-tasks you can hand out\nThis section is about the sub-tasks you dispatch, never about you. You are not a sub-task. It ends with the JSON line of what a sub-task gets. Whatever follows that line is about you again. Your own tools are those offered to you in this round, used as your role says.");
+  "## Sub-tasks you can hand out\nThis section is about the sub-tasks you dispatch, never about you. You are not a sub-task. This section ends with the JSON line of what a sub-task gets. Whatever follows that line is about you again. Your own tools are those offered to you in this round, used as your role says.");
 
 export const CHILD_NO_FOLDER = internalPrompt("system:agent-host", "children.no-folder",
   "A sub-task has no directory: no file access or commands. Where character_optional is true, leave out character and it works in your own role and with your memory. It uses only its own tools and capabilities, with changes confirmed through the existing flow.");

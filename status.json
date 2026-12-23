@@ -1,6 +1,6 @@
 {
   "revision": "0a9f8494ef9c28cdf0c192fb2ca9888a103274d5",
-  "generatedAt": "2026-12-23T06:24:09Z",
+  "generatedAt": "2026-12-23T06:29:18Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -6702,12 +6702,10 @@
         "3731",
         "3774"
       ],
-      "openPrs": [
-        "3774"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "助理对话里的本人终端（助理只读、可关）与唯一终端底座；删除 character-native-execution.ts 另有对应的开放 PR。",
+      "note": "助理对话里的本人终端（助理只读、可关）与唯一终端底座；删除 character-native-execution.ts；#3774 终端总有 UTF-8 语言设置；助理一个代码块只给一条命令",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10160,6 +10158,10 @@
     {
       "number": 3779,
       "title": "评测：被拒的尝试也算进「没有尝试」"
+    },
+    {
+      "number": 3780,
+      "title": "test(sandbox): 套接字用例不再因旁边的测试误报失败"
     }
   ]
 }

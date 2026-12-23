@@ -90,7 +90,10 @@ export interface RiskPage {
   /** Debounce timer and request sequence for this page's link search picker. */
   searchTimer: ReturnType<typeof setTimeout> | undefined;
   searchSeq: number;
-  render(): void;
+  /** The markup last drawn. */
+  drawn: string;
+  /** Draws the page; a background `refresh` that brings nothing new leaves it as it is. */
+  render(refresh?: boolean): void;
   /** A risk action, refused or failed in the person's words. */
   call<O>(capability: string, input: unknown): Promise<O>;
   toast(message: string, failed?: boolean): void;

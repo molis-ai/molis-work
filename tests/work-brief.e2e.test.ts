@@ -6,7 +6,7 @@ import { workBriefActions, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE } from "@molis
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 test("129-2 Work Brief opens from the workbench, keeps references outside its frame and edits the current version", { timeout: 90_000 }, async t => {
   const home = await serveHomeRuntime(t);
@@ -108,5 +108,64 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
     await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
     await frame.waitFor("document.querySelector('.wb-claims')?.innerText.includes('Ship ten days later')");
     await page.wait(`document.querySelector('[data-tab-kind=item][data-item-id=${JSON.stringify(topic.brief.brief_id)}]')`);
+  } finally { await browser.close(); }
+});
+
+test("a refresh that lands during a press or under open Help keeps the Work Brief controls the person is using", { timeout: 90_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const project = await home.project("Winter orders", [WORK_BRIEF_PLUGIN_ID, RISK_PLUGIN_ID]);
+  const action = bindActionClient(home.host.actionClient(project.reference), () => person([...WORK_BRIEF_WRITE, ...RISK_WRITE], project.project_id));
+  const { risk } = await action.invoke(riskActions.create, { title: "Supplier delay", statement: "Ten days late", impact: "high", likelihood: "medium" });
+  const save = async (claims: string[]) => (await action.invoke(workBriefActions.save, { request_id: claims.join(), draft: {
+    claims: claims.map(text => ({ text })), attention: [{ subject: { kind: "risk", id: risk.risk_id }, why: "Choose a supplier" }] } })).brief.brief_id;
+  await save(["On track"]);
+  const briefId = await save(["On track", "Supplier replied"]);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1440, 900);
+    const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, WORK_BRIEF_PLUGIN_ID);
+    await page.command("Page.navigate", { url: `${home.origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}`)}` });
+    await frame.waitFor("[...document.querySelectorAll('[data-wb-slot]')].some(el => el.getBoundingClientRect().height > 0)");
+    const help = "header button[aria-controls]", dialog = "document.querySelector('[role=dialog]')";
+    const escape = async () => { for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); };
+    // Another writer's sentence reaches the page: the brief is read again and drawn with something new in it.
+    const refreshed = async (text: string) => {
+      await action.invoke(workBriefActions.edit, { brief_id: briefId, text });
+      await frame.waitFor(`document.querySelector('.wb-claims').innerText.includes(${JSON.stringify(text)})`);
+    };
+    const pressAcross = async (target: string, refresh: () => Promise<void>) => {
+      const at = { ...await frame.point(target), button: "left", clickCount: 1 };
+      await page.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+      try { await refresh(); }
+      finally { await page.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at }); }
+    };
+
+    await pressAcross(help, () => refreshed("Written during the press"));
+    await frame.waitFor(`${dialog}?.checkVisibility()`);
+    await refreshed("Written under open Help");
+    assert.equal(await frame.evaluate(`${dialog}?.checkVisibility()`), true, "the refresh leaves Help open");
+    await escape();
+    await frame.waitFor(`!${dialog} && document.activeElement?.matches(${JSON.stringify(help)})`);
+
+    // The page's own controls: the version button in the head, and the sentence button that has the focus.
+    await pressAcross("[data-wb-value=ver]", () => refreshed("Written during the second press"));
+    await frame.waitFor("document.querySelector('.wb-pop--end [data-wb-act=version]')");
+    await escape();
+    await frame.evaluate("window.kept = document.querySelector('.wb-claim__edit'); window.kept.focus()");
+    await refreshed("Written while a sentence has the focus");
+    assert.equal(await frame.evaluate("document.activeElement === window.kept && window.kept.isConnected"), true);
+
+    // A refresh that reads the same brief changes nothing on the page.
+    await frame.waitFor("!document.querySelector('.wb .mw-loading')");
+    await frame.evaluate("window.changes = 0; new MutationObserver(records => { window.changes += records.length; }).observe(document.querySelector('[data-work-brief-body]'), { childList: true, subtree: true })");
+    await page.evaluate("performance.clearResourceTimings()");
+    notifyPluginPage({ homeDirectory: home.home, projectId: project.project_id }, WORK_BRIEF_PLUGIN_ID);
+    // The brief, then its comparison with the version before.
+    await page.wait("performance.getEntriesByType('resource').filter(entry => entry.name.endsWith('/api/host/plugin-page-actions')).length >= 2");
+    await frame.evaluate("new Promise(resolve => setTimeout(resolve, 100))");
+    assert.equal(await frame.evaluate("window.changes"), 0);
   } finally { await browser.close(); }
 });

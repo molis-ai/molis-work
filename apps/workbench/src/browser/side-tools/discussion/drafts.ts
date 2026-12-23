@@ -13,6 +13,13 @@ export interface Draft {
   sent: string;
 }
 
+/** A topic being named, kept apart for each message one is started from. `sent` is the same as in a message's draft. */
+export interface TopicDraft {
+  title: string;
+  text: string;
+  sent: string;
+}
+
 const EMPTY: Draft = { text: "", subjects: [], quote: null, range: null, sent: "" };
 
 function parse(raw: string | null): Draft {
@@ -164,6 +171,21 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
     return true;
   };
 
+  const topicKey = (source: string) => draftKey("") + ":topic:" + source;
+  const readTopic = (source: string): TopicDraft => {
+    let value: Partial<TopicDraft> | null = null;
+    try {
+      value = JSON.parse(store.read(topicKey(source)) ?? "null");
+    } catch {
+      /* What cannot be read is no draft. */
+    }
+    const part = (words: unknown) => (typeof words === "string" ? words : "");
+    return { title: part(value?.title), text: part(value?.text), sent: part(value?.sent) };
+  };
+  /** False when it will not outlive this window. */
+  const writeTopic = (source: string, topic: TopicDraft): boolean =>
+    store.write(topicKey(source), topic.title || topic.text ? JSON.stringify(topic) : "");
+
   const draftAdapter = (threadId?: string) => {
     const key = draftKey(threadId);
     return {
@@ -210,7 +232,8 @@ export function createDrafts(state: DiscussionState, changed: () => void) {
   });
 
   return {
-    store,
+    readTopic,
+    writeTopic,
     draftKey,
     readDraft,
     writeText,

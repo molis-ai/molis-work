@@ -238,6 +238,24 @@ test("while GitHub is slow to take a send, nobody looks for it yet, and the fold
   assert.deepEqual([s.world.writes.length, (await s.waiting(18)).length], [1, 0], "the answer that did come settles it");
 });
 
+test("an answer that is lost while it is looked for is one just lost: not being there says nothing yet", { timeout: 120_000 }, async t => {
+  const step = () => { let done = () => {}; return { reached: new Promise<void>(resolve => { done = resolve; }), done: () => done() }; };
+  const left = step(), lost = step(), looked = step(), read = step();
+  let looking = false;
+  const s = await shop(t, respond => async (url, init) => {
+    if (init.method === "POST" && url.endsWith("/issues/18/comments")) { left.done(); await lost.reached; throw new Error("reset"); }
+    if (looking) { looked.done(); await read.reached; }
+    return respond(url, init);
+  });
+  const { id } = await s.ask({ kind: "comment", number: 18 }), pressed = s.press(id, input => ({ ...input, body: "Thanks" }));
+  await left.reached;
+  looking = true;
+  const checked = s.check(id, { after: 17 });
+  await looked.reached;
+  lost.done(); await pressed; read.done();
+  assert.deepEqual(await checked, ["unknown", "soon"]);
+});
+
 test("S-irreversible-callers a send the person ended is cut off before another goes", { timeout: 120_000 }, async t => {
   let stalled: { reached: () => void; signal?: AbortSignal } | null = null, release = () => {};
   const there = new Promise<void>(resolve => { stalled = { reached: resolve }; }), held = new Promise<void>(resolve => { release = resolve; });

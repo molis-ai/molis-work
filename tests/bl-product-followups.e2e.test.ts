@@ -8,6 +8,7 @@ import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { molisWorkHostProjectReference, LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
 import { riskActions } from "@molis-ai/molis-work-plugin-risk";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { confirmWhenAsked } from "./fixtures/git-edit-drafts.js";
 
 const chrome = sharedGoalChrome();
 const evidence = process.env.BL_SCREENSHOT_DIR;
@@ -169,8 +170,7 @@ test("BL Coding: create, inspect dirty removal, confirm and refresh an owned wor
     await b.waitFor("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].some(n => getComputedStyle(n).visibility === 'visible' && n.getBoundingClientRect().height > 0)", 20000);
     const reviewId = await b.evaluate<string>("[...document.querySelectorAll('[data-host-review-slot] [data-agent-review-approve]')].find(n => getComputedStyle(n).visibility === 'visible').dataset.agentReviewApprove");
     await b.click(`[data-agent-review-approve="${reviewId}"]`);
-    await b.waitFor("!!document.querySelector('[data-page-dialog=confirm] [type=submit]')", 20000);
-    await b.click("[data-page-dialog=confirm] [type=submit]");
+    await confirmWhenAsked(b, `[data-agent-review-approve="${reviewId}"]`);
     try { await b.waitFor(`document.querySelector('[data-agent-review-item="${reviewId}"]')?.dataset.agentReviewPhase === '${phase}'`, 20000); } catch (error) { t.diagnostic(await b.evaluate("[...document.querySelectorAll('[data-host-review-slot]')].map(n=>n.innerText).join(String.fromCharCode(10))")); throw error; }
   };
   await approve();

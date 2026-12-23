@@ -276,8 +276,8 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
     navigator: { platform: "MacIntel" },
     Element: FakeElement,
     HTMLElement: FakeHTMLElement,
-    document: { querySelector: () => null, activeElement: null },
-    window: { dispatchEvent: () => {} },
+    document: { querySelector: () => null, activeElement: null, addEventListener: () => {} },
+    window: { dispatchEvent: () => {}, addEventListener: () => {} },
     getSelection: () => null,
   };
   runInNewContext(ctxBundled, ctxVm);

@@ -203,7 +203,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
       admit: i => store.admit(i), admitText: (b, t, c) => store.admitText(b, t, c), captureUrl: u => store.captureUrl(u),
       claimOriginal: id => store.claimOriginal(id), admitFolder: i => store.admitFolder(i),
       readChild: (id, r) => store.readChild(id, r), seedSample: () => store.seedSample(), hide: id => store.hide(id),
-      deleteCopy: id => store.deleteCopy(id), runJob: i => store.runJob(i), cancelJob: id => store.cancelJob(id),
+      deleteCopy: id => store.deleteCopy(id), runJob: i => store.runJob(i), tryRecipe: i => store.tryRecipe(i), cancelJob: id => store.cancelJob(id),
       useAsMaterial: id => store.useAsMaterial(id), addClipboard: (b, e) => store.addClipboard(b, e),
       clipboardToMaterial: id => store.clipboardToMaterial(id), deleteClipboard: id => store.deleteClipboard(id),
       writeCopy: (id, t, h) => store.writeCopy(id, t, h), readFile: id => store.readFile(id),
@@ -517,7 +517,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /\[aria-disabled="true"\]/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /application\/x-molis-shelf/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-act-rule/);
-  assert.ok(clientSays("整理动作"));
+  assert.ok(clientSays("整理做法"));
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-confirm-title/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /is-fail/);
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /others\.forEach/);
@@ -533,7 +533,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /\/edit/);
   assert.equal(english("正在编辑副本。原文件保持不变。"), "Editing a copy. The original stays unchanged.");
   assert.equal(english("将生成 pdf.md。原文件保持不变。"), "Creates pdf.md. Your original file stays unchanged.");
-  assert.equal(english("整理动作"), "Arrange actions");
+  assert.equal(english("整理做法"), "Arrange recipes");
   assert.equal(english("快捷键"), "Shortcuts");
   assert.equal(english("打开 / 关闭 Shelf"), "Open / close Shelf");
   assert.equal(english("按下…"), "Press…");
